@@ -184,7 +184,15 @@ describe('SystemStatus', () => {
     expect(Array.from(headerActions?.classList ?? [])).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]',
-      'md:flex'
+      'md:flex',
+      'md:w-full',
+      'xl:w-auto',
+    ]))
+    const modeSelector = document.querySelector('[data-testid="system-status-mode-select"]')
+    expect(Array.from(modeSelector?.classList ?? [])).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'md:flex-1',
+      'xl:flex-none',
     ]))
     const refreshButton = document.querySelector('[data-testid="system-status-refresh-button"]')
     expect(Array.from(refreshButton?.classList ?? [])).toEqual(expect.arrayContaining([
@@ -245,6 +253,21 @@ describe('SystemStatus', () => {
     expect(wrapper.text()).not.toContain('jwt-secret-preview')
   })
 
+  it('keeps service and metric grids legible for compact desktop widths', async () => {
+    setupUser('admin')
+    const wrapper = await mountSystemStatus()
+
+    expect(wrapper.get('[data-testid="system-services-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-1',
+      'sm:grid-cols-2',
+      'xl:grid-cols-4',
+    ]))
+    expect(wrapper.get('[data-testid="system-metrics-grid"]').classes()).toEqual(expect.arrayContaining([
+      'grid',
+      'xl:grid-cols-4',
+    ]))
+  })
+
   it('shows an expandable mobile account card before service status', async () => {
     setupUser('admin')
     const wrapper = await mountSystemStatus()
@@ -252,6 +275,7 @@ describe('SystemStatus', () => {
     const accountCard = wrapper.get('[data-testid="mobile-status-account-card"]')
     const serviceCard = wrapper.get('[data-testid="system-services-card"]')
     expect(accountCard.classes()).toContain('md:hidden')
+    expect(serviceCard.classes()).toContain('md:!mt-0')
     expect(accountCard.element.compareDocumentPosition(serviceCard.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(accountCard.text()).toContain('admin-user')
     expect(accountCard.text()).toContain('admin@example.test')

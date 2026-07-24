@@ -462,27 +462,29 @@ onUnmounted(() => {
     <div data-testid="system-status-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 工具栏 Teleport 到 Tabs 右侧 -->
         <Teleport to="#page-header-actions" defer>
-            <div data-testid="system-status-header-actions" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:w-auto md:items-center">
+            <div data-testid="system-status-header-actions" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:w-full md:items-center xl:w-auto">
             <!-- 刷新模式选择 -->
-            <Select v-if="!isAgent" v-model="selectedMode">
-                <SelectTrigger class="h-8 w-full text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all md:w-32">
-                    <div class="flex items-center">
-                        <span :class="cn('w-2 h-2 rounded-full mr-2', currentMode.dotClass)"></span>
-                        <SelectValue placeholder="选择模式" />
-                    </div>
-                </SelectTrigger>
-                <SelectContent class="bg-background/95 backdrop-blur border-muted">
-                    <SelectItem v-for="mode in refreshModes" :key="mode.value" :value="mode.value" class="text-xs">
+            <div v-if="!isAgent" data-testid="system-status-mode-select" class="min-w-0 md:flex-1 xl:flex-none">
+                <Select v-model="selectedMode">
+                    <SelectTrigger class="h-8 w-full text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all xl:w-32">
                         <div class="flex items-center">
-                            <span :class="cn('w-2 h-2 rounded-full mr-2', mode.dotClass)"></span>
-                            {{ mode.label }}
+                            <span :class="cn('w-2 h-2 rounded-full mr-2', currentMode.dotClass)"></span>
+                            <SelectValue placeholder="选择模式" />
                         </div>
-                    </SelectItem>
-                </SelectContent>
-            </Select>
+                    </SelectTrigger>
+                    <SelectContent class="bg-background/95 backdrop-blur border-muted">
+                        <SelectItem v-for="mode in refreshModes" :key="mode.value" :value="mode.value" class="text-xs">
+                            <div class="flex items-center">
+                                <span :class="cn('w-2 h-2 rounded-full mr-2', mode.dotClass)"></span>
+                                {{ mode.label }}
+                            </div>
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
 
             <!-- 更新时间 -->
-            <span class="flex items-center justify-end text-xs text-muted-foreground whitespace-nowrap md:justify-start">
+            <span data-testid="system-status-last-updated" class="flex items-center justify-end text-xs text-muted-foreground whitespace-nowrap md:justify-start">
                 <Clock class="w-3 h-3 inline mr-1" />更新于 {{ formattedTime }}
             </span>
 
@@ -560,7 +562,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 服务状态 -->
-        <Card data-testid="system-services-card" class="shadow-none border-muted overflow-hidden">
+        <Card data-testid="system-services-card" class="shadow-none border-muted overflow-hidden md:!mt-0">
             <CardContent class="p-0">
                 <!-- 标题栏（可点击展开/折叠） -->
                 <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="toggleServicesCollapse">
@@ -620,7 +622,7 @@ onUnmounted(() => {
                         <!-- 加载中 -->
                         <ListLoadingState v-if="loadingServices && services.length === 0" message="正在加载服务状态..." />
                         <!-- 服务列表 -->
-                        <div v-else-if="services.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div v-else-if="services.length > 0" data-testid="system-services-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                             <Tooltip v-for="service in services" :key="service.id">
                                 <TooltipTrigger as-child>
                                     <div :class="cn('p-3 rounded-lg border transition-all cursor-default', statusConfig[service.status]?.bg || 'bg-background/70', 'border-border/50 hover:border-primary/20')">
@@ -669,7 +671,7 @@ onUnmounted(() => {
                 <!-- 加载中 -->
                 <ListLoadingState v-if="loadingMetrics && metrics.length === 0" message="正在加载系统指标..." />
                 <!-- 指标列表 -->
-                <div v-else-if="metrics.length > 0" class="grid md:grid-cols-4 gap-4">
+                <div v-else-if="metrics.length > 0" data-testid="system-metrics-grid" class="grid xl:grid-cols-4 gap-4">
                     <div v-for="metric in metrics" :key="metric.name" class="space-y-2">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center space-x-2">
