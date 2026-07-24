@@ -473,6 +473,34 @@ test('keeps compact desktop page commands beside the app selector when space per
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns the compact function status divider to the search and filter midpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/cloud/functions');
+
+  const row = page.getByTestId('cloud-function-desktop-row');
+  const status = row.getByTestId('cloud-function-desktop-status');
+  await expect(row).toBeVisible();
+
+  const [searchBox, filtersBox, rowBox, statusBox, gridColumns] = await Promise.all([
+    page.getByTestId('list-search-field').boundingBox(),
+    page.getByTestId('list-search-filters').boundingBox(),
+    row.boundingBox(),
+    status.boundingBox(),
+    row.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+  ]);
+  expect(searchBox).not.toBeNull();
+  expect(filtersBox).not.toBeNull();
+  expect(rowBox).not.toBeNull();
+  expect(statusBox).not.toBeNull();
+  expect(gridColumns).toHaveLength(7);
+  expect(rowBox!.x + gridColumns.slice(0, 5).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+    (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
+    0,
+  );
+  expect(statusBox!.x).toBeCloseTo((searchBox!.x + searchBox!.width + filtersBox!.x) / 2, 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');

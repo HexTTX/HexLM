@@ -364,6 +364,26 @@ describe('CloudFunctions', () => {
     expect(rows[1]!.get('[data-testid="cloud-function-desktop-details"]').text()).toContain('创建')
   })
 
+  it('aligns the compact function status divider to the search and filter midpoint', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 667, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 751, y: 192, width: 220, height: 36 }),
+        'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudFunctions()
+    const row = wrapper.get('[data-testid="cloud-function-desktop-row"]')
+
+    expect(row.attributes('style')).toContain(
+      'grid-template-columns: 350px 80px 96px 70px 76px 72px 154px;'
+    )
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setListViewport(false)
     setupCurrentApp()

@@ -38,7 +38,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -235,7 +235,7 @@ const filteredFunctions = computed(() => {
 });
 
 const syncCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudFunctionsDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || (!isCompactDesktopViewport.value && !isWideDesktopViewport.value) || !cloudFunctionsDesktopGridContainerRef.value) {
         cloudFunctionsDesktopGridStyle.value = {};
         return;
     }
@@ -254,13 +254,34 @@ const syncCloudFunctionsDesktopGrid = () => {
         return;
     }
 
-    const actionDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const toolbarMidpoint = (searchRect.right + filterRect.left) / 2 - listRect.left;
     const compactRuntimeWidth = 88;
     const compactTriggerWidth = 100;
     const compactCallsWidth = 84;
     const compactDurationWidth = 88;
     const compactStatusWidth = 88;
     const compactInformationWidth = 180;
+
+    if (isCompactDesktopViewport.value) {
+        const runtimeWidth = 80;
+        const triggerWidth = 96;
+        const callsWidth = 70;
+        const durationWidth = 76;
+        const statusWidth = 72;
+        const informationWidth = toolbarMidpoint - runtimeWidth - triggerWidth - callsWidth - durationWidth;
+        const actionsWidth = listRect.width - toolbarMidpoint - statusWidth;
+        if (informationWidth < 200 || actionsWidth < 112) {
+            cloudFunctionsDesktopGridStyle.value = {};
+            return;
+        }
+
+        cloudFunctionsDesktopGridStyle.value = {
+            gridTemplateColumns: `${informationWidth}px ${runtimeWidth}px ${triggerWidth}px ${callsWidth}px ${durationWidth}px ${statusWidth}px ${actionsWidth}px`
+        };
+        return;
+    }
+
+    const actionDivider = toolbarMidpoint;
     const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactRuntimeWidth + compactTriggerWidth + compactCallsWidth + compactDurationWidth;
     const remainingInformationWidth = actionDivider - compactColumnsWidth;
     const actionsWidth = listRect.width - actionDivider;
@@ -297,7 +318,7 @@ const scheduleCloudFunctionsDesktopGridSync = () => {
 };
 
 const observeCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || (!isCompactDesktopViewport.value && !isWideDesktopViewport.value) || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
         return;
     }
 
@@ -818,7 +839,7 @@ onUnmounted(() => {
                                 <p class="truncate text-sm font-semibold text-foreground">{{ formatDuration(func.stats.avg_duration) }}</p>
                                 <p class="text-[10px] text-muted-foreground">平均耗时</p>
                             </div>
-                            <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
+                            <div data-testid="cloud-function-desktop-status" class="flex min-w-0 items-center justify-center border-l border-border/60 py-2">
                                 <Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[func.status].bg, statusConfig[func.status].color)">
                                     {{ statusConfig[func.status].label }}
                                 </Badge>
