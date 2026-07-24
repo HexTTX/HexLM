@@ -7,6 +7,7 @@ import { useListViewport } from '@/composables/useListViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -375,9 +376,6 @@ const showHelp = () => {
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
-                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-                </Button>
                 <Button
                     v-if="channels.length > 0"
                     data-testid="payment-channel-desktop-add-button"
@@ -410,6 +408,12 @@ const showHelp = () => {
                 <span class="sr-only">支付渠道说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="payment-channel-header-refresh" label="刷新支付渠道" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshChannels">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <ListLoadingState v-if="loading" />
 

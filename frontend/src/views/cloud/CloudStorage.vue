@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -437,9 +438,6 @@ onUnmounted(() => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
                     <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
                 </Button>
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
-                    <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
-                </Button>
             </div>
         </Teleport>
 
@@ -469,6 +467,12 @@ onUnmounted(() => {
                 <span class="sr-only">云端存档说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="cloud-storage-header-refresh" label="刷新云端存档" :loading="isRefreshing" :disabled="!appStore.currentAppId || syncing" @refresh="refreshFiles">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
+                <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
 
         <ListSearchToolbar

@@ -12,6 +12,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import {
     History, Rocket, Bug, Sparkles, AlertTriangle, ChevronDown, ChevronUp,
     Calendar, GitCommit, Loader2, RefreshCw, Plus, Trash2, PlusCircle,
@@ -346,6 +347,16 @@ const handleDelete = async () => {
         >
             <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
         </Button>
+    </Teleport>
+
+    <CompactDesktopRefreshButton
+        data-testid="system-changelog-header-refresh"
+        label="刷新更新日志"
+        :loading="isRefreshing"
+        @refresh="refreshChangelog"
+    />
+
+    <Teleport to="#page-header-actions" defer>
         <Button
             v-if="isWideDesktopViewport"
             size="sm"
@@ -359,25 +370,14 @@ const handleDelete = async () => {
         </Button>
     </Teleport>
 
-    <Teleport v-if="isCompactDesktopViewport" to="#page-footer-actions" defer>
-        <div class="flex w-full items-center justify-between">
+    <Teleport v-if="isCompactDesktopViewport && canManageChangelog" to="#page-footer-actions" defer>
+        <div class="flex w-full items-center justify-start">
             <Button
-                v-if="canManageChangelog"
                 size="sm"
                 class="h-8 text-xs"
                 @click="openPublishDialog"
             >
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
-            </Button>
-            <Button
-                size="sm"
-                variant="outline"
-                class="h-8 text-xs"
-                data-testid="system-changelog-footer-refresh"
-                :disabled="isRefreshing"
-                @click="refreshChangelog"
-            >
-                <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
             </Button>
         </div>
     </Teleport>

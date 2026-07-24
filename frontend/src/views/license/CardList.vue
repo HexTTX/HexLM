@@ -4,6 +4,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -860,9 +861,6 @@ const exportCards = async () => {
             <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportCards" :disabled="cards.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
-                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-            </Button>
         </Teleport>
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
@@ -891,6 +889,12 @@ const exportCards = async () => {
                 <span class="sr-only">卡密管理说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="card-list-header-refresh" label="刷新卡密列表" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshCards">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <Teleport to="#page-footer-actions" defer>
             <Transition name="manage-footer-fade" mode="out-in">

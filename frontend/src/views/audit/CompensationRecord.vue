@@ -4,6 +4,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -425,9 +426,6 @@ onUnmounted(() => {
             <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
-                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-            </Button>
             <Button v-if="records.length > 0" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
             </Button>
@@ -469,6 +467,12 @@ onUnmounted(() => {
                 <span class="sr-only">补偿记录说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="compensation-header-refresh" label="刷新补偿记录" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshRecords">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <div
             data-testid="compensation-toolbar"

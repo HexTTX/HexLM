@@ -7,6 +7,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { useToast } from '@/composables/useToast';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
@@ -488,12 +489,19 @@ onUnmounted(() => {
                 <Clock class="w-3 h-3 inline mr-1" />更新于 {{ formattedTime }}
             </span>
 
-            <!-- 刷新按钮 -->
+            </div>
+        </Teleport>
+
+        <CompactDesktopRefreshButton
+            data-testid="system-status-header-refresh"
+            label="刷新系统状态"
+            :loading="isRefreshing"
+            @refresh="refreshAll"
+        >
             <Button data-testid="system-status-refresh-button" size="sm" variant="outline" class="hidden h-8 text-xs md:inline-flex md:w-auto" :disabled="isRefreshing" @click="refreshAll">
                 <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
             </Button>
-            </div>
-        </Teleport>
+        </CompactDesktopRefreshButton>
 
         <!-- 异常状态横幅提示 -->
         <div v-if="showStatusBanner && overallStatus !== 'operational'"

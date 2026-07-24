@@ -424,7 +424,7 @@ const breadcrumbChain = computed(() => {
                   <!-- 当没有应用时，不显示"暂无应用"文字，避免与空状态引导重复 -->
                 </div>
                 <!-- 页面自定义控件插槽 -->
-                <div id="page-header-actions" :class="cn(pageHeaderActionsClass, !needsAppFilter && 'sm:flex-1 xl:flex-none')"></div>
+                <div id="page-header-actions" :class="cn(pageHeaderActionsClass, 'empty:hidden', !needsAppFilter && 'sm:flex-1 xl:flex-none')"></div>
               </div>
             </div>
           </div>

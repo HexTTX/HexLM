@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -13,12 +14,14 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { docsApi } from '@/lib/axios';
 import type { Component } from 'vue';
 
 const toast = useToast();
 const route = useRoute();
 const router = useRouter();
+const { isCompactDesktopViewport } = useAdminViewport();
 
 interface SdkItem {
     id: string;
@@ -162,6 +165,13 @@ onMounted(() => {
 
 <template>
     <div data-testid="docs-sdk-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+        <CompactDesktopRefreshButton
+            data-testid="docs-sdk-header-refresh"
+            label="刷新 SDK 文档"
+            :loading="isRefreshing"
+            @refresh="refreshSdkDocs"
+        />
+
         <!-- 加载状态 -->
         <div v-if="loading" class="flex-1 flex items-center justify-center py-20">
             <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
@@ -191,6 +201,7 @@ onMounted(() => {
                                     </Badge>
                                 </div>
                                 <Button
+                                    v-if="!isCompactDesktopViewport"
                                     data-testid="docs-sdk-refresh-button"
                                     variant="outline"
                                     size="sm"

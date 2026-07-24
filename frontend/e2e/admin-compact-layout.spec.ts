@@ -176,30 +176,33 @@ test('keeps dashboard and system status responsive across all admin viewport tie
   const systemStatusMode = page.getByTestId('system-status-mode-select');
   const systemStatusUpdated = page.getByTestId('system-status-last-updated');
   const systemStatusRefresh = page.getByTestId('system-status-refresh-button');
+  const systemStatusHeaderRefresh = page.getByTestId('system-status-header-refresh');
+  const themeButton = page.getByRole('button', { name: '切换主题' });
   const systemStatusActionSlot = page.locator('#page-header-actions');
-  const [actionSlotBox, actionsBox, modeBox, updatedBox, refreshBox] = await Promise.all([
+  await expect(systemStatusRefresh).toHaveCount(0);
+  await expect(systemStatusHeaderRefresh).toBeVisible();
+
+  const [actionSlotBox, actionsBox, modeBox, updatedBox, headerRefreshBox, themeBox] = await Promise.all([
     systemStatusActionSlot.boundingBox(),
     systemStatusActions.boundingBox(),
     systemStatusMode.boundingBox(),
     systemStatusUpdated.boundingBox(),
-    systemStatusRefresh.boundingBox(),
+    systemStatusHeaderRefresh.boundingBox(),
+    themeButton.boundingBox(),
   ]);
 
   expect(actionSlotBox).not.toBeNull();
   expect(actionsBox).not.toBeNull();
   expect(modeBox).not.toBeNull();
   expect(updatedBox).not.toBeNull();
-  expect(refreshBox).not.toBeNull();
+  expect(headerRefreshBox).not.toBeNull();
+  expect(themeBox).not.toBeNull();
   expect(actionsBox!.width).toBeCloseTo(actionSlotBox!.width, 0);
   expect(Math.abs(
     modeBox!.y + modeBox!.height / 2 - (updatedBox!.y + updatedBox!.height / 2),
   )).toBeLessThanOrEqual(1);
-  expect(Math.abs(
-    updatedBox!.y + updatedBox!.height / 2 - (refreshBox!.y + refreshBox!.height / 2),
-  )).toBeLessThanOrEqual(1);
   expect(updatedBox!.x - (modeBox!.x + modeBox!.width)).toBeCloseTo(8, 0);
-  expect(refreshBox!.x - (updatedBox!.x + updatedBox!.width)).toBeCloseTo(8, 0);
-  expect(actionSlotBox!.x + actionSlotBox!.width - (refreshBox!.x + refreshBox!.width)).toBeCloseTo(0, 0);
+  expect(headerRefreshBox!.x + headerRefreshBox!.width).toBeLessThanOrEqual(themeBox!.x);
   const servicesCardBox = await page.getByTestId('system-services-card').boundingBox();
   expect(servicesCardBox).not.toBeNull();
   expect(servicesCardBox!.y - (actionsBox!.y + actionsBox!.height)).toBeLessThanOrEqual(24);
@@ -207,6 +210,8 @@ test('keeps dashboard and system status responsive across all admin viewport tie
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/system/status');
+  await expect(systemStatusHeaderRefresh).toHaveCount(0);
+  await expect(systemStatusRefresh).toBeVisible();
   await page.getByTestId('system-services-header').click();
   await expect(page.getByTestId('system-services-grid')).toBeVisible();
   expect(await gridColumnCount(page, 'system-services-grid')).toBe(4);
@@ -257,42 +262,47 @@ test('removes the empty compact toolbar gap before system settings navigation', 
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('moves compact changelog actions to opposite footer edges', async ({ page }) => {
+test('moves compact changelog refresh before the theme control', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/system/changelog');
 
-  const headerRefresh = page.getByTestId('system-changelog-refresh');
-  const footerRefresh = page.getByTestId('system-changelog-footer-refresh');
+  const headerRefresh = page.getByTestId('system-changelog-header-refresh');
+  const wideRefresh = page.getByTestId('system-changelog-refresh');
   const footerPublish = page.locator('#page-footer-actions button').first();
   const footerActions = page.locator('#page-footer-actions');
   const pageTabs = page.locator('[data-page-tabs-list]');
   const firstStatCard = page.getByTestId('changelog-stat-total').locator('..');
+  const themeButton = page.getByRole('button', { name: '切换主题' });
 
-  await expect(headerRefresh).toBeHidden();
+  await expect(headerRefresh).toBeVisible();
+  await expect(wideRefresh).toHaveCount(0);
   await expect(footerPublish).toBeVisible();
-  await expect(footerRefresh).toBeVisible();
+  await expect(footerActions.locator('button')).toHaveCount(1);
 
-  const [footerBox, publishBox, refreshBox, pageTabsBox, firstStatCardBox] = await Promise.all([
+  const [footerBox, publishBox, headerRefreshBox, themeBox, pageTabsBox, firstStatCardBox] = await Promise.all([
     footerActions.boundingBox(),
     footerPublish.boundingBox(),
-    footerRefresh.boundingBox(),
+    headerRefresh.boundingBox(),
+    themeButton.boundingBox(),
     pageTabs.boundingBox(),
     firstStatCard.boundingBox(),
   ]);
 
   expect(footerBox).not.toBeNull();
   expect(publishBox).not.toBeNull();
-  expect(refreshBox).not.toBeNull();
+  expect(headerRefreshBox).not.toBeNull();
+  expect(themeBox).not.toBeNull();
   expect(pageTabsBox).not.toBeNull();
   expect(firstStatCardBox).not.toBeNull();
   expect(publishBox!.x).toBeCloseTo(footerBox!.x, 0);
-  expect(refreshBox!.x + refreshBox!.width).toBeCloseTo(footerBox!.x + footerBox!.width, 0);
+  expect(headerRefreshBox!.x + headerRefreshBox!.width).toBeLessThanOrEqual(themeBox!.x);
   expect(firstStatCardBox!.y - (pageTabsBox!.y + pageTabsBox!.height)).toBeLessThanOrEqual(16);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(headerRefresh).toBeVisible();
-  await expect(footerRefresh).toBeHidden();
+  await expect(headerRefresh).toHaveCount(0);
+  await expect(wideRefresh).toBeVisible();
+  await expect(footerActions.locator('button')).toHaveCount(0);
   await expectNoPageHorizontalOverflow(page);
 });
 

@@ -4,6 +4,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -408,9 +409,6 @@ const showHelp = () => {
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex w-full items-center gap-2 sm:w-auto">
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
-                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-                </Button>
                 <Button
                     v-if="filteredAgents.length > 0"
                     data-testid="agent-list-desktop-add-button"
@@ -438,6 +436,12 @@ const showHelp = () => {
                 <span class="sr-only">代理管理说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="agent-list-header-refresh" label="刷新代理商列表" :loading="isRefreshing" @refresh="refreshAgents">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar

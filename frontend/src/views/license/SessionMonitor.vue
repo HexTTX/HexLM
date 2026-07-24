@@ -7,6 +7,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
@@ -421,9 +422,6 @@ const showHelp = () => {
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
-                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-            </Button>
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
@@ -438,6 +436,12 @@ const showHelp = () => {
                 <span class="sr-only">会话监控说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="session-monitor-header-refresh" label="刷新会话监控" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshData">
+            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <!-- 设备绑定未启用提示横幅 -->
         <div v-if="bindDeviceDisabled && showBindWarning"

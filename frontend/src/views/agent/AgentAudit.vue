@@ -7,6 +7,7 @@ import { useAdminViewport } from '@/composables/useAdminViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -349,9 +350,6 @@ const showHelp = () => {
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="exporting || filteredRecords.length === 0">
                     <Download class="w-3.5 h-3.5 mr-1.5" /> {{ exporting ? '导出中' : '导出' }}
                 </Button>
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
-                    <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-                </Button>
             </div>
         </Teleport>
 
@@ -375,6 +373,12 @@ const showHelp = () => {
                 <span class="sr-only">提卡审计说明</span>
             </TooltipButton>
         </Teleport>
+
+        <CompactDesktopRefreshButton data-testid="agent-audit-header-refresh" label="刷新提卡审计" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshRecords">
+            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+                <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <ListSearchToolbar
             v-model="searchQuery"

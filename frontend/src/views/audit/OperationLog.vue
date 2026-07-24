@@ -4,9 +4,6 @@
       <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
-      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="isRefreshing">
-        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-      </Button>
     </Teleport>
 
     <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
@@ -29,6 +26,12 @@
         <span class="sr-only">操作日志说明</span>
       </TooltipButton>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="operation-log-header-refresh" label="刷新操作日志" :loading="isRefreshing" @refresh="refreshLogs">
+      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="isRefreshing">
+        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+    </CompactDesktopRefreshButton>
 
     <div data-testid="operation-log-filters" class="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:space-y-0">
       <div data-testid="operation-log-scope-row" class="grid grid-cols-2 gap-2 sm:contents">
@@ -566,6 +569,7 @@
 import { computed, onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';

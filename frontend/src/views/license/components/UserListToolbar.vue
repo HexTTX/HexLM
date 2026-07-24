@@ -19,6 +19,7 @@ import {
     XCircle,
 } from 'lucide-vue-next';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
@@ -89,15 +90,6 @@ function toggleManageMode() {
         >
             <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
-        <Button
-            variant="outline"
-            size="sm"
-            class="hidden h-8 text-xs sm:inline-flex"
-            :disabled="isRefreshing || !currentAppId"
-            @click="emit('refresh-users')"
-        >
-            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
     </Teleport>
 
     <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
@@ -126,6 +118,18 @@ function toggleManageMode() {
             <span class="sr-only">授权体系说明</span>
         </TooltipButton>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="user-list-header-refresh" label="刷新用户档案" :loading="isRefreshing" :disabled="!currentAppId" @refresh="emit('refresh-users')">
+        <Button
+            variant="outline"
+            size="sm"
+            class="hidden h-8 text-xs sm:inline-flex"
+            :disabled="isRefreshing || !currentAppId"
+            @click="emit('refresh-users')"
+        >
+            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+        </Button>
+    </CompactDesktopRefreshButton>
 
     <Teleport to="#page-footer-actions" defer>
         <Transition name="manage-footer-fade" mode="out-in">

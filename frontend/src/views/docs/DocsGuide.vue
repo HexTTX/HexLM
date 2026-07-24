@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -102,11 +103,16 @@ onMounted(() => {
 
 <template>
     <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
-        <Teleport to="#page-header-actions" defer>
+        <CompactDesktopRefreshButton
+            data-testid="docs-guide-header-refresh"
+            label="刷新接入指南"
+            :loading="isRefreshing"
+            @refresh="refreshGuideDocs"
+        >
             <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="isRefreshing" @click="refreshGuideDocs">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
-        </Teleport>
+        </CompactDesktopRefreshButton>
 
         <!-- 加载状态 -->
         <div v-if="loading" class="flex-1 flex items-center justify-center py-20">

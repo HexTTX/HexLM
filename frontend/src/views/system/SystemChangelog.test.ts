@@ -169,7 +169,7 @@ function changeDescriptionInput(wrapper: ReturnType<typeof mount>, index = 0) {
 
 describe('SystemChangelog', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-header-actions"></div><div id="page-footer-actions"></div>'
     setListViewport(true, 640, 1280)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
@@ -230,7 +230,7 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('强化认证链路')
   })
 
-  it('moves changelog actions from the compact desktop header to footer edges', async () => {
+  it('keeps compact desktop publishing in the footer and moves refresh before the theme controls', async () => {
     setListViewport(true, 640, 990)
 
     await mountSystemChangelog()
@@ -238,9 +238,13 @@ describe('SystemChangelog', () => {
     const headerActions = document.querySelector('#page-header-actions')
     expect(Array.from(headerActions?.querySelectorAll('button') ?? [])).toHaveLength(0)
 
+    const headerRefresh = document.querySelector<HTMLButtonElement>('[data-testid="system-changelog-header-refresh"]')
+    expect(headerRefresh).not.toBeNull()
+    expect(headerRefresh?.getAttribute('aria-label')).toBe('刷新更新日志')
+
     const footerActions = document.querySelector('#page-footer-actions')
-    expect(Array.from(footerActions?.querySelectorAll('button') ?? []).map(button => button.textContent?.trim())).toEqual(['发布日志', '刷新'])
-    expect(footerActions?.firstElementChild?.className).toContain('justify-between')
+    expect(Array.from(footerActions?.querySelectorAll('button') ?? []).map(button => button.textContent?.trim())).toEqual(['发布日志'])
+    expect(footerActions?.firstElementChild?.className).toContain('justify-start')
   })
 
   it('shows only the first latest changelog as latest', async () => {

@@ -17,9 +17,6 @@
         <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportOrders" :disabled="orders.length === 0">
           <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
-        <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
-          <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
-        </Button>
       </div>
     </Teleport>
 
@@ -43,6 +40,12 @@
         <span class="sr-only">交易订单说明</span>
       </TooltipButton>
     </Teleport>
+
+    <CompactDesktopRefreshButton data-testid="order-list-header-refresh" label="刷新交易订单" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshOrders">
+      <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
+        <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+      </Button>
+    </CompactDesktopRefreshButton>
 
     <!-- 筛选和搜索 -->
     <ListSearchToolbar
@@ -220,6 +223,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
+import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
