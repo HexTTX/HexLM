@@ -1,5 +1,5 @@
-export const pageHeaderControlsClass = 'flex w-full flex-wrap items-center justify-end gap-2 min-w-0 sm:w-auto';
-export const pageHeaderActionsClass = 'flex flex-wrap items-center justify-end gap-2 min-w-0 max-sm:w-full max-sm:[&>*]:flex-1';
+export const pageHeaderControlsClass = 'flex w-full flex-wrap items-center justify-start gap-2 min-w-0 xl:w-auto xl:justify-end';
+export const pageHeaderActionsClass = 'flex w-full flex-wrap items-center justify-start gap-2 min-w-0 max-sm:[&>*]:flex-1 sm:w-auto xl:w-auto xl:justify-end';
 
 const pageTabsColumnClass: Record<number, string> = {
   2: 'grid-cols-2',
@@ -12,7 +12,7 @@ export const pageTabsTriggerClass = 'justify-center shrink-0 text-xs sm:text-sm 
 export function pageTabsListClass(itemCount: number): string {
   const columnCount = Math.min(Math.max(itemCount, 2), 4);
   return [
-    'grid h-10 w-full border sm:inline-flex sm:w-auto sm:min-w-max',
+    'grid h-10 w-full border xl:inline-flex xl:w-auto xl:min-w-max',
     pageTabsColumnClass[columnCount] || 'grid-cols-4',
   ].join(' ');
 }

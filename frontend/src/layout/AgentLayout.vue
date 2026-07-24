@@ -35,11 +35,13 @@ import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 
 const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const appStore = useAppStore();
+const { isCompactDesktopViewport } = useAdminViewport();
 
 // 需要显示应用筛选器的模块
 const needsAppFilter = computed(() => {
@@ -285,8 +287,8 @@ onErrorCaptured((error, _instance, info) => {
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏 -->
           <div v-if="activeParentMenu?.children?.length && activeParentMenu.children.length > 1" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
-            <div class="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-start">
-              <Tabs :model-value="route.path" class="w-full min-w-0 max-w-full sm:w-auto">
+            <div data-testid="agent-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" class="flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start">
+              <Tabs :model-value="route.path" class="w-full min-w-0 max-w-full xl:w-auto">
                 <TabsList data-page-tabs-list :class="pageTabsListClass(activeParentMenu.children.length)">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
@@ -303,13 +305,13 @@ onErrorCaptured((error, _instance, info) => {
               <!-- 右侧控件区域 -->
               <div :class="pageHeaderControlsClass">
                 <!-- 应用筛选器 -->
-                <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full items-center gap-2 sm:w-auto">
-                  <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 sm:flex-none">
+                <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full items-center gap-2 xl:w-auto">
+                  <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 xl:flex-none">
                     <Select
                       :model-value="appStore.currentAppId || ''"
                       @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
                     >
-                      <SelectTrigger class="h-8 w-full min-w-0 text-xs sm:w-36">
+                      <SelectTrigger class="h-8 w-full min-w-0 text-xs xl:w-36">
                         <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
                         <SelectValue placeholder="选择应用" />
                       </SelectTrigger>
@@ -325,7 +327,7 @@ onErrorCaptured((error, _instance, info) => {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div v-else-if="appStore.loading" data-app-select-shell class="flex h-8 min-w-0 flex-1 items-center justify-center text-xs text-muted-foreground sm:w-36 sm:flex-none">
+                  <div v-else-if="appStore.loading" data-app-select-shell class="flex h-8 min-w-0 flex-1 items-center justify-center text-xs text-muted-foreground xl:w-36 xl:flex-none">
                     加载中...
                   </div>
                   <div id="app-filter-actions" class="flex shrink-0 items-center gap-1.5 empty:hidden sm:hidden"></div>

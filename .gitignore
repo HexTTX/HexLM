@@ -89,6 +89,7 @@ __pycache__/
 
 # IDE and OS files
 .idea/
+.stfolder/
 *.suo
 *.user
 *.userosscache

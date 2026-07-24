@@ -207,12 +207,15 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'max-w-full',
-      'sm:w-auto'
+      'min-w-0',
+      'sm:flex-1',
+      'xl:w-auto',
+      'xl:flex-none',
     ]))
     expect(wrapper.get('[data-app-select-shell]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'flex-1',
-      'sm:flex-none'
+      'xl:flex-none'
     ]))
     expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
       'empty:hidden',
@@ -223,9 +226,9 @@ describe('MainLayout', () => {
       'grid',
       'w-full',
       'grid-cols-4',
-      'sm:inline-flex',
-      'sm:w-auto',
-      'sm:min-w-max'
+      'xl:inline-flex',
+      'xl:w-auto',
+      'xl:min-w-max'
     ]))
     expect(appStore.currentAppId).toBe('app-1')
 
@@ -233,6 +236,68 @@ describe('MainLayout', () => {
     await wrapper.get('[data-select-app]').trigger('click')
     expect(appStore.currentAppId).toBe('app-2')
     expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps tabs stacked while placing the app selector and commands on a compact desktop row', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(min-width: 640px) and (max-width: 1279px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })))
+
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.get('[data-testid="admin-page-toolbar"]').attributes('data-compact-desktop')).toBe('true')
+    expect(wrapper.get('[data-testid="admin-page-toolbar"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'xl:flex-row',
+      'xl:items-start',
+    ]))
+    expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'xl:inline-flex',
+      'xl:w-auto',
+      'xl:min-w-max',
+    ]))
+    expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'max-w-full',
+      'min-w-0',
+      'sm:flex-1',
+      'xl:w-auto',
+      'xl:flex-none',
+    ]))
+    expect(wrapper.get('[data-app-select-shell]').classes()).toEqual(expect.arrayContaining([
+      'flex-1',
+      'xl:flex-none',
+    ]))
+    expect(wrapper.get('[data-app-select-shell]').find('button').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'xl:w-36',
+    ]))
+    expect(wrapper.get('#page-header-actions').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-auto',
+      'xl:w-auto',
+      'xl:justify-end',
+    ]))
+  })
+
+  it('lets a no-app-filter page action slot fill compact desktop toolbar space', async () => {
+    routerMocks.route.path = '/system/status'
+    routerMocks.route.meta = { title: '系统状态' }
+
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.get('#page-header-actions').classes()).toEqual(expect.arrayContaining([
+      'sm:flex-1',
+      'xl:flex-none',
+    ]))
   })
 
   it('uses the active module switcher as the phone portrait navigation entry', async () => {

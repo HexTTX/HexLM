@@ -176,12 +176,12 @@ describe('AgentLayout', () => {
     expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'max-w-full',
-      'sm:w-auto'
+      'xl:w-auto'
     ]))
     expect(wrapper.get('[data-app-select-shell]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'flex-1',
-      'sm:flex-none'
+      'xl:flex-none'
     ]))
     expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
       'empty:hidden',
@@ -192,9 +192,9 @@ describe('AgentLayout', () => {
       'grid',
       'w-full',
       'grid-cols-2',
-      'sm:inline-flex',
-      'sm:w-auto',
-      'sm:min-w-max'
+      'xl:inline-flex',
+      'xl:w-auto',
+      'xl:min-w-max'
     ]))
     expect(wrapper.text()).toContain('theme:agent')
     expect(appStore.currentAppId).toBe('app-1')
