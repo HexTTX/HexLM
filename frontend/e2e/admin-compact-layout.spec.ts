@@ -581,6 +581,60 @@ test('aligns compact push details to the message grid', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses stable compact columns for sales records', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/sales*', route => route.fulfill({
+    json: {
+      items: [{
+        record_id: 'compact-sales-001',
+        order_no: 'COMPACT-ORDER-20260724-001',
+        buyer_name: 'Compact Buyer',
+        buyer_id: 'compact-buyer',
+        payment_method: 'wechat',
+        payment_channel: '',
+        amount: 39.8,
+        profit: 21.5,
+        commission: 0,
+        status: 'completed',
+        order_type: 'product',
+        product_name: 'Compact Product',
+        created_at: '2026-07-24T03:28:00Z',
+        paid_at: '2026-07-24T03:28:00Z',
+      }],
+      total: 1,
+    },
+  }));
+  await page.goto('/audit/sales');
+
+  const table = page.getByTestId('sales-flow-desktop-table');
+  const row = table.locator('tbody tr').first();
+  const cells = row.locator('td');
+  await expect(row).toBeVisible();
+  expect(await table.evaluate(element => getComputedStyle(element).tableLayout)).toBe('fixed');
+  await expect(cells.nth(5).getByText('已完成')).toBeVisible();
+
+  const [tableBox, recordCellBox, statusCellBox, actionCellBox, actionButtonBox] = await Promise.all([
+    table.boundingBox(),
+    cells.nth(0).boundingBox(),
+    cells.nth(5).boundingBox(),
+    cells.nth(7).boundingBox(),
+    cells.nth(7).getByRole('button', { name: '更多操作' }).boundingBox(),
+  ]);
+  expect(tableBox).not.toBeNull();
+  expect(recordCellBox).not.toBeNull();
+  expect(statusCellBox).not.toBeNull();
+  expect(actionCellBox).not.toBeNull();
+  expect(actionButtonBox).not.toBeNull();
+  expect(recordCellBox!.width / tableBox!.width).toBeCloseTo(0.19, 1);
+  expect(statusCellBox!.width / tableBox!.width).toBeCloseTo(0.08, 1);
+  expect(actionButtonBox!.x + actionButtonBox!.width).toBeLessThanOrEqual(actionCellBox!.x + actionCellBox!.width);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await table.evaluate(element => getComputedStyle(element).tableLayout)).toBe('auto');
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');

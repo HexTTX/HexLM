@@ -313,6 +313,24 @@ describe('SalesFlow', () => {
     expect(headers.indexOf('支付')).toBe(headers.indexOf('金额') - 1)
   })
 
+  it('uses fixed compact desktop columns for admin sales records', async () => {
+    setListViewport(true, 640, 990)
+    setupUser('admin')
+    setupCurrentApp()
+    const wrapper = await mountSalesFlow()
+
+    const table = wrapper.get('[data-testid="sales-flow-desktop-table"]')
+    const compactColumns = wrapper.get('[data-testid="sales-flow-compact-admin-columns"]')
+    const row = recordRow(wrapper, 'ORD-001')
+
+    expect(table.classes()).toEqual(expect.arrayContaining(['table-fixed', 'xl:table-auto']))
+    expect(compactColumns.findAll('col')).toHaveLength(8)
+    expect(row.findAll('td')[0]!.classes()).toEqual(expect.arrayContaining(['px-2', 'xl:px-4']))
+    expect(row.findAll('td')[1]!.get('p').classes()).toContain('truncate')
+    expect(row.findAll('td')[2]!.get('p').classes()).toContain('truncate')
+    expect(row.findAll('td')[5]!.find('.whitespace-nowrap').exists()).toBe(true)
+  })
+
   it('renders mobile admin sales cards with transaction details on demand', async () => {
     setListViewport(false)
     setupUser('admin')

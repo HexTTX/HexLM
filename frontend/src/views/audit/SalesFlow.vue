@@ -203,26 +203,45 @@
     <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
     <div v-if="isDesktopListViewport && (records.length > 0 || loading || loadError)" class="hidden bg-card border border-border rounded-xl overflow-hidden sm:block">
       <div class="overflow-x-auto">
-        <table class="w-full">
+        <table data-testid="sales-flow-desktop-table" class="w-full table-fixed xl:table-auto">
+          <colgroup v-if="isAgent" data-testid="sales-flow-compact-agent-columns" class="xl:hidden">
+            <col class="w-[19%]" />
+            <col class="w-[18%]" />
+            <col class="w-[18%]" />
+            <col class="w-[10%]" />
+            <col class="w-[17%]" />
+            <col class="w-[12%]" />
+            <col class="w-[6%]" />
+          </colgroup>
+          <colgroup v-else data-testid="sales-flow-compact-admin-columns" class="xl:hidden">
+            <col class="w-[19%]" />
+            <col class="w-[16%]" />
+            <col class="w-[15%]" />
+            <col class="w-[10%]" />
+            <col class="w-[14%]" />
+            <col class="w-[8%]" />
+            <col class="w-[12%]" />
+            <col class="w-[6%]" />
+          </colgroup>
           <thead class="bg-muted/50">
             <tr v-if="isAgent">
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">商品</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">数量金额</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">备注</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">商品</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">数量金额</th>
+              <th class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">备注</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
+              <th class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
             </tr>
             <tr v-else>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">记录</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">订单号</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">买家</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">支付</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">金额</th>
-              <th class="px-4 py-3 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider">状态</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">时间</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">操作</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">记录</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">买家</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">支付</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">金额</th>
+              <th class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
+              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
+              <th class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">
@@ -251,30 +270,30 @@
 
             <template v-else-if="isAgent">
               <tr v-for="record in records" :key="record.id || record.order_no" class="hover:bg-muted/30 transition-colors">
-                <td class="px-4 py-4">
-                  <p class="text-sm font-medium text-foreground font-mono">{{ record.order_no }}</p>
-                  <p class="text-xs text-muted-foreground">#{{ record.id }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="truncate text-sm font-medium text-foreground font-mono">{{ record.order_no }}</p>
+                  <p class="truncate text-xs text-muted-foreground">#{{ record.id }}</p>
                 </td>
-                <td class="px-4 py-4">
-                  <p class="text-sm text-foreground">{{ record.product_name || '-' }}</p>
-                  <p class="text-xs text-muted-foreground">{{ getProductTypeLabel(record.product_type) }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="truncate text-sm text-foreground">{{ record.product_name || '-' }}</p>
+                  <p class="truncate text-xs text-muted-foreground">{{ getProductTypeLabel(record.product_type) }}</p>
                 </td>
-                <td class="px-4 py-4">
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
                   <p class="text-sm font-medium text-red-500">-¥{{ Number(record.total_price || 0).toFixed(2) }}</p>
-                  <p class="text-xs text-muted-foreground">数量 {{ record.quantity || 0 }} / 单价 ¥{{ Number(record.unit_price || 0).toFixed(2) }}</p>
+                  <p class="hidden text-xs text-muted-foreground xl:block">数量 {{ record.quantity || 0 }} / 单价 ¥{{ Number(record.unit_price || 0).toFixed(2) }}</p>
                 </td>
-                <td class="px-4 py-4 text-center">
-                  <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+                <td class="px-2 py-3 text-center xl:px-4 xl:py-4">
+                  <Badge class="whitespace-nowrap" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
                 </td>
-                <td class="px-4 py-4 max-w-xs">
+                <td class="px-2 py-3 max-w-xs xl:px-4 xl:py-4">
                   <p class="text-sm text-foreground truncate">{{ record.remark || record.admin_remark || '-' }}</p>
-                  <p v-if="record.admin_remark && record.remark" class="text-xs text-muted-foreground truncate">后台: {{ record.admin_remark }}</p>
+                  <p v-if="record.admin_remark && record.remark" class="hidden text-xs text-muted-foreground truncate xl:block">后台: {{ record.admin_remark }}</p>
                 </td>
-                <td class="px-4 py-4">
-                  <p class="text-sm text-foreground">{{ formatDateTime(record.created_at) }}</p>
-                  <p v-if="record.completed_at" class="text-xs text-muted-foreground">完成 {{ formatDateTime(record.completed_at) }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="whitespace-pre-line text-xs leading-5 text-foreground xl:whitespace-normal xl:text-sm">{{ formatDateTime(record.created_at).replace(' ', '\n') }}</p>
+                  <p v-if="record.completed_at" class="hidden text-xs text-muted-foreground xl:block">完成 {{ formatDateTime(record.completed_at) }}</p>
                 </td>
-                <td class="px-4 py-4 text-right">
+                <td class="px-2 py-3 text-right xl:px-4 xl:py-4">
                   <DropdownMenu>
                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
                       <MoreHorizontal class="w-4 h-4" />
@@ -301,42 +320,42 @@
 
             <template v-else>
               <tr v-for="record in records" :key="record.record_id || record.order_no" class="hover:bg-muted/30 transition-colors">
-                <td class="px-4 py-4">
-                  <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-lg flex items-center justify-center" :class="getOrderTypeStyle(record.order_type).bg">
-                      <component :is="getOrderTypeStyle(record.order_type).icon" class="w-5 h-5" :class="getOrderTypeStyle(record.order_type).text" />
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <div class="flex min-w-0 items-center gap-2 xl:gap-3">
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg xl:h-10 xl:w-10" :class="getOrderTypeStyle(record.order_type).bg">
+                      <component :is="getOrderTypeStyle(record.order_type).icon" class="h-4 w-4 xl:h-5 xl:w-5" :class="getOrderTypeStyle(record.order_type).text" />
                     </div>
-                    <div>
-                      <p class="text-sm font-medium text-foreground font-mono">{{ record.record_id }}</p>
-                      <p class="text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }}</p>
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium text-foreground font-mono" :title="record.record_id">{{ record.record_id }}</p>
+                      <p class="truncate text-xs text-muted-foreground">{{ getOrderTypeLabel(record.order_type) }}</p>
                     </div>
                   </div>
                 </td>
-                <td class="px-4 py-4">
-                  <p class="text-sm text-foreground font-mono">{{ record.order_no || '-' }}</p>
-                  <p class="text-xs text-muted-foreground">{{ record.product_name || '-' }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="truncate text-sm text-foreground font-mono">{{ record.order_no || '-' }}</p>
+                  <p class="truncate text-xs text-muted-foreground">{{ record.product_name || '-' }}</p>
                 </td>
-                <td class="px-4 py-4">
-                  <p class="text-sm text-foreground">{{ record.buyer_name || '-' }}</p>
-                  <p class="text-xs text-muted-foreground">{{ record.buyer_id || '-' }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="truncate text-sm text-foreground">{{ record.buyer_name || '-' }}</p>
+                  <p class="truncate text-xs text-muted-foreground">{{ record.buyer_id || '-' }}</p>
                 </td>
-                <td class="px-4 py-4">
-                  <div class="flex items-center gap-2">
-                    <component :is="getPaymentIcon(record.payment_method, record.payment_channel)" class="w-4 h-4 text-muted-foreground" />
-                    <span class="text-sm text-foreground">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <div class="flex min-w-0 items-center gap-1.5 xl:gap-2">
+                    <component :is="getPaymentIcon(record.payment_method, record.payment_channel)" class="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span class="min-w-0 truncate text-sm text-foreground">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span>
                   </div>
                 </td>
-                <td class="px-4 py-4">
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
                   <p class="text-sm font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</p>
-                  <p class="text-xs text-muted-foreground">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</p>
+                  <p class="hidden text-xs text-muted-foreground xl:block">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</p>
                 </td>
-                <td class="px-4 py-4 text-center">
-                  <Badge :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
+                <td class="px-2 py-3 text-center xl:px-4 xl:py-4">
+                  <Badge class="whitespace-nowrap" :class="getStatusStyle(record.status)">{{ getStatusLabel(record.status) }}</Badge>
                 </td>
-                <td class="px-4 py-4">
-                  <p class="text-sm text-foreground">{{ formatDateTime(record.paid_at || record.created_at) }}</p>
+                <td class="px-2 py-3 xl:px-4 xl:py-4">
+                  <p class="whitespace-pre-line text-xs leading-5 text-foreground xl:whitespace-normal xl:text-sm">{{ formatDateTime(record.paid_at || record.created_at).replace(' ', '\n') }}</p>
                 </td>
-                <td class="px-4 py-4 text-right">
+                <td class="px-2 py-3 text-right xl:px-4 xl:py-4">
                   <DropdownMenu>
                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
                       <MoreHorizontal class="w-4 h-4" />
