@@ -883,8 +883,12 @@ describe('UserList', () => {
     ]))
     expect(wrapper.find('[data-testid="user-avatar-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="user-email-cell"]').classes()).toEqual(expect.arrayContaining([
-      'lg:hidden', 'max-lg:col-span-3', 'max-lg:row-start-2'
+      'lg:hidden', 'max-lg:col-span-3', 'max-lg:row-start-2', 'sm:hidden'
     ]))
+    expect(wrapper.get('[data-testid="user-compact-status-email"]').text()).toContain('alpha@example.com')
+    expect(wrapper.get('[data-testid="user-compact-status-email"]').element.parentElement?.classList).toContain('hidden')
+    expect(wrapper.get('[data-testid="user-compact-status-email"]').element.parentElement?.classList).toContain('sm:flex')
+    expect(wrapper.get('[data-testid="user-compact-status-email"]').element.parentElement?.classList).toContain('lg:hidden')
     expect(wrapper.get('[data-testid="user-avatar-cell"]').classes()).toEqual(expect.arrayContaining([
       'max-lg:col-start-1', 'max-lg:row-start-1'
     ]))
@@ -904,7 +908,7 @@ describe('UserList', () => {
       'lg:hidden'
     ]))
     expect(wrapper.get('[data-testid="user-mobile-actions"]').classes()).toEqual(expect.arrayContaining(['hidden', 'max-lg:flex']))
-    expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-lg:inline-flex']))
+    expect(wrapper.get('[data-testid="user-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining(['max-sm:inline-flex']))
     expect(wrapper.get('[data-testid="user-mobile-contact"]').classes()).toEqual(expect.arrayContaining(['hidden', 'lg:hidden']))
     expect(wrapper.find('[data-testid="user-desktop-summary-panel"]').exists()).toBe(false)
     await wrapper.setProps({ isMobileSummaryExpanded: true })

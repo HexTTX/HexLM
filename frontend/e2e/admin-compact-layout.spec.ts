@@ -317,6 +317,59 @@ test('uses desktop portrait width for the dashboard overview without changing ot
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('moves compact user emails beneath their status badges without changing mobile or wide desktop', async ({ page }) => {
+  await page.route('**/api/v1/license/users*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-user',
+        app_id: 'e2e-app',
+        username: 'E2E User',
+        email: 'e2e@example.com',
+        status: 'active',
+        vip_level: 0,
+        balance_time: 120,
+        balance_points: 20,
+        device_id: 'E2E-DEVICE',
+        created_at: '2026-07-24T00:00:00Z',
+        updated_at: '2026-07-24T00:00:00Z',
+        last_login_at: null,
+      }],
+      total: 1,
+    },
+  }));
+
+  const row = page.getByTestId('license-user-row');
+  const legacyEmail = row.getByTestId('user-email-cell');
+  const compactStatusEmail = row.getByTestId('user-compact-status-email');
+  const compactStatusBadge = row.getByTestId('user-compact-status-badge');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/license/users');
+  await expect(row).toBeVisible();
+  await expect(legacyEmail).toBeVisible();
+  await expect(compactStatusEmail).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await expect(legacyEmail).toBeHidden();
+  await expect(compactStatusEmail).toBeVisible();
+  await expect(compactStatusBadge).toBeVisible();
+  const [compactStatusBadgeBox, compactStatusEmailBox] = await Promise.all([
+    compactStatusBadge.boundingBox(),
+    compactStatusEmail.boundingBox(),
+  ]);
+  expect(compactStatusBadgeBox).not.toBeNull();
+  expect(compactStatusEmailBox).not.toBeNull();
+  expect(compactStatusEmailBox!.y).toBeGreaterThanOrEqual(compactStatusBadgeBox!.y + compactStatusBadgeBox!.height);
+  expect(compactStatusEmailBox!.x + compactStatusEmailBox!.width).toBeCloseTo(compactStatusBadgeBox!.x + compactStatusBadgeBox!.width, 0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(compactStatusEmail).toBeHidden();
+  await expect(row.getByTestId('user-desktop-access')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/cloud/functions');

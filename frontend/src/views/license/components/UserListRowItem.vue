@@ -122,7 +122,7 @@ const handleRowClick = () => {
                 </div>
             </div>
 
-            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-lg:col-span-3 max-lg:col-start-1 max-lg:row-start-2 lg:hidden">
+            <div data-testid="user-email-cell" class="flex min-w-0 items-center text-muted-foreground max-lg:col-span-3 max-lg:col-start-1 max-lg:row-start-2 sm:hidden lg:hidden">
                 <Mail class="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span class="truncate">{{ user.email || '未设置' }}</span>
             </div>
@@ -156,9 +156,21 @@ const handleRowClick = () => {
 
             <div data-testid="user-actions-cell" class="flex justify-end max-lg:col-start-3 max-lg:row-start-1 max-lg:items-start max-lg:gap-1 lg:hidden" @click.stop>
                 <div data-testid="user-mobile-actions" class="hidden items-center justify-end gap-1 max-lg:flex">
+                    <div class="hidden min-w-0 flex-col items-end gap-0.5 sm:flex lg:hidden">
+                        <Badge
+                            data-testid="user-compact-status-badge"
+                            :class="cn('inline-flex h-5 shrink-0 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
+                        >
+                            {{ userStatusConfig[user.status]?.label || user.status }}
+                        </Badge>
+                        <div data-testid="user-compact-status-email" class="flex max-w-40 min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                            <Mail class="h-3 w-3 shrink-0" />
+                            <span class="truncate">{{ user.email || '未设置' }}</span>
+                        </div>
+                    </div>
                     <Badge
                         data-testid="user-mobile-status-badge"
-                        :class="cn('hidden h-5 shrink-0 text-[10px]', 'max-lg:inline-flex', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
+                        :class="cn('hidden h-5 shrink-0 text-[10px]', 'max-sm:inline-flex', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)"
                     >
                         {{ userStatusConfig[user.status]?.label || user.status }}
                     </Badge>
