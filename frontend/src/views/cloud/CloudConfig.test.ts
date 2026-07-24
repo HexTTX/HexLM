@@ -348,14 +348,14 @@ describe('CloudConfig', () => {
     )
   })
 
-  it('uses a local compact desktop grid without measuring the toolbar midpoint', async () => {
+  it('aligns the compact config status divider to the search and filter midpoint', async () => {
     setupCurrentApp()
-    setListViewport(true, 640, 1024)
+    setListViewport(true, 640, 990)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
-        'list-search-field': DOMRect.fromRect({ x: 40, y: 121, width: 660, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 708, y: 121, width: 276, height: 36 }),
-        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 40, y: 174, width: 944, height: 96 })
+        'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 695, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 779, y: 192, width: 192, height: 36 }),
+        'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
     })
@@ -363,12 +363,8 @@ describe('CloudConfig', () => {
     const wrapper = await mountCloudConfig()
 
     const row = wrapper.get('[data-testid="cloud-config-row"]')
-    expect(row.attributes('style')).toBeUndefined()
-    expect(row.classes()).toContain(
-      'sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px]'
-    )
-    expect(row.classes()).toContain(
-      'xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]'
+    expect(row.attributes('style')).toContain(
+      'grid-template-columns: 262px 209px 157px 72px 72px 126px;'
     )
   })
 
@@ -378,7 +374,7 @@ describe('CloudConfig', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 20, y: 121, width: 630, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 658, y: 121, width: 222, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 658, y: 169, width: 222, height: 36 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 20, y: 174, width: 860, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()

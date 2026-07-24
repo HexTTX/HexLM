@@ -501,6 +501,40 @@ test('aligns the compact function status divider to the search and filter midpoi
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns the compact config status divider to the search and filter midpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/cloud/configs*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-config',
+        key: 'compact.status.alignment',
+        value: 'enabled',
+        type: 'string',
+        status: 'active',
+        description: 'Validates compact status alignment',
+        version: 1,
+        updated_at: '2026-07-24T00:00:00Z',
+      }],
+    },
+  }));
+  await page.goto('/cloud/config');
+
+  const row = page.getByTestId('cloud-config-row');
+  const status = row.getByTestId('cloud-config-desktop-status');
+  await expect(row).toBeVisible();
+
+  const [searchBox, filtersBox, statusBox] = await Promise.all([
+    page.getByTestId('list-search-field').boundingBox(),
+    page.getByTestId('list-search-filters').boundingBox(),
+    status.boundingBox(),
+  ]);
+  expect(searchBox).not.toBeNull();
+  expect(filtersBox).not.toBeNull();
+  expect(statusBox).not.toBeNull();
+  expect(statusBox!.x).toBeCloseTo((searchBox!.x + searchBox!.width + filtersBox!.x) / 2, 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');

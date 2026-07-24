@@ -39,7 +39,7 @@ import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -198,7 +198,7 @@ const filteredConfigs = computed(() => {
 });
 
 const syncCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudConfigDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || (!isCompactDesktopViewport.value && !isWideDesktopViewport.value) || !cloudConfigDesktopGridContainerRef.value) {
         cloudConfigDesktopGridStyle.value = {};
         return;
     }
@@ -217,7 +217,27 @@ const syncCloudConfigDesktopGrid = () => {
         return;
     }
 
-    const typeDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const toolbarMidpoint = (searchRect.right + filterRect.left) / 2 - listRect.left;
+
+    if (isCompactDesktopViewport.value) {
+        const typeWidth = 72;
+        const statusWidth = 72;
+        const informationWidth = toolbarMidpoint - typeWidth;
+        const actionsWidth = listRect.width - toolbarMidpoint - statusWidth;
+        if (informationWidth < 420 || actionsWidth < 96) {
+            return;
+        }
+
+        const keyWidth = Math.round(informationWidth * (1.25 / 3));
+        const descriptionWidth = Math.round(informationWidth * (1 / 3));
+        const valueWidth = informationWidth - keyWidth - descriptionWidth;
+        cloudConfigDesktopGridStyle.value = {
+            gridTemplateColumns: `${keyWidth}px ${descriptionWidth}px ${valueWidth}px ${typeWidth}px ${statusWidth}px ${actionsWidth}px`
+        };
+        return;
+    }
+
+    const typeDivider = toolbarMidpoint;
     const statusWidth = 88;
     const typeWidth = 88;
     const informationWidth = typeDivider - statusWidth - typeWidth;
@@ -246,7 +266,7 @@ const scheduleCloudConfigDesktopGridSync = () => {
 };
 
 const observeCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || (!isCompactDesktopViewport.value && !isWideDesktopViewport.value) || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
         return;
     }
 
