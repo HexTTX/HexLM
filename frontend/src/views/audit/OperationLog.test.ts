@@ -372,12 +372,15 @@ describe('OperationLog', () => {
     expect(mobileWrapper.findAll('tbody tr')).toHaveLength(0)
   })
 
-  it('uses operation cards on compact desktop while retaining the wide table', async () => {
+  it('uses aligned operation cards on compact desktop while retaining the wide table', async () => {
     setListViewport(true, 640, 990)
     setupCurrentApp()
     const compactWrapper = await mountOperationLog()
 
-    expect(compactWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(logs.length)
+    const compactCards = compactWrapper.findAll('[data-testid="operation-log-compact-card"]')
+    expect(compactCards).toHaveLength(logs.length)
+    expect(compactCards[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'xl:hidden']))
+    expect(compactCards[0]!.text()).toContain('内容')
     expect(compactWrapper.findAll('tbody tr')).toHaveLength(0)
     compactWrapper.unmount()
 
@@ -385,7 +388,7 @@ describe('OperationLog', () => {
     setupCurrentApp()
     const wideWrapper = await mountOperationLog()
 
-    expect(wideWrapper.findAll('[data-testid="operation-log-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.findAll('[data-testid="operation-log-compact-card"]')).toHaveLength(0)
     expect(wideWrapper.findAll('tbody tr')).toHaveLength(logs.length)
   })
 

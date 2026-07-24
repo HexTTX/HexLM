@@ -232,6 +232,7 @@
             @keydown.enter.prevent="toggleLogDetail(log.log_id)"
             @keydown.space.prevent="toggleLogDetail(log.log_id)"
           >
+            <div class="sm:hidden">
             <div class="flex min-w-0 items-start gap-2">
               <div class="min-w-0 flex-1">
                 <div class="flex min-w-0 items-center gap-2">
@@ -277,6 +278,34 @@
                 </div>
               </div>
               <p v-if="log.error" class="break-words rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-500">{{ log.error }}</p>
+            </div>
+            </div>
+
+            <div data-testid="operation-log-compact-card" class="hidden sm:block xl:hidden">
+              <div class="flex min-w-0 items-center gap-2">
+                <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
+                  {{ getModuleLabel(log.module) }}
+                </Badge>
+                <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
+                <div class="flex shrink-0 items-center gap-1 text-xs" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                  <component :is="log.success ? CheckCircle : XCircle" class="h-3.5 w-3.5" />
+                  <span>{{ log.success ? '成功' : '失败' }}</span>
+                </div>
+                <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
+                  <Eye class="h-3.5 w-3.5" />
+                </TooltipButton>
+                <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+              </div>
+              <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+                <div data-testid="operation-log-compact-detail-row" class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">内容</span><span class="min-w-0 flex-1 truncate text-right">{{ log.detail || '-' }}</span></div>
+                <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">操作人</span><span class="min-w-0 flex-1 truncate text-right">{{ getOperatorLabel(log) }}</span></div>
+                <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(log.created_at) }}</span></div>
+              </div>
+              <div v-if="expandedLogId === log.log_id" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
+                <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">目标 ID</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ log.target_id || '-' }}</span></div>
+                <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">IP 地址</span><IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="min-w-0 flex-1 truncate text-right" /></div>
+                <div v-if="log.error" class="col-span-2 flex min-w-0 items-center gap-2 text-red-500"><span class="shrink-0">错误</span><span class="min-w-0 flex-1 truncate text-right">{{ log.error }}</span></div>
+              </div>
             </div>
           </div>
         </div>

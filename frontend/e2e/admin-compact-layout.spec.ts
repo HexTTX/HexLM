@@ -726,7 +726,7 @@ test('uses aligned script error cards on compact desktop', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('uses operation cards on compact desktop', async ({ page }) => {
+test('uses aligned operation cards on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/logs/operation*', route => route.fulfill({
     json: {
@@ -751,10 +751,22 @@ test('uses operation cards on compact desktop', async ({ page }) => {
   }));
   await page.goto('/audit/logs');
 
-  const cards = page.getByTestId('operation-log-mobile-card');
+  const cards = page.getByTestId('operation-log-compact-card');
+  const detailRow = page.getByTestId('operation-log-compact-detail-row');
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Reset a user password from compact desktop verification');
   await expect(page.getByTestId('operation-log-table-header')).toHaveCount(0);
+
+  const [detailRowBox, labelBox, valueBox] = await Promise.all([
+    detailRow.boundingBox(),
+    detailRow.locator('span').first().boundingBox(),
+    detailRow.locator('span').last().boundingBox(),
+  ]);
+  expect(detailRowBox).not.toBeNull();
+  expect(labelBox).not.toBeNull();
+  expect(valueBox).not.toBeNull();
+  expect(labelBox!.x).toBeLessThan(valueBox!.x);
+  expect(valueBox!.x + valueBox!.width).toBeCloseTo(detailRowBox!.x + detailRowBox!.width, 0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
