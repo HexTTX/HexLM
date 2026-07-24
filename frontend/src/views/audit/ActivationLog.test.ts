@@ -303,12 +303,15 @@ describe('ActivationLog', () => {
     expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toContain('xl:inline-flex')
   })
 
-  it('uses activation cards on compact desktop while retaining the wide table', async () => {
+  it('uses aligned activation cards on compact desktop while retaining the wide table', async () => {
     setListViewport(true, 640, 990)
     setupCurrentApp()
     const compactWrapper = await mountActivationLog()
 
-    expect(compactWrapper.findAll('[data-testid="activation-log-mobile-card"]')).toHaveLength(records.length)
+    const compactCards = compactWrapper.findAll('[data-testid="activation-log-compact-card"]')
+    expect(compactCards).toHaveLength(records.length)
+    expect(compactCards[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'xl:hidden']))
+    expect(compactCards[0]!.text()).toContain('充值')
     expect(compactWrapper.find('[data-testid="activation-log-desktop-table"]').exists()).toBe(false)
     compactWrapper.unmount()
 
@@ -316,7 +319,7 @@ describe('ActivationLog', () => {
     setupCurrentApp()
     const wideWrapper = await mountActivationLog()
 
-    expect(wideWrapper.findAll('[data-testid="activation-log-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.findAll('[data-testid="activation-log-compact-card"]')).toHaveLength(0)
     expect(wideWrapper.find('[data-testid="activation-log-desktop-table"]').exists()).toBe(true)
   })
 

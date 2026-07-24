@@ -309,6 +309,7 @@ onMounted(() => {
                 @keydown.enter.prevent="toggleRecordDetail(record.log_id)"
                 @keydown.space.prevent="toggleRecordDetail(record.log_id)"
             >
+                <div class="sm:hidden">
                 <div class="flex min-w-0 items-start gap-2">
                     <div class="min-w-0 flex-1">
                         <code class="block truncate text-sm font-mono font-medium text-foreground">{{ record.card_code }}</code>
@@ -347,6 +348,29 @@ onMounted(() => {
                             <p class="text-muted-foreground">IP 地址</p>
                             <IPLocationText :ip="record.ip" :location="record.location" :carrier="record.carrier" class="mt-0.5 block truncate" />
                         </div>
+                    </div>
+                </div>
+                </div>
+
+                <div data-testid="activation-log-compact-card" class="hidden sm:block xl:hidden">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <code class="min-w-0 flex-1 truncate font-mono text-sm font-medium text-foreground">{{ record.card_code }}</code>
+                        <Badge variant="secondary" class="shrink-0 whitespace-nowrap text-[10px]">{{ getActivationSourceLabel(record.source) }}</Badge>
+                        <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(record)">
+                            <Eye class="h-3.5 w-3.5" />
+                        </TooltipButton>
+                        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedRecordId === record.log_id }" />
+                    </div>
+                    <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+                        <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">用户</span><span class="min-w-0 flex-1 truncate text-right">{{ record.username || '-' }} · {{ record.license_user_id || '-' }}</span></div>
+                        <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">类型</span><span class="min-w-0 flex-1 truncate text-right">{{ getCardTypeLabel(record.card_type) }}</span></div>
+                        <div data-testid="activation-log-compact-value-row" class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">充值</span><span class="min-w-0 flex-1 truncate text-right"><template v-if="record.time_value">时长 +{{ record.time_value }} 分钟</template><template v-if="record.time_value && record.points_value"> / </template><template v-if="record.points_value">点数 +{{ record.points_value }} 点</template><template v-if="!record.time_value && !record.points_value">-</template></span></div>
+                        <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(record.created_at) }}</span></div>
+                    </div>
+                    <div v-if="expandedRecordId === record.log_id" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
+                        <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">激活前</span><span class="min-w-0 flex-1 truncate text-right">时长 {{ record.before_time }} / 点数 {{ record.before_points }}</span></div>
+                        <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">激活后</span><span class="min-w-0 flex-1 truncate text-right">时长 {{ record.after_time }} / 点数 {{ record.after_points }}</span></div>
+                        <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">IP 地址</span><IPLocationText :ip="record.ip" :location="record.location" :carrier="record.carrier" class="min-w-0 flex-1 truncate text-right" /></div>
                     </div>
                 </div>
             </div>

@@ -630,7 +630,7 @@ test('uses aligned compact cards for sales records', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('uses activation cards on compact desktop', async ({ page }) => {
+test('uses aligned activation cards on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/logs/activation*', route => route.fulfill({
     json: {
@@ -654,9 +654,21 @@ test('uses activation cards on compact desktop', async ({ page }) => {
   }));
   await page.goto('/audit/activations');
 
-  const cards = page.getByTestId('activation-log-mobile-card');
+  const cards = page.getByTestId('activation-log-compact-card');
+  const valueRow = page.getByTestId('activation-log-compact-value-row');
   await expect(cards).toHaveCount(1);
   await expect(page.getByTestId('activation-log-desktop-table')).toHaveCount(0);
+
+  const [valueRowBox, labelBox, valueBox] = await Promise.all([
+    valueRow.boundingBox(),
+    valueRow.locator('span').first().boundingBox(),
+    valueRow.locator('span').last().boundingBox(),
+  ]);
+  expect(valueRowBox).not.toBeNull();
+  expect(labelBox).not.toBeNull();
+  expect(valueBox).not.toBeNull();
+  expect(labelBox!.x).toBeLessThan(valueBox!.x);
+  expect(valueBox!.x + valueBox!.width).toBeCloseTo(valueRowBox!.x + valueRowBox!.width, 0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
