@@ -259,6 +259,64 @@ test('keeps dashboard and system status responsive across all admin viewport tie
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses desktop portrait width for the dashboard overview without changing other viewport tiers', async ({ page }) => {
+  const dashboardPage = page.getByTestId('dashboard-overview-page');
+  const dashboardGrid = page.getByTestId('dashboard-overview-grid');
+  const regionLayout = page.getByTestId('dashboard-region-map-panel').locator('..');
+  const regionList = regionLayout.locator(':scope > div').nth(0);
+  const regionMap = page.getByTestId('dashboard-region-map-panel');
+  const chartGrid = page.getByTestId('dashboard-chart-grid');
+  const userStatusCard = chartGrid.locator(':scope > *').nth(0);
+  const requestTrendCard = chartGrid.locator(':scope > *').nth(1);
+  const appListCard = page.getByTestId('dashboard-app-list-card');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/overview');
+  await expect(regionMap).toBeVisible();
+  expect(await gridColumnCount(page, 'dashboard-overview-grid')).toBe(1);
+  expect(await regionLayout.evaluate(element => getComputedStyle(element).flexDirection)).toBe('column');
+  expect(await gridColumnCount(page, 'dashboard-chart-grid')).toBe(1);
+  expect(await dashboardPage.evaluate(element => getComputedStyle(element).overflowY)).toBe('auto');
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  const [compactRegionListBox, compactRegionMapBox, compactUserStatusBox, compactRequestTrendBox, compactChartGridBox, compactAppListBox] = await Promise.all([
+    regionList.boundingBox(),
+    regionMap.boundingBox(),
+    userStatusCard.boundingBox(),
+    requestTrendCard.boundingBox(),
+    chartGrid.boundingBox(),
+    appListCard.boundingBox(),
+  ]);
+  expect(await gridColumnCount(page, 'dashboard-overview-grid')).toBe(1);
+  expect(await regionLayout.evaluate(element => getComputedStyle(element).flexDirection)).toBe('row');
+  expect(await gridColumnCount(page, 'dashboard-chart-grid')).toBe(3);
+  expect(await dashboardPage.evaluate(element => getComputedStyle(element).overflowY)).toBe('auto');
+  expect(compactRegionListBox).not.toBeNull();
+  expect(compactRegionMapBox).not.toBeNull();
+  expect(compactUserStatusBox).not.toBeNull();
+  expect(compactRequestTrendBox).not.toBeNull();
+  expect(compactChartGridBox).not.toBeNull();
+  expect(compactAppListBox).not.toBeNull();
+  expect(compactRegionMapBox!.x).toBeGreaterThanOrEqual(compactRegionListBox!.x + compactRegionListBox!.width);
+  expect(compactRequestTrendBox!.x).toBeGreaterThanOrEqual(compactUserStatusBox!.x + compactUserStatusBox!.width);
+  expect(Math.abs(compactRequestTrendBox!.y - compactUserStatusBox!.y)).toBeLessThanOrEqual(1);
+  expect(compactAppListBox!.y).toBeGreaterThanOrEqual(compactChartGridBox!.y + compactChartGridBox!.height);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideDashboardGridColumns, wideAppListBox, wideRegionCardBox] = await Promise.all([
+    gridColumnCount(page, 'dashboard-overview-grid'),
+    appListCard.boundingBox(),
+    page.getByTestId('dashboard-region-card').boundingBox(),
+  ]);
+  expect(wideDashboardGridColumns).toBe(10);
+  expect(wideAppListBox).not.toBeNull();
+  expect(wideRegionCardBox).not.toBeNull();
+  expect(wideAppListBox!.x).toBeGreaterThanOrEqual(wideRegionCardBox!.x + wideRegionCardBox!.width);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/cloud/functions');

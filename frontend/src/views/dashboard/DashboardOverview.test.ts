@@ -265,26 +265,28 @@ describe('DashboardOverview', () => {
 
     expect(wrapper.get('[data-testid="dashboard-overview-page"]').classes()).toEqual(expect.arrayContaining([
       'overflow-y-auto',
-      'md:overflow-hidden',
+      'xl:overflow-hidden',
       'p-3',
       'md:p-4'
     ]))
     expect(wrapper.get('[data-testid="dashboard-overview-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'gap-3',
-      'md:gap-4',
+      'sm:gap-4',
+      'xl:flex-1',
       'xl:grid-cols-10'
     ]))
+    expect(wrapper.get('[data-testid="dashboard-region-map-panel"]').element.parentElement?.classList).toContain('sm:flex-row')
     expect(wrapper.get('[data-testid="dashboard-region-card"]').classes()).toEqual(expect.arrayContaining([
       'min-h-[420px]',
-      'md:min-h-[520px]',
+      'sm:min-h-[360px]',
       'xl:min-h-0'
     ]))
     expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'gap-3',
-      'xl:h-[220px]',
-      'xl:grid-cols-3'
+      'sm:h-[220px]',
+      'sm:grid-cols-3'
     ]))
     expect(wrapper.get('[data-testid="dashboard-app-list-card"]').classes()).toEqual(expect.arrayContaining([
       'min-h-[320px]',
@@ -292,7 +294,7 @@ describe('DashboardOverview', () => {
     ]))
   })
 
-  it('reserves the horizontal region map layout for wide desktop', async () => {
+  it('reserves the horizontal region map layout for desktop', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
 
@@ -306,8 +308,8 @@ describe('DashboardOverview', () => {
     expect(mapPanel.classes()).toEqual(expect.arrayContaining([
       'h-[250px]',
       'min-h-[240px]',
-      'xl:h-full',
-      'xl:min-h-[220px]'
+      'sm:h-full',
+      'sm:min-h-[220px]'
     ]))
     expect(mapPanel.classes()).not.toContain('md:min-h-[320px]')
   })
