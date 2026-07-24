@@ -1,6 +1,34 @@
 <template>
   <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-3 md:p-4 flex flex-col gap-3 md:gap-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
+      <Select v-if="isCompactDesktopViewport" v-model="scopeFilter">
+        <SelectTrigger
+          data-testid="operation-log-compact-scope-filter-select"
+          class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
+          aria-label="筛选日志范围"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent data-testid="operation-log-compact-scope-filter-content">
+          <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
+            {{ opt.l }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Select v-if="isCompactDesktopViewport" v-model="moduleFilter">
+        <SelectTrigger
+          data-testid="operation-log-compact-module-filter-select"
+          class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
+          aria-label="筛选模块"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent data-testid="operation-log-compact-module-filter-content">
+          <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
+            {{ opt.l }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
       <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
@@ -56,14 +84,14 @@
         <Select v-model="scopeFilter">
           <SelectTrigger
             data-testid="operation-log-scope-filter-select-desktop"
-            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex sm:w-auto"
+            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
             aria-label="筛选日志范围"
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent
             data-testid="operation-log-scope-filter-content-desktop"
-            class="hidden sm:block"
+            class="hidden xl:block"
           >
             <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
               {{ opt.l }}
@@ -92,14 +120,14 @@
         <Select v-model="moduleFilter">
           <SelectTrigger
             data-testid="operation-log-module-filter-select-desktop"
-            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex sm:w-auto"
+            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
             aria-label="筛选模块"
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent
             data-testid="operation-log-module-filter-content-desktop"
-            class="hidden sm:block"
+            class="hidden xl:block"
           >
             <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
               {{ opt.l }}
@@ -582,6 +610,7 @@ import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
@@ -654,6 +683,7 @@ type OperationLogScope = 'all' | 'app' | 'global';
 const appStore = useAppStore();
 const toast = useToast();
 const { isDesktopListViewport } = useListViewport();
+const { isCompactDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 

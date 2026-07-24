@@ -57,6 +57,11 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
+    if (path === '/api/v1/logs/operation') {
+      await route.fulfill({ json: { items: [], total: 0 } });
+      return;
+    }
+
     if (path === '/api/v1/cloud/functions') {
       await route.fulfill({
         json: {
@@ -378,5 +383,46 @@ test('keeps activation log search and source filter aligned on compact desktop',
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(sourceSelect).toBeHidden();
   await expect(sourceChip).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('moves operation log scope and module filters before export on compact desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/audit/logs');
+
+  const exportButton = page.locator('#page-header-actions button').filter({ hasText: '导出' });
+  const compactScopeFilter = page.getByTestId('operation-log-compact-scope-filter-select');
+  const compactModuleFilter = page.getByTestId('operation-log-compact-module-filter-select');
+  await expect(page.getByTestId('operation-log-page')).toBeVisible();
+  await expect(exportButton).toBeVisible();
+  await expect(compactScopeFilter).toBeVisible();
+  await expect(compactModuleFilter).toBeVisible();
+
+  const [exportBox, scopeBox, moduleBox] = await Promise.all([
+    exportButton.boundingBox(),
+    compactScopeFilter.boundingBox(),
+    compactModuleFilter.boundingBox(),
+  ]);
+  expect(exportBox).not.toBeNull();
+  expect(scopeBox).not.toBeNull();
+  expect(moduleBox).not.toBeNull();
+  expect(moduleBox!.x).toBeGreaterThanOrEqual(scopeBox!.x + scopeBox!.width);
+  expect(exportBox!.x).toBeGreaterThanOrEqual(moduleBox!.x + moduleBox!.width);
+  expect(Math.abs(scopeBox!.y + scopeBox!.height / 2 - (moduleBox!.y + moduleBox!.height / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(moduleBox!.y + moduleBox!.height / 2 - (exportBox!.y + exportBox!.height / 2))).toBeLessThanOrEqual(1);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(compactScopeFilter).toHaveCount(0);
+  await expect(compactModuleFilter).toHaveCount(0);
+  await expect(page.getByTestId('operation-log-scope-filter-select-desktop')).toBeVisible();
+  await expect(page.getByTestId('operation-log-module-filter-select-desktop')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(compactScopeFilter).toHaveCount(0);
+  await expect(compactModuleFilter).toHaveCount(0);
+  await expect(page.getByTestId('operation-log-scope-filter-select')).toBeVisible();
+  await expect(page.getByTestId('operation-log-module-filter-select')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });

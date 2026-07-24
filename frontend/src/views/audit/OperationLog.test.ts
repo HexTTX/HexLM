@@ -106,12 +106,21 @@ const logs = [
 const todayStartDate = '2026-05-18'
 const todayEndDate = '2026-05-18'
 
-function setListViewport(isDesktop: boolean) {
+function setListViewport(isDesktop: boolean, breakpoint = 640, viewportWidth?: number) {
+  const desktopQuery = `(min-width: ${breakpoint}px)`
+  const mobileQuery = `(max-width: ${breakpoint - 1}px)`
+  const width = viewportWidth ?? (isDesktop ? 1280 : breakpoint - 1)
+
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
     value: vi.fn((query: string) => ({
-      matches: query === '(min-width: 640px)' ? isDesktop : query === '(max-width: 639px)' ? !isDesktop : false,
+      matches:
+        query === desktopQuery ? width >= breakpoint :
+        query === mobileQuery ? width < breakpoint :
+        query === '(min-width: 640px) and (max-width: 1279px)' ? width >= 640 && width < 1280 :
+        query === '(min-width: 1280px)' ? width >= 1280 :
+        false,
       media: query,
       onchange: null,
       addEventListener: () => undefined,
@@ -363,7 +372,7 @@ describe('OperationLog', () => {
     expect(mobileWrapper.findAll('tbody tr')).toHaveLength(0)
   })
 
-  it('adapts operation log toolbar actions and filters for mobile only', async () => {
+  it('adapts operation log toolbar actions and filters by viewport', async () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
 
@@ -379,12 +388,33 @@ describe('OperationLog', () => {
     expect(mobileExportButton.classList.contains('w-8')).toBe(true)
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
-    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
-    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-auto']))
+    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'xl:w-auto']))
+    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'xl:w-auto']))
     expect(wrapper.get('[data-testid="operation-log-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="operation-log-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
     expect(wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+  })
+
+  it('moves scope and module filters before export on compact desktop', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const wrapper = await mountOperationLog()
+
+    const exportButton = teleportedButtonByText('导出')
+    const compactScopeFilter = document.querySelector<HTMLElement>('#page-header-actions [data-testid="operation-log-compact-scope-filter-select"]')
+    const compactModuleFilter = document.querySelector<HTMLElement>('#page-header-actions [data-testid="operation-log-compact-module-filter-select"]')
+
+    expect(compactScopeFilter).not.toBeNull()
+    expect(compactModuleFilter).not.toBeNull()
+    expect(compactScopeFilter?.classList.contains('xl:hidden')).toBe(true)
+    expect(compactModuleFilter?.classList.contains('xl:hidden')).toBe(true)
+    expect(compactScopeFilter!.compareDocumentPosition(compactModuleFilter!) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(compactModuleFilter!.compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(scopeDesktopTrigger(wrapper).classes()).toContain('xl:flex')
+    expect(moduleDesktopTrigger(wrapper).classes()).toContain('xl:flex')
   })
 
   it('stacks operation log mobile filters into scope and search rows', async () => {
@@ -408,10 +438,10 @@ describe('OperationLog', () => {
 
     expect(wrapper.get('[data-testid="operation-log-scope-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
     expect(wrapper.get('[data-testid="operation-log-module-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
-    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
-    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
-    expect(scopeDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
-    expect(moduleDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
+    expect(scopeDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'xl:flex']))
+    expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'xl:flex']))
+    expect(scopeDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'xl:block']))
+    expect(moduleDesktopOptions(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'xl:block']))
     expect(wrapper.get('[data-testid="operation-log-scope-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
     expect(wrapper.get('[data-testid="operation-log-module-filter-content"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-[--reka-select-trigger-width]']))
   })
