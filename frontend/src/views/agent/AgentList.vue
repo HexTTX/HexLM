@@ -40,7 +40,7 @@ import { accountPasswordMaxLength, validateAccountPassword } from '@/utils/passw
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -407,7 +407,7 @@ const showHelp = () => {
     <div v-else class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
+        <Teleport v-if="!isCompactDesktopViewport" to="#page-header-actions">
             <div class="flex w-full items-center gap-2 sm:w-auto">
                 <Button
                     v-if="filteredAgents.length > 0"
@@ -473,6 +473,17 @@ const showHelp = () => {
                     :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
                     {{ opt.l }}
                 </button>
+            </template>
+            <template #actions>
+                <Button
+                    v-if="isCompactDesktopViewport && filteredAgents.length > 0"
+                    data-testid="agent-list-compact-add-button"
+                    size="sm"
+                    class="hidden h-9 text-xs sm:inline-flex xl:hidden"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
+                </Button>
             </template>
         </ListSearchToolbar>
 

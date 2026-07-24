@@ -279,6 +279,25 @@ describe('AgentList', () => {
     expect(wrapper.text()).not.toContain('配置代理商基本信息、等级和授权应用')
   })
 
+  it('moves the add agent action after filters on compact desktop', async () => {
+    setListViewport(true, 640, 990)
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    expect(document.querySelector('#page-header-actions [data-testid="agent-list-desktop-add-button"]')).toBeNull()
+
+    const filters = wrapper.get('[data-testid="list-search-filters"]')
+    const compactAddButton = wrapper.get<HTMLButtonElement>('[data-testid="agent-list-compact-add-button"]')
+    expect(compactAddButton.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex', 'xl:hidden']))
+    expect(filters.element.compareDocumentPosition(compactAddButton.element) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    await compactAddButton.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="agent-edit-dialog"]').exists()).toBe(true)
+  })
+
   it('reloads agents with keyword and status filters', async () => {
     setupAppStore()
     const wrapper = await mountAgentList()
