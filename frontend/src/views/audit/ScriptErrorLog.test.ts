@@ -284,7 +284,7 @@ describe('ScriptErrorLog', () => {
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
     const secondCard = cards[1]!
-    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('支付脚本异常')
     expect(firstCard.text()).toContain('异常')
     expect(firstCard.text()).toContain('payment')
@@ -302,6 +302,23 @@ describe('ScriptErrorLog', () => {
     await secondCard.trigger('click')
     expect(wrapper.text()).not.toContain('Error: 支付失败')
     expect(secondCard.text()).toContain('license.js')
+  })
+
+  it('uses error cards on compact desktop while retaining the wide table', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const compactWrapper = await mountScriptErrorLog()
+
+    expect(compactWrapper.findAll('[data-testid="script-error-mobile-card"]')).toHaveLength(logs.length)
+    expect(compactWrapper.find('[data-testid="script-error-desktop-table"]').exists()).toBe(false)
+    compactWrapper.unmount()
+
+    setListViewport(true, 640, 1280)
+    setupCurrentApp()
+    const wideWrapper = await mountScriptErrorLog()
+
+    expect(wideWrapper.findAll('[data-testid="script-error-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.find('[data-testid="script-error-desktop-table"]').exists()).toBe(true)
   })
 
   it('adapts script error toolbar actions and filters for mobile only', async () => {

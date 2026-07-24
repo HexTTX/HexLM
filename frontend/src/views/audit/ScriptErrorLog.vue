@@ -30,7 +30,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
-import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import api from '@/lib/axios';
@@ -74,7 +74,7 @@ const PAGE_SIZE = 20;
 
 const toast = useToast();
 const appStore = useAppStore();
-const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -376,11 +376,11 @@ onMounted(async () => {
 
     <ListEmptyState v-if="!hasActiveApp" :icon="AlertTriangle" message="暂无数据，请先创建应用" compact />
 
-    <div v-else-if="loading" class="py-12 sm:hidden">
+    <div v-else-if="loading" class="py-12 xl:hidden">
       <ListEmptyState :icon="AlertTriangle" message="正在加载脚本错误日志" compact />
     </div>
 
-    <div v-else-if="loadError && logs.length === 0" class="py-12 sm:hidden">
+    <div v-else-if="loadError && logs.length === 0" class="py-12 xl:hidden">
       <ListEmptyState :icon="AlertTriangle" :message="loadError" compact>
         <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
           <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
@@ -389,16 +389,16 @@ onMounted(async () => {
       </ListEmptyState>
     </div>
 
-    <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="sm:hidden" />
+    <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
 
-    <div v-else-if="!isDesktopListViewport" class="space-y-2 sm:hidden">
+    <div v-else-if="!isWideDesktopViewport" class="space-y-2 xl:hidden">
       <div
         v-for="log in logs"
         :key="log.id"
         data-testid="script-error-mobile-card"
         role="button"
         tabindex="0"
-        class="w-full overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+        class="w-full overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleErrorDetail(log.id)"
         @keydown.enter.prevent="toggleErrorDetail(log.id)"
         @keydown.space.prevent="toggleErrorDetail(log.id)"
@@ -457,7 +457,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <Card v-if="isDesktopListViewport && (loading || loadError || logs.length > 0)" class="hidden shadow-none border-muted sm:block">
+    <Card v-if="isWideDesktopViewport && (loading || loadError || logs.length > 0)" class="hidden shadow-none border-muted xl:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
         <table data-testid="script-error-desktop-table" class="w-full">

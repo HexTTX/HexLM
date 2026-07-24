@@ -670,6 +670,43 @@ test('uses activation cards on compact desktop', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses script error cards on compact desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/logs/script-errors*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 1,
+        app_id: 'e2e-app',
+        license_user_id: 'compact-user-001',
+        username: 'Compact User',
+        level: 'error',
+        module: 'payment',
+        error_code: 'PAY-500',
+        message: 'Payment script failed in compact desktop verification',
+        file_name: 'payment.js',
+        line_no: 42,
+        column_no: 7,
+        device_id: 'compact-device-001',
+        client_version: '3.6.1',
+        created_at: '2026-07-24T03:28:00Z',
+      }],
+      total: 1,
+    },
+  }));
+  await page.goto('/audit/script-errors');
+
+  const cards = page.getByTestId('script-error-mobile-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Payment script failed in compact desktop verification');
+  await expect(page.getByTestId('script-error-desktop-table')).toHaveCount(0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByTestId('script-error-desktop-table')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');
