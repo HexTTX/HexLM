@@ -635,6 +635,41 @@ test('uses stable compact columns for sales records', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses activation cards on compact desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/logs/activation*', route => route.fulfill({
+    json: {
+      items: [{
+        log_id: 'compact-activation-001',
+        card_code: 'COMPACT-ACTIVATION-CARD-001',
+        card_type: 'time',
+        license_user_id: 'compact-user-001',
+        username: 'Compact User',
+        time_value: 1440,
+        points_value: 0,
+        before_time: 0,
+        before_points: 0,
+        after_time: 1440,
+        after_points: 0,
+        source: 'manual',
+        created_at: '2026-07-24T03:28:00Z',
+      }],
+      total: 1,
+    },
+  }));
+  await page.goto('/audit/activations');
+
+  const cards = page.getByTestId('activation-log-mobile-card');
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByTestId('activation-log-desktop-table')).toHaveCount(0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByTestId('activation-log-desktop-table')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');

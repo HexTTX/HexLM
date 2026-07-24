@@ -244,7 +244,7 @@ describe('ActivationLog', () => {
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
     const secondCard = cards[1]!
-    expect(firstCard.classes()).toContain('sm:hidden')
+    expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('CARD-001')
     expect(firstCard.text()).toContain('HexUser')
     expect(firstCard.text()).toContain('ID: license-user-1')
@@ -301,6 +301,23 @@ describe('ActivationLog', () => {
     expect(toolbar?.classList.contains('sm:flex-nowrap')).toBe(true)
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('xl:hidden')
     expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toContain('xl:inline-flex')
+  })
+
+  it('uses activation cards on compact desktop while retaining the wide table', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+    const compactWrapper = await mountActivationLog()
+
+    expect(compactWrapper.findAll('[data-testid="activation-log-mobile-card"]')).toHaveLength(records.length)
+    expect(compactWrapper.find('[data-testid="activation-log-desktop-table"]').exists()).toBe(false)
+    compactWrapper.unmount()
+
+    setListViewport(true, 640, 1280)
+    setupCurrentApp()
+    const wideWrapper = await mountActivationLog()
+
+    expect(wideWrapper.findAll('[data-testid="activation-log-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.find('[data-testid="activation-log-desktop-table"]').exists()).toBe(true)
   })
 
   it('reloads records with keyword and source filters', async () => {

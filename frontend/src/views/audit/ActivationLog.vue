@@ -21,7 +21,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
-import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getActivationSourceLabel, getCardTypeLabel } from '@/utils/displayLabels';
@@ -30,7 +30,7 @@ import api from '@/lib/axios';
 
 const toast = useToast();
 const appStore = useAppStore();
-const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -297,14 +297,14 @@ onMounted(() => {
 
         <ListEmptyState v-if="!appStore.currentAppId" :icon="CreditCard" message="暂无数据，请先创建应用" compact />
 
-        <div v-else-if="records.length > 0 && !isDesktopListViewport" class="space-y-2 sm:hidden">
+        <div v-else-if="records.length > 0 && !isWideDesktopViewport" class="space-y-2 xl:hidden">
             <div
                 v-for="record in records"
                 :key="record.log_id"
                 data-testid="activation-log-mobile-card"
                 role="button"
                 tabindex="0"
-                class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 sm:hidden"
+                class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
                 @click="toggleRecordDetail(record.log_id)"
                 @keydown.enter.prevent="toggleRecordDetail(record.log_id)"
                 @keydown.space.prevent="toggleRecordDetail(record.log_id)"
@@ -351,8 +351,8 @@ onMounted(() => {
                 </div>
             </div>
         </div>
-        <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground sm:hidden">暂无数据</div>
-        <Card v-if="isDesktopListViewport && (records.length > 0 || loading || loadError)" class="hidden shadow-none border-muted sm:block">
+        <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground xl:hidden">暂无数据</div>
+        <Card v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="hidden shadow-none border-muted xl:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table data-testid="activation-log-desktop-table" class="w-full">
