@@ -1362,9 +1362,9 @@ onUnmounted(() => {
         <div v-else-if="app" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 space-y-3 animate-in fade-in duration-300">
 
             <Tabs :modelValue="currentTab" class="w-full">
-                <div data-testid="app-config-heading-group" class="sm:inline-grid sm:grid-cols-1">
+                <div data-testid="app-config-heading-group" class="xl:inline-grid xl:grid-cols-1">
                     <!-- 终端标识 -->
-                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 sm:w-full">
+                    <div data-testid="app-config-identity" class="flex flex-row items-center gap-2 opacity-70 mb-2 xl:w-full">
                         <div data-testid="app-config-title-row" class="flex flex-1 min-w-0 items-center gap-2">
                             <Settings2 class="w-4 h-4 shrink-0 text-primary" />
                             <h2 class="min-w-0 truncate text-xs font-bold tracking-widest uppercase">配置管理: {{ form.name }}</h2>
@@ -1372,8 +1372,8 @@ onUnmounted(() => {
                         <Badge data-testid="app-config-app-id" variant="secondary" class="max-w-[8rem] shrink-0 truncate font-mono text-[10px] h-4">{{ app.app_id }}</Badge>
                     </div>
 
-                    <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
-                    <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border sm:inline-flex sm:w-auto sm:min-w-max">
+                    <div data-testid="app-config-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 xl:overflow-visible">
+                    <TabsList data-testid="app-config-tabs-list" class="grid h-10 w-full grid-cols-4 border xl:inline-flex xl:w-auto xl:min-w-max">
                         <TabsTrigger value="basic" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all" @click="switchTab('basic')">
                             <Zap class="w-4 h-4 mr-1 sm:mr-2" /> 基础配置
                         </TabsTrigger>
@@ -1390,7 +1390,7 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <TabsContent value="basic" class="grid lg:grid-cols-2 gap-4 items-start mt-0">
+                <TabsContent value="basic" data-testid="app-config-basic-layout" class="grid xl:grid-cols-2 gap-4 items-start mt-0">
                     <div class="space-y-4 flex flex-col">
                         <AppBusinessConfigCard
                             :name="form.name"
@@ -1434,7 +1434,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- Security Tab -->
-                <TabsContent value="security" class="grid lg:grid-cols-2 gap-4 mt-0">
+                <TabsContent value="security" data-testid="app-config-security-layout" class="grid xl:grid-cols-2 gap-4 mt-0">
                     <AppDeviceSecurityCard
                         :captcha-options="captchaOptions"
                         :captcha-scenes="captchaScenesList"
@@ -1506,7 +1506,7 @@ onUnmounted(() => {
                 </TabsContent>
 
                 <!-- Trial Tab -->
-                <TabsContent value="trial" class="grid lg:grid-cols-2 gap-4 mt-0">
+                <TabsContent value="trial" data-testid="app-config-trial-layout" class="grid xl:grid-cols-2 gap-4 mt-0">
                     <AppTrialConfigCard
                         :allow-trial="allowTrialChecked"
                         :trial-time="form.trial_time"

@@ -351,12 +351,12 @@ describe('AppInfo', () => {
       'overflow-x-hidden'
     ]))
     expect(wrapper.get('[data-testid="app-config-heading-group"]').classes()).toEqual(expect.arrayContaining([
-      'sm:inline-grid',
-      'sm:grid-cols-1'
+      'xl:inline-grid',
+      'xl:grid-cols-1'
     ]))
     expect(wrapper.get('[data-testid="app-config-identity"]').classes()).toEqual(expect.arrayContaining([
       'flex-row',
-      'sm:w-full'
+      'xl:w-full'
     ]))
     expect(wrapper.get('[data-testid="app-config-title-row"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
@@ -367,15 +367,16 @@ describe('AppInfo', () => {
     ]))
     expect(wrapper.get('[data-testid="app-config-tabs-scroll"]').classes()).toEqual(expect.arrayContaining([
       'overflow-x-auto',
-      'sm:overflow-visible'
+      'xl:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="app-config-tabs-list"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'w-full',
       'grid-cols-4',
-      'sm:inline-flex',
-      'sm:w-auto'
+      'xl:inline-flex',
+      'xl:w-auto'
     ]))
+    expect(wrapper.get('[data-testid="app-config-basic-layout"]').classes()).toContain('xl:grid-cols-2')
     expect(wrapper.get('[data-testid="app-business-fields-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
       'sm:grid-cols-2'

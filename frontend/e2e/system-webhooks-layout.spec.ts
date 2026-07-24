@@ -60,14 +60,24 @@ test.beforeEach(async ({ page }) => {
   await mockAuthenticatedAdminSession(page);
 });
 
-test('keeps the webhooks workspace desktop-only at the xl breakpoint', async ({ page }) => {
-  await page.setViewportSize({ width: 1279, height: 900 });
+test('keeps the webhooks workspace stacked below xl and aligned on wide desktops', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/system/settings?tab=webhooks');
   await expect(page.getByTestId('webhook-channel-panel')).toBeVisible();
 
+  const mobileLayout = await readWebhooksLayout(page);
+  expect(mobileLayout.direction).toBe('column');
+  expect(mobileLayout.scrollWidth).toBe(mobileLayout.clientWidth);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  const compactLayout = await readWebhooksLayout(page);
+  expect(compactLayout.direction).toBe('column');
+  expect(compactLayout.scrollWidth).toBe(compactLayout.clientWidth);
+
+  await page.setViewportSize({ width: 1279, height: 900 });
   expect((await readWebhooksLayout(page)).direction).toBe('column');
 
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   const desktopLayout = await readWebhooksLayout(page);
 
   expect(desktopLayout.direction).toBe('row');
