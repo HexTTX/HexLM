@@ -20,11 +20,13 @@ import {
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
 import api from '@/lib/axios';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useToast } from '@/composables/useToast';
 import { getErrorMessage } from '@/utils/errors';
 import type { Component } from 'vue';
 
 const toast = useToast();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 
 const isRefreshing = ref(false);
 const refreshChangelog = async () => {
@@ -337,23 +339,47 @@ const handleDelete = async () => {
     <!-- Teleport 页面操作到 MainLayout（defer 等待目标渲染） -->
     <Teleport to="#page-header-actions" defer>
         <Button
-            v-if="canManageChangelog"
+            v-if="canManageChangelog && isWideDesktopViewport"
             size="sm"
-            class="hidden h-8 text-xs md:inline-flex"
+            class="hidden h-8 text-xs xl:inline-flex"
             @click="openPublishDialog"
         >
             <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
         </Button>
         <Button
+            v-if="isWideDesktopViewport"
             size="sm"
             variant="outline"
-            class="hidden h-8 text-xs md:inline-flex"
+            class="hidden h-8 text-xs xl:inline-flex"
             data-testid="system-changelog-refresh"
             :disabled="isRefreshing"
             @click="refreshChangelog"
         >
             <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
         </Button>
+    </Teleport>
+
+    <Teleport v-if="isCompactDesktopViewport" to="#page-footer-actions" defer>
+        <div class="flex w-full items-center justify-between">
+            <Button
+                v-if="canManageChangelog"
+                size="sm"
+                class="h-8 text-xs"
+                @click="openPublishDialog"
+            >
+                <Plus class="w-3.5 h-3.5 mr-1.5" /> 发布日志
+            </Button>
+            <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs"
+                data-testid="system-changelog-footer-refresh"
+                :disabled="isRefreshing"
+                @click="refreshChangelog"
+            >
+                <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
+            </Button>
+        </div>
     </Teleport>
 
     <div data-testid="system-changelog-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">

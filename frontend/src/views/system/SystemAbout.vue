@@ -6,17 +6,19 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TooltipButton } from '@/components/ui/button';
 import {
     Info, Shield, Zap, Globe, Users, ExternalLink,
     Github, Mail, MessageCircle, FileText, Code2, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import type { Component } from 'vue';
 
 const router = useRouter();
 const toast = useToast();
+const { isCompactDesktopViewport } = useAdminViewport();
 
 // 图标映射
 const iconMap: Record<string, Component> = {
@@ -131,6 +133,19 @@ onMounted(() => {
         </div>
 
         <template v-else>
+            <Teleport v-if="isCompactDesktopViewport" to="#app-header-actions" defer>
+                <TooltipButton
+                    data-testid="system-about-header-refresh"
+                    label="刷新系统信息"
+                    variant="ghost"
+                    size="icon"
+                    :disabled="isRefreshing"
+                    @click="refreshAboutInfo"
+                >
+                    <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
+                </TooltipButton>
+            </Teleport>
+
             <!-- Logo & 基本信息 -->
             <Card class="shadow-none border-muted">
                 <CardContent data-testid="system-about-hero-content" class="p-4 md:p-6">
@@ -151,7 +166,7 @@ onMounted(() => {
                                     </div>
                                     <p class="text-sm text-muted-foreground md:text-base">专业的软件授权管理平台，为您的软件产品提供安全、高效的授权验证解决方案。</p>
                                 </div>
-                                <Button data-testid="system-about-refresh" variant="outline" size="sm" class="hidden h-8 text-xs shrink-0 md:inline-flex" :disabled="isRefreshing" @click="refreshAboutInfo">
+                                <Button v-if="!isCompactDesktopViewport" data-testid="system-about-refresh" variant="outline" size="sm" class="hidden h-8 text-xs shrink-0 md:inline-flex" :disabled="isRefreshing" @click="refreshAboutInfo">
                                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" />
                                     刷新
                                 </Button>

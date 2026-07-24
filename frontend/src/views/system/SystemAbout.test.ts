@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SystemAbout from './SystemAbout.vue'
 import api from '@/lib/axios'
+import { setListViewport } from '@/test/listViewport'
 
 const toast = {
   success: vi.fn(),
@@ -74,6 +75,8 @@ describe('SystemAbout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    document.body.innerHTML = '<div id="app-header-actions"></div>'
+    setListViewport(true, 640, 1280)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     openSpy = vi.fn()
     vi.stubGlobal('open', openSpy)
@@ -92,6 +95,7 @@ describe('SystemAbout', () => {
     expect(wrapper.get('[data-testid="system-about-hero-content"]').classes()).toEqual(expect.arrayContaining(['p-4', 'md:p-6']))
     expect(wrapper.get('[data-testid="system-about-hero-layout"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
     expect(wrapper.get('[data-testid="system-about-refresh"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:inline-flex']))
+    expect(document.querySelector('#app-header-actions')?.childElementCount).toBe(0)
     expect(wrapper.get('[data-testid="system-about-meta-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:flex']))
     expect(wrapper.get('[data-testid="system-about-feature-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:grid-cols-4']))
     expect(wrapper.get('[data-testid="system-about-tech-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
@@ -148,6 +152,28 @@ describe('SystemAbout', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('system/about')
     expect(wrapper.text()).toContain('v3.3.1')
     expect(wrapper.text()).toContain('构建号: 20260518.002')
+    expect(toast.success).toHaveBeenCalledWith('系统信息已刷新')
+  })
+
+  it('moves refresh to the top bar as an icon button on compact desktop', async () => {
+    setListViewport(true, 640, 990)
+    const wrapper = await mountSystemAbout()
+    mockedApiGet.mockClear()
+
+    expect(wrapper.find('[data-testid="system-about-refresh"]').exists()).toBe(false)
+
+    const headerRefresh = document.querySelector<HTMLButtonElement>('[data-testid="system-about-header-refresh"]')
+    expect(headerRefresh).not.toBeNull()
+    expect(headerRefresh?.getAttribute('aria-label')).toBe('刷新系统信息')
+    expect(headerRefresh?.classList.contains('h-9')).toBe(true)
+    expect(headerRefresh?.classList.contains('w-9')).toBe(true)
+    expect(headerRefresh?.classList.contains('hover:bg-accent')).toBe(true)
+    expect(headerRefresh?.classList.contains('border')).toBe(false)
+
+    headerRefresh?.click()
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('system/about')
     expect(toast.success).toHaveBeenCalledWith('系统信息已刷新')
   })
 

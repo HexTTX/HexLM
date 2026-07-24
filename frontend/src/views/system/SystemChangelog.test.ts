@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SystemChangelog from './SystemChangelog.vue'
 import api from '@/lib/axios'
+import { setListViewport } from '@/test/listViewport'
 
 const toast = {
   success: vi.fn(),
@@ -169,6 +170,7 @@ function changeDescriptionInput(wrapper: ReturnType<typeof mount>, index = 0) {
 describe('SystemChangelog', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
+    setListViewport(true, 640, 1280)
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-18T10:00:00Z'))
     vi.clearAllMocks()
@@ -191,11 +193,13 @@ describe('SystemChangelog', () => {
     const refreshButton = document.body.querySelector('[data-testid="system-changelog-refresh"]') as HTMLElement | null
     expect(refreshButton).not.toBeNull()
     expect(refreshButton?.className).toContain('hidden')
-    expect(refreshButton?.className).toContain('md:inline-flex')
+    expect(refreshButton?.className).toContain('xl:inline-flex')
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 1 } })
 
     const headerActions = document.querySelector('#page-header-actions')
     expect(Array.from(headerActions?.querySelectorAll('button') ?? []).map(button => button.textContent?.trim())).toEqual(['发布日志', '刷新'])
+    const footerActions = document.querySelector('#page-footer-actions')
+    expect(Array.from(footerActions?.querySelectorAll('button') ?? [])).toHaveLength(0)
     expect(wrapper.text()).toContain('版本总数')
     expect(wrapper.text()).toContain('新功能')
     expect(wrapper.text()).toContain('问题修复')
@@ -224,6 +228,19 @@ describe('SystemChangelog', () => {
     expect(wrapper.find('[data-testid="changelog-version-3.3.0"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="changelog-version-3.2.0"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('强化认证链路')
+  })
+
+  it('moves changelog actions from the compact desktop header to footer edges', async () => {
+    setListViewport(true, 640, 990)
+
+    await mountSystemChangelog()
+
+    const headerActions = document.querySelector('#page-header-actions')
+    expect(Array.from(headerActions?.querySelectorAll('button') ?? [])).toHaveLength(0)
+
+    const footerActions = document.querySelector('#page-footer-actions')
+    expect(Array.from(footerActions?.querySelectorAll('button') ?? []).map(button => button.textContent?.trim())).toEqual(['发布日志', '刷新'])
+    expect(footerActions?.firstElementChild?.className).toContain('justify-between')
   })
 
   it('shows only the first latest changelog as latest', async () => {
