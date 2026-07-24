@@ -473,6 +473,21 @@ describe('CloudPush', () => {
     expect(rows[1]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('计划时间')
   })
 
+  it('aligns compact desktop accordion details to the message grid', async () => {
+    setListViewport(true, 640, 990)
+    setupCurrentApp()
+
+    const wrapper = await mountCloudPush()
+    const row = wrapper.get('[data-testid="cloud-push-desktop-row"]')
+    await row.trigger('click')
+
+    const details = row.get('[data-testid="cloud-push-desktop-details"]')
+    expect(details.classes()).toContain(
+      'sm:grid-cols-[minmax(180px,1.5fr)_minmax(120px,1fr)_70px_48px_48px_48px_48px_112px]'
+    )
+    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).not.toContain('-translate-x-1/4')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setListViewport(false)
     setupCurrentApp()

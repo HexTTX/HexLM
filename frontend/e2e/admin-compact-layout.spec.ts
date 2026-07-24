@@ -535,6 +535,52 @@ test('aligns the compact config status divider to the search and filter midpoint
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns compact push details to the message grid', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/cloud/pushes*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-push',
+        title: 'Compact detail alignment',
+        content: 'Validates the expanded push layout',
+        data: '{"source":"e2e"}',
+        type: 'notification',
+        target_type: 'all',
+        target_value: '',
+        status: 'sent',
+        total_count: 1,
+        success_count: 1,
+        read_count: 1,
+        fail_count: 0,
+        scheduled_at: null,
+        sent_at: '2026-07-24T00:00:00Z',
+        created_at: '2026-07-24T00:00:00Z',
+      }],
+    },
+  }));
+  await page.goto('/cloud/push');
+
+  const row = page.getByTestId('cloud-push-desktop-row');
+  await expect(row).toBeVisible();
+  await row.click({ position: { x: 16, y: 16 } });
+
+  const details = row.getByTestId('cloud-push-desktop-details');
+  const sentAt = details.getByTestId('cloud-push-desktop-sent-at');
+  await expect(details).toBeVisible();
+  const [rowBox, sentAtBox, rowColumns, detailColumns] = await Promise.all([
+    row.boundingBox(),
+    sentAt.boundingBox(),
+    row.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+    details.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+  ]);
+  expect(rowBox).not.toBeNull();
+  expect(sentAtBox).not.toBeNull();
+  expect(rowColumns).toHaveLength(8);
+  expect(detailColumns).toEqual(rowColumns);
+  expect(sentAtBox!.x).toBeCloseTo(rowBox!.x + rowColumns.slice(0, 3).reduce((sum, width) => sum + width, 0), 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/docs/api');
