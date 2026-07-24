@@ -441,6 +441,26 @@ describe('CardList', () => {
     )
   })
 
+  it('aligns the compact card type divider to the search and filter midpoint', async () => {
+    setupStores('admin', 'app-1')
+    setListViewport(true, 640, 990)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 333, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 415, y: 192, width: 456, height: 36 }),
+        'card-desktop-manage-button': DOMRect.fromRect({ x: 880, y: 192, width: 91, height: 36 }),
+        'card-list-rows': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCardList()
+
+    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 337px 160px 72px 289px 40px;'
+    )
+  })
+
   it('wraps card list management inline controls in transitions', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()

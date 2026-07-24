@@ -43,7 +43,7 @@ const toast = useToast();
 const { copy } = useClipboard();
 const appStore = useAppStore();
 const userStore = useUserStore();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -114,7 +114,7 @@ const generateForm = ref({
 });
 
 const syncCardDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cardListRowsRef.value) {
+    if (typeof window === 'undefined' || (!isCompactDesktopViewport.value && !isWideDesktopViewport.value) || !cardListRowsRef.value) {
         cardDesktopGridStyle.value = {};
         return;
     }
@@ -134,7 +134,24 @@ const syncCardDesktopGrid = () => {
         return;
     }
 
-    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const toolbarMidpoint = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    if (isCompactDesktopViewport.value) {
+        const benefitWidth = 160;
+        const statusWidth = 72;
+        const actionsWidth = 40;
+        const lifecycleWidth = listRect.width - toolbarMidpoint - benefitWidth - statusWidth - actionsWidth;
+        if (toolbarMidpoint < 190 || lifecycleWidth < 150) {
+            cardDesktopGridStyle.value = {};
+            return;
+        }
+
+        cardDesktopGridStyle.value = {
+            gridTemplateColumns: `${toolbarMidpoint}px ${benefitWidth}px ${statusWidth}px ${lifecycleWidth}px ${actionsWidth}px`
+        };
+        return;
+    }
+
+    const statusDivider = toolbarMidpoint;
     const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
     const statusWidth = 72;
     const variableWidth = statusDivider - statusWidth;

@@ -370,6 +370,52 @@ test('moves compact user emails beneath their status badges without changing mob
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns the compact card type divider to the search and filter midpoint', async ({ page }) => {
+  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
+    json: { login_mode: 'card', cloud_enabled: true },
+  }));
+  await page.route('**/api/v1/license/cards*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-card',
+        app_id: 'e2e-app',
+        code: 'E2E-CARD-0001',
+        type: 'time',
+        usage_type: 'login',
+        status: 'unused',
+        time_value: 43200,
+        points_value: 0,
+        created_at: '2026-07-24T00:00:00Z',
+        updated_at: '2026-07-24T00:00:00Z',
+        expires_at: '2027-07-24T00:00:00Z',
+      }],
+      total: 1,
+    },
+  }));
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/license/cards');
+  const rowGrid = page.getByTestId('card-row-grid');
+  await expect(rowGrid).toBeVisible();
+
+  const [searchBox, filtersBox, rowGridBox, gridColumns] = await Promise.all([
+    page.getByTestId('list-search-field').boundingBox(),
+    page.getByTestId('list-search-filters').boundingBox(),
+    rowGrid.boundingBox(),
+    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+  ]);
+  expect(searchBox).not.toBeNull();
+  expect(filtersBox).not.toBeNull();
+  expect(rowGridBox).not.toBeNull();
+  expect(gridColumns).toHaveLength(5);
+  expect(rowGridBox!.x + gridColumns[0]!).toBeCloseTo(
+    (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
+    0,
+  );
+  expect(gridColumns[2]).toBeCloseTo(72, 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/cloud/functions');
