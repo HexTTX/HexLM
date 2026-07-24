@@ -28,10 +28,12 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -83,7 +85,6 @@ const statusFilter = ref<PromotionStatusFilter>('all');
 const expandedMobilePromotionId = ref<string | null>(null);
 const promotionDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const promotionDesktopGridStyle = ref<Record<string, string>>({});
-const promotionDesktopBreakpoint = 640;
 let promotionDesktopGridObserver: ResizeObserver | null = null;
 let promotionDesktopGridObservedTargets: HTMLElement[] = [];
 let promotionDesktopGridFrame: number | null = null;
@@ -118,7 +119,7 @@ const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: 
 const filteredPromotions = computed(() => promotions.value);
 
 const syncPromotionDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < promotionDesktopBreakpoint || !promotionDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !promotionDesktopGridContainerRef.value) {
         promotionDesktopGridStyle.value = {};
         return;
     }
@@ -163,7 +164,7 @@ const schedulePromotionDesktopGridSync = () => {
 };
 
 const observePromotionDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < promotionDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !promotionDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !promotionDesktopGridContainerRef.value) return;
 
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');

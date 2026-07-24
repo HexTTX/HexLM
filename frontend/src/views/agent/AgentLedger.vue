@@ -26,6 +26,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { useToast } from '@/composables/useToast';
 import { formatDateTime } from '@/utils/formatters';
@@ -36,6 +37,7 @@ import api from '@/lib/axios';
 const appStore = useAppStore();
 const toast = useToast();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -200,13 +202,12 @@ const toggleDesktopLedger = (record: AgentLedgerRecord) => {
     expandedDesktopLedgerId.value = expandedDesktopLedgerId.value === recordId ? null : recordId;
 };
 const ledgerDesktopGridStyle = ref<Record<string, string>>({});
-const ledgerDesktopBreakpoint = 640;
 let ledgerDesktopGridObserver: ResizeObserver | null = null;
 let ledgerDesktopGridObservedTargets: HTMLElement[] = [];
 let ledgerDesktopGridFrame: number | null = null;
 
 const syncLedgerDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < ledgerDesktopBreakpoint) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value) {
         if (Object.keys(ledgerDesktopGridStyle.value).length > 0) {
             ledgerDesktopGridStyle.value = {};
         }
@@ -248,7 +249,13 @@ const scheduleLedgerDesktopGridSync = () => {
 };
 
 const syncAndObserveLedgerDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < ledgerDesktopBreakpoint) return;
+    if (typeof window === 'undefined') return;
+    if (!isWideDesktopViewport.value) {
+        ledgerDesktopGridStyle.value = {};
+        ledgerDesktopGridObserver?.disconnect();
+        ledgerDesktopGridObservedTargets = [];
+        return;
+    }
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;

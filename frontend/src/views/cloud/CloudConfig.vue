@@ -32,11 +32,13 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const appStore = useAppStore();
+const { isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -91,7 +93,6 @@ const searchQuery = ref('');
 const statusFilter = ref<ConfigStatusFilter>('all');
 const cloudConfigDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const cloudConfigDesktopGridStyle = ref<Record<string, string>>({});
-const cloudConfigDesktopBreakpoint = 640;
 let cloudConfigDesktopGridObserver: ResizeObserver | null = null;
 let cloudConfigDesktopGridObservedTargets: HTMLElement[] = [];
 let cloudConfigDesktopGridFrame: number | null = null;
@@ -196,7 +197,7 @@ const filteredConfigs = computed(() => {
 });
 
 const syncCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || !cloudConfigDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudConfigDesktopGridContainerRef.value) {
         cloudConfigDesktopGridStyle.value = {};
         return;
     }
@@ -244,7 +245,7 @@ const scheduleCloudConfigDesktopGridSync = () => {
 };
 
 const observeCloudConfigDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudConfigDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudConfigDesktopGridContainerRef.value) {
         return;
     }
 
@@ -530,7 +531,7 @@ onUnmounted(() => {
                         :key="config.id"
                         data-testid="cloud-config-row"
                         :style="cloudConfigDesktopGridStyle"
-                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px] sm:items-center sm:gap-0 sm:p-0"
+                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px] sm:items-center sm:gap-0 sm:p-0 xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]"
                     >
                         <div class="min-w-0 space-y-1.5 sm:hidden">
                             <div data-testid="cloud-config-mobile-header" class="flex min-w-0 items-start justify-between gap-3">

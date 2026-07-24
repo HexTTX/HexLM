@@ -34,6 +34,7 @@ import type { Card as CardItem } from '@/types';
 import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import api from '@/lib/axios';
 import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 
@@ -41,6 +42,7 @@ const toast = useToast();
 const { copy } = useClipboard();
 const appStore = useAppStore();
 const userStore = useUserStore();
+const { isWideDesktopViewport } = useAdminViewport();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -96,7 +98,7 @@ const hasAppHeaderActions = typeof document !== 'undefined' && document.getEleme
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
-const cardDesktopGridClass = 'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
+const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
 const cardListRowsRef = ref<HTMLElement | null>(null);
 const cardDesktopGridStyle = ref<Record<string, string>>({});
 const dialogFieldLabelClass = 'block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100 sm:text-muted-foreground';
@@ -111,7 +113,7 @@ const generateForm = ref({
 });
 
 const syncCardDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 1024 || !cardListRowsRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cardListRowsRef.value) {
         cardDesktopGridStyle.value = {};
         return;
     }

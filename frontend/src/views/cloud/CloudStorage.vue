@@ -19,6 +19,7 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -35,6 +36,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -221,7 +223,7 @@ const filteredFiles = computed(() => {
 });
 
 const syncCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 640 || !cloudStorageDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudStorageDesktopGridContainerRef.value) {
         cloudStorageDesktopGridStyle.value = {};
         return;
     }
@@ -254,7 +256,7 @@ const scheduleCloudStorageDesktopGridSync = () => {
 };
 
 const observeCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 640 || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;
@@ -595,7 +597,7 @@ onUnmounted(() => {
             <Card v-if="isDesktopListViewport" data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
                 <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
-                        <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
+                        <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[minmax(200px,1.4fr)_80px_minmax(160px,1fr)_64px_64px_90px_56px] xl:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
                             <div class="min-w-0 px-3 py-2">
                                 <div class="flex min-w-0 items-center gap-2.5">
                                     <div :class="cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-md', getCategoryMeta(file.category).bg)">

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { setListViewport } from '@/test/listViewport'
 import PromotionList from './PromotionList.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -326,7 +327,7 @@ describe('PromotionList', () => {
 
   it('aligns the desktop promotion amount divider to the search and filter midpoint', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),

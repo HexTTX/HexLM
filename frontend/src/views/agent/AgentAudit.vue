@@ -3,6 +3,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } fro
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -30,6 +31,7 @@ import { formatDateTime } from '@/utils/formatters';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -179,13 +181,12 @@ const viewingRecord = ref<AgentAuditRecord | null>(null);
 const expandedDesktopRecordId = ref<string | null>(null);
 const exporting = ref(false);
 const auditDesktopGridStyle = ref<Record<string, string>>({});
-const auditDesktopBreakpoint = 640;
 let auditDesktopGridObserver: ResizeObserver | null = null;
 let auditDesktopGridObservedTargets: HTMLElement[] = [];
 let auditDesktopGridFrame: number | null = null;
 
 const syncAuditDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < auditDesktopBreakpoint) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value) {
         auditDesktopGridStyle.value = {};
         return;
     }
@@ -222,7 +223,13 @@ const scheduleAuditDesktopGridSync = () => {
 };
 
 const syncAndObserveAuditDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < auditDesktopBreakpoint) return;
+    if (typeof window === 'undefined') return;
+    if (!isWideDesktopViewport.value) {
+        auditDesktopGridStyle.value = {};
+        auditDesktopGridObserver?.disconnect();
+        auditDesktopGridObservedTargets = [];
+        return;
+    }
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;

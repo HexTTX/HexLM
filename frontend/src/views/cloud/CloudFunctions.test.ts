@@ -324,10 +324,9 @@ describe('CloudFunctions', () => {
     expect(firstCard.get('[data-testid="cloud-function-desktop-stats"]').classes()).toContain('sm:grid')
   })
 
-  it('uses compact desktop accordion rows with an aligned action divider', async () => {
+  it('uses the wide desktop action divider while preserving desktop accordion rows', async () => {
     setListViewport(true)
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),

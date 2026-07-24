@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { setListViewport } from '@/test/listViewport'
 import SessionMonitor from './SessionMonitor.vue'
 import IPLocationText from '@/components/IPLocationText.vue'
 import UserIdentity from '@/components/UserIdentity.vue'
@@ -163,15 +164,7 @@ describe('SessionMonitor', () => {
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="page-footer-actions"></div>'
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(max-width: 639px)',
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn()
-      }))
-    })
+    setListViewport(false)
     mockSessionResponses()
     mockedApiPost.mockResolvedValue({ data: {} })
   })
@@ -254,7 +247,8 @@ describe('SessionMonitor', () => {
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:grid',
-      'sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]',
+      'sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_40px]',
+      'xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]',
       'sm:gap-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
@@ -331,7 +325,7 @@ describe('SessionMonitor', () => {
 
   it('aligns the desktop status and action divider to the search and filter midpoint', async () => {
     setupCurrentApp('app-1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),

@@ -21,6 +21,7 @@ import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from 
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getLicenseUserStatusLabel } from '@/utils/displayLabels';
@@ -31,6 +32,7 @@ import api from '@/lib/axios';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 
 // 接口（匹配后端 Compensation 模型）
 interface CompensationRecord {
@@ -348,7 +350,7 @@ const showHelp = () => {
 };
 
 const syncCompensationDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 1024 || !compensationDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !compensationDesktopGridContainerRef.value) {
         compensationDesktopGridStyle.value = {};
         return;
     }
@@ -399,6 +401,9 @@ watch([searchQuery, statusFilter], () => debouncedLoadRecords());
 watch(records, () => {
     void nextTick(syncCompensationDesktopGrid);
 }, { flush: 'post' });
+watch(isWideDesktopViewport, () => {
+    void nextTick(syncCompensationDesktopGrid);
+});
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 onMounted(() => {
@@ -467,14 +472,14 @@ onUnmounted(() => {
 
         <div
             data-testid="compensation-toolbar"
-            class="flex items-center gap-2 sm:flex-row"
+            class="flex flex-wrap items-center gap-2 sm:flex-row"
             :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
         >
-            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:flex-1">
+            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 max-xl:w-full max-xl:flex-none sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 max-xl:w-full max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
                         data-testid="compensation-status-filter-select"
@@ -545,7 +550,7 @@ onUnmounted(() => {
                         <div
                             data-testid="compensation-desktop-main"
                             :style="compensationDesktopGridStyle"
-                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px] sm:divide-x"
+                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px] sm:divide-x xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]"
                         >
                             <div data-testid="compensation-desktop-user" class="min-w-0 p-3 sm:py-2">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />

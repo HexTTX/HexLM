@@ -122,6 +122,26 @@ function setupCurrentApp(currentAppId: string | null = 'app-1') {
   appStore.setCurrentApp(currentAppId)
 }
 
+function setAdminViewport(width: number) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches:
+        (query === '(min-width: 640px)' && width >= 640) ||
+        (query === '(min-width: 640px) and (max-width: 1279px)' && width >= 640 && width < 1280) ||
+        (query === '(min-width: 1280px)' && width >= 1280),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }),
+  })
+}
+
 function mockCompensationResponses(items = records) {
   mockedApiGet.mockImplementation((url: string) => {
     if (url === 'compensations') {
@@ -253,6 +273,7 @@ describe('CompensationRecord', () => {
 
   it('aligns the desktop status action divider to the search and filter midpoint', async () => {
     setupCurrentApp('app-1')
+    setAdminViewport(1280)
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
@@ -268,6 +289,29 @@ describe('CompensationRecord', () => {
     expect(wrapper.get('[data-testid="compensation-desktop-main"]').attributes('style')).toContain(
       'grid-template-columns: 314px 201px 301px 88px 295px;'
     )
+  })
+
+  it('uses a local grid without reading toolbar geometry below the wide desktop boundary', async () => {
+    setupCurrentApp('app-1')
+    setAdminViewport(1100)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1100 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'compensation-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 800, height: 36 }),
+        'compensation-status-filters': DOMRect.fromRect({ x: 872, y: 121, width: 291, height: 36 }),
+        'compensation-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1099, height: 110 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCompensationRecord()
+    const row = wrapper.get('[data-testid="compensation-desktop-main"]')
+
+    expect(row.attributes('style') ?? '').not.toContain('grid-template-columns:')
+    expect(row.classes()).toEqual(expect.arrayContaining([
+      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px]',
+      'xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]'
+    ]))
   })
 
   it('loads compensation records and renders rows', async () => {
@@ -344,7 +388,8 @@ describe('CompensationRecord', () => {
     expect(desktopCards).toHaveLength(3)
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-main"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'sm:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]',
+      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px]',
+      'xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]',
       'sm:divide-x'
     ]))
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-user"]').classes()).toContain('sm:py-2')

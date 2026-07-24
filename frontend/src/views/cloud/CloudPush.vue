@@ -21,6 +21,7 @@ import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from 
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -37,6 +38,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -112,7 +114,6 @@ const expandedMobileMessageId = ref<string | null>(null);
 const expandedDesktopMessageId = ref<string | null>(null);
 const cloudPushDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const cloudPushDesktopGridStyle = ref<Record<string, string>>({});
-const cloudPushDesktopBreakpoint = 640;
 let cloudPushDesktopGridObserver: ResizeObserver | null = null;
 let cloudPushDesktopGridObservedTargets: HTMLElement[] = [];
 let cloudPushDesktopGridFrame: number | null = null;
@@ -262,7 +263,7 @@ const toggleDesktopMessage = (messageId: string) => {
 };
 
 const syncCloudPushDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudPushDesktopBreakpoint || !cloudPushDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudPushDesktopGridContainerRef.value) {
         cloudPushDesktopGridStyle.value = {};
         return;
     }
@@ -308,7 +309,7 @@ const scheduleCloudPushDesktopGridSync = () => {
 };
 
 const observeCloudPushDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudPushDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudPushDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudPushDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     const configButton = document.querySelector<HTMLElement>('[data-testid="cloud-push-config-button"]');
@@ -827,7 +828,7 @@ onUnmounted(() => {
                             data-testid="cloud-push-desktop-row"
                             :style="cloudPushDesktopGridStyle"
                             :aria-expanded="expandedDesktopMessageId === msg.id"
-                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:py-0', msg.status === 'failed' && 'bg-destructive/[0.02]')"
+                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(180px,1.5fr)_minmax(120px,1fr)_70px_48px_48px_48px_48px_112px] sm:py-0', msg.status === 'failed' && 'bg-destructive/[0.02]')"
                             @click="toggleDesktopMessage(msg.id)"
                         >
                             <div class="min-w-0 px-3 py-2">

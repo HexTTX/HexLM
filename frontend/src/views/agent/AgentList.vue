@@ -20,6 +20,7 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
 import type { Agent, AgentStatus } from '@/types';
 import { agentLevelConfig, agentStatusConfig } from '@/types';
@@ -38,6 +39,7 @@ import { accountPasswordMaxLength, validateAccountPassword } from '@/utils/passw
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -167,7 +169,6 @@ const viewingAgent = ref<Agent | null>(null);
 const saving = ref(false);
 const expandedDesktopAgentId = ref<string | null>(null);
 const agentDesktopGridStyle = ref<Record<string, string>>({});
-const agentDesktopBreakpoint = 640;
 let agentDesktopGridObserver: ResizeObserver | null = null;
 let agentDesktopGridObservedTargets: HTMLElement[] = [];
 let agentDesktopGridFrame: number | null = null;
@@ -178,7 +179,7 @@ const toggleDesktopAgent = (agentId: string) => {
 
 
 const syncAgentDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < agentDesktopBreakpoint) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value) {
         agentDesktopGridStyle.value = {};
         return;
     }
@@ -218,7 +219,13 @@ const scheduleAgentDesktopGridSync = () => {
 };
 
 const syncAndObserveAgentDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < agentDesktopBreakpoint) return;
+    if (typeof window === 'undefined') return;
+    if (!isWideDesktopViewport.value) {
+        agentDesktopGridStyle.value = {};
+        agentDesktopGridObserver?.disconnect();
+        agentDesktopGridObservedTargets = [];
+        return;
+    }
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;

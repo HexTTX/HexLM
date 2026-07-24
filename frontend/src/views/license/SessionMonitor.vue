@@ -39,12 +39,14 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { getErrorMessage } from '@/utils/errors';
 
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 const appStore = useAppStore();
+const { isWideDesktopViewport } = useAdminViewport();
 
 // 设备绑定状态提示
 const bindDeviceDisabled = ref(false);
@@ -141,7 +143,7 @@ const toggleMobileSession = (sessionId: string) => {
 const isMobileSessionExpanded = (sessionId: string) => expandedMobileSessionId.value === sessionId;
 
 const syncSessionDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < 1024 || !sessionDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !sessionDesktopGridContainerRef.value) {
         sessionDesktopGridStyle.value = {};
         return;
     }
@@ -530,7 +532,7 @@ const showHelp = () => {
                         <div
                             data-testid="session-card-main"
                             :style="sessionDesktopGridStyle"
-                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px] sm:items-center sm:gap-0"
+                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_40px] sm:items-center sm:gap-0 xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]"
                         >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
                                 <div data-testid="session-card-user" class="flex items-start gap-2 pr-9 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">

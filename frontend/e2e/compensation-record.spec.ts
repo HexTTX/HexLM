@@ -1,5 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
+
+async function expectNoPageHorizontalOverflow(page: Page) {
+  const viewport = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+
+  expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+}
 
 const compensationRecords = [
   {
@@ -72,4 +81,23 @@ test('renders desktop compensation monitoring cards with mocked data', async ({ 
   await expect(cards.nth(0).getByTestId('compensation-desktop-actions')).toContainText('通过');
   await expect(cards.nth(1).getByTestId('compensation-desktop-audit')).toContainText('处理人 Admin');
   await expect(page.getByTestId('compensation-mobile-list')).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('keeps compensation records on the desktop tree at compact widths', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/license/compensations');
+
+  await expect(page.getByTestId('compensation-mobile-list')).toBeVisible();
+  await expect(page.getByTestId('compensation-desktop-card')).toHaveCount(0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/license/compensations');
+
+  const compactCards = page.getByTestId('compensation-desktop-card');
+  await expect(compactCards).toHaveCount(2);
+  await expect(compactCards.nth(0).getByTestId('compensation-desktop-actions')).toContainText('通过');
+  await expect(page.getByTestId('compensation-mobile-list')).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
 });

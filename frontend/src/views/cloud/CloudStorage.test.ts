@@ -320,7 +320,10 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('下载 12')
     expect(wrapper.text()).toContain('manual.pdf')
     expect(wrapper.get('[data-testid="cloud-storage-desktop-row"]').classes()).toContain(
-      'sm:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]'
+      'sm:grid-cols-[minmax(200px,1.4fr)_80px_minmax(160px,1fr)_64px_64px_90px_56px]'
+    )
+    expect(wrapper.get('[data-testid="cloud-storage-desktop-row"]').classes()).toContain(
+      'xl:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]'
     )
   })
 

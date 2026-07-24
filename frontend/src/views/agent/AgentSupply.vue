@@ -3,6 +3,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } fro
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -35,6 +36,7 @@ import { getErrorMessage } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -179,13 +181,12 @@ const createDialogOpen = ref(false);
 const viewingOrder = ref<SupplyOrder | null>(null);
 const expandedDesktopOrderId = ref<SupplyOrder['id'] | null>(null);
 const supplyDesktopGridStyle = ref<Record<string, string>>({});
-const supplyDesktopBreakpoint = 640;
 let supplyDesktopGridObserver: ResizeObserver | null = null;
 let supplyDesktopGridObservedTargets: HTMLElement[] = [];
 let supplyDesktopGridFrame: number | null = null;
 
 const syncSupplyDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < supplyDesktopBreakpoint) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value) {
         supplyDesktopGridStyle.value = {};
         return;
     }
@@ -223,7 +224,13 @@ const scheduleSupplyDesktopGridSync = () => {
 };
 
 const syncAndObserveSupplyDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < supplyDesktopBreakpoint) return;
+    if (typeof window === 'undefined') return;
+    if (!isWideDesktopViewport.value) {
+        supplyDesktopGridStyle.value = {};
+        supplyDesktopGridObserver?.disconnect();
+        supplyDesktopGridObservedTargets = [];
+        return;
+    }
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;

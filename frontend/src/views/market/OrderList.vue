@@ -232,6 +232,7 @@ import {
 } from 'lucide-vue-next';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
@@ -253,6 +254,7 @@ import { getOrderSourceLabel } from '@/utils/displayLabels';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
@@ -298,7 +300,6 @@ const toggleMobileOrder = (orderId: string) => {
 const expandedDesktopOrderId = ref<string | null>(null);
 const orderDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const orderDesktopGridStyle = ref<Record<string, string>>({});
-const orderDesktopBreakpoint = 640;
 let orderDesktopGridObserver: ResizeObserver | null = null;
 let orderDesktopGridObservedTargets: HTMLElement[] = [];
 let orderDesktopGridFrame: number | null = null;
@@ -314,7 +315,7 @@ const deliveringOrderIds = ref<Set<string>>(new Set());
 const totalPages = computed(() => Math.ceil(total.value / pageSize));
 
 const syncOrderDesktopGrid = () => {
-  if (typeof window === 'undefined' || window.innerWidth < orderDesktopBreakpoint || !orderDesktopGridContainerRef.value) {
+  if (typeof window === 'undefined' || !isWideDesktopViewport.value || !orderDesktopGridContainerRef.value) {
     orderDesktopGridStyle.value = {};
     return;
   }
@@ -358,7 +359,7 @@ const scheduleOrderDesktopGridSync = () => {
 };
 
 const observeOrderDesktopGrid = () => {
-  if (typeof window === 'undefined' || window.innerWidth < orderDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !orderDesktopGridContainerRef.value) return;
+  if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !orderDesktopGridContainerRef.value) return;
 
   const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
   const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');

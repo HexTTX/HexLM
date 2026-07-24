@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { setListViewport } from '@/test/listViewport'
 import CloudConfig from './CloudConfig.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -191,15 +192,7 @@ describe('CloudConfig', () => {
       configurable: true,
       value: { writeText }
     })
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(max-width: 639px)',
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn()
-      }))
-    })
+    setListViewport(false)
     mockConfigResponses()
   })
 
@@ -276,7 +269,8 @@ describe('CloudConfig', () => {
       'sm:grid',
       'sm:p-0'
     ]))
-    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]')
+    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px]')
+    expect(rows[0]!.classes()).toContain('xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]')
     expect(rows[0]!.get('[data-testid="cloud-config-mobile-header"]').classes()).toEqual(expect.arrayContaining([
       'justify-between'
     ]))
@@ -337,7 +331,7 @@ describe('CloudConfig', () => {
 
   it('aligns the desktop config type divider to the search and filter midpoint', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
@@ -354,9 +348,9 @@ describe('CloudConfig', () => {
     )
   })
 
-  it('keeps the config type divider aligned at compact desktop widths', async () => {
+  it('uses a local compact desktop grid without measuring the toolbar midpoint', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+    setListViewport(true, 640, 1024)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 40, y: 121, width: 660, height: 36 }),
@@ -368,14 +362,19 @@ describe('CloudConfig', () => {
 
     const wrapper = await mountCloudConfig()
 
-    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
-      'grid-template-columns: 203px 163px 122px 88px 88px 280px;'
+    const row = wrapper.get('[data-testid="cloud-config-row"]')
+    expect(row.attributes('style')).toBeUndefined()
+    expect(row.classes()).toContain(
+      'sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px]'
+    )
+    expect(row.classes()).toContain(
+      'xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]'
     )
   })
 
-  it('aligns the type divider below the wide desktop breakpoint', async () => {
+  it('keeps the compact local grid stable when the toolbar wraps', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 900 })
+    setListViewport(true, 640, 900)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 20, y: 121, width: 630, height: 36 }),
@@ -387,14 +386,12 @@ describe('CloudConfig', () => {
 
     const wrapper = await mountCloudConfig()
 
-    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
-      'grid-template-columns: 191px 153px 114px 88px 88px 226px;'
-    )
+    expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toBeUndefined()
   })
 
   it('resyncs the desktop grid when the toolbar finishes laying out', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     let controlsShareARow = false
     const observers: Array<{ callback: ResizeObserverCallback, observedElements: Element[] }> = []
     class MockResizeObserver {
@@ -437,7 +434,7 @@ describe('CloudConfig', () => {
 
   it('keeps the last valid desktop grid while the toolbar briefly wraps', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     let controlsShareARow = true
     const observers: Array<{ callback: ResizeObserverCallback }> = []
     class MockResizeObserver {
@@ -476,7 +473,7 @@ describe('CloudConfig', () => {
   it('syncs the desktop grid after the module gate reveals loaded configs', async () => {
     setupCurrentApp()
     moduleLoading.value = true
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),

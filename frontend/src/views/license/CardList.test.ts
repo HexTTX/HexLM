@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
+import { setListViewport } from '@/test/listViewport'
 import CardList from './CardList.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -170,19 +171,7 @@ function appFilterActionButton(testId: string) {
 }
 
 function setMobileViewport(isMobile: boolean) {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: isMobile && query === '(max-width: 639px)',
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn()
-    }))
-  })
+  setListViewport(!isMobile)
 }
 
 function manageActionRail() {
@@ -289,7 +278,8 @@ describe('CardList', () => {
       'sm:py-0'
     ]))
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
+      'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px]',
+      'xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
       'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
@@ -433,7 +423,7 @@ describe('CardList', () => {
 
   it('aligns desktop card dividers to the toolbar midpoint anchors', async () => {
     setupStores('admin', 'app-1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 706, height: 36 }),

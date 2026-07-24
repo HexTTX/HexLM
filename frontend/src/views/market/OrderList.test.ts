@@ -352,7 +352,7 @@ describe('OrderList', () => {
 
   it('aligns the desktop order status divider to the search and filter midpoint', async () => {
     setupCurrentApp()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),

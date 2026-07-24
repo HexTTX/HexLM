@@ -20,6 +20,7 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -36,6 +37,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -116,7 +118,6 @@ const expandedMobileFunctionId = ref<string | null>(null);
 const expandedDesktopFunctionId = ref<string | null>(null);
 const cloudFunctionsDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const cloudFunctionsDesktopGridStyle = ref<Record<string, string>>({});
-const cloudFunctionsDesktopBreakpoint = 640;
 let cloudFunctionsDesktopGridObserver: ResizeObserver | null = null;
 let cloudFunctionsDesktopGridObservedTargets: HTMLElement[] = [];
 let cloudFunctionsDesktopGridFrame: number | null = null;
@@ -233,7 +234,7 @@ const filteredFunctions = computed(() => {
 });
 
 const syncCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || !cloudFunctionsDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudFunctionsDesktopGridContainerRef.value) {
         cloudFunctionsDesktopGridStyle.value = {};
         return;
     }
@@ -295,7 +296,7 @@ const scheduleCloudFunctionsDesktopGridSync = () => {
 };
 
 const observeCloudFunctionsDesktopGrid = () => {
-    if (typeof window === 'undefined' || window.innerWidth < cloudFunctionsDesktopBreakpoint || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudFunctionsDesktopGridContainerRef.value) {
         return;
     }
 
@@ -787,7 +788,7 @@ onUnmounted(() => {
                             :style="cloudFunctionsDesktopGridStyle"
                             :aria-expanded="expandedDesktopFunctionId === func.id"
                             :class="cn(
-                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:py-0',
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_112px] sm:py-0',
                                 func.status === 'inactive' && 'opacity-60'
                             )"
                             @click="toggleDesktopFunction(func.id)"
