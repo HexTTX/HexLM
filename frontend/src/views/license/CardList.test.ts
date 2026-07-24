@@ -457,7 +457,7 @@ describe('CardList', () => {
     const wrapper = await mountCardList()
 
     expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 337px 160px 72px 265px 64px;'
+      'grid-template-columns: 337px 120px 72px 272.5px 96.5px;'
     )
   })
 

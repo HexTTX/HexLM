@@ -398,11 +398,13 @@ test('aligns the compact card type divider to the search and filter midpoint', a
   const rowGrid = page.getByTestId('card-row-grid');
   const actionCell = rowGrid.getByTestId('card-actions-cell');
   const actionButton = actionCell.getByRole('button', { name: '更多操作' });
+  const manageButton = page.getByTestId('card-desktop-manage-button');
   await expect(rowGrid).toBeVisible();
 
-  const [searchBox, filtersBox, rowGridBox, actionCellBox, actionButtonBox, gridColumns] = await Promise.all([
+  const [searchBox, filtersBox, manageButtonBox, rowGridBox, actionCellBox, actionButtonBox, gridColumns] = await Promise.all([
     page.getByTestId('list-search-field').boundingBox(),
     page.getByTestId('list-search-filters').boundingBox(),
+    manageButton.boundingBox(),
     rowGrid.boundingBox(),
     actionCell.boundingBox(),
     actionButton.boundingBox(),
@@ -410,6 +412,7 @@ test('aligns the compact card type divider to the search and filter midpoint', a
   ]);
   expect(searchBox).not.toBeNull();
   expect(filtersBox).not.toBeNull();
+  expect(manageButtonBox).not.toBeNull();
   expect(rowGridBox).not.toBeNull();
   expect(actionCellBox).not.toBeNull();
   expect(actionButtonBox).not.toBeNull();
@@ -418,8 +421,13 @@ test('aligns the compact card type divider to the search and filter midpoint', a
     (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
     0,
   );
+  expect(gridColumns[1]).toBeCloseTo(120, 0);
   expect(gridColumns[2]).toBeCloseTo(72, 0);
-  expect(gridColumns[4]).toBeCloseTo(64, 0);
+  expect(rowGridBox!.x + gridColumns.slice(0, 4).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+    (filtersBox!.x + filtersBox!.width + manageButtonBox!.x) / 2,
+    0,
+  );
+  expect(gridColumns[4]).toBeGreaterThanOrEqual(64);
   expect(actionButtonBox!.x - actionCellBox!.x).toBeGreaterThanOrEqual(8);
   await expectNoPageHorizontalOverflow(page);
 

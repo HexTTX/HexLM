@@ -137,11 +137,12 @@ const syncCardDesktopGrid = () => {
 
     const toolbarMidpoint = (searchRect.right + filterRect.left) / 2 - listRect.left;
     if (isCompactDesktopViewport.value) {
-        const benefitWidth = 160;
+        const benefitWidth = 120;
         const statusWidth = 72;
-        const actionsWidth = cardActionRailWidth;
-        const lifecycleWidth = listRect.width - toolbarMidpoint - benefitWidth - statusWidth - actionsWidth;
-        if (toolbarMidpoint < 190 || lifecycleWidth < 150) {
+        const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
+        const actionsWidth = listRect.width - actionDivider;
+        const lifecycleWidth = actionDivider - toolbarMidpoint - benefitWidth - statusWidth;
+        if (toolbarMidpoint < 190 || lifecycleWidth < 150 || actionsWidth < cardActionRailWidth) {
             cardDesktopGridStyle.value = {};
             return;
         }
