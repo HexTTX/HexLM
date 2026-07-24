@@ -800,11 +800,10 @@ describe('DocsTools', () => {
     await wrapper.find('textarea[aria-label="请求体"]').setValue('{"username":"HexUser"}')
     await buttonByText(wrapper, '发送').trigger('click')
     await vi.waitFor(() => {
-      expect(mockedToolPost).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('"token": "TOKEN"')
       expect(wrapper.text()).not.toContain('已自动解密 dynamic 响应')
     })
 
-    expect(wrapper.text()).toContain('"token": "TOKEN"')
     const protocolStatus = wrapper.get('[data-testid="docs-response-protocol-status"]')
     expect(protocolStatus.get('[data-testid="docs-response-request-status"]').classes()).toContain('bg-green-500')
     expect(protocolStatus.get('[data-testid="docs-response-response-status"]').classes()).toContain('bg-green-500')

@@ -1,0 +1,330 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockAuthenticatedAdminSession } from './helpers/auth';
+
+async function expectNoPageHorizontalOverflow(page: Page) {
+  const viewport = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+
+  expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+}
+
+async function gridColumnCount(page: Page, testId: string) {
+  return page.getByTestId(testId).evaluate(element =>
+    getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length,
+  );
+}
+
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedAdminSession(page);
+
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+
+    if (path === '/api/install/status') {
+      await route.fulfill({ json: { installed: true } });
+      return;
+    }
+
+    if (path === '/api/v1/apps') {
+      await route.fulfill({
+        json: [{
+          app_id: 'e2e-app',
+          name: 'E2E App',
+          status: 'active',
+          user_count: 12,
+          online_count: 3,
+        }],
+      });
+      return;
+    }
+
+    if (path === '/api/v1/apps/e2e-app') {
+      await route.fulfill({ json: { cloud_enabled: true } });
+      return;
+    }
+
+    if (path === '/api/v1/cloud/functions') {
+      await route.fulfill({
+        json: {
+          items: [{
+            id: 'e2e-function',
+            name: 'compact-toolbar-check',
+            description: 'Validates compact desktop command placement',
+            runtime: 'javascript',
+            trigger_type: 'http',
+            status: 'active',
+            code: 'export default () => true',
+            timeout: 30,
+            invoke_count: 1,
+            avg_duration: 12,
+          }],
+        },
+      });
+      return;
+    }
+
+    if (path === '/api/v1/dashboard/trends') {
+      await route.fulfill({
+        json: { points: [{ time: '2026-07-24T00:00:00Z', requests: 12, users: 8, ips: 6 }] },
+      });
+      return;
+    }
+
+    if (path === '/api/v1/dashboard/region-distribution') {
+      await route.fulfill({ json: { regions: [], total: 0 } });
+      return;
+    }
+
+    if (path === '/api/v1/dashboard/user-stats') {
+      await route.fulfill({
+        json: { total_users: 12, active_users: 8, new_users: 2, online_users: 3 },
+      });
+      return;
+    }
+
+    if (path === '/api/v1/dashboard/geo-map') {
+      await route.fulfill({ status: 404, json: {} });
+      return;
+    }
+
+    if (path === '/api/v1/system/metrics') {
+      await route.fulfill({
+        json: {
+          metrics: [
+            { id: 'cpu', name: 'CPU', value: 35, used: '35%', total: '100%', max: 100, unit: '%' },
+            { id: 'memory', name: '内存', value: 68, used: '6.8GB', total: '10GB', max: 100, unit: '%' },
+          ],
+        },
+      });
+      return;
+    }
+
+    if (path === '/api/v1/system/services') {
+      await route.fulfill({
+        json: {
+          services: [
+            { id: 'api', name: 'API 服务', status: 'operational', latency: 20, uptime_seconds: 3600 },
+            { id: 'db', name: '数据库', status: 'operational', latency: 30, uptime_seconds: 3600 },
+            { id: 'cache', name: '缓存', status: 'operational', latency: 10, uptime_seconds: 3600 },
+            { id: 'queue', name: '队列', status: 'operational', latency: 15, uptime_seconds: 3600 },
+          ],
+          incidents: [],
+        },
+      });
+      return;
+    }
+
+    if (path === '/api/v1/system/about') {
+      await route.fulfill({
+        json: {
+          system_info: {
+            name: 'HexLM',
+            version: '3.6.1',
+            build_date: '2026-07-24',
+            build_number: '20260724.001',
+            license: '商业版',
+            environment: 'test',
+            go_version: 'go1.24',
+            platform: 'windows/amd64',
+          },
+          features: [],
+          tech_stack: [],
+          team_members: [],
+          links: [],
+        },
+      });
+      return;
+    }
+
+    await route.fulfill({ json: {} });
+  });
+});
+
+test('keeps dashboard and system status responsive across all admin viewport tiers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard/overview');
+  await expect(page.getByTestId('dashboard-overview-page')).toBeVisible();
+  await expect(page.getByTestId('dashboard-app-list-card')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/dashboard/overview');
+  const compactDashboard = await page.getByTestId('dashboard-overview-grid').evaluate(element =>
+    getComputedStyle(element).gridTemplateColumns,
+  );
+  expect(compactDashboard).toBeTruthy();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/dashboard/overview');
+  expect(await gridColumnCount(page, 'dashboard-overview-grid')).toBe(10);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/system/status');
+  await expect(page.getByTestId('mobile-status-account-card')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/system/status');
+  await page.getByTestId('system-services-header').click();
+  await expect(page.getByTestId('system-services-grid')).toBeVisible();
+  expect(await gridColumnCount(page, 'system-services-grid')).toBe(2);
+  const systemStatusActions = page.getByTestId('system-status-header-actions');
+  const systemStatusMode = page.getByTestId('system-status-mode-select');
+  const systemStatusUpdated = page.getByTestId('system-status-last-updated');
+  const systemStatusRefresh = page.getByTestId('system-status-refresh-button');
+  const systemStatusActionSlot = page.locator('#page-header-actions');
+  const [actionSlotBox, actionsBox, modeBox, updatedBox, refreshBox] = await Promise.all([
+    systemStatusActionSlot.boundingBox(),
+    systemStatusActions.boundingBox(),
+    systemStatusMode.boundingBox(),
+    systemStatusUpdated.boundingBox(),
+    systemStatusRefresh.boundingBox(),
+  ]);
+
+  expect(actionSlotBox).not.toBeNull();
+  expect(actionsBox).not.toBeNull();
+  expect(modeBox).not.toBeNull();
+  expect(updatedBox).not.toBeNull();
+  expect(refreshBox).not.toBeNull();
+  expect(actionsBox!.width).toBeCloseTo(actionSlotBox!.width, 0);
+  expect(Math.abs(
+    modeBox!.y + modeBox!.height / 2 - (updatedBox!.y + updatedBox!.height / 2),
+  )).toBeLessThanOrEqual(1);
+  expect(Math.abs(
+    updatedBox!.y + updatedBox!.height / 2 - (refreshBox!.y + refreshBox!.height / 2),
+  )).toBeLessThanOrEqual(1);
+  expect(updatedBox!.x - (modeBox!.x + modeBox!.width)).toBeCloseTo(8, 0);
+  expect(refreshBox!.x - (updatedBox!.x + updatedBox!.width)).toBeCloseTo(8, 0);
+  expect(actionSlotBox!.x + actionSlotBox!.width - (refreshBox!.x + refreshBox!.width)).toBeCloseTo(0, 0);
+  const servicesCardBox = await page.getByTestId('system-services-card').boundingBox();
+  expect(servicesCardBox).not.toBeNull();
+  expect(servicesCardBox!.y - (actionsBox!.y + actionsBox!.height)).toBeLessThanOrEqual(24);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/system/status');
+  await page.getByTestId('system-services-header').click();
+  await expect(page.getByTestId('system-services-grid')).toBeVisible();
+  expect(await gridColumnCount(page, 'system-services-grid')).toBe(4);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/cloud/functions');
+
+  await expect(page.getByTestId('cloud-functions-page')).toBeVisible();
+  await expect(page.getByTestId('cloud-functions-desktop-create-button')).toBeVisible();
+
+  const appFilter = page.locator('[data-app-filter-row]');
+  const commands = page.locator('#page-header-actions');
+  const appSelector = page.locator('[data-app-select-shell] button').first();
+  const controls = commands.locator('..');
+  const [controlsBox, appFilterBox, commandBox, appSelectorBox] = await Promise.all([
+    controls.boundingBox(),
+    appFilter.boundingBox(),
+    commands.boundingBox(),
+    appSelector.boundingBox(),
+  ]);
+
+  expect(controlsBox).not.toBeNull();
+  expect(appFilterBox).not.toBeNull();
+  expect(commandBox).not.toBeNull();
+  expect(appSelectorBox).not.toBeNull();
+  expect(appSelectorBox!.width).toBeCloseTo(appFilterBox!.width, 0);
+  expect(Math.abs(commandBox!.y - appFilterBox!.y)).toBeLessThanOrEqual(1);
+  expect(commandBox!.x - (appFilterBox!.x + appFilterBox!.width)).toBeCloseTo(8, 0);
+  expect(controlsBox!.x + controlsBox!.width - (commandBox!.x + commandBox!.width)).toBeCloseTo(0, 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('removes the empty compact toolbar gap before system settings navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/system/settings');
+
+  const [pageTabsBox, settingsNavBox] = await Promise.all([
+    page.locator('[data-page-tabs-list]').boundingBox(),
+    page.getByTestId('system-settings-nav').boundingBox(),
+  ]);
+
+  expect(pageTabsBox).not.toBeNull();
+  expect(settingsNavBox).not.toBeNull();
+  expect(settingsNavBox!.y - (pageTabsBox!.y + pageTabsBox!.height)).toBeLessThanOrEqual(16);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('moves compact changelog actions to opposite footer edges', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/system/changelog');
+
+  const headerRefresh = page.getByTestId('system-changelog-refresh');
+  const footerRefresh = page.getByTestId('system-changelog-footer-refresh');
+  const footerPublish = page.locator('#page-footer-actions button').first();
+  const footerActions = page.locator('#page-footer-actions');
+  const pageTabs = page.locator('[data-page-tabs-list]');
+  const firstStatCard = page.getByTestId('changelog-stat-total').locator('..');
+
+  await expect(headerRefresh).toBeHidden();
+  await expect(footerPublish).toBeVisible();
+  await expect(footerRefresh).toBeVisible();
+
+  const [footerBox, publishBox, refreshBox, pageTabsBox, firstStatCardBox] = await Promise.all([
+    footerActions.boundingBox(),
+    footerPublish.boundingBox(),
+    footerRefresh.boundingBox(),
+    pageTabs.boundingBox(),
+    firstStatCard.boundingBox(),
+  ]);
+
+  expect(footerBox).not.toBeNull();
+  expect(publishBox).not.toBeNull();
+  expect(refreshBox).not.toBeNull();
+  expect(pageTabsBox).not.toBeNull();
+  expect(firstStatCardBox).not.toBeNull();
+  expect(publishBox!.x).toBeCloseTo(footerBox!.x, 0);
+  expect(refreshBox!.x + refreshBox!.width).toBeCloseTo(footerBox!.x + footerBox!.width, 0);
+  expect(firstStatCardBox!.y - (pageTabsBox!.y + pageTabsBox!.height)).toBeLessThanOrEqual(16);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(headerRefresh).toBeVisible();
+  await expect(footerRefresh).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('moves compact desktop about refresh before the theme controls', async ({ page }) => {
+  const headerRefresh = page.getByTestId('system-about-header-refresh');
+  const heroRefresh = page.getByTestId('system-about-refresh');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/system/about');
+  await expect(page.getByTestId('system-about-page')).toBeVisible();
+  await expect(headerRefresh).toHaveCount(0);
+  await expect(heroRefresh).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/system/about');
+  await expect(headerRefresh).toBeVisible();
+  await expect(heroRefresh).toHaveCount(0);
+
+  const [refreshBox, themeBox] = await Promise.all([
+    headerRefresh.boundingBox(),
+    page.getByRole('button', { name: '切换主题' }).boundingBox(),
+  ]);
+
+  expect(refreshBox).not.toBeNull();
+  expect(themeBox).not.toBeNull();
+  expect(refreshBox!.x + refreshBox!.width).toBeLessThanOrEqual(themeBox!.x);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/system/about');
+  await expect(headerRefresh).toHaveCount(0);
+  await expect(heroRefresh).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+});
