@@ -45,6 +45,30 @@ test.beforeEach(async ({ page }) => {
       return;
     }
 
+    if (path === '/api/docs/api') {
+      await route.fulfill({
+        json: {
+          groups: [{
+            id: 'public',
+            name: '客户端公开接口',
+            desc: '客户端接口',
+            scope: 'client',
+            endpoints: [{
+              method: 'GET',
+              path: '/public/client/config',
+              name: '客户端配置',
+              desc: '读取应用配置',
+              auth: false,
+            }],
+          }],
+          error_codes: [],
+          headers: [],
+          sign_algorithm: null,
+        },
+      });
+      return;
+    }
+
     if (path === '/api/v1/logs/activation') {
       await route.fulfill({ json: { items: [], total: 0 } });
       return;
@@ -261,6 +285,73 @@ test('keeps compact desktop page commands beside the app selector when space per
   expect(Math.abs(commandBox!.y - appFilterBox!.y)).toBeLessThanOrEqual(1);
   expect(commandBox!.x - (appFilterBox!.x + appFilterBox!.width)).toBeCloseTo(8, 0);
   expect(controlsBox!.x + controlsBox!.width - (commandBox!.x + commandBox!.width)).toBeCloseTo(0, 0);
+  await expectNoPageHorizontalOverflow(page);
+});
+
+test('uses available compact desktop width for documentation header selectors', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/docs/api');
+
+  const apiScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch');
+  const apiActions = page.locator('#page-header-actions');
+  await expect(apiScopeSwitch).toBeVisible();
+
+  const [apiScopeBox, apiActionsBox] = await Promise.all([
+    apiScopeSwitch.boundingBox(),
+    apiActions.boundingBox(),
+  ]);
+  expect(apiScopeBox).not.toBeNull();
+  expect(apiActionsBox).not.toBeNull();
+  expect(apiScopeBox!.x).toBeCloseTo(apiActionsBox!.x, 0);
+  expect(apiScopeBox!.width).toBeCloseTo(apiActionsBox!.width, 0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(apiScopeSwitch).toHaveCSS('width', '144px');
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/docs/tools');
+  const toolsAppSelector = page.locator('#page-header-actions button').filter({ hasText: 'E2E App' });
+  const toolsScopeSwitch = page.getByRole('button', { name: '应用' }).locator('..');
+  const toolsActions = page.locator('#page-header-actions');
+  await expect(toolsAppSelector).toBeVisible();
+  await expect(toolsScopeSwitch).toBeVisible();
+
+  const [toolsAppBox, toolsScopeBox, toolsActionsBox] = await Promise.all([
+    toolsAppSelector.boundingBox(),
+    toolsScopeSwitch.boundingBox(),
+    toolsActions.boundingBox(),
+  ]);
+  expect(toolsAppBox).not.toBeNull();
+  expect(toolsScopeBox).not.toBeNull();
+  expect(toolsActionsBox).not.toBeNull();
+  expect(toolsAppBox!.x).toBeCloseTo(toolsActionsBox!.x, 0);
+  expect(toolsScopeBox!.x - (toolsAppBox!.x + toolsAppBox!.width)).toBeCloseTo(8, 0);
+  expect(toolsScopeBox!.x + toolsScopeBox!.width).toBeCloseTo(toolsActionsBox!.x + toolsActionsBox!.width, 0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(toolsAppSelector).toHaveCSS('width', '144px');
+  await expect(toolsScopeSwitch).toHaveCSS('width', '144px');
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/docs/api');
+  await expect(page.getByTestId('docs-api-desktop-scope-switch')).toBeHidden();
+  await expect(page.getByTestId('docs-api-mobile-scope-switch')).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.goto('/docs/tools');
+  await expect(toolsAppSelector).toBeVisible();
+  await expect(toolsScopeSwitch).toBeVisible();
+  const [mobileToolsAppBox, mobileToolsScopeBox] = await Promise.all([
+    toolsAppSelector.boundingBox(),
+    toolsScopeSwitch.boundingBox(),
+  ]);
+  expect(mobileToolsAppBox).not.toBeNull();
+  expect(mobileToolsScopeBox).not.toBeNull();
+  expect(mobileToolsScopeBox!.width - mobileToolsAppBox!.width).toBeCloseTo(-16, 0);
   await expectNoPageHorizontalOverflow(page);
 });
 
