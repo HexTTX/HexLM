@@ -396,23 +396,43 @@ test('aligns the compact card type divider to the search and filter midpoint', a
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/license/cards');
   const rowGrid = page.getByTestId('card-row-grid');
+  const actionCell = rowGrid.getByTestId('card-actions-cell');
+  const actionButton = actionCell.getByRole('button', { name: '更多操作' });
   await expect(rowGrid).toBeVisible();
 
-  const [searchBox, filtersBox, rowGridBox, gridColumns] = await Promise.all([
+  const [searchBox, filtersBox, rowGridBox, actionCellBox, actionButtonBox, gridColumns] = await Promise.all([
     page.getByTestId('list-search-field').boundingBox(),
     page.getByTestId('list-search-filters').boundingBox(),
     rowGrid.boundingBox(),
+    actionCell.boundingBox(),
+    actionButton.boundingBox(),
     rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
   ]);
   expect(searchBox).not.toBeNull();
   expect(filtersBox).not.toBeNull();
   expect(rowGridBox).not.toBeNull();
+  expect(actionCellBox).not.toBeNull();
+  expect(actionButtonBox).not.toBeNull();
   expect(gridColumns).toHaveLength(5);
   expect(rowGridBox!.x + gridColumns[0]!).toBeCloseTo(
     (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
     0,
   );
   expect(gridColumns[2]).toBeCloseTo(72, 0);
+  expect(gridColumns[4]).toBeCloseTo(64, 0);
+  expect(actionButtonBox!.x - actionCellBox!.x).toBeGreaterThanOrEqual(8);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideActionCellBox, wideActionButtonBox, wideGridColumns] = await Promise.all([
+    actionCell.boundingBox(),
+    actionButton.boundingBox(),
+    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+  ]);
+  expect(wideActionCellBox).not.toBeNull();
+  expect(wideActionButtonBox).not.toBeNull();
+  expect(wideGridColumns[4]).toBeGreaterThanOrEqual(64);
+  expect(wideActionButtonBox!.x - wideActionCellBox!.x).toBeGreaterThanOrEqual(8);
   await expectNoPageHorizontalOverflow(page);
 });
 

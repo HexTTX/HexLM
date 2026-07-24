@@ -457,7 +457,27 @@ describe('CardList', () => {
     const wrapper = await mountCardList()
 
     expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 337px 160px 72px 289px 40px;'
+      'grid-template-columns: 337px 160px 72px 265px 64px;'
+    )
+  })
+
+  it('reserves a wide desktop action rail when toolbar controls leave too little space', async () => {
+    setupStores('admin', 'app-1')
+    setListViewport(true)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 800, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 872, y: 121, width: 328, height: 36 }),
+        'card-desktop-manage-button': DOMRect.fromRect({ x: 1222, y: 121, width: 41, height: 36 }),
+        'card-list-rows': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCardList()
+
+    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 472px 260px 72px 331px 64px;'
     )
   })
 

@@ -100,6 +100,7 @@ const hasAppFilterActions = typeof document !== 'undefined' && document.getEleme
 const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
+const cardActionRailWidth = 64;
 const cardListRowsRef = ref<HTMLElement | null>(null);
 const cardDesktopGridStyle = ref<Record<string, string>>({});
 const dialogFieldLabelClass = 'block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100 sm:text-muted-foreground';
@@ -138,7 +139,7 @@ const syncCardDesktopGrid = () => {
     if (isCompactDesktopViewport.value) {
         const benefitWidth = 160;
         const statusWidth = 72;
-        const actionsWidth = 40;
+        const actionsWidth = cardActionRailWidth;
         const lifecycleWidth = listRect.width - toolbarMidpoint - benefitWidth - statusWidth - actionsWidth;
         if (toolbarMidpoint < 190 || lifecycleWidth < 150) {
             cardDesktopGridStyle.value = {};
@@ -155,15 +156,15 @@ const syncCardDesktopGrid = () => {
     const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
     const statusWidth = 72;
     const variableWidth = statusDivider - statusWidth;
-    if (variableWidth < 380 || actionDivider <= statusDivider || listRect.right <= listRect.left + actionDivider) {
+    const actionsWidth = Math.max(listRect.width - actionDivider, cardActionRailWidth);
+    const lifecycleWidth = listRect.width - statusDivider - actionsWidth;
+    if (variableWidth < 380 || lifecycleWidth < 150 || actionDivider <= statusDivider || listRect.right <= listRect.left + actionDivider) {
         cardDesktopGridStyle.value = {};
         return;
     }
 
     const identityWidth = Math.round(variableWidth * (1.45 / 2.25));
     const benefitWidth = variableWidth - identityWidth;
-    const lifecycleWidth = actionDivider - statusDivider;
-    const actionsWidth = listRect.width - actionDivider;
     cardDesktopGridStyle.value = {
         gridTemplateColumns: `${identityWidth}px ${benefitWidth}px ${statusWidth}px ${lifecycleWidth}px ${actionsWidth}px`
     };
