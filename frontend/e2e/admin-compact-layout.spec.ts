@@ -447,6 +447,37 @@ test('moves compact desktop about refresh before the theme controls', async ({ p
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('stacks the system about tech stack and team cards on compact desktop', async ({ page }) => {
+  const techStackCard = page.getByText('技术栈', { exact: true }).locator('..').locator('..');
+  const teamCard = page.getByText('团队', { exact: true }).locator('..').locator('..');
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/system/about');
+  await expect(techStackCard).toBeVisible();
+  await expect(teamCard).toBeVisible();
+
+  const [compactTechBox, compactTeamBox] = await Promise.all([
+    techStackCard.boundingBox(),
+    teamCard.boundingBox(),
+  ]);
+  expect(compactTechBox).not.toBeNull();
+  expect(compactTeamBox).not.toBeNull();
+  expect(compactTeamBox!.x).toBeCloseTo(compactTechBox!.x, 0);
+  expect(compactTeamBox!.y).toBeGreaterThanOrEqual(compactTechBox!.y + compactTechBox!.height);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideTechBox, wideTeamBox] = await Promise.all([
+    techStackCard.boundingBox(),
+    teamCard.boundingBox(),
+  ]);
+  expect(wideTechBox).not.toBeNull();
+  expect(wideTeamBox).not.toBeNull();
+  expect(wideTeamBox!.x).toBeGreaterThanOrEqual(wideTechBox!.x + wideTechBox!.width);
+  expect(Math.abs(wideTeamBox!.y - wideTechBox!.y)).toBeLessThanOrEqual(1);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('keeps activation log search and source filter aligned on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/audit/activations');

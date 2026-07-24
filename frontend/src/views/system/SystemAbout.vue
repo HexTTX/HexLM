@@ -203,7 +203,7 @@ onMounted(() => {
                 </Card>
             </div>
 
-            <div class="grid md:grid-cols-2 gap-4">
+            <div class="grid gap-4 xl:grid-cols-2">
                 <!-- 技术栈 -->
                 <Card class="shadow-none border-muted">
                     <CardContent class="p-4">
