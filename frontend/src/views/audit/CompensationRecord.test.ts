@@ -44,7 +44,10 @@ vi.mock('@/components/ui/dialog', () => ({
 
 vi.mock('@/components/ui/select', () => ({
   Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
-  SelectContent: { template: '<slot />' },
+  SelectContent: {
+    props: ['align', 'class'],
+    template: '<slot />'
+  },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
   SelectTrigger: { template: '<div><slot /></div>' },
   SelectValue: { template: '<span><slot /></span>' }
@@ -269,6 +272,15 @@ describe('CompensationRecord', () => {
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+  })
+
+  it('mounts without extraneous select content attribute warnings', async () => {
+    setupCurrentApp('app-1')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    await mountCompensationRecord()
+
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('Extraneous non-props attributes')
   })
 
   it('aligns the desktop status action divider to the search and filter midpoint', async () => {
