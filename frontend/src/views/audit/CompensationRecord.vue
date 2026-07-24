@@ -554,7 +554,7 @@ onUnmounted(() => {
                         <div
                             data-testid="compensation-desktop-main"
                             :style="compensationDesktopGridStyle"
-                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px] sm:divide-x xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]"
+                            class="grid items-center divide-x divide-border/60 sm:grid-cols-[minmax(190px,1.25fr)_minmax(180px,1fr)_minmax(180px,1.2fr)_72px_72px] sm:divide-x xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]"
                         >
                             <div data-testid="compensation-desktop-user" class="min-w-0 p-3 sm:py-2">
                                 <UserIdentity :seed="record.license_user_id" :name="record.username" :id-text="record.license_user_id" id-prefix="ID:" />
@@ -578,16 +578,24 @@ onUnmounted(() => {
                                         : `处理时间 ${record.processed_at ? formatDateTime(record.processed_at) : '-'} · 处理人 ${record.operator_name || '-'}` }}
                                 </p>
                             </div>
-                            <div data-testid="compensation-desktop-status" class="flex min-w-0 justify-center p-3 sm:py-2">
+                            <div data-testid="compensation-desktop-status" class="flex min-w-0 justify-center p-2 sm:py-2 xl:p-3">
                                 <Badge :class="cn('shrink-0 text-[10px]', statusConfig[record.status as StatusType]?.bg || 'bg-muted', statusConfig[record.status as StatusType]?.color || 'text-muted-foreground')">
                                     <component :is="statusConfig[record.status as StatusType]?.icon || Clock" class="w-3 h-3 mr-1" />
                                     {{ statusConfig[record.status as StatusType]?.label || record.status }}
                                 </Badge>
                             </div>
-                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-3 sm:w-full sm:justify-self-stretch sm:py-2">
+                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-2 sm:w-full sm:justify-self-stretch sm:py-2 xl:p-3">
                                 <template v-if="record.status === 'pending'">
-                                    <Button size="sm" class="h-7 text-xs" @click="approveRecord(record)">通过</Button>
-                                    <Button size="sm" variant="outline" class="h-7 text-xs" @click="rejectRecord(record)">拒绝</Button>
+                                    <TooltipButton label="通过" size="icon" class="h-7 w-6 p-0 xl:hidden" @click="approveRecord(record)">
+                                        <CheckCircle class="h-3.5 w-3.5" />
+                                        <span class="sr-only">通过</span>
+                                    </TooltipButton>
+                                    <TooltipButton label="拒绝" variant="outline" size="icon" class="h-7 w-6 p-0 xl:hidden" @click="rejectRecord(record)">
+                                        <XCircle class="h-3.5 w-3.5" />
+                                        <span class="sr-only">拒绝</span>
+                                    </TooltipButton>
+                                    <Button size="sm" class="hidden h-7 text-xs xl:inline-flex" @click="approveRecord(record)">通过</Button>
+                                    <Button size="sm" variant="outline" class="hidden h-7 text-xs xl:inline-flex" @click="rejectRecord(record)">拒绝</Button>
                                 </template>
                                 <span v-else class="text-xs text-muted-foreground">-</span>
                             </div>

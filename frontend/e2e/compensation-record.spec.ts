@@ -96,8 +96,16 @@ test('keeps compensation records on the desktop tree at compact widths', async (
   await page.goto('/license/compensations');
 
   const compactCards = page.getByTestId('compensation-desktop-card');
+  const compactGrid = compactCards.nth(1).getByTestId('compensation-desktop-main');
   await expect(compactCards).toHaveCount(2);
   await expect(compactCards.nth(0).getByTestId('compensation-desktop-actions')).toContainText('通过');
+  const compactGridColumns = await compactGrid.evaluate(element =>
+    getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat),
+  );
+  expect(compactGridColumns).toHaveLength(5);
+  expect(compactGridColumns[1]).toBeGreaterThan(220);
+  expect(compactGridColumns[3]).toBeCloseTo(72, 0);
+  expect(compactGridColumns[4]).toBeCloseTo(72, 0);
   await expect(page.getByTestId('compensation-mobile-list')).toBeHidden();
   await expectNoPageHorizontalOverflow(page);
 });

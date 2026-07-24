@@ -321,7 +321,7 @@ describe('CompensationRecord', () => {
 
     expect(row.attributes('style') ?? '').not.toContain('grid-template-columns:')
     expect(row.classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px]',
+      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(180px,1fr)_minmax(180px,1.2fr)_72px_72px]',
       'xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]'
     ]))
   })
@@ -400,7 +400,7 @@ describe('CompensationRecord', () => {
     expect(desktopCards).toHaveLength(3)
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-main"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(138px,0.8fr)_minmax(180px,1.2fr)_76px_96px]',
+      'sm:grid-cols-[minmax(190px,1.25fr)_minmax(180px,1fr)_minmax(180px,1.2fr)_72px_72px]',
       'xl:grid-cols-[minmax(260px,1.25fr)_minmax(180px,0.8fr)_minmax(260px,1.2fr)_88px_132px]',
       'sm:divide-x'
     ]))
