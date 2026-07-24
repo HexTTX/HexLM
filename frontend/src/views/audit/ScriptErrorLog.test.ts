@@ -304,12 +304,15 @@ describe('ScriptErrorLog', () => {
     expect(secondCard.text()).toContain('license.js')
   })
 
-  it('uses error cards on compact desktop while retaining the wide table', async () => {
+  it('uses aligned error cards on compact desktop while retaining the wide table', async () => {
     setListViewport(true, 640, 990)
     setupCurrentApp()
     const compactWrapper = await mountScriptErrorLog()
 
-    expect(compactWrapper.findAll('[data-testid="script-error-mobile-card"]')).toHaveLength(logs.length)
+    const compactCards = compactWrapper.findAll('[data-testid="script-error-compact-card"]')
+    expect(compactCards).toHaveLength(logs.length)
+    expect(compactCards[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'xl:hidden']))
+    expect(compactCards[0]!.text()).toContain('错误')
     expect(compactWrapper.find('[data-testid="script-error-desktop-table"]').exists()).toBe(false)
     compactWrapper.unmount()
 
@@ -317,7 +320,7 @@ describe('ScriptErrorLog', () => {
     setupCurrentApp()
     const wideWrapper = await mountScriptErrorLog()
 
-    expect(wideWrapper.findAll('[data-testid="script-error-mobile-card"]')).toHaveLength(0)
+    expect(wideWrapper.findAll('[data-testid="script-error-compact-card"]')).toHaveLength(0)
     expect(wideWrapper.find('[data-testid="script-error-desktop-table"]').exists()).toBe(true)
   })
 

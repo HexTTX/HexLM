@@ -403,6 +403,7 @@ onMounted(async () => {
         @keydown.enter.prevent="toggleErrorDetail(log.id)"
         @keydown.space.prevent="toggleErrorDetail(log.id)"
       >
+        <div class="sm:hidden">
         <div class="flex min-w-0 items-start gap-2">
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 items-center gap-2">
@@ -453,6 +454,30 @@ onMounted(async () => {
             </div>
           </div>
           <pre v-if="log.stack" class="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-2 text-xs">{{ log.stack }}</pre>
+        </div>
+        </div>
+
+        <div data-testid="script-error-compact-card" class="hidden sm:block xl:hidden">
+          <div class="flex min-w-0 items-center gap-2">
+            <Badge variant="outline" :class="cn('shrink-0 text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
+              <span class="mr-1.5 h-1.5 w-1.5 rounded-full" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
+              {{ levelMeta[log.level]?.label || log.level || '-' }}
+            </Badge>
+            <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ log.module || '-' }}<template v-if="log.error_code"> · {{ log.error_code }}</template></span>
+            <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
+              <Eye class="h-3.5 w-3.5" />
+            </TooltipButton>
+            <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedErrorId === log.id }" />
+          </div>
+          <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+            <div data-testid="script-error-compact-message-row" class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">错误</span><span class="min-w-0 flex-1 truncate text-right font-medium">{{ log.message || '-' }}</span></div>
+            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">文件</span><span class="min-w-0 flex-1 truncate text-right">{{ log.file_name || '-' }}{{ log.line_no ? `:${log.line_no}:${log.column_no || 0}` : '' }}</span></div>
+            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">用户</span><span class="min-w-0 flex-1 truncate text-right">{{ log.username || '-' }}</span></div>
+            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">设备</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ log.device_id || '-' }}</span></div>
+            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">版本</span><span class="min-w-0 flex-1 truncate text-right">{{ log.client_version || log.device_info || '-' }}</span></div>
+            <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(log.created_at) }}</span></div>
+          </div>
+          <pre v-if="expandedErrorId === log.id && log.stack" class="mt-2 max-h-20 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/20 p-2 text-xs">{{ log.stack }}</pre>
         </div>
       </div>
     </div>

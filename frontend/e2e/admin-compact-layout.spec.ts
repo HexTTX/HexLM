@@ -677,7 +677,7 @@ test('uses aligned activation cards on compact desktop', async ({ page }) => {
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('uses script error cards on compact desktop', async ({ page }) => {
+test('uses aligned script error cards on compact desktop', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/logs/script-errors*', route => route.fulfill({
     json: {
@@ -702,10 +702,22 @@ test('uses script error cards on compact desktop', async ({ page }) => {
   }));
   await page.goto('/audit/script-errors');
 
-  const cards = page.getByTestId('script-error-mobile-card');
+  const cards = page.getByTestId('script-error-compact-card');
+  const messageRow = page.getByTestId('script-error-compact-message-row');
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Payment script failed in compact desktop verification');
   await expect(page.getByTestId('script-error-desktop-table')).toHaveCount(0);
+
+  const [messageRowBox, labelBox, valueBox] = await Promise.all([
+    messageRow.boundingBox(),
+    messageRow.locator('span').first().boundingBox(),
+    messageRow.locator('span').last().boundingBox(),
+  ]);
+  expect(messageRowBox).not.toBeNull();
+  expect(labelBox).not.toBeNull();
+  expect(valueBox).not.toBeNull();
+  expect(labelBox!.x).toBeLessThan(valueBox!.x);
+  expect(valueBox!.x + valueBox!.width).toBeCloseTo(messageRowBox!.x + messageRowBox!.width, 0);
   await expectNoPageHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
