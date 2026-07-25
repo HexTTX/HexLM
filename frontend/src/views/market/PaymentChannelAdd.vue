@@ -309,13 +309,13 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                         <Input v-model="form.config.wechat_cert_serial" placeholder="证书序列号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
+                        <Label for="payment-channel-wechat-private-key" class="text-xs flex items-center justify-between">
                             商户私钥
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_private_key ? '隐藏商户私钥' : '显示商户私钥'" class="h-5 w-5" @click="toggleSecret('wechat_private_key')">
                                 <component :is="showSecrets.wechat_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <SensitiveTextarea v-model="form.config.wechat_private_key" :visible="Boolean(showSecrets.wechat_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
+                        <SensitiveTextarea id="payment-channel-wechat-private-key" v-model="form.config.wechat_private_key" :visible="Boolean(showSecrets.wechat_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
                     </div>
                     <div class="space-y-1.5">
                         <Label class="text-xs flex items-center justify-between">
@@ -341,22 +341,22 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
+                        <Label for="payment-channel-alipay-public-key" class="text-xs flex items-center justify-between">
                             支付宝公钥
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_public_key ? '隐藏支付宝公钥' : '显示支付宝公钥'" class="h-5 w-5" @click="toggleSecret('alipay_public_key')">
                                 <component :is="showSecrets.alipay_public_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <SensitiveTextarea v-model="form.config.alipay_public_key" :visible="Boolean(showSecrets.alipay_public_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
+                        <SensitiveTextarea id="payment-channel-alipay-public-key" v-model="form.config.alipay_public_key" :visible="Boolean(showSecrets.alipay_public_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
+                        <Label for="payment-channel-alipay-private-key" class="text-xs flex items-center justify-between">
                             应用私钥
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_private_key ? '隐藏应用私钥' : '显示应用私钥'" class="h-5 w-5" @click="toggleSecret('alipay_private_key')">
                                 <component :is="showSecrets.alipay_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
                         </Label>
-                        <SensitiveTextarea v-model="form.config.alipay_private_key" :visible="Boolean(showSecrets.alipay_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
+                        <SensitiveTextarea id="payment-channel-alipay-private-key" v-model="form.config.alipay_private_key" :visible="Boolean(showSecrets.alipay_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
                     </div>
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">

@@ -9,6 +9,7 @@ defineOptions({
 const props = withDefaults(defineProps<{
   modelValue: string
   visible: boolean
+  id?: string
   class?: HTMLAttributes['class']
   mask?: string
 }>(), {
@@ -30,6 +31,7 @@ function updateValue(event: Event) {
   <textarea
     v-if="visible"
     v-bind="attrs"
+    :id="props.id"
     :value="modelValue"
     :class="props.class"
     @input="updateValue"
@@ -37,6 +39,7 @@ function updateValue(event: Event) {
   <textarea
     v-else
     v-bind="attrs"
+    :id="props.id"
     :value="modelValue ? mask : ''"
     :class="props.class"
     readonly

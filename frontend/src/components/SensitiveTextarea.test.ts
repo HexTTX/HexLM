@@ -8,9 +8,11 @@ describe('SensitiveTextarea', () => {
       props: {
         modelValue: 'private-key-value',
         visible: false,
+        id: 'payment-channel-wechat-private-key',
       },
     })
 
+    expect(wrapper.get('textarea').attributes('id')).toBe('payment-channel-wechat-private-key')
     expect(wrapper.get('textarea').attributes('readonly')).toBeDefined()
     expect(wrapper.get('textarea').element.value).toBe('••••••••')
     expect(wrapper.html()).not.toContain('private-key-value')

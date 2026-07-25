@@ -253,6 +253,8 @@ describe('PaymentChannelAdd', () => {
     expect(apiKeyInput.classes()).not.toContain('text-security-disc')
 
     const privateKey = wrapper.findAll('textarea')[0]!
+    expect(wrapper.get('label[for="payment-channel-wechat-private-key"]').text()).toContain('商户私钥')
+    expect(privateKey.attributes('id')).toBe('payment-channel-wechat-private-key')
     expect(privateKey.attributes('readonly')).toBeDefined()
 
     await wrapper.find('button[aria-label="显示 API 密钥"]').trigger('click')

@@ -564,8 +564,11 @@ const webhookFieldAutocomplete = (field: WebhookConfigField) =>
     field.kind === "password" ? "off" : (field.autocomplete ?? "off");
 const isSensitiveWebhookField = (field: WebhookConfigField) =>
     field.kind === "password";
-const webhookFieldType = (field: WebhookConfigField) =>
-    field.kind === "password" ? "password" : (field.kind === "url" ? "url" : "text");
+const webhookFieldType = (field: WebhookConfigField) => {
+    if (field.kind === "password") return "password";
+    if (field.kind === "url") return "url";
+    return "text";
+};
 
 const webhookFieldErrors = ref<Record<string, string>>({});
 
