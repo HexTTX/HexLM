@@ -755,10 +755,10 @@ describe('CardList', () => {
     expect(wrapper.text()).toContain('有效期')
     expect(wrapper.get('[data-testid="card-detail-description"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="card-detail-code-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:items-center', 'sm:py-2'
+      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:items-center', 'sm:justify-between', 'sm:py-1.5'
     ]))
     expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:justify-between'
+      'flex', 'items-baseline', 'justify-between', 'sm:flex', 'sm:items-center', 'sm:justify-between', 'sm:py-1'
     ]))
     expect(wrapper.get('[data-testid="card-detail-scroll-area"]').classes()).toEqual(expect.arrayContaining([
       'min-h-0',
@@ -768,13 +768,17 @@ describe('CardList', () => {
       'sm:max-w-[640px]',
       'sm:px-5',
       'sm:py-5',
+      'sm:gap-0',
       'max-sm:grid-rows-[auto_minmax(0,1fr)_auto]'
+    ]))
+    expect(wrapper.get('[data-testid="card-detail-mode-transition"]').classes()).toEqual(expect.arrayContaining([
+      'space-y-3', 'sm:space-y-0'
     ]))
     expect(wrapper.get('[data-testid="card-detail-summary-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
       'max-sm:gap-2',
       'sm:grid-cols-3',
-      'sm:border-y'
+      'sm:border-b'
     ]))
     const detailSummaryItems = wrapper.findAll('[data-testid="card-detail-summary-item"]')
     expect(detailSummaryItems).toHaveLength(6)
@@ -793,7 +797,7 @@ describe('CardList', () => {
       ]))
     })
     expect(wrapper.get('[data-testid="card-detail-target-row"]').classes()).toEqual(expect.arrayContaining([
-      'sm:border-t', 'sm:pt-2.5'
+      'sm:border-t-0', 'sm:py-1'
     ]))
     expect(wrapper.get('[data-testid="card-detail-footer"]').classes()).toContain('sm:pt-3')
   })

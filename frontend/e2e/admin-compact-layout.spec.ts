@@ -370,7 +370,7 @@ test('moves compact user emails beneath their status badges without changing mob
   await expectNoPageHorizontalOverflow(page);
 });
 
-test('aligns the compact card type divider to the search and filter midpoint', async ({ page }) => {
+test('aligns the compact card type divider and preserves card detail key-value spacing', async ({ page }) => {
   await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
     json: { login_mode: 'card', cloud_enabled: true },
   }));
@@ -442,6 +442,99 @@ test('aligns the compact card type divider to the search and filter midpoint', a
   expect(wideGridColumns[4]).toBeGreaterThanOrEqual(64);
   expect(wideActionButtonBox!.x - wideActionCellBox!.x).toBeGreaterThanOrEqual(8);
   await expectNoPageHorizontalOverflow(page);
+
+  await actionButton.click();
+  await page.getByRole('menuitem', { name: '查看详情' }).click();
+
+  const detailDialog = page.getByTestId('card-detail-content');
+  const detailHeader = detailDialog.getByTestId('card-detail-description').locator('..');
+  const detailCodeRow = detailDialog.getByTestId('card-detail-code-row');
+  const detailCodeLabel = detailCodeRow.getByText('卡密码', { exact: true });
+  const detailCodeValue = detailCodeRow.locator('code');
+  const detailSummary = detailDialog.getByTestId('card-detail-summary-grid');
+  const detailTargetRow = detailDialog.getByTestId('card-detail-target-row');
+  const detailTargetLabel = detailTargetRow.getByText('有效期', { exact: true });
+  const detailTargetValue = detailTargetRow.locator(':scope > div').nth(1);
+  await expect(detailDialog).toBeVisible();
+
+  const [
+    detailHeaderBox,
+    detailCodeRowBox,
+    detailSummaryBox,
+    detailCodeLabelBox,
+    detailCodeValueBox,
+    codeRowStyles,
+    codeRowBorderBottom,
+    summaryBorders,
+    detailTargetRowBox,
+    detailTargetLabelBox,
+    detailTargetValueBox,
+    targetRowStyles,
+    targetRowBorderTop,
+  ] = await Promise.all([
+    detailHeader.boundingBox(),
+    detailCodeRow.boundingBox(),
+    detailSummary.boundingBox(),
+    detailCodeLabel.boundingBox(),
+    detailCodeValue.boundingBox(),
+    detailCodeRow.evaluate(element => ({
+      alignItems: getComputedStyle(element).alignItems,
+      justifyContent: getComputedStyle(element).justifyContent,
+      paddingTop: getComputedStyle(element).paddingTop,
+      paddingBottom: getComputedStyle(element).paddingBottom,
+    })),
+    detailCodeRow.evaluate(element => getComputedStyle(element).borderBottomWidth),
+    detailSummary.evaluate(element => ({
+      top: getComputedStyle(element).borderTopWidth,
+      bottom: getComputedStyle(element).borderBottomWidth,
+    })),
+    detailTargetRow.boundingBox(),
+    detailTargetLabel.boundingBox(),
+    detailTargetValue.boundingBox(),
+    detailTargetRow.evaluate(element => ({
+      alignItems: getComputedStyle(element).alignItems,
+      justifyContent: getComputedStyle(element).justifyContent,
+      paddingTop: getComputedStyle(element).paddingTop,
+      paddingBottom: getComputedStyle(element).paddingBottom,
+    })),
+    detailTargetRow.evaluate(element => getComputedStyle(element).borderTopWidth),
+  ]);
+  expect(detailHeaderBox).not.toBeNull();
+  expect(detailCodeRowBox).not.toBeNull();
+  expect(detailSummaryBox).not.toBeNull();
+  expect(detailCodeLabelBox).not.toBeNull();
+  expect(detailCodeValueBox).not.toBeNull();
+  expect(detailTargetRowBox).not.toBeNull();
+  expect(detailTargetLabelBox).not.toBeNull();
+  expect(detailTargetValueBox).not.toBeNull();
+  expect(detailCodeRowBox!.y - (detailHeaderBox!.y + detailHeaderBox!.height)).toBeCloseTo(0, 0);
+  expect(detailSummaryBox!.y - (detailCodeRowBox!.y + detailCodeRowBox!.height)).toBeCloseTo(0, 0);
+  expect(detailTargetRowBox!.y - (detailSummaryBox!.y + detailSummaryBox!.height)).toBeCloseTo(0, 0);
+  expect(codeRowStyles).toEqual({
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: '6px',
+    paddingBottom: '6px',
+  });
+  expect(detailCodeValueBox!.x).toBeGreaterThan(detailCodeLabelBox!.x + detailCodeLabelBox!.width);
+  expect(detailCodeLabelBox!.y + detailCodeLabelBox!.height / 2).toBeCloseTo(
+    detailCodeValueBox!.y + detailCodeValueBox!.height / 2,
+    0,
+  );
+  expect(codeRowBorderBottom).toBe('1px');
+  expect(summaryBorders).toEqual({ top: '0px', bottom: '1px' });
+  expect(targetRowStyles).toEqual({
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: '4px',
+    paddingBottom: '4px',
+  });
+  expect(detailTargetValueBox!.x).toBeGreaterThan(detailTargetLabelBox!.x + detailTargetLabelBox!.width);
+  expect(detailTargetLabelBox!.y + detailTargetLabelBox!.height / 2).toBeCloseTo(
+    detailTargetValueBox!.y + detailTargetValueBox!.height / 2,
+    0,
+  );
+  expect(targetRowBorderTop).toBe('0px');
 });
 
 test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {
