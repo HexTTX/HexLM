@@ -6,6 +6,10 @@ function readSource(path: string) {
   return readFileSync(resolve(process.cwd(), path), 'utf8')
 }
 
+function readRepositorySource(path: string) {
+  return readFileSync(resolve(process.cwd(), '..', path), 'utf8')
+}
+
 describe('SonarQube new-code regressions', () => {
   it('keeps custom select roots labeled for the HTML analyzer', () => {
     const operationLog = readSource('src/views/audit/OperationLog.vue')
@@ -36,5 +40,20 @@ describe('SonarQube new-code regressions', () => {
     const indexHtml = readSource('index.html')
 
     expect(indexHtml).not.toContain('catch(e){}')
+  })
+
+  it('imports generated frontend and backend coverage before scanning', () => {
+    const vitestConfig = readRepositorySource('frontend/vitest.config.ts')
+    const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
+
+    expect(vitestConfig).toContain("reporter: ['text', 'json', 'html', 'lcov']")
+    expect(vitestConfig).toContain("'dist/',")
+    expect(vitestConfig).toContain("'tmp/',")
+    expect(workflow).toContain('npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism')
+    expect(workflow).toContain('go test -coverprofile=coverage.out ./...')
+    expect(workflow).toContain('test -s frontend/coverage/lcov.info')
+    expect(workflow).toContain('test -s coverage.out')
+    expect(workflow).toContain('-Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info')
+    expect(workflow).toContain('-Dsonar.go.coverage.reportPaths=coverage.out')
   })
 })

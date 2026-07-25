@@ -24,6 +24,18 @@ jobs:
           npm ci
           npm run build
 
+      - name: Generate coverage reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd frontend
+            npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
+          )
+          go test -coverprofile=coverage.out ./...
+          test -s frontend/coverage/lcov.info
+          test -s coverage.out
+
       - name: Configure SonarQube controller
         shell: bash
         env:
@@ -123,7 +135,12 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-        run: sonar-scanner -Dsonar.projectKey=HexLM -Dsonar.sources=.
+        run: |
+          sonar-scanner \
+            -Dsonar.projectKey=HexLM \
+            -Dsonar.sources=. \
+            -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info \
+            -Dsonar.go.coverage.reportPaths=coverage.out
 
       - name: Stop SonarQube started by this run
         if: always()

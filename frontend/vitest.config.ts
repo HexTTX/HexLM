@@ -15,10 +15,12 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, 'e2e/**'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json', 'html'],
+      reporter: ['text', 'json', 'html', 'lcov'],
       exclude: [
         'node_modules/',
+        'dist/',
         'src/test/',
+        'tmp/',
         '**/*.d.ts',
         '**/*.config.*',
         '**/mockData',
