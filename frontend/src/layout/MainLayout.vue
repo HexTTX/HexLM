@@ -250,7 +250,8 @@ const breadcrumbChain = computed(() => {
       </div>
       
       <!-- 浮动六边形 -->
-      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-0">
+      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-0 hidden dark:block">
+
         <div
           v-for="i in 6"
           :key="i"
