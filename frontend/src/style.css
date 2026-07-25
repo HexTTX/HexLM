@@ -278,3 +278,24 @@
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--muted-foreground) / 0.2) transparent;
 }
+
+/* --- Firefox 渲染性能降级（由 index.html 的 is-firefox 标记触发） --- */
+/*
+ * Gecko 的 backdrop-filter 与大半径 blur 开销远高于 Blink，是 Firefox 下滚动卡顿的主因。
+ * 以下覆盖仅在 html.is-firefox 生效，Chrome 不进这些分支，视觉原样保留。
+ */
+html.is-firefox .app-shell-panel {
+  /* 卸掉常驻面板（侧边栏 / 顶栏 / 底栏）的背景模糊——滚动卡顿主因 */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.is-firefox.dark .app-shell-panel {
+  /* 深色面板原为半透明依赖模糊融合，模糊移除后提高不透明度补偿，避免透出杂乱背景 */
+  background-color: color-mix(in oklab, var(--shell-surface-color) 88%, transparent);
+}
+
+html.is-firefox .layout-glow {
+  /* 大光晕 blur-3xl(≈64px) 降到 28px，保留氛围但大幅降低重算成本 */
+  filter: blur(28px);
+}

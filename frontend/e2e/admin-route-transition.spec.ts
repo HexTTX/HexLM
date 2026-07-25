@@ -357,12 +357,12 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   expect(await page.getByTestId('license-card-page').evaluate(element => getComputedStyle(element).animation)).toBe('none');
   await expect(routeLayer).toHaveCount(1);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-after-transition.png') });
+  const usersToCardsCadence = await readFrameCadenceObservation(page);
+  console.info('admin route frame cadence: users -> cards', usersToCardsCadence);
   await expect(headerActions.getByRole('button', { name: '导出' })).toBeVisible();
   await expect(headerActions.getByRole('button', { name: '刷新' })).toBeVisible();
   await expect(headerActions.getByRole('button')).toHaveCount(2);
   await expect(footerActions).toContainText('1 张');
-  const usersToCardsCadence = await readFrameCadenceObservation(page);
-  console.info('admin route frame cadence: users -> cards', usersToCardsCadence);
 
   await startFrameCadenceObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();

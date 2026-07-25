@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -318,8 +319,9 @@ describe('MainLayout', () => {
     expect(footerBadge.classes()).toContain('sm:flex')
   })
 
-  it('swaps child route layers without exposing the shared stage', async () => {
+  it('uses a keyed route layer without caching child pages', async () => {
     const wrapper = await mountMainLayout()
+    const source = readFileSync('src/layout/MainLayout.vue', 'utf8')
 
     expect(wrapper.get('[data-testid="admin-route-stage"]').classes()).toEqual(expect.arrayContaining([
       'relative', 'flex-1', 'min-h-0', 'overflow-hidden'
@@ -327,7 +329,8 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-testid="admin-route-layer"]').classes()).toEqual(expect.arrayContaining([
       'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
     ]))
-    expect(wrapper.get('[data-testid="admin-route-transition"]').attributes('data-mode')).toBe('out-in')
+    expect(source).toContain(':key="routeRecord.fullPath"')
+    expect(source).not.toContain('<KeepAlive')
   })
 
   it('navigates through sidebar parent items and child tabs', async () => {
