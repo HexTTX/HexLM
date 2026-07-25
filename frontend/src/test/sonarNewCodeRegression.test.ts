@@ -57,11 +57,11 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('-Dsonar.go.coverage.reportPaths=coverage.out')
   })
 
-  it('classifies frontend test-only files outside production coverage', () => {
+  it('classifies test-only files outside production coverage', () => {
     const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
 
     expect(workflow).toContain('-Dsonar.tests=.')
-    expect(workflow).toContain('-Dsonar.test.inclusions=**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts')
+    expect(workflow).toContain('-Dsonar.test.inclusions=**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,sdk/python/tests/**/*.py')
     expect(workflow).not.toContain('sonar.coverage.exclusions')
   })
 })
