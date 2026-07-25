@@ -370,6 +370,36 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('暂无云文件记录')
   })
 
+  it('includes legacy categories in the other filter', async () => {
+    setupCurrentApp()
+    mockStorageResponses([
+      ...files,
+      {
+        id: 'file-legacy',
+        app_id: 'app-1',
+        name: 'legacy.log',
+        path: '/logs/legacy.log',
+        url: '',
+        type: 'text/plain',
+        size: 512,
+        hash: 'hash-legacy',
+        category: 'legacy',
+        is_public: false,
+        download_count: 0,
+        created_at: '2026-05-09T00:00:00Z',
+        updated_at: '2026-05-09T00:00:00Z'
+      }
+    ])
+    const wrapper = await mountCloudStorage()
+
+    await wrapper.get('[data-testid="cloud-storage-category-filter-chip-other"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('legacy.log')
+    expect(wrapper.text()).not.toContain('logo.png')
+    expect(wrapper.text()).not.toContain('manual.pdf')
+  })
+
   it('refreshes files from header action', async () => {
     setupCurrentApp()
     await mountCloudStorage()

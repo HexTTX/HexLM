@@ -128,9 +128,14 @@ const categoryConfig: Record<FileCategory, { label: string; icon: Component; col
     other: { label: '其他', icon: Archive, color: 'text-muted-foreground', bg: 'bg-muted/50' },
 };
 
+const normalizeFileCategory = (category?: string): FileCategory => {
+    return category && Object.prototype.hasOwnProperty.call(categoryConfig, category)
+        ? category as FileCategory
+        : 'other';
+};
+
 const getCategoryMeta = (category?: string) => {
-    const key = (category || 'other') as FileCategory;
-    return categoryConfig[key] || categoryConfig.other;
+    return categoryConfig[normalizeFileCategory(category)];
 };
 
 const loadFiles = async (refresh = false) => {
@@ -166,7 +171,7 @@ const loadFiles = async (refresh = false) => {
             type: item.type || 'application/octet-stream',
             size: item.size ?? 0,
             hash: item.hash || '',
-            category: (item.category || 'other') as FileCategory,
+            category: normalizeFileCategory(item.category),
             is_public: item.is_public === true,
             download_count: item.download_count ?? 0,
             created_at: item.created_at || '',
