@@ -247,8 +247,8 @@ describe('SessionMonitor', () => {
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:grid',
-      'sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_40px]',
-      'xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]',
+      'sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_52px]',
+      'xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_52px]',
       'sm:gap-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
@@ -275,7 +275,8 @@ describe('SessionMonitor', () => {
       'sm:border-l',
       'sm:justify-end',
       'sm:justify-self-stretch',
-      'sm:py-[5px]'
+      'sm:py-[5px]',
+      'sm:pr-3'
     ]))
     expect(firstSessionCard.get('button[label="更多操作"]').classes()).toEqual(expect.arrayContaining([
       'sm:opacity-50',

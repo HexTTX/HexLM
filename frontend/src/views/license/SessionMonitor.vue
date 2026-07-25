@@ -536,7 +536,7 @@ const showHelp = () => {
                         <div
                             data-testid="session-card-main"
                             :style="sessionDesktopGridStyle"
-                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_40px] sm:items-center sm:gap-0 xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_40px]"
+                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_52px] sm:items-center sm:gap-0 xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_52px]"
                         >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
                                 <div data-testid="session-card-user" class="flex items-start gap-2 pr-9 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">
@@ -611,7 +611,7 @@ const showHelp = () => {
                                     {{ statusConfig[session.status].label }}
                                 </Badge>
                             </div>
-                            <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-end sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px]" @click.stop>
+                            <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-end sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px] sm:pr-3" @click.stop>
                                 <DropdownMenu>
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
                                         <MoreHorizontal class="w-4 h-4" />
