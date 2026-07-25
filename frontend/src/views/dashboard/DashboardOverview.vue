@@ -1273,7 +1273,7 @@ const handleDeleteApp = async () => {
                             </div>
                         </div>
                         <div v-for="(app, index) in apps" :key="app.app_id"
-                            class="flex h-[50px] items-center gap-3 px-2 rounded-lg transition-colors hover:bg-muted/50">
+                            class="flex h-[50px] items-center gap-3 pr-2 rounded-lg transition-colors hover:bg-muted/50">
                             <!-- 50x50 图标卡片（管理模式下点击上传图标） -->
                             <div @click="manageMode && triggerIconUpload(app)"
                                 :class="cn(

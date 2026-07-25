@@ -259,6 +259,17 @@ describe('DashboardOverview', () => {
     expect(wrapper.find('[data-testid="dashboard-app-meta-tooltip-app-active"]').exists()).toBe(true)
   })
 
+  it('uses the dashboard app row left edge for the app icon at every viewport', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    const iconTransition = wrapper.get('[data-testid="dashboard-app-icon-transition-app-active"]')
+    const appRow = iconTransition.element.parentElement?.parentElement?.parentElement
+
+    expect(appRow?.classList).toContain('pr-2')
+    expect(appRow?.classList).not.toContain('px-2')
+  })
+
   it('keeps dashboard panels scrollable and stacked for phone portrait', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
