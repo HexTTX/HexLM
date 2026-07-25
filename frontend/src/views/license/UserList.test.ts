@@ -524,6 +524,7 @@ describe('UserList', () => {
     expect(wrapper.text()).toContain('用户详情')
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('alpha@example.com')
+    expect(wrapper.text()).not.toContain(detailUser.id)
     expect(wrapper.text()).toContain('1天')
     expect(wrapper.text()).toContain('今日转绑')
     expect(wrapper.text()).not.toContain('今日已转绑')
@@ -538,10 +539,20 @@ describe('UserList', () => {
     expect(lastLoginIP).toContain('广西玉林')
     const userIdentity = wrapper.findComponent(UserIdentity)
     expect(userIdentity.props('seed')).toBe(detailUser.id)
+    expect(userIdentity.props('idText')).toBe(detailUser.email)
+    expect(userIdentity.props('idClass')).toContain('font-sans')
     expect(userIdentity.props('nameClass')).toContain('lg:font-semibold')
+    expect(wrapper.get('[data-testid="user-detail-compact-status"]').classes()).toEqual(expect.arrayContaining([
+      'flex', 'lg:hidden'
+    ]))
     expect(wrapper.get('[data-testid="user-detail-desktop-status"]').classes()).toEqual(expect.arrayContaining([
       'lg:flex', 'lg:justify-end'
     ]))
+    expect(wrapper.get('[data-testid="user-detail-content"]').classes()).toContain('lg:gap-3')
+    expect(wrapper.get('[data-testid="user-detail-mode-transition"]').classes()).toEqual(expect.arrayContaining([
+      'space-y-4', 'lg:space-y-3'
+    ]))
+    expect(wrapper.get('[data-testid="user-detail-device-panel"]').classes()).toContain('lg:pt-3')
     expect(wrapper.get('[data-testid="user-detail-device-today-unbind"]').get('p').classes()).toEqual(expect.arrayContaining([
       'lg:font-medium', 'lg:tabular-nums'
     ]))

@@ -66,7 +66,7 @@ const unbindQuotaModel = computed({
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-w-[620px] sm:max-w-[680px] lg:max-w-[760px] lg:px-7 lg:py-5 max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="user">
+        <DialogContent data-testid="user-detail-content" class="max-w-[620px] sm:max-w-[680px] lg:max-w-[760px] lg:gap-3 lg:px-7 lg:py-5 max-sm:grid-rows-[auto_minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3" v-if="user">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center">
                     <Users class="w-5 h-5 mr-2 text-primary" />
@@ -81,7 +81,7 @@ const unbindQuotaModel = computed({
                     <div
                         v-if="!isEditMode"
                         key="user-detail-view"
-                        class="detail-mode-transition detail-mode-fade space-y-4"
+                        class="detail-mode-transition detail-mode-fade space-y-4 lg:space-y-3"
                         data-testid="user-detail-mode-transition"
                     >
                         <div class="grid gap-3 sm:gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)] lg:gap-6">
@@ -90,11 +90,11 @@ const unbindQuotaModel = computed({
                                     <UserIdentity
                                         :seed="user.id"
                                         :name="user.username"
-                                        :id-text="user.id"
+                                        :id-text="user.email || '未设置邮箱'"
                                         size="md"
-                                        class="min-w-0 max-sm:pr-20"
+                                        class="min-w-0"
                                         name-class="text-lg font-bold lg:text-base lg:font-semibold"
-                                        id-class="max-w-[260px]"
+                                        id-class="max-w-[260px] font-sans"
                                     />
 
                                     <div data-testid="user-detail-desktop-status" class="hidden items-center gap-1.5 lg:flex lg:justify-end">
@@ -106,29 +106,13 @@ const unbindQuotaModel = computed({
                                         </Badge>
                                     </div>
 
-                                    <div data-testid="user-detail-mobile-email-row" class="flex min-w-0 items-center gap-2 text-xs sm:hidden">
-                                        <Label class="shrink-0 text-xs text-muted-foreground">邮箱</Label>
-                                        <p class="min-w-0 flex-1 truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
-                                        <div class="flex shrink-0 items-center gap-1">
-                                            <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
-                                                {{ userStatusConfig[user.status]?.label || user.status }}
-                                            </Badge>
-                                            <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 border-amber-500/30 text-[10px] text-amber-600 lg:border-border/60 lg:text-muted-foreground">
-                                                {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
-                                            </Badge>
-                                        </div>
-                                    </div>
-                                    <div data-testid="user-detail-desktop-email-row" class="hidden min-w-0 text-sm sm:flex sm:items-center sm:gap-2 lg:col-span-2">
-                                        <Label class="shrink-0 text-xs text-muted-foreground">邮箱</Label>
-                                        <p class="min-w-0 flex-1 truncate text-muted-foreground">{{ user.email || '未设置邮箱' }}</p>
-                                        <div class="flex shrink-0 flex-wrap items-center gap-2 lg:hidden">
-                                            <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
-                                                {{ userStatusConfig[user.status]?.label || user.status }}
-                                            </Badge>
-                                            <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 border-amber-500/30 text-[10px] text-amber-600 lg:border-border/60 lg:text-muted-foreground">
-                                                {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
-                                            </Badge>
-                                        </div>
+                                    <div data-testid="user-detail-compact-status" class="flex shrink-0 flex-wrap items-center gap-1.5 lg:hidden">
+                                        <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
+                                            {{ userStatusConfig[user.status]?.label || user.status }}
+                                        </Badge>
+                                        <Badge v-if="user.vip_level > 0" variant="outline" class="h-5 border-amber-500/30 text-[10px] text-amber-600 lg:border-border/60 lg:text-muted-foreground">
+                                            {{ vipLabels[user.vip_level] || `VIP${user.vip_level}` }}
+                                        </Badge>
                                     </div>
                                 </div>
                             </div>
@@ -156,7 +140,7 @@ const unbindQuotaModel = computed({
                         </div>
 
                         <div class="space-y-3">
-                            <div data-testid="user-detail-device-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 max-sm:px-2.5 max-sm:pb-2.5">
+                            <div data-testid="user-detail-device-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 lg:pt-3 max-sm:px-2.5 max-sm:pb-2.5">
                                 <div data-testid="user-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:gap-y-3">
                                     <div data-testid="user-detail-device-binding-device" class="flex min-w-0 items-baseline justify-between gap-2">
                                         <Label class="shrink-0 text-xs text-muted-foreground">绑定设备</Label>
