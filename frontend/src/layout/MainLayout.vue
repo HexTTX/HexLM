@@ -431,11 +431,9 @@ const breadcrumbChain = computed(() => {
           </div>
           <div data-testid="admin-route-stage" class="relative flex-1 min-h-0 overflow-hidden">
             <RouterView v-slot="{ Component, route: routeRecord }">
-              <Transition name="admin-route" mode="out-in">
-                <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
-                  <component :is="Component" />
-                </div>
-              </Transition>
+              <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
+                <component :is="Component" />
+              </div>
             </RouterView>
           </div>
         </div>
