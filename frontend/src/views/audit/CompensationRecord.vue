@@ -479,11 +479,11 @@ onUnmounted(() => {
             class="flex flex-wrap items-center gap-2 sm:flex-row"
             :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
         >
-            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 max-xl:w-full max-xl:flex-none sm:flex-1">
+            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:max-xl:w-full sm:max-xl:flex-none sm:flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 max-xl:w-full max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
                         data-testid="compensation-status-filter-select"

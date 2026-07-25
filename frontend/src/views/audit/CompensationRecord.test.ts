@@ -326,6 +326,30 @@ describe('CompensationRecord', () => {
     ]))
   })
 
+  it('keeps the mobile status filter beside the compensation search field', async () => {
+    setupCurrentApp('app-1')
+    setAdminViewport(390)
+
+    const wrapper = await mountCompensationRecord()
+    const searchField = wrapper.get('[data-testid="compensation-search-field"]')
+    const filters = wrapper.get('[data-testid="compensation-status-filters"]')
+
+    expect(searchField.classes()).toContain('flex-1')
+    expect(searchField.classes()).not.toContain('max-xl:w-full')
+    expect(searchField.classes()).toEqual(expect.arrayContaining([
+      'sm:max-xl:w-full',
+      'sm:max-xl:flex-none',
+    ]))
+    expect(filters.classes()).not.toContain('max-xl:w-full')
+    expect(filters.classes()).not.toContain('max-xl:justify-between')
+    expect(filters.classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'sm:max-xl:w-full',
+      'sm:max-xl:justify-between',
+    ]))
+  })
+
   it('loads compensation records and renders rows', async () => {
     setupCurrentApp()
     const wrapper = await mountCompensationRecord()
