@@ -150,6 +150,12 @@ async function readFrameCadenceObservation(page: Page): Promise<FrameCadenceObse
   });
 }
 
+async function waitForNextPaint(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+}
+
 let cardRequestCount = 0;
 let cardRequestObserved: Promise<void>;
 let observeCardRequest: () => void;
@@ -350,7 +356,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await startFrameCadenceObservation(page);
   await cardTab.click();
   await expect(routeStage).toBeVisible();
-  await page.waitForTimeout(80);
+  await waitForNextPaint(page);
   await routeStage.screenshot({ path: testInfo.outputPath('cards-during-transition.png') });
 
   await expect(page.getByTestId('license-card-page')).toBeVisible();
@@ -367,7 +373,7 @@ test('keeps the admin route stage covered while license pages switch', async ({ 
   await startFrameCadenceObservation(page);
   await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
   await expect(routeStage).toBeVisible();
-  await page.waitForTimeout(80);
+  await waitForNextPaint(page);
   await routeStage.screenshot({ path: testInfo.outputPath('users-during-return-transition.png') });
 
   await expect(page.getByTestId('license-user-page')).toBeVisible();

@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+function readSource(path: string) {
+  return readFileSync(resolve(process.cwd(), path), 'utf8')
+}
+
+describe('SonarQube new-code regressions', () => {
+  it('keeps custom select roots labeled for the HTML analyzer', () => {
+    const operationLog = readSource('src/views/audit/OperationLog.vue')
+    const systemStatus = readSource('src/views/system/SystemStatus.vue')
+
+    expect(operationLog).toMatch(/<Select\s+v-if="isCompactDesktopViewport"\s+v-model="scopeFilter"\s+aria-label="筛选日志范围"/)
+    expect(operationLog).toMatch(/<Select\s+v-if="isCompactDesktopViewport"\s+v-model="moduleFilter"\s+aria-label="筛选模块"/)
+    expect(systemStatus).toMatch(/<Select\s+v-model="selectedMode"\s+aria-label="刷新模式"/)
+  })
+
+  it('marks every desktop sales table header as a column header', () => {
+    const source = readSource('src/views/audit/SalesFlow.vue')
+    const headers = Array.from(source.matchAll(/<th\b[^>]*>/g))
+
+    expect(headers).toHaveLength(15)
+    expect(headers.every(([header]) => header.includes('scope="col"'))).toBe(true)
+  })
+
+  it('uses explicit viewport branches and observable route synchronization', () => {
+    const viewportHelper = readSource('src/test/listViewport.ts')
+    const routeSpec = readSource('e2e/admin-route-transition.spec.ts')
+
+    expect(viewportHelper).not.toContain('query === desktopQuery ?')
+    expect(routeSpec).not.toContain('waitForTimeout(')
+  })
+
+  it('does not silently discard Firefox feature-detection errors', () => {
+    const indexHtml = readSource('index.html')
+
+    expect(indexHtml).not.toContain('catch(e){}')
+  })
+})

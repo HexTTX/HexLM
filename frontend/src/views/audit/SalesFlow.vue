@@ -256,23 +256,23 @@
         <table data-testid="sales-flow-desktop-table" class="w-full table-auto">
           <thead class="bg-muted/50">
             <tr v-if="isAgent">
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">商品</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">数量金额</th>
-              <th class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">备注</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
-              <th class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">商品</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">数量金额</th>
+              <th scope="col" class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">备注</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
+              <th scope="col" class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
             </tr>
             <tr v-else>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">记录</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">买家</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">支付</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">金额</th>
-              <th class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
-              <th class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
-              <th class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">记录</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">订单号</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">买家</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">支付</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">金额</th>
+              <th scope="col" class="px-2 py-2.5 text-center text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">状态</th>
+              <th scope="col" class="px-2 py-2.5 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">时间</th>
+              <th scope="col" class="px-2 py-2.5 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider xl:px-4 xl:py-3">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border">

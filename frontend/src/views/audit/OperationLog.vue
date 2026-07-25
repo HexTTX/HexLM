@@ -1,7 +1,7 @@
 <template>
   <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-3 md:p-4 flex flex-col gap-3 md:gap-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
-      <Select v-if="isCompactDesktopViewport" v-model="scopeFilter">
+      <Select v-if="isCompactDesktopViewport" v-model="scopeFilter" aria-label="筛选日志范围">
         <SelectTrigger
           data-testid="operation-log-compact-scope-filter-select"
           class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
@@ -15,7 +15,7 @@
           </SelectItem>
         </SelectContent>
       </Select>
-      <Select v-if="isCompactDesktopViewport" v-model="moduleFilter">
+      <Select v-if="isCompactDesktopViewport" v-model="moduleFilter" aria-label="筛选模块">
         <SelectTrigger
           data-testid="operation-log-compact-module-filter-select"
           class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
