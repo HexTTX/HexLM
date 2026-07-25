@@ -241,7 +241,11 @@ func applyScriptErrorScopeFilters(query *gorm.DB, appID, level, module string) *
 		query = query.Where("app_id = ?", appID)
 	}
 	if level != "" && level != "all" {
-		query = query.Where("level = ?", level)
+		if level == "warn" || level == "warning" {
+			query = query.Where("level IN ?", []string{"warn", "warning"})
+		} else {
+			query = query.Where("level = ?", level)
+		}
 	}
 	if module != "" && module != "all" {
 		query = query.Where("module = ?", module)

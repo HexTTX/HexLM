@@ -122,6 +122,28 @@ func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
 	require.Equal(t, "new boom", result.Items[0].Message)
 }
 
+func TestScriptErrorServiceListLogsIncludesLegacyWarningLevel(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+
+	logs := []models.ScriptErrorLog{
+		{AppID: "app-1", UserID: "owner-1", Level: "warn", Module: "runtime", Message: "current warning"},
+		{AppID: "app-1", UserID: "owner-1", Level: "warning", Module: "runtime", Message: "legacy warning"},
+		{AppID: "app-1", UserID: "owner-1", Level: "error", Module: "runtime", Message: "error"},
+	}
+	for _, log := range logs {
+		createScriptErrorLog(t, db, log)
+	}
+
+	result, err := service.ListLogs("owner-1", ScriptErrorLogFilters{
+		AppID: "app-1",
+		Level: "warn",
+	}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
+	require.Len(t, result.Items, 2)
+}
+
 func TestScriptErrorServiceListLogsEnrichesIPMetadata(t *testing.T) {
 	db := setupScriptErrorServiceTestDB(t)
 	service := NewScriptErrorService(db)
