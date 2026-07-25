@@ -481,7 +481,6 @@ const breadcrumbChain = computed(() => {
 .floating-hexagon {
   transform: translateZ(0);
   backface-visibility: hidden;
-  will-change: transform;
 }
 
 /* 路由舞台已负责页面交接，禁止直属页面重复淡入，避免整页额外合成。 */
