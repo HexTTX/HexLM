@@ -565,9 +565,7 @@ const webhookFieldAutocomplete = (field: WebhookConfigField) =>
 const isSensitiveWebhookField = (field: WebhookConfigField) =>
     field.kind === "password";
 const webhookFieldType = (field: WebhookConfigField) =>
-    field.kind === "url" ? "url" : "text";
-const webhookFieldClass = (field: WebhookConfigField) =>
-    isSensitiveWebhookField(field) ? "text-security-disc" : "";
+    field.kind === "password" ? "password" : (field.kind === "url" ? "url" : "text");
 
 const webhookFieldErrors = ref<Record<string, string>>({});
 
@@ -1614,9 +1612,6 @@ onMounted(() => {
                                                                 ]
                                                                     ? 'border-destructive'
                                                                     : '',
-                                                                webhookFieldClass(
-                                                                    field,
-                                                                ),
                                                             )
                                                         "
                                                         :type="
@@ -2204,10 +2199,3 @@ onMounted(() => {
         </Dialog>
     </div>
 </template>
-
-<style scoped>
-.text-security-disc {
-    -webkit-text-security: disc;
-    text-security: disc;
-}
-</style>

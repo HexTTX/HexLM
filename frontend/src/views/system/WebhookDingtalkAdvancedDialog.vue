@@ -75,9 +75,8 @@ const dingtalkAdvancedConfigFields: {
                         :name="`hexlm-dingtalk-advanced-${fieldIndex}`"
                         :class="[
                             'h-8 min-w-0 bg-card/50 pl-3.5 text-xs',
-                            field.kind === 'password' ? 'text-security-disc' : '',
                         ]"
-                        type="text"
+                        :type="field.kind === 'password' ? 'password' : 'text'"
                         :autocomplete="
                             'off'
                         "
@@ -109,10 +108,3 @@ const dingtalkAdvancedConfigFields: {
         </DialogContent>
     </Dialog>
 </template>
-
-<style scoped>
-.text-security-disc {
-    -webkit-text-security: disc;
-    text-security: disc;
-}
-</style>

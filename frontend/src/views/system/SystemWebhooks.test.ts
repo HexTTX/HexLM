@@ -963,9 +963,9 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-button"]').trigger('click')
     await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-dialog"]').text()).toContain('钉钉更多配置')
-    expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').attributes('type')).toBe('text')
+    expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').attributes('type')).toBe('password')
     expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').attributes('autocomplete')).toBe('off')
-    expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').classes()).toContain('text-security-disc')
+    expect(wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').classes()).not.toContain('text-security-disc')
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-secret"]').setValue('SEC_test')
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-field-keyword"]').setValue('HexLM')
     await wrapper.get('[data-testid="webhook-dingtalk-advanced-confirm-button"]').trigger('click')
@@ -987,9 +987,9 @@ describe('SystemWebhooks', () => {
     await wrapper.get('[data-testid="webhook-feishu-advanced-button"]').trigger('click')
     await flushAsyncComponents()
     expect(wrapper.get('[data-testid="webhook-feishu-advanced-dialog"]').text()).toContain('飞书更多配置')
-    expect(wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').attributes('type')).toBe('text')
+    expect(wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').attributes('type')).toBe('password')
     expect(wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').attributes('autocomplete')).toBe('off')
-    expect(wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').classes()).toContain('text-security-disc')
+    expect(wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').classes()).not.toContain('text-security-disc')
     await wrapper.get('[data-testid="webhook-feishu-advanced-field-secret"]').setValue('feishu-secret')
     await wrapper.get('[data-testid="webhook-feishu-advanced-confirm-button"]').trigger('click')
     await wrapper.get('[data-testid="webhook-config-inline-save-button"]').trigger('click')
@@ -1080,7 +1080,7 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-config-actions-label"]').text()).toBe('快捷操作')
     expect(wrapper.get('[data-testid="webhook-config-actions"]').text()).toContain('测试渠道')
     expect(wrapper.get('[data-testid="webhook-config-actions"]').text()).toContain('保存渠道')
-    expect(configCard.find('input[type="password"]').exists()).toBe(false)
+    expect(configCard.find('input[type="password"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')
 
@@ -1106,11 +1106,11 @@ describe('SystemWebhooks', () => {
 
     expect(channelName.attributes('autocomplete')).toBe('off')
     expect(chatId.attributes('autocomplete')).toBe('off')
-    expect(botToken.attributes('type')).toBe('text')
+    expect(botToken.attributes('type')).toBe('password')
     expect(botToken.attributes('autocomplete')).toBe('off')
     expect(botToken.attributes('data-lpignore')).toBe('true')
     expect(botToken.attributes('data-1p-ignore')).toBe('true')
-    expect(botToken.classes()).toContain('text-security-disc')
+    expect(botToken.classes()).not.toContain('text-security-disc')
 
     await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')
 

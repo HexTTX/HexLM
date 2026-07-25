@@ -319,15 +319,15 @@ describe('PaymentChannelEdit', () => {
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
-  it('masks payment secrets without using browser password fields', async () => {
+  it('uses a native password field for masked payment secrets', async () => {
     const wrapper = await mountEdit()
 
     const apiKeyInput = inputByValue(wrapper, 'ap****ey')
-    expect(apiKeyInput.attributes('type')).toBe('text')
+    expect(apiKeyInput.attributes('type')).toBe('password')
     expect(apiKeyInput.attributes('autocomplete')).toBe('off')
     expect(apiKeyInput.attributes('data-lpignore')).toBe('true')
     expect(apiKeyInput.attributes('data-1p-ignore')).toBe('true')
-    expect(apiKeyInput.classes()).toContain('text-security-disc')
+    expect(apiKeyInput.classes()).not.toContain('text-security-disc')
 
   })
 

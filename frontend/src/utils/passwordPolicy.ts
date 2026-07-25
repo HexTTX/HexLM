@@ -17,8 +17,24 @@ export function validateAccountPassword(password: string): string {
   return ''
 }
 
+function randomIndex(length: number): number {
+  const crypto = globalThis.crypto
+  if (!crypto?.getRandomValues) {
+    throw new Error('安全随机源不可用')
+  }
+
+  const limit = Math.floor(256 / length) * length
+  const bytes = new Uint8Array(1)
+
+  do {
+    crypto.getRandomValues(bytes)
+  } while (bytes[0]! >= limit)
+
+  return bytes[0]! % length
+}
+
 function pickRandomChar(chars: string): string {
-  return chars.charAt(Math.floor(Math.random() * chars.length))
+  return chars.charAt(randomIndex(chars.length))
 }
 
 export function generateAccountPassword(length = 12): string {
@@ -34,7 +50,7 @@ export function generateAccountPassword(length = 12): string {
   }
 
   for (let i = chars.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = randomIndex(i + 1)
     const current = chars[i]!
     chars[i] = chars[j]!
     chars[j] = current

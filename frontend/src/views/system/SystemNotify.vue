@@ -94,14 +94,12 @@ function applyConfigValues<T extends Record<string, string>>(
 const showEmailPassword = ref(false);
 const showSmsSecretKey = ref(false);
 const secretInputAttrs = {
-    type: 'text',
     autocomplete: 'off',
     spellcheck: 'false',
     'data-lpignore': 'true',
     'data-1p-ignore': 'true'
 } as const;
-const secretInputClass = (visible: boolean) =>
-    cn('h-9 pr-10', visible ? '' : 'text-security-disc');
+const secretInputClass = 'h-9 pr-10';
 
 // 测试弹窗
 const testDialog = ref(false);
@@ -439,8 +437,9 @@ onMounted(() => {
                             <Input
                                 v-model="emailConfig.email_password"
                                 v-bind="secretInputAttrs"
+                                :type="showEmailPassword ? 'text' : 'password'"
                                 placeholder="SMTP 授权密码"
-                                :class="secretInputClass(showEmailPassword)"
+                                :class="secretInputClass"
                             />
                             <button
                                 type="button"
@@ -541,8 +540,9 @@ onMounted(() => {
                             <Input
                                 v-model="smsConfig.sms_secret_key"
                                 v-bind="secretInputAttrs"
+                                :type="showSmsSecretKey ? 'text' : 'password'"
                                 :placeholder="smsConfig.sms_provider === 'tencent' ? 'SecretKey' : (smsConfig.sms_provider === 'juhe' ? '聚合数据可留空' : 'AccessKeySecret')"
-                                :class="secretInputClass(showSmsSecretKey)"
+                                :class="secretInputClass"
                             />
                             <button
                                 type="button"
@@ -660,10 +660,3 @@ onMounted(() => {
         </DialogContent>
     </Dialog>
 </template>
-
-<style scoped>
-.text-security-disc {
-    -webkit-text-security: disc;
-    text-security: disc;
-}
-</style>

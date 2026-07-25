@@ -210,6 +210,7 @@ describe('PaymentChannelAdd', () => {
     const dailyLimitInput = wrapper.findAll('input').find(input => input.element.value === '0' && input.attributes('min') === '0')
     if (!dailyLimitInput) throw new Error('Daily limit input not found')
     await dailyLimitInput.setValue('120000')
+    await wrapper.find('button[aria-label="显示商户私钥"]').trigger('click')
     await textareaByPlaceholder(wrapper, '-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----').setValue('private-key')
     await exactButtonByText(wrapper, '保存渠道').trigger('click')
     await flushPromises()
@@ -239,20 +240,31 @@ describe('PaymentChannelAdd', () => {
     expect(push).toHaveBeenCalledWith('/market/payment')
   })
 
-  it('masks payment secrets without using browser password fields', async () => {
+  it('uses native password controls and an explicit reveal action for payment secrets', async () => {
     const wrapper = await mountAdd()
 
     await channelType(wrapper, '微信支付').trigger('click')
 
     const apiKeyInput = inputByPlaceholder(wrapper, '32位API密钥')
-    expect(apiKeyInput.attributes('type')).toBe('text')
+    expect(apiKeyInput.attributes('type')).toBe('password')
     expect(apiKeyInput.attributes('autocomplete')).toBe('off')
     expect(apiKeyInput.attributes('data-lpignore')).toBe('true')
     expect(apiKeyInput.attributes('data-1p-ignore')).toBe('true')
-    expect(apiKeyInput.classes()).toContain('text-security-disc')
+    expect(apiKeyInput.classes()).not.toContain('text-security-disc')
+
+    const privateKey = wrapper.findAll('textarea')[0]!
+    expect(privateKey.attributes('readonly')).toBeDefined()
 
     await wrapper.find('button[aria-label="显示 API 密钥"]').trigger('click')
-    expect(inputByPlaceholder(wrapper, '32位API密钥').classes()).not.toContain('text-security-disc')
+    expect(inputByPlaceholder(wrapper, '32位API密钥').attributes('type')).toBe('text')
+
+    await wrapper.find('button[aria-label="显示商户私钥"]').trigger('click')
+    await wrapper.findAll('textarea')[0]!.setValue('private-key-value')
+    await wrapper.find('button[aria-label="隐藏商户私钥"]').trigger('click')
+
+    const hiddenPrivateKey = wrapper.findAll('textarea')[0]!
+    expect(hiddenPrivateKey.attributes('readonly')).toBeDefined()
+    expect(hiddenPrivateKey.element.value).not.toBe('private-key-value')
   })
 
   it('shows create error and stays on add page when saving fails', async () => {

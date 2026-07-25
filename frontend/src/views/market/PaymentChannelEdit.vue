@@ -64,7 +64,7 @@ const showSecrets = ref<Record<string, boolean>>({});
 const deleteDialogOpen = ref(false);
 const getSecretFieldAttrs = (key: string) => isSensitiveField(key)
     ? {
-        type: 'text',
+        type: showSecrets.value[key] ? 'text' : 'password',
         autocomplete: 'off',
         spellcheck: 'false',
         'data-lpignore': 'true',
@@ -455,7 +455,7 @@ watch(() => route.params.id, (newId) => {
                                         :model-value="getConfigInputValue(entry.key)"
                                         @update:model-value="value => setConfigInputValue(entry.key, value)"
                                         v-bind="getSecretFieldAttrs(entry.key)"
-                                        :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass, isSensitiveField(entry.key) && !showSecrets[entry.key] ? 'text-security-disc' : '')"
+                                        :class="cn('h-9 w-full min-w-0 rounded-md font-mono text-xs', dialogInputClass)"
                                     />
                                     <StableTooltipButton v-if="isSensitiveField(entry.key)" :label="showSecrets[entry.key] ? '隐藏密钥' : '显示密钥'" variant="ghost" size="icon" class="h-9 w-9 shrink-0" @click="toggleSecret(entry.key)">
                                         <component :is="showSecrets[entry.key] ? Eye : EyeOff" class="w-4 h-4" />
@@ -668,10 +668,3 @@ watch(() => route.params.id, (newId) => {
         </DialogContent>
     </Dialog>
 </template>
-
-<style scoped>
-.text-security-disc {
-    -webkit-text-security: disc;
-    text-security: disc;
-}
-</style>
