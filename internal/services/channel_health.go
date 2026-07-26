@@ -65,7 +65,7 @@ func GetChannelHealthService() *ChannelHealthService {
 }
 
 // CheckChannelHealth 检查单个渠道健康状态
-func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel) *ChannelHealthInfo {
+func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel) (*ChannelHealthInfo, error) {
 	info := &ChannelHealthInfo{
 		ChannelID:   channel.ID,
 		ChannelName: channel.Name,
@@ -80,7 +80,7 @@ func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel
 		if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
 			info.Status = HealthStatusUnhealthy
 			info.Message = "配置解析失败"
-			return info
+			return info, nil
 		}
 	}
 
@@ -109,9 +109,11 @@ func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel
 		"health_message":    info.Message,
 		"latency_ms":        info.LatencyMs,
 	}
-	s.db.Model(channel).Updates(updates)
+	if err := s.db.Model(channel).Updates(updates).Error; err != nil {
+		return nil, err
+	}
 
-	return info
+	return info, nil
 }
 
 // CheckAllChannels 检查所有活跃渠道
@@ -124,7 +126,11 @@ func (s *ChannelHealthService) CheckAllChannels() []ChannelHealthInfo {
 
 	var results []ChannelHealthInfo
 	for i := range channels {
-		info := s.CheckChannelHealth(&channels[i])
+		info, err := s.CheckChannelHealth(&channels[i])
+		if err != nil {
+			kit.SugaredLogger.Errorf("failed to persist channel health status: %v", err)
+			continue
+		}
 		results = append(results, *info)
 	}
 

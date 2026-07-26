@@ -443,7 +443,11 @@ func CheckChannelHealth(c *gin.Context) {
 	}
 
 	// 执行健康检查
-	info := services.GetChannelHealthService().CheckChannelHealth(channel)
+	info, err := services.GetChannelHealthService().CheckChannelHealth(channel)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存渠道健康状态失败"})
+		return
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		Module:   "payment_channel",
@@ -467,7 +471,11 @@ func CheckAllChannelsHealth(c *gin.Context) {
 
 	var results []services.ChannelHealthInfo
 	for i := range channels {
-		info := services.GetChannelHealthService().CheckChannelHealth(&channels[i])
+		info, err := services.GetChannelHealthService().CheckChannelHealth(&channels[i])
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存渠道健康状态失败"})
+			return
+		}
 		results = append(results, *info)
 	}
 

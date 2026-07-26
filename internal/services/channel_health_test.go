@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -65,7 +66,8 @@ func TestChannelHealthServiceRejectsUnsafeCustomAPIURL(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&channel).Error)
 
-	info := service.CheckChannelHealth(&channel)
+	info, err := service.CheckChannelHealth(&channel)
+	require.NoError(t, err)
 
 	require.Equal(t, HealthStatusUnhealthy, info.Status)
 	require.Contains(t, info.Message, "API 地址不允许访问")
@@ -105,7 +107,8 @@ func TestChannelHealthServiceCheckChannelHealthWritesStatus(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&channel).Error)
 
-	info := service.CheckChannelHealth(&channel)
+	info, err := service.CheckChannelHealth(&channel)
+	require.NoError(t, err)
 	require.Equal(t, channel.ID, info.ChannelID)
 	require.Equal(t, HealthStatusHealthy, info.Status)
 	require.Equal(t, "卡密支付无需外部连接", info.Message)
@@ -117,6 +120,28 @@ func TestChannelHealthServiceCheckChannelHealthWritesStatus(t *testing.T) {
 	require.Equal(t, string(HealthStatusHealthy), stored.HealthStatus)
 	require.Equal(t, "卡密支付无需外部连接", stored.HealthMessage)
 	require.NotNil(t, stored.LastHealthCheck)
+}
+
+func TestChannelHealthServiceReturnsErrorWhenStatusWriteFails(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	channel := models.PaymentChannel{
+		ID:     "channel-health-write-failure",
+		UserID: "owner-health",
+		Name:   "Card Pay",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+	db.Callback().Update().Before("gorm:update").Register("fail_health_status_write", func(tx *gorm.DB) {
+		if tx.Statement.Table == "payment_channels" {
+			tx.AddError(errors.New("health status write failed"))
+		}
+	})
+
+	_, err := service.CheckChannelHealth(&channel)
+	require.EqualError(t, err, "health status write failed")
 }
 
 func TestChannelHealthServiceGetAvailableChannelsFiltersAndSorts(t *testing.T) {
