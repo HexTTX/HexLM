@@ -267,6 +267,24 @@ func TestSQLiteQueue_ProcessOneClaimsPendingTaskOnce(t *testing.T) {
 	}
 }
 
+func TestSQLiteQueueNextPollIntervalBacksOffOnlyWhenIdle(t *testing.T) {
+	base := 10 * time.Millisecond
+	for _, testCase := range []struct {
+		current time.Duration
+		hadWork bool
+		want    time.Duration
+	}{
+		{current: base, hadWork: true, want: base},
+		{current: base, hadWork: false, want: 20 * time.Millisecond},
+		{current: 20 * time.Millisecond, hadWork: false, want: 40 * time.Millisecond},
+		{current: maxSQLitePollInterval, hadWork: false, want: maxSQLitePollInterval},
+	} {
+		if got := nextSQLitePollInterval(base, testCase.current, testCase.hadWork); got != testCase.want {
+			t.Fatalf("next poll interval = %v, want %v", got, testCase.want)
+		}
+	}
+}
+
 func TestSQLiteQueue_Persistence(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, 50*time.Millisecond)

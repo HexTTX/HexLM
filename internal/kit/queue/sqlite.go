@@ -13,8 +13,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// defaultPollInterval 是 SQLite 驱动轮询 pending 任务的间隔。
+// defaultPollInterval 是 SQLite 驱动轮询 pending 任务的基础间隔。
 const defaultPollInterval = 500 * time.Millisecond
+
+const maxSQLitePollInterval = 5 * time.Second
 
 // errNoHandler 表示未设置任务处理函数。
 var errNoHandler = errors.New("queue: handler not set, call Start first")
@@ -101,34 +103,51 @@ func (q *SQLiteQueue) recoverProcessing() {
 func (q *SQLiteQueue) worker() {
 	defer q.wg.Done()
 	handler := q.handler.Load().(func(Task) error)
-	ticker := time.NewTicker(q.pollInterval)
-	defer ticker.Stop()
+	interval := q.pollInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-q.stopCh:
 			return
-		case <-ticker.C:
-			q.processBatch(handler)
+		case <-timer.C:
+			interval = nextSQLitePollInterval(q.pollInterval, interval, q.processBatch(handler))
+			timer.Reset(interval)
 		}
 	}
 }
 
-func (q *SQLiteQueue) processBatch(handler func(Task) error) {
+func nextSQLitePollInterval(base, current time.Duration, hadWork bool) time.Duration {
+	if hadWork {
+		return base
+	}
+	if current >= maxSQLitePollInterval {
+		return maxSQLitePollInterval
+	}
+	next := current * 2
+	if next > maxSQLitePollInterval {
+		return maxSQLitePollInterval
+	}
+	return next
+}
+
+func (q *SQLiteQueue) processBatch(handler func(Task) error) bool {
 	if atomic.LoadInt32(&q.stopped) == 1 {
-		return
+		return false
 	}
 	tasks, err := q.fetchPending()
 	if err != nil {
 		log.Printf("[queue] fetch pending tasks: %v", err)
-		return
+		return false
 	}
 	for _, record := range tasks {
 		if atomic.LoadInt32(&q.stopped) == 1 {
-			return
+			return false
 		}
 		q.processOne(record, handler)
 	}
+	return len(tasks) > 0
 }
 
 func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
