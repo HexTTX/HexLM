@@ -74,6 +74,11 @@ func clientCardLoginWithSQLiteWriteAdmission(c *gin.Context, app *models.App, ca
 
 // clientAccountLogin 账密登录逻辑
 func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, captchaID, captcha string) {
+	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
+	CreateLoginLog := func(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+		CreateLoginLogWithService(authService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+	}
+
 	// 检查是否允许账密登录
 	if !strings.Contains(app.LoginMode, "account") {
 		kit.LoginDisabled(c)
@@ -127,7 +132,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 
 	// 检查设备黑名单
 	if deviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, deviceID)
+		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
 		if err != nil {
 			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备检查失败")
@@ -142,7 +147,6 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		}
 	}
 
-	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
 	accountCheck, err := authService.CheckAccountLogin(services.AccountLoginCheckInput{
 		App:      app,
 		Username: username,
@@ -382,6 +386,11 @@ func writeClientLoginInvalidCredentials(c *gin.Context, username string) {
 
 // clientCardLogin 卡密登录逻辑
 func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, deviceInfo, clientVersion string) {
+	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
+	CreateLoginLogWithSQLiteWriteAdmissionHeld := func(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+		CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+	}
+
 	// 检查是否允许卡密登录
 	if !strings.Contains(app.LoginMode, "card") {
 		kit.LoginDisabled(c)
@@ -409,7 +418,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 
 	// 检查设备黑名单
 	if deviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, deviceID)
+		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
 		if err != nil {
 			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", deviceID, c.ClientIP(),
 				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备检查失败")
@@ -424,7 +433,6 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		}
 	}
 
-	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
 	cardLoginResult, err := authService.PrepareCardLogin(services.PrepareCardLoginInput{
 		AppID:    app.AppID,
 		CardCode: cardCode,

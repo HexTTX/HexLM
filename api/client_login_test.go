@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -123,6 +124,33 @@ func TestClientLoginAccountModeReturnsSQLiteBusyWhenFailedCredentialWriteAdmissi
 
 	require.Equal(t, http.StatusServiceUnavailable, resp.Code)
 	require.JSONEq(t, `{"code":503,"message":"SQLite 写入繁忙，请稍后重试"}`, resp.Body.String())
+}
+
+func TestClientLoginCanceledRequestDoesNotPersistPreAuthAuditLog(t *testing.T) {
+	db, app, _, _ := setupClientAuthTestEnv(t)
+	oldLimiter := kit.GlobalRateLimiter
+	oldLogger := kit.Logger
+	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.Logger = zap.NewNop()
+	t.Cleanup(func() {
+		kit.GlobalRateLimiter = oldLimiter
+		kit.Logger = oldLogger
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = invokeJSONHandler(t, ClientLogin, http.MethodPost, "/client/login", map[string]any{
+		"authCode":  "account_user",
+		"password":  "secret",
+		"device_id": "device-canceled-login",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &app)
+		c.Request = req.WithContext(ctx)
+	})
+
+	var auditLogCount int64
+	require.NoError(t, db.Model(&models.LoginLog{}).Where("device_id = ?", "device-canceled-login").Count(&auditLogCount).Error)
+	require.Zero(t, auditLogCount)
 }
 
 func TestClientLoginRollsBackChallengeAndAutoRebindWhenFinalizationFails(t *testing.T) {

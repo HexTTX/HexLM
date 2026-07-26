@@ -62,7 +62,11 @@ func CreateRegisterLog(appID, userID, username, email, phone, deviceID, ip, user
 // CreateLoginLog records an authentication audit event without changing the
 // authentication response when audit persistence is temporarily unavailable.
 func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-	if err := serviceProvider().ClientAuth().CreateLoginLog(services.LoginLogInput{
+	CreateLoginLogWithService(serviceProvider().ClientAuth(), appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+}
+
+func CreateLoginLogWithService(authService *services.ClientAuthService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+	if err := authService.CreateLoginLog(services.LoginLogInput{
 		AppID:         appID,
 		UserID:        userID,
 		Username:      username,
@@ -83,7 +87,11 @@ func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo
 // CreateLoginLogWithSQLiteWriteAdmissionHeld records a login audit entry in a
 // caller-owned SQLite mutation permit.
 func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-	if err := serviceProvider().ClientAuth().CreateLoginLogWithSQLiteWriteAdmissionHeld(services.LoginLogInput{
+	CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+}
+
+func CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService *services.ClientAuthService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
+	if err := authService.CreateLoginLogWithSQLiteWriteAdmissionHeld(services.LoginLogInput{
 		AppID:         appID,
 		UserID:        userID,
 		Username:      username,
