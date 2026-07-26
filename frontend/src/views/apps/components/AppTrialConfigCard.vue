@@ -53,9 +53,9 @@ const emit = defineEmits<Emits>();
         <CardContent class="space-y-4 pt-1">
             <div class="p-3 rounded-lg border" :class="!props.allowTrial ? 'opacity-50' : ''">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-teal-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-teal-700 uppercase tracking-wider flex items-center">
                         <PartyPopper class="w-3 h-3 mr-1.5" /> 试用福利
-                    </Label>
+                    </span>
                     <div
                         @click="emit('toggle-allow-trial', !props.allowTrial)"
                         :class="cn(
@@ -69,8 +69,9 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">赠送时长 (分)</Label>
+                        <Label for="trial-time" class="text-[9px] font-bold text-muted-foreground uppercase">赠送时长 (分)</Label>
                         <Input
+                            id="trial-time"
                             type="number"
                             :model-value="props.trialTime"
                             class="h-8 text-sm"
@@ -79,8 +80,9 @@ const emit = defineEmits<Emits>();
                         />
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">赠送点数</Label>
+                        <Label for="trial-points" class="text-[9px] font-bold text-muted-foreground uppercase">赠送点数</Label>
                         <Input
+                            id="trial-points"
                             type="number"
                             :model-value="props.trialPoints"
                             class="h-8 text-sm"
@@ -90,9 +92,9 @@ const emit = defineEmits<Emits>();
                     </div>
                 </div>
                 <div class="space-y-1 mt-2">
-                    <Label class="text-[9px] font-bold text-muted-foreground uppercase">赠送卡类模版</Label>
-                    <Select :model-value="props.trialCardType" :disabled="!props.allowTrial" @update:model-value="emit('update:trialCardType', String($event))">
-                        <SelectTrigger data-testid="trial-card-type-select" class="h-8 w-full min-w-0 text-sm">
+                    <Label for="trial-card-type-select" class="text-[9px] font-bold text-muted-foreground uppercase">赠送卡类模版</Label>
+                    <Select aria-label="赠送卡类模版" :model-value="props.trialCardType" :disabled="!props.allowTrial" @update:model-value="emit('update:trialCardType', String($event))">
+                        <SelectTrigger id="trial-card-type-select" data-testid="trial-card-type-select" aria-label="赠送卡类模版" class="h-8 w-full min-w-0 text-sm">
                             <SelectValue placeholder="选择赠送的卡类..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -105,14 +107,15 @@ const emit = defineEmits<Emits>();
             </div>
 
             <div class="p-3 rounded-lg border" :class="!props.allowTrial ? 'opacity-50' : ''">
-                <Label class="text-[10px] font-bold text-amber-700 uppercase tracking-wider flex items-center mb-2">
+                <span class="text-[10px] font-bold text-amber-700 uppercase tracking-wider flex items-center mb-2">
                     <Target class="w-3 h-3 mr-1.5" /> 试用限制
-                </Label>
+                </span>
                 <div class="grid grid-cols-2 gap-2">
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">限制次数</Label>
+                        <Label for="trial-limit" class="text-[9px] font-bold text-muted-foreground uppercase">限制次数</Label>
                         <div :class="['rounded-md', props.trialLimitAnimation === 'enabled' ? 'border-sweep-green' : '', props.trialLimitAnimation === 'disabled' ? 'border-sweep-red' : '']">
                             <Input
+                                id="trial-limit"
                                 type="number"
                                 :model-value="props.trialLimit"
                                 :disabled="props.trialLimitDisabled || !props.allowTrial"

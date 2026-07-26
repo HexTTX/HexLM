@@ -3,7 +3,6 @@ import DecryptedText from '@/components/DecryptedText.vue';
 import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { Cloud, Copy, ExternalLink, Lightbulb, Pencil, RefreshCw, Rocket, Store, Users, Tag, Undo2, Send } from 'lucide-vue-next';
 
@@ -60,9 +59,9 @@ const emit = defineEmits<Emits>();
         <CardContent class="space-y-4 pt-1">
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-green-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-green-700 uppercase tracking-wider flex items-center">
                         <Store class="w-3 h-3 mr-1.5" /> 商城配置
-                    </Label>
+                    </span>
                     <div
                         @click="emit('toggle-market', !props.marketEnabled)"
                         :class="cn(
@@ -76,7 +75,7 @@ const emit = defineEmits<Emits>();
                 </div>
 
                 <div data-testid="shop-link-row" class="flex flex-col items-stretch gap-2 mb-2 sm:flex-row sm:items-center">
-                    <Label class="text-[9px] font-bold text-muted-foreground uppercase shrink-0">销售链接</Label>
+                    <span class="text-[9px] font-bold text-muted-foreground uppercase shrink-0">销售链接</span>
                     <div class="flex min-w-0 flex-1 flex-col gap-2 rounded-md bg-muted/10 px-2 py-1 font-mono text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                         <span class="min-w-0 truncate">
                             <DecryptedText
@@ -116,6 +115,8 @@ const emit = defineEmits<Emits>();
                         <span data-testid="market-stock-alert-label" class="min-w-0 whitespace-nowrap text-xs font-bold text-muted-foreground sm:text-sm">库存预警</span>
                         <Input
                             data-testid="market-stock-alert-input"
+                            id="market-stock-alert"
+                            aria-label="库存预警"
                             type="number"
                             :model-value="props.marketStockAlert"
                             class="h-7 w-14 sm:w-16 border-0 bg-muted/50 px-2 py-0 text-right text-sm shadow-none focus-visible:ring-0"
@@ -171,9 +172,9 @@ const emit = defineEmits<Emits>();
 
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
                         <Cloud class="w-3 h-3 mr-1.5" /> 云功能
-                    </Label>
+                    </span>
                     <div
                         @click="emit('toggle-cloud', !props.cloudEnabled)"
                         :class="cn(
@@ -192,9 +193,9 @@ const emit = defineEmits<Emits>();
 
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
                         <Users class="w-3 h-3 mr-1.5" /> 代理商系统
-                    </Label>
+                    </span>
                     <div
                         @click="emit('toggle-agent', !props.agentEnabled)"
                         :class="cn(

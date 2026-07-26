@@ -56,4 +56,25 @@ describe('AppSecuritySettingsCard', () => {
       'md:col-span-1'
     ]))
   })
+
+  it('associates security numeric fields with visible labels', () => {
+    const wrapper = mountSecurityCard()
+    const ids = [
+      'security-default-unbind-quota',
+      'security-unbind-cost-time',
+      'security-unbind-cost',
+      'security-max-unbinds-daily',
+      'security-reset-fail-lock',
+      'security-reset-max-attempts',
+      'security-reset-daily-limit',
+      'security-reset-code-cooldown',
+      'security-reset-code-daily-limit',
+      'security-reset-cycle-days'
+    ]
+
+    for (const id of ids) {
+      expect(wrapper.get(`#${id}`).attributes('id')).toBe(id)
+      expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
+    }
+  })
 })

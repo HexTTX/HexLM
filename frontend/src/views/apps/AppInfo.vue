@@ -82,6 +82,9 @@ interface AppConfig {
 }
 
 type EncryptionMode = 'plain' | 'lightweight' | 'static' | 'dynamic' | 'stone';
+type AnimationState = 'none' | 'enabled' | 'disabled';
+type BillingModeAnimation = 'none' | 'time' | 'point';
+type LoginModeAnimation = 'none' | 'account' | 'card';
 
 interface EncryptionOption {
     value: Exclude<EncryptionMode, 'stone'>;
@@ -160,12 +163,9 @@ const openSecretDialog = async (action: 'show' | 'copy' = 'show') => {
     if (key || hasPublicKey) {
         if (action === 'show') {
             startSecretAutoHide();
-        } else {
-            // 复制当前密钥
-            if (key) {
-                copy(key);
-                toast.success('密钥已复制到剪贴板');
-            }
+        } else if (key) {
+            copy(key);
+            toast.success('密钥已复制到剪贴板');
         }
         return;
     }
@@ -186,15 +186,15 @@ const openSecretDialog = async (action: 'show' | 'copy' = 'show') => {
     }
 };
 
-const trialLimitAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const bindDeviceAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const expiredLoginAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const allowRegisterAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const allowTrialAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const adaptiveHeartbeatAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const marketAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const billingModeAnimation = ref<'none' | 'time' | 'point'>('none');
-const loginModeAnimation = ref<'none' | 'account' | 'card'>('none');
+const trialLimitAnimation = ref<AnimationState>('none');
+const bindDeviceAnimation = ref<AnimationState>('none');
+const expiredLoginAnimation = ref<AnimationState>('none');
+const allowRegisterAnimation = ref<AnimationState>('none');
+const allowTrialAnimation = ref<AnimationState>('none');
+const adaptiveHeartbeatAnimation = ref<AnimationState>('none');
+const marketAnimation = ref<AnimationState>('none');
+const billingModeAnimation = ref<BillingModeAnimation>('none');
+const loginModeAnimation = ref<LoginModeAnimation>('none');
 const captchaAnimation = ref<string>('');
 const loginModeWarning = ref<string>('');
 const authMethodWarning = ref<string>('');
@@ -240,15 +240,15 @@ const form = reactive<Partial<AppConfig>>({
 });
 
 // 商城配置动画
-const autoDeliverAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const allowRefundAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const promotionAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const agentAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
-const cloudAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
+const autoDeliverAnimation = ref<AnimationState>('none');
+const allowRefundAnimation = ref<AnimationState>('none');
+const promotionAnimation = ref<AnimationState>('none');
+const agentAnimation = ref<AnimationState>('none');
+const cloudAnimation = ref<AnimationState>('none');
 
 // 用户鉴权配置
 const authMethodAnimation = ref<string>('');
-const codeAuthAnimation = ref<'none' | 'enabled' | 'disabled'>('none');
+const codeAuthAnimation = ref<AnimationState>('none');
 const authMethodOptions = [
     { value: 'email', label: '邮箱验证' },
     { value: 'sms', label: '短信验证' },
@@ -258,35 +258,31 @@ const authMethodOptions = [
     { value: 'manual', label: '人工客服' },
 ];
 
+const isCodeAuthMethod = (method: string) => method === 'email' || method === 'sms';
+
+const preventLastCodeAuthRemoval = (method: string, methods: string[]) => {
+    if (!captchaScenesList.value.includes('register') || !isCodeAuthMethod(method)) return false;
+    if (methods.filter(isCodeAuthMethod).length > 1) return false;
+
+    authMethodWarning.value = method;
+    setTimeout(() => authMethodWarning.value = '', 1000);
+    toast.warning('注册验证开启时，至少保留一种邮箱或短信验证方式');
+    return true;
+};
+
 const toggleAuthMethod = (method: string) => {
     let methods = form.auth_methods?.split(',').filter(Boolean) || [];
     const idx = methods.indexOf(method);
     const opt = authMethodOptions.find(o => o.value === method);
-    const wasCodeBased = methods.includes('email') || methods.includes('sms');
+    const wasCodeBased = methods.some(isCodeAuthMethod);
     if (idx > -1) {
-        // 检查是否开启了注册验证
-        const hasRegisterCaptcha = captchaScenesList.value.includes('register');
-
-        // 如果开启了注册验证，且尝试取消邮箱验证或短信验证
-        if (hasRegisterCaptcha && (method === 'email' || method === 'sms')) {
-            // 检查取消后是否还有至少一个邮箱或短信验证
-            const remainingCodeAuth = methods.filter(m => m === 'email' || m === 'sms').length - 1;
-            if (remainingCodeAuth === 0) {
-                // 触发警告动画
-                authMethodWarning.value = method;
-                setTimeout(() => authMethodWarning.value = '', 1000);
-                toast.warning('注册验证开启时，至少保留一种邮箱或短信验证方式');
-                return;
-            }
-        }
-
-        if (methods.length > 1) {
-            methods.splice(idx, 1);
-            toast.disabled(`已关闭「${opt?.label}」`);
-        } else {
+        if (preventLastCodeAuthRemoval(method, methods)) return;
+        if (methods.length <= 1) {
             toast.warning('至少保留一种鉴权方式');
             return;
         }
+        methods.splice(idx, 1);
+        toast.disabled(`已关闭「${opt?.label}」`);
     } else {
         methods.push(method);
         toast.enabled(`已开启「${opt?.label}」`);
@@ -297,7 +293,7 @@ const toggleAuthMethod = (method: string) => {
 
     // 当 email 或 sms 变化时，触发验证码输入框动画
     if (method === 'email' || method === 'sms') {
-        const isCodeBased = methods.includes('email') || methods.includes('sms');
+        const isCodeBased = methods.some(isCodeAuthMethod);
         if (wasCodeBased !== isCodeBased) {
             codeAuthAnimation.value = isCodeBased ? 'enabled' : 'disabled';
             setTimeout(() => codeAuthAnimation.value = 'none', 600);
@@ -515,9 +511,9 @@ const loadVersions = async () => {
         if (!hasSelectedVersion) {
             selectedVersionId.value = versions.value[0]?.id ?? '';
         }
-    } catch (error) {
+    } catch (error: unknown) {
         versionLoadError.value = '版本列表加载失败，请稍后重试';
-        toast.error(versionLoadError.value);
+        toast.error(getErrorMessage(error, versionLoadError.value));
     }
 };
 
@@ -682,7 +678,7 @@ const saveVersionSort = async () => {
         await api.post('apps/versions/sort', { orders });
         toast.success('排序已保存');
     } catch (error: unknown) {
-        toast.error('保存排序失败');
+        toast.error(getErrorMessage(error, '保存排序失败'));
         await loadVersions();
     }
 };
@@ -1290,8 +1286,8 @@ const handleRegenerate = async (type: string) => {
         }
         toast.success(`${typeLabels[type] || '密钥'}已重置`);
         startSecretAutoHide();
-    } catch (error) {
-        toast.error('重置失败');
+    } catch (error: unknown) {
+        toast.error(getErrorMessage(error, '重置失败'));
     } finally {
         regeneratingKeyType.value = '';
     }

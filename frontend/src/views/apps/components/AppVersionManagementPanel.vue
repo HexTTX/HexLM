@@ -173,9 +173,9 @@ const handleVersionFileSelect = (event: Event) => {
                         :style="historyPanelStyle">
                         <div class="p-3 rounded-lg border">
                             <div data-testid="version-history-header" class="flex flex-col items-stretch gap-2 mb-3 sm:flex-row sm:items-center sm:justify-between">
-                                <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center">
+                                <span class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center">
                                     <History class="w-3 h-3 mr-1.5" /> 版本历史
-                                </Label>
+                                </span>
                                 <div data-testid="version-history-helper" class="flex flex-col items-stretch gap-1 sm:flex-row sm:items-center sm:gap-2">
                                     <span class="text-[10px] leading-tight text-muted-foreground sm:text-right">长按版本卡片进入排序模式</span>
                                     <Button v-if="props.versionDragMode" size="sm" @click="emit('exit-drag-mode')"
@@ -279,9 +279,9 @@ const handleVersionFileSelect = (event: Event) => {
 
                                 <div class="mt-1.5 rounded border bg-muted/10 px-2 py-1.5">
                                     <div class="flex items-center justify-between gap-2">
-                                        <Label class="text-[9px] font-bold uppercase tracking-wider text-violet-700 flex items-center">
+                                        <span class="text-[9px] font-bold uppercase tracking-wider text-violet-700 flex items-center">
                                             <Key class="w-2.5 h-2.5 mr-1" /> 密钥
-                                        </Label>
+                                        </span>
                                         <span class="text-[10px] text-muted-foreground">{{ new Date(version.created_at).toLocaleDateString('zh-CN') }}</span>
                                     </div>
                                     <div data-testid="version-key-row" class="mt-1 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-1">
@@ -324,20 +324,20 @@ const handleVersionFileSelect = (event: Event) => {
                     <div class="min-w-0 h-full flex flex-col gap-3">
                         <div class="p-3 rounded-lg border space-y-2.5 shrink-0">
                             <div class="flex items-start justify-between gap-3">
-                                <Label class="shrink-0 text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
+                                <span class="shrink-0 text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
                                     <Rocket class="w-3 h-3 mr-1.5" /> 发布方式
-                                </Label>
+                                </span>
                                 <p class="ml-auto text-right text-[10px] leading-tight text-muted-foreground">选择上传安装包或使用外部下载链接</p>
                             </div>
                             <div data-testid="version-publish-grid" class="grid gap-2 sm:grid-cols-2 sm:gap-3 md:grid-cols-3">
                                 <div class="space-y-1">
-                                    <Label class="block text-[9px] font-bold text-muted-foreground uppercase">版本号 *</Label>
-                                    <Input :model-value="props.newVersion.version" placeholder="1.0.0" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'version', String($event))" />
+                                    <Label for="new-version-number" class="block text-[9px] font-bold text-muted-foreground uppercase">版本号 *</Label>
+                                    <Input id="new-version-number" :model-value="props.newVersion.version" placeholder="1.0.0" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'version', String($event))" />
                                 </div>
                                 <div class="space-y-1">
-                                    <Label class="block text-[9px] font-bold text-muted-foreground uppercase">平台</Label>
-                                    <Select :model-value="props.newVersion.platform" @update:model-value="emit('update:new-version-field', 'platform', String($event))">
-                                        <SelectTrigger :class="['h-9 text-sm', props.dialogSelectTriggerClass]">
+                                    <Label for="new-version-platform" class="block text-[9px] font-bold text-muted-foreground uppercase">平台</Label>
+                                    <Select aria-label="平台" :model-value="props.newVersion.platform" @update:model-value="emit('update:new-version-field', 'platform', String($event))">
+                                        <SelectTrigger id="new-version-platform" :class="['h-9 text-sm', props.dialogSelectTriggerClass]">
                                             <SelectValue placeholder="选择平台" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -351,7 +351,7 @@ const handleVersionFileSelect = (event: Event) => {
                                     </Select>
                                 </div>
                                 <div class="space-y-1">
-                                    <Label class="block text-[9px] font-bold text-muted-foreground uppercase">发布类型</Label>
+                                    <span class="block text-[9px] font-bold text-muted-foreground uppercase">发布类型</span>
                                     <div class="grid h-9 grid-cols-2 gap-1 rounded-md border border-primary/20 bg-primary/10 p-1">
                                         <div
                                             @click="emit('update:publish-type', 'upload')"
@@ -369,8 +369,9 @@ const handleVersionFileSelect = (event: Event) => {
                                 </div>
                             </div>
                             <div class="space-y-1">
-                                <Label class="block text-[9px] font-bold text-muted-foreground uppercase">更新说明</Label>
+                                <Label for="new-version-description" class="block text-[9px] font-bold text-muted-foreground uppercase">更新说明</Label>
                                 <textarea
+                                    id="new-version-description"
                                     :value="props.newVersion.description"
                                     rows="3"
                                     :class="[props.dialogTextareaClass, 'block w-full min-h-[84px] resize-y text-sm']"
@@ -382,32 +383,32 @@ const handleVersionFileSelect = (event: Event) => {
 
                         <div v-if="props.publishType === 'link'" class="p-2.5 rounded-lg border">
                             <div class="flex items-center justify-between gap-2 mb-1.5">
-                                <Label class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
+                                <span class="text-[10px] font-bold text-cyan-700 uppercase tracking-wider flex items-center">
                                     <Link class="w-3 h-3 mr-1.5" /> 直链配置
-                                </Label>
+                                </span>
                                 <span class="text-[10px] text-muted-foreground text-right">外部 CDN 或对象存储</span>
                             </div>
                             <div class="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(110px,1fr)]">
                                 <div class="space-y-1">
-                                    <Label class="text-[9px] font-bold text-muted-foreground uppercase">下载链接 *</Label>
-                                    <Input :model-value="props.newVersion.download_url" placeholder="https://example.com/app-v1.0.exe" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'download_url', String($event))" />
+                                    <Label for="new-version-download-url" class="text-[9px] font-bold text-muted-foreground uppercase">下载链接 *</Label>
+                                    <Input id="new-version-download-url" :model-value="props.newVersion.download_url" placeholder="https://example.com/app-v1.0.exe" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'download_url', String($event))" />
                                 </div>
                                 <div class="space-y-1">
-                                    <Label class="text-[9px] font-bold text-muted-foreground uppercase">文件大小 (字节)</Label>
-                                    <Input :model-value="props.newVersion.file_size" type="number" placeholder="10485760" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'file_size', Number($event) || 0)" />
+                                    <Label for="new-version-file-size" class="text-[9px] font-bold text-muted-foreground uppercase">文件大小 (字节)</Label>
+                                    <Input id="new-version-file-size" :model-value="props.newVersion.file_size" type="number" placeholder="10485760" :class="['h-9 text-sm', props.dialogInputClass]" @update:model-value="emit('update:new-version-field', 'file_size', Number($event) || 0)" />
                                 </div>
                             </div>
                         </div>
 
                         <div v-if="props.publishType === 'upload'" class="p-2.5 rounded-lg border">
                             <div class="flex items-center justify-between gap-2 mb-1.5">
-                                <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center">
+                                <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center">
                                     <Upload class="w-3 h-3 mr-1.5" /> 安装包上传
-                                </Label>
+                                </span>
                                 <span class="text-[10px] text-muted-foreground text-right">拖拽或点击选择文件</span>
                             </div>
                             <div class="space-y-1">
-                                <Label class="text-[9px] font-bold text-muted-foreground uppercase">安装包文件 *</Label>
+                                <Label for="new-version-file" class="text-[9px] font-bold text-muted-foreground uppercase">安装包文件 *</Label>
                                 <div
                                     class="h-9 rounded-md border-2 border-dashed px-2 text-center cursor-pointer hover:border-primary/50 transition-colors flex items-center justify-center gap-2"
                                     :class="props.versionDragging ? 'border-primary bg-primary/10' : 'border-muted-foreground/30 bg-muted/10'"
@@ -415,7 +416,7 @@ const handleVersionFileSelect = (event: Event) => {
                                     @dragleave.prevent="emit('update:version-dragging', false)"
                                     @drop.prevent="handleVersionDrop"
                                     @click="triggerVersionFileInput">
-                                    <input type="file" ref="versionFileInput" class="hidden" @change="handleVersionFileSelect" accept=".exe,.msi,.dmg,.pkg,.apk,.ipa,.zip,.rar" />
+                                    <input id="new-version-file" type="file" ref="versionFileInput" class="hidden" aria-label="上传安装包" @change="handleVersionFileSelect" accept=".exe,.msi,.dmg,.pkg,.apk,.ipa,.zip,.rar" />
                                     <Upload v-if="!props.versionUploading && !props.selectedVersionFile" class="w-4 h-4 text-muted-foreground" />
                                     <Loader2 v-else-if="props.versionUploading" class="w-4 h-4 animate-spin text-primary" />
                                     <Check v-else class="w-4 h-4 text-green-500" />

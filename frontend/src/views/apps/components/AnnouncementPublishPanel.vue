@@ -181,8 +181,8 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                 <div data-testid="announcement-target-grid" class="grid gap-2 sm:grid-cols-2 sm:gap-3">
                     <div class="space-y-1.5">
                         <Label for="announcement-target" class="text-xs font-bold opacity-70 uppercase">发送对象</Label>
-                        <Select :model-value="props.form.target" @update:model-value="updateForm('target', $event as AnnouncementTarget)">
-                            <SelectTrigger id="announcement-target" class="h-9">
+                        <Select aria-label="发送对象" :model-value="props.form.target" @update:model-value="updateForm('target', $event as AnnouncementTarget)">
+                            <SelectTrigger id="announcement-target" aria-label="发送对象" class="h-9">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -249,8 +249,8 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                     <div v-if="props.form.send_mode === 'trigger'" class="space-y-3 rounded-lg border border-border/50 bg-background/70 p-3">
                         <div class="space-y-1.5">
                             <Label for="announcement-trigger-type" class="text-xs font-bold text-muted-foreground">触发条件</Label>
-                            <Select :model-value="props.form.trigger_type" @update:model-value="updateForm('trigger_type', $event as TriggerType)">
-                                <SelectTrigger id="announcement-trigger-type" class="h-9">
+                            <Select aria-label="触发条件" :model-value="props.form.trigger_type" @update:model-value="updateForm('trigger_type', $event as TriggerType)">
+                                <SelectTrigger id="announcement-trigger-type" aria-label="触发条件" class="h-9">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>

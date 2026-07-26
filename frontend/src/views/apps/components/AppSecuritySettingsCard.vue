@@ -64,9 +64,9 @@ const emit = defineEmits<Emits>();
         <CardContent class="space-y-4 pt-1">
             <div class="p-3 rounded-lg border relative" :class="props.unbindDisabled ? 'opacity-60' : ''">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-orange-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-orange-700 uppercase tracking-wider flex items-center">
                         <RotateCcw class="w-3 h-3 mr-1.5" /> 转绑设置
-                    </Label>
+                    </span>
                     <span class="text-[9px] text-muted-foreground">用户更换设备时生效</span>
                 </div>
                 <div v-if="props.unbindDisabled" class="absolute inset-0 flex items-center justify-center bg-background/80 rounded-lg z-10">
@@ -77,29 +77,29 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">免费配额</Label>
-                        <Input type="number" :model-value="props.defaultUnbindQuota" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:defaultUnbindQuota', Number($event))" />
+                        <Label for="security-default-unbind-quota" class="text-[9px] font-bold text-muted-foreground uppercase">免费配额</Label>
+                        <Input id="security-default-unbind-quota" type="number" :model-value="props.defaultUnbindQuota" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:defaultUnbindQuota', Number($event))" />
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">扣除时长</Label>
-                        <Input type="number" :model-value="props.unbindCostTime" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:unbindCostTime', Number($event))" />
+                        <Label for="security-unbind-cost-time" class="text-[9px] font-bold text-muted-foreground uppercase">扣除时长</Label>
+                        <Input id="security-unbind-cost-time" type="number" :model-value="props.unbindCostTime" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:unbindCostTime', Number($event))" />
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">扣除点数</Label>
-                        <Input type="number" :model-value="props.unbindCost" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:unbindCost', Number($event))" />
+                        <Label for="security-unbind-cost" class="text-[9px] font-bold text-muted-foreground uppercase">扣除点数</Label>
+                        <Input id="security-unbind-cost" type="number" :model-value="props.unbindCost" class="h-8 text-sm font-mono" min="0" :disabled="props.unbindDisabled" @update:model-value="emit('update:unbindCost', Number($event))" />
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">每日上限</Label>
-                        <Input type="number" :model-value="props.maxUnbindsDaily" class="h-8 text-sm font-mono" :disabled="props.unbindDisabled" @update:model-value="emit('update:maxUnbindsDaily', Number($event))" />
+                        <Label for="security-max-unbinds-daily" class="text-[9px] font-bold text-muted-foreground uppercase">每日上限</Label>
+                        <Input id="security-max-unbinds-daily" type="number" :model-value="props.maxUnbindsDaily" class="h-8 text-sm font-mono" :disabled="props.unbindDisabled" @update:model-value="emit('update:maxUnbindsDaily', Number($event))" />
                     </div>
                 </div>
             </div>
 
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-teal-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-teal-700 uppercase tracking-wider flex items-center">
                         <Key class="w-3 h-3 mr-1.5" /> 用户鉴权
-                    </Label>
+                    </span>
                     <span class="text-[9px] text-muted-foreground">用户鉴权验证方式</span>
                 </div>
                 <div class="grid grid-cols-2 md:grid-cols-3 gap-2 mb-3">
@@ -122,34 +122,34 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div data-testid="security-reset-policy-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">失败锁定(分)</Label>
-                        <Input type="number" :model-value="props.resetFailLockMinutes" class="h-8 text-sm font-mono" min="5" @update:model-value="emit('update:resetFailLockMinutes', Number($event))" />
+                        <Label for="security-reset-fail-lock" class="text-[9px] font-bold text-muted-foreground uppercase">失败锁定(分)</Label>
+                        <Input id="security-reset-fail-lock" type="number" :model-value="props.resetFailLockMinutes" class="h-8 text-sm font-mono" min="5" @update:model-value="emit('update:resetFailLockMinutes', Number($event))" />
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">最大失败次数</Label>
-                        <Input type="number" :model-value="props.resetFailMaxAttempts" class="h-8 text-sm font-mono" min="3" @update:model-value="emit('update:resetFailMaxAttempts', Number($event))" />
+                        <Label for="security-reset-max-attempts" class="text-[9px] font-bold text-muted-foreground uppercase">最大失败次数</Label>
+                        <Input id="security-reset-max-attempts" type="number" :model-value="props.resetFailMaxAttempts" class="h-8 text-sm font-mono" min="3" @update:model-value="emit('update:resetFailMaxAttempts', Number($event))" />
                     </div>
                     <div data-testid="security-reset-daily-limit" class="col-span-2 space-y-1 md:col-span-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">重置上限</Label>
-                        <Input type="number" :model-value="props.resetDailyLimit" class="h-8 text-sm font-mono" min="1" @update:model-value="emit('update:resetDailyLimit', Number($event))" />
+                         <Label for="security-reset-daily-limit" class="text-[9px] font-bold text-muted-foreground uppercase">重置上限</Label>
+                         <Input id="security-reset-daily-limit" type="number" :model-value="props.resetDailyLimit" class="h-8 text-sm font-mono" min="1" @update:model-value="emit('update:resetDailyLimit', Number($event))" />
                     </div>
                 </div>
                 <div data-testid="security-code-policy-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">验证码冷却(秒)</Label>
+                         <Label for="security-reset-code-cooldown" class="text-[9px] font-bold text-muted-foreground uppercase">验证码冷却(秒)</Label>
                         <div :class="['rounded-md', props.codeAuthAnimation === 'enabled' ? 'border-sweep-green' : '', props.codeAuthAnimation === 'disabled' ? 'border-sweep-red' : '']">
-                            <Input type="number" :model-value="props.resetCodeCooldown" class="h-8 text-sm font-mono" min="30" :disabled="!props.hasCodeBasedAuth" @update:model-value="emit('update:resetCodeCooldown', Number($event))" />
+                            <Input id="security-reset-code-cooldown" type="number" :model-value="props.resetCodeCooldown" class="h-8 text-sm font-mono" min="30" :disabled="!props.hasCodeBasedAuth" @update:model-value="emit('update:resetCodeCooldown', Number($event))" />
                         </div>
                     </div>
                     <div class="space-y-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">每日验证码</Label>
+                         <Label for="security-reset-code-daily-limit" class="text-[9px] font-bold text-muted-foreground uppercase">每日验证码</Label>
                         <div :class="['rounded-md', props.codeAuthAnimation === 'enabled' ? 'border-sweep-green' : '', props.codeAuthAnimation === 'disabled' ? 'border-sweep-red' : '']">
-                            <Input type="number" :model-value="props.resetCodeDailyLimit" class="h-8 text-sm font-mono" min="1" :disabled="!props.hasCodeBasedAuth" @update:model-value="emit('update:resetCodeDailyLimit', Number($event))" />
+                            <Input id="security-reset-code-daily-limit" type="number" :model-value="props.resetCodeDailyLimit" class="h-8 text-sm font-mono" min="1" :disabled="!props.hasCodeBasedAuth" @update:model-value="emit('update:resetCodeDailyLimit', Number($event))" />
                         </div>
                     </div>
                     <div data-testid="security-reset-cycle-days" class="col-span-2 space-y-1 md:col-span-1">
-                        <Label class="text-[9px] font-bold text-muted-foreground uppercase">重置周期(天)</Label>
-                        <Input type="number" :model-value="props.resetLimitCycleDays" class="h-8 text-sm font-mono" min="1" placeholder="1=每日,7=每周" @update:model-value="emit('update:resetLimitCycleDays', Number($event))" />
+                         <Label for="security-reset-cycle-days" class="text-[9px] font-bold text-muted-foreground uppercase">重置周期(天)</Label>
+                         <Input id="security-reset-cycle-days" type="number" :model-value="props.resetLimitCycleDays" class="h-8 text-sm font-mono" min="1" placeholder="1=每日,7=每周" @update:model-value="emit('update:resetLimitCycleDays', Number($event))" />
                     </div>
                 </div>
             </div>

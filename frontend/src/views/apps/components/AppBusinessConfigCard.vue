@@ -46,17 +46,17 @@ const emit = defineEmits<Emits>();
             <div data-testid="app-business-fields-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="space-y-1.5">
                     <div class="flex items-center h-[14px]">
-                        <Label class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">软件名称</Label>
+                        <Label for="app-business-name" class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">软件名称</Label>
                     </div>
-                    <Input :model-value="props.name" class="h-9 font-medium" @update:model-value="emit('update:name', String($event))" />
+                    <Input id="app-business-name" :model-value="props.name" class="h-9 font-medium" @update:model-value="emit('update:name', String($event))" />
                 </div>
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between h-[14px]">
-                        <Label class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">软件 ID</Label>
+                        <Label for="app-business-id" class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">软件 ID</Label>
                         <span class="text-[9px] font-mono text-muted-foreground/60">12B</span>
                     </div>
                     <div class="flex gap-1">
-                        <Input :model-value="props.appId" readonly class="h-9 font-mono text-[10px] tracking-tight flex-1 bg-muted/10" />
+                        <Input id="app-business-id" :model-value="props.appId" readonly class="h-9 font-mono text-[10px] tracking-tight flex-1 bg-muted/10" />
                         <TooltipButton label="复制" variant="outline" size="icon" class="h-9 w-9 shrink-0 border-border/50 bg-background/70 hover:border-primary/20 hover:bg-background/90" @click="emit('copy-app-id')">
                             <Copy class="w-3.5 h-3.5" />
                         </TooltipButton>
@@ -72,9 +72,9 @@ const emit = defineEmits<Emits>();
 
             <div data-testid="app-business-modes-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="p-3 rounded-lg border bg-muted/10 border-emerald-500/20">
-                    <Label class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
+                    <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center mb-2">
                         <Coins class="w-3 h-3 mr-1.5" /> 收费模式
-                    </Label>
+                    </span>
                     <div data-testid="app-business-billing-options" class="grid grid-cols-2 gap-2 sm:grid-cols-1">
                         <div
                             @click="emit('switch-billing-mode', 'point')"
@@ -102,9 +102,9 @@ const emit = defineEmits<Emits>();
                 </div>
 
                 <div class="p-3 rounded-lg border bg-muted/10 border-sky-500/20">
-                    <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center mb-2">
+                    <span class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center mb-2">
                         <Key class="w-3 h-3 mr-1.5" /> 授权方式
-                    </Label>
+                    </span>
                     <div data-testid="app-business-login-options" class="grid grid-cols-2 gap-2 sm:grid-cols-1">
                         <div
                             @click="emit('toggle-login-mode', 'card')"

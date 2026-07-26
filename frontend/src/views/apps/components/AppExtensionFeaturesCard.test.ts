@@ -85,6 +85,7 @@ describe('AppExtensionFeaturesCard', () => {
       'bg-muted/50',
       'text-right'
     ]))
+    expect(wrapper.get('[data-testid="market-stock-alert-input"]').attributes('aria-label')).toBe('库存预警')
 
     for (const selector of ['[data-testid="market-promotion-control"]', '[data-testid="market-refund-control"]', '[data-testid="market-auto-deliver-control"]']) {
       const control = wrapper.get(selector)

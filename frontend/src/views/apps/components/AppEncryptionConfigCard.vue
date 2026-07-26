@@ -4,7 +4,6 @@ import DecryptedText from '@/components/DecryptedText.vue';
 import { Badge } from '@/components/ui/badge';
 import { TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Check, Copy, Eye, EyeOff, Key, Lightbulb, Pencil, RotateCw, Shield, Ticket } from 'lucide-vue-next';
@@ -132,10 +131,10 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="mt-auto">
                         <div class="flex items-center justify-between mb-1.5">
-                            <Label class="text-[10px] font-bold uppercase tracking-wider flex items-center text-green-700">
+                            <span class="text-[10px] font-bold uppercase tracking-wider flex items-center text-green-700">
                                 <Ticket class="w-3 h-3 mr-1.5" /> 版本密钥
                                 <span class="text-[9px] font-mono text-green-600/60 ml-1.5">32B</span>
-                            </Label>
+                            </span>
                             <TooltipButton :label="props.showSecret ? '隐藏' : '显示'" variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')">
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
                             </TooltipButton>
@@ -154,8 +153,8 @@ const emit = defineEmits<Emits>();
                                 <span v-else class="text-muted-foreground/50">选择版本</span>
                             </div>
                             <div class="w-20 shrink-0">
-                                <Select :model-value="props.selectedVersionId" @update:model-value="emit('select-version', $event)">
-                                    <SelectTrigger class="h-7 text-[10px] border-green-500/20 bg-background/50 w-full">
+                                <Select aria-label="轻量模式版本" :model-value="props.selectedVersionId" @update:model-value="emit('select-version', $event)">
+                                    <SelectTrigger aria-label="轻量模式版本" class="h-7 text-[10px] border-green-500/20 bg-background/50 w-full">
                                         <SelectValue placeholder="版本" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -197,7 +196,7 @@ const emit = defineEmits<Emits>();
                     )">
                     <div class="space-y-1.5 mb-3">
                         <div class="flex items-center justify-between">
-                            <Label :class="cn(
+                            <span :class="cn(
                                 'text-[10px] font-bold uppercase tracking-wider flex items-center',
                                 props.encryptionMode === 'static' ? 'text-violet-700' : 'text-blue-700'
                             )">
@@ -206,7 +205,7 @@ const emit = defineEmits<Emits>();
                                     'text-[9px] font-mono ml-1.5',
                                     props.encryptionMode === 'static' ? 'text-violet-600/60' : 'text-blue-600/60'
                                 )">32B</span>
-                            </Label>
+                            </span>
                             <TooltipButton :label="props.showSecret ? '隐藏' : '显示'" variant="ghost" size="icon" class="h-5 w-5" @click="emit('show-secret')">
                                 <component :is="props.showSecret ? EyeOff : Eye" class="h-3 w-3 text-muted-foreground" />
                             </TooltipButton>
@@ -242,7 +241,7 @@ const emit = defineEmits<Emits>();
 
                     <div class="space-y-1.5 mb-3">
                         <div class="flex items-center justify-between">
-                            <Label :class="cn(
+                            <span :class="cn(
                                 'text-[10px] font-bold flex items-center',
                                 props.encryptionMode === 'static' ? 'text-violet-700' : 'text-blue-700'
                             )">
@@ -251,7 +250,7 @@ const emit = defineEmits<Emits>();
                                     'text-[9px] font-mono ml-1.5',
                                     props.encryptionMode === 'static' ? 'text-violet-600/60' : 'text-blue-600/60'
                                 )">32B</span>
-                            </Label>
+                            </span>
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
                             <div :class="cn(
@@ -268,8 +267,8 @@ const emit = defineEmits<Emits>();
                                 <span v-else class="text-muted-foreground/50">选择版本</span>
                             </div>
                             <div class="w-20 shrink-0">
-                                <Select :model-value="props.selectedVersionId" @update:model-value="emit('select-version', $event)">
-                                    <SelectTrigger :class="cn(
+                                <Select aria-label="协商模式版本" :model-value="props.selectedVersionId" @update:model-value="emit('select-version', $event)">
+                                    <SelectTrigger aria-label="协商模式版本" :class="cn(
                                         'h-7 text-[10px] bg-background/50 w-full',
                                         props.encryptionMode === 'static' ? 'border-violet-500/20' : 'border-blue-500/20'
                                     )">

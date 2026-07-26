@@ -37,4 +37,13 @@ describe('AppTrialConfigCard', () => {
       'sm:text-sm'
     ]))
   })
+
+  it('associates trial numeric fields with visible labels', () => {
+    const wrapper = mountTrialCard()
+
+    for (const id of ['trial-time', 'trial-points', 'trial-limit']) {
+      expect(wrapper.get(`#${id}`).attributes('id')).toBe(id)
+      expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
+    }
+  })
 })

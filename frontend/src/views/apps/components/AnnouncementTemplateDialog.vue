@@ -44,6 +44,8 @@ const updateParam = (key: string, value: unknown) => {
         [key]: String(value ?? ''),
     });
 };
+
+const paramInputId = (key: string) => `announcement-param-${key}`;
 </script>
 
 <template>
@@ -67,10 +69,11 @@ const updateParam = (key: string, value: unknown) => {
 
                 <div v-if="Object.keys(props.params).length > 0" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
                     <div v-for="(_, key) in props.params" :key="key" class="space-y-1.5">
-                        <Label class="text-sm">{{ key }}</Label>
+                        <Label :for="paramInputId(key)" class="text-sm">{{ key }}</Label>
 
                         <div v-if="getParamType(key) === 'date'" class="flex gap-2">
                             <Input
+                                :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
                                 :class="['h-9 flex-1 rounded-md', dialogInputClass]"
@@ -78,7 +81,9 @@ const updateParam = (key: string, value: unknown) => {
                                 @update:model-value="updateParam(key, $event)"
                             />
                             <input
+                                :id="`${paramInputId(key)}-date`"
                                 type="date"
+                                :aria-label="`${key}日期`"
                                 :class="['h-9 px-3 rounded-md cursor-pointer', dialogInputClass]"
                                 @change="updateParam(key, ($event.target as HTMLInputElement).value)"
                             />
@@ -86,6 +91,7 @@ const updateParam = (key: string, value: unknown) => {
 
                         <div v-else-if="getParamType(key) === 'time'" class="flex gap-2">
                             <Input
+                                :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
                                 :class="['h-9 flex-1 rounded-md', dialogInputClass]"
@@ -93,7 +99,9 @@ const updateParam = (key: string, value: unknown) => {
                                 @update:model-value="updateParam(key, $event)"
                             />
                             <input
+                                :id="`${paramInputId(key)}-time`"
                                 type="time"
+                                :aria-label="`${key}时间`"
                                 :class="['h-9 px-3 rounded-md cursor-pointer', dialogInputClass]"
                                 @change="updateParam(key, ($event.target as HTMLInputElement).value)"
                             />
@@ -101,14 +109,15 @@ const updateParam = (key: string, value: unknown) => {
 
                         <div v-else-if="getParamType(key) === 'duration'" class="flex gap-2">
                             <Input
+                                :id="paramInputId(key)"
                                 :model-value="props.params[key]"
                                 :placeholder="`请选择${key}`"
                                 :class="['h-9 flex-1 rounded-md', dialogInputClass]"
                                 readonly
                                 @update:model-value="updateParam(key, $event)"
                             />
-                            <Select :model-value="props.params[key]" @update:model-value="updateParam(key, $event)">
-                                <SelectTrigger :class="['w-32 h-9', dialogSelectTriggerClass]">
+                            <Select :aria-label="key" :model-value="props.params[key]" @update:model-value="updateParam(key, $event)">
+                                <SelectTrigger :aria-label="key" :class="['w-32 h-9', dialogSelectTriggerClass]">
                                     <SelectValue placeholder="选择" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -121,6 +130,7 @@ const updateParam = (key: string, value: unknown) => {
 
                         <Input
                             v-else
+                            :id="paramInputId(key)"
                             :model-value="props.params[key]"
                             :placeholder="`请输入${key}`"
                             :class="['h-9 rounded-md', dialogInputClass]"

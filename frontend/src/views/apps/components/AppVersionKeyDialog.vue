@@ -44,9 +44,10 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div class="w-full space-y-1.5">
-                        <Label class="block text-xs font-bold text-muted-foreground uppercase">版本密钥</Label>
+                        <Label for="app-version-key" class="block text-xs font-bold text-muted-foreground uppercase">版本密钥</Label>
                         <div class="flex items-center gap-2">
                             <Input
+                                id="app-version-key"
                                 :model-value="props.modelValue"
                                 placeholder="输入版本密钥"
                                 :class="['h-9 min-w-0 flex-1 rounded-md font-mono', props.inputClass]"

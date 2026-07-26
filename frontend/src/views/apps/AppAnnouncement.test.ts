@@ -531,6 +531,9 @@ describe('AppAnnouncement', () => {
     const wrapper = await mountAppAnnouncement()
 
     await buttonByText(wrapper, '系统维护').trigger('click')
+    expect(wrapper.get('label[for="announcement-param-日期"]').attributes('for')).toBe('announcement-param-日期')
+    expect(wrapper.get('#announcement-param-日期-date').attributes('aria-label')).toBe('日期日期')
+    expect(wrapper.get('#announcement-param-时间-time').attributes('aria-label')).toBe('时间时间')
     await wrapper.findAll('input[type="date"]')[0]!.setValue('2026-05-18')
     await wrapper.findAll('input[type="time"]')[0]!.setValue('10:30')
     await exactButtonByText(wrapper, '应用模板').trigger('click')
@@ -651,6 +654,7 @@ describe('AppAnnouncement', () => {
       'flex-col',
       'sm:flex-row'
     ]))
+    expect(wrapper.get('#announcement-history-search').attributes('aria-label')).toBe('搜索公告标题或内容')
     expect(wrapper.get('[data-testid="announcement-history-filter-row"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]'

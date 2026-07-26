@@ -148,6 +148,11 @@ describe('AppVersionManagementPanel', () => {
     const readyWrapper = mountVersionPanel({ selectedVersionFile: file })
     await buttonByText(readyWrapper, '发布版本').trigger('click')
     expect(readyWrapper.emitted('upload-selected-file')).toHaveLength(1)
+    expect(readyWrapper.get('#new-version-number').attributes('id')).toBe('new-version-number')
+    expect(readyWrapper.get('label[for="new-version-number"]').attributes('for')).toBe('new-version-number')
+    expect(readyWrapper.get('#new-version-description').attributes('id')).toBe('new-version-description')
+    expect(readyWrapper.get('label[for="new-version-description"]').attributes('for')).toBe('new-version-description')
+    expect(readyWrapper.get('#new-version-file').attributes('aria-label')).toBe('上传安装包')
   })
 
   it('switches to link publishing and emits direct-link creation', async () => {

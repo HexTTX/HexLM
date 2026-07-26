@@ -641,6 +641,8 @@ describe('AppInfo', () => {
 
     const prefixText = elementByAriaLabel(wrapper, '销售链接固定前缀')
     const codeInput = inputByAriaLabel(wrapper, '销售链接短码')
+    expect(wrapper.get('#shop-link-short-code').attributes('id')).toBe('shop-link-short-code')
+    expect(wrapper.get('label[for="shop-link-short-code"]').attributes('for')).toBe('shop-link-short-code')
     expect(prefixText.text()).toBe('https://HexLM.test/shop/')
     expect((codeInput.element as HTMLInputElement).value).toBe('shop-public-key')
 
@@ -707,6 +709,8 @@ describe('AppInfo', () => {
     const versionsArea = versionSection(wrapper)
 
     await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
+    expect(wrapper.get('#app-version-key').attributes('id')).toBe('app-version-key')
+    expect(wrapper.get('label[for="app-version-key"]').attributes('for')).toBe('app-version-key')
     await firstTitleButton(wrapper, '复制密钥').trigger('click')
     const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
 
@@ -801,6 +805,11 @@ describe('AppInfo', () => {
     const wrapper = await mountAppInfo()
     const businessArea = sectionByText(wrapper, '业务配置', '软件 ID', '收费模式')
     mockedApiPost.mockClear()
+
+    expect(businessArea.get('#app-business-name').attributes('id')).toBe('app-business-name')
+    expect(businessArea.get('label[for="app-business-name"]').attributes('for')).toBe('app-business-name')
+    expect(businessArea.get('#app-business-id').attributes('id')).toBe('app-business-id')
+    expect(businessArea.get('label[for="app-business-id"]').attributes('for')).toBe('app-business-id')
 
     expect(titleButtons(wrapper, '复制', businessArea)).toHaveLength(1)
     expect(titleButtons(wrapper, '重置', businessArea)).toHaveLength(0)

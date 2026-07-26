@@ -118,4 +118,20 @@ describe('AppDeviceSecurityCard', () => {
       ]))
     }
   })
+
+  it('associates numeric settings with their visible labels', () => {
+    const wrapper = mountDeviceCard()
+
+    for (const id of [
+      'device-heartbeat-interval',
+      'device-heartbeat-min',
+      'device-heartbeat-max',
+      'device-max-instances',
+      'device-max-devices'
+    ]) {
+      const input = wrapper.get(`#${id}`)
+      expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
+      expect(input.attributes('type')).toBe('number')
+    }
+  })
 })

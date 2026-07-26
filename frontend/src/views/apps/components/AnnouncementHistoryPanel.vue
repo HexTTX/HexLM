@@ -88,6 +88,8 @@ const getTargetLabel = (target: string) => {
                 <div class="relative min-w-0 flex-1">
                     <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
+                        id="announcement-history-search"
+                        aria-label="搜索公告标题或内容"
                         :model-value="props.search"
                         placeholder="搜索公告标题或内容..."
                         class="h-9 pl-9"

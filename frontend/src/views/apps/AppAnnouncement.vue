@@ -133,12 +133,15 @@ const templateParams = ref<Record<string, string>>({});
 // 时长预设选项
 const durationOptions = ['10分钟', '30分钟', '1小时', '2小时', '3小时', '半天', '一天'];
 
+const replaceTemplateParam = (content: string, key: string, value: string) =>
+    content.split(`{${key}}`).join(value);
+
 // 预览内容（计算属性）
 const previewContent = computed(() => {
     if (!currentTemplate.value) return '';
     let content = currentTemplate.value.content;
     Object.entries(templateParams.value).forEach(([key, value]) => {
-        content = content.replace(new RegExp(`\\{${key}\\}`, 'g'), value || `{${key}}`);
+        content = replaceTemplateParam(content, key, value || `{${key}}`);
     });
     return content;
 });
@@ -149,7 +152,7 @@ const openTemplateDialog = (template: typeof announcementTemplates[0]) => {
     // 初始化参数
     templateParams.value = {};
     // 根据模板内容提取占位符
-    const matches = template.content.match(/\{([^}]+)\}/g);
+    const matches = template.content.match(/\{([^{}]+)\}/g);
     if (matches) {
         matches.forEach(m => {
             const key = m.slice(1, -1);
@@ -166,7 +169,7 @@ const applyTemplateWithParams = () => {
     let content = currentTemplate.value.content;
     // 替换占位符
     Object.entries(templateParams.value).forEach(([key, value]) => {
-        content = content.replace(new RegExp(`\\{${key}\\}`, 'g'), value || key);
+        content = replaceTemplateParam(content, key, value || key);
     });
     
     announcementForm.value.title = currentTemplate.value.title;
@@ -289,8 +292,8 @@ const pauseTask = async (task: ScheduledTask) => {
             task.status = 'pending';
             toast.enabled('任务已恢复');
         }
-    } catch (err) {
-        toast.error('操作失败');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '操作失败'));
     }
 };
 
@@ -302,8 +305,8 @@ const cancelTask = async (task: ScheduledTask) => {
             scheduledTasks.value.splice(index, 1);
             toast.disabled('任务已取消');
         }
-    } catch (err) {
-        toast.error('取消失败');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '取消失败'));
     }
 };
 
@@ -313,8 +316,8 @@ const retryTask = async (task: ScheduledTask) => {
         task.status = 'pending';
         task.progress = 0;
         toast.processing('任务已重新加入队列');
-    } catch (err) {
-        toast.error('重试失败');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '重试失败'));
     }
 };
 
@@ -323,8 +326,8 @@ const sendNow = async (task: ScheduledTask) => {
         await api.post(`/announcements/tasks/${task.id}/send`);
         await Promise.all([loadScheduledTasks(), loadAnnouncements()]);
         toast.success(`"${task.title}" 发送完成`);
-    } catch (err) {
-        toast.error('发送失败');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '发送失败'));
     }
 };
 
@@ -383,8 +386,8 @@ const handleDeleteAnnouncement = async (id: string) => {
             announcements.value.splice(index, 1);
             toast.deleted('公告已删除');
         }
-    } catch (err) {
-        toast.error('删除失败');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '删除失败'));
     }
     deleteConfirmId.value = null;
 };
@@ -706,9 +709,6 @@ onUnmounted(() => {
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-}
-
-.border-sweep-green::after {
     box-shadow: inset 0 0 0 2px #22c55e;
     animation: flash-green 0.6s ease-out;
 }

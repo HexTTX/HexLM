@@ -45,9 +45,10 @@ const emit = defineEmits<Emits>();
                 </div>
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
                     <div class="w-full space-y-1.5">
-                        <Label class="block text-xs font-bold text-muted-foreground uppercase">公开短码</Label>
+                        <Label for="shop-link-short-code" class="block text-xs font-bold text-muted-foreground uppercase">公开短码</Label>
                         <div class="flex items-center gap-2">
                             <Input
+                                id="shop-link-short-code"
                                 :model-value="props.modelValue"
                                 placeholder="mora-8567"
                                 maxlength="9"

@@ -70,9 +70,9 @@ const emit = defineEmits<Emits>();
         <CardContent class="space-y-4 pt-1">
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-sky-700 uppercase tracking-wider flex items-center">
                         <ShieldCheck class="w-3 h-3 mr-1.5" /> 验证场景
-                    </Label>
+                    </span>
                     <span class="text-[9px] text-muted-foreground">开启后需发送验证码</span>
                 </div>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -106,9 +106,9 @@ const emit = defineEmits<Emits>();
 
             <div class="p-3 rounded-lg border">
                 <div class="flex items-center justify-between mb-2">
-                    <Label class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
+                    <span class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider flex items-center">
                         <Lock class="w-3 h-3 mr-1.5" /> 登录控制
-                    </Label>
+                    </span>
                 </div>
                 <div data-testid="device-security-login-grid" class="grid grid-cols-2 md:grid-cols-3 gap-2">
                     <div
@@ -148,17 +148,17 @@ const emit = defineEmits<Emits>();
             <div data-testid="device-security-advanced-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div data-testid="device-security-heartbeat-card" class="min-w-0 p-3 rounded-lg border">
                     <div class="flex items-center justify-between mb-2">
-                        <Label class="text-[10px] font-bold text-violet-700 uppercase tracking-wider flex items-center">
+                        <span class="text-[10px] font-bold text-violet-700 uppercase tracking-wider flex items-center">
                             <Clock class="w-3 h-3 mr-1.5" /> 心跳配置
-                        </Label>
+                        </span>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                         <div class="space-y-1 relative">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase">心跳间隙 (秒)</Label>
+                            <Label for="device-heartbeat-interval" class="text-[9px] font-bold text-muted-foreground uppercase">心跳间隙 (秒)</Label>
                             <div v-if="props.adaptiveHeartbeatChecked" class="absolute inset-0 top-4 flex items-center justify-center bg-background/80 rounded-md z-10">
                                 <span class="text-[10px] text-violet-600 font-medium text-center px-1">自适应模式<br/>动态调整</span>
                             </div>
-                            <Input type="number" :model-value="props.heartbeatInterval" class="h-8 text-sm" :disabled="props.adaptiveHeartbeatChecked" @update:model-value="emit('update:heartbeatInterval', Number($event))" />
+                            <Input id="device-heartbeat-interval" type="number" :model-value="props.heartbeatInterval" class="h-8 text-sm" :disabled="props.adaptiveHeartbeatChecked" @update:model-value="emit('update:heartbeatInterval', Number($event))" />
                         </div>
                         <div
                             @click="emit('toggle-adaptive-heartbeat', !props.adaptiveHeartbeatChecked)"
@@ -173,15 +173,15 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="grid grid-cols-2 gap-2 mt-2">
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase">最小阈值 (秒)</Label>
+                            <Label for="device-heartbeat-min" class="text-[9px] font-bold text-muted-foreground uppercase">最小阈值 (秒)</Label>
                             <div :class="['rounded-md', props.adaptiveHeartbeatAnimation === 'enabled' ? 'border-sweep-green' : '', props.adaptiveHeartbeatAnimation === 'disabled' ? 'border-sweep-red' : '']">
-                                <Input type="number" :model-value="props.minHeartbeat" placeholder="30" class="h-8 text-sm" :disabled="!props.adaptiveHeartbeatChecked" @update:model-value="emit('update:minHeartbeat', Number($event))" />
+                                <Input id="device-heartbeat-min" type="number" :model-value="props.minHeartbeat" placeholder="30" class="h-8 text-sm" :disabled="!props.adaptiveHeartbeatChecked" @update:model-value="emit('update:minHeartbeat', Number($event))" />
                             </div>
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase">最大阈值 (秒)</Label>
+                            <Label for="device-heartbeat-max" class="text-[9px] font-bold text-muted-foreground uppercase">最大阈值 (秒)</Label>
                             <div :class="['rounded-md', props.adaptiveHeartbeatAnimation === 'enabled' ? 'border-sweep-green' : '', props.adaptiveHeartbeatAnimation === 'disabled' ? 'border-sweep-red' : '']">
-                                <Input type="number" :model-value="props.maxHeartbeat" placeholder="300" class="h-8 text-sm" :disabled="!props.adaptiveHeartbeatChecked" @update:model-value="emit('update:maxHeartbeat', Number($event))" />
+                                <Input id="device-heartbeat-max" type="number" :model-value="props.maxHeartbeat" placeholder="300" class="h-8 text-sm" :disabled="!props.adaptiveHeartbeatChecked" @update:model-value="emit('update:maxHeartbeat', Number($event))" />
                             </div>
                         </div>
                     </div>
@@ -189,17 +189,17 @@ const emit = defineEmits<Emits>();
 
                 <div data-testid="device-security-concurrency-card" class="min-w-0 p-3 rounded-lg border">
                     <div class="flex items-center justify-between mb-2">
-                        <Label class="text-[10px] font-bold text-rose-700 uppercase tracking-wider flex items-center">
+                        <span class="text-[10px] font-bold text-rose-700 uppercase tracking-wider flex items-center">
                             <Users class="w-3 h-3 mr-1.5" /> 并发会话
-                        </Label>
+                        </span>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase">最大实例数</Label>
-                            <Input type="number" :model-value="props.maxInstances" class="h-9 text-sm font-mono" min="1" placeholder="1=单实例" :disabled="props.maxInstancesDisabled" @update:model-value="emit('update:maxInstances', Number($event))" />
+                            <Label for="device-max-instances" class="text-[9px] font-bold text-muted-foreground uppercase">最大实例数</Label>
+                            <Input id="device-max-instances" type="number" :model-value="props.maxInstances" class="h-9 text-sm font-mono" min="1" placeholder="1=单实例" :disabled="props.maxInstancesDisabled" @update:model-value="emit('update:maxInstances', Number($event))" />
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                            <span class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</span>
                             <div
                                 @click="emit('toggle-multi-instance', !props.allowMultiInstance)"
                                 :class="cn(
@@ -214,11 +214,11 @@ const emit = defineEmits<Emits>();
                     </div>
                     <div class="grid grid-cols-2 gap-2 mt-2">
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase">最大设备数</Label>
-                            <Input type="number" :model-value="props.maxDevices" class="h-9 text-sm font-mono" min="1" placeholder="1=单设备" :disabled="props.maxDevicesDisabled" @update:model-value="emit('update:maxDevices', Number($event))" />
+                            <Label for="device-max-devices" class="text-[9px] font-bold text-muted-foreground uppercase">最大设备数</Label>
+                            <Input id="device-max-devices" type="number" :model-value="props.maxDevices" class="h-9 text-sm font-mono" min="1" placeholder="1=单设备" :disabled="props.maxDevicesDisabled" @update:model-value="emit('update:maxDevices', Number($event))" />
                         </div>
                         <div class="space-y-1">
-                            <Label class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</Label>
+                            <span class="text-[9px] font-bold text-muted-foreground uppercase invisible">占位</span>
                             <div
                                 @click="emit('toggle-multi-device', !props.allowMultiDevice)"
                                 :class="cn(
