@@ -13,6 +13,9 @@ import (
 const defaultSessionHeartbeatIntervalSeconds = 60
 const sessionLivenessBatchSize = 100
 
+const sessionLivenessOnlineStatusCondition = "sessions.status = ?"
+const sessionLivenessNonAdminAppCondition = "sessions.app_id <> ?"
+
 // CountLiveOnlineSessions counts sessions whose latest heartbeat remains within
 // twice their app's effective heartbeat interval.
 func CountLiveOnlineSessions(db *gorm.DB, databaseType string, now time.Time) (int64, error) {
@@ -70,8 +73,8 @@ func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*g
 
 	query := db.Model(&models.Session{}).
 		Joins("LEFT JOIN apps ON apps.app_id = sessions.app_id").
-		Where("sessions.status = ?", models.SessionStatusOnline).
-		Where("sessions.app_id <> ?", models.AdminConsoleAppID).
+		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
+		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID).
 		Where("sessions.last_heartbeat_at > ?", coarseCutoff)
 
 	condition, args := sessionLiveOnlineCondition(databaseType, now)
@@ -80,8 +83,8 @@ func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*g
 
 func staleOnlineSessionIDs(db *gorm.DB, databaseType string, now, coarseCutoff time.Time) ([]string, error) {
 	baseQuery := db.Model(&models.Session{}).
-		Where("sessions.status = ?", models.SessionStatusOnline).
-		Where("sessions.app_id <> ?", models.AdminConsoleAppID)
+		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
+		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID)
 
 	staleSessionIDs := make([]string, 0, sessionLivenessBatchSize)
 	if err := baseQuery.
@@ -100,8 +103,8 @@ func staleOnlineSessionIDs(db *gorm.DB, databaseType string, now, coarseCutoff t
 	var boundaryStaleSessionIDs []string
 	if err := db.Model(&models.Session{}).
 		Joins("LEFT JOIN apps ON apps.app_id = sessions.app_id").
-		Where("sessions.status = ?", models.SessionStatusOnline).
-		Where("sessions.app_id <> ?", models.AdminConsoleAppID).
+		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
+		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID).
 		Where("sessions.last_heartbeat_at > ?", coarseCutoff).
 		Where("NOT ("+condition+")", args...).
 		Order("sessions.last_heartbeat_at ASC").
