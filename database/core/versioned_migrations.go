@@ -206,6 +206,21 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 10:
+		switch {
+		case strings.Contains(normalized, "idx_operation_logs_user_app_created"):
+			return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_app_created")
+		case strings.Contains(normalized, "idx_activation_logs_user_app_created"):
+			return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_app_created")
+		case strings.Contains(normalized, "idx_balance_logs_user_app_created"):
+			return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_app_created")
+		case strings.Contains(normalized, "idx_unbind_logs_user_app_created"):
+			return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_app_created")
+		case strings.Contains(normalized, "idx_compensation_records_user_app_created"):
+			return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_app_created")
+		case strings.Contains(normalized, "idx_sales_records_user_app_created"):
+			return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
+		}
 	case 2:
 		if normalizeMigrationDriver(migration.Driver) != "mysql" {
 			return false

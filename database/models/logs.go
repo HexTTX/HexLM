@@ -10,11 +10,11 @@ import (
 // OperationLog 操作日志
 type OperationLog struct {
 	LogID     string    `gorm:"primaryKey;type:varchar(36);column:log_id" json:"log_id"`
-	CreatedAt time.Time `json:"created_at"`
+	CreatedAt time.Time `gorm:"index:idx_operation_logs_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID  string `gorm:"index;type:varchar(36)" json:"app_id"`           // 可为空字符串表示全局操作
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"` // 操作人（管理员）
+	AppID  string `gorm:"index;index:idx_operation_logs_user_app_created,priority:2;type:varchar(36)" json:"app_id"`           // 可为空字符串表示全局操作
+	UserID string `gorm:"index;index:idx_operation_logs_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"` // 操作人（管理员）
 
 	// 操作信息
 	Module   string `gorm:"size:50;not null" json:"module"`          // 模块: user, card, order, agent...
@@ -39,10 +39,10 @@ func (OperationLog) TableName() string {
 // ActivationLog 激活日志（卡密使用记录）
 type ActivationLog struct {
 	LogID     string    `gorm:"primaryKey;type:varchar(36);column:log_id" json:"log_id"`
-	CreatedAt time.Time `json:"created_at"`
+	CreatedAt time.Time `gorm:"index:idx_activation_logs_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_activation_logs_user_app_created,priority:2;not null;type:varchar(36)" json:"app_id"`
 
 	// 卡密信息
 	CardID   string `gorm:"index;not null;type:varchar(36)" json:"card_id"`
@@ -68,7 +68,7 @@ type ActivationLog struct {
 	IP     string `gorm:"size:45" json:"ip"`
 
 	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_activation_logs_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // TableName 指定表名
@@ -79,10 +79,10 @@ func (ActivationLog) TableName() string {
 // BalanceLog 余额变动记录
 type BalanceLog struct {
 	LogID     string    `gorm:"primaryKey;type:varchar(36);column:log_id" json:"log_id"`
-	CreatedAt time.Time `json:"created_at"`
+	CreatedAt time.Time `gorm:"index:idx_balance_logs_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_balance_logs_user_app_created,priority:2;not null;type:varchar(36)" json:"app_id"`
 
 	// 用户
 	LicenseUserID string `gorm:"index;not null;type:varchar(36)" json:"license_user_id"`
@@ -112,7 +112,7 @@ type BalanceLog struct {
 	Remark string `gorm:"size:255" json:"remark"`
 
 	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_balance_logs_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // TableName 指定表名
@@ -140,10 +140,10 @@ const (
 // UnbindLog 解绑记录/换机申请
 type UnbindLog struct {
 	UnbindLogID string    `gorm:"primaryKey;type:varchar(36);column:unbind_log_id" json:"unbind_log_id"`
-	CreatedAt   time.Time `json:"created_at"`
+	CreatedAt   time.Time `gorm:"index:idx_unbind_logs_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_unbind_logs_user_app_created,priority:2;not null;type:varchar(36)" json:"app_id"`
 
 	// 用户
 	LicenseUserID string `gorm:"index;not null;type:varchar(36)" json:"license_user_id"`
@@ -173,7 +173,7 @@ type UnbindLog struct {
 	IP string `gorm:"size:45" json:"ip"`
 
 	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_unbind_logs_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // UnbindLog 状态常量
@@ -191,10 +191,10 @@ func (UnbindLog) TableName() string {
 // CompensationRecord 补偿记录
 type CompensationRecord struct {
 	RecordID  string    `gorm:"primaryKey;type:varchar(36);column:record_id" json:"record_id"`
-	CreatedAt time.Time `json:"created_at"`
+	CreatedAt time.Time `gorm:"index:idx_compensation_records_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_compensation_records_user_app_created,priority:2;not null;type:varchar(36)" json:"app_id"`
 
 	// 用户
 	LicenseUserID string `gorm:"index;not null;type:varchar(36)" json:"license_user_id"`
@@ -219,7 +219,7 @@ type CompensationRecord struct {
 	OperatorName string `gorm:"size:64" json:"operator_name"`
 
 	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_compensation_records_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // CompensationRecord 状态常量
@@ -237,10 +237,10 @@ func (CompensationRecord) TableName() string {
 // SalesRecord 销售流水
 type SalesRecord struct {
 	RecordID  string    `gorm:"primaryKey;type:varchar(36);column:record_id" json:"record_id"`
-	CreatedAt time.Time `json:"created_at"`
+	CreatedAt time.Time `gorm:"index:idx_sales_records_user_app_created,priority:3,sort:desc" json:"created_at"`
 
 	// 归属
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_sales_records_user_app_created,priority:2;not null;type:varchar(36)" json:"app_id"`
 
 	// 订单信息
 	OrderID   string `gorm:"index;type:varchar(36)" json:"order_id"`
@@ -268,7 +268,7 @@ type SalesRecord struct {
 	Status string `gorm:"size:20;default:'completed'" json:"status"`
 
 	// 所属管理员
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_sales_records_user_app_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // TableName 指定表名

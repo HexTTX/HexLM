@@ -779,12 +779,18 @@ func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time
 	return stats, nil
 }
 
+const maxLogPaginationOffset = 10_000
+
 func normalizeLogPage(page, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
+	}
+	maxPage := maxLogPaginationOffset/pageSize + 1
+	if page > maxPage {
+		page = maxPage
 	}
 	return page, pageSize
 }
