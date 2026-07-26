@@ -38,10 +38,10 @@ type AgentAuditRecord struct {
 	UseUser string     `gorm:"size:64;column:use_user" json:"use_user"` // 使用者用户名
 
 	// 状态: unused, used, expired
-	Status string `gorm:"size:20;default:'unused';column:status" json:"status"`
+	Status string `gorm:"index:idx_agent_audit_records_user_status,priority:2;size:20;default:'unused';column:status" json:"status"`
 
 	// 所属管理员（用于权限验证）
-	UserID string `gorm:"index;not null;type:varchar(36);column:user_id" json:"user_id"`
+	UserID string `gorm:"index;index:idx_agent_audit_records_user_status,priority:1;not null;type:varchar(36);column:user_id" json:"user_id"`
 }
 
 // TableName 指定表名

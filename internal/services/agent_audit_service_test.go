@@ -2,6 +2,8 @@ package services
 
 import (
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,6 +135,32 @@ func TestAgentAuditServiceSyncStatuses(t *testing.T) {
 	var activeRecord models.AgentAuditRecord
 	require.NoError(t, db.Where("record_id = ?", "card-active-record").First(&activeRecord).Error)
 	require.Equal(t, models.AuditRecordStatusUnused, activeRecord.Status)
+}
+
+func TestAgentAuditServiceSyncStatusesPreloadsUnchangedCards(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	cards := make([]models.Card, 50)
+	records := make([]models.AgentAuditRecord, 50)
+	for i := range cards {
+		cards[i] = models.Card{CardID: fmt.Sprintf("card-batch-%d", i), AppID: "app", Code: fmt.Sprintf("CODE-%d", i), Type: "month", Status: models.CardStatusUnused, ExpiresAt: ptrTime(now.Add(time.Hour))}
+		records[i] = models.AgentAuditRecord{RecordID: fmt.Sprintf("record-batch-%d", i), UserID: "owner", AppID: "app", AgentID: "agent", CardID: cards[i].CardID, CardCode: cards[i].Code, Status: models.AuditRecordStatusUnused}
+	}
+	require.NoError(t, db.Create(&cards).Error)
+	require.NoError(t, db.Create(&records).Error)
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw("EXPLAIN QUERY PLAN SELECT * FROM agent_audit_records WHERE user_id = ? AND status = ?", "owner", models.AuditRecordStatusUnused).Scan(&plan).Error)
+	details := make([]string, 0, len(plan))
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	require.Contains(t, strings.Join(details, " "), "idx_agent_audit_records_user_status")
+
+	var queryCount atomic.Int32
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_agent_audit_sync_queries", func(*gorm.DB) { queryCount.Add(1) }))
+	require.Equal(t, 0, service.SyncStatuses("owner", now))
+	require.Equal(t, int32(2), queryCount.Load())
 }
 
 func TestAgentAuditServiceExportRecordsAndLog(t *testing.T) {

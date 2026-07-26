@@ -206,6 +206,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 13:
+		if strings.Contains(normalized, "idx_agent_audit_records_user_status") {
+			return !db.Migrator().HasTable(&models.AgentAuditRecord{}) || db.Migrator().HasIndex(&models.AgentAuditRecord{}, "idx_agent_audit_records_user_status")
+		}
 	case 12:
 		switch {
 		case strings.Contains(normalized, "idx_supply_orders_user_agent_app_created"):

@@ -121,13 +121,47 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 	}
 
 	var records []models.AgentAuditRecord
-	if err := s.db.Where("user_id = ? AND status = ?", userID, models.AuditRecordStatusUnused).Find(&records).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND status = ?", userID, models.AuditRecordStatusUnused).Limit(agentAuditStatusSyncBatchSize).Find(&records).Error; err != nil {
 		return 0
+	}
+	if len(records) == 0 {
+		return 0
+	}
+
+	cardIDs := make([]string, 0, len(records))
+	for _, record := range records {
+		cardIDs = append(cardIDs, record.CardID)
+	}
+	var cards []models.Card
+	if err := s.db.Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+		return 0
+	}
+	cardsByID := make(map[string]models.Card, len(cards))
+	usedByIDs := make([]string, 0, len(cards))
+	for _, card := range cards {
+		cardsByID[card.CardID] = card
+		if card.UsedBy != nil {
+			usedByIDs = append(usedByIDs, *card.UsedBy)
+		}
+	}
+	usernamesByID := make(map[string]string)
+	if len(usedByIDs) > 0 {
+		var users []models.LicenseUser
+		if err := s.db.Select("user_id", "username").Where("user_id IN ?", usedByIDs).Find(&users).Error; err != nil {
+			return 0
+		}
+		for _, user := range users {
+			usernamesByID[user.UserID] = user.Username
+		}
 	}
 
 	updatedCount := 0
 	for _, record := range records {
-		updates, ok := s.auditStatusUpdates(record.CardID, now)
+		card, found := cardsByID[record.CardID]
+		if !found {
+			continue
+		}
+		updates, ok := agentAuditStatusUpdates(card, usernamesByID, now)
 		if !ok {
 			continue
 		}
@@ -137,6 +171,8 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 	}
 	return updatedCount
 }
+
+const agentAuditStatusSyncBatchSize = 500
 
 // ExportRecords 获取导出审计记录。
 func (s *AgentAuditService) ExportRecords(userID string, filters AgentAuditExportFilters) (*AgentAuditExportResult, error) {
@@ -218,22 +254,16 @@ func applyAgentAuditScopeFilters(query *gorm.DB, filters AgentAuditExportFilters
 	return query
 }
 
-func (s *AgentAuditService) auditStatusUpdates(cardID string, now time.Time) (map[string]interface{}, bool) {
-	var card models.Card
-	if err := s.db.First(&card, "card_id = ?", cardID).Error; err != nil {
-		return nil, false
-	}
-
+func agentAuditStatusUpdates(card models.Card, usernamesByID map[string]string, now time.Time) (map[string]interface{}, bool) {
 	switch card.Status {
 	case models.CardStatusBound, models.CardStatusRecharged:
 		updates := map[string]interface{}{
 			"status":   models.AuditRecordStatusUsed,
 			"use_time": card.UsedAt,
 		}
-		if card.UsedBy != nil {
-			var user models.LicenseUser
-			if err := s.db.First(&user, "user_id = ?", *card.UsedBy).Error; err == nil {
-				updates["use_user"] = user.Username
+		if card.UsedBy != nil && usernamesByID != nil {
+			if username, ok := usernamesByID[*card.UsedBy]; ok {
+				updates["use_user"] = username
 			}
 		}
 		return updates, true
