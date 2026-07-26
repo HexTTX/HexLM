@@ -278,13 +278,69 @@ func InitializeDatabaseSchema(db *gorm.DB, driver string) error {
 	if db == nil {
 		return errors.New("database is required")
 	}
-	if err := db.AutoMigrate(databaseSchemaModels()...); err != nil {
-		return fmt.Errorf("migrate database schema: %w", err)
+	migrations, err := LoadVersionedMigrations(driver)
+	if err != nil {
+		return err
 	}
-	if err := recordAutoMigratedSchemaVersion(db, driver); err != nil {
-		return fmt.Errorf("establish versioned migration baseline: %w", err)
+
+	driver = normalizeMigrationDriver(driver)
+	runInitialization := func(lockedDB *gorm.DB) error {
+		if err := lockedDB.AutoMigrate(databaseSchemaModels()...); err != nil {
+			return fmt.Errorf("migrate database schema: %w", err)
+		}
+		if err := applyVersionedMigrationsLocked(lockedDB, migrations, driver); err != nil {
+			return fmt.Errorf("establish versioned migration baseline: %w", err)
+		}
+		return nil
 	}
-	return nil
+	if driver == "sqlite" {
+		return withSQLiteSchemaInitializationLock(db, runInitialization)
+	}
+	return withVersionedMigrationLock(db, driver, runInitialization)
+}
+
+func withSQLiteSchemaInitializationLock(db *gorm.DB, run func(*gorm.DB) error) error {
+	dialector, ok := db.Dialector.(*sqlite.Dialector)
+	if !ok || dialector.DSN == "" {
+		return errors.New("SQLite schema initialization requires a SQLite DSN")
+	}
+
+	dbConfig := *db.Config
+	lockedDB, err := gorm.Open(sqlite.Open(sqliteImmediateTransactionDSN(dialector.DSN)), &dbConfig)
+	if err != nil {
+		return fmt.Errorf("open SQLite schema initialization connection: %w", err)
+	}
+	sqlDB, err := lockedDB.DB()
+	if err != nil {
+		return fmt.Errorf("get SQLite schema initialization connection: %w", err)
+	}
+	defer sqlDB.Close()
+
+	deadline := time.Now().Add(migrationLockTimeout)
+	for {
+		err = lockedDB.Transaction(run)
+		if err == nil {
+			return nil
+		}
+		if !isSQLiteMigrationLockError(err) || time.Now().After(deadline) {
+			return fmt.Errorf("initialize SQLite schema under migration lock: %w", err)
+		}
+		time.Sleep(migrationLockRetryInterval)
+	}
+}
+
+func sqliteImmediateTransactionDSN(dsn string) string {
+	path, query, hasQuery := strings.Cut(dsn, "?")
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		separator := "?"
+		if hasQuery {
+			separator = "&"
+		}
+		return dsn + separator + "_txlock=immediate"
+	}
+	params.Set("_txlock", "immediate")
+	return path + "?" + params.Encode()
 }
 
 func databaseSchemaModels() []interface{} {

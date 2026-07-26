@@ -2,6 +2,8 @@ package core
 
 import (
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"hexlm/config"
@@ -62,6 +64,42 @@ func TestInitializeDatabaseSchemaMakesEmptySQLiteReadyForProductionStartup(t *te
 	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
 	require.True(t, db.Migrator().HasTable(&models.User{}))
 	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
+}
+
+func TestInitializeDatabaseSchemaSerializesConcurrentEmptySQLiteRunners(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "empty-schema-initialization.db")
+	first, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+	second, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+
+	for _, db := range []*gorm.DB{first, second} {
+		sqlDB, dbErr := db.DB()
+		require.NoError(t, dbErr)
+		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+		require.NoError(t, db.Exec("PRAGMA busy_timeout = 5000").Error)
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var runners sync.WaitGroup
+	for _, db := range []*gorm.DB{first, second} {
+		runners.Add(1)
+		go func(db *gorm.DB) {
+			defer runners.Done()
+			<-start
+			errs <- InitializeDatabaseSchema(db, "sqlite")
+		}(db)
+	}
+	close(start)
+	runners.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.NoError(t, CheckVersionedMigrationStatus(first, "sqlite"))
 }
 
 func TestInitializeDatabaseSchemaMakesEmptyServerReadyForProductionStartup(t *testing.T) {

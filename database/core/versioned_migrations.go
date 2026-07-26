@@ -97,11 +97,15 @@ func ApplyVersionedMigrations(db *gorm.DB, driver string) error {
 
 	driver = normalizeMigrationDriver(driver)
 	return withVersionedMigrationLock(db, driver, func(lockedDB *gorm.DB) error {
-		if err := ensureSchemaMigrationsTable(lockedDB); err != nil {
-			return err
-		}
-		return applyPendingVersionedMigrations(lockedDB, migrations, driver)
+		return applyVersionedMigrationsLocked(lockedDB, migrations, driver)
 	})
+}
+
+func applyVersionedMigrationsLocked(db *gorm.DB, migrations []VersionedMigration, driver string) error {
+	if err := ensureSchemaMigrationsTable(db); err != nil {
+		return err
+	}
+	return applyPendingVersionedMigrations(db, migrations, driver)
 }
 
 func applyPendingVersionedMigrations(db *gorm.DB, migrations []VersionedMigration, driver string) error {
