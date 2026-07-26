@@ -101,7 +101,10 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		return nil
 	}
 
-	s.writePaymentAuditLog(tx, &order, beforeStatus, notification)
+	if err := s.writePaymentAuditLog(tx, &order, beforeStatus, notification); err != nil {
+		tx.Rollback()
+		return err
+	}
 
 	if autoDeliver && order.UserID != "" {
 		delivered, err := s.autoDeliverPaymentOrder(tx, &order)
@@ -186,7 +189,7 @@ func (s *PaymentCallbackService) markPaymentOrderPaid(tx *gorm.DB, order *models
 	return true, nil
 }
 
-func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models.Order, beforeStatus string, notification *payment.PaymentNotification) {
+func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models.Order, beforeStatus string, notification *payment.PaymentNotification) error {
 	auditLog := &models.OrderAuditLog{
 		OrderID:      order.OrderID,
 		OrderNo:      order.OrderNo,
@@ -201,9 +204,7 @@ func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models
 		IP:           "127.0.0.1",
 		AppID:        order.AppID,
 	}
-	if err := tx.Create(auditLog).Error; err != nil {
-		logPaymentCallbackWarn("failed to create payment audit log: %v", err)
-	}
+	return tx.Create(auditLog).Error
 }
 
 func (s *PaymentCallbackService) autoDeliverPaymentOrder(tx *gorm.DB, order *models.Order) (bool, error) {
@@ -242,7 +243,9 @@ func (s *PaymentCallbackService) autoDeliverPaymentOrder(tx *gorm.DB, order *mod
 		IP:           "127.0.0.1",
 		AppID:        order.AppID,
 	}
-	tx.Create(deliverLog)
+	if err := tx.Create(deliverLog).Error; err != nil {
+		return false, err
+	}
 
 	logPaymentCallbackInfo("order auto delivered: order_no=%s, user_id=%s, time=%d, points=%d",
 		order.OrderNo, order.UserID, order.TimeValue, order.PointsValue)

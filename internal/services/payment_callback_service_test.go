@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -423,4 +424,89 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliverFailureRollsBackTo
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER-FAIL").Count(&auditCount).Error)
 	require.Equal(t, int64(1), auditCount)
+}
+
+func TestPaymentCallbackServiceRollsBackWhenPaymentAuditWriteFails(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-payment-audit-failure",
+		OrderNo:     "ORD-PAYMENT-AUDIT-FAILURE",
+		AppID:       "app-payment-audit-failure",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+	}).Error)
+	db.Callback().Create().Before("gorm:create").Register("fail_payment_audit", func(tx *gorm.DB) {
+		if auditLog, ok := tx.Statement.Dest.(*models.OrderAuditLog); ok && auditLog.Action == models.OrderAuditPaid {
+			tx.AddError(errors.New("payment audit insert failed"))
+		}
+	})
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-PAYMENT-AUDIT-FAILURE",
+		TradeNo: "TRADE-PAYMENT-AUDIT-FAILURE",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.Error(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_id = ?", "order-payment-audit-failure").First(&order).Error)
+	require.Equal(t, models.OrderStatusPending, order.Status)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestPaymentCallbackServiceRollsBackWhenDeliveryAuditWriteFails(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-delivery-audit-failure",
+		UserID:            "owner-delivery-audit-failure",
+		Name:              "Delivery Audit Failure",
+		MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:        "user-delivery-audit-failure",
+		AppID:         "app-delivery-audit-failure",
+		Username:      "delivery_audit_failure",
+		BalanceTime:   5,
+		BalancePoints: 7,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:     "order-delivery-audit-failure",
+		OrderNo:     "ORD-DELIVERY-AUDIT-FAILURE",
+		AppID:       "app-delivery-audit-failure",
+		UserID:      "user-delivery-audit-failure",
+		Username:    "delivery_audit_failure",
+		Status:      models.OrderStatusPending,
+		TotalAmount: 100,
+		TimeValue:   30,
+		PointsValue: 40,
+	}).Error)
+	db.Callback().Create().Before("gorm:create").Register("fail_delivery_audit", func(tx *gorm.DB) {
+		if auditLog, ok := tx.Statement.Dest.(*models.OrderAuditLog); ok && auditLog.Action == models.OrderAuditDelivered {
+			tx.AddError(errors.New("delivery audit insert failed"))
+		}
+	})
+
+	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-DELIVERY-AUDIT-FAILURE",
+		TradeNo: "TRADE-DELIVERY-AUDIT-FAILURE",
+		Amount:  100,
+		Status:  payment.PaymentStatusPaid,
+	})
+	require.Error(t, err)
+
+	var order models.Order
+	require.NoError(t, db.Where("order_id = ?", "order-delivery-audit-failure").First(&order).Error)
+	require.Equal(t, models.OrderStatusPending, order.Status)
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-delivery-audit-failure").First(&user).Error)
+	require.Equal(t, 5, user.BalanceTime)
+	require.Equal(t, 7, user.BalancePoints)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
 }
