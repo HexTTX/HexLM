@@ -1,6 +1,8 @@
 package services
 
 import (
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +132,30 @@ func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testin
 
 	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "unknown", UserIDs: []string{"user-1"}})
 	require.ErrorIs(t, err, ErrAgentPortalUserUnknownAction)
+}
+
+func TestAgentPortalUserServiceStopsBatchWriteWhenCacheTargetLookupFails(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "user-cache-target-failure", AppID: "app-1", AgentID: "agent-1", Username: "cache-target", Status: models.UserStatusActive,
+	}).Error)
+
+	var userQueryCount atomic.Int32
+	db.Callback().Query().Before("gorm:query").Register("fail_cache_target_lookup", func(tx *gorm.DB) {
+		if tx.Statement.Table == "license_users" && userQueryCount.Add(1) == 2 {
+			tx.AddError(errors.New("cache target lookup failed"))
+		}
+	})
+
+	err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{
+		Action: "ban", UserIDs: []string{"user-cache-target-failure"},
+	})
+	require.EqualError(t, err, "cache target lookup failed")
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-cache-target-failure").First(&stored).Error)
+	require.Equal(t, models.UserStatusActive, stored.Status)
 }
 
 func TestAgentPortalUserServiceBatchUpdateUsersAppliesMutations(t *testing.T) {

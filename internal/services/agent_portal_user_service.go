@@ -176,7 +176,10 @@ func (s *AgentPortalUserService) BatchUpdateUsers(agentID string, appIDs []strin
 		return err
 	}
 
-	affectedUsers := s.sessionAuthCacheUsersByIDs(agentID, req.UserIDs)
+	affectedUsers, err := s.sessionAuthCacheUsersByIDs(agentID, req.UserIDs)
+	if err != nil {
+		return err
+	}
 	switch req.Action {
 	case "ban":
 		if err := s.updateUsersStatus(agentID, req.UserIDs, models.UserStatusBanned); err != nil {
@@ -321,15 +324,17 @@ func (s *AgentPortalUserService) deleteUsers(agentID string, userIDs []string) e
 	return nil
 }
 
-func (s *AgentPortalUserService) sessionAuthCacheUsersByIDs(agentID string, userIDs []string) []models.LicenseUser {
+func (s *AgentPortalUserService) sessionAuthCacheUsersByIDs(agentID string, userIDs []string) ([]models.LicenseUser, error) {
 	if len(userIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	var users []models.LicenseUser
-	_ = s.db.Select("user_id", "app_id", "username").
+	if err := s.db.Select("user_id", "app_id", "username").
 		Where("user_id IN ? AND agent_id = ?", userIDs, agentID).
-		Find(&users).Error
-	return users
+		Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 func (s *AgentPortalUserService) revokeUserSessions(userIDs []string) error {
