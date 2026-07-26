@@ -390,27 +390,9 @@ func UpdateOrderStatus(c *gin.Context) {
 		updates["delivered_at"] = now
 	}
 
-	manualDelivery := order.Status == models.OrderStatusPaid && req.Status == models.OrderStatusDelivered
-	if manualDelivery {
-		if err := orderService.DeliverOrderWithAdminRemark(order, req.AdminRemark); err != nil {
-			kit.Logger.Error("订单发货失败",
-				zap.String("order_no", order.OrderID),
-				zap.String("user_id", order.UserID),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
-			return
-		}
-	} else if err := orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates); err != nil {
-		kit.Logger.Error("更新订单状态失败",
-			zap.String("order_no", order.OrderID),
-			zap.String("old_status", order.Status),
-			zap.String("new_status", req.Status),
-			zap.Error(err))
-		if errors.Is(err, services.ErrOrderStatusChanged) {
-			c.JSON(http.StatusConflict, gin.H{"error": "订单状态已变化，请刷新后重试"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新订单状态失败，请稍后再试"})
+	manualDelivery, err := applyOrderStatusUpdate(orderService, order, req.Status, req.AdminRemark, updates)
+	if err != nil {
+		handleOrderStatusUpdateError(c, order, req.Status, manualDelivery, err)
 		return
 	}
 
@@ -451,6 +433,36 @@ func UpdateOrderStatus(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+func applyOrderStatusUpdate(orderService *services.OrderService, order *models.Order, targetStatus, adminRemark string, updates map[string]interface{}) (bool, error) {
+	manualDelivery := order.Status == models.OrderStatusPaid && targetStatus == models.OrderStatusDelivered
+	if manualDelivery {
+		return true, orderService.DeliverOrderWithAdminRemark(order, adminRemark)
+	}
+	return false, orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates)
+}
+
+func handleOrderStatusUpdateError(c *gin.Context, order *models.Order, targetStatus string, manualDelivery bool, err error) {
+	if manualDelivery {
+		kit.Logger.Error("订单发货失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("user_id", order.UserID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Error("更新订单状态失败",
+		zap.String("order_no", order.OrderID),
+		zap.String("old_status", order.Status),
+		zap.String("new_status", targetStatus),
+		zap.Error(err))
+	if errors.Is(err, services.ErrOrderStatusChanged) {
+		c.JSON(http.StatusConflict, gin.H{"error": "订单状态已变化，请刷新后重试"})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "更新订单状态失败，请稍后再试"})
 }
 
 func validateOrderStatusTransition(currentStatus, nextStatus string) string {

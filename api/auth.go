@@ -435,25 +435,10 @@ func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest)
 		agent.Email = req.Email
 	}
 
-	if req.NewPassword != "" {
-		if req.OldPassword == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
-			return
-		}
-		if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(req.OldPassword)); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
-			return
-		}
-		if req.NewPassword == req.OldPassword {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
-			return
-		}
-		if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-		agent.PasswordHash = string(hashedPassword)
+	if passwordHash, ok := validateProfilePasswordChange(c, agent.PasswordHash, req); !ok {
+		return
+	} else if passwordHash != "" {
+		agent.PasswordHash = passwordHash
 	}
 
 	if err := authService.SaveAgentProfile(agent); err != nil {
@@ -510,25 +495,10 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 		user.Email = req.Email
 	}
 
-	if req.NewPassword != "" {
-		if req.OldPassword == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
-			return
-		}
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
-			return
-		}
-		if req.NewPassword == req.OldPassword {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
-			return
-		}
-		if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-		user.PasswordHash = string(hashedPassword)
+	if passwordHash, ok := validateProfilePasswordChange(c, user.PasswordHash, req); !ok {
+		return
+	} else if passwordHash != "" {
+		user.PasswordHash = passwordHash
 		user.ForcePasswordChange = false
 	}
 
@@ -547,6 +517,30 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 		zap.Bool("password_changed", req.NewPassword != ""))
 
 	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "user": user})
+}
+
+func validateProfilePasswordChange(c *gin.Context, currentPasswordHash string, req UpdateProfileRequest) (string, bool) {
+	if req.NewPassword == "" {
+		return "", true
+	}
+	if req.OldPassword == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
+		return "", false
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(currentPasswordHash), []byte(req.OldPassword)); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
+		return "", false
+	}
+	if req.NewPassword == req.OldPassword {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
+		return "", false
+	}
+	if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return "", false
+	}
+	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	return string(hashedPassword), true
 }
 
 // RefreshToken 刷新 Token（实现 Refresh Token 轮换机制）

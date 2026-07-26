@@ -1288,61 +1288,8 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		return nil, err
 	}
 
-	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", lockedUser.UserID)
-	if charge.method == "free_quota" {
-		userUpdate = userUpdate.Where("unbind_quota > 0")
-	}
-	if charge.method == "balance" {
-		if app.UnbindCostTime > 0 {
-			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCostTime)
-		}
-		if app.UnbindCost > 0 {
-			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
-		}
-	}
-	result := userUpdate.Updates(charge.updates)
-	if result.Error != nil {
-		tx.Rollback()
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		tx.Rollback()
-		return nil, fmt.Errorf("设备换绑条件已变化，请重试")
-	}
-	var offlineTokens []string
-	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
-		Pluck("session_token", &offlineTokens).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, lockedUser.UserID).
-		Update("status", models.SessionStatusOffline).Error; err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-	unbindLogID, err := kit.GenerateSessionID()
+	offlineTokens, err := s.persistDeviceSwitch(tx, app, &lockedUser, oldDeviceID, newDeviceID, ip, now, charge)
 	if err != nil {
-		tx.Rollback()
-		return nil, err
-	}
-	log := models.UnbindLog{
-		UnbindLogID:   unbindLogID,
-		AppID:         app.AppID,
-		LicenseUserID: lockedUser.UserID,
-		Username:      lockedUser.Username,
-		OldDeviceID:   oldDeviceID,
-		NewDeviceID:   newDeviceID,
-		Method:        charge.method,
-		Reason:        "client device switch",
-		Status:        models.UnbindLogStatusApproved,
-		ProcessedAt:   &now,
-		Cost:          charge.cost,
-		IP:            ip,
-		UserID:        app.UserID,
-	}
-	if err := tx.Create(&log).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -1373,6 +1320,63 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		BalancePoints:   charge.balancePointsValue,
 		IncludeBalances: true,
 	}, nil
+}
+
+func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, app *models.App, user *models.LicenseUser, oldDeviceID, newDeviceID, ip string, now time.Time, charge *deviceSwitchCharge) ([]string, error) {
+	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID)
+	if charge.method == "free_quota" {
+		userUpdate = userUpdate.Where("unbind_quota > 0")
+	}
+	if charge.method == "balance" {
+		if app.UnbindCostTime > 0 {
+			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCostTime)
+		}
+		if app.UnbindCost > 0 {
+			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
+		}
+	}
+	result := userUpdate.Updates(charge.updates)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, fmt.Errorf("设备换绑条件已变化，请重试")
+	}
+
+	var offlineTokens []string
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Pluck("session_token", &offlineTokens).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Update("status", models.SessionStatusOffline).Error; err != nil {
+		return nil, err
+	}
+	unbindLogID, err := kit.GenerateSessionID()
+	if err != nil {
+		return nil, err
+	}
+	log := models.UnbindLog{
+		UnbindLogID:   unbindLogID,
+		AppID:         app.AppID,
+		LicenseUserID: user.UserID,
+		Username:      user.Username,
+		OldDeviceID:   oldDeviceID,
+		NewDeviceID:   newDeviceID,
+		Method:        charge.method,
+		Reason:        "client device switch",
+		Status:        models.UnbindLogStatusApproved,
+		ProcessedAt:   &now,
+		Cost:          charge.cost,
+		IP:            ip,
+		UserID:        app.UserID,
+	}
+	if err := tx.Create(&log).Error; err != nil {
+		return nil, err
+	}
+	return offlineTokens, nil
 }
 
 type deviceSwitchCharge struct {
