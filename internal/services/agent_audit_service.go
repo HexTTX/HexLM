@@ -13,6 +13,8 @@ import (
 
 var ErrAgentAuditRecordNotFound = errors.New("agent audit record not found")
 
+const agentAuditStatusFilter = "status = ?"
+
 // AgentAuditFilters 是管理员代理审计列表过滤条件。
 type AgentAuditFilters struct {
 	AppID     string
@@ -98,13 +100,13 @@ func (s *AgentAuditService) GetStats(userID string, filters AgentAuditExportFilt
 	if err := s.auditScopeQuery(userID, filters).Count(&stats.Total).Error; err != nil {
 		return stats, err
 	}
-	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUnused).Count(&stats.Unused).Error; err != nil {
+	if err := s.auditScopeQuery(userID, filters).Where(agentAuditStatusFilter, models.AuditRecordStatusUnused).Count(&stats.Unused).Error; err != nil {
 		return stats, err
 	}
-	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUsed).Count(&stats.Used).Error; err != nil {
+	if err := s.auditScopeQuery(userID, filters).Where(agentAuditStatusFilter, models.AuditRecordStatusUsed).Count(&stats.Used).Error; err != nil {
 		return stats, err
 	}
-	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusExpired).Count(&stats.Expired).Error; err != nil {
+	if err := s.auditScopeQuery(userID, filters).Where(agentAuditStatusFilter, models.AuditRecordStatusExpired).Count(&stats.Expired).Error; err != nil {
 		return stats, err
 	}
 	return stats, nil
@@ -287,7 +289,7 @@ func applyAgentAuditScopeFilters(query *gorm.DB, filters AgentAuditExportFilters
 		query = query.Where("agent_id = ?", filters.AgentID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(agentAuditStatusFilter, filters.Status)
 	}
 	return query
 }

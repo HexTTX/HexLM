@@ -27,6 +27,8 @@ type AgentPortalAuditStats struct {
 	UseRate float64
 }
 
+const agentPortalAuditStatusFilter = "status = ?"
+
 // AgentPortalAuditService 管理代理门户审计记录查询。
 type AgentPortalAuditService struct {
 	db *gorm.DB
@@ -79,13 +81,13 @@ func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []stri
 	if err := s.baseQuery(userID, agentID, appIDs).Count(&total).Error; err != nil {
 		return AgentPortalAuditStats{}, err
 	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUnused).Count(&unused).Error; err != nil {
+	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusUnused).Count(&unused).Error; err != nil {
 		return AgentPortalAuditStats{}, err
 	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUsed).Count(&used).Error; err != nil {
+	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusUsed).Count(&used).Error; err != nil {
 		return AgentPortalAuditStats{}, err
 	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusExpired).Count(&expired).Error; err != nil {
+	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusExpired).Count(&expired).Error; err != nil {
 		return AgentPortalAuditStats{}, err
 	}
 
@@ -110,7 +112,7 @@ func (s *AgentPortalAuditService) baseQuery(userID, agentID string, appIDs []str
 
 func applyAgentPortalAuditFilters(query *gorm.DB, filters AgentPortalAuditFilters) *gorm.DB {
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(agentPortalAuditStatusFilter, filters.Status)
 	}
 	if filters.Keyword != "" {
 		query = query.Where("card_code LIKE ? OR supply_order LIKE ? OR product_name LIKE ?",
