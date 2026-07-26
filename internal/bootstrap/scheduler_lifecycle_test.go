@@ -114,6 +114,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"load_monitor",
 		"session_count",
 		"sqlite_capacity_guardrail",
+		"database_pool_guardrail",
 		"usage_settlement",
 		"order_timeout",
 		"refund_retry",

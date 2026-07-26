@@ -26,6 +26,7 @@ var appSchedulers = []appScheduler{
 	{name: "load_monitor", start: core.StartLoadMonitorTask, stop: core.StopLoadMonitorTask, wait: core.WaitLoadMonitorTask},
 	{name: "session_count", start: core.StartSessionCountTask, stop: core.StopSessionCountTask, wait: core.WaitSessionCountTask},
 	{name: "sqlite_capacity_guardrail", start: services.StartSQLiteCapacityGuardrailScheduler, stop: services.StopSQLiteCapacityGuardrailScheduler, wait: services.WaitSQLiteCapacityGuardrailScheduler},
+	{name: "database_pool_guardrail", start: services.StartDatabasePoolGuardrailScheduler, stop: services.StopDatabasePoolGuardrailScheduler, wait: services.WaitDatabasePoolGuardrailScheduler},
 	{name: "usage_settlement", start: services.StartUsageSettlementScheduler, stop: services.StopUsageSettlementScheduler, wait: services.WaitUsageSettlementScheduler},
 	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
 	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
