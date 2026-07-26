@@ -220,6 +220,18 @@ func TestChannelHealthServiceGetChannelHealth(t *testing.T) {
 	require.EqualError(t, err, "channel not found")
 }
 
+func TestCountChannelHealthStatusesIgnoresUnknown(t *testing.T) {
+	healthy, unhealthy := countChannelHealthStatuses([]ChannelHealthInfo{
+		{Status: HealthStatusHealthy},
+		{Status: HealthStatusUnhealthy},
+		{Status: HealthStatusHealthy},
+		{Status: HealthStatusUnknown},
+	})
+
+	require.Equal(t, 2, healthy)
+	require.Equal(t, 1, unhealthy)
+}
+
 func TestHandleHealthCheckSchedulerPanicSendsAlert(t *testing.T) {
 	capture := &channelHealthAlertCapture{}
 	restore := alert.SetSenderForTest(capture)

@@ -324,49 +324,65 @@ func StartHealthCheckScheduler() {
 			}
 		}()
 
-		select {
-		case <-stop:
+		if healthCheckSchedulerStopped(stop) {
 			return
-		default:
 		}
+		service := GetChannelHealthService()
 		// 启动时先检查一次，集群中仅租约 owner 调用外部渠道。
-		runAsSchedulerLeaseOwner(GetChannelHealthService().db, "channel_health", func() {
-			GetChannelHealthService().CheckAllChannels()
-		})
+		runInitialChannelHealthCheck(service)
 
 		for {
 			select {
 			case <-stop:
 				return
 			case <-ticker.C:
-				select {
-				case <-stop:
+				if healthCheckSchedulerStopped(stop) {
 					return
-				default:
 				}
-				kit.SugaredLogger.Info("starting channel health check...")
-				var results []ChannelHealthInfo
-				if !runAsSchedulerLeaseOwner(GetChannelHealthService().db, "channel_health", func() {
-					results = GetChannelHealthService().CheckAllChannels()
-				}) {
-					continue
-				}
-
-				// 统计健康/不健康数量
-				healthy := 0
-				unhealthy := 0
-				for _, r := range results {
-					switch r.Status {
-					case HealthStatusHealthy:
-						healthy++
-					case HealthStatusUnhealthy:
-						unhealthy++
-					}
-				}
-				kit.SugaredLogger.Infof("channel health check completed: %d healthy, %d unhealthy", healthy, unhealthy)
+				runScheduledChannelHealthCheck(service)
 			}
 		}
 	}()
+}
+
+func healthCheckSchedulerStopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+func runInitialChannelHealthCheck(service *ChannelHealthService) {
+	runAsSchedulerLeaseOwner(service.db, "channel_health", func() {
+		service.CheckAllChannels()
+	})
+}
+
+func runScheduledChannelHealthCheck(service *ChannelHealthService) {
+	kit.SugaredLogger.Info("starting channel health check...")
+	var results []ChannelHealthInfo
+	if !runAsSchedulerLeaseOwner(service.db, "channel_health", func() {
+		results = service.CheckAllChannels()
+	}) {
+		return
+	}
+
+	healthy, unhealthy := countChannelHealthStatuses(results)
+	kit.SugaredLogger.Infof("channel health check completed: %d healthy, %d unhealthy", healthy, unhealthy)
+}
+
+func countChannelHealthStatuses(results []ChannelHealthInfo) (healthy, unhealthy int) {
+	for _, result := range results {
+		switch result.Status {
+		case HealthStatusHealthy:
+			healthy++
+		case HealthStatusUnhealthy:
+			unhealthy++
+		}
+	}
+	return healthy, unhealthy
 }
 
 func StopHealthCheckScheduler() {
