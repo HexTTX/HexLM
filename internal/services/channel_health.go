@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -387,7 +386,6 @@ func countChannelHealthStatuses(results []ChannelHealthInfo) (healthy, unhealthy
 
 func StopHealthCheckScheduler() {
 	serviceSchedulerWaits.stop("health_check")
-	_ = core.ReleaseSchedulerLease(GetChannelHealthService().db, "channel_health", schedulerLeaseOwnerID())
 }
 
 func WaitHealthCheckScheduler(ctx context.Context) error {

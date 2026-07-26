@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -535,7 +534,6 @@ func StartReconciliationScheduler() {
 
 func StopReconciliationScheduler() {
 	serviceSchedulerWaits.stop("reconciliation")
-	_ = core.ReleaseSchedulerLease(GetReconciliationService().db, "reconciliation", schedulerLeaseOwnerID())
 }
 
 func WaitReconciliationScheduler(ctx context.Context) error {

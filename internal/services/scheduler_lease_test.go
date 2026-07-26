@@ -5,8 +5,31 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"hexlm/database/models"
 )
+
+type recordingSchedulerLeaseClient struct {
+	renewed  chan struct{}
+	released chan struct{}
+}
+
+func (c *recordingSchedulerLeaseClient) Acquire(string, string, time.Time, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (c *recordingSchedulerLeaseClient) Renew(string, string, time.Time, time.Duration) error {
+	select {
+	case c.renewed <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (c *recordingSchedulerLeaseClient) Release(string, string) error {
+	close(c.released)
+	return nil
+}
 
 func TestSchedulerLeaseAllowsOnlyOneOwnerAndReclaimsExpiredLease(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
@@ -32,6 +55,34 @@ func TestSchedulerLeaseAllowsOnlyOneOwnerAndReclaimsExpiredLease(t *testing.T) {
 	require.True(t, releasedOwner)
 }
 
+func TestSchedulerLeaseRenewKeepsActiveOwnerAfterOriginalTTL(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
+	service := NewSchedulerLeaseService(db)
+	now := time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC)
+
+	acquired, err := service.Acquire("channel_health", "instance-a", now, time.Minute)
+	require.NoError(t, err)
+	require.True(t, acquired)
+	require.NoError(t, service.Renew("channel_health", "instance-a", now.Add(30*time.Second), time.Minute))
+
+	reclaimed, err := service.Acquire("channel_health", "instance-b", now.Add(80*time.Second), time.Minute)
+	require.NoError(t, err)
+	require.False(t, reclaimed)
+}
+
+func TestSchedulerLeaseRenewDoesNotReviveAnExpiredLease(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
+	service := NewSchedulerLeaseService(db)
+	now := time.Date(2026, 7, 27, 0, 0, 0, 0, time.UTC)
+
+	acquired, err := service.Acquire("channel_health", "instance-a", now, time.Minute)
+	require.NoError(t, err)
+	require.True(t, acquired)
+	require.ErrorIs(t, service.Renew("channel_health", "instance-a", now.Add(time.Minute), time.Minute), gorm.ErrRecordNotFound)
+}
+
 func TestRunAsSchedulerLeaseOwnerSkipsExternalWorkOwnedByAnotherInstance(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
@@ -44,4 +95,41 @@ func TestRunAsSchedulerLeaseOwnerSkipsExternalWorkOwnedByAnotherInstance(t *test
 	runs := 0
 	require.False(t, runAsSchedulerLeaseOwner(db, "reconciliation", func() { runs++ }))
 	require.Zero(t, runs)
+}
+
+func TestRunAsSchedulerLeaseOwnerRenewsBeforeReleasing(t *testing.T) {
+	client := &recordingSchedulerLeaseClient{
+		renewed:  make(chan struct{}, 1),
+		released: make(chan struct{}),
+	}
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	done := make(chan bool, 1)
+
+	go func() {
+		done <- runAsSchedulerLeaseOwnerWith(client, "channel_health", "instance-a", time.Minute, time.Millisecond, time.Now, func() {
+			close(started)
+			<-finish
+		})
+	}()
+
+	<-started
+	select {
+	case <-client.renewed:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler lease was not renewed while work was active")
+	}
+	select {
+	case <-client.released:
+		t.Fatal("scheduler lease released before work completed")
+	default:
+	}
+
+	close(finish)
+	require.True(t, <-done)
+	select {
+	case <-client.released:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler lease was not released after work completed")
+	}
 }

@@ -34,6 +34,20 @@ func AcquireSchedulerLease(db *gorm.DB, taskName, ownerID string, now time.Time,
 	return result.RowsAffected > 0, nil
 }
 
+// RenewSchedulerLease extends a lease only while it is still owned by ownerID.
+func RenewSchedulerLease(db *gorm.DB, taskName, ownerID string, now time.Time, ttl time.Duration) error {
+	result := db.Model(&models.SchedulerLease{}).
+		Where("task_name = ? AND owner_id = ? AND expires_at > ?", taskName, ownerID, now).
+		Updates(map[string]interface{}{"expires_at": now.Add(ttl), "updated_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // ReleaseSchedulerLease releases only a lease still owned by this process.
 func ReleaseSchedulerLease(db *gorm.DB, taskName, ownerID string) error {
 	return db.Where("task_name = ? AND owner_id = ?", taskName, ownerID).

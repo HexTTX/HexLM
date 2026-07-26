@@ -12,6 +12,12 @@ type SchedulerLeaseService struct{ db *gorm.DB }
 
 const schedulerLeaseTTL = 2 * time.Minute
 
+type schedulerLeaseClient interface {
+	Acquire(taskName, ownerID string, now time.Time, ttl time.Duration) (bool, error)
+	Renew(taskName, ownerID string, now time.Time, ttl time.Duration) error
+	Release(taskName, ownerID string) error
+}
+
 func NewSchedulerLeaseService(db *gorm.DB) *SchedulerLeaseService {
 	return &SchedulerLeaseService{db: db}
 }
@@ -25,19 +31,64 @@ func (s *SchedulerLeaseService) Release(taskName, ownerID string) error {
 	return core.ReleaseSchedulerLease(s.db, taskName, ownerID)
 }
 
+func (s *SchedulerLeaseService) Renew(taskName, ownerID string, now time.Time, ttl time.Duration) error {
+	return core.RenewSchedulerLease(s.db, taskName, ownerID, now, ttl)
+}
+
 func schedulerLeaseOwnerID() string {
 	return core.SchedulerLeaseOwnerID()
 }
 
 func runAsSchedulerLeaseOwner(db *gorm.DB, taskName string, fn func()) bool {
-	acquired, err := NewSchedulerLeaseService(db).Acquire(taskName, schedulerLeaseOwnerID(), time.Now(), schedulerLeaseTTL)
+	return runAsSchedulerLeaseOwnerWith(
+		NewSchedulerLeaseService(db),
+		taskName,
+		schedulerLeaseOwnerID(),
+		schedulerLeaseTTL,
+		schedulerLeaseTTL/3,
+		time.Now,
+		fn,
+	)
+}
+
+func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, fn func()) bool {
+	acquired, err := client.Acquire(taskName, ownerID, now(), ttl)
 	if err != nil {
-		kit.SugaredLogger.Warnf("scheduler lease %s unavailable: %v", taskName, err)
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s unavailable: %v", taskName, err)
+		}
 		return false
 	}
 	if !acquired {
 		return false
 	}
+	if renewInterval <= 0 {
+		renewInterval = ttl / 3
+	}
+	renewStop := make(chan struct{})
+	renewDone := make(chan struct{})
+	go func() {
+		defer close(renewDone)
+		ticker := time.NewTicker(renewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if err := client.Renew(taskName, ownerID, now(), ttl); err != nil && kit.SugaredLogger != nil {
+					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
+				}
+			case <-renewStop:
+				return
+			}
+		}
+	}()
+	defer func() {
+		close(renewStop)
+		<-renewDone
+		if err := client.Release(taskName, ownerID); err != nil && kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s release failed: %v", taskName, err)
+		}
+	}()
 	fn()
 	return true
 }
