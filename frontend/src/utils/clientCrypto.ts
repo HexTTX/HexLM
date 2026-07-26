@@ -62,8 +62,12 @@ export const secureRandomBytes = (byteLength: number) => {
 export const secureRandomBase64 = (byteLength: number) =>
     bytesToBase64(secureRandomBytes(byteLength));
 
-export const secureRandomBase64Url = (byteLength: number) =>
-    secureRandomBase64(byteLength).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const secureRandomBase64Url = (byteLength: number) => {
+    const base64 = secureRandomBase64(byteLength);
+    const paddingIndex = base64.indexOf('=');
+    const unpadded = paddingIndex === -1 ? base64 : base64.slice(0, paddingIndex);
+    return unpadded.split('+').join('-').split('/').join('_');
+};
 
 export const secureRandomString = (chars: string, length: number) => {
     if (!chars || chars.length > 256) {

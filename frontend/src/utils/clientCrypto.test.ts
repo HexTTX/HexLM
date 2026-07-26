@@ -191,6 +191,9 @@ describe('clientCrypto secure random values', () => {
 
     expect(secureRandom.secureRandomBytes(32)).toEqual(new Uint8Array(32))
     expect(secureRandom.secureRandomBase64(32)).toHaveLength(44)
+    expect(secureRandom.secureRandomBase64Url(1)).toBe('AA')
+    expect(secureRandom.secureRandomBase64Url(2)).toBe('AAA')
+    expect(secureRandom.secureRandomBase64Url(3)).toBe('AAAA')
     expect(secureRandom.secureRandomBase64Url(16)).toMatch(/^[A-Za-z0-9_-]{22}$/)
     expect(secureRandom.secureRandomString('ABC', 12)).toBe('AAAAAAAAAAAA')
     expect(getRandomValues).toHaveBeenCalled()
