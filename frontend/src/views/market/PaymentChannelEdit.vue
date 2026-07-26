@@ -170,6 +170,9 @@ const getConfigInputValue = (key: string): string | number => {
     return typeof value === 'string' || typeof value === 'number' ? value : '';
 };
 
+const paymentChannelConfigInputId = (key: string) =>
+    `payment-channel-config-${key.replace(/[^a-zA-Z0-9]+/g, '-')}`;
+
 const setConfigInputValue = (key: string, value: string | number) => {
     const current = form.value.config[key];
     form.value.config[key] = typeof current === 'boolean' ? value === 'true' : value;
@@ -346,17 +349,17 @@ watch(() => route.params.id, (newId) => {
                         <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                             <div class="grid gap-3 md:grid-cols-2">
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">渠道名称</Label>
-                                    <Input v-model="form.name" placeholder="如：微信支付-主账户" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-name" class="text-xs font-bold opacity-70 uppercase">渠道名称</Label>
+                                    <Input id="payment-channel-name" v-model="form.name" placeholder="如：微信支付-主账户" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">备注说明</Label>
-                                    <Input v-model="form.remark" placeholder="用于区分同类渠道" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-remark" class="text-xs font-bold opacity-70 uppercase">备注说明</Label>
+                                    <Input id="payment-channel-remark" v-model="form.remark" placeholder="用于区分同类渠道" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
-                                <div class="space-y-1.5 md:col-span-2">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">运行状态</Label>
+                                <fieldset data-testid="payment-channel-status-group" class="space-y-1.5 md:col-span-2">
+                                    <legend class="text-xs font-bold opacity-70 uppercase">运行状态</legend>
                                     <div class="flex flex-wrap gap-2">
-                                        <label
+                                        <label for="payment-channel-status-testing"
                                             :class="cn(
                                                 'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors',
                                                 form.status === 'testing'
@@ -364,10 +367,10 @@ watch(() => route.params.id, (newId) => {
                                                     : 'border-border/60 bg-background/70 hover:border-primary/30'
                                             )"
                                         >
-                                            <input type="radio" v-model="form.status" value="testing" class="accent-amber-500" />
+                                            <input id="payment-channel-status-testing" type="radio" v-model="form.status" value="testing" class="accent-amber-500" />
                                             <span>测试模式</span>
                                         </label>
-                                        <label
+                                        <label for="payment-channel-status-active"
                                             :class="cn(
                                                 'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors',
                                                 form.status === 'active'
@@ -375,10 +378,10 @@ watch(() => route.params.id, (newId) => {
                                                     : 'border-border/60 bg-background/70 hover:border-primary/30'
                                             )"
                                         >
-                                            <input type="radio" v-model="form.status" value="active" class="accent-green-500" />
+                                            <input id="payment-channel-status-active" type="radio" v-model="form.status" value="active" class="accent-green-500" />
                                             <span>正式启用</span>
                                         </label>
-                                        <label
+                                        <label for="payment-channel-status-inactive"
                                             :class="cn(
                                                 'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors',
                                                 form.status === 'inactive'
@@ -386,11 +389,11 @@ watch(() => route.params.id, (newId) => {
                                                     : 'border-border/60 bg-background/70 hover:border-primary/30'
                                             )"
                                         >
-                                            <input type="radio" v-model="form.status" value="inactive" class="accent-red-500" />
+                                            <input id="payment-channel-status-inactive" type="radio" v-model="form.status" value="inactive" class="accent-red-500" />
                                             <span>已禁用</span>
                                         </label>
                                     </div>
-                                </div>
+                                </fieldset>
                             </div>
                             <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
                                 渠道信息
@@ -400,24 +403,24 @@ watch(() => route.params.id, (newId) => {
                         <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                             <div class="grid gap-3 md:grid-cols-2">
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">手续费率 (%)</Label>
-                                    <Input type="number" v-model.number="form.fee_rate" step="0.01" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-fee-rate" class="text-xs font-bold opacity-70 uppercase">手续费率 (%)</Label>
+                                    <Input id="payment-channel-fee-rate" type="number" v-model.number="form.fee_rate" step="0.01" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">固定手续费 (¥)</Label>
-                                    <Input type="number" v-model.number="form.fixed_fee" step="0.1" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-fixed-fee" class="text-xs font-bold opacity-70 uppercase">固定手续费 (¥)</Label>
+                                    <Input id="payment-channel-fixed-fee" type="number" v-model.number="form.fixed_fee" step="0.1" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">最小金额 (¥)</Label>
-                                    <Input type="number" v-model.number="form.min_amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-min-amount" class="text-xs font-bold opacity-70 uppercase">最小金额 (¥)</Label>
+                                    <Input id="payment-channel-min-amount" type="number" v-model.number="form.min_amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">最大金额 (¥)</Label>
-                                    <Input type="number" v-model.number="form.max_amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-max-amount" class="text-xs font-bold opacity-70 uppercase">最大金额 (¥)</Label>
+                                    <Input id="payment-channel-max-amount" type="number" v-model.number="form.max_amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label class="text-xs font-bold opacity-70 uppercase">每日限额 (¥)</Label>
-                                    <Input type="number" v-model.number="form.daily_limit" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                    <Label for="payment-channel-daily-limit" class="text-xs font-bold opacity-70 uppercase">每日限额 (¥)</Label>
+                                    <Input id="payment-channel-daily-limit" type="number" v-model.number="form.daily_limit" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                                     <p class="text-[11px] text-muted-foreground">0 表示使用全局默认限额</p>
                                 </div>
                             </div>
@@ -444,14 +447,15 @@ watch(() => route.params.id, (newId) => {
                     <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                         <div class="space-y-3">
                             <div v-for="entry in editableConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
-                                <Label class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
-                                    <span class="truncate">{{ configLabels[entry.key] || entry.key }}</span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <Label :for="paymentChannelConfigInputId(entry.key)" class="truncate text-xs font-bold opacity-70 uppercase">{{ configLabels[entry.key] || entry.key }}</Label>
                                     <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(String(entry.value))">
                                         <Copy class="w-3 h-3" />
                                     </StableTooltipButton>
-                                </Label>
+                                </div>
                                 <div class="flex items-center gap-2">
                                     <Input
+                                        :id="paymentChannelConfigInputId(entry.key)"
                                         :model-value="getConfigInputValue(entry.key)"
                                         @update:model-value="value => setConfigInputValue(entry.key, value)"
                                         v-bind="getSecretFieldAttrs(entry.key)"
@@ -463,12 +467,12 @@ watch(() => route.params.id, (newId) => {
                                 </div>
                             </div>
                             <div v-for="entry in structuredConfigEntries" :key="entry.key" class="rounded-md border border-border/50 bg-background/70 p-3 space-y-2">
-                                <Label class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
+                                <div class="text-xs font-bold opacity-70 uppercase flex items-center justify-between gap-2">
                                     <span class="truncate">{{ configLabels[entry.key] || entry.key }}</span>
                                     <StableTooltipButton label="复制配置值" variant="ghost" size="icon" class="h-5 w-5 shrink-0" @click="copyText(structuredConfigValue(entry.value))">
                                         <Copy class="w-3 h-3" />
                                     </StableTooltipButton>
-                                </Label>
+                                </div>
                                 <pre class="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap break-words">{{ structuredConfigValue(entry.value) }}</pre>
                             </div>
                             <div v-if="Object.keys(form.config).length === 0" class="text-center py-8 text-muted-foreground text-sm">

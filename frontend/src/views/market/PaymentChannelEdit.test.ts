@@ -192,6 +192,24 @@ describe('PaymentChannelEdit', () => {
     expect(wrapper.text()).toContain('API密钥')
   })
 
+  it('associates visible labels with edit controls and configuration keys', async () => {
+    const wrapper = await mountEdit()
+
+    const channelNameLabel = wrapper.get('label[for="payment-channel-name"]')
+    expect(channelNameLabel.text()).toContain('渠道名称')
+    expect((wrapper.get('#payment-channel-name').element as HTMLInputElement).value).toBe('微信主渠道')
+
+    const appIdLabel = wrapper.get('label[for="payment-channel-config-wechat-app-id"]')
+    expect(appIdLabel.text()).toContain('应用ID')
+    expect((wrapper.get('#payment-channel-config-wechat-app-id').element as HTMLInputElement).value).toBe('wx-app')
+    expect(wrapper.findAll('[id^="payment-channel-config-"]')).toHaveLength(5)
+
+    const statusGroup = wrapper.get('[data-testid="payment-channel-status-group"]')
+    expect(statusGroup.element.tagName).toBe('FIELDSET')
+    expect(statusGroup.get('legend').text()).toContain('运行状态')
+    expect(statusGroup.findAll('input[type="radio"]')).toHaveLength(3)
+  })
+
   it('reloads detail when route id changes', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === '/payment/channels/pay-1') {

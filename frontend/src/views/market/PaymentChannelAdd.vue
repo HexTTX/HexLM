@@ -216,45 +216,45 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 </div>
                 <div class="grid md:grid-cols-2 gap-4">
                     <div class="space-y-1.5">
-                        <Label class="text-xs">渠道名称</Label>
-                        <Input v-model="form.name" placeholder="如：微信支付-主账户" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-name" class="text-xs">渠道名称</Label>
+                        <Input id="payment-channel-name" v-model="form.name" placeholder="如：微信支付-主账户" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">备注说明</Label>
-                        <Input v-model="form.remark" placeholder="用于区分同类渠道，如：公司A、测试号" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-remark" class="text-xs">备注说明</Label>
+                        <Input id="payment-channel-remark" v-model="form.remark" placeholder="用于区分同类渠道，如：公司A、测试号" :class="['h-9', dialogInputClass]" />
                     </div>
-                    <div class="space-y-1.5">
-                        <Label class="text-xs">运行状态</Label>
+                    <fieldset data-testid="payment-channel-status-group" class="space-y-1.5">
+                        <legend class="text-xs">运行状态</legend>
                         <div class="flex items-center space-x-4 h-9">
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="radio" v-model="form.status" value="testing" class="accent-amber-500" />
+                            <label for="payment-channel-status-testing" class="flex items-center space-x-2 cursor-pointer">
+                                <input id="payment-channel-status-testing" type="radio" v-model="form.status" value="testing" class="accent-amber-500" />
                                 <span class="text-sm">测试模式</span>
                             </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="radio" v-model="form.status" value="active" class="accent-green-500" />
+                            <label for="payment-channel-status-active" class="flex items-center space-x-2 cursor-pointer">
+                                <input id="payment-channel-status-active" type="radio" v-model="form.status" value="active" class="accent-green-500" />
                                 <span class="text-sm">正式启用</span>
                             </label>
                         </div>
+                    </fieldset>
+                    <div class="space-y-1.5">
+                        <Label for="payment-channel-fee-rate" class="text-xs">手续费率 (%)</Label>
+                        <Input id="payment-channel-fee-rate" type="number" v-model.number="form.fee_rate" step="0.01" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">手续费率 (%)</Label>
-                        <Input type="number" v-model.number="form.fee_rate" step="0.01" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-fixed-fee" class="text-xs">固定手续费 (¥)</Label>
+                        <Input id="payment-channel-fixed-fee" type="number" v-model.number="form.fixed_fee" step="0.1" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">固定手续费 (¥)</Label>
-                        <Input type="number" v-model.number="form.fixed_fee" step="0.1" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-min-amount" class="text-xs">最小金额 (¥)</Label>
+                        <Input id="payment-channel-min-amount" type="number" v-model.number="form.min_amount" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">最小金额 (¥)</Label>
-                        <Input type="number" v-model.number="form.min_amount" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-max-amount" class="text-xs">最大金额 (¥)</Label>
+                        <Input id="payment-channel-max-amount" type="number" v-model.number="form.max_amount" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">最大金额 (¥)</Label>
-                        <Input type="number" v-model.number="form.max_amount" :class="['h-9', dialogInputClass]" />
-                    </div>
-                    <div class="space-y-1.5">
-                        <Label class="text-xs">每日限额 (¥)</Label>
-                        <Input type="number" v-model.number="form.daily_limit" min="0" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-daily-limit" class="text-xs">每日限额 (¥)</Label>
+                        <Input id="payment-channel-daily-limit" type="number" v-model.number="form.daily_limit" min="0" :class="['h-9', dialogInputClass]" />
                         <p class="text-[11px] text-muted-foreground">0 表示使用全局默认限额</p>
                     </div>
                 </div>
@@ -278,53 +278,53 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <div v-if="selectedType === 'wechat'" class="space-y-3">
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs">应用ID (AppID)</Label>
-                            <Input v-model="form.config.wechat_app_id" placeholder="wx1234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-wechat-app-id" class="text-xs">应用ID (AppID)</Label>
+                            <Input id="payment-channel-wechat-app-id" v-model="form.config.wechat_app_id" placeholder="wx1234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="text-xs">商户号 (MchID)</Label>
-                            <Input v-model="form.config.wechat_mch_id" placeholder="1234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-wechat-mch-id" class="text-xs">商户号 (MchID)</Label>
+                            <Input id="payment-channel-wechat-mch-id" v-model="form.config.wechat_mch_id" placeholder="1234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
-                            API密钥 (APIKey)
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-wechat-api-key" class="text-xs">API密钥 (APIKey)</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_api_key ? '隐藏 API 密钥' : '显示 API 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_key')">
                                 <component :is="showSecrets.wechat_api_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
-                        <Input v-model="form.config.wechat_api_key" v-bind="secretFieldAttrs" :type="showSecrets.wechat_api_key ? 'text' : 'password'" placeholder="32位API密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
+                        </div>
+                        <Input id="payment-channel-wechat-api-key" v-model="form.config.wechat_api_key" v-bind="secretFieldAttrs" :type="showSecrets.wechat_api_key ? 'text' : 'password'" placeholder="32位API密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
-                            APIv3密钥
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-wechat-api-v3-key" class="text-xs">APIv3密钥</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_api_v3_key ? '隐藏 APIv3 密钥' : '显示 APIv3 密钥'" class="h-5 w-5" @click="toggleSecret('wechat_api_v3_key')">
                                 <component :is="showSecrets.wechat_api_v3_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
-                        <Input v-model="form.config.wechat_api_v3_key" v-bind="secretFieldAttrs" :type="showSecrets.wechat_api_v3_key ? 'text' : 'password'" placeholder="32位APIv3密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
+                        </div>
+                        <Input id="payment-channel-wechat-api-v3-key" v-model="form.config.wechat_api_v3_key" v-bind="secretFieldAttrs" :type="showSecrets.wechat_api_v3_key ? 'text' : 'password'" placeholder="32位APIv3密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">证书序列号</Label>
-                        <Input v-model="form.config.wechat_cert_serial" placeholder="证书序列号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Label for="payment-channel-wechat-cert-serial" class="text-xs">证书序列号</Label>
+                        <Input id="payment-channel-wechat-cert-serial" v-model="form.config.wechat_cert_serial" placeholder="证书序列号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="payment-channel-wechat-private-key" class="text-xs flex items-center justify-between">
-                            商户私钥
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-wechat-private-key" class="text-xs">商户私钥</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.wechat_private_key ? '隐藏商户私钥' : '显示商户私钥'" class="h-5 w-5" @click="toggleSecret('wechat_private_key')">
                                 <component :is="showSecrets.wechat_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
+                        </div>
                         <SensitiveTextarea id="payment-channel-wechat-private-key" v-model="form.config.wechat_private_key" :visible="Boolean(showSecrets.wechat_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
-                            支付回调地址
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-wechat-notify-url" class="text-xs">支付回调地址</Label>
                             <TooltipButton variant="ghost" size="icon" label="复制回调地址" class="h-5 w-5" @click="copyText(form.config.wechat_notify_url)">
                                 <Copy class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
-                        <Input v-model="form.config.wechat_notify_url" placeholder="https://yourdomain.com/payment/callback/wxpay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        </div>
+                        <Input id="payment-channel-wechat-notify-url" v-model="form.config.wechat_notify_url" placeholder="https://yourdomain.com/payment/callback/wxpay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                 </div>
 
@@ -332,40 +332,40 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <div v-if="selectedType === 'alipay'" class="space-y-3">
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs">应用ID (AppID)</Label>
-                            <Input v-model="form.config.alipay_app_id" placeholder="2021001234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-alipay-app-id" class="text-xs">应用ID (AppID)</Label>
+                            <Input id="payment-channel-alipay-app-id" v-model="form.config.alipay_app_id" placeholder="2021001234567890" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="text-xs">合作者ID (PID)</Label>
-                            <Input v-model="form.config.alipay_pid" placeholder="2088123456789012" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-alipay-pid" class="text-xs">合作者ID (PID)</Label>
+                            <Input id="payment-channel-alipay-pid" v-model="form.config.alipay_pid" placeholder="2088123456789012" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="payment-channel-alipay-public-key" class="text-xs flex items-center justify-between">
-                            支付宝公钥
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-alipay-public-key" class="text-xs">支付宝公钥</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_public_key ? '隐藏支付宝公钥' : '显示支付宝公钥'" class="h-5 w-5" @click="toggleSecret('alipay_public_key')">
                                 <component :is="showSecrets.alipay_public_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
+                        </div>
                         <SensitiveTextarea id="payment-channel-alipay-public-key" v-model="form.config.alipay_public_key" :visible="Boolean(showSecrets.alipay_public_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." />
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="payment-channel-alipay-private-key" class="text-xs flex items-center justify-between">
-                            应用私钥
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-alipay-private-key" class="text-xs">应用私钥</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.alipay_private_key ? '隐藏应用私钥' : '显示应用私钥'" class="h-5 w-5" @click="toggleSecret('alipay_private_key')">
                                 <component :is="showSecrets.alipay_private_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
+                        </div>
                         <SensitiveTextarea id="payment-channel-alipay-private-key" v-model="form.config.alipay_private_key" :visible="Boolean(showSecrets.alipay_private_key)" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" :class="cn('w-full h-20 resize-none font-mono text-xs', dialogTextareaClass)" placeholder="MIIEvgIBADANBgkqhkiG9w0BAQEFAASC..." />
                     </div>
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs">异步通知地址</Label>
-                            <Input v-model="form.config.alipay_notify_url" placeholder="https://yourdomain.com/payment/callback/alipay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-alipay-notify-url" class="text-xs">异步通知地址</Label>
+                            <Input id="payment-channel-alipay-notify-url" v-model="form.config.alipay_notify_url" placeholder="https://yourdomain.com/payment/callback/alipay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="text-xs">同步跳转地址</Label>
-                            <Input v-model="form.config.alipay_return_url" placeholder="https://yourdomain.com/payment/result" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-alipay-return-url" class="text-xs">同步跳转地址</Label>
+                            <Input id="payment-channel-alipay-return-url" v-model="form.config.alipay_return_url" placeholder="https://yourdomain.com/payment/result" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                     </div>
                 </div>
@@ -374,55 +374,55 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <div v-if="selectedType === 'unionpay'" class="space-y-3">
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs">商户号 (MerID)</Label>
-                            <Input v-model="form.config.unionpay_mer_id" placeholder="商户号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-unionpay-mer-id" class="text-xs">商户号 (MerID)</Label>
+                            <Input id="payment-channel-unionpay-mer-id" v-model="form.config.unionpay_mer_id" placeholder="商户号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="text-xs">终端号 (TermID)</Label>
-                            <Input v-model="form.config.unionpay_term_id" placeholder="终端号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                            <Label for="payment-channel-unionpay-term-id" class="text-xs">终端号 (TermID)</Label>
+                            <Input id="payment-channel-unionpay-term-id" v-model="form.config.unionpay_term_id" placeholder="终端号" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs flex items-center justify-between">
-                            MD5密钥
+                        <div class="flex items-center justify-between">
+                            <Label for="payment-channel-unionpay-md5-key" class="text-xs">MD5密钥</Label>
                             <TooltipButton variant="ghost" size="icon" :label="showSecrets.unionpay_md5_key ? '隐藏 MD5 密钥' : '显示 MD5 密钥'" class="h-5 w-5" @click="toggleSecret('unionpay_md5_key')">
                                 <component :is="showSecrets.unionpay_md5_key ? Eye : EyeOff" class="w-3 h-3" />
                             </TooltipButton>
-                        </Label>
-                        <Input v-model="form.config.unionpay_md5_key" v-bind="secretFieldAttrs" :type="showSecrets.unionpay_md5_key ? 'text' : 'password'" placeholder="MD5签名密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
+                        </div>
+                        <Input id="payment-channel-unionpay-md5-key" v-model="form.config.unionpay_md5_key" v-bind="secretFieldAttrs" :type="showSecrets.unionpay_md5_key ? 'text' : 'password'" placeholder="MD5签名密钥" :class="cn('h-9 font-mono text-xs', dialogInputClass)" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">证书路径</Label>
-                        <Input v-model="form.config.unionpay_cert_path" placeholder="/path/to/cert.pfx" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Label for="payment-channel-unionpay-cert-path" class="text-xs">证书路径</Label>
+                        <Input id="payment-channel-unionpay-cert-path" v-model="form.config.unionpay_cert_path" placeholder="/path/to/cert.pfx" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">回调地址</Label>
-                        <Input v-model="form.config.unionpay_notify_url" placeholder="https://yourdomain.com/payment/callback/unionpay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Label for="payment-channel-unionpay-notify-url" class="text-xs">回调地址</Label>
+                        <Input id="payment-channel-unionpay-notify-url" v-model="form.config.unionpay_notify_url" placeholder="https://yourdomain.com/payment/callback/unionpay" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                 </div>
 
                 <!-- USDT配置 -->
                 <div v-if="selectedType === 'usdt'" class="space-y-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs">收款钱包地址</Label>
-                        <Input v-model="form.config.usdt_wallet_address" placeholder="T... 或 0x..." :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Label for="payment-channel-usdt-wallet-address" class="text-xs">收款钱包地址</Label>
+                        <Input id="payment-channel-usdt-wallet-address" v-model="form.config.usdt_wallet_address" placeholder="T... 或 0x..." :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
-                    <div class="space-y-1.5">
-                        <Label class="text-xs">网络类型</Label>
+                    <fieldset data-testid="payment-channel-usdt-network-group" class="space-y-1.5">
+                        <legend class="text-xs">网络类型</legend>
                         <div class="flex items-center space-x-4">
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="radio" v-model="form.config.usdt_network" value="TRC20" class="accent-amber-500" />
+                            <label for="payment-channel-usdt-network-trc20" class="flex items-center space-x-2 cursor-pointer">
+                                <input id="payment-channel-usdt-network-trc20" type="radio" v-model="form.config.usdt_network" value="TRC20" class="accent-amber-500" />
                                 <span class="text-sm">TRC20 (推荐)</span>
                             </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="radio" v-model="form.config.usdt_network" value="ERC20" class="accent-blue-500" />
+                            <label for="payment-channel-usdt-network-erc20" class="flex items-center space-x-2 cursor-pointer">
+                                <input id="payment-channel-usdt-network-erc20" type="radio" v-model="form.config.usdt_network" value="ERC20" class="accent-blue-500" />
                                 <span class="text-sm">ERC20</span>
                             </label>
                         </div>
-                    </div>
+                    </fieldset>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">汇率API地址 (可选)</Label>
-                        <Input v-model="form.config.usdt_exchange_rate_api" placeholder="https://api.example.com/rate" :class="['h-9 font-mono text-xs', dialogInputClass]" />
+                        <Label for="payment-channel-usdt-exchange-rate-api" class="text-xs">汇率API地址 (可选)</Label>
+                        <Input id="payment-channel-usdt-exchange-rate-api" v-model="form.config.usdt_exchange_rate_api" placeholder="https://api.example.com/rate" :class="['h-9 font-mono text-xs', dialogInputClass]" />
                     </div>
                     <div class="flex items-center justify-between rounded-lg border border-border/50 bg-background/70 p-3">
                         <div>
@@ -432,20 +432,20 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                         <Switch v-model="form.config.usdt_auto_verify" />
                     </div>
                     <div v-if="form.config.usdt_auto_verify" class="space-y-1.5">
-                        <Label class="text-xs">确认区块数</Label>
-                        <Input type="number" v-model.number="form.config.usdt_confirm_blocks" min="1" max="12" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-usdt-confirm-blocks" class="text-xs">确认区块数</Label>
+                        <Input id="payment-channel-usdt-confirm-blocks" type="number" v-model.number="form.config.usdt_confirm_blocks" min="1" max="12" :class="['h-9', dialogInputClass]" />
                     </div>
                 </div>
 
                 <!-- 卡密配置 -->
                 <div v-if="selectedType === 'card'" class="space-y-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs">支持的卡密类型</Label>
-                        <Input v-model="form.config.card_types" placeholder="day,week,month (逗号分隔)" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-card-types" class="text-xs">支持的卡密类型</Label>
+                        <Input id="payment-channel-card-types" v-model="form.config.card_types" placeholder="day,week,month (逗号分隔)" :class="['h-9', dialogInputClass]" />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">卡密前缀 (可选)</Label>
-                        <Input v-model="form.config.card_prefix" placeholder="如：HEX-" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-card-prefix" class="text-xs">卡密前缀 (可选)</Label>
+                        <Input id="payment-channel-card-prefix" v-model="form.config.card_prefix" placeholder="如：HEX-" :class="['h-9', dialogInputClass]" />
                     </div>
                 </div>
 
@@ -453,17 +453,17 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <div v-if="selectedType === 'manual'" class="space-y-3">
                     <div class="grid md:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs">联系QQ</Label>
-                            <Input v-model="form.config.manual_contact_qq" placeholder="123456789" :class="['h-9', dialogInputClass]" />
+                            <Label for="payment-channel-manual-contact-qq" class="text-xs">联系QQ</Label>
+                            <Input id="payment-channel-manual-contact-qq" v-model="form.config.manual_contact_qq" placeholder="123456789" :class="['h-9', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="text-xs">联系微信</Label>
-                            <Input v-model="form.config.manual_contact_wechat" placeholder="wechat_id" :class="['h-9', dialogInputClass]" />
+                            <Label for="payment-channel-manual-contact-wechat" class="text-xs">联系微信</Label>
+                            <Input id="payment-channel-manual-contact-wechat" v-model="form.config.manual_contact_wechat" placeholder="wechat_id" :class="['h-9', dialogInputClass]" />
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs">审批超时时间 (秒)</Label>
-                        <Input type="number" v-model.number="form.config.manual_approval_timeout" :class="['h-9', dialogInputClass]" />
+                        <Label for="payment-channel-manual-approval-timeout" class="text-xs">审批超时时间 (秒)</Label>
+                        <Input id="payment-channel-manual-approval-timeout" type="number" v-model.number="form.config.manual_approval_timeout" :class="['h-9', dialogInputClass]" />
                     </div>
                 </div>
             </CardContent>

@@ -180,6 +180,29 @@ describe('PaymentChannelAdd', () => {
     expect(wrapper.text()).toContain('审批超时时间')
   })
 
+  it('associates visible labels with create controls and groups radio choices semantically', async () => {
+    const wrapper = await mountAdd()
+
+    await channelType(wrapper, '微信支付').trigger('click')
+
+    const channelNameLabel = wrapper.get('label[for="payment-channel-name"]')
+    expect(channelNameLabel.text()).toContain('渠道名称')
+    expect(wrapper.get('#payment-channel-name').attributes('placeholder')).toBe('如：微信支付-主账户')
+
+    const statusGroup = wrapper.get('[data-testid="payment-channel-status-group"]')
+    expect(statusGroup.element.tagName).toBe('FIELDSET')
+    expect(statusGroup.get('legend').text()).toContain('运行状态')
+    expect(statusGroup.findAll('input[type="radio"]')).toHaveLength(2)
+
+    await channelType(wrapper, 'USDT').trigger('click')
+
+    const networkGroup = wrapper.get('[data-testid="payment-channel-usdt-network-group"]')
+    expect(networkGroup.element.tagName).toBe('FIELDSET')
+    expect(networkGroup.get('legend').text()).toContain('网络类型')
+    expect(networkGroup.get('label[for="payment-channel-usdt-network-trc20"]').text()).toContain('TRC20')
+    expect(networkGroup.get('#payment-channel-usdt-network-trc20').attributes('value')).toBe('TRC20')
+  })
+
   it('auto fills callback url and copies current callback', async () => {
     const wrapper = await mountAdd()
 
