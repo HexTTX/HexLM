@@ -214,12 +214,17 @@ func ParseCertificate(certPEM string) (*x509.Certificate, *rsa.PublicKey, error)
 
 // PlatformCertScheduler 平台证书调度器
 type PlatformCertScheduler struct {
-	ticker   *time.Ticker
-	stopChan chan struct{}
-	stopOnce sync.Once
-	done     chan struct{}
-	db       *gorm.DB
+	ticker             *time.Ticker
+	stopChan           chan struct{}
+	stopOnce           sync.Once
+	done               chan struct{}
+	db                 *gorm.DB
+	leaseTTL           time.Duration
+	leaseRenewInterval time.Duration
+	refreshWork        func()
 }
+
+const platformCertSchedulerLeaseTTL = 2 * time.Minute
 
 // globalCertScheduler 全局证书调度器
 var (
@@ -256,7 +261,6 @@ func StopPlatformCertScheduler() {
 	certSchedulerMu.Unlock()
 	if scheduler != nil {
 		scheduler.stopOnce.Do(func() { close(scheduler.stopChan) })
-		_ = core.ReleaseSchedulerLease(scheduler.db, "wxpay_platform_cert", core.SchedulerLeaseOwnerID())
 		kit.SugaredLogger.Info("platform cert scheduler stopped")
 	}
 }
@@ -304,15 +308,64 @@ func (s *PlatformCertScheduler) run() {
 	}
 }
 
-func (s *PlatformCertScheduler) refreshAllCertsIfLeaseOwner() {
-	acquired, err := core.AcquireSchedulerLease(s.db, "wxpay_platform_cert", core.SchedulerLeaseOwnerID(), time.Now(), 2*time.Minute)
+func (s *PlatformCertScheduler) refreshAllCertsIfLeaseOwner() bool {
+	ownerID := core.SchedulerLeaseOwnerID()
+	ttl := s.platformCertLeaseTTL()
+	acquired, err := core.AcquireSchedulerLease(s.db, "wxpay_platform_cert", ownerID, time.Now(), ttl)
 	if err != nil {
 		kit.SugaredLogger.Warnf("platform cert scheduler lease unavailable: %v", err)
-		return
+		return false
 	}
-	if acquired {
+	if !acquired {
+		return false
+	}
+	renewStop := make(chan struct{})
+	renewDone := make(chan struct{})
+	go s.renewPlatformCertLease(ownerID, ttl, renewStop, renewDone)
+	defer func() {
+		close(renewStop)
+		<-renewDone
+		if err := core.ReleaseSchedulerLease(s.db, "wxpay_platform_cert", ownerID); err != nil && kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("platform cert scheduler lease release failed: %v", err)
+		}
+	}()
+	if s.refreshWork != nil {
+		s.refreshWork()
+	} else {
 		s.refreshAllCerts()
 	}
+	return true
+}
+
+func (s *PlatformCertScheduler) renewPlatformCertLease(ownerID string, ttl time.Duration, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	interval := s.platformCertLeaseRenewInterval(ttl)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if err := core.RenewSchedulerLease(s.db, "wxpay_platform_cert", ownerID, time.Now(), ttl); err != nil && kit.SugaredLogger != nil {
+				kit.SugaredLogger.Warnf("platform cert scheduler lease renewal failed: %v", err)
+			}
+		case <-stop:
+			return
+		}
+	}
+}
+
+func (s *PlatformCertScheduler) platformCertLeaseTTL() time.Duration {
+	if s.leaseTTL > 0 {
+		return s.leaseTTL
+	}
+	return platformCertSchedulerLeaseTTL
+}
+
+func (s *PlatformCertScheduler) platformCertLeaseRenewInterval(ttl time.Duration) time.Duration {
+	if s.leaseRenewInterval > 0 {
+		return s.leaseRenewInterval
+	}
+	return ttl / 3
 }
 
 func (s *PlatformCertScheduler) handlePanic(r interface{}) {

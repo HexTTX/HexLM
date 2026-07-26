@@ -2,8 +2,10 @@ package wxpay
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,11 +31,19 @@ func (c *certSchedulerAlertCapture) Send(payload alert.Payload) error {
 	return nil
 }
 
+var platformCertTestDBSequence atomic.Uint64
+
 func setupPlatformCertTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	dsn := fmt.Sprintf("file:%s-%d?mode=memory&cache=shared", t.Name(), platformCertTestDBSequence.Add(1))
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, sqlDB.Close())
+	})
 	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}))
 	return db
 }
@@ -151,4 +161,35 @@ func TestPlatformCertSchedulerHandlePanicSendsAlert(t *testing.T) {
 		defer capture.mu.Unlock()
 		return len(capture.payloads) == 1 && capture.payloads[0].Title == "platform cert scheduler panic"
 	}, time.Second, 2*time.Millisecond)
+}
+
+func TestPlatformCertSchedulerRenewsLeaseUntilRefreshCompletes(t *testing.T) {
+	db := setupPlatformCertTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	done := make(chan bool, 1)
+	scheduler := &PlatformCertScheduler{
+		db:                 db,
+		leaseTTL:           100 * time.Millisecond,
+		leaseRenewInterval: 10 * time.Millisecond,
+		refreshWork: func() {
+			close(started)
+			<-finish
+		},
+	}
+
+	go func() { done <- scheduler.refreshAllCertsIfLeaseOwner() }()
+	<-started
+	time.Sleep(150 * time.Millisecond)
+
+	claimedByOther, err := core.AcquireSchedulerLease(db, "wxpay_platform_cert", "other-instance", time.Now(), time.Minute)
+	require.NoError(t, err)
+	require.False(t, claimedByOther)
+
+	close(finish)
+	require.True(t, <-done)
+	claimedByOther, err = core.AcquireSchedulerLease(db, "wxpay_platform_cert", "other-instance", time.Now(), time.Minute)
+	require.NoError(t, err)
+	require.True(t, claimedByOther)
 }
