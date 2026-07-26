@@ -37,6 +37,7 @@ const (
 	clientLoginDeviceCheckFailed  = "设备检查失败"
 	clientLoginDeviceBanned       = "设备已被封禁"
 	clientLoginAccountDisabled    = "账号已被禁用"
+	clientLoginDeviceRebindFailed = "设备不匹配且无法转绑"
 )
 
 func clientAccountLoginRateLimitFor(sourceIP string) (time.Duration, int) {
@@ -248,7 +249,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		if user.DeviceID != deviceID {
 			allowed, err := CheckDeviceUnbindLimit(app, user.UserID)
 			if err != nil || !allowed {
-				loginAudit.record(user.UserID, username, deviceID, "failed", "设备不匹配且无法转绑")
+				loginAudit.record(user.UserID, username, deviceID, "failed", clientLoginDeviceRebindFailed)
 				kit.DeviceMismatch(c)
 				return
 			}
@@ -303,7 +304,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			return
 		}
 		if errors.Is(err, services.ErrAccountLoginFinalizeDeviceRebindLimit) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", "设备不匹配且无法转绑")
+			loginAudit.record(user.UserID, username, deviceID, "failed", clientLoginDeviceRebindFailed)
 			kit.DeviceMismatch(c)
 			return
 		}
@@ -469,7 +470,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		if user.DeviceID != deviceID {
 			allowed, checkErr := CheckDeviceUnbindLimit(app, user.UserID)
 			if checkErr != nil || !allowed {
-				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "设备不匹配且无法转绑")
+				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", clientLoginDeviceRebindFailed)
 				kit.DeviceMismatch(c)
 				return
 			}
