@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +47,19 @@ func TestAgentPortalFinanceServiceGetSalesStats(t *testing.T) {
 	require.Equal(t, int64(2), stats.CompletedOrders)
 	require.Equal(t, int64(1), stats.PendingOrders)
 	require.Equal(t, 150.0, stats.TotalSales)
+}
+
+func TestAgentPortalFinanceSalesStatsUseOneScopedAggregate(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-SALES-STATS", UserID: "owner", AgentID: "agent", AppID: "app", Status: models.SupplyOrderStatusCompleted, TotalPrice: 10}).Error)
+
+	var queryCount atomic.Int32
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_agent_sales_stats_queries", func(*gorm.DB) { queryCount.Add(1) }))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_agent_sales_stats_rows", func(*gorm.DB) { queryCount.Add(1) }))
+	stats := service.GetSalesStats("owner", "agent", []string{"app"})
+	require.Equal(t, int64(1), stats.CompletedOrders)
+	require.Equal(t, int32(1), queryCount.Load())
 }
 
 func TestAgentPortalFinanceServiceListSalesRecordsFiltersAndPaginates(t *testing.T) {

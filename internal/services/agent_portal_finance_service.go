@@ -70,13 +70,15 @@ func (s *AgentPortalFinanceService) GetSalesStats(userID, agentID string, appIDs
 	}
 
 	var stats AgentPortalSalesStats
-	s.salesBaseQuery(userID, agentID, appIDs).Count(&stats.TotalOrders)
-	s.salesBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders)
-	s.salesBaseQuery(userID, agentID, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders)
-	s.salesBaseQuery(userID, agentID, appIDs).
-		Where("status = ?", models.SupplyOrderStatusCompleted).
-		Select("COALESCE(SUM(total_price), 0)").
-		Scan(&stats.TotalSales)
+	s.salesBaseQuery(userID, agentID, appIDs).Select(`
+		COUNT(*) AS total_orders,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS completed_orders,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending_orders,
+		COALESCE(SUM(CASE WHEN status = ? THEN total_price ELSE 0 END), 0) AS total_sales`,
+		models.SupplyOrderStatusCompleted,
+		models.SupplyOrderStatusPending,
+		models.SupplyOrderStatusCompleted,
+	).Scan(&stats)
 
 	return stats
 }

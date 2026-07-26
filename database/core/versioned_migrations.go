@@ -206,6 +206,15 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 12:
+		switch {
+		case strings.Contains(normalized, "idx_supply_orders_user_agent_app_created"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_created")
+		case strings.Contains(normalized, "idx_supply_orders_user_agent_app_status"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_status")
+		case strings.Contains(normalized, "idx_supply_orders_user_agent_created"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_created")
+		}
 	case 11:
 		if strings.Contains(normalized, "idx_script_error_user_app_created") {
 			return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_app_created")

@@ -123,15 +123,23 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 
 	var stats AgentPortalDashboardStats
 	stats.AppCount = len(appIDs)
-	if err := s.dashboardOrderQuery(agent, appIDs).Count(&stats.TotalOrders).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("count agent orders: %w", err)
+	var orderStats struct {
+		TotalOrders     int64
+		PendingOrders   int64
+		CompletedOrders int64
 	}
-	if err := s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.PendingOrders).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("count pending agent orders: %w", err)
+	if err := s.dashboardOrderQuery(agent, appIDs).Select(`
+		COUNT(*) AS total_orders,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending_orders,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS completed_orders`,
+		models.SupplyOrderStatusPending,
+		models.SupplyOrderStatusCompleted,
+	).Scan(&orderStats).Error; err != nil {
+		return AgentPortalDashboardStats{}, fmt.Errorf("aggregate agent orders: %w", err)
 	}
-	if err := s.dashboardOrderQuery(agent, appIDs).Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.CompletedOrders).Error; err != nil {
-		return AgentPortalDashboardStats{}, fmt.Errorf("count completed agent orders: %w", err)
-	}
+	stats.TotalOrders = orderStats.TotalOrders
+	stats.PendingOrders = orderStats.PendingOrders
+	stats.CompletedOrders = orderStats.CompletedOrders
 
 	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	if err := s.db.Model(&models.SupplyOrder{}).

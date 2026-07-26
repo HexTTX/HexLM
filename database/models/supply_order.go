@@ -9,7 +9,7 @@ import (
 // SupplyOrder 代理商供货订单
 type SupplyOrder struct {
 	ID        uint           `gorm:"primaryKey;autoIncrement;column:supply_order_id" json:"id"` // 数据库主键是 supply_order_id
-	CreatedAt time.Time      `json:"created_at"`
+	CreatedAt time.Time      `gorm:"index:idx_supply_orders_user_agent_app_created,priority:4,sort:desc;index:idx_supply_orders_user_agent_created,priority:3,sort:desc" json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 
@@ -17,10 +17,10 @@ type SupplyOrder struct {
 	OrderNo string `gorm:"column:order_id;uniqueIndex;size:36;not null" json:"order_no"`
 
 	// 归属应用
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;index:idx_supply_orders_user_agent_app_created,priority:3;index:idx_supply_orders_user_agent_app_status,priority:3;not null;type:varchar(36)" json:"app_id"`
 
 	// 代理商
-	AgentID   string `gorm:"index;not null;type:varchar(36)" json:"agent_id"`
+	AgentID   string `gorm:"index;index:idx_supply_orders_user_agent_app_created,priority:2;index:idx_supply_orders_user_agent_app_status,priority:2;index:idx_supply_orders_user_agent_created,priority:2;not null;type:varchar(36)" json:"agent_id"`
 	AgentName string `gorm:"size:64" json:"agent_name"` // 冗余存储
 
 	// 商品信息
@@ -34,7 +34,7 @@ type SupplyOrder struct {
 	TotalPrice float64 `json:"total_price"` // 总价
 
 	// 状态: pending, processing, completed, failed
-	Status string `gorm:"size:20;default:'pending'" json:"status"`
+	Status string `gorm:"index:idx_supply_orders_user_agent_app_status,priority:4;size:20;default:'pending'" json:"status"`
 
 	// 生成的卡密 (JSON 数组)
 	Cards StringArray `gorm:"type:text" json:"cards"`
@@ -47,7 +47,7 @@ type SupplyOrder struct {
 	AdminRemark string `gorm:"size:255" json:"admin_remark"`
 
 	// 所属管理员（用于权限验证）
-	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	UserID string `gorm:"index;index:idx_supply_orders_user_agent_app_created,priority:1;index:idx_supply_orders_user_agent_app_status,priority:1;index:idx_supply_orders_user_agent_created,priority:1;not null;type:varchar(36)" json:"user_id"`
 }
 
 // TableName 指定表名

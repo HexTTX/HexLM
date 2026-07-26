@@ -1,6 +1,8 @@
 package services
 
 import (
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +119,27 @@ func TestAgentPortalOrderServiceGetSupplyOrderStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.Completed)
 	require.Equal(t, int64(1), stats.Failed)
 	require.Equal(t, 30.0, stats.TotalAmount)
+}
+
+func TestAgentPortalSupplyOrderStatsUseOneScopedAggregateAndIndex(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS", UserID: "owner", AgentID: "agent", AppID: "app", Status: models.SupplyOrderStatusCompleted, TotalPrice: 10}).Error)
+
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw("EXPLAIN QUERY PLAN SELECT * FROM supply_orders WHERE user_id = ? AND agent_id = ? AND app_id = ? ORDER BY created_at DESC LIMIT 20", "owner", "agent", "app").Scan(&plan).Error)
+	details := make([]string, 0, len(plan))
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	require.Contains(t, strings.Join(details, " "), "idx_supply_orders_user_agent_app_created")
+
+	var queryCount atomic.Int32
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_supply_order_stats_queries", func(*gorm.DB) { queryCount.Add(1) }))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_supply_order_stats_rows", func(*gorm.DB) { queryCount.Add(1) }))
+	stats := service.GetSupplyOrderStats("owner", "agent", []string{"app"})
+	require.Equal(t, int64(1), stats.Completed)
+	require.Equal(t, int32(1), queryCount.Load())
 }
 
 func TestAgentPortalOrderServiceCreateSupplyOrderRejectsInvalidInputs(t *testing.T) {

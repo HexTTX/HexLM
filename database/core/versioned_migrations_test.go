@@ -72,7 +72,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 11)
+	require.Len(t, records, 12)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -101,6 +101,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "log_pagination_indexes", records[9].Name)
 	require.EqualValues(t, 11, records[10].Version)
 	require.Equal(t, "script_error_log_indexes", records[10].Name)
+	require.EqualValues(t, 12, records[11].Version)
+	require.Equal(t, "supply_order_query_indexes", records[11].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
@@ -325,7 +327,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 11)
+	require.Len(t, migrations, 12)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -350,13 +352,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "log_pagination_indexes", migrations[9].Name)
 	require.EqualValues(t, 11, migrations[10].Version)
 	require.Equal(t, "script_error_log_indexes", migrations[10].Name)
+	require.EqualValues(t, 12, migrations[11].Version)
+	require.Equal(t, "supply_order_query_indexes", migrations[11].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 11)
+	require.Len(t, migrations, 12)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -381,6 +385,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "log_pagination_indexes", migrations[9].Name)
 	require.EqualValues(t, 11, migrations[10].Version)
 	require.Equal(t, "script_error_log_indexes", migrations[10].Name)
+	require.EqualValues(t, 12, migrations[11].Version)
+	require.Equal(t, "supply_order_query_indexes", migrations[11].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -422,7 +428,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 11)
+			require.Len(t, migrations, 12)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -437,7 +443,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 11)
+			require.Len(t, migrations, 12)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -447,6 +453,8 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 			require.Contains(t, migrations[9].SQL, "idx_operation_logs_user_app_created")
 			require.EqualValues(t, 11, migrations[10].Version)
 			require.Contains(t, migrations[10].SQL, "idx_script_error_user_app_created")
+			require.EqualValues(t, 12, migrations[11].Version)
+			require.Contains(t, migrations[11].SQL, "idx_supply_orders_user_agent_app_created")
 		})
 	}
 }
