@@ -1251,19 +1251,46 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		now = time.Now()
 	}
 
-	if !app.BindDevice {
-		return &DeviceSwitchResult{Method: "none"}, nil
+	request := deviceSwitchRequest{
+		app:            app,
+		user:           user,
+		newDeviceID:    newDeviceID,
+		unbindCardCode: unbindCardCode,
+		ip:             ip,
+		now:            now,
 	}
-	if user.DeviceID == "" || user.DeviceID == newDeviceID {
-		if user.DeviceID == "" {
-			if err := s.db.Model(user).Update("device_id", newDeviceID).Error; err != nil {
-				return nil, err
-			}
-			user.DeviceID = newDeviceID
-		}
-		return &DeviceSwitchResult{Method: "none", DeviceID: newDeviceID}, nil
+	if result, handled, err := s.handleDeviceSwitchWithoutRebind(request); handled {
+		return result, err
 	}
+	return s.switchBoundUserDevice(request)
+}
 
+type deviceSwitchRequest struct {
+	app            *models.App
+	user           *models.LicenseUser
+	newDeviceID    string
+	unbindCardCode string
+	ip             string
+	now            time.Time
+}
+
+func (s *SessionService) handleDeviceSwitchWithoutRebind(request deviceSwitchRequest) (*DeviceSwitchResult, bool, error) {
+	if !request.app.BindDevice {
+		return &DeviceSwitchResult{Method: "none"}, true, nil
+	}
+	if request.user.DeviceID != "" && request.user.DeviceID != request.newDeviceID {
+		return nil, false, nil
+	}
+	if request.user.DeviceID == "" {
+		if err := s.db.Model(request.user).Update("device_id", request.newDeviceID).Error; err != nil {
+			return nil, true, err
+		}
+		request.user.DeviceID = request.newDeviceID
+	}
+	return &DeviceSwitchResult{Method: "none", DeviceID: request.newDeviceID}, true, nil
+}
+
+func (s *SessionService) switchBoundUserDevice(request deviceSwitchRequest) (*DeviceSwitchResult, error) {
 	tx := s.db.Begin()
 	if tx.Error != nil {
 		return nil, tx.Error
@@ -1276,19 +1303,28 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	}()
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ?", user.UserID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where("user_id = ?", request.user.UserID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
 
-	s.resetDailyUnbindCount(&lockedUser, now)
+	s.resetDailyUnbindCount(&lockedUser, request.now)
 	oldDeviceID := lockedUser.DeviceID
-	charge, err := s.prepareDeviceSwitchCharge(tx, app, &lockedUser, newDeviceID, unbindCardCode, now)
+	charge, err := s.prepareDeviceSwitchCharge(tx, request.app, &lockedUser, request.newDeviceID, request.unbindCardCode, request.now)
 	if err != nil {
 		return nil, err
 	}
 
-	offlineTokens, err := s.persistDeviceSwitch(tx, app, &lockedUser, oldDeviceID, newDeviceID, ip, now, charge)
+	persistence := deviceSwitchPersistence{
+		app:         request.app,
+		user:        &lockedUser,
+		oldDeviceID: oldDeviceID,
+		newDeviceID: request.newDeviceID,
+		ip:          request.ip,
+		now:         request.now,
+		charge:      charge,
+	}
+	offlineTokens, err := s.persistDeviceSwitch(tx, persistence)
 	if err != nil {
 		tx.Rollback()
 		return nil, err
@@ -1298,6 +1334,20 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	}
 	deleteSessionTokenCaches(offlineTokens)
 
+	s.applyDeviceSwitchToUser(request.user, &lockedUser, request.newDeviceID, request.now, charge)
+	core.SetSessionAuthUserCache(request.user)
+
+	return &DeviceSwitchResult{
+		Method:          charge.method,
+		DeviceID:        request.newDeviceID,
+		FreeQuota:       charge.freeQuotaValue,
+		BalanceTime:     charge.balanceTimeValue,
+		BalancePoints:   charge.balancePointsValue,
+		IncludeBalances: true,
+	}, nil
+}
+
+func (s *SessionService) applyDeviceSwitchToUser(user, lockedUser *models.LicenseUser, newDeviceID string, now time.Time, charge *deviceSwitchCharge) {
 	user.DeviceID = newDeviceID
 	user.UnbindCountToday = lockedUser.UnbindCountToday + 1
 	user.LastUnbindAt = &now
@@ -1310,32 +1360,32 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	if balancePoints, ok := charge.balancePointsValue.(int); ok {
 		user.BalancePoints = balancePoints
 	}
-	core.SetSessionAuthUserCache(user)
-
-	return &DeviceSwitchResult{
-		Method:          charge.method,
-		DeviceID:        newDeviceID,
-		FreeQuota:       charge.freeQuotaValue,
-		BalanceTime:     charge.balanceTimeValue,
-		BalancePoints:   charge.balancePointsValue,
-		IncludeBalances: true,
-	}, nil
 }
 
-func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, app *models.App, user *models.LicenseUser, oldDeviceID, newDeviceID, ip string, now time.Time, charge *deviceSwitchCharge) ([]string, error) {
-	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID)
-	if charge.method == "free_quota" {
+type deviceSwitchPersistence struct {
+	app         *models.App
+	user        *models.LicenseUser
+	oldDeviceID string
+	newDeviceID string
+	ip          string
+	now         time.Time
+	charge      *deviceSwitchCharge
+}
+
+func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwitchPersistence) ([]string, error) {
+	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", persistence.user.UserID)
+	if persistence.charge.method == "free_quota" {
 		userUpdate = userUpdate.Where("unbind_quota > 0")
 	}
-	if charge.method == "balance" {
-		if app.UnbindCostTime > 0 {
-			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCostTime)
+	if persistence.charge.method == "balance" {
+		if persistence.app.UnbindCostTime > 0 {
+			userUpdate = userUpdate.Where("balance_time >= ?", persistence.app.UnbindCostTime)
 		}
-		if app.UnbindCost > 0 {
-			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
+		if persistence.app.UnbindCost > 0 {
+			userUpdate = userUpdate.Where("balance_points >= ?", persistence.app.UnbindCost)
 		}
 	}
-	result := userUpdate.Updates(charge.updates)
+	result := userUpdate.Updates(persistence.charge.updates)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -1345,12 +1395,12 @@ func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, app *models.App, user 
 
 	var offlineTokens []string
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Where("app_id = ? AND user_id = ?", persistence.app.AppID, persistence.user.UserID).
 		Pluck("session_token", &offlineTokens).Error; err != nil {
 		return nil, err
 	}
 	if err := tx.Model(&models.Session{}).
-		Where("app_id = ? AND user_id = ?", app.AppID, user.UserID).
+		Where("app_id = ? AND user_id = ?", persistence.app.AppID, persistence.user.UserID).
 		Update("status", models.SessionStatusOffline).Error; err != nil {
 		return nil, err
 	}
@@ -1360,18 +1410,18 @@ func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, app *models.App, user 
 	}
 	log := models.UnbindLog{
 		UnbindLogID:   unbindLogID,
-		AppID:         app.AppID,
-		LicenseUserID: user.UserID,
-		Username:      user.Username,
-		OldDeviceID:   oldDeviceID,
-		NewDeviceID:   newDeviceID,
-		Method:        charge.method,
+		AppID:         persistence.app.AppID,
+		LicenseUserID: persistence.user.UserID,
+		Username:      persistence.user.Username,
+		OldDeviceID:   persistence.oldDeviceID,
+		NewDeviceID:   persistence.newDeviceID,
+		Method:        persistence.charge.method,
 		Reason:        "client device switch",
 		Status:        models.UnbindLogStatusApproved,
-		ProcessedAt:   &now,
-		Cost:          charge.cost,
-		IP:            ip,
-		UserID:        app.UserID,
+		ProcessedAt:   &persistence.now,
+		Cost:          persistence.charge.cost,
+		IP:            persistence.ip,
+		UserID:        persistence.app.UserID,
 	}
 	if err := tx.Create(&log).Error; err != nil {
 		return nil, err
@@ -1390,33 +1440,54 @@ type deviceSwitchCharge struct {
 
 func (s *SessionService) prepareDeviceSwitchCharge(tx *gorm.DB, app *models.App, user *models.LicenseUser, newDeviceID, unbindCardCode string, now time.Time) (*deviceSwitchCharge, error) {
 	dailyLimited := app.MaxUnbindsDaily > 0 && user.UnbindCountToday >= app.MaxUnbindsDaily
-	charge := &deviceSwitchCharge{updates: map[string]interface{}{
+	if charge, available := s.prepareDeviceSwitchQuotaCharge(user, newDeviceID, now, dailyLimited); available {
+		return charge, nil
+	}
+	if charge, available := s.prepareDeviceSwitchBalanceCharge(app, user, newDeviceID, now, dailyLimited); available {
+		return charge, nil
+	}
+	return s.claimDeviceSwitchCard(tx, app, user, unbindCardCode, newDeviceID, now)
+}
+
+func (s *SessionService) prepareDeviceSwitchQuotaCharge(user *models.LicenseUser, newDeviceID string, now time.Time, dailyLimited bool) (*deviceSwitchCharge, bool) {
+	if user.UnbindQuota <= 0 || dailyLimited {
+		return nil, false
+	}
+	charge := newDeviceSwitchCharge(user, newDeviceID, now)
+	charge.method = "free_quota"
+	charge.updates["unbind_quota"] = gorm.Expr("unbind_quota - ?", 1)
+	charge.freeQuotaValue = user.UnbindQuota - 1
+	return charge, true
+}
+
+func (s *SessionService) prepareDeviceSwitchBalanceCharge(app *models.App, user *models.LicenseUser, newDeviceID string, now time.Time, dailyLimited bool) (*deviceSwitchCharge, bool) {
+	if dailyLimited || !s.deviceSwitchBalanceEnough(app, user) {
+		return nil, false
+	}
+	charge := newDeviceSwitchCharge(user, newDeviceID, now)
+	charge.method = "balance"
+	if app.UnbindCostTime > 0 {
+		charge.updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCostTime)
+		charge.balanceTimeValue = user.BalanceTime - app.UnbindCostTime
+		charge.cost += app.UnbindCostTime
+	}
+	if app.UnbindCost > 0 {
+		charge.updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
+		charge.balancePointsValue = user.BalancePoints - app.UnbindCost
+		charge.cost += app.UnbindCost
+	}
+	return charge, true
+}
+
+func newDeviceSwitchCharge(user *models.LicenseUser, newDeviceID string, now time.Time) *deviceSwitchCharge {
+	return &deviceSwitchCharge{updates: map[string]interface{}{
 		"device_id":          newDeviceID,
 		"unbind_count_today": user.UnbindCountToday + 1,
 		"last_unbind_at":     now,
 	}}
+}
 
-	if user.UnbindQuota > 0 && !dailyLimited {
-		charge.method = "free_quota"
-		charge.updates["unbind_quota"] = gorm.Expr("unbind_quota - ?", 1)
-		charge.freeQuotaValue = user.UnbindQuota - 1
-		return charge, nil
-	}
-	if s.deviceSwitchBalanceEnough(app, user) && !dailyLimited {
-		charge.method = "balance"
-		if app.UnbindCostTime > 0 {
-			charge.updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCostTime)
-			charge.balanceTimeValue = user.BalanceTime - app.UnbindCostTime
-			charge.cost += app.UnbindCostTime
-		}
-		if app.UnbindCost > 0 {
-			charge.updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
-			charge.balancePointsValue = user.BalancePoints - app.UnbindCost
-			charge.cost += app.UnbindCost
-		}
-		return charge, nil
-	}
-
+func (s *SessionService) claimDeviceSwitchCard(tx *gorm.DB, app *models.App, user *models.LicenseUser, unbindCardCode, newDeviceID string, now time.Time) (*deviceSwitchCharge, error) {
 	if unbindCardCode == "" {
 		tx.Rollback()
 		return nil, fmt.Errorf("余额不足，请提供解绑卡")
@@ -1460,6 +1531,7 @@ func (s *SessionService) prepareDeviceSwitchCharge(tx *gorm.DB, app *models.App,
 		tx.Rollback()
 		return nil, fmt.Errorf("解绑卡已使用或不可用")
 	}
+	charge := newDeviceSwitchCharge(user, newDeviceID, now)
 	charge.method = "unbind_card"
 	return charge, nil
 }

@@ -2199,6 +2199,44 @@ func TestSessionServiceSwitchUserDeviceUsesUnbindCard(t *testing.T) {
 	require.Equal(t, user.UserID, *storedCard.UsedBy)
 }
 
+func TestSessionServiceSwitchUserDeviceRequiresUnbindCardAtDailyLimit(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	lastUnbindAt := now.Add(-time.Hour)
+	app := &models.App{
+		AppID:           "app-switch-daily-limit",
+		UserID:          "owner",
+		BindDevice:      true,
+		MaxUnbindsDaily: 1,
+		UnbindCostTime:  60,
+		UnbindCost:      30,
+	}
+	user := &models.LicenseUser{
+		UserID:           "user-switch-daily-limit",
+		AppID:            app.AppID,
+		Username:         "switch_daily_limit_user",
+		Status:           models.UserStatusActive,
+		DeviceID:         "device-old",
+		UnbindQuota:      1,
+		UnbindCountToday: 1,
+		LastUnbindAt:     &lastUnbindAt,
+		BalanceTime:      90,
+		BalancePoints:    40,
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	_, err := service.SwitchUserDevice(app, user, "device-new", "", "127.0.0.1", now)
+	require.EqualError(t, err, "余额不足，请提供解绑卡")
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, "device-old", storedUser.DeviceID)
+	require.Equal(t, 1, storedUser.UnbindQuota)
+	require.Equal(t, 90, storedUser.BalanceTime)
+	require.Equal(t, 40, storedUser.BalancePoints)
+}
+
 // withSessionMaxLifetime 临时覆盖全局会话绝对寿命配置，并在测试结束后还原。
 func withSessionMaxLifetime(t *testing.T, seconds int) {
 	t.Helper()
