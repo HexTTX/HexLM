@@ -1282,87 +1282,17 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	}
 
 	s.resetDailyUnbindCount(&lockedUser, now)
-	dailyLimited := app.MaxUnbindsDaily > 0 && lockedUser.UnbindCountToday >= app.MaxUnbindsDaily
 	oldDeviceID := lockedUser.DeviceID
-	method := ""
-	cost := 0
-	var freeQuotaValue interface{}
-	var balanceTimeValue interface{}
-	var balancePointsValue interface{}
-	updates := map[string]interface{}{
-		"device_id":          newDeviceID,
-		"unbind_count_today": lockedUser.UnbindCountToday + 1,
-		"last_unbind_at":     now,
-	}
-
-	if lockedUser.UnbindQuota > 0 && !dailyLimited {
-		method = "free_quota"
-		updates["unbind_quota"] = gorm.Expr("unbind_quota - ?", 1)
-		freeQuotaValue = lockedUser.UnbindQuota - 1
-	} else if s.deviceSwitchBalanceEnough(app, &lockedUser) && !dailyLimited {
-		method = "balance"
-		if app.UnbindCostTime > 0 {
-			updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCostTime)
-			balanceTimeValue = lockedUser.BalanceTime - app.UnbindCostTime
-			cost += app.UnbindCostTime
-		}
-		if app.UnbindCost > 0 {
-			updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
-			balancePointsValue = lockedUser.BalancePoints - app.UnbindCost
-			cost += app.UnbindCost
-		}
-	} else {
-		if unbindCardCode == "" {
-			tx.Rollback()
-			return nil, fmt.Errorf("余额不足，请提供解绑卡")
-		}
-		var card models.Card
-		if err := tx.Where("app_id = ? AND code = ?", app.AppID, unbindCardCode).First(&card).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("解绑卡不存在")
-		}
-		if card.UsageType != models.CardUsageUnbind {
-			tx.Rollback()
-			return nil, fmt.Errorf("此卡密不支持设备换绑")
-		}
-		if card.Status != models.CardStatusUnused {
-			tx.Rollback()
-			return nil, fmt.Errorf("解绑卡已使用或不可用")
-		}
-		if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
-			tx.Rollback()
-			persisted, err := persistExpiredUnusedCard(s.db, &card, now)
-			if err != nil {
-				return nil, fmt.Errorf("更新解绑卡过期状态失败: %w", err)
-			}
-			if !persisted {
-				return nil, fmt.Errorf("解绑卡已使用或不可用")
-			}
-			return nil, fmt.Errorf("解绑卡已过期")
-		}
-		claim := tx.Model(&models.Card{}).
-			Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
-			Updates(map[string]interface{}{
-				"status":  models.CardStatusRecharged,
-				"used_by": lockedUser.UserID,
-				"used_at": now,
-			})
-		if claim.Error != nil {
-			tx.Rollback()
-			return nil, claim.Error
-		}
-		if claim.RowsAffected == 0 {
-			tx.Rollback()
-			return nil, fmt.Errorf("解绑卡已使用或不可用")
-		}
-		method = "unbind_card"
+	charge, err := s.prepareDeviceSwitchCharge(tx, app, &lockedUser, newDeviceID, unbindCardCode, now)
+	if err != nil {
+		return nil, err
 	}
 
 	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", lockedUser.UserID)
-	if method == "free_quota" {
+	if charge.method == "free_quota" {
 		userUpdate = userUpdate.Where("unbind_quota > 0")
 	}
-	if method == "balance" {
+	if charge.method == "balance" {
 		if app.UnbindCostTime > 0 {
 			userUpdate = userUpdate.Where("balance_time >= ?", app.UnbindCostTime)
 		}
@@ -1370,7 +1300,7 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
 		}
 	}
-	result := userUpdate.Updates(updates)
+	result := userUpdate.Updates(charge.updates)
 	if result.Error != nil {
 		tx.Rollback()
 		return nil, result.Error
@@ -1404,11 +1334,11 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 		Username:      lockedUser.Username,
 		OldDeviceID:   oldDeviceID,
 		NewDeviceID:   newDeviceID,
-		Method:        method,
+		Method:        charge.method,
 		Reason:        "client device switch",
 		Status:        models.UnbindLogStatusApproved,
 		ProcessedAt:   &now,
-		Cost:          cost,
+		Cost:          charge.cost,
 		IP:            ip,
 		UserID:        app.UserID,
 	}
@@ -1424,25 +1354,110 @@ func (s *SessionService) SwitchUserDevice(app *models.App, user *models.LicenseU
 	user.DeviceID = newDeviceID
 	user.UnbindCountToday = lockedUser.UnbindCountToday + 1
 	user.LastUnbindAt = &now
-	if freeQuota, ok := freeQuotaValue.(int); ok {
+	if freeQuota, ok := charge.freeQuotaValue.(int); ok {
 		user.UnbindQuota = freeQuota
 	}
-	if balanceTime, ok := balanceTimeValue.(int); ok {
+	if balanceTime, ok := charge.balanceTimeValue.(int); ok {
 		user.BalanceTime = balanceTime
 	}
-	if balancePoints, ok := balancePointsValue.(int); ok {
+	if balancePoints, ok := charge.balancePointsValue.(int); ok {
 		user.BalancePoints = balancePoints
 	}
 	core.SetSessionAuthUserCache(user)
 
 	return &DeviceSwitchResult{
-		Method:          method,
+		Method:          charge.method,
 		DeviceID:        newDeviceID,
-		FreeQuota:       freeQuotaValue,
-		BalanceTime:     balanceTimeValue,
-		BalancePoints:   balancePointsValue,
+		FreeQuota:       charge.freeQuotaValue,
+		BalanceTime:     charge.balanceTimeValue,
+		BalancePoints:   charge.balancePointsValue,
 		IncludeBalances: true,
 	}, nil
+}
+
+type deviceSwitchCharge struct {
+	method             string
+	cost               int
+	freeQuotaValue     interface{}
+	balanceTimeValue   interface{}
+	balancePointsValue interface{}
+	updates            map[string]interface{}
+}
+
+func (s *SessionService) prepareDeviceSwitchCharge(tx *gorm.DB, app *models.App, user *models.LicenseUser, newDeviceID, unbindCardCode string, now time.Time) (*deviceSwitchCharge, error) {
+	dailyLimited := app.MaxUnbindsDaily > 0 && user.UnbindCountToday >= app.MaxUnbindsDaily
+	charge := &deviceSwitchCharge{updates: map[string]interface{}{
+		"device_id":          newDeviceID,
+		"unbind_count_today": user.UnbindCountToday + 1,
+		"last_unbind_at":     now,
+	}}
+
+	if user.UnbindQuota > 0 && !dailyLimited {
+		charge.method = "free_quota"
+		charge.updates["unbind_quota"] = gorm.Expr("unbind_quota - ?", 1)
+		charge.freeQuotaValue = user.UnbindQuota - 1
+		return charge, nil
+	}
+	if s.deviceSwitchBalanceEnough(app, user) && !dailyLimited {
+		charge.method = "balance"
+		if app.UnbindCostTime > 0 {
+			charge.updates["balance_time"] = gorm.Expr("balance_time - ?", app.UnbindCostTime)
+			charge.balanceTimeValue = user.BalanceTime - app.UnbindCostTime
+			charge.cost += app.UnbindCostTime
+		}
+		if app.UnbindCost > 0 {
+			charge.updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
+			charge.balancePointsValue = user.BalancePoints - app.UnbindCost
+			charge.cost += app.UnbindCost
+		}
+		return charge, nil
+	}
+
+	if unbindCardCode == "" {
+		tx.Rollback()
+		return nil, fmt.Errorf("余额不足，请提供解绑卡")
+	}
+	var card models.Card
+	if err := tx.Where("app_id = ? AND code = ?", app.AppID, unbindCardCode).First(&card).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("解绑卡不存在")
+	}
+	if card.UsageType != models.CardUsageUnbind {
+		tx.Rollback()
+		return nil, fmt.Errorf("此卡密不支持设备换绑")
+	}
+	if card.Status != models.CardStatusUnused {
+		tx.Rollback()
+		return nil, fmt.Errorf("解绑卡已使用或不可用")
+	}
+	if card.ExpiresAt != nil && card.ExpiresAt.Before(now) {
+		tx.Rollback()
+		persisted, err := persistExpiredUnusedCard(s.db, &card, now)
+		if err != nil {
+			return nil, fmt.Errorf("更新解绑卡过期状态失败: %w", err)
+		}
+		if !persisted {
+			return nil, fmt.Errorf("解绑卡已使用或不可用")
+		}
+		return nil, fmt.Errorf("解绑卡已过期")
+	}
+	claim := tx.Model(&models.Card{}).
+		Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{
+			"status":  models.CardStatusRecharged,
+			"used_by": user.UserID,
+			"used_at": now,
+		})
+	if claim.Error != nil {
+		tx.Rollback()
+		return nil, claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		tx.Rollback()
+		return nil, fmt.Errorf("解绑卡已使用或不可用")
+	}
+	charge.method = "unbind_card"
+	return charge, nil
 }
 
 func (s *SessionService) validateLoginCard(appID, code string, now time.Time) (*models.Card, *models.LicenseUser, error) {

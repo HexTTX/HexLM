@@ -183,6 +183,7 @@ func TestSystemWebhookServiceReplayDeliveryRejectsNonFailedDelivery(t *testing.T
 
 func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
 	stub := &stubWebhookDispatcher{
 		results: []stubWebhookDispatchResult{
 			{
@@ -200,8 +201,8 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T
 	channel := models.WebhookChannel{ChannelID: "webhook-process", Name: "Process", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, ConfigJSON: `{"url":"https://example.test"}`}
 	require.NoError(t, db.Create(&channel).Error)
 
-	success := models.WebhookDelivery{DeliveryID: "delivery-success", ChannelID: channel.ChannelID, EventType: "system.ok", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.ok","level":"info","title":"OK","message":"done"}`}
-	failure := models.WebhookDelivery{DeliveryID: "delivery-failure", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`}
+	success := models.WebhookDelivery{DeliveryID: "delivery-success", ChannelID: channel.ChannelID, EventType: "system.ok", Level: models.WebhookLevelInfo, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.ok","level":"info","title":"OK","message":"done"}`, CreatedAt: now}
+	failure := models.WebhookDelivery{DeliveryID: "delivery-failure", ChannelID: channel.ChannelID, EventType: "system.fail", Level: models.WebhookLevelCritical, Status: models.WebhookDeliveryStatusPending, PayloadJSON: `{"event_type":"system.fail","level":"critical","title":"Fail","message":"failed"}`, CreatedAt: now.Add(time.Second)}
 	require.NoError(t, db.Create(&[]models.WebhookDelivery{success, failure}).Error)
 
 	results, err := service.ProcessPendingDeliveries(10)

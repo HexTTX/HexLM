@@ -396,81 +396,90 @@ func UpdateProfile(c *gin.Context) {
 		return
 	}
 
-	authService := serviceProvider().Auth()
 	if claims.Role == models.UserRoleAgent {
-		if req.Email != "" {
-			taken, err := authService.IsAgentEmailTaken(req.Email, claims.UserID)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
-				return
-			}
-			if taken {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他代理商使用"})
-				return
-			}
-		}
-
-		agent, err := authService.GetAgentProfile(claims.UserID)
-		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
-			return
-		}
-		if agent.Status != models.AgentStatusActive {
-			c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
-			return
-		}
-
-		if req.Username != "" {
-			agent.Username = req.Username
-		}
-		if req.Email != "" {
-			agent.Email = req.Email
-		}
-
-		if req.NewPassword != "" {
-			if req.OldPassword == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
-				return
-			}
-			if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(req.OldPassword)); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
-				return
-			}
-			if req.NewPassword == req.OldPassword {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
-				return
-			}
-			if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-				return
-			}
-			hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
-			agent.PasswordHash = string(hashedPassword)
-		}
-
-		if err := authService.SaveAgentProfile(agent); err != nil {
-			kit.Logger.Error("代理商更新个人资料失败",
-				zap.String("agent_id", agent.AgentID),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
-			return
-		}
-
-		kit.Logger.Info("代理商更新个人资料成功",
-			zap.String("agent_id", agent.AgentID),
-			zap.String("username", agent.Username),
-			zap.String("email", agent.Email),
-			zap.Bool("password_changed", req.NewPassword != ""))
-
-		c.JSON(http.StatusOK, gin.H{"message": "更新成功", "user": gin.H{
-			"id":       agent.AgentID,
-			"username": agent.Username,
-			"role":     models.UserRoleAgent,
-			"email":    agent.Email,
-		}})
+		updateAgentProfile(c, claims.UserID, req)
 		return
 	}
 
+	updateAdminProfile(c, claims, req)
+}
+
+func updateAgentProfile(c *gin.Context, userID string, req UpdateProfileRequest) {
+	authService := serviceProvider().Auth()
+	if req.Email != "" {
+		taken, err := authService.IsAgentEmailTaken(req.Email, userID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+			return
+		}
+		if taken {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "该邮箱已被其他代理商使用"})
+			return
+		}
+	}
+
+	agent, err := authService.GetAgentProfile(userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "代理商不存在，请检查后重试"})
+		return
+	}
+	if agent.Status != models.AgentStatusActive {
+		c.JSON(http.StatusForbidden, gin.H{"error": "您的账户未激活，请联系管理员"})
+		return
+	}
+
+	if req.Username != "" {
+		agent.Username = req.Username
+	}
+	if req.Email != "" {
+		agent.Email = req.Email
+	}
+
+	if req.NewPassword != "" {
+		if req.OldPassword == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "修改密码需要提供旧密码以验证身份"})
+			return
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte(req.OldPassword)); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "旧密码错误，请检查后重试"})
+			return
+		}
+		if req.NewPassword == req.OldPassword {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "新密码不能与当前密码相同"})
+			return
+		}
+		if err := kit.ValidateAccountPassword(req.NewPassword); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+		agent.PasswordHash = string(hashedPassword)
+	}
+
+	if err := authService.SaveAgentProfile(agent); err != nil {
+		kit.Logger.Error("代理商更新个人资料失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+		return
+	}
+
+	kit.Logger.Info("代理商更新个人资料成功",
+		zap.String("agent_id", agent.AgentID),
+		zap.String("username", agent.Username),
+		zap.String("email", agent.Email),
+		zap.Bool("password_changed", req.NewPassword != ""))
+
+	c.JSON(http.StatusOK, gin.H{"message": "更新成功", "user": gin.H{
+		"id":       agent.AgentID,
+		"username": agent.Username,
+		"role":     models.UserRoleAgent,
+		"email":    agent.Email,
+	}})
+}
+
+func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileRequest) {
+	authService := serviceProvider().Auth()
 	if req.Email != "" {
 		taken, err := authService.IsAdminEmailTaken(req.Email, claims.UserID)
 		if err != nil {

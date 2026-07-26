@@ -24,6 +24,16 @@ type OrderListResponse struct {
 	Items []models.Order `json:"items"`
 }
 
+var validOrderStatusTransitions = map[string][]string{
+	models.OrderStatusPending:   {models.OrderStatusPaid, models.OrderStatusCancelled},
+	models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
+	models.OrderStatusDelivered: {models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusCompleted: {},
+	models.OrderStatusRefunding: {models.OrderStatusRefunded, models.OrderStatusDelivered},
+	models.OrderStatusRefunded:  {},
+	models.OrderStatusCancelled: {},
+}
+
 // GetOrders 获取订单列表
 func GetOrders(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -365,71 +375,14 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	// 验证状态转换合法性
-	validTransitions := map[string][]string{
-		models.OrderStatusPending:   {models.OrderStatusPaid, models.OrderStatusCancelled},
-		models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
-		models.OrderStatusDelivered: {models.OrderStatusCompleted, models.OrderStatusRefunding},
-		models.OrderStatusCompleted: {}, // 已完成不能变更
-		models.OrderStatusRefunding: {models.OrderStatusRefunded, models.OrderStatusDelivered},
-		models.OrderStatusRefunded:  {}, // 已退款不能变更
-		models.OrderStatusCancelled: {}, // 已取消不能变更
-	}
-
-	allowedTransitions, isValid := validTransitions[order.Status]
-	if !isValid {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "当前订单状态无效"})
+	if message := validateOrderStatusTransition(order.Status, req.Status); message != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
 		return
 	}
 
-	isValidTransition := false
-	for _, allowed := range allowedTransitions {
-		if allowed == req.Status {
-			isValidTransition = true
-			break
-		}
-	}
-
-	if !isValidTransition {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不允许的状态转换"})
-		return
-	}
-
-	updates := map[string]interface{}{
-		"status": req.Status,
-	}
-	if req.AdminRemark != "" {
-		updates["admin_remark"] = req.AdminRemark
-	}
-
-	// 设置时间戳
 	now := time.Now()
-	switch req.Status {
-	case models.OrderStatusPaid:
-		if order.PaidAt == nil {
-			updates["paid_at"] = now
-		}
-	case models.OrderStatusDelivered:
-		if order.DeliveredAt == nil {
-			updates["delivered_at"] = now
-		}
-	case models.OrderStatusCompleted:
-		if order.CompletedAt == nil {
-			updates["completed_at"] = now
-		}
-	case models.OrderStatusRefunded:
-		updates["refunded_at"] = now
-	case models.OrderStatusCancelled:
-		updates["cancelled_at"] = now
-	}
-
-	// 检查是否需要自动发货（当状态变为 paid 时）
-	autoDeliver := false
-	if req.Status == models.OrderStatusPaid {
-		if app, err := orderService.FindApp(order.AppID); err == nil {
-			autoDeliver = app.MarketAutoDeliver
-		}
-	}
+	updates := buildOrderStatusUpdates(order, req.Status, req.AdminRemark, now)
+	autoDeliver := shouldAutoDeliverOrder(orderService, order, req.Status)
 
 	// 如果自动发货，直接更新为 delivered 状态
 	if autoDeliver {
@@ -498,6 +451,55 @@ func UpdateOrderStatus(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+func validateOrderStatusTransition(currentStatus, nextStatus string) string {
+	allowedTransitions, ok := validOrderStatusTransitions[currentStatus]
+	if !ok {
+		return "当前订单状态无效"
+	}
+	for _, allowed := range allowedTransitions {
+		if allowed == nextStatus {
+			return ""
+		}
+	}
+	return "不允许的状态转换"
+}
+
+func buildOrderStatusUpdates(order *models.Order, status, adminRemark string, now time.Time) map[string]interface{} {
+	updates := map[string]interface{}{"status": status}
+	if adminRemark != "" {
+		updates["admin_remark"] = adminRemark
+	}
+
+	switch status {
+	case models.OrderStatusPaid:
+		if order.PaidAt == nil {
+			updates["paid_at"] = now
+		}
+	case models.OrderStatusDelivered:
+		if order.DeliveredAt == nil {
+			updates["delivered_at"] = now
+		}
+	case models.OrderStatusCompleted:
+		if order.CompletedAt == nil {
+			updates["completed_at"] = now
+		}
+	case models.OrderStatusRefunded:
+		updates["refunded_at"] = now
+	case models.OrderStatusCancelled:
+		updates["cancelled_at"] = now
+	}
+
+	return updates
+}
+
+func shouldAutoDeliverOrder(orderService *services.OrderService, order *models.Order, targetStatus string) bool {
+	if targetStatus != models.OrderStatusPaid {
+		return false
+	}
+	app, err := orderService.FindApp(order.AppID)
+	return err == nil && app.MarketAutoDeliver
 }
 
 func orderStatsScopeCacheKey(userID string, appIDs []string) string {
