@@ -300,6 +300,10 @@ func TestSystemWebhookChannel(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
 			return
 		}
+		if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "SQLite 写入繁忙，请稍后重试"})
+			return
+		}
 		recordAdminOperation(c, adminOperationAuditInput{
 			Module:   "webhook",
 			Action:   "test",

@@ -7,12 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+type webhookDispatchFunc func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+
+func (fn webhookDispatchFunc) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	return fn(channel, event)
+}
 
 func setupSystemWebhookServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -21,6 +29,38 @@ func setupSystemWebhookServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&models.WebhookChannel{}, &models.WebhookDelivery{}))
 	return db
+}
+
+func TestSystemWebhookServiceTestChannelAcquiresSQLiteAdmissionAfterDispatch(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	channel := models.WebhookChannel{ChannelID: "webhook-admission", Provider: models.WebhookProviderGeneric, Enabled: true}
+	require.NoError(t, db.Create(&channel).Error)
+	service := NewSystemWebhookService(db)
+	dispatched := false
+	service.dispatcher = webhookDispatchFunc(func(models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+		dispatched = true
+		return SystemWebhookDispatchResult{Success: true, StatusCode: 200}, nil
+	})
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	_, err := service.TestChannel(channel.ChannelID, time.Now())
+	require.ErrorIs(t, err, ErrSQLiteWriteAdmissionBusy)
+	require.True(t, dispatched, "external dispatch must complete before SQLite persistence admission")
+
+	var deliveryCount int64
+	require.NoError(t, db.Model(&models.WebhookDelivery{}).Count(&deliveryCount).Error)
+	require.Zero(t, deliveryCount)
+	var stored models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&stored).Error)
+	require.Nil(t, stored.LastTestAt)
 }
 
 func TestSystemWebhookServiceChannelCRUDMasksSecrets(t *testing.T) {

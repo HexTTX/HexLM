@@ -409,31 +409,40 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 		sentAt = nil
 		errorMessage = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
 	}
-	if err := s.db.Create(&models.WebhookDelivery{
-		ChannelID:           channel.ChannelID,
-		EventType:           event.Type,
-		Level:               event.Level,
-		Status:              deliveryStatus,
-		PayloadJSON:         string(payload),
-		Attempts:            1,
-		SentAt:              sentAt,
-		RequestSummary:      result.RequestSummary,
-		ResponseStatus:      result.StatusCode,
-		ResponseBodyExcerpt: result.ResponseBodyExcerpt,
-		ErrorMessage:        errorMessage,
-	}).Error; err != nil {
-		return result, err
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationWebhookTestPersistence)
+	if !acquired {
+		return result, ErrSQLiteWriteAdmissionBusy
 	}
-	values := map[string]interface{}{
-		"last_test_at": now,
-	}
-	if deliveryStatus == models.WebhookDeliveryStatusFailed {
-		values["last_error"] = errorMessage
-	} else {
-		values["last_error"] = ""
-	}
-	if err := s.db.Model(&channel).Updates(values).Error; err != nil {
-		return result, err
+	defer release()
+
+	persistenceStartedAt := time.Now()
+	persistenceErr := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&models.WebhookDelivery{
+			ChannelID:           channel.ChannelID,
+			EventType:           event.Type,
+			Level:               event.Level,
+			Status:              deliveryStatus,
+			PayloadJSON:         string(payload),
+			Attempts:            1,
+			SentAt:              sentAt,
+			RequestSummary:      result.RequestSummary,
+			ResponseStatus:      result.StatusCode,
+			ResponseBodyExcerpt: result.ResponseBodyExcerpt,
+			ErrorMessage:        errorMessage,
+		}).Error; err != nil {
+			return err
+		}
+		values := map[string]interface{}{"last_test_at": now}
+		if deliveryStatus == models.WebhookDeliveryStatusFailed {
+			values["last_error"] = errorMessage
+		} else {
+			values["last_error"] = ""
+		}
+		return tx.Model(&channel).Updates(values).Error
+	})
+	kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationWebhookTestPersistence, time.Since(persistenceStartedAt))
+	if persistenceErr != nil {
+		return result, persistenceErr
 	}
 	if dispatchErr != nil || !result.Success {
 		return result, newWebhookLocalizedError(dispatchErr, result.StatusCode)

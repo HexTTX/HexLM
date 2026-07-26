@@ -3,6 +3,7 @@ package api
 import (
 	"strings"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -22,6 +23,16 @@ type adminOperationAuditInput struct {
 }
 
 func recordAdminOperation(c *gin.Context, input adminOperationAuditInput) {
+	if strings.EqualFold(config.GetDatabaseType(), "sqlite") {
+		if _, held := c.Get("sqlite_write_admission_held"); !held {
+			release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+			if !acquired {
+				kit.Logger.Warn("SQLite 写入繁忙，跳过后台操作日志")
+				return
+			}
+			defer release()
+		}
+	}
 	userID, _ := getUserID(c)
 	userID = strings.TrimSpace(userID)
 	if userID == "" {

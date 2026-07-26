@@ -137,3 +137,27 @@ func TestSQLiteWriteAdmissionDefersClientLoginButProtectsOtherWritesWhenGateIsBu
 	router.ServeHTTP(writeRecorder, httptest.NewRequest(http.MethodPost, "/unmigrated-write", nil))
 	require.Equal(t, http.StatusServiceUnavailable, writeRecorder.Code)
 }
+
+func TestSQLiteWriteAdmissionDefersWebhookTestUntilPersistence(t *testing.T) {
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
+	require.True(t, acquired)
+	defer release()
+
+	router := gin.New()
+	router.Use(SQLiteWriteAdmissionMiddleware())
+	router.POST("/api/v1/system/webhooks/:id/test", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.POST("/ordinary-write", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	webhookRecorder := httptest.NewRecorder()
+	router.ServeHTTP(webhookRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/system/webhooks/channel-1/test", nil))
+	require.Equal(t, http.StatusNoContent, webhookRecorder.Code)
+
+	writeRecorder := httptest.NewRecorder()
+	router.ServeHTTP(writeRecorder, httptest.NewRequest(http.MethodPost, "/ordinary-write", nil))
+	require.Equal(t, http.StatusServiceUnavailable, writeRecorder.Code)
+}
