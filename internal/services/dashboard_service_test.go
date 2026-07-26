@@ -82,6 +82,22 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, 100.0, stats.UserGrowth)
 }
 
+func TestDashboardServiceGetDashboardStatsAvoidsConnectionWaitWithSingleSQLiteConnection(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+
+	require.NoError(t, db.Create(&models.App{
+		AppID: "app-dashboard-single-connection", UserID: "owner-dashboard-single-connection", Name: "Single connection", Status: "active",
+	}).Error)
+
+	_, err = NewDashboardService(db).GetDashboardStats("owner-dashboard-single-connection", time.Now())
+	require.NoError(t, err)
+	require.Zero(t, sqlDB.Stats().WaitCount)
+}
+
 func TestDashboardServiceGetDashboardStatsV2(t *testing.T) {
 	db := setupDashboardServiceTestDB(t)
 	service := NewDashboardService(db)
@@ -228,6 +244,27 @@ func TestDashboardServiceGetFinanceStatsReturnsErrorWhenAggregateQueryFails(t *t
 
 	_, err := service.GetFinanceStats([]string{"app-dashboard-finance-query-error"}, "24h", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
 	require.Error(t, err)
+}
+
+func TestDashboardAggregatesAvoidConnectionWaitWithSingleSQLiteConnection(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+
+	now := time.Now()
+	appID := "app-dashboard-aggregate-single-connection"
+	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: "owner-dashboard-aggregate-single-connection", Name: "Aggregate", Status: "active"}).Error)
+	service := NewDashboardService(db)
+
+	_, err = service.GetDashboardStatsV2("owner-dashboard-aggregate-single-connection", now)
+	require.NoError(t, err)
+	_, err = service.GetUserStats([]string{appID}, "24h", now)
+	require.NoError(t, err)
+	_, err = service.GetFinanceStats([]string{appID}, "24h", now)
+	require.NoError(t, err)
+	require.Zero(t, sqlDB.Stats().WaitCount)
 }
 
 func TestDashboardServiceGetTrendsSupportsSQLite(t *testing.T) {
