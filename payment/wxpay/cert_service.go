@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -255,6 +256,7 @@ func StopPlatformCertScheduler() {
 	certSchedulerMu.Unlock()
 	if scheduler != nil {
 		scheduler.stopOnce.Do(func() { close(scheduler.stopChan) })
+		_ = core.ReleaseSchedulerLease(scheduler.db, "wxpay_platform_cert", core.SchedulerLeaseOwnerID())
 		kit.SugaredLogger.Info("platform cert scheduler stopped")
 	}
 }
@@ -284,8 +286,8 @@ func (s *PlatformCertScheduler) run() {
 		close(s.done)
 	}()
 
-	// 启动时立即执行一次
-	s.refreshAllCerts()
+	// 启动时立即执行一次；集群中只有租约 owner 可以下载平台证书。
+	s.refreshAllCertsIfLeaseOwner()
 
 	for {
 		select {
@@ -295,10 +297,21 @@ func (s *PlatformCertScheduler) run() {
 				return
 			default:
 			}
-			s.refreshAllCerts()
+			s.refreshAllCertsIfLeaseOwner()
 		case <-s.stopChan:
 			return
 		}
+	}
+}
+
+func (s *PlatformCertScheduler) refreshAllCertsIfLeaseOwner() {
+	acquired, err := core.AcquireSchedulerLease(s.db, "wxpay_platform_cert", core.SchedulerLeaseOwnerID(), time.Now(), 2*time.Minute)
+	if err != nil {
+		kit.SugaredLogger.Warnf("platform cert scheduler lease unavailable: %v", err)
+		return
+	}
+	if acquired {
+		s.refreshAllCerts()
 	}
 }
 

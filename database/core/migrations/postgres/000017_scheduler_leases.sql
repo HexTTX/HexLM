@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS scheduler_leases (
+    task_name VARCHAR(64) PRIMARY KEY,
+    owner_id VARCHAR(64) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scheduler_leases_expires_at ON scheduler_leases(expires_at);

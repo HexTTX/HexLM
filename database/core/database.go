@@ -269,6 +269,7 @@ func InitDatabase() error {
 			&models.OrderAuditLog{},              // 订单审计日志
 			&models.Refund{},                     // 退款记录
 			&models.PaymentReconciliationState{}, // 支付对账状态
+			&models.SchedulerLease{},              // 集群调度租约
 			// 云服务
 			&models.CloudConfig{},
 			&models.CloudFunction{},

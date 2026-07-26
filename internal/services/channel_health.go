@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -328,8 +329,10 @@ func StartHealthCheckScheduler() {
 			return
 		default:
 		}
-		// 启动时先检查一次
-		GetChannelHealthService().CheckAllChannels()
+		// 启动时先检查一次，集群中仅租约 owner 调用外部渠道。
+		runAsSchedulerLeaseOwner(GetChannelHealthService().db, "channel_health", func() {
+			GetChannelHealthService().CheckAllChannels()
+		})
 
 		for {
 			select {
@@ -342,7 +345,12 @@ func StartHealthCheckScheduler() {
 				default:
 				}
 				kit.SugaredLogger.Info("starting channel health check...")
-				results := GetChannelHealthService().CheckAllChannels()
+				var results []ChannelHealthInfo
+				if !runAsSchedulerLeaseOwner(GetChannelHealthService().db, "channel_health", func() {
+					results = GetChannelHealthService().CheckAllChannels()
+				}) {
+					continue
+				}
 
 				// 统计健康/不健康数量
 				healthy := 0
@@ -363,6 +371,7 @@ func StartHealthCheckScheduler() {
 
 func StopHealthCheckScheduler() {
 	serviceSchedulerWaits.stop("health_check")
+	_ = core.ReleaseSchedulerLease(GetChannelHealthService().db, "channel_health", schedulerLeaseOwnerID())
 }
 
 func WaitHealthCheckScheduler(ctx context.Context) error {

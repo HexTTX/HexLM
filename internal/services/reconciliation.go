@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
@@ -505,9 +506,11 @@ func StartReconciliationScheduler() {
 			return
 		default:
 		}
-		if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
-			kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
-		}
+		runAsSchedulerLeaseOwner(GetReconciliationService().db, "reconciliation", func() {
+			if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
+				kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+			}
+		})
 
 		for {
 			select {
@@ -520,9 +523,11 @@ func StartReconciliationScheduler() {
 				default:
 				}
 				kit.SugaredLogger.Info("starting order reconciliation...")
-				if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
-					kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
-				}
+				runAsSchedulerLeaseOwner(GetReconciliationService().db, "reconciliation", func() {
+					if _, err := GetReconciliationService().ReconcileOrders(); err != nil {
+						kit.SugaredLogger.Warnf("order reconciliation failed: %v", err)
+					}
+				})
 			}
 		}
 	}()
@@ -530,6 +535,7 @@ func StartReconciliationScheduler() {
 
 func StopReconciliationScheduler() {
 	serviceSchedulerWaits.stop("reconciliation")
+	_ = core.ReleaseSchedulerLease(GetReconciliationService().db, "reconciliation", schedulerLeaseOwnerID())
 }
 
 func WaitReconciliationScheduler(ctx context.Context) error {
