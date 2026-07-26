@@ -1,6 +1,8 @@
 package services
 
 import (
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,4 +191,30 @@ func TestScriptErrorServiceGetStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.WarnCount)
 	require.Equal(t, int64(3), stats.TodayCount)
 	require.Equal(t, int64(2), stats.AffectedUsers)
+}
+
+func TestScriptErrorLogReadsUseBoundedPaginationIndexesAndOneStatsQuery(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app", UserID: "owner", Level: "error", LicenseUserID: "license", CreatedAt: now})
+
+	page, pageSize := normalizeScriptErrorPage(1_000_000, 20)
+	require.Equal(t, 501, page)
+	require.Equal(t, 20, pageSize)
+
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw("EXPLAIN QUERY PLAN SELECT * FROM script_error_logs WHERE user_id = ? AND app_id = ? ORDER BY created_at DESC LIMIT 20 OFFSET 40", "owner", "app").Scan(&plan).Error)
+	var details []string
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	require.Contains(t, strings.Join(details, " "), "idx_script_error_user_app_created")
+
+	var queryCount atomic.Int32
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_script_error_stats_queries", func(*gorm.DB) { queryCount.Add(1) }))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_script_error_stats_rows", func(*gorm.DB) { queryCount.Add(1) }))
+	_, err := service.GetStats("owner", "app", now)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), queryCount.Load())
 }

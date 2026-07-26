@@ -122,6 +122,7 @@ func (s *ScriptErrorService) CreateLog(input ScriptErrorLogInput) (*models.Scrip
 
 // ListLogs 获取脚本错误日志列表。
 func (s *ScriptErrorService) ListLogs(userID string, filters ScriptErrorLogFilters, page, pageSize int) (*ScriptErrorLogListResult, error) {
+	page, pageSize = normalizeScriptErrorPage(page, pageSize)
 	query := s.applyFilters(s.baseQuery(userID), filters)
 
 	var total int64
@@ -160,27 +161,14 @@ func (s *ScriptErrorService) GetStats(userID string, appID string, now time.Time
 	}
 
 	var stats ScriptErrorLogStats
-	if err := s.statsScopeQuery(userID, appID).Count(&stats.Total).Error; err != nil {
-		return stats, err
-	}
-	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "error").Count(&stats.ErrorCount).Error; err != nil {
-		return stats, err
-	}
-	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "fatal").Count(&stats.FatalCount).Error; err != nil {
-		return stats, err
-	}
-	if err := s.statsScopeQuery(userID, appID).Where("level = ?", "warn").Count(&stats.WarnCount).Error; err != nil {
-		return stats, err
-	}
-
 	today := now.Truncate(24 * time.Hour)
-	if err := s.statsScopeQuery(userID, appID).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
-		return stats, err
-	}
-	if err := s.statsScopeQuery(userID, appID).
-		Where("license_user_id != ''").
-		Distinct("license_user_id").
-		Count(&stats.AffectedUsers).Error; err != nil {
+	if err := s.statsScopeQuery(userID, appID).Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
+		COALESCE(SUM(CASE WHEN level = 'fatal' THEN 1 ELSE 0 END), 0) AS fatal_count,
+		COALESCE(SUM(CASE WHEN level = 'warn' THEN 1 ELSE 0 END), 0) AS warn_count,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count,
+		COUNT(DISTINCT CASE WHEN license_user_id <> '' THEN license_user_id END) AS affected_users`, today).Scan(&stats).Error; err != nil {
 		return stats, err
 	}
 
@@ -251,4 +239,20 @@ func applyScriptErrorScopeFilters(query *gorm.DB, appID, level, module string) *
 		query = query.Where("module = ?", module)
 	}
 	return query
+}
+
+const maxScriptErrorPaginationOffset = 10_000
+
+func normalizeScriptErrorPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	maxPage := maxScriptErrorPaginationOffset/pageSize + 1
+	if page > maxPage {
+		page = maxPage
+	}
+	return page, pageSize
 }

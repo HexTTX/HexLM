@@ -9,12 +9,12 @@ import (
 // ScriptErrorLog 客户端脚本错误日志
 type ScriptErrorLog struct {
 	ID        uint           `gorm:"primaryKey;autoIncrement" json:"id"`
-	CreatedAt time.Time      `gorm:"column:created_at" json:"created_at"`
+	CreatedAt time.Time      `gorm:"index:idx_script_error_user_app_created,priority:3,sort:desc;column:created_at" json:"created_at"`
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
-	AppID  string `gorm:"index:idx_script_error_app_created;not null;size:36;column:app_id" json:"app_id"`
-	UserID string `gorm:"index;not null;size:36;column:user_id" json:"user_id"`
+	AppID  string `gorm:"index:idx_script_error_app_created;index:idx_script_error_user_app_created,priority:2;not null;size:36;column:app_id" json:"app_id"`
+	UserID string `gorm:"index;index:idx_script_error_user_app_created,priority:1;not null;size:36;column:user_id" json:"user_id"`
 
 	LicenseUserID string `gorm:"index;size:36;column:license_user_id" json:"license_user_id"`
 	Username      string `gorm:"index;size:64;column:username" json:"username"`
