@@ -139,7 +139,7 @@ func TestAgentAuditServiceSyncStatuses(t *testing.T) {
 	require.Equal(t, models.AuditRecordStatusUnused, activeRecord.Status)
 }
 
-func TestAgentAuditServiceSyncStatusesPreloadsUnchangedCards(t *testing.T) {
+func TestAgentAuditServiceSyncStatusesSkipsUnchangedCards(t *testing.T) {
 	db := setupAgentAuditServiceTestDB(t)
 	service := NewAgentAuditService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
@@ -164,7 +164,60 @@ func TestAgentAuditServiceSyncStatusesPreloadsUnchangedCards(t *testing.T) {
 	updated, err := service.SyncStatuses("owner", now)
 	require.NoError(t, err)
 	require.Equal(t, 0, updated)
-	require.Equal(t, int32(2), queryCount.Load())
+	require.Equal(t, int32(1), queryCount.Load())
+}
+
+func TestAgentAuditServiceSyncStatusesReachesChangedRecordAfterUnchangedBatch(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	cards := make([]models.Card, agentAuditStatusSyncBatchSize+1)
+	records := make([]models.AgentAuditRecord, agentAuditStatusSyncBatchSize+1)
+	for i := 0; i < agentAuditStatusSyncBatchSize; i++ {
+		cards[i] = models.Card{
+			CardID: fmt.Sprintf("card-unchanged-%03d", i),
+			AppID:  "app",
+			Code:   fmt.Sprintf("UNCHANGED-%03d", i),
+			Type:   "month",
+			Status: models.CardStatusUnused,
+		}
+		records[i] = models.AgentAuditRecord{
+			RecordID: fmt.Sprintf("record-%03d", i),
+			UserID:   "owner",
+			AppID:    "app",
+			AgentID:  "agent",
+			CardID:   cards[i].CardID,
+			CardCode: cards[i].Code,
+			Status:   models.AuditRecordStatusUnused,
+		}
+	}
+	cards[agentAuditStatusSyncBatchSize] = models.Card{
+		CardID: "card-expired",
+		AppID:  "app",
+		Code:   "EXPIRED",
+		Type:   "month",
+		Status: models.CardStatusExpired,
+	}
+	records[agentAuditStatusSyncBatchSize] = models.AgentAuditRecord{
+		RecordID: "record-expired",
+		UserID:   "owner",
+		AppID:    "app",
+		AgentID:  "agent",
+		CardID:   "card-expired",
+		CardCode: "EXPIRED",
+		Status:   models.AuditRecordStatusUnused,
+	}
+	require.NoError(t, db.Create(&cards).Error)
+	require.NoError(t, db.Create(&records).Error)
+
+	updated, err := service.SyncStatuses("owner", now)
+
+	require.NoError(t, err)
+	require.Equal(t, 1, updated)
+	var record models.AgentAuditRecord
+	require.NoError(t, db.Where("record_id = ?", "record-expired").First(&record).Error)
+	require.Equal(t, models.AuditRecordStatusExpired, record.Status)
 }
 
 func TestAgentAuditServiceSyncStatusesReturnsQueryError(t *testing.T) {

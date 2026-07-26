@@ -121,7 +121,17 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 	}
 
 	var records []models.AgentAuditRecord
-	if err := s.db.Where("user_id = ? AND status = ?", userID, models.AuditRecordStatusUnused).Limit(agentAuditStatusSyncBatchSize).Find(&records).Error; err != nil {
+	if err := s.db.Model(&models.AgentAuditRecord{}).
+		Joins("JOIN cards ON cards.card_id = agent_audit_records.card_id AND cards.deleted_at IS NULL").
+		Where("agent_audit_records.user_id = ? AND agent_audit_records.status = ?", userID, models.AuditRecordStatusUnused).
+		Where("cards.status IN ? OR (cards.expires_at IS NOT NULL AND cards.expires_at < ?)", []string{
+			models.CardStatusBound,
+			models.CardStatusRecharged,
+			models.CardStatusExpired,
+		}, now).
+		Order("agent_audit_records.record_id ASC").
+		Limit(agentAuditStatusSyncBatchSize).
+		Find(&records).Error; err != nil {
 		return 0, err
 	}
 	if len(records) == 0 {
