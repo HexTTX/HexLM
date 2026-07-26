@@ -29,6 +29,7 @@ const (
 	heartbeatPersistCachePrefix = "session:heartbeat:persisted:"
 	heartbeatFreshCachePrefix   = "session:heartbeat:fresh:"
 	heartbeatPersistCacheTTL    = 2 * maxHeartbeatPersistInterval
+	sessionUserIDCondition      = "user_id = ?"
 )
 
 type SessionAuthFailure string
@@ -1303,7 +1304,7 @@ func (s *SessionService) switchBoundUserDevice(request deviceSwitchRequest) (*De
 	}()
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ?", request.user.UserID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where(sessionUserIDCondition, request.user.UserID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -1373,7 +1374,7 @@ type deviceSwitchPersistence struct {
 }
 
 func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwitchPersistence) ([]string, error) {
-	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ?", persistence.user.UserID)
+	userUpdate := tx.Model(&models.LicenseUser{}).Where(sessionUserIDCondition, persistence.user.UserID)
 	if persistence.charge.method == "free_quota" {
 		userUpdate = userUpdate.Where("unbind_quota > 0")
 	}
@@ -1551,7 +1552,7 @@ func (s *SessionService) validateLoginCard(appID, code string, now time.Time) (*
 	case models.CardStatusBound:
 		if card.UsedBy != nil {
 			var user models.LicenseUser
-			if err := s.db.Where("user_id = ?", *card.UsedBy).First(&user).Error; err == nil {
+			if err := s.db.Where(sessionUserIDCondition, *card.UsedBy).First(&user).Error; err == nil {
 				return &card, &user, nil
 			}
 		}
@@ -1579,7 +1580,7 @@ func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, err
 	}
 
 	var appIDs []string
-	err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error
+	err := s.db.Model(&models.App{}).Where(sessionUserIDCondition, userID).Pluck("app_id", &appIDs).Error
 	return appIDs, err
 }
 
