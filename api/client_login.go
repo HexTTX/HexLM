@@ -142,7 +142,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		}
 	}
 
-	authService := serviceProvider().ClientAuth()
+	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
 	accountCheck, err := authService.CheckAccountLogin(services.AccountLoginCheckInput{
 		App:      app,
 		Username: username,
@@ -424,7 +424,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		}
 	}
 
-	authService := serviceProvider().ClientAuth()
+	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
 	cardLoginResult, err := authService.PrepareCardLogin(services.PrepareCardLoginInput{
 		AppID:    app.AppID,
 		CardCode: cardCode,

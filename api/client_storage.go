@@ -40,7 +40,7 @@ func ClientStorageSet(c *gin.Context) {
 	}
 
 	now := time.Now()
-	result, err := clientStorageService().Set(services.ClientStorageSetInput{
+	result, err := clientStorageService().WithContext(c.Request.Context()).Set(services.ClientStorageSetInput{
 		AppID:         app.AppID,
 		LicenseUserID: user.UserID,
 		Key:           req.Key,
@@ -80,7 +80,7 @@ func ClientStorageGet(c *gin.Context) {
 		return
 	}
 
-	result, err := clientStorageService().Get(app.AppID, user.UserID, key)
+	result, err := clientStorageService().WithContext(c.Request.Context()).Get(app.AppID, user.UserID, key)
 	if err != nil {
 		if !errors.Is(err, services.ErrClientStorageNotFound) {
 			kit.SystemError(c)
@@ -112,7 +112,7 @@ func ClientStorageDel(c *gin.Context) {
 		return
 	}
 
-	if err := clientStorageService().Delete(app.AppID, user.UserID, key); err != nil {
+	if err := clientStorageService().WithContext(c.Request.Context()).Delete(app.AppID, user.UserID, key); err != nil {
 		if !errors.Is(err, services.ErrClientStorageNotFound) {
 			kit.SystemError(c)
 			return
@@ -129,7 +129,7 @@ func ClientStorageList(c *gin.Context) {
 	app := c.MustGet("app").(*models.App)
 	user := c.MustGet("user").(*models.LicenseUser)
 
-	result, err := clientStorageService().List(app.AppID, user.UserID)
+	result, err := clientStorageService().WithContext(c.Request.Context()).List(app.AppID, user.UserID)
 	if err != nil {
 		kit.SystemError(c)
 		return

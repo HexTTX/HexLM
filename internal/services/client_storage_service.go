@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -36,6 +37,14 @@ type ClientStorageService struct {
 func NewClientStorageService(db ...*gorm.DB) *ClientStorageService {
 	selectedDB := selectServiceDB(db...)
 	return &ClientStorageService{db: selectedDB}
+}
+
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *ClientStorageService) WithContext(ctx context.Context) *ClientStorageService {
+	if ctx == nil {
+		return s
+	}
+	return &ClientStorageService{db: s.db.WithContext(ctx)}
 }
 
 type ClientStorageSetInput struct {

@@ -22,7 +22,7 @@ func GetDashboardStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := serviceProvider().Dashboard().GetDashboardStats(userID, time.Now())
+	stats, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetDashboardStats(userID, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载仪表盘统计失败"})
 		return
@@ -45,7 +45,7 @@ func GetDashboardStatsV2(c *gin.Context) {
 		return
 	}
 
-	stats, err := serviceProvider().Dashboard().GetDashboardStatsV2(userID, time.Now())
+	stats, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetDashboardStatsV2(userID, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载仪表盘统计失败"})
 		return
@@ -67,7 +67,7 @@ func GetRealtimeStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := serviceProvider().Dashboard().GetRealtimeStats(userID, time.Now())
+	stats, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRealtimeStats(userID, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载实时统计失败"})
 		return
@@ -141,13 +141,13 @@ func GetStatsTrends(c *gin.Context) {
 	}
 
 	// 只允许查询自己拥有的应用
-	appIDs, err = filterOwnedAppIDs(userID, appIDs)
+	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取趋势数据失败"})
 		return
 	}
 
-	trends, err := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	trends, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetTrends(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "趋势数据查询失败"})
 		return
@@ -196,7 +196,7 @@ func GetAgentStatsTrends(c *gin.Context) {
 		}
 	}
 
-	trends, err := serviceProvider().Dashboard().GetTrends(appIDs, period, time.Now())
+	trends, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetTrends(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "趋势数据查询失败"})
 		return
@@ -216,8 +216,8 @@ func splitAppIDs(s string) []string {
 	return result
 }
 
-func filterOwnedAppIDs(userID string, requestedIDs []string) ([]string, error) {
-	db := serviceProvider().Dashboard().DB()
+func filterOwnedAppIDs(c *gin.Context, userID string, requestedIDs []string) ([]string, error) {
+	db := serviceProvider().Dashboard().WithContext(c.Request.Context()).DB()
 	var ownedAppIDs []string
 	if err := db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &ownedAppIDs).Error; err != nil {
 		return nil, err
@@ -257,13 +257,13 @@ func GetRegionDistribution(c *gin.Context) {
 	if appIDsParam != "" {
 		appIDs = splitAppIDs(appIDsParam)
 	}
-	appIDs, err = filterOwnedAppIDs(userID, appIDs)
+	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
 		return
 	}
 
-	result := serviceProvider().Dashboard().GetRegionDistribution(appIDs, period, scope, time.Now())
+	result := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
 	c.JSON(http.StatusOK, result)
 }
 
@@ -280,7 +280,7 @@ func GetAgentRegionDistribution(c *gin.Context) {
 
 	appIDs := filterAgentAppIDs(agent, appIDsParam)
 
-	result := serviceProvider().Dashboard().GetRegionDistribution(appIDs, period, scope, time.Now())
+	result := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
 	c.JSON(http.StatusOK, result)
 }
 
@@ -299,13 +299,13 @@ func GetUserStats(c *gin.Context) {
 	if appIDsParam != "" {
 		appIDs = splitAppIDs(appIDsParam)
 	}
-	appIDs, err = filterOwnedAppIDs(userID, appIDs)
+	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().GetUserStats(appIDs, period, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
 		return
@@ -325,7 +325,7 @@ func GetAgentUserStats(c *gin.Context) {
 
 	appIDs := filterAgentAppIDs(agent, appIDsParam)
 
-	result, err := serviceProvider().Dashboard().GetUserStats(appIDs, period, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
 		return
@@ -348,13 +348,13 @@ func GetFinanceStats(c *gin.Context) {
 	if appIDsParam != "" {
 		appIDs = splitAppIDs(appIDsParam)
 	}
-	appIDs, err = filterOwnedAppIDs(userID, appIDs)
+	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务统计失败"})
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().GetFinanceStats(appIDs, period, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetFinanceStats(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务统计失败"})
 		return
@@ -377,13 +377,13 @@ func GetFinanceTrends(c *gin.Context) {
 	if appIDsParam != "" {
 		appIDs = splitAppIDs(appIDsParam)
 	}
-	appIDs, err = filterOwnedAppIDs(userID, appIDs)
+	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载财务趋势失败"})
 		return
 	}
 
-	result, err := serviceProvider().Dashboard().GetFinanceTrends(appIDs, period, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetFinanceTrends(appIDs, period, time.Now())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "财务趋势查询失败"})
 		return

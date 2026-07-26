@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sync"
@@ -84,6 +85,14 @@ func NewDashboardService(db ...*gorm.DB) *DashboardService {
 // DB 返回底层数据库连接，供 handler 层复用。
 func (s *DashboardService) DB() *gorm.DB {
 	return s.db
+}
+
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *DashboardService) WithContext(ctx context.Context) *DashboardService {
+	if ctx == nil {
+		return s
+	}
+	return &DashboardService{db: s.db.WithContext(ctx)}
 }
 
 // GetDashboardStats 获取基础仪表盘统计。

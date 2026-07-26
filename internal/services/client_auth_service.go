@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -110,6 +111,15 @@ func NewClientAuthService(db ...*gorm.DB) *ClientAuthService {
 		db:          selectedDB,
 		userService: NewUserService(selectedDB),
 	}
+}
+
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *ClientAuthService) WithContext(ctx context.Context) *ClientAuthService {
+	if ctx == nil {
+		return s
+	}
+	db := s.db.WithContext(ctx)
+	return &ClientAuthService{db: db, userService: NewUserService(db)}
 }
 
 // AccountLoginResult 账密登录结果
