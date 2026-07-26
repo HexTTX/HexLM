@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -343,6 +344,28 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 
 	err = service.BatchUpdateLicenseUsers([]string{"user-3"}, "unknown", 0)
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
+}
+
+func TestLicenseUserManagementServiceStopsBatchWriteWhenCacheTargetLookupFails(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "user-admin-cache-target-failure", AppID: "app-1", Username: "cache-target", Status: models.UserStatusActive,
+	}).Error)
+	const callbackName = "fail_admin_cache_target_lookup"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == "license_users" {
+			tx.AddError(errors.New("cache target lookup failed"))
+		}
+	}))
+
+	err := service.BatchUpdateLicenseUsers([]string{"user-admin-cache-target-failure"}, "ban", 0)
+	require.EqualError(t, err, "cache target lookup failed")
+	require.NoError(t, db.Callback().Query().Remove(callbackName))
+
+	var stored models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-admin-cache-target-failure").First(&stored).Error)
+	require.Equal(t, models.UserStatusActive, stored.Status)
 }
 
 func TestLicenseUserManagementServiceAdminActions(t *testing.T) {

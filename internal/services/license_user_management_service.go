@@ -73,7 +73,10 @@ func (s *LicenseUserManagementService) SyncExhaustedLicenseUsers(appIDs []string
 		return nil
 	}
 
-	affectedUsers := s.sessionAuthCacheUsersByIDs(userIDs)
+	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
+	if err != nil {
+		return err
+	}
 	if err := s.db.Model(&models.LicenseUser{}).
 		Where("user_id IN ?", userIDs).
 		Update("status", models.UserStatusExpired).Error; err != nil {
@@ -328,8 +331,10 @@ func (s *LicenseUserManagementService) CountOwnedLicenseUsers(userIDs, appIDs []
 
 // BatchUpdateLicenseUsers 批量操作终端用户。
 func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string, action string, value int) error {
-	affectedUsers := s.sessionAuthCacheUsersByIDs(userIDs)
-	var err error
+	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
+	if err != nil {
+		return err
+	}
 	switch action {
 	case "ban":
 		err = s.batchUpdateStatus(userIDs, models.UserStatusBanned)
@@ -520,13 +525,15 @@ func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error 
 	return nil
 }
 
-func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []string) []models.LicenseUser {
+func (s *LicenseUserManagementService) sessionAuthCacheUsersByIDs(userIDs []string) ([]models.LicenseUser, error) {
 	if len(userIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	var users []models.LicenseUser
-	_ = s.db.Select("user_id", "app_id", "username").Where("user_id IN ?", userIDs).Find(&users).Error
-	return users
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id IN ?", userIDs).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 func (s *LicenseUserManagementService) revokeUserSessions(userIDs []string) error {
