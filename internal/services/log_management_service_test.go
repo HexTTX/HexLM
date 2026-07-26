@@ -91,6 +91,34 @@ func TestLogPaginationQueriesUseScopedChronologicalIndexes(t *testing.T) {
 	}
 }
 
+func TestLogPaginationQueriesUseCrossApplicationChronologicalIndexes(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+
+	for _, test := range []struct {
+		table string
+		index string
+	}{
+		{"operation_logs", "idx_operation_logs_user_created"},
+		{"activation_logs", "idx_activation_logs_user_created"},
+		{"balance_logs", "idx_balance_logs_user_created"},
+		{"unbind_logs", "idx_unbind_logs_user_created"},
+		{"compensation_records", "idx_compensation_records_user_created"},
+		{"sales_records", "idx_sales_records_user_created"},
+	} {
+		t.Run(test.table, func(t *testing.T) {
+			var plan []struct{ Detail string }
+			require.NoError(t, db.Raw("EXPLAIN QUERY PLAN SELECT * FROM "+test.table+" WHERE user_id = ? ORDER BY created_at DESC LIMIT 20 OFFSET 40", "owner").Scan(&plan).Error)
+			details := make([]string, 0, len(plan))
+			for _, row := range plan {
+				details = append(details, row.Detail)
+			}
+			joined := strings.Join(details, " ")
+			require.Contains(t, joined, test.index)
+			require.NotContains(t, strings.ToUpper(joined), "TEMP B-TREE")
+		})
+	}
+}
+
 func TestNormalizeLogPageBoundsOffsetWork(t *testing.T) {
 	page, pageSize := normalizeLogPage(1_000_000, 20)
 	require.Equal(t, 501, page)

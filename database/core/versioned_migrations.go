@@ -347,6 +347,23 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 18:
+		switch {
+		case strings.Contains(normalized, "idx_operation_logs_user_created"):
+			return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_created")
+		case strings.Contains(normalized, "idx_activation_logs_user_created"):
+			return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_created")
+		case strings.Contains(normalized, "idx_balance_logs_user_created"):
+			return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_created")
+		case strings.Contains(normalized, "idx_unbind_logs_user_created"):
+			return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_created")
+		case strings.Contains(normalized, "idx_compensation_records_user_created"):
+			return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_created")
+		case strings.Contains(normalized, "idx_sales_records_user_created"):
+			return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_created")
+		case strings.Contains(normalized, "idx_script_error_user_created"):
+			return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_created")
+		}
 	case 16:
 		switch {
 		case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):

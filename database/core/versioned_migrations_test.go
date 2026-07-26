@@ -77,7 +77,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 17)
+	require.Len(t, records, 18)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -118,6 +118,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "queue_claim_indexes", records[15].Name)
 	require.EqualValues(t, 17, records[16].Version)
 	require.Equal(t, "scheduler_leases", records[16].Name)
+	require.EqualValues(t, 18, records[17].Version)
+	require.Equal(t, "cross_application_log_indexes", records[17].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
@@ -201,7 +203,7 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 
 	var records []SchemaMigration
 	require.NoError(t, first.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 17)
+	require.Len(t, records, 18)
 }
 
 func TestMySQLMigrationLockNameScopesByDatabase(t *testing.T) {
@@ -584,7 +586,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 17)
+	require.Len(t, migrations, 18)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -621,13 +623,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "queue_claim_indexes", migrations[15].Name)
 	require.EqualValues(t, 17, migrations[16].Version)
 	require.Equal(t, "scheduler_leases", migrations[16].Name)
+	require.EqualValues(t, 18, migrations[17].Version)
+	require.Equal(t, "cross_application_log_indexes", migrations[17].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 17)
+	require.Len(t, migrations, 18)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -664,6 +668,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "queue_claim_indexes", migrations[15].Name)
 	require.EqualValues(t, 17, migrations[16].Version)
 	require.Equal(t, "scheduler_leases", migrations[16].Name)
+	require.EqualValues(t, 18, migrations[17].Version)
+	require.Equal(t, "cross_application_log_indexes", migrations[17].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -705,7 +711,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 17)
+			require.Len(t, migrations, 18)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -720,7 +726,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 17)
+			require.Len(t, migrations, 18)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -751,13 +757,76 @@ func TestScheduledQueryIndexMigrationResourcesAreAvailableForAllDrivers(t *testi
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 17)
+			require.Len(t, migrations, 18)
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
 			require.Contains(t, migrations[13].SQL, "idx_cloud_pushes_status_scheduled_at")
 		})
 	}
+}
+
+func TestCrossApplicationLogIndexMigrationsExistForEveryDriver(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, 18)
+			migration := migrations[17]
+			require.EqualValues(t, 18, migration.Version)
+			require.Equal(t, "cross_application_log_indexes", migration.Name)
+			for _, index := range []string{
+				"idx_operation_logs_user_created",
+				"idx_activation_logs_user_created",
+				"idx_balance_logs_user_created",
+				"idx_unbind_logs_user_created",
+				"idx_compensation_records_user_created",
+				"idx_sales_records_user_created",
+				"idx_script_error_user_created",
+			} {
+				require.Contains(t, migration.SQL, index)
+			}
+		})
+	}
+}
+
+func TestCrossApplicationLogIndexMigrationAppliesAndSkipsAutoMigratedIndexes(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	indexes := []struct {
+		model interface{}
+		name  string
+	}{
+		{&models.OperationLog{}, "idx_operation_logs_user_created"},
+		{&models.ActivationLog{}, "idx_activation_logs_user_created"},
+		{&models.BalanceLog{}, "idx_balance_logs_user_created"},
+		{&models.UnbindLog{}, "idx_unbind_logs_user_created"},
+		{&models.CompensationRecord{}, "idx_compensation_records_user_created"},
+		{&models.SalesRecord{}, "idx_sales_records_user_created"},
+		{&models.ScriptErrorLog{}, "idx_script_error_user_created"},
+	}
+	require.NoError(t, db.AutoMigrate(
+		&models.OperationLog{},
+		&models.ActivationLog{},
+		&models.BalanceLog{},
+		&models.UnbindLog{},
+		&models.CompensationRecord{},
+		&models.SalesRecord{},
+		&models.ScriptErrorLog{},
+	))
+	for _, index := range indexes {
+		require.NoError(t, db.Migrator().DropIndex(index.model, index.name))
+	}
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	crossApplicationIndexMigration := []VersionedMigration{migrations[17]}
+	require.NoError(t, applyPendingVersionedMigrations(db, crossApplicationIndexMigration, "sqlite"))
+	for _, index := range indexes {
+		require.True(t, db.Migrator().HasIndex(index.model, index.name))
+	}
+	require.NoError(t, db.Where("version = ?", 18).Delete(&SchemaMigration{}).Error)
+	require.NoError(t, applyPendingVersionedMigrations(db, crossApplicationIndexMigration, "sqlite"))
 }
 
 func TestRequireVersionedMigrationStatusRejectsPendingMigrations(t *testing.T) {

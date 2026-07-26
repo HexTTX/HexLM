@@ -218,3 +218,17 @@ func TestScriptErrorLogReadsUseBoundedPaginationIndexesAndOneStatsQuery(t *testi
 	require.NoError(t, err)
 	require.Equal(t, int32(1), queryCount.Load())
 }
+
+func TestScriptErrorPaginationQueryUsesCrossApplicationChronologicalIndex(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw("EXPLAIN QUERY PLAN SELECT * FROM script_error_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 20 OFFSET 40", "owner").Scan(&plan).Error)
+	details := make([]string, 0, len(plan))
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	joined := strings.Join(details, " ")
+	require.Contains(t, joined, "idx_script_error_user_created")
+	require.NotContains(t, strings.ToUpper(joined), "TEMP B-TREE")
+}
