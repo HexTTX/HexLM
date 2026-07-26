@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 
 	"hexlm/database/core"
@@ -48,8 +49,8 @@ func NewAdminAgentService(db ...*gorm.DB) *AdminAgentService {
 }
 
 // ListAgents 查询代理商列表和总数。
-func (s *AdminAgentService) ListAgents(params AdminAgentListParams) ([]models.Agent, int64, error) {
-	query := s.db.Model(&models.Agent{}).Where("user_id = ?", params.UserID)
+func (s *AdminAgentService) ListAgents(ctx context.Context, params AdminAgentListParams) ([]models.Agent, int64, error) {
+	query := s.db.WithContext(ctx).Model(&models.Agent{}).Where("user_id = ?", params.UserID)
 	if params.Status != "" && params.Status != "all" {
 		query = query.Where("status = ?", params.Status)
 	}
@@ -78,21 +79,22 @@ func (s *AdminAgentService) ListAgents(params AdminAgentListParams) ([]models.Ag
 }
 
 // GetStats 获取代理商统计。
-func (s *AdminAgentService) GetStats(userID string) (AdminAgentStats, error) {
+func (s *AdminAgentService) GetStats(ctx context.Context, userID string) (AdminAgentStats, error) {
 	var stats AdminAgentStats
-	if err := s.db.Model(&models.Agent{}).Where("user_id = ?", userID).Count(&stats.Total).Error; err != nil {
+	db := s.db.WithContext(ctx)
+	if err := db.Model(&models.Agent{}).Where("user_id = ?", userID).Count(&stats.Total).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusActive).Count(&stats.Active).Error; err != nil {
+	if err := db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusActive).Count(&stats.Active).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusInactive).Count(&stats.Inactive).Error; err != nil {
+	if err := db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusInactive).Count(&stats.Inactive).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusPending).Count(&stats.Pending).Error; err != nil {
+	if err := db.Model(&models.Agent{}).Where("user_id = ? AND status = ?", userID, models.AgentStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.Agent{}).Where("user_id = ?", userID).
+	if err := db.Model(&models.Agent{}).Where("user_id = ?", userID).
 		Select("COALESCE(SUM(total_sales), 0)").Scan(&stats.TotalSales).Error; err != nil {
 		return stats, err
 	}

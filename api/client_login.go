@@ -332,7 +332,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			"balance_time":       user.BalanceTime,
 			"balance_points":     user.BalancePoints,
 			"heartbeat_interval": app.HeartbeatInterval,
-			"announcements":      getLoginAnnouncements(app.AppID),
+			"announcements":      getLoginAnnouncements(c.Request.Context(), app.AppID),
 		},
 	})
 }
@@ -542,7 +542,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 			"balance_time":       user.BalanceTime,
 			"balance_points":     user.BalancePoints,
 			"heartbeat_interval": app.HeartbeatInterval,
-			"announcements":      getLoginAnnouncements(app.AppID),
+			"announcements":      getLoginAnnouncements(c.Request.Context(), app.AppID),
 		},
 	})
 }

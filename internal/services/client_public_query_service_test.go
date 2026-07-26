@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestClientPublicQueryServiceGetLoginAnnouncementsFiltersAndOrders(t *testin
 	}
 	require.NoError(t, db.Create(&items).Error)
 
-	result := service.GetLoginAnnouncements(appID, now)
+	result := service.GetLoginAnnouncements(context.Background(), appID, now)
 	require.Len(t, result, 3)
 	require.Equal(t, "high-new", result[0].Title)
 	require.Equal(t, "high-old", result[1].Title)
@@ -68,7 +69,7 @@ func TestClientPublicQueryServiceGetLoginAnnouncementsLimitsToFive(t *testing.T)
 		}).Error)
 	}
 
-	result := service.GetLoginAnnouncements(appID, now)
+	result := service.GetLoginAnnouncements(context.Background(), appID, now)
 	require.Len(t, result, 5)
 	require.Equal(t, 6, result[0].Priority)
 	require.Equal(t, 2, result[4].Priority)
@@ -89,13 +90,13 @@ func TestClientPublicQueryServiceFindLatestClientVersionFiltersPlatform(t *testi
 	}
 	require.NoError(t, db.Create(&versions).Error)
 
-	windowsVersion, err := service.FindLatestClientVersion(appID, "windows")
+	windowsVersion, err := service.FindLatestClientVersion(context.Background(), appID, "windows")
 	require.NoError(t, err)
 	require.Equal(t, "1.1.0", windowsVersion.Version)
 	require.True(t, windowsVersion.ForceUpdate)
 	require.Equal(t, "1.0.0", windowsVersion.MinVersion)
 
-	allVersion, err := service.FindLatestClientVersion(appID, "all")
+	allVersion, err := service.FindLatestClientVersion(context.Background(), appID, "all")
 	require.NoError(t, err)
 	require.Equal(t, "1.2.0", allVersion.Version)
 }
@@ -104,6 +105,15 @@ func TestClientPublicQueryServiceFindLatestClientVersionReturnsNotFound(t *testi
 	db := setupClientPublicQueryServiceTestDB(t)
 	service := NewClientPublicQueryService(db)
 
-	_, err := service.FindLatestClientVersion("missing-app", "windows")
+	_, err := service.FindLatestClientVersion(context.Background(), "missing-app", "windows")
 	require.True(t, errors.Is(err, ErrClientVersionNotFound))
+}
+
+func TestClientPublicQueryServiceFindLatestVersionHonorsCanceledContext(t *testing.T) {
+	service := NewClientPublicQueryService(setupClientPublicQueryServiceTestDB(t))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := service.FindLatestClientVersion(ctx, "app-public", "windows")
+	require.ErrorIs(t, err, context.Canceled)
 }

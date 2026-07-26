@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -23,13 +24,13 @@ func NewClientPublicQueryService(db ...*gorm.DB) *ClientPublicQueryService {
 }
 
 // GetLoginAnnouncements 获取登录触发公告。保持旧行为：查询失败时返回空列表，不阻断登录主流程。
-func (s *ClientPublicQueryService) GetLoginAnnouncements(appID string, now time.Time) []models.Announcement {
+func (s *ClientPublicQueryService) GetLoginAnnouncements(ctx context.Context, appID string, now time.Time) []models.Announcement {
 	if now.IsZero() {
 		now = time.Now()
 	}
 
 	var announcements []models.Announcement
-	err := s.db.Where("app_id = ? AND status = ? AND trigger_type = ?",
+	err := s.db.WithContext(ctx).Where("app_id = ? AND status = ? AND trigger_type = ?",
 		appID, models.AnnouncementStatusPublished, "login").
 		Where("expires_at IS NULL OR expires_at > ?", now).
 		Order("priority DESC, published_at DESC").
@@ -43,9 +44,9 @@ func (s *ClientPublicQueryService) GetLoginAnnouncements(appID string, now time.
 }
 
 // FindLatestClientVersion 按平台查找客户端可用最新版本。
-func (s *ClientPublicQueryService) FindLatestClientVersion(appID, platform string) (*models.AppVersion, error) {
+func (s *ClientPublicQueryService) FindLatestClientVersion(ctx context.Context, appID, platform string) (*models.AppVersion, error) {
 	var latestVersion models.AppVersion
-	query := s.db.Where("app_id = ? AND status = ?", appID, models.AppVersionStatusActive)
+	query := s.db.WithContext(ctx).Where("app_id = ? AND status = ?", appID, models.AppVersionStatusActive)
 	if platform != "all" {
 		query = query.Where("platform IN (?, ?)", "all", platform)
 	}

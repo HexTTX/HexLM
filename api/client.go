@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -75,8 +76,8 @@ func checkRateLimitWithKey(c *gin.Context, key string, rate time.Duration, burst
 }
 
 // getLoginAnnouncements 获取登录触发的公告
-func getLoginAnnouncements(appID string) []models.Announcement {
-	return serviceProvider().ClientPublicQuery().GetLoginAnnouncements(appID, time.Now())
+func getLoginAnnouncements(ctx context.Context, appID string) []models.Announcement {
+	return serviceProvider().ClientPublicQuery().GetLoginAnnouncements(ctx, appID, time.Now())
 }
 
 // ========== 鉴权方式查询 ==========
@@ -262,7 +263,7 @@ func ClientCheckVersion(c *gin.Context) {
 	}
 	platform := c.DefaultQuery("platform", "all")
 
-	latestVersion, err := serviceProvider().ClientPublicQuery().FindLatestClientVersion(app.AppID, platform)
+	latestVersion, err := serviceProvider().ClientPublicQuery().FindLatestClientVersion(c.Request.Context(), app.AppID, platform)
 	if err != nil {
 		if !errors.Is(err, services.ErrClientVersionNotFound) {
 			kit.SystemError(c)

@@ -65,7 +65,7 @@ func GetAgents(c *gin.Context) {
 		keyword = kit.SanitizeSearchKeyword(keyword)
 	}
 
-	agents, total, err := serviceProvider().AdminAgent().ListAgents(services.AdminAgentListParams{
+	agents, total, err := serviceProvider().AdminAgent().ListAgents(c.Request.Context(), services.AdminAgentListParams{
 		UserID:   userID,
 		Status:   status,
 		Level:    level,
@@ -88,7 +88,7 @@ func GetAgents(c *gin.Context) {
 func GetAgentStats(c *gin.Context) {
 	userID, _ := getUserID(c)
 
-	stats, err := serviceProvider().AdminAgent().GetStats(userID)
+	stats, err := serviceProvider().AdminAgent().GetStats(c.Request.Context(), userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询代理商统计失败"})
 		return

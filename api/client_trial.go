@@ -126,7 +126,7 @@ func ClientTrialLogin(c *gin.Context) {
 			"balance_time":       user.BalanceTime,
 			"balance_points":     user.BalancePoints,
 			"heartbeat_interval": app.HeartbeatInterval,
-			"announcements":      getLoginAnnouncements(app.AppID),
+			"announcements":      getLoginAnnouncements(c.Request.Context(), app.AppID),
 			"trial_user":         true,
 		},
 	})

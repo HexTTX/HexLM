@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func TestAdminAgentServiceListAndStats(t *testing.T) {
 		{AgentID: "agent-other", UserID: "other-admin", Name: "Other", Username: "agent_other", Status: models.AgentStatusInactive, Level: models.AgentLevelGold, TotalSales: 999},
 	}).Error)
 
-	agents, total, err := service.ListAgents(AdminAgentListParams{
+	agents, total, err := service.ListAgents(context.Background(), AdminAgentListParams{
 		UserID:   "admin-agent",
 		Status:   models.AgentStatusActive,
 		Level:    models.AgentLevelGold,
@@ -53,13 +54,22 @@ func TestAdminAgentServiceListAndStats(t *testing.T) {
 	require.Len(t, agents, 1)
 	require.Equal(t, "agent-list-1", agents[0].AgentID)
 
-	stats, err := service.GetStats("admin-agent")
+	stats, err := service.GetStats(context.Background(), "admin-agent")
 	require.NoError(t, err)
 	require.Equal(t, int64(2), stats.Total)
 	require.Equal(t, int64(1), stats.Active)
 	require.Equal(t, int64(0), stats.Inactive)
 	require.Equal(t, int64(1), stats.Pending)
 	require.Equal(t, 150.0, stats.TotalSales)
+}
+
+func TestAdminAgentServiceListAgentsHonorsCanceledContext(t *testing.T) {
+	service := NewAdminAgentService(setupAdminAgentServiceTestDB(t))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _, err := service.ListAgents(ctx, AdminAgentListParams{UserID: "admin-agent", Page: 1, PageSize: 20})
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestAdminAgentServiceUsernameConflictCreateAndUpdate(t *testing.T) {
