@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
 import {
     Dialog,
     DialogContent,
@@ -282,8 +283,10 @@ const showHelp = () => {
             :disabled="!appStore.currentAppId"
         >
             <template #filters>
+                <Label for="reset-status-filter" class="sr-only">筛选换机状态</Label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ResetStatusFilter">
                     <SelectTrigger
+                        id="reset-status-filter"
                         data-testid="reset-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选换机状态"

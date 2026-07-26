@@ -73,6 +73,8 @@ describe('UserResetPasswordDialog', () => {
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('直接重置')
     expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.find('#license-user-reset-password').exists()).toBe(true)
+    expect(wrapper.find('label[for="license-user-reset-password"]').exists()).toBe(true)
 
     const passwordInput = wrapper.get('[data-testid="license-user-reset-password"]')
     expect(passwordInput.attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')

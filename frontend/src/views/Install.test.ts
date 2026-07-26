@@ -133,6 +133,17 @@ describe('Install', () => {
     expect(footer.classes()).toEqual(expect.arrayContaining(['mt-6', 'text-center', 'text-slate-400', 'dark:text-white/30', 'text-xs']))
   })
 
+  it('associates the admin password label with its input', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const passwordInput = adminPasswordInput(wrapper)
+    const passwordLabel = wrapper.get('[data-testid="install-admin-password-label"]')
+
+    expect(passwordInput.attributes('id')).toBe('install-admin-password')
+    expect(passwordLabel.attributes('for')).toBe('install-admin-password')
+  })
+
   it('uses the themed install scrollbar instead of the browser default scrollbar', async () => {
     const wrapper = mountInstall()
     await flushPromises()

@@ -1044,8 +1044,10 @@ const exportCards = async () => {
             mobile-inline-controls
         >
             <template #filters>
+                <Label for="card-status-filter" class="sr-only">筛选卡密状态</Label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
                     <SelectTrigger
+                        id="card-status-filter"
                         data-testid="card-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选卡密状态"
@@ -1272,9 +1274,9 @@ const exportCards = async () => {
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
+                                <Label for="license-card-generate-type" :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Select v-model="generateForm.type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-card-generate-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1285,9 +1287,9 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">用途类型</Label>
+                                <Label for="license-card-generate-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="generateForm.usage_type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-card-generate-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1299,16 +1301,16 @@ const exportCards = async () => {
                         </div>
                         <div class="grid gap-2 sm:grid-cols-[132px_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">生成数量</Label>
-                                <Input type="number" v-model.number="generateForm.count" min="1" max="1000" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-generate-count" :class="dialogFieldLabelClass">生成数量</Label>
+                                <Input id="license-card-generate-count" type="number" v-model.number="generateForm.count" min="1" max="1000" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">卡密前缀</Label>
-                                <Input v-model="generateForm.prefix" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
+                                <Label for="license-card-generate-prefix" :class="dialogFieldLabelClass">卡密前缀</Label>
+                                <Input id="license-card-generate-prefix" v-model="generateForm.prefix" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">有效期（天）</Label>
-                                <Input type="number" v-model.number="generateForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-generate-expires-days" :class="dialogFieldLabelClass">有效期（天）</Label>
+                                <Input id="license-card-generate-expires-days" type="number" v-model.number="generateForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
@@ -1378,9 +1380,9 @@ const exportCards = async () => {
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">卡密信息</p>
                     <div class="space-y-3">
                         <div class="space-y-1.5">
-                            <Label :class="dialogFieldLabelClass">卡密码 *</Label>
+                            <Label for="license-card-create-code" :class="dialogFieldLabelClass">卡密码 *</Label>
                             <div class="flex gap-2">
-                                <Input v-model="createForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input id="license-card-create-code" v-model="createForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" @click="generateCardCode">
                                     <CreditCard class="w-3.5 h-3.5" />
                                 </Button>
@@ -1389,9 +1391,9 @@ const exportCards = async () => {
                         </div>
                         <div data-testid="card-create-fields" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
+                                <Label for="license-card-create-type" :class="dialogFieldLabelClass">卡密类型</Label>
                                 <Select v-model="createForm.type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-card-create-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1402,9 +1404,9 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">用途类型</Label>
+                                <Label for="license-card-create-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="createForm.usage_type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-card-create-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1414,8 +1416,8 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div data-testid="card-create-expiry-field" class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">有效期（天）</Label>
-                                <Input type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-create-expires-days" :class="dialogFieldLabelClass">有效期（天）</Label>
+                                <Input id="license-card-create-expires-days" type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
@@ -1548,17 +1550,17 @@ const exportCards = async () => {
                         <p class="hidden text-xs font-semibold text-muted-foreground sm:block">编辑信息</p>
                         <div data-testid="card-detail-edit-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-3">
                             <div class="space-y-1.5 sm:col-span-3">
-                                <Label :class="dialogFieldLabelClass">卡密码</Label>
-                                <Input v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
+                                <Label for="license-card-detail-code" :class="dialogFieldLabelClass">卡密码</Label>
+                                <Input id="license-card-detail-code" v-model="detailEditForm.code" placeholder="请输入卡密码" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Input v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-detail-type" :class="dialogFieldLabelClass">卡密类型</Label>
+                                <Input id="license-card-detail-type" v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">用途类型</Label>
+                                <Label for="license-card-detail-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
                                 <Select v-model="detailEditForm.usage_type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-card-detail-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1569,24 +1571,24 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">时长（分钟）</Label>
-                                <Input type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-detail-time-value" :class="dialogFieldLabelClass">时长（分钟）</Label>
+                                <Input id="license-card-detail-time-value" type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">点数</Label>
-                                <Input type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-detail-points-value" :class="dialogFieldLabelClass">点数</Label>
+                                <Input id="license-card-detail-points-value" type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">解绑配额</Label>
-                                <Input type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-detail-unbind-quota" :class="dialogFieldLabelClass">解绑配额</Label>
+                                <Input id="license-card-detail-unbind-quota" type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label :class="dialogFieldLabelClass">有效期</Label>
-                                <Input type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-card-detail-expires-at" :class="dialogFieldLabelClass">有效期</Label>
+                                <Input id="license-card-detail-expires-at" type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5 sm:col-span-3">
-                                <Label :class="dialogFieldLabelClass">备注</Label>
-                                <Textarea v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md sm:h-[60px]', dialogTextareaClass]" />
+                                <Label for="license-card-detail-remark" :class="dialogFieldLabelClass">备注</Label>
+                                <Textarea id="license-card-detail-remark" v-model="detailEditForm.remark" rows="3" placeholder="备注" :class="['w-full min-w-0 rounded-md sm:h-[60px]', dialogTextareaClass]" />
                             </div>
                         </div>
                         <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">

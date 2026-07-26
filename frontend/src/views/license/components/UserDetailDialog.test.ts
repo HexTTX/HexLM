@@ -138,6 +138,17 @@ describe('UserDetailDialog', () => {
     const wrapper = mountDetailDialog({ isEditMode: true })
     const inputs = wrapper.findAll('input')
 
+    for (const id of [
+      'license-user-detail-email',
+      'license-user-detail-vip-level',
+      'license-user-detail-balance-time',
+      'license-user-detail-balance-points',
+      'license-user-detail-unbind-quota'
+    ]) {
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+      expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
+    }
+
     expect(wrapper.text()).toContain('编辑用户')
     expect(wrapper.text()).toContain('编辑信息')
     expect(wrapper.get('[data-testid="user-detail-edit-grid"]').classes()).toEqual(expect.arrayContaining([

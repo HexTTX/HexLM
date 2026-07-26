@@ -51,6 +51,18 @@ describe('UserCreateDialog', () => {
     expect(wrapper.text()).toContain('初始权益')
     expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
 
+    for (const id of [
+      'license-user-create-username',
+      'license-user-create-email',
+      'license-user-create-password',
+      'license-user-create-vip-level',
+      'license-user-create-balance-time',
+      'license-user-create-balance-points'
+    ]) {
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+      expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
+    }
+
     await wrapper.get('input[placeholder="3-50位字符"]').setValue('alpha')
     await wrapper.get('input[placeholder="可选"]').setValue('alpha@example.com')
     const passwordInput = wrapper.get('[data-testid="license-user-create-password"]')

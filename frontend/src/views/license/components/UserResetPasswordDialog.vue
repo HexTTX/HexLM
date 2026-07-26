@@ -106,11 +106,11 @@ const passwordModel = computed({
                         <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">密码设置</p>
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:border-0 md:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
                             <div class="flex items-center justify-between">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
+                                <Label for="license-user-reset-password" class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
                                 <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </div>
                             <div class="mt-1.5 flex gap-2">
-                                <Input v-model="passwordModel" data-testid="license-user-reset-password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input id="license-user-reset-password" v-model="passwordModel" data-testid="license-user-reset-password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" aria-label="生成随机密码" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>

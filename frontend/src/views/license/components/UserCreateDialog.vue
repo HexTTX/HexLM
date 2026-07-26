@@ -85,25 +85,25 @@ const balancePointsModel = computed({
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <div class="flex items-center justify-between">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">用户名 *</Label>
+                                    <Label for="license-user-create-username" class="block text-xs font-bold opacity-70 uppercase">用户名 *</Label>
                                     <span class="text-[10px] text-muted-foreground">{{ username.length }}/50</span>
                                 </div>
-                                <Input v-model="usernameModel" placeholder="3-50位字符" maxlength="50" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Input id="license-user-create-username" v-model="usernameModel" placeholder="3-50位字符" maxlength="50" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
                                 <div class="flex items-center justify-between">
-                                    <Label class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
+                                    <Label for="license-user-create-email" class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
                                 </div>
-                                <Input v-model="emailModel" type="email" placeholder="可选" maxlength="128" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Input id="license-user-create-email" v-model="emailModel" type="email" placeholder="可选" maxlength="128" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                         <div class="space-y-1.5">
                             <div class="flex items-center justify-between">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">密码 *</Label>
+                                <Label for="license-user-create-password" class="block text-xs font-bold opacity-70 uppercase">密码 *</Label>
                                 <span class="text-[10px] text-muted-foreground">{{ accountPasswordPolicyHint }}</span>
                             </div>
                             <div class="flex gap-2">
-                                <Input v-model="passwordModel" data-testid="license-user-create-password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
+                                <Input id="license-user-create-password" v-model="passwordModel" data-testid="license-user-create-password" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md font-mono flex-1', dialogInputClass]" />
                                 <Button variant="outline" size="sm" class="h-9 px-3" @click="emit('generate-password')">
                                     <RefreshCw class="w-3.5 h-3.5" />
                                 </Button>
@@ -120,16 +120,16 @@ const balancePointsModel = computed({
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">初始权益</p>
                     <div class="grid gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">VIP等级</Label>
-                            <Input v-model="vipLevelModel" type="number" min="0" max="3" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="license-user-create-vip-level" class="block text-xs font-bold opacity-70 uppercase">VIP等级</Label>
+                            <Input id="license-user-create-vip-level" v-model="vipLevelModel" type="number" min="0" max="3" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">时长(分钟)</Label>
-                            <Input v-model="balanceTimeModel" type="number" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="license-user-create-balance-time" class="block text-xs font-bold opacity-70 uppercase">时长(分钟)</Label>
+                            <Input id="license-user-create-balance-time" v-model="balanceTimeModel" type="number" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">点数</Label>
-                            <Input v-model="balancePointsModel" type="number" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="license-user-create-balance-points" class="block text-xs font-bold opacity-70 uppercase">点数</Label>
+                            <Input id="license-user-create-balance-points" v-model="balancePointsModel" type="number" min="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">

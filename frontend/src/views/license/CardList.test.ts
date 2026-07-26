@@ -618,6 +618,15 @@ describe('CardList', () => {
     expect(wrapper.get('[data-testid="card-create-fields"]').classes()).toContain('sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_132px]')
     expect(wrapper.get('[data-testid="card-create-expiry-field"]').text()).toContain('有效期（天）')
     expect(wrapper.get('[data-testid="card-create-dialog"]').text()).not.toContain('有效期设置')
+    for (const id of [
+      'license-card-create-code',
+      'license-card-create-type',
+      'license-card-create-usage-type',
+      'license-card-create-expires-days'
+    ]) {
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+      expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
+    }
 
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-1111-2222-3333')
     await exactButtonByText(wrapper, '创建').trigger('click')

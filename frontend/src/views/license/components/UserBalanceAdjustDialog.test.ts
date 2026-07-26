@@ -43,6 +43,8 @@ describe('UserBalanceAdjustDialog', () => {
     expect(wrapper.text()).toContain('扣除时长')
     expect(wrapper.text()).toContain('将对 3 个用户执行扣除操作')
     expect(wrapper.text()).toContain('扣除后用户剩余时长将减少')
+    expect(wrapper.find('#license-user-balance-adjust-amount').exists()).toBe(true)
+    expect(wrapper.find('label[for="license-user-balance-adjust-amount"]').exists()).toBe(true)
 
     await exactButtonByText(wrapper, '点数').trigger('click')
     await wrapper.get('input[placeholder="请输入扣除数量"]').setValue('12')

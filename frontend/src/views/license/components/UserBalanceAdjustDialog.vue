@@ -117,7 +117,7 @@ const setAmount = (value: string | number) => {
                 </div>
                 <div data-testid="user-balance-adjust-action-row" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-2 sm:flex sm:flex-row sm:items-end sm:gap-4 sm:space-y-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
                     <div class="max-w-[220px] space-y-1.5">
-                        <Label class="block text-xs font-bold opacity-70 uppercase">
+                        <Label for="license-user-balance-adjust-amount" class="block text-xs font-bold opacity-70 uppercase">
                             {{ actionLabel }}{{ balanceType === 'time' ? '时长（分钟）' : '点数' }}
                         </Label>
                         <Input
@@ -125,6 +125,7 @@ const setAmount = (value: string | number) => {
                             :model-value="amount"
                             @update:model-value="setAmount"
                             :min="1"
+                            id="license-user-balance-adjust-amount"
                             :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]"
                             :placeholder="`请输入${actionLabel}数量`"
                         />

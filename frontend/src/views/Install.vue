@@ -313,8 +313,8 @@ onMounted(() => {
               <Input v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
             </div>
             <div data-testid="install-admin-password-field" class="space-y-1.5">
-              <Label data-testid="install-admin-password-label" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-              <Input v-model="form.admin_password" type="password" data-testid="install-admin-password" maxlength="16" :class="installInputClass" />
+              <Label data-testid="install-admin-password-label" for="install-admin-password" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+              <Input id="install-admin-password" v-model="form.admin_password" type="password" data-testid="install-admin-password" maxlength="16" :class="installInputClass" />
               <p data-testid="install-admin-password-hint" class="text-[11px] leading-snug text-slate-500 dark:text-white/50">{{ accountPasswordPolicyHint }}</p>
             </div>
           </div>

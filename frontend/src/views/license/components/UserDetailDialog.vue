@@ -120,19 +120,19 @@ const unbindQuotaModel = computed({
                             <div data-testid="user-detail-benefits-panel" class="flex min-h-[132px] flex-col rounded-lg border border-border/60 bg-muted/10 p-3 sm:min-h-0 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 lg:min-h-0 lg:border-y-0 lg:border-r-0 lg:border-l lg:px-0 lg:py-0 lg:pl-6 max-sm:min-h-0">
                                 <div data-testid="user-detail-benefits-grid" class="space-y-1.5 text-sm max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-4 max-sm:gap-y-2 max-sm:space-y-0 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:gap-y-4 lg:space-y-0">
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1">
-                                        <Label class="text-xs text-muted-foreground">免费配额</Label>
+                                        <span class="text-xs text-muted-foreground">免费配额</span>
                                         <p class="truncate text-right font-bold text-purple-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.unbind_quota ?? 0 }} 次</p>
                                     </div>
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1 max-sm:col-start-1 max-sm:row-start-2">
-                                        <Label class="text-xs text-muted-foreground">登录次数</Label>
+                                        <span class="text-xs text-muted-foreground">登录次数</span>
                                         <p class="truncate text-right font-bold lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.login_count || 0 }} 次</p>
                                     </div>
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1 max-sm:col-start-2 max-sm:row-start-1">
-                                        <Label class="text-xs text-muted-foreground">剩余时长</Label>
+                                        <span class="text-xs text-muted-foreground">剩余时长</span>
                                         <p class="truncate text-right font-bold text-blue-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ formatTime(user.balance_time) }}</p>
                                     </div>
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1 max-sm:col-start-2 max-sm:row-start-2">
-                                        <Label class="text-xs text-muted-foreground">剩余点数</Label>
+                                        <span class="text-xs text-muted-foreground">剩余点数</span>
                                         <p class="truncate text-right font-bold text-green-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.balance_points }} 点</p>
                                     </div>
                                 </div>
@@ -143,11 +143,11 @@ const unbindQuotaModel = computed({
                             <div data-testid="user-detail-device-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 lg:pt-3 max-sm:px-2.5 max-sm:pb-2.5">
                                 <div data-testid="user-detail-device-grid" class="grid grid-cols-2 gap-4 text-sm max-sm:gap-x-4 max-sm:gap-y-2 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:gap-y-3">
                                     <div data-testid="user-detail-device-binding-device" class="flex min-w-0 items-baseline justify-between gap-2">
-                                        <Label class="shrink-0 text-xs text-muted-foreground">绑定设备</Label>
+                                        <span class="shrink-0 text-xs text-muted-foreground">绑定设备</span>
                                         <p class="min-w-0 truncate text-right font-mono text-xs lg:text-sm lg:font-normal lg:text-foreground">{{ user.device_id || '未绑定' }}</p>
                                     </div>
                                     <div data-testid="user-detail-device-last-login-ip" class="min-w-0 space-y-1 lg:flex lg:items-baseline lg:justify-between lg:gap-4 lg:space-y-0">
-                                        <Label class="text-xs text-muted-foreground">最后登录IP</Label>
+                                        <span class="text-xs text-muted-foreground">最后登录IP</span>
                                         <IPLocationText
                                             :ip="user.last_login_ip"
                                             :location="user.last_login_location"
@@ -156,19 +156,19 @@ const unbindQuotaModel = computed({
                                         />
                                     </div>
                                     <div data-testid="user-detail-device-today-unbind" class="flex min-w-0 items-baseline justify-between gap-2">
-                                        <Label class="shrink-0 text-xs text-muted-foreground">今日转绑</Label>
+                                        <span class="shrink-0 text-xs text-muted-foreground">今日转绑</span>
                                         <p class="min-w-0 truncate text-right font-bold lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.unbind_count_today ?? 0 }} 次</p>
                                     </div>
                                     <div data-testid="user-detail-device-admin-unbind" class="flex min-w-0 items-baseline justify-between gap-2">
-                                        <Label class="shrink-0 text-xs text-muted-foreground">强制解绑</Label>
+                                        <span class="shrink-0 text-xs text-muted-foreground">强制解绑</span>
                                         <p class="min-w-0 truncate text-right font-bold text-orange-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.admin_unbind_count ?? 0 }} 次</p>
                                     </div>
                                     <div data-testid="user-detail-device-created-at" class="min-w-0 space-y-1 lg:flex lg:items-baseline lg:justify-between lg:gap-4 lg:space-y-0">
-                                        <Label class="text-xs text-muted-foreground lg:shrink-0">注册时间</Label>
+                                        <span class="text-xs text-muted-foreground lg:shrink-0">注册时间</span>
                                         <p class="truncate lg:min-w-0 lg:text-right lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ formatDateTime(user.created_at) }}</p>
                                     </div>
                                     <div data-testid="user-detail-device-last-login" class="min-w-0 space-y-1 lg:flex lg:items-baseline lg:justify-between lg:gap-4 lg:space-y-0">
-                                        <Label class="text-xs text-muted-foreground lg:shrink-0">最后登录</Label>
+                                        <span class="text-xs text-muted-foreground lg:shrink-0">最后登录</span>
                                         <p class="truncate lg:min-w-0 lg:text-right lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
                                     </div>
                                 </div>
@@ -185,13 +185,13 @@ const unbindQuotaModel = computed({
                         <p class="hidden text-xs font-semibold text-muted-foreground sm:block lg:mb-3">编辑信息</p>
                         <div data-testid="user-detail-edit-grid" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-5 lg:gap-y-3">
                             <div class="space-y-1.5 lg:col-span-2">
-                                <Label class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">邮箱</Label>
-                                <Input v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-user-detail-email" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">邮箱</Label>
+                                <Input id="license-user-detail-email" v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">VIP等级</Label>
+                                <Label for="license-user-detail-vip-level" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">VIP等级</Label>
                                 <Select v-model="vipLevelModel">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                    <SelectTrigger id="license-user-detail-vip-level" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue :placeholder="vipLabels[editForm.vip_level] || '普通用户'" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -203,16 +203,16 @@ const unbindQuotaModel = computed({
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">剩余时长 (分钟)</Label>
-                                <Input type="number" v-model.number="balanceTimeModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-user-detail-balance-time" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">剩余时长 (分钟)</Label>
+                                <Input id="license-user-detail-balance-time" type="number" v-model.number="balanceTimeModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">剩余点数</Label>
-                                <Input type="number" v-model.number="balancePointsModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-user-detail-balance-points" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">剩余点数</Label>
+                                <Input id="license-user-detail-balance-points" type="number" v-model.number="balancePointsModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">免费配额</Label>
-                                <Input type="number" v-model.number="unbindQuotaModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="license-user-detail-unbind-quota" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">免费配额</Label>
+                                <Input id="license-user-detail-unbind-quota" type="number" v-model.number="unbindQuotaModel" placeholder="0" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                         <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400 sm:hidden">

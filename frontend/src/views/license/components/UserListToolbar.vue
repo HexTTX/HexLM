@@ -334,8 +334,10 @@ function toggleManageMode() {
                     @update:model-value="emit('update:searchQuery', String($event))"
                 />
             </div>
+            <Label for="user-status-filter" class="sr-only">筛选用户状态</Label>
             <Select :model-value="statusFilter" @update:model-value="value => emit('update:statusFilter', value as UserStatusFilter)">
                 <SelectTrigger
+                    id="user-status-filter"
                     data-testid="user-status-filter-select"
                     class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                     aria-label="筛选用户状态"
