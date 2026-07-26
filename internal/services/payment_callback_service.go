@@ -91,31 +91,14 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	}()
 
 	beforeStatus := order.Status
-	updated, err := s.markPaymentOrderPaid(tx, &order, notification.TradeNo, paidAt)
+	processed, err := s.processPaymentSuccessTransaction(tx, &order, notification, beforeStatus, paidAt, autoDeliver)
 	if err != nil {
 		tx.Rollback()
 		return err
 	}
-	if !updated {
+	if !processed {
 		tx.Rollback()
 		return nil
-	}
-
-	if err := s.writePaymentAuditLog(tx, &order, beforeStatus, notification); err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	if autoDeliver && order.UserID != "" {
-		delivered, err := s.autoDeliverPaymentOrder(tx, &order)
-		if err != nil {
-			tx.Rollback()
-			return err
-		}
-		if !delivered {
-			tx.Rollback()
-			return nil
-		}
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -131,6 +114,21 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	))
 
 	return nil
+}
+
+func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, order *models.Order, notification *payment.PaymentNotification, beforeStatus string, paidAt *time.Time, autoDeliver bool) (bool, error) {
+	updated, err := s.markPaymentOrderPaid(tx, order, notification.TradeNo, paidAt)
+	if err != nil || !updated {
+		return updated, err
+	}
+
+	if err := s.writePaymentAuditLog(tx, order, beforeStatus, notification); err != nil {
+		return false, err
+	}
+	if !autoDeliver || order.UserID == "" {
+		return true, nil
+	}
+	return s.autoDeliverPaymentOrder(tx, order)
 }
 
 func (s *PaymentCallbackService) shouldProcessPaymentSuccess(notification *payment.PaymentNotification, order *models.Order) (bool, error) {
