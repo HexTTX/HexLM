@@ -7,6 +7,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // CloudConfigFilters 云配置筛选条件。
@@ -156,7 +157,7 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string) ([]models.CloudConfig, error) {
 	query := s.db.Where("app_id = ? AND status = ?", appID, "active")
 	if key != "" {
-		query = query.Where("`key` = ?", key)
+		query = query.Where(clause.Eq{Column: clause.Column{Name: "key"}, Value: key})
 	}
 
 	var configs []models.CloudConfig
@@ -169,7 +170,9 @@ func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string)
 // GetActiveClientCloudConfigByKey 查询客户端可用单个云配置。
 func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key string) (*models.CloudConfig, error) {
 	var cfg models.CloudConfig
-	if err := s.db.Where("app_id = ? AND `key` = ? AND status = ?", appID, key, "active").First(&cfg).Error; err != nil {
+	if err := s.db.Where("app_id = ? AND status = ?", appID, "active").
+		Where(clause.Eq{Column: clause.Column{Name: "key"}, Value: key}).
+		First(&cfg).Error; err != nil {
 		return nil, err
 	}
 	return &cfg, nil

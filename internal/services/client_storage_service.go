@@ -11,10 +11,15 @@ import (
 )
 
 const (
-	ClientStorageMaxValueSize      = int64(65536)
-	ClientStorageMaxTotalSize      = int64(1048576)
-	clientStorageKeyScopeCondition = "app_id = ? AND license_user_id = ? AND `key` = ?"
+	ClientStorageMaxValueSize   = int64(65536)
+	ClientStorageMaxTotalSize   = int64(1048576)
+	clientStorageScopeCondition = "app_id = ? AND license_user_id = ?"
 )
+
+func clientStorageKeyScopeQuery(db *gorm.DB, appID, licenseUserID, key string) *gorm.DB {
+	return db.Where(clientStorageScopeCondition, appID, licenseUserID).
+		Where(clause.Eq{Column: clause.Column{Name: "key"}, Value: key})
+}
 
 var (
 	ErrClientStorageNotFound      = errors.New("client storage not found")
@@ -82,7 +87,8 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 	if err := s.withWriteTransaction(input.AppID, input.LicenseUserID, func(tx *gorm.DB) error {
 		var totalSize int64
 		if err := tx.Model(&models.UserStorage{}).
-			Where("app_id = ? AND license_user_id = ? AND `key` != ?", input.AppID, input.LicenseUserID, input.Key).
+			Where(clientStorageScopeCondition, input.AppID, input.LicenseUserID).
+			Where(clause.Neq{Column: clause.Column{Name: "key"}, Value: input.Key}).
 			Select("COALESCE(SUM(size), 0)").Scan(&totalSize).Error; err != nil {
 			return err
 		}
@@ -91,7 +97,7 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 		}
 
 		var storage models.UserStorage
-		err := tx.Where(clientStorageKeyScopeCondition, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
+		err := clientStorageKeyScopeQuery(tx, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			storage = models.UserStorage{
@@ -129,7 +135,7 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 // Get 读取用户云存储键值。
 func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientStorageGetResult, error) {
 	var storage models.UserStorage
-	if err := s.db.Where(clientStorageKeyScopeCondition, appID, licenseUserID, key).First(&storage).Error; err != nil {
+	if err := clientStorageKeyScopeQuery(s.db, appID, licenseUserID, key).First(&storage).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrClientStorageNotFound
 		}
@@ -147,7 +153,7 @@ func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientSto
 // Delete 删除用户云存储键值。
 func (s *ClientStorageService) Delete(appID, licenseUserID, key string) error {
 	return s.withWriteTransaction(appID, licenseUserID, func(tx *gorm.DB) error {
-		result := tx.Where(clientStorageKeyScopeCondition, appID, licenseUserID, key).Delete(&models.UserStorage{})
+		result := clientStorageKeyScopeQuery(tx, appID, licenseUserID, key).Delete(&models.UserStorage{})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -204,8 +210,8 @@ func (s *ClientStorageService) withSQLiteImmediateTransaction(operation func(*go
 func (s *ClientStorageService) List(appID, licenseUserID string) (*ClientStorageListResult, error) {
 	var items []ClientStorageListItem
 	if err := s.db.Model(&models.UserStorage{}).
-		Where("app_id = ? AND license_user_id = ?", appID, licenseUserID).
-		Select("`key`, size, updated_at").
+		Where(clientStorageScopeCondition, appID, licenseUserID).
+		Select([]string{"key", "size", "updated_at"}).
 		Order("updated_at DESC").
 		Find(&items).Error; err != nil {
 		return nil, err
