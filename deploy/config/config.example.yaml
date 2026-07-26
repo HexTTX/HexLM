@@ -25,14 +25,15 @@ database:
     charset: utf8mb4
     # PostgreSQL 生产环境使用 require 或 verify-full；容器内无 TLS 的 PostgreSQL 使用 disable。
     ssl_mode: require
-    max_idle_conns: 10
-    max_open_conns: 50
+    # 0 delegates to the runtime database profile: SQLite 1/1/2h/10m, MySQL/PostgreSQL 10/25/30m/5m.
+    max_idle_conns: 0
+    max_open_conns: 0
     sqlite_max_open_conns: 1
     sqlite_journal_mode: WAL
     sqlite_busy_timeout_ms: 5000
     sqlite_cache_size: -20000
-    conn_max_lifetime: 7200
-    conn_max_idle_time: 600
+    conn_max_lifetime: 0
+    conn_max_idle_time: 0
     slow_query_threshold: 500
     slow_query_alert: 10
     slow_query_window: 300
