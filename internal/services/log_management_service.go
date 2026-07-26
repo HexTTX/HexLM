@@ -443,23 +443,14 @@ func (s *LogManagementService) GetBalanceLogStats(userID, appID string, now time
 	}
 
 	stats := &BalanceLogStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("time_change > 0").Select("COALESCE(SUM(time_change), 0)").Scan(&stats.TotalTimeIn).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("points_change > 0").Select("COALESCE(SUM(points_change), 0)").Scan(&stats.TotalPointsIn).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("time_change < 0").Select("COALESCE(SUM(ABS(time_change)), 0)").Scan(&stats.TotalTimeOut).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("points_change < 0").Select("COALESCE(SUM(ABS(points_change)), 0)").Scan(&stats.TotalPointsOut).Error; err != nil {
-		return nil, err
-	}
 	today := now.Truncate(24 * time.Hour)
-	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN time_change > 0 THEN time_change ELSE 0 END), 0) AS total_time_in,
+		COALESCE(SUM(CASE WHEN time_change < 0 THEN ABS(time_change) ELSE 0 END), 0) AS total_time_out,
+		COALESCE(SUM(CASE WHEN points_change > 0 THEN points_change ELSE 0 END), 0) AS total_points_in,
+		COALESCE(SUM(CASE WHEN points_change < 0 THEN ABS(points_change) ELSE 0 END), 0) AS total_points_out,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`, today).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -588,30 +579,24 @@ func (s *LogManagementService) GetCompensationStats(userID, appID string, now ti
 	}
 
 	stats := &CompensationStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	approvedQuery := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusApproved)
-	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusPending).Count(&stats.Pending).Error; err != nil {
-		return nil, err
-	}
-	if err := approvedQuery.Count(&stats.Approved).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CompensationStatusRejected).Count(&stats.Rejected).Error; err != nil {
-		return nil, err
-	}
-	if err := approvedQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(time_value), 0)").Scan(&stats.TotalTime).Error; err != nil {
-		return nil, err
-	}
-	if err := approvedQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(points_value), 0)").Scan(&stats.TotalPoints).Error; err != nil {
-		return nil, err
-	}
 	today := now.Truncate(24 * time.Hour)
-	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
-		return nil, err
-	}
-	if err := approvedQuery.Session(&gorm.Session{}).Distinct("license_user_id").Count(&stats.UserCount).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS approved,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS rejected,
+		COALESCE(SUM(CASE WHEN status = ? THEN time_value ELSE 0 END), 0) AS total_time,
+		COALESCE(SUM(CASE WHEN status = ? THEN points_value ELSE 0 END), 0) AS total_points,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count,
+		COUNT(DISTINCT CASE WHEN status = ? THEN license_user_id END) AS user_count`,
+		models.CompensationStatusPending,
+		models.CompensationStatusApproved,
+		models.CompensationStatusRejected,
+		models.CompensationStatusApproved,
+		models.CompensationStatusApproved,
+		today,
+		models.CompensationStatusApproved,
+	).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -756,24 +741,14 @@ func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time
 	}
 
 	stats := &SalesStats{}
-	if err := query.Count(&stats.TotalCount).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(amount), 0)").Scan(&stats.TotalAmount).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(profit), 0)").Scan(&stats.TotalProfit).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(commission), 0)").Scan(&stats.TotalCommission).Error; err != nil {
-		return nil, err
-	}
 	today := now.Truncate(24 * time.Hour)
-	todayQuery := query.Session(&gorm.Session{}).Where("created_at >= ?", today)
-	if err := todayQuery.Count(&stats.TodayCount).Error; err != nil {
-		return nil, err
-	}
-	if err := todayQuery.Session(&gorm.Session{}).Select("COALESCE(SUM(amount), 0)").Scan(&stats.TodayAmount).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total_count,
+		COALESCE(SUM(amount), 0) AS total_amount,
+		COALESCE(SUM(profit), 0) AS total_profit,
+		COALESCE(SUM(commission), 0) AS total_commission,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN amount ELSE 0 END), 0) AS today_amount`, today, today).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil

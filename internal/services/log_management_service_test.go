@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,6 +96,32 @@ func TestNormalizeLogPageBoundsOffsetWork(t *testing.T) {
 	require.Equal(t, 501, page)
 	require.Equal(t, 20, pageSize)
 	require.LessOrEqual(t, (page-1)*pageSize, maxLogPaginationOffset)
+}
+
+func TestLogStatisticsUseOneScopedAggregateQueryPerEndpoint(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	require.NoError(t, db.Create(&models.BalanceLog{LogID: "stats-balance", UserID: "owner", AppID: "app", CreatedAt: now, TimeChange: 1, PointsChange: 1}).Error)
+	require.NoError(t, db.Create(&models.CompensationRecord{RecordID: "stats-compensation", UserID: "owner", AppID: "app", LicenseUserID: "license", Status: models.CompensationStatusApproved, CreatedAt: now, TimeValue: 1, PointsValue: 1}).Error)
+	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "stats-sales", UserID: "owner", AppID: "app", CreatedAt: now, Amount: 1, Profit: 1, Commission: 1}).Error)
+
+	var queryCount atomic.Int32
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_log_statistics_queries", func(*gorm.DB) {
+		queryCount.Add(1)
+	}))
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_log_statistics_rows", func(*gorm.DB) {
+		queryCount.Add(1)
+	}))
+
+	_, err := service.GetBalanceLogStats("owner", "app", now)
+	require.NoError(t, err)
+	_, err = service.GetCompensationStats("owner", "app", now)
+	require.NoError(t, err)
+	_, err = service.GetSalesStats("owner", "app", now)
+	require.NoError(t, err)
+	require.Equal(t, int32(3), queryCount.Load())
 }
 
 func TestLogManagementServiceCreateOperationLogPersistsExplicitFailure(t *testing.T) {
