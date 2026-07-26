@@ -414,6 +414,29 @@ describe('ProductList', () => {
     expect(toast.success).toHaveBeenCalledWith('商品已创建')
   })
 
+  it('associates product editor labels with controls and keeps benefit IDs unique', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加商品').click()
+    await flushPromises()
+
+    expect(wrapper.get('label[for="market-product-name"]').text()).toContain('商品名称')
+    expect(wrapper.get('#market-product-name').attributes('placeholder')).toBe('输入商品名称...')
+    expect(wrapper.get('label[for="market-product-status"]').text()).toContain('销售状态')
+    expect(wrapper.get('#market-product-status').attributes('id')).toBe('market-product-status')
+    expect(wrapper.get('label[for="market-product-description"]').text()).toContain('商品描述')
+    expect(wrapper.get('#market-product-description').element.tagName).toBe('TEXTAREA')
+    expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').find('label').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
+
+    expect(wrapper.get('label[for="market-product-time-value"]').text()).toContain('时长')
+    expect(wrapper.get('label[for="market-product-points-value"]').text()).toContain('点数')
+    expect(wrapper.findAll('[id="market-product-time-value"]')).toHaveLength(1)
+    expect(wrapper.findAll('[id="market-product-points-value"]')).toHaveLength(1)
+  })
+
   it('shows the newly created product after reloading the list', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()

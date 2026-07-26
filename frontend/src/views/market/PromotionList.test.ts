@@ -438,6 +438,23 @@ describe('PromotionList', () => {
     expect(toast.success).toHaveBeenCalledWith('活动已创建')
   })
 
+  it('associates promotion editor controls with their labels', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPromotionList()
+
+    teleportedButtonByText('创建活动').click()
+    await flushPromises()
+
+    expect(wrapper.get('label[for="market-promotion-name"]').text()).toContain('活动名称')
+    expect(wrapper.get('#market-promotion-name').attributes('placeholder')).toBe('输入活动名称...')
+    expect(wrapper.get('label[for="market-promotion-type"]').text()).toContain('活动类型')
+    expect(wrapper.get('#market-promotion-type').attributes('id')).toBe('market-promotion-type')
+    expect(wrapper.get('label[for="market-promotion-start-at"]').text()).toContain('开始时间')
+    expect(wrapper.get('#market-promotion-start-at').attributes('type')).toBe('date')
+    expect(wrapper.get('label[for="market-promotion-description"]').classes()).toContain('sr-only')
+    expect(wrapper.get('#market-promotion-description').element.tagName).toBe('TEXTAREA')
+  })
+
   it('shows create error and keeps dialog open when promotion save fails', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()

@@ -826,13 +826,13 @@ const showHelp = () => {
                     <div class="space-y-3">
                         <div class="grid grid-cols-[minmax(0,1fr)_104px] gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">活动名称</Label>
-                                <Input v-model="editingPromotion.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入活动名称..." />
+                                <Label for="market-promotion-name" class="block text-xs font-bold opacity-70 uppercase">活动名称</Label>
+                                <Input id="market-promotion-name" v-model="editingPromotion.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入活动名称..." />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
+                                <Label for="market-promotion-type" class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
                                 <Select v-model="editingPromotion.type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="market-promotion-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="discount">限时折扣</SelectItem>
                                         <SelectItem value="gift">赠送活动</SelectItem>
@@ -844,20 +844,20 @@ const showHelp = () => {
                         </div>
                         <div data-testid="market-promotion-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
-                                <Input type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                                <Label for="market-promotion-max-usage-total" class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
+                                <Input id="market-promotion-max-usage-total" type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">每人次数</Label>
-                                <Input type="number" v-model.number="editingPromotion.max_usage_user" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                                <Label for="market-promotion-max-usage-user" class="block text-xs font-bold opacity-70 uppercase">每人次数</Label>
+                                <Input id="market-promotion-max-usage-user" type="number" v-model.number="editingPromotion.max_usage_user" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
-                                <Input type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="market-promotion-start-at" class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
+                                <Input id="market-promotion-start-at" type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
-                                <Input type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label for="market-promotion-end-at" class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
+                                <Input id="market-promotion-end-at" type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
@@ -867,9 +867,9 @@ const showHelp = () => {
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
+                            <Label for="market-promotion-discount-type" class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
                             <Select v-model="editingPromotion.discount_type">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <SelectTrigger id="market-promotion-discount-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="percent">百分比</SelectItem>
                                     <SelectItem value="fixed">固定金额</SelectItem>
@@ -877,33 +877,34 @@ const showHelp = () => {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">优惠值</Label>
-                            <Input type="number" v-model.number="editingPromotion.discount_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="百分比或金额" />
+                            <Label for="market-promotion-discount-value" class="block text-xs font-bold opacity-70 uppercase">优惠值</Label>
+                            <Input id="market-promotion-discount-value" type="number" v-model.number="editingPromotion.discount_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="百分比或金额" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
-                            <Input type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            <Label for="market-promotion-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input id="market-promotion-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
 
                     <div v-else data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">赠送分钟</Label>
-                            <Input type="number" v-model.number="editingPromotion.gift_time" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="market-promotion-gift-time" class="block text-xs font-bold opacity-70 uppercase">赠送分钟</Label>
+                            <Input id="market-promotion-gift-time" type="number" v-model.number="editingPromotion.gift_time" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">赠送点数</Label>
-                            <Input type="number" v-model.number="editingPromotion.gift_points" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="market-promotion-gift-points" class="block text-xs font-bold opacity-70 uppercase">赠送点数</Label>
+                            <Input id="market-promotion-gift-points" type="number" v-model.number="editingPromotion.gift_points" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
-                            <Input type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            <Label for="market-promotion-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input id="market-promotion-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
                 </div>
 
                 <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
-                    <Textarea v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
+                    <Label for="market-promotion-description" class="sr-only">活动描述</Label>
+                    <Textarea id="market-promotion-description" v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
                 </div>
             </div>
             <DialogFooter data-testid="market-promotion-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
