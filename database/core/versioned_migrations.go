@@ -44,10 +44,10 @@ type VersionedMigration struct {
 }
 
 const (
-	migrationLockTimeout             = 30 * time.Second
-	migrationLockRetryInterval       = 100 * time.Millisecond
-	migrationLockName                = "hexlm_versioned_migrations"
-	migrationLockKey           int64 = 4_798_294_137_386_512_111
+	migrationLockTimeout               = 30 * time.Second
+	migrationLockRetryInterval         = 100 * time.Millisecond
+	mysqlMigrationLockNamePrefix       = "hexlm_migrations_"
+	migrationLockKey             int64 = 4_798_294_137_386_512_111
 )
 
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
@@ -179,8 +179,17 @@ func withSQLiteVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) err
 
 func withMySQLVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {
 	return db.Connection(func(conn *gorm.DB) (err error) {
+		var databaseName string
+		if err = conn.Raw("SELECT DATABASE()").Scan(&databaseName).Error; err != nil {
+			return fmt.Errorf("resolve MySQL migration lock database: %w", err)
+		}
+		lockName, err := mysqlMigrationLockName(databaseName)
+		if err != nil {
+			return err
+		}
+
 		var acquired int
-		if err = conn.Raw("SELECT GET_LOCK(?, ?)", migrationLockName, int(migrationLockTimeout.Seconds())).Scan(&acquired).Error; err != nil {
+		if err = conn.Raw("SELECT GET_LOCK(?, ?)", lockName, int(migrationLockTimeout.Seconds())).Scan(&acquired).Error; err != nil {
 			return fmt.Errorf("acquire MySQL migration lock: %w", err)
 		}
 		if acquired != 1 {
@@ -188,12 +197,21 @@ func withMySQLVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) erro
 		}
 		defer func() {
 			var released int
-			if releaseErr := conn.Raw("SELECT RELEASE_LOCK(?)", migrationLockName).Scan(&released).Error; releaseErr != nil && err == nil {
+			if releaseErr := conn.Raw("SELECT RELEASE_LOCK(?)", lockName).Scan(&released).Error; releaseErr != nil && err == nil {
 				err = fmt.Errorf("release MySQL migration lock: %w", releaseErr)
 			}
 		}()
 		return run(conn.Session(&gorm.Session{SkipDefaultTransaction: true}))
 	})
+}
+
+func mysqlMigrationLockName(databaseName string) (string, error) {
+	databaseName = strings.TrimSpace(databaseName)
+	if databaseName == "" {
+		return "", errors.New("MySQL migration lock requires a selected database")
+	}
+	sum := sha256.Sum256([]byte(databaseName))
+	return mysqlMigrationLockNamePrefix + hex.EncodeToString(sum[:16]), nil
 }
 
 func withPostgresVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {

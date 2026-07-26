@@ -204,6 +204,23 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 	require.Len(t, records, 17)
 }
 
+func TestMySQLMigrationLockNameScopesByDatabase(t *testing.T) {
+	first, err := mysqlMigrationLockName("hexlm_primary")
+	require.NoError(t, err)
+	same, err := mysqlMigrationLockName("hexlm_primary")
+	require.NoError(t, err)
+	second, err := mysqlMigrationLockName("hexlm_secondary")
+	require.NoError(t, err)
+
+	require.Equal(t, first, same)
+	require.NotEqual(t, first, second)
+	require.LessOrEqual(t, len(first), 64)
+	require.Error(t, func() error {
+		_, err := mysqlMigrationLockName("")
+		return err
+	}())
+}
+
 func TestSQLiteVersionedMigrationLockRollsBackFailedDDLAndAllowsRecovery(t *testing.T) {
 	databasePath := filepath.Join(t.TempDir(), "versioned-migration-recovery.db")
 	first, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
