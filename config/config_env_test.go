@@ -36,6 +36,10 @@ func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 	t.Setenv("DB_NAME", "HEXLM")
 	t.Setenv("DB_CHARSET", "utf8mb4")
 	t.Setenv("DB_SSL_MODE", "disable")
+	t.Setenv("DB_MAX_IDLE_CONNS", "4")
+	t.Setenv("DB_MAX_OPEN_CONNS", "10")
+	t.Setenv("DB_CONN_MAX_LIFETIME", "1800")
+	t.Setenv("DB_CONN_MAX_IDLE_TIME", "300")
 	t.Setenv("DB_AUTO_MIGRATE", "false")
 	t.Setenv("DB_AUTO_SEED", "false")
 	t.Setenv("SERVER_PORT", "18080")
@@ -72,6 +76,10 @@ func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 		t.Fatalf("Database.Charset = %q, want utf8mb4", ConfigData.Database.Charset)
 	}
 	require.Contains(t, fmt.Sprintf("%+v", ConfigData.Database), "SSLMode:disable")
+	require.Equal(t, 4, ConfigData.Database.MaxIdleConns)
+	require.Equal(t, 10, ConfigData.Database.MaxOpenConns)
+	require.Equal(t, 1800, ConfigData.Database.ConnMaxLifetime)
+	require.Equal(t, 300, ConfigData.Database.ConnMaxIdleTime)
 	if ConfigData.Database.AutoMigrate {
 		t.Fatal("Database.AutoMigrate = true, want false")
 	}
@@ -81,6 +89,36 @@ func TestLoadConfigAppliesEnvOverridesWhenConfigFileIsMissing(t *testing.T) {
 	if ConfigData.Server.Port != 18080 {
 		t.Fatalf("Server.Port = %d, want 18080", ConfigData.Server.Port)
 	}
+}
+
+func TestLoadConfigIgnoresInvalidDatabasePoolEnvOverrides(t *testing.T) {
+	previousConfigData := ConfigData
+	previousConfigPath := ConfigPath
+	previousConfigFileExists := ConfigFileExists
+	t.Cleanup(func() {
+		ConfigData = previousConfigData
+		ConfigPath = previousConfigPath
+		ConfigFileExists = previousConfigFileExists
+	})
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(configPath, []byte(`database:
+  type: mysql
+  max_idle_conns: 7
+  max_open_conns: 17
+  conn_max_lifetime: 3600
+  conn_max_idle_time: 600
+`), 0600))
+	t.Setenv("DB_MAX_IDLE_CONNS", "0")
+	t.Setenv("DB_MAX_OPEN_CONNS", "-1")
+	t.Setenv("DB_CONN_MAX_LIFETIME", "invalid")
+	t.Setenv("DB_CONN_MAX_IDLE_TIME", "0")
+
+	require.NoError(t, LoadConfig(configPath))
+	require.Equal(t, 7, ConfigData.Database.MaxIdleConns)
+	require.Equal(t, 17, ConfigData.Database.MaxOpenConns)
+	require.Equal(t, 3600, ConfigData.Database.ConnMaxLifetime)
+	require.Equal(t, 600, ConfigData.Database.ConnMaxIdleTime)
 }
 
 func TestLoadConfigKeepsBlankJWTSecretInProductionConfig(t *testing.T) {

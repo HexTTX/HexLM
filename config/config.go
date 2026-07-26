@@ -424,6 +424,26 @@ func applyEnvOverrides() {
 	if v := os.Getenv("DB_SSL_MODE"); v != "" {
 		ConfigData.Database.SSLMode = v
 	}
+	if v := os.Getenv("DB_MAX_IDLE_CONNS"); v != "" {
+		if value, err := parseInt(v); err == nil && value > 0 {
+			ConfigData.Database.MaxIdleConns = value
+		}
+	}
+	if v := os.Getenv("DB_MAX_OPEN_CONNS"); v != "" {
+		if value, err := parseInt(v); err == nil && value > 0 {
+			ConfigData.Database.MaxOpenConns = value
+		}
+	}
+	if v := os.Getenv("DB_CONN_MAX_LIFETIME"); v != "" {
+		if value, err := parseInt(v); err == nil && value > 0 {
+			ConfigData.Database.ConnMaxLifetime = value
+		}
+	}
+	if v := os.Getenv("DB_CONN_MAX_IDLE_TIME"); v != "" {
+		if value, err := parseInt(v); err == nil && value > 0 {
+			ConfigData.Database.ConnMaxIdleTime = value
+		}
+	}
 	if v := os.Getenv("DB_AUTO_MIGRATE"); v != "" {
 		if enabled, err := parseBool(v); err == nil {
 			ConfigData.Database.AutoMigrate = enabled

@@ -1,0 +1,76 @@
+name: hexlm-external
+
+services:
+  dbmigrate:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    profiles: ["migration"]
+    restart: "no"
+    entrypoint: ["/app/dbmigrate"]
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      DB_TYPE: ${DB_TYPE:?set DB_TYPE to mysql or postgres}
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:?set DB_PORT}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      DB_NAME: ${DB_NAME:?set DB_NAME}
+      DB_CHARSET: ${DB_CHARSET:-utf8mb4}
+      DB_SSL_MODE: ${DB_SSL_MODE:-require}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-4}
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-10}
+      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-1800}
+      DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-300}
+    volumes:
+      - hexlm-external-runtime:/app/runtime
+
+  hexlm:
+    image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
+    restart: unless-stopped
+    mem_limit: ${HEXLM_MEM_LIMIT:-512m}
+    logging:
+      driver: json-file
+      options:
+        max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
+        max-file: "${HEXLM_LOG_MAX_FILE:-3}"
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
+    env_file:
+      - ../../.env
+    environment:
+      CONFIG_PATH: ${CONFIG_PATH:-/app/runtime/config.yaml}
+      GIN_MODE: ${GIN_MODE:-release}
+      APP_ENV: ${APP_ENV:-production}
+      SERVER_HOST: ${SERVER_HOST:-0.0.0.0}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      SERVER_PROXY_MODE: ${SERVER_PROXY_MODE:-direct}
+      SERVER_TRUSTED_PROXIES: ${SERVER_TRUSTED_PROXIES:-}
+      DB_TYPE: ${DB_TYPE:?set DB_TYPE to mysql or postgres}
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:?set DB_PORT}
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      DB_NAME: ${DB_NAME:?set DB_NAME}
+      DB_CHARSET: ${DB_CHARSET:-utf8mb4}
+      DB_SSL_MODE: ${DB_SSL_MODE:-require}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-4}
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-10}
+      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-1800}
+      DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-300}
+      DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
+      DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      JWT_SECRET: ${JWT_SECRET:-}
+      HEXLM_MASTER_SALT: ${HEXLM_MASTER_SALT:-}
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-true}
+      REDIS_ADDR: ${REDIS_ADDR:?set REDIS_ADDR}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      REDIS_DB: ${REDIS_DB:-0}
+    volumes:
+      - hexlm-external-runtime:/app/runtime
+
+volumes:
+  hexlm-external-runtime:
+    name: hexlm-external_runtime

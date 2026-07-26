@@ -19,7 +19,7 @@ services:
     image: ${HEXLM_IMAGE:-ghcr.io/hexttx/hexlm:latest}
     container_name: hexlm-sqlite
     restart: unless-stopped
-    mem_limit: ${HEXLM_MEM_LIMIT:-640m}
+    mem_limit: ${HEXLM_MEM_LIMIT:-384m}
     logging:
       driver: json-file
       options:

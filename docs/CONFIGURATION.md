@@ -19,6 +19,9 @@ HexLM 常见配置来源包括：
 | `deploy/env/.env.example` | MySQL 部署环境变量示例 |
 | `deploy/env/.env.postgres.example` | PostgreSQL 部署环境变量示例 |
 | `deploy/env/.env.sqlite.example` | SQLite 部署环境变量示例 |
+| `deploy/env/.env.standard.mysql.example` | 标准内部 MySQL 容量档环境变量示例 |
+| `deploy/env/.env.standard.postgres.example` | 标准内部 PostgreSQL 容量档环境变量示例 |
+| `deploy/env/.env.external.example` | 外部 MySQL/PostgreSQL 与 Redis 部署环境变量示例 |
 | `deploy/compose/docker-compose.yml` | Docker 镜像 + MySQL 部署 |
 | `deploy/compose/docker-compose.postgres.yml` | Docker 镜像 + PostgreSQL 部署 |
 | `deploy/compose/docker-compose.local.yml` | 本地源码构建 + MySQL 部署 |
@@ -42,11 +45,20 @@ HexLM 常见配置来源包括：
 | `LOG_LEVEL` | 日志级别 |
 | `TZ` | 时区 |
 
-## Compose 应用容器内存限制
+## Compose 容量档
 
-生产 Compose profile 使用 `HEXLM_MEM_LIMIT` 限制 `hexlm` 应用容器：MySQL 和 PostgreSQL 默认 `512m`，SQLite 默认 `640m`。可在根目录 `.env` 中按实际工作负载覆盖该值；Compose 文件保留相同的内联默认值，避免遗漏变量时失去边界。
+生产 Compose profile 通过根目录 `.env` 选择资源与连接池预算；Compose 文件保留对应的安全内联默认值，避免遗漏变量时失去边界。每个档位默认只适合一个应用实例；增加实例前必须重新计算数据库连接总量和宿主机资源总量。
 
-这个限制只作用于 `hexlm`，不限制 MySQL、PostgreSQL、Redis 或一次性 `dbmigrate` 任务；SQLite profile 的嵌入式数据库 pager/page cache 与应用同在 `hexlm` cgroup 内，会计入该限制。Redis 仍由 `REDIS_MEM_LIMIT` 和 `REDIS_MAX_MEMORY` 单独配置。持续接近限制的 RSS、缓存压力、宿主机换页或容器重启循环表示需要扩容、调整缓存或迁移部署形态，而不是把限制无限调高。默认值是故障隔离边界，不是任何工作负载下的容量 SLA。
+| 容量档 | 拓扑 | 应用 | 数据库 | Redis 容器 / 数据 | 每实例连接池 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `embedded-micro` | SQLite，无 Redis | `384m` | 嵌入应用 | 禁用 | SQLite `1/1` |
+| `embedded-lite` | 内置 MySQL 或 PostgreSQL + Redis | `384m` | `512m` | `192m` / `128mb` | idle `4`，open `10` |
+| `embedded-standard` | 同一内置拓扑，使用标准模板 | `768m` | `1536m` | `384m` / `256mb` | idle `10`，open `25` |
+| `external` | 应用容器，外部数据库与 Redis | `512m` | 外部管理 | 外部管理 | idle `4`，open `10` |
+
+`embedded-micro` 仅面向 1C1G，必须使用 SQLite、关闭 Redis 且保持一个后台 worker。`embedded-lite` 面向 1C2G，默认模板是 `deploy/env/.env.example` 或 `deploy/env/.env.postgres.example`。`embedded-standard` 不新增 Compose 拓扑，而是使用对应 `standard` 模板显式覆盖资源和连接池值；使用前必须完成宿主机资源评估。
+
+`HEXLM_MEM_LIMIT` 只限制 `hexlm`；SQLite 的 pager/page cache 与应用同在该 cgroup 内。内置服务端数据库由 `HEXLM_DATABASE_MEM_LIMIT` 限制，Redis 由 `REDIS_MEM_LIMIT` 与 `REDIS_MAX_MEMORY` 限制。一次性 `dbmigrate` 任务不继承这些容器内存预算。持续接近限制的 RSS、缓存压力、宿主机换页或容器重启循环表示需要扩容、调整缓存或迁移部署形态，而不是无限调高限制。默认值是故障隔离边界，不是任何工作负载下的容量 SLA。
 
 ## Compose 容器日志轮转
 
@@ -82,8 +94,16 @@ MySQL 和 PostgreSQL Docker Compose 默认启动 Redis，并设置 `REDIS_ENABLE
 | `DB_SSL_MODE` | PostgreSQL TLS 模式：`disable`、`allow`、`prefer`、`require`、`verify-ca` 或 `verify-full`；缺省或非法值使用 `require` |
 | `DB_AUTO_MIGRATE` | 启动时是否自动迁移表结构 |
 | `DB_AUTO_SEED` | 启动时是否自动写入种子数据 |
+| `DB_MAX_IDLE_CONNS` | 应用每实例保留的最大空闲数据库连接数，必须为正整数 |
+| `DB_MAX_OPEN_CONNS` | 应用每实例允许的最大打开数据库连接数，必须为正整数 |
+| `DB_CONN_MAX_LIFETIME` | 数据库连接最长生命周期（秒），必须为正整数 |
+| `DB_CONN_MAX_IDLE_TIME` | 数据库连接最长空闲时间（秒），必须为正整数 |
 
 设置为 `auto` 时，启动会按 MySQL（3306）、PostgreSQL（5432）的顺序探测；候选服务端数据库都不可达时启动失败，并保留诊断错误，绝不会改为创建或打开 SQLite 数据文件。SQLite 部署必须显式设置 `DB_TYPE=sqlite`。探测成功的驱动会写入当前进程配置。显式类型连接失败时同样不会静默切换后端。连接池配置支持 profile 默认值。`max_idle_conns`、`max_open_conns`、`conn_max_lifetime`、`conn_max_idle_time` 为 0 或缺省时，SQLite 轻量模式使用 `1/1/2h/10m`，MySQL/PostgreSQL 服务端数据库使用 `10/25/30m/5m`。只要配置文件显式写入正数，程序会保留用户配置，不用 profile 覆盖。SQLite 还支持 `sqlite_max_open_conns`，用于单独限制 SQLite 写者并发。
+
+环境变量中的正整数优先于配置文件：`DB_MAX_IDLE_CONNS`、`DB_MAX_OPEN_CONNS`、`DB_CONN_MAX_LIFETIME`、`DB_CONN_MAX_IDLE_TIME`。缺省、零、负数或非数字值会被忽略，继续使用配置文件或数据库 profile 的既有默认值。外部数据库部署应从 `deploy/env/.env.external.example` 开始：总连接预算必须至少覆盖 `应用实例数 x DB_MAX_OPEN_CONNS`，并额外保留数据库管理员、迁移任务和其他服务的连接容量。
+
+外部数据库或集群的应用侧告警预算为：应用、数据库和 Redis 的内存达到各自资源边界 80% 时告警；当 `InUse / MaxOpenConnections` 达到 80%，或 `WaitCount`、`WaitDuration` 在连续两个采样周期增长时告警。外部数据库与 Redis 的 cgroup、实例规格和告警接入由其平台负责，HexLM Compose 不会修改它们。
 
 ## 密钥配置
 
