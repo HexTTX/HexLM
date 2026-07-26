@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -265,6 +266,31 @@ func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
 	require.Equal(t, false, unsafeBody["success"])
 	require.Contains(t, unsafeBody["message"], "API 地址不允许访问")
 	require.False(t, called, "unsafe local API URL must be rejected before outbound request")
+}
+
+func TestCheckChannelHealthRejectsUnpersistedResult(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-health-write-failure",
+		UserID: "owner-payment",
+		Name:   "Card Health",
+		Code:   "card",
+		Type:   "card",
+		Status: models.PaymentChannelStatusActive,
+	}).Error)
+	db.Callback().Update().Before("gorm:update").Register("fail_api_health_status_write", func(tx *gorm.DB) {
+		if tx.Statement.Table == "payment_channels" {
+			tx.AddError(errors.New("health status write failed"))
+		}
+	})
+
+	response := invokeJSONHandler(t, CheckChannelHealth, http.MethodPost, "/api/v1/payment/channels/channel-health-write-failure/health", nil,
+		withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-health-write-failure"}))
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+
+	var successfulAudits int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND success = ?", "payment_channel", "health_check", true).Count(&successfulAudits).Error)
+	require.Zero(t, successfulAudits)
 }
 
 func TestPaymentConfigValueSupportsFrontendAliases(t *testing.T) {
