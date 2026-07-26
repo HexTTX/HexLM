@@ -19,10 +19,10 @@ const props = withDefaults(defineProps<{
 });
 
 const carrierClassMap: Record<string, string> = {
-    中国电信: 'ip-carrier-telecom',
-    中国移动: 'ip-carrier-mobile',
-    中国联通: 'ip-carrier-unicom',
-    中国广电: 'ip-carrier-broadnet',
+    中国电信: 'ip-carrier-telecom text-foreground bg-muted',
+    中国移动: 'ip-carrier-mobile text-foreground bg-muted',
+    中国联通: 'ip-carrier-unicom text-foreground bg-muted',
+    中国广电: 'ip-carrier-broadnet text-foreground bg-muted',
 };
 
 const normalizedIP = computed(() => (props.ip || '').trim());
@@ -49,25 +49,3 @@ const displayText = computed(() => {
         )"
     />
 </template>
-
-<style scoped>
-.ip-carrier-telecom {
-    color: #1677ff;
-    background-color: rgb(22 119 255 / 0.08);
-}
-
-.ip-carrier-mobile {
-    color: #1296db;
-    background: linear-gradient(90deg, rgb(18 150 219 / 0.1), rgb(51 169 91 / 0.1));
-}
-
-.ip-carrier-unicom {
-    color: #e60012;
-    background-color: rgb(230 0 18 / 0.08);
-}
-
-.ip-carrier-broadnet {
-    color: #0066b3;
-    background: linear-gradient(90deg, rgb(0 102 179 / 0.1), rgb(51 169 91 / 0.08), rgb(230 0 18 / 0.08));
-}
-</style>

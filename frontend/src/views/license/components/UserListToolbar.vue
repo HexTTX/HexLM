@@ -21,6 +21,7 @@ import {
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { userStatusConfig } from '@/types';
@@ -321,6 +322,7 @@ function toggleManageMode() {
     <div class="flex flex-col gap-2 sm:flex-row sm:items-center" :class="{ 'opacity-50 pointer-events-none': !currentAppId }">
         <div data-testid="user-search-filter-row" class="flex w-full min-w-0 items-center gap-2 sm:min-w-[220px] sm:flex-1">
             <div class="relative min-w-0 flex-1">
+                <Label for="user-search" class="sr-only">搜索用户</Label>
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                     id="user-search"

@@ -72,6 +72,20 @@ describe('IPLocationText', () => {
     expect(wrapper.get('[data-testid="ip-location-text"]').classes()).toContain(className)
   })
 
+  it.each(['中国电信', '中国移动', '中国联通', '中国广电'])('uses contrast-safe theme tokens for %s', (carrier) => {
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip: '120.85.1.2',
+        location: '广东广州',
+        carrier
+      }
+    })
+
+    const text = wrapper.get('[data-testid="ip-location-text"]')
+    expect(text.classes()).toContain('text-foreground')
+    expect(text.classes()).toContain('bg-muted')
+  })
+
   it('renders empty text when IP is missing', () => {
     const wrapper = mount(IPLocationText, {
       props: {

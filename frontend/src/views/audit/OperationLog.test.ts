@@ -266,6 +266,21 @@ describe('OperationLog', () => {
 
     const tableBodyScroll = wrapper.get('[data-testid="operation-log-table-body-scroll"]')
     expect(tableBodyScroll.classes()).toContain('overflow-y-auto')
+    const semanticDataTable = tableBodyScroll.get('table')
+    expect(semanticDataTable.get('caption').text()).toBe('操作日志')
+    expect(semanticDataTable.findAll('thead th').map(header => ({
+      text: header.text(),
+      scope: header.attributes('scope')
+    }))).toEqual([
+      { text: '操作人', scope: 'col' },
+      { text: '模块', scope: 'col' },
+      { text: '操作类型', scope: 'col' },
+      { text: '操作内容', scope: 'col' },
+      { text: 'IP 地址', scope: 'col' },
+      { text: '结果', scope: 'col' },
+      { text: '时间', scope: 'col' },
+      { text: '操作', scope: 'col' }
+    ])
 
     const operatorCell = wrapper.get('[data-testid="operation-log-operator-cell"]')
     expect(operatorCell.classes()).toContain('text-left')

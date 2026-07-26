@@ -8,7 +8,7 @@ vi.mock('@/components/ui/select', () => ({
   Select: { template: '<div><slot /></div>' },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { props: ['value'], template: '<button type="button" :data-value="value"><slot /></button>' },
-  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { template: '<button type="button" v-bind="$attrs"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -85,6 +85,40 @@ function textareaByPlaceholder(wrapper: ReturnType<typeof mount>, text: string) 
 }
 
 describe('AnnouncementPublishPanel', () => {
+  it('associates announcement controls with labels and keeps section captions non-label elements', () => {
+    const wrapper = mountPublishPanel({
+      form: { ...form, target: 'version', send_mode: 'scheduled' }
+    })
+
+    for (const [label, id] of [
+      ['公告标题', 'announcement-title'],
+      ['公告内容', 'announcement-content'],
+      ['发送对象', 'announcement-target'],
+      ['指定版本', 'announcement-target-version'],
+      ['发送时间', 'announcement-scheduled-at']
+    ]) {
+      expect(wrapper.get(`label[for="${id}"]`).text()).toContain(label)
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+    }
+    expect(wrapper.findAll('label').some(label => label.text().trim() === '公告分类')).toBe(false)
+    expect(wrapper.findAll('label').some(label => label.text().trim() === '快捷模板')).toBe(false)
+    expect(wrapper.findAll('label').some(label => label.text().trim() === '发送方式')).toBe(false)
+  })
+
+  it('uses branch-specific labels for trigger inputs', () => {
+    const idleWrapper = mountPublishPanel({
+      form: { ...form, send_mode: 'trigger', trigger_type: 'idle' }
+    })
+    const daysWrapper = mountPublishPanel({
+      form: { ...form, send_mode: 'trigger', trigger_type: 'days' }
+    })
+
+    expect(idleWrapper.get('label[for="announcement-idle-minutes"]').text()).toContain('空闲时长')
+    expect(idleWrapper.get('#announcement-idle-minutes').attributes('type')).toBe('number')
+    expect(daysWrapper.get('label[for="announcement-trigger-value"]').text()).toContain('连续使用天数')
+    expect(daysWrapper.get('#announcement-trigger-value').attributes('type')).toBe('number')
+  })
+
   it('emits form updates and content help events', async () => {
     const wrapper = mountPublishPanel()
 

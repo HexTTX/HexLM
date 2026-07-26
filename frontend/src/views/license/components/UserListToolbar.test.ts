@@ -89,6 +89,13 @@ describe('UserListToolbar', () => {
     document.body.innerHTML = ''
   })
 
+  it('associates the user search input with a programmatic label', () => {
+    const wrapper = mountToolbar()
+
+    expect(wrapper.get('label[for="user-search"]').text()).toContain('搜索用户')
+    expect(wrapper.get('#user-search').attributes('aria-label')).toBe('搜索用户')
+  })
+
   it('emits search filter and header actions in normal mode', async () => {
     const wrapper = mountToolbar()
     await nextTick()

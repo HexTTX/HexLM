@@ -102,7 +102,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
             </CardHeader>
             <CardContent class="space-y-4">
                 <div class="space-y-2">
-                    <Label class="text-xs font-bold opacity-70 uppercase">公告分类</Label>
+                    <p class="text-xs font-bold opacity-70 uppercase">公告分类</p>
                     <div class="grid grid-cols-2 gap-2">
                         <div
                             v-for="opt in props.categoryOptions"
@@ -122,7 +122,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                 <Separator />
 
                 <div class="space-y-2">
-                    <Label class="text-xs font-bold opacity-70 uppercase">快捷模板</Label>
+                    <p class="text-xs font-bold opacity-70 uppercase">快捷模板</p>
                     <div class="flex flex-wrap gap-1.5 justify-center">
                         <Button
                             v-for="template in props.templates"
@@ -142,8 +142,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
 
                 <div class="space-y-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">公告标题</Label>
+                        <Label for="announcement-title" class="text-xs font-bold opacity-70 uppercase">公告标题</Label>
                         <Input
+                            id="announcement-title"
                             :model-value="props.form.title"
                             placeholder="输入公告标题..."
                             class="h-9"
@@ -151,8 +152,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">公告内容</Label>
+                        <Label for="announcement-content" class="text-xs font-bold opacity-70 uppercase">公告内容</Label>
                         <Textarea
+                            id="announcement-content"
                             :model-value="props.form.content"
                             placeholder="输入公告内容..."
                             class="min-h-[120px] resize-none"
@@ -178,9 +180,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
             <CardContent class="space-y-4">
                 <div data-testid="announcement-target-grid" class="grid gap-2 sm:grid-cols-2 sm:gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">发送对象</Label>
+                        <Label for="announcement-target" class="text-xs font-bold opacity-70 uppercase">发送对象</Label>
                         <Select :model-value="props.form.target" @update:model-value="updateForm('target', $event as AnnouncementTarget)">
-                            <SelectTrigger class="h-9">
+                            <SelectTrigger id="announcement-target" class="h-9">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -191,8 +193,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                         </Select>
                     </div>
                     <div v-if="props.form.target === 'version'" class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">指定版本</Label>
+                        <Label for="announcement-target-version" class="text-xs font-bold opacity-70 uppercase">指定版本</Label>
                         <Input
+                            id="announcement-target-version"
                             :model-value="props.form.target_version"
                             placeholder="如 1.0.0"
                             class="h-9 font-mono"
@@ -204,7 +207,7 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                 <Separator />
 
                 <div class="space-y-3">
-                    <Label class="text-xs font-bold opacity-70 uppercase">发送方式</Label>
+                    <p class="text-xs font-bold opacity-70 uppercase">发送方式</p>
                     <div data-testid="announcement-send-mode-grid" class="grid grid-cols-3 gap-1.5 sm:gap-2">
                         <div
                             @click="emit('switch-send-mode', 'now')"
@@ -233,8 +236,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                     </div>
 
                     <div v-if="props.form.send_mode === 'scheduled'" class="rounded-lg border border-border/50 bg-background/70 p-3">
-                        <Label class="text-xs font-bold text-muted-foreground">发送时间</Label>
+                        <Label for="announcement-scheduled-at" class="text-xs font-bold text-muted-foreground">发送时间</Label>
                         <Input
+                            id="announcement-scheduled-at"
                             type="datetime-local"
                             :model-value="props.form.scheduled_at"
                             class="h-9 mt-2"
@@ -244,9 +248,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
 
                     <div v-if="props.form.send_mode === 'trigger'" class="space-y-3 rounded-lg border border-border/50 bg-background/70 p-3">
                         <div class="space-y-1.5">
-                            <Label class="text-xs font-bold text-muted-foreground">触发条件</Label>
+                            <Label for="announcement-trigger-type" class="text-xs font-bold text-muted-foreground">触发条件</Label>
                             <Select :model-value="props.form.trigger_type" @update:model-value="updateForm('trigger_type', $event as TriggerType)">
-                                <SelectTrigger class="h-9">
+                                <SelectTrigger id="announcement-trigger-type" class="h-9">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -260,10 +264,11 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                             </Select>
                         </div>
                         <div v-if="props.form.trigger_type === 'idle'" class="space-y-1.5">
-                            <Label class="text-xs font-bold text-muted-foreground flex items-center">
+                            <Label for="announcement-idle-minutes" class="text-xs font-bold text-muted-foreground flex items-center">
                                 <Hourglass class="w-3 h-3 mr-1" /> 空闲时长（分钟）
                             </Label>
                             <Input
+                                id="announcement-idle-minutes"
                                 type="number"
                                 :model-value="props.form.idle_minutes"
                                 data-testid="announcement-trigger-number"
@@ -274,8 +279,9 @@ const updateForm = <K extends keyof AnnouncementForm>(key: K, value: Announcemen
                             <p class="text-[10px] text-muted-foreground">用户无操作超过此时长后推送</p>
                         </div>
                         <div v-if="props.form.trigger_type === 'days'" class="space-y-1.5">
-                            <Label class="text-xs font-bold text-muted-foreground">连续使用天数</Label>
+                            <Label for="announcement-trigger-value" class="text-xs font-bold text-muted-foreground">连续使用天数</Label>
                             <Input
+                                id="announcement-trigger-value"
                                 type="number"
                                 :model-value="props.form.trigger_value"
                                 data-testid="announcement-trigger-number"

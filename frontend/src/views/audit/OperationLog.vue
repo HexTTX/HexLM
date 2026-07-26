@@ -325,7 +325,7 @@
 
       <div v-if="isWideDesktopViewport" class="hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card xl:flex">
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
-          <table class="w-full table-fixed">
+          <table aria-hidden="true" class="w-full table-fixed">
             <colgroup>
               <col class="w-[15%]" />
               <col class="w-[9%]" />
@@ -354,6 +354,7 @@
         <div data-testid="operation-log-table-body-scroll" class="min-h-0 flex-1 overflow-y-auto">
           <div class="overflow-x-auto">
             <table class="w-full table-fixed">
+              <caption class="sr-only">操作日志</caption>
               <colgroup>
                 <col class="w-[15%]" />
                 <col class="w-[9%]" />
@@ -364,6 +365,18 @@
                 <col class="w-[12%]" />
                 <col class="w-[6%]" />
               </colgroup>
+              <thead class="sr-only">
+                <tr>
+                  <th scope="col">操作人</th>
+                  <th scope="col">模块</th>
+                  <th scope="col">操作类型</th>
+                  <th scope="col">操作内容</th>
+                  <th scope="col">IP 地址</th>
+                  <th scope="col">结果</th>
+                  <th scope="col">时间</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
               <tbody class="divide-y divide-border">
                 <TableStatusRow v-if="loading" :col-span="8" loading />
                 <TableStatusRow
