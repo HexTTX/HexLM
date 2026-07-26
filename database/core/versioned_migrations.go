@@ -206,6 +206,13 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 16:
+		switch {
+		case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
+			return !db.Migrator().HasTable(&models.WebhookDelivery{}) || !db.Migrator().HasColumn(&models.WebhookDelivery{}, "created_at") || db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
+		case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
+			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
+		}
 	case 15:
 		if strings.Contains(normalized, "idx_sessions_status_heartbeat") {
 			return !db.Migrator().HasTable(&models.Session{}) || db.Migrator().HasIndex(&models.Session{}, "idx_sessions_status_heartbeat")

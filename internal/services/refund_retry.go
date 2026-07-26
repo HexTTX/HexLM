@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -111,16 +112,9 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 	now := time.Now()
 	leaseExpiredAt := now.Add(-RefundRetryLeaseDuration)
 
-	// 查询需要重试的退款
-	var refunds []models.Refund
-	result := s.db.Where("((status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?)) AND retry_count < max_retry",
-		models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
-		Limit(RefundRetryBatchSize).
-		Order("next_retry_at ASC").
-		Find(&refunds)
-
-	if result.Error != nil {
-		return result.Error
+	refunds, err := s.retryableRefunds(now, leaseExpiredAt)
+	if err != nil {
+		return err
 	}
 
 	if len(refunds) == 0 {
@@ -153,6 +147,39 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 	}
 
 	return nil
+}
+
+func (s *RefundRetryService) retryableRefunds(now, leaseExpiredAt time.Time) ([]models.Refund, error) {
+	queries := []*gorm.DB{
+		s.db.Where("status = ? AND next_retry_at <= ? AND retry_count < max_retry", models.RefundStatusFailed, now),
+		s.db.Where("status = ? AND updated_at <= ? AND retry_count < max_retry", models.RefundStatusProcessing, leaseExpiredAt),
+	}
+
+	refunds := make([]models.Refund, 0, len(queries)*RefundRetryBatchSize)
+	for _, query := range queries {
+		var candidates []models.Refund
+		if err := query.Order("next_retry_at ASC").Limit(RefundRetryBatchSize).Find(&candidates).Error; err != nil {
+			return nil, err
+		}
+		refunds = append(refunds, candidates...)
+	}
+
+	sort.Slice(refunds, func(i, j int) bool {
+		if refunds[i].NextRetryAt == nil {
+			return refunds[j].NextRetryAt != nil
+		}
+		if refunds[j].NextRetryAt == nil {
+			return false
+		}
+		if refunds[i].NextRetryAt.Equal(*refunds[j].NextRetryAt) {
+			return refunds[i].RefundID < refunds[j].RefundID
+		}
+		return refunds[i].NextRetryAt.Before(*refunds[j].NextRetryAt)
+	})
+	if len(refunds) > RefundRetryBatchSize {
+		refunds = refunds[:RefundRetryBatchSize]
+	}
+	return refunds, nil
 }
 
 // claimRefund atomically transitions an eligible retry into the processing lease.

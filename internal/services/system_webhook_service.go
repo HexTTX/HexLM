@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -533,15 +534,8 @@ func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.Web
 		limit = 20
 	}
 	now := time.Now()
-	var deliveries []models.WebhookDelivery
-	if err := s.db.Where(
-		"status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?))",
-		models.WebhookDeliveryStatusPending,
-		models.WebhookDeliveryStatusRetrying,
-		now,
-		models.WebhookDeliveryStatusProcessing,
-		now,
-	).Order("created_at ASC").Limit(limit).Find(&deliveries).Error; err != nil {
+	deliveries, err := s.claimableDeliveries(now, limit)
+	if err != nil {
 		return nil, err
 	}
 
@@ -564,6 +558,31 @@ func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.Web
 		processedDeliveries = append(processedDeliveries, processed)
 	}
 	return processedDeliveries, nil
+}
+
+func (s *SystemWebhookService) claimableDeliveries(now time.Time, limit int) ([]models.WebhookDelivery, error) {
+	queries := []*gorm.DB{
+		s.db.Where("status = ?", models.WebhookDeliveryStatusPending),
+		s.db.Where("status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)", models.WebhookDeliveryStatusRetrying, now),
+		s.db.Where("status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)", models.WebhookDeliveryStatusProcessing, now),
+	}
+
+	deliveries := make([]models.WebhookDelivery, 0, len(queries)*limit)
+	for _, query := range queries {
+		var candidates []models.WebhookDelivery
+		if err := query.Order("created_at ASC").Limit(limit).Find(&candidates).Error; err != nil {
+			return nil, err
+		}
+		deliveries = append(deliveries, candidates...)
+	}
+
+	sort.SliceStable(deliveries, func(i, j int) bool {
+		return deliveries[i].CreatedAt.Before(deliveries[j].CreatedAt)
+	})
+	if len(deliveries) > limit {
+		deliveries = deliveries[:limit]
+	}
+	return deliveries, nil
 }
 
 func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, bool, error) {

@@ -97,14 +97,14 @@ func (w *WebhookChannel) BeforeCreate(tx *gorm.DB) error {
 // WebhookDelivery records one outbound webhook delivery task/result.
 type WebhookDelivery struct {
 	DeliveryID string         `gorm:"primaryKey;type:varchar(36);column:delivery_id" json:"delivery_id"`
-	CreatedAt  time.Time      `json:"created_at"`
+	CreatedAt  time.Time      `gorm:"index:idx_webhook_deliveries_status_created_at,priority:2" json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
 	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
 
 	ChannelID string `gorm:"size:36;index;not null" json:"channel_id"`
 	EventType string `gorm:"size:80;index;not null" json:"event_type"`
 	Level     string `gorm:"size:20;index;not null" json:"level"`
-	Status    string `gorm:"size:20;index;default:'pending'" json:"status"`
+	Status    string `gorm:"size:20;index;index:idx_webhook_deliveries_status_created_at,priority:1;default:'pending'" json:"status"`
 
 	PayloadJSON string `gorm:"type:text;column:payload_json" json:"payload"`
 

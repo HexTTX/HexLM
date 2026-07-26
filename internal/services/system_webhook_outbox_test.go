@@ -228,6 +228,24 @@ func TestSystemWebhookServiceProcessPendingDeliveriesUpdatesResults(t *testing.T
 	require.Equal(t, "渠道服务暂时异常，请稍后重试。", storedFailure.ErrorMessage)
 }
 
+func TestSystemWebhookServiceClaimableDeliveriesPreservesGlobalCreatedOrder(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
+	expiredAt := now.Add(-time.Minute)
+	retryAt := now.Add(-time.Minute)
+	deliveries := []models.WebhookDelivery{
+		{DeliveryID: "pending-latest", Status: models.WebhookDeliveryStatusPending, CreatedAt: now.Add(-time.Minute)},
+		{DeliveryID: "retry-earliest", Status: models.WebhookDeliveryStatusRetrying, NextRetryAt: &retryAt, CreatedAt: now.Add(-3 * time.Minute)},
+		{DeliveryID: "processing-middle", Status: models.WebhookDeliveryStatusProcessing, ClaimExpiresAt: &expiredAt, CreatedAt: now.Add(-2 * time.Minute)},
+	}
+	require.NoError(t, db.Create(&deliveries).Error)
+
+	claimed, err := service.claimableDeliveries(now, 2)
+	require.NoError(t, err)
+	require.Equal(t, []string{"retry-earliest", "processing-middle"}, []string{claimed[0].DeliveryID, claimed[1].DeliveryID})
+}
+
 func TestSystemWebhookServiceDeleteChannelFinalizesActiveDeliveries(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

@@ -27,13 +27,13 @@ type Refund struct {
 	ThirdPartyStatus string `gorm:"size:20;column:third_party_status" json:"third_party_status"`
 
 	// 状态
-	Status string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
+	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_refunds_status_next_retry_at,priority:1" json:"status"`
 
 	// 重试机制
-	RetryCount  int        `gorm:"default:0;column:retry_count" json:"retry_count"` // 已重试次数
-	MaxRetry    int        `gorm:"default:3;column:max_retry" json:"max_retry"`     // 最大重试次数
-	NextRetryAt *time.Time `gorm:"column:next_retry_at;index" json:"next_retry_at"` // 下次重试时间
-	LastError   string     `gorm:"size:500;column:last_error" json:"last_error"`    // 最后错误信息
+	RetryCount  int        `gorm:"default:0;column:retry_count" json:"retry_count"`                                                   // 已重试次数
+	MaxRetry    int        `gorm:"default:3;column:max_retry" json:"max_retry"`                                                       // 最大重试次数
+	NextRetryAt *time.Time `gorm:"column:next_retry_at;index;index:idx_refunds_status_next_retry_at,priority:2" json:"next_retry_at"` // 下次重试时间
+	LastError   string     `gorm:"size:500;column:last_error" json:"last_error"`                                                      // 最后错误信息
 
 	// 审批信息
 	ApplicantID    string     `gorm:"type:varchar(36);column:applicant_id" json:"applicant_id"`
