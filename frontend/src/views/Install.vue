@@ -177,14 +177,14 @@ onMounted(() => {
         <CardContent class="space-y-4">
           <div data-testid="install-configuration-controls" class="grid gap-3 lg:grid-cols-3">
             <div data-testid="install-server-port-control" class="min-w-0 space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">服务端口</Label>
-              <Input v-model.number="form.server_port" type="number" placeholder="8080" :class="installInputClass" />
+              <Label for="install-server-port" class="text-xs text-slate-600 dark:text-white/70">服务端口</Label>
+              <Input id="install-server-port" v-model.number="form.server_port" type="number" placeholder="8080" :class="installInputClass" />
             </div>
             <div data-testid="install-data-source-controls" class="grid grid-cols-2 gap-3 lg:contents">
               <div data-testid="install-database-mode-control" class="min-w-0 space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">数据库类型</Label>
+                <Label for="install-database-type" class="text-xs text-slate-600 dark:text-white/70">数据库类型</Label>
                 <Select v-model="form.database_type" data-testid="install-database-select">
-                  <SelectTrigger data-testid="install-database-trigger" :class="installSelectTriggerClass">
+                  <SelectTrigger id="install-database-type" data-testid="install-database-trigger" :class="installSelectTriggerClass">
                     <SelectValue placeholder="选择数据库" />
                   </SelectTrigger>
                   <SelectContent>
@@ -195,9 +195,9 @@ onMounted(() => {
                 </Select>
               </div>
               <div data-testid="install-cache-mode-control" class="min-w-0 space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">缓存类型</Label>
+                <Label for="install-cache-type" class="text-xs text-slate-600 dark:text-white/70">缓存类型</Label>
                 <Select v-model="cacheType" data-testid="install-cache-select">
-                  <SelectTrigger data-testid="install-cache-trigger" :class="installSelectTriggerClass">
+                  <SelectTrigger id="install-cache-type" data-testid="install-cache-trigger" :class="installSelectTriggerClass">
                     <SelectValue placeholder="选择缓存" />
                   </SelectTrigger>
                   <SelectContent>
@@ -212,58 +212,58 @@ onMounted(() => {
           <p v-if="!form.redis_enabled" class="text-xs text-slate-400 dark:text-white/40">未启用时使用内存缓存，适合中小规模部署</p>
 
           <div v-if="!isMySQL && !isPostgres" class="space-y-1.5 border-t border-slate-200 pt-4 dark:border-white/10">
-            <Label class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
-            <Input v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
+            <Label for="install-sqlite-path" class="text-xs text-slate-600 dark:text-white/70">数据库路径</Label>
+            <Input id="install-sqlite-path" v-model="form.sqlite_path" :placeholder="defaultSqlitePath" :class="installInputClass" />
           </div>
 
           <div v-else-if="isMySQL" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
-              <Input v-model="form.mysql_host" placeholder="127.0.0.1" :class="installInputClass" />
+              <Label for="install-mysql-host" class="text-xs text-slate-600 dark:text-white/70">主机</Label>
+              <Input id="install-mysql-host" v-model="form.mysql_host" placeholder="127.0.0.1" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">端口</Label>
-              <Input v-model.number="form.mysql_port" type="number" placeholder="3306" :class="installInputClass" />
+              <Label for="install-mysql-port" class="text-xs text-slate-600 dark:text-white/70">端口</Label>
+              <Input id="install-mysql-port" v-model.number="form.mysql_port" type="number" placeholder="3306" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
-              <Input v-model="form.mysql_user" placeholder="root" :class="installInputClass" />
+              <Label for="install-mysql-user" class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
+              <Input id="install-mysql-user" v-model="form.mysql_user" placeholder="root" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-              <Input v-model="form.mysql_pass" type="password" placeholder="密码" :class="installInputClass" />
+              <Label for="install-mysql-pass" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+              <Input id="install-mysql-pass" v-model="form.mysql_pass" type="password" placeholder="密码" :class="installInputClass" />
             </div>
             <div class="space-y-1.5 sm:col-span-2">
-              <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
-              <Input v-model="form.mysql_db" placeholder="HEXLM" :class="installInputClass" />
+              <Label for="install-mysql-db" class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
+              <Input id="install-mysql-db" v-model="form.mysql_db" placeholder="HEXLM" :class="installInputClass" />
             </div>
           </div>
 
           <div v-if="isPostgres" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-white/10">
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">主机</Label>
-              <Input v-model="form.postgres_host" placeholder="127.0.0.1" :class="installInputClass" />
+              <Label for="install-postgres-host" class="text-xs text-slate-600 dark:text-white/70">主机</Label>
+              <Input id="install-postgres-host" v-model="form.postgres_host" placeholder="127.0.0.1" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">端口</Label>
-              <Input v-model.number="form.postgres_port" type="number" placeholder="5432" :class="installInputClass" />
+              <Label for="install-postgres-port" class="text-xs text-slate-600 dark:text-white/70">端口</Label>
+              <Input id="install-postgres-port" v-model.number="form.postgres_port" type="number" placeholder="5432" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
-              <Input v-model="form.postgres_user" placeholder="postgres" :class="installInputClass" />
+              <Label for="install-postgres-user" class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
+              <Input id="install-postgres-user" v-model="form.postgres_user" placeholder="postgres" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-              <Input v-model="form.postgres_pass" type="password" placeholder="密码" :class="installInputClass" />
+              <Label for="install-postgres-pass" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+              <Input id="install-postgres-pass" v-model="form.postgres_pass" type="password" placeholder="密码" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
-              <Input v-model="form.postgres_db" placeholder="HEXLM" :class="installInputClass" />
+              <Label for="install-postgres-db" class="text-xs text-slate-600 dark:text-white/70">数据库名</Label>
+              <Input id="install-postgres-db" v-model="form.postgres_db" placeholder="HEXLM" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">SSL 模式</Label>
+              <Label for="install-postgres-ssl-mode" class="text-xs text-slate-600 dark:text-white/70">SSL 模式</Label>
               <Select v-model="form.postgres_ssl_mode">
-                <SelectTrigger :class="installSelectTriggerClass">
+                <SelectTrigger id="install-postgres-ssl-mode" :class="installSelectTriggerClass">
                   <SelectValue placeholder="选择 SSL 模式" />
                 </SelectTrigger>
                 <SelectContent>
@@ -279,16 +279,16 @@ onMounted(() => {
 
           <div v-if="form.redis_enabled" class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-white/10">
               <div class="space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">地址</Label>
-                <Input v-model="form.redis_addr" placeholder="localhost:6379" :class="installInputClass" />
+                <Label for="install-redis-addr" class="text-xs text-slate-600 dark:text-white/70">地址</Label>
+                <Input id="install-redis-addr" v-model="form.redis_addr" placeholder="localhost:6379" :class="installInputClass" />
               </div>
               <div class="space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">密码</Label>
-                <Input v-model="form.redis_password" type="password" placeholder="无密码留空" :class="installInputClass" />
+                <Label for="install-redis-password" class="text-xs text-slate-600 dark:text-white/70">密码</Label>
+                <Input id="install-redis-password" v-model="form.redis_password" type="password" placeholder="无密码留空" :class="installInputClass" />
               </div>
               <div class="space-y-1.5">
-                <Label class="text-xs text-slate-600 dark:text-white/70">DB</Label>
-                <Input v-model.number="form.redis_db" type="number" placeholder="0" :class="installInputClass" />
+                <Label for="install-redis-db" class="text-xs text-slate-600 dark:text-white/70">DB</Label>
+                <Input id="install-redis-db" v-model.number="form.redis_db" type="number" placeholder="0" :class="installInputClass" />
               </div>
           </div>
         </CardContent>
@@ -305,12 +305,12 @@ onMounted(() => {
         <CardContent>
           <div data-testid="install-admin-fields" class="grid grid-cols-1 gap-3">
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
-              <Input v-model="form.admin_username" placeholder="admin" :class="installInputClass" />
+              <Label for="install-admin-username" class="text-xs text-slate-600 dark:text-white/70">用户名</Label>
+              <Input id="install-admin-username" v-model="form.admin_username" placeholder="admin" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label class="text-xs text-slate-600 dark:text-white/70">邮箱</Label>
-              <Input v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
+              <Label for="install-admin-email" class="text-xs text-slate-600 dark:text-white/70">邮箱</Label>
+              <Input id="install-admin-email" v-model="form.admin_email" placeholder="admin@example.com" :class="installInputClass" />
             </div>
             <div data-testid="install-admin-password-field" class="space-y-1.5">
               <Label data-testid="install-admin-password-label" for="install-admin-password" class="text-xs text-slate-600 dark:text-white/70">密码</Label>

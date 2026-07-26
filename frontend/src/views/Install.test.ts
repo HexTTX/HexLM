@@ -144,6 +144,38 @@ describe('Install', () => {
     expect(passwordLabel.attributes('for')).toBe('install-admin-password')
   })
 
+  it('associates every install field with an accessible label', async () => {
+    const wrapper = mountInstall()
+    await flushPromises()
+
+    const expectLabeledControl = (id: string) => {
+      expect(wrapper.get(`#${id}`).attributes('id')).toBe(id)
+      expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
+    }
+
+    for (const id of ['install-server-port', 'install-sqlite-path', 'install-admin-username', 'install-admin-email']) {
+      expectLabeledControl(id)
+    }
+    for (const id of ['install-database-type', 'install-cache-type']) {
+      expectLabeledControl(id)
+    }
+
+    await wrapper.get('[data-testid="install-database-select"]').setValue('mysql')
+    for (const id of ['install-mysql-host', 'install-mysql-port', 'install-mysql-user', 'install-mysql-pass', 'install-mysql-db']) {
+      expectLabeledControl(id)
+    }
+
+    await wrapper.get('[data-testid="install-database-select"]').setValue('postgres')
+    for (const id of ['install-postgres-host', 'install-postgres-port', 'install-postgres-user', 'install-postgres-pass', 'install-postgres-db', 'install-postgres-ssl-mode']) {
+      expectLabeledControl(id)
+    }
+
+    await wrapper.get('[data-testid="install-cache-select"]').setValue('redis')
+    for (const id of ['install-redis-addr', 'install-redis-password', 'install-redis-db']) {
+      expectLabeledControl(id)
+    }
+  })
+
   it('uses the themed install scrollbar instead of the browser default scrollbar', async () => {
     const wrapper = mountInstall()
     await flushPromises()
