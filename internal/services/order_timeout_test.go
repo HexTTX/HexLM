@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,36 @@ func TestOrderTimeoutServiceExpirePendingOrders(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", "order-paid").First(&paid).Error)
 	require.Equal(t, models.OrderStatusPaid, paid.Status)
 	require.Nil(t, paid.CancelledAt)
+}
+
+func TestScheduledOrderAndCloudPushQueriesUseCompositeIndexes(t *testing.T) {
+	orderDB := setupOrderTimeoutServiceTestDB(t)
+	var orderPlan []struct{ Detail string }
+	require.NoError(t, orderDB.Raw(
+		"EXPLAIN QUERY PLAN SELECT * FROM orders WHERE status = ? AND created_at < ? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 100",
+		models.OrderStatusPending,
+		time.Now(),
+	).Scan(&orderPlan).Error)
+	require.Contains(t, queryPlanDetails(orderPlan), "idx_orders_status_created_at")
+	require.NotContains(t, queryPlanDetails(orderPlan), "USE TEMP B-TREE FOR ORDER BY")
+
+	pushDB := setupCloudPushTestDB(t)
+	var pushPlan []struct{ Detail string }
+	require.NoError(t, pushDB.Raw(
+		"EXPLAIN QUERY PLAN SELECT * FROM cloud_pushes WHERE status = ? AND scheduled_at IS NOT NULL AND scheduled_at <= ? AND deleted_at IS NULL ORDER BY scheduled_at ASC LIMIT 100",
+		models.CloudPushStatusPending,
+		time.Now(),
+	).Scan(&pushPlan).Error)
+	require.Contains(t, queryPlanDetails(pushPlan), "idx_cloud_pushes_status_scheduled_at")
+	require.NotContains(t, queryPlanDetails(pushPlan), "USE TEMP B-TREE FOR ORDER BY")
+}
+
+func queryPlanDetails(plan []struct{ Detail string }) string {
+	details := make([]string, 0, len(plan))
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	return strings.Join(details, " ")
 }
 
 func TestFUL006TimeoutAndCancellationReleaseReservedStock(t *testing.T) {

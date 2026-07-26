@@ -113,11 +113,11 @@ type CloudPush struct {
 	TargetValue string `gorm:"type:text" json:"target_value"`       // 目标值
 
 	// 定时
-	ScheduledAt *time.Time `json:"scheduled_at"`
+	ScheduledAt *time.Time `gorm:"index:idx_cloud_pushes_status_scheduled_at,priority:2" json:"scheduled_at"`
 	SentAt      *time.Time `json:"sent_at"`
 
 	// 状态
-	Status string `gorm:"size:20;default:'pending'" json:"status"` // pending, sent, failed, cancelled
+	Status string `gorm:"size:20;default:'pending';index:idx_cloud_pushes_status_scheduled_at,priority:1" json:"status"` // pending, sent, failed, cancelled
 
 	// 统计
 	TotalCount   int `gorm:"default:0" json:"total_count"`   // 目标用户数

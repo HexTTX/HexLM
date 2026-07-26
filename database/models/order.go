@@ -10,7 +10,7 @@ import (
 // Order 订单
 type Order struct {
 	OrderID   string         `gorm:"primaryKey;type:varchar(36);column:order_id" json:"id"`
-	CreatedAt time.Time      `gorm:"column:created_at" json:"created_at"`
+	CreatedAt time.Time      `gorm:"column:created_at;index:idx_orders_status_created_at,priority:2" json:"created_at"`
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
@@ -42,7 +42,7 @@ type Order struct {
 	PaymentNo     string `gorm:"size:64;column:payment_no" json:"payment_no"`
 
 	// 状态: pending, paid, delivered, completed, refunding, refunded, cancelled
-	Status string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
+	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_orders_status_created_at,priority:1" json:"status"`
 
 	// 时间戳
 	PaidAt      *time.Time `gorm:"column:paid_at" json:"paid_at"`
