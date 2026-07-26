@@ -115,17 +115,17 @@ func (s *AgentAuditService) GetRecord(userID, recordID string) (*models.AgentAud
 }
 
 // SyncStatuses 从卡密状态同步审计记录状态。
-func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
+func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
 
 	var records []models.AgentAuditRecord
 	if err := s.db.Where("user_id = ? AND status = ?", userID, models.AuditRecordStatusUnused).Limit(agentAuditStatusSyncBatchSize).Find(&records).Error; err != nil {
-		return 0
+		return 0, err
 	}
 	if len(records) == 0 {
-		return 0
+		return 0, nil
 	}
 
 	cardIDs := make([]string, 0, len(records))
@@ -134,7 +134,7 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 	}
 	var cards []models.Card
 	if err := s.db.Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
-		return 0
+		return 0, err
 	}
 	cardsByID := make(map[string]models.Card, len(cards))
 	usedByIDs := make([]string, 0, len(cards))
@@ -148,7 +148,7 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 	if len(usedByIDs) > 0 {
 		var users []models.LicenseUser
 		if err := s.db.Select("user_id", "username").Where("user_id IN ?", usedByIDs).Find(&users).Error; err != nil {
-			return 0
+			return 0, err
 		}
 		for _, user := range users {
 			usernamesByID[user.UserID] = user.Username
@@ -165,11 +165,12 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) int {
 		if !ok {
 			continue
 		}
-		if err := s.db.Model(&record).Updates(updates).Error; err == nil {
-			updatedCount++
+		if err := s.db.Model(&record).Updates(updates).Error; err != nil {
+			return updatedCount, err
 		}
+		updatedCount++
 	}
-	return updatedCount
+	return updatedCount, nil
 }
 
 const agentAuditStatusSyncBatchSize = 500

@@ -113,7 +113,11 @@ func GetAgentAuditRecord(c *gin.Context) {
 func SyncAuditRecordStatus(c *gin.Context) {
 	userID, _ := getUserID(c)
 
-	updatedCount := serviceProvider().AgentAudit().SyncStatuses(userID, time.Now())
+	updatedCount, err := serviceProvider().AgentAudit().SyncStatuses(userID, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步审计记录状态失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "同步完成",

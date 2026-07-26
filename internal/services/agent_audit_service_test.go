@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -119,7 +120,8 @@ func TestAgentAuditServiceSyncStatuses(t *testing.T) {
 		})
 	}
 
-	updated := service.SyncStatuses("owner-1", now)
+	updated, err := service.SyncStatuses("owner-1", now)
+	require.NoError(t, err)
 	require.Equal(t, 4, updated)
 
 	var boundRecord models.AgentAuditRecord
@@ -159,8 +161,24 @@ func TestAgentAuditServiceSyncStatusesPreloadsUnchangedCards(t *testing.T) {
 
 	var queryCount atomic.Int32
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_agent_audit_sync_queries", func(*gorm.DB) { queryCount.Add(1) }))
-	require.Equal(t, 0, service.SyncStatuses("owner", now))
+	updated, err := service.SyncStatuses("owner", now)
+	require.NoError(t, err)
+	require.Equal(t, 0, updated)
 	require.Equal(t, int32(2), queryCount.Load())
+}
+
+func TestAgentAuditServiceSyncStatusesReturnsQueryError(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	forcedErr := errors.New("forced audit status sync query failure")
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail_agent_audit_status_sync_query", func(tx *gorm.DB) {
+		tx.AddError(forcedErr)
+	}))
+
+	updated, err := service.SyncStatuses("owner-1", time.Now())
+
+	require.Zero(t, updated)
+	require.ErrorIs(t, err, forcedErr)
 }
 
 func TestAgentAuditServiceExportRecordsAndLog(t *testing.T) {
