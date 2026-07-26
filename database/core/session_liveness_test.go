@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,7 @@ func TestExpireStaleOnlineSessionsKeepsAdminSessionsOnline(t *testing.T) {
 
 func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
 	db := openSessionLivenessTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
 
 	query, err := liveOnlineSessionQuery(db, "postgres", time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
@@ -91,4 +93,58 @@ func TestLiveOnlineSessionQueryUsesPostgresDialect(t *testing.T) {
 	require.Contains(t, sql, "apps.adaptive_heartbeat = TRUE")
 	require.Contains(t, sql, "INTERVAL '1 second'")
 	require.NotContains(t, sql, "julianday")
+}
+
+func TestExpireStaleOnlineSessionsProcessesFixedBatches(t *testing.T) {
+	db := openSessionLivenessTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Session{}))
+
+	now := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-batch", UserID: "owner", HeartbeatInterval: 60}
+	require.NoError(t, db.Create(&app).Error)
+
+	sessions := make([]models.Session, sessionLivenessBatchSize+1)
+	for i := range sessions {
+		sessions[i] = models.Session{
+			SessionID:       fmt.Sprintf("session-batch-%03d", i),
+			AppID:           app.AppID,
+			UserID:          fmt.Sprintf("user-batch-%03d", i),
+			SessionToken:    fmt.Sprintf("token-batch-%03d", i),
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: now.Add(-3 * time.Minute),
+		}
+	}
+	require.NoError(t, db.Create(&sessions).Error)
+
+	expired, err := ExpireStaleOnlineSessions(db, "sqlite", now)
+	require.NoError(t, err)
+	require.EqualValues(t, sessionLivenessBatchSize, expired)
+
+	var online int64
+	require.NoError(t, db.Model(&models.Session{}).Where("status = ?", models.SessionStatusOnline).Count(&online).Error)
+	require.EqualValues(t, 1, online)
+
+	expired, err = ExpireStaleOnlineSessions(db, "sqlite", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, expired)
+}
+
+func TestSessionLivenessQueriesUseStatusHeartbeatIndex(t *testing.T) {
+	db := openSessionLivenessTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Session{}))
+
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw(
+		"EXPLAIN QUERY PLAN SELECT session_id FROM sessions WHERE status = ? AND last_heartbeat_at <= ? ORDER BY last_heartbeat_at ASC LIMIT 100",
+		models.SessionStatusOnline,
+		time.Now(),
+	).Scan(&plan).Error)
+
+	details := make([]string, 0, len(plan))
+	for _, row := range plan {
+		details = append(details, row.Detail)
+	}
+	queryPlan := strings.Join(details, " ")
+	require.Contains(t, queryPlan, "idx_sessions_status_heartbeat")
+	require.NotContains(t, queryPlan, "USE TEMP B-TREE FOR ORDER BY")
 }

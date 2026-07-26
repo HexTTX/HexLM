@@ -28,11 +28,11 @@ type Session struct {
 	UserAgent string `gorm:"size:255;column:user_agent" json:"user_agent"`
 
 	// 心跳
-	LastHeartbeatAt time.Time `gorm:"index:idx_session_heartbeat;column:last_heartbeat_at" json:"last_heartbeat_at"`
+	LastHeartbeatAt time.Time `gorm:"index:idx_session_heartbeat;index:idx_sessions_status_heartbeat,priority:2;column:last_heartbeat_at" json:"last_heartbeat_at"`
 	LastSettledAt   time.Time `gorm:"index:idx_session_settlement;column:last_settled_at" json:"last_settled_at"`
 
 	// 状态: online, offline
-	Status string `gorm:"index:idx_session_app_user_status,priority:3;size:20;default:'online';column:status" json:"status"`
+	Status string `gorm:"index:idx_session_app_user_status,priority:3;index:idx_sessions_status_heartbeat,priority:1;size:20;default:'online';column:status" json:"status"`
 }
 
 // TableName 指定表名

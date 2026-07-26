@@ -72,7 +72,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 14)
+	require.Len(t, records, 15)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -107,6 +107,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "agent_audit_sync_indexes", records[12].Name)
 	require.EqualValues(t, 14, records[13].Version)
 	require.Equal(t, "scheduled_query_indexes", records[13].Name)
+	require.EqualValues(t, 15, records[14].Version)
+	require.Equal(t, "session_liveness_indexes", records[14].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
@@ -331,7 +333,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 14)
+	require.Len(t, migrations, 15)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -362,13 +364,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "agent_audit_sync_indexes", migrations[12].Name)
 	require.EqualValues(t, 14, migrations[13].Version)
 	require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
+	require.EqualValues(t, 15, migrations[14].Version)
+	require.Equal(t, "session_liveness_indexes", migrations[14].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 14)
+	require.Len(t, migrations, 15)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -399,6 +403,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "agent_audit_sync_indexes", migrations[12].Name)
 	require.EqualValues(t, 14, migrations[13].Version)
 	require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
+	require.EqualValues(t, 15, migrations[14].Version)
+	require.Equal(t, "session_liveness_indexes", migrations[14].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -440,7 +446,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 14)
+			require.Len(t, migrations, 15)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -455,7 +461,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 14)
+			require.Len(t, migrations, 15)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -472,6 +478,8 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
 			require.Contains(t, migrations[13].SQL, "idx_cloud_pushes_status_scheduled_at")
+			require.EqualValues(t, 15, migrations[14].Version)
+			require.Contains(t, migrations[14].SQL, "idx_sessions_status_heartbeat")
 		})
 	}
 }
@@ -481,7 +489,7 @@ func TestScheduledQueryIndexMigrationResourcesAreAvailableForAllDrivers(t *testi
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 14)
+			require.Len(t, migrations, 15)
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
