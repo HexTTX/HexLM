@@ -88,13 +88,21 @@ func (s *AgentPortalOrderService) ListProducts(appID, keyword string) ([]models.
 }
 
 // GetProductStats 获取代理商品统计。
-func (s *AgentPortalOrderService) GetProductStats(appID string) AgentPortalProductStats {
+func (s *AgentPortalOrderService) GetProductStats(appID string) (AgentPortalProductStats, error) {
 	var stats AgentPortalProductStats
-	s.db.Model(&models.Product{}).Where("app_id = ?", appID).Count(&stats.Total)
-	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusActive).Count(&stats.Active)
-	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusInactive).Count(&stats.Inactive)
-	s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusSoldout).Count(&stats.Soldout)
-	return stats
+	if err := s.db.Model(&models.Product{}).Where("app_id = ?", appID).Count(&stats.Total).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusActive).Count(&stats.Active).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusInactive).Count(&stats.Inactive).Error; err != nil {
+		return stats, err
+	}
+	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusSoldout).Count(&stats.Soldout).Error; err != nil {
+		return stats, err
+	}
+	return stats, nil
 }
 
 // ListSupplyOrders 获取代理供货订单列表。
@@ -119,13 +127,13 @@ func (s *AgentPortalOrderService) ListSupplyOrders(userID, agentID string, appID
 }
 
 // GetSupplyOrderStats 获取代理供货订单统计。
-func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, appIDs []string) AgentPortalSupplyOrderStats {
+func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, appIDs []string) (AgentPortalSupplyOrderStats, error) {
 	if len(appIDs) == 0 {
-		return AgentPortalSupplyOrderStats{}
+		return AgentPortalSupplyOrderStats{}, nil
 	}
 
 	var stats AgentPortalSupplyOrderStats
-	s.supplyOrderBaseQuery(userID, agentID, appIDs).Select(`
+	if err := s.supplyOrderBaseQuery(userID, agentID, appIDs).Select(`
 		COUNT(*) AS total,
 		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending,
 		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS processing,
@@ -137,9 +145,11 @@ func (s *AgentPortalOrderService) GetSupplyOrderStats(userID, agentID string, ap
 		models.SupplyOrderStatusCompleted,
 		models.SupplyOrderStatusFailed,
 		models.SupplyOrderStatusCompleted,
-	).Scan(&stats)
+	).Scan(&stats).Error; err != nil {
+		return AgentPortalSupplyOrderStats{}, err
+	}
 
-	return stats
+	return stats, nil
 }
 
 // CreateSupplyOrder 创建代理供货订单并扣减余额。

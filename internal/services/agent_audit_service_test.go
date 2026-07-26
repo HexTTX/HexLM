@@ -73,7 +73,8 @@ func TestAgentAuditServiceGetStats(t *testing.T) {
 		createAgentAuditRecord(t, db, record)
 	}
 
-	stats := service.GetStats("owner-1", AgentAuditExportFilters{AppID: "app-1", AgentID: "agent-1"})
+	stats, err := service.GetStats("owner-1", AgentAuditExportFilters{AppID: "app-1", AgentID: "agent-1"})
+	require.NoError(t, err)
 	require.Equal(t, int64(3), stats.Total)
 	require.Equal(t, int64(1), stats.Unused)
 	require.Equal(t, int64(1), stats.Used)

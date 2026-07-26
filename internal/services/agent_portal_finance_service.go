@@ -64,13 +64,13 @@ func NewAgentPortalFinanceService(db ...*gorm.DB) *AgentPortalFinanceService {
 }
 
 // GetSalesStats 获取代理销售统计。
-func (s *AgentPortalFinanceService) GetSalesStats(userID, agentID string, appIDs []string) AgentPortalSalesStats {
+func (s *AgentPortalFinanceService) GetSalesStats(userID, agentID string, appIDs []string) (AgentPortalSalesStats, error) {
 	if userID == "" || agentID == "" || len(appIDs) == 0 {
-		return AgentPortalSalesStats{}
+		return AgentPortalSalesStats{}, nil
 	}
 
 	var stats AgentPortalSalesStats
-	s.salesBaseQuery(userID, agentID, appIDs).Select(`
+	if err := s.salesBaseQuery(userID, agentID, appIDs).Select(`
 		COUNT(*) AS total_orders,
 		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS completed_orders,
 		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending_orders,
@@ -78,9 +78,11 @@ func (s *AgentPortalFinanceService) GetSalesStats(userID, agentID string, appIDs
 		models.SupplyOrderStatusCompleted,
 		models.SupplyOrderStatusPending,
 		models.SupplyOrderStatusCompleted,
-	).Scan(&stats)
+	).Scan(&stats).Error; err != nil {
+		return AgentPortalSalesStats{}, err
+	}
 
-	return stats
+	return stats, nil
 }
 
 // ListSalesRecords 获取代理销售记录。
@@ -114,17 +116,19 @@ func (s *AgentPortalFinanceService) ListSalesRecords(userID, agentID string, app
 }
 
 // GetTotalExpense 获取代理已完成供货订单支出总额。
-func (s *AgentPortalFinanceService) GetTotalExpense(userID, agentID string) float64 {
+func (s *AgentPortalFinanceService) GetTotalExpense(userID, agentID string) (float64, error) {
 	if userID == "" || agentID == "" {
-		return 0
+		return 0, nil
 	}
 
 	var totalExpense float64
-	s.db.Model(&models.SupplyOrder{}).
+	if err := s.db.Model(&models.SupplyOrder{}).
 		Where("user_id = ? AND agent_id = ? AND status = ?", userID, agentID, models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(total_price), 0)").
-		Scan(&totalExpense)
-	return totalExpense
+		Scan(&totalExpense).Error; err != nil {
+		return 0, err
+	}
+	return totalExpense, nil
 }
 
 // ListBalanceRecords 从已完成供货订单生成余额支出记录。

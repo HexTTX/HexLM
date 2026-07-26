@@ -70,16 +70,24 @@ func (s *AgentPortalAuditService) ListRecords(userID, agentID string, appIDs []s
 }
 
 // GetStats 统计代理门户可见审计记录。
-func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []string) AgentPortalAuditStats {
+func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []string) (AgentPortalAuditStats, error) {
 	if userID == "" || agentID == "" || len(appIDs) == 0 {
-		return AgentPortalAuditStats{}
+		return AgentPortalAuditStats{}, nil
 	}
 
 	var total, unused, used, expired int64
-	s.baseQuery(userID, agentID, appIDs).Count(&total)
-	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUnused).Count(&unused)
-	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUsed).Count(&used)
-	s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusExpired).Count(&expired)
+	if err := s.baseQuery(userID, agentID, appIDs).Count(&total).Error; err != nil {
+		return AgentPortalAuditStats{}, err
+	}
+	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUnused).Count(&unused).Error; err != nil {
+		return AgentPortalAuditStats{}, err
+	}
+	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusUsed).Count(&used).Error; err != nil {
+		return AgentPortalAuditStats{}, err
+	}
+	if err := s.baseQuery(userID, agentID, appIDs).Where("status = ?", models.AuditRecordStatusExpired).Count(&expired).Error; err != nil {
+		return AgentPortalAuditStats{}, err
+	}
 
 	useRate := 0.0
 	if total > 0 {
@@ -92,7 +100,7 @@ func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []stri
 		Used:    used,
 		Expired: expired,
 		UseRate: useRate,
-	}
+	}, nil
 }
 
 func (s *AgentPortalAuditService) baseQuery(userID, agentID string, appIDs []string) *gorm.DB {

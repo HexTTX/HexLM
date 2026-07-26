@@ -42,7 +42,8 @@ func TestAgentPortalFinanceServiceGetSalesStats(t *testing.T) {
 		createAgentPortalSupplyOrder(t, db, order)
 	}
 
-	stats := service.GetSalesStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	stats, err := service.GetSalesStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	require.NoError(t, err)
 	require.Equal(t, int64(3), stats.TotalOrders)
 	require.Equal(t, int64(2), stats.CompletedOrders)
 	require.Equal(t, int64(1), stats.PendingOrders)
@@ -57,7 +58,8 @@ func TestAgentPortalFinanceSalesStatsUseOneScopedAggregate(t *testing.T) {
 	var queryCount atomic.Int32
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_agent_sales_stats_queries", func(*gorm.DB) { queryCount.Add(1) }))
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_agent_sales_stats_rows", func(*gorm.DB) { queryCount.Add(1) }))
-	stats := service.GetSalesStats("owner", "agent", []string{"app"})
+	stats, err := service.GetSalesStats("owner", "agent", []string{"app"})
+	require.NoError(t, err)
 	require.Equal(t, int64(1), stats.CompletedOrders)
 	require.Equal(t, int32(1), queryCount.Load())
 }
@@ -119,7 +121,9 @@ func TestAgentPortalFinanceServiceGetTotalExpense(t *testing.T) {
 		createAgentPortalSupplyOrder(t, db, order)
 	}
 
-	require.Equal(t, 140.0, service.GetTotalExpense("owner-1", "agent-1"))
+	totalExpense, err := service.GetTotalExpense("owner-1", "agent-1")
+	require.NoError(t, err)
+	require.Equal(t, 140.0, totalExpense)
 }
 
 func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {

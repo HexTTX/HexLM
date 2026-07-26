@@ -93,13 +93,21 @@ func (s *AgentAuditService) ListRecords(userID string, filters AgentAuditFilters
 }
 
 // GetStats 获取审计记录统计。
-func (s *AgentAuditService) GetStats(userID string, filters AgentAuditExportFilters) AgentAuditStats {
+func (s *AgentAuditService) GetStats(userID string, filters AgentAuditExportFilters) (AgentAuditStats, error) {
 	var stats AgentAuditStats
-	s.auditScopeQuery(userID, filters).Count(&stats.Total)
-	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUnused).Count(&stats.Unused)
-	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUsed).Count(&stats.Used)
-	s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusExpired).Count(&stats.Expired)
-	return stats
+	if err := s.auditScopeQuery(userID, filters).Count(&stats.Total).Error; err != nil {
+		return stats, err
+	}
+	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUnused).Count(&stats.Unused).Error; err != nil {
+		return stats, err
+	}
+	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusUsed).Count(&stats.Used).Error; err != nil {
+		return stats, err
+	}
+	if err := s.auditScopeQuery(userID, filters).Where("status = ?", models.AuditRecordStatusExpired).Count(&stats.Expired).Error; err != nil {
+		return stats, err
+	}
+	return stats, nil
 }
 
 // GetRecord 获取单条审计记录。

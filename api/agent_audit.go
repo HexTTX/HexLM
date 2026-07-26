@@ -78,10 +78,14 @@ func GetAgentAuditStats(c *gin.Context) {
 	agentID := c.Query("agent_id")
 	userID, _ := getUserID(c)
 
-	stats := serviceProvider().AgentAudit().GetStats(userID, services.AgentAuditExportFilters{
+	stats, err := serviceProvider().AgentAudit().GetStats(userID, services.AgentAuditExportFilters{
 		AppID:   appID,
 		AgentID: agentID,
 	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询审计统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"total":   stats.Total,

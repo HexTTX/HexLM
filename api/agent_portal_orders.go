@@ -79,7 +79,11 @@ func GetAgentProductStats(c *gin.Context) {
 		return
 	}
 
-	stats := serviceProvider().AgentPortalOrder().GetProductStats(appID)
+	stats, err := serviceProvider().AgentPortalOrder().GetProductStats(appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"total":        stats.Total,
@@ -194,7 +198,11 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 		return
 	}
 
-	stats := serviceProvider().AgentPortalOrder().GetSupplyOrderStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	stats, err := serviceProvider().AgentPortalOrder().GetSupplyOrderStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询供货订单统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"total":        stats.Total,

@@ -119,7 +119,11 @@ func GetAgentAuditStatsPortal(c *gin.Context) {
 		return
 	}
 
-	stats := serviceProvider().AgentPortalAudit().GetStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	stats, err := serviceProvider().AgentPortalAudit().GetStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询审计统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"total":    stats.Total,

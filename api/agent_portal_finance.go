@@ -48,7 +48,11 @@ func GetAgentSalesStats(c *gin.Context) {
 		return
 	}
 
-	stats := serviceProvider().AgentPortalFinance().GetSalesStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	stats, err := serviceProvider().AgentPortalFinance().GetSalesStats(agent.UserID, agent.AgentID, allowedAppIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询销售统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"total_sales":      stats.TotalSales,
@@ -141,7 +145,11 @@ func GetAgentBalanceStats(c *gin.Context) {
 		return
 	}
 
-	totalExpense := serviceProvider().AgentPortalFinance().GetTotalExpense(agent.UserID, agent.AgentID)
+	totalExpense, err := serviceProvider().AgentPortalFinance().GetTotalExpense(agent.UserID, agent.AgentID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询余额统计失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"balance":       agent.Balance,

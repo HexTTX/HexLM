@@ -59,7 +59,8 @@ func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
 		require.NoError(t, db.Create(&product).Error)
 	}
 
-	stats := service.GetProductStats("app-1")
+	stats, err := service.GetProductStats("app-1")
+	require.NoError(t, err)
 	require.Equal(t, int64(3), stats.Total)
 	require.Equal(t, int64(1), stats.Active)
 	require.Equal(t, int64(1), stats.Inactive)
@@ -112,7 +113,8 @@ func TestAgentPortalOrderServiceGetSupplyOrderStats(t *testing.T) {
 		require.NoError(t, db.Create(&order).Error)
 	}
 
-	stats := service.GetSupplyOrderStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	stats, err := service.GetSupplyOrderStats("owner-1", "agent-1", []string{"app-1", "app-2"})
+	require.NoError(t, err)
 	require.Equal(t, int64(4), stats.Total)
 	require.Equal(t, int64(1), stats.Pending)
 	require.Equal(t, int64(1), stats.Processing)
@@ -137,7 +139,8 @@ func TestAgentPortalSupplyOrderStatsUseOneScopedAggregateAndIndex(t *testing.T) 
 	var queryCount atomic.Int32
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_supply_order_stats_queries", func(*gorm.DB) { queryCount.Add(1) }))
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_supply_order_stats_rows", func(*gorm.DB) { queryCount.Add(1) }))
-	stats := service.GetSupplyOrderStats("owner", "agent", []string{"app"})
+	stats, err := service.GetSupplyOrderStats("owner", "agent", []string{"app"})
+	require.NoError(t, err)
 	require.Equal(t, int64(1), stats.Completed)
 	require.Equal(t, int32(1), queryCount.Load())
 }
