@@ -29,6 +29,7 @@ import { useToast } from '@/composables/useToast';
 import { useConfirm } from '@/composables/useConfirm';
 import { useLongPressSort } from '@/composables/useLongPressSort';
 import { getErrorMessage } from '@/utils/errors';
+import { secureRandomBase64 } from '@/utils/clientCrypto';
 import { useAppStore } from '@/stores/app';
 
 const route = useRoute();
@@ -781,12 +782,7 @@ const editVersionKeyDialog = () => {
 };
 
 const generateVersionKey = () => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let key = '';
-    for (let i = 0; i < 32; i++) {
-        key += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return btoa(key).substring(0, 44); // Base64 编码后约 44 字符
+    return secureRandomBase64(32);
 };
 
 const editVersionKey = (v: AppVersion) => {

@@ -25,6 +25,7 @@ import {
     decryptX25519BodyWithSharedSecret,
     encryptLightweightBody,
     encryptX25519Body,
+    secureRandomBase64Url,
     signRequest,
 } from '@/utils/clientCrypto';
 import DocsRequestEditorPanel from './components/DocsRequestEditorPanel.vue';
@@ -815,8 +816,7 @@ const showNewerHistory = () => {
     }
 };
 
-const createClientNonce = () =>
-    `${Date.now()}-${Math.random().toString(16).slice(2, 14)}`;
+const createClientNonce = () => secureRandomBase64Url(16);
 
 const buildClientProtocolHeaders = () => {
     const headers: Record<string, string> = {};

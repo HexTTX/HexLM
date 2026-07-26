@@ -358,6 +358,20 @@ describe('DocsTools', () => {
     expect(toast.success).toHaveBeenCalledWith('已复制')
   })
 
+  it('generates a Web Crypto Base64URL nonce for every client protocol request', async () => {
+    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
+    const wrapper = await mountDocsTools()
+    getRandomValues.mockClear()
+
+    await buttonByText(wrapper, '发送').trigger('click')
+    await flushPromises()
+
+    const call = mockedToolGet.mock.calls[mockedToolGet.mock.calls.length - 1]
+    const nonce = call?.[1]?.headers?.['X-Nonce']
+    expect(getRandomValues).toHaveBeenCalled()
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{22}$/)
+  })
+
   it('keeps the response copy control compact on mobile', async () => {
     const wrapper = await mountDocsTools()
 

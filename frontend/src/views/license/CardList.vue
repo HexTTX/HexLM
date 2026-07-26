@@ -31,6 +31,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { formatTime, formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getCardTypeLabel } from '@/utils/displayLabels';
+import { secureRandomString } from '@/utils/clientCrypto';
 import type { Card as CardItem } from '@/types';
 import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
@@ -260,14 +261,8 @@ const cancelDetailEdit = () => {
 const generateCardCode = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const prefix = createForm.value.code.split('-')[0] || 'HEXLM';
-    let code = prefix;
-    for (let i = 0; i < 3; i++) {
-        code += '-';
-        for (let j = 0; j < 4; j++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
-    }
-    createForm.value.code = code;
+    const suffix = secureRandomString(chars, 12).match(/.{4}/g)!.join('-');
+    createForm.value.code = `${prefix}-${suffix}`;
 };
 
 // 打开新建弹窗

@@ -645,6 +645,22 @@ describe('CardList', () => {
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
   })
 
+  it('uses Web Crypto to suggest a single-card code', async () => {
+    setupStores('admin', 'app-1')
+    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
+    const wrapper = await mountCardList()
+    getRandomValues.mockClear()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('新建').click()
+    await flushPromises()
+
+    const code = wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').element.value
+    expect(getRandomValues).toHaveBeenCalled()
+    expect(code).toMatch(/^HEXLM-(?:[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-){2}[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+  })
+
   it('batch generates cards from admin endpoint', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()

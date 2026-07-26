@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as clientCrypto from './clientCrypto'
 import { blake3 } from '@noble/hashes/blake3.js'
 import { x25519 } from '@noble/curves/ed25519.js'
 import {
@@ -13,6 +14,21 @@ import {
   encryptX25519Body,
   signRequest
 } from './clientCrypto'
+
+const secureRandom = clientCrypto as typeof clientCrypto & {
+  secureRandomBytes(byteLength: number): Uint8Array
+  secureRandomBase64(byteLength: number): string
+  secureRandomBase64Url(byteLength: number): string
+  secureRandomString(chars: string, length: number): string
+}
+const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  if (cryptoDescriptor) {
+    Object.defineProperty(globalThis, 'crypto', cryptoDescriptor)
+  }
+})
 
 const versionKey = bytesToBase64(new Uint8Array(Array.from({ length: 32 }, (_, index) => index + 1)))
 const appId = 'app-1'
@@ -154,5 +170,35 @@ describe('clientCrypto request signing', () => {
     expect(signRequest(path, body, '1', nonce, signKey)).not.toBe(baseline)
     expect(signRequest(path, body, timestamp, 'other-nonce', signKey)).not.toBe(baseline)
     expect(signRequest(path, body, timestamp, nonce, 'other-key')).not.toBe(baseline)
+  })
+})
+
+describe('clientCrypto secure random values', () => {
+  it('uses Web Crypto for bytes, tokens and credential characters without a weak fallback', () => {
+    expect(secureRandom).toMatchObject({
+      secureRandomBytes: expect.any(Function),
+      secureRandomBase64: expect.any(Function),
+      secureRandomBase64Url: expect.any(Function),
+      secureRandomString: expect.any(Function),
+    })
+
+    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(bytes => {
+      if (bytes instanceof Uint8Array) {
+        bytes.fill(0)
+      }
+      return bytes
+    })
+
+    expect(secureRandom.secureRandomBytes(32)).toEqual(new Uint8Array(32))
+    expect(secureRandom.secureRandomBase64(32)).toHaveLength(44)
+    expect(secureRandom.secureRandomBase64Url(16)).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(secureRandom.secureRandomString('ABC', 12)).toBe('AAAAAAAAAAAA')
+    expect(getRandomValues).toHaveBeenCalled()
+
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: undefined,
+    })
+    expect(() => secureRandom.secureRandomBytes(16)).toThrow('安全随机源不可用')
   })
 })

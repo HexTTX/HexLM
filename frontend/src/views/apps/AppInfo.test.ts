@@ -708,12 +708,10 @@ describe('AppInfo', () => {
 
     await firstTitleButton(wrapper, '编辑密钥', versionsArea).trigger('click')
     await firstTitleButton(wrapper, '复制密钥').trigger('click')
-    const randomValues = Array.from({ length: 32 }, (_, index) => (index % 10) / 10)
-    const randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => randomValues.shift() ?? 0)
+    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
 
     await firstTitleButton(wrapper, '随机生成').trigger('click')
     const generatedKey = (inputByPlaceholder(wrapper, '输入版本密钥').element as HTMLInputElement).value
-    randomSpy.mockRestore()
     await exactButtonByText(wrapper, '确认').trigger('click')
     await flushPromises()
 
@@ -724,6 +722,7 @@ describe('AppInfo', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('版本密钥已更新')
     expect(generatedKey).toHaveLength(44)
+    expect(getRandomValues).toHaveBeenCalled()
     expect(wrapper.text()).toContain(generatedKey)
   })
 

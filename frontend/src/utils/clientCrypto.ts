@@ -42,6 +42,49 @@ export const base64ToBytes = (value: string) => {
     return bytes;
 };
 
+const requireSecureRandomSource = () => {
+    const crypto = globalThis.crypto;
+    if (!crypto?.getRandomValues) {
+        throw new Error('安全随机源不可用');
+    }
+    return crypto;
+};
+
+export const secureRandomBytes = (byteLength: number) => {
+    if (!Number.isSafeInteger(byteLength) || byteLength < 1) {
+        throw new Error('随机字节长度无效');
+    }
+    const bytes = new Uint8Array(byteLength);
+    requireSecureRandomSource().getRandomValues(bytes);
+    return bytes;
+};
+
+export const secureRandomBase64 = (byteLength: number) =>
+    bytesToBase64(secureRandomBytes(byteLength));
+
+export const secureRandomBase64Url = (byteLength: number) =>
+    secureRandomBase64(byteLength).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+export const secureRandomString = (chars: string, length: number) => {
+    if (!chars || chars.length > 256) {
+        throw new Error('随机字符集无效');
+    }
+    if (!Number.isSafeInteger(length) || length < 1) {
+        throw new Error('随机字符串长度无效');
+    }
+
+    const limit = Math.floor(256 / chars.length) * chars.length;
+    let value = '';
+    while (value.length < length) {
+        for (const byte of secureRandomBytes(length - value.length)) {
+            if (byte < limit) {
+                value += chars.charAt(byte % chars.length);
+            }
+        }
+    }
+    return value;
+};
+
 export const createX25519KeyPair = (): X25519KeyPair => {
     const keypair = x25519.keygen();
     return {
