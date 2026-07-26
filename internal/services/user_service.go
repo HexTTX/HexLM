@@ -15,6 +15,8 @@ type UserService struct {
 	db *gorm.DB
 }
 
+const userMaintenanceBatchSize = 100
+
 // NewUserService 创建用户服务实例。允许注入 DB，便于测试；无参时兼容使用全局默认 DB。
 func NewUserService(db ...*gorm.DB) *UserService {
 	return &UserService{db: selectServiceDB(db...)}
@@ -91,162 +93,162 @@ func (s *UserService) checkExhaustedUsers() int {
 
 // unlockExpiredFrozenUsers 解锁锁定时间已到的用户
 func (s *UserService) unlockExpiredFrozenUsers(now time.Time) int {
-	var lockedUsers []models.LicenseUser
-	result := s.db.Where("status = ? AND locked_until IS NOT NULL AND locked_until < ?",
-		models.UserStatusFrozen, now).
-		Find(&lockedUsers)
+	return s.processExpiredUserBatches(
+		"检查锁定用户失败",
+		"status = ? AND locked_until IS NOT NULL AND locked_until < ?",
+		[]interface{}{models.UserStatusFrozen, now},
+		func(lockedUsers []models.LicenseUser) int {
+			count := 0
+			for _, user := range lockedUsers {
+				// 根据应用计费模式和余额决定恢复的状态
+				newStatus := s.effectiveUserStatus(user)
 
-	if result.Error != nil {
-		kit.Logger.Error("检查锁定用户失败", zap.Error(result.Error))
-		return 0
-	}
+				updateResult := s.db.Model(&user).
+					Updates(map[string]interface{}{
+						"status":           newStatus,
+						"locked_until":     nil,
+						"login_fail_count": 0,
+					})
 
-	count := 0
-	for _, user := range lockedUsers {
-		// 根据应用计费模式和余额决定恢复的状态
-		newStatus := s.effectiveUserStatus(user)
-
-		updateResult := s.db.Model(&user).
-			Updates(map[string]interface{}{
-				"status":           newStatus,
-				"locked_until":     nil,
-				"login_fail_count": 0,
-			})
-
-		if updateResult.Error != nil {
-			kit.Logger.Error("解锁用户失败",
-				zap.String("user_id", user.UserID),
-				zap.Error(updateResult.Error))
-		} else {
-			refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
-			invalidateClientQueryAccountCache(user.AppID, user.Username)
-			kit.Logger.Info("已解锁用户",
-				zap.String("user_id", user.UserID),
-				zap.String("username", user.Username),
-				zap.String("new_status", newStatus))
-			count++
-		}
-	}
-	return count
+				if updateResult.Error != nil {
+					kit.Logger.Error("解锁用户失败",
+						zap.String("user_id", user.UserID),
+						zap.Error(updateResult.Error))
+				} else {
+					refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
+					invalidateClientQueryAccountCache(user.AppID, user.Username)
+					kit.Logger.Info("已解锁用户",
+						zap.String("user_id", user.UserID),
+						zap.String("username", user.Username),
+						zap.String("new_status", newStatus))
+					count++
+				}
+			}
+			return count
+		},
+	)
 }
 
 // clearExpiredVerifyCodes 清理过期的验证码
 func (s *UserService) clearExpiredVerifyCodes(now time.Time) int {
-	var expiredVerifyUsers []models.LicenseUser
-	result := s.db.Where("pending_verify_expires IS NOT NULL AND pending_verify_expires < ?", now).
-		Find(&expiredVerifyUsers)
+	return s.processExpiredUserBatches(
+		"检查过期验证码失败",
+		"pending_verify_expires IS NOT NULL AND pending_verify_expires < ?",
+		[]interface{}{now},
+		func(expiredVerifyUsers []models.LicenseUser) int {
+			userIDs := licenseUserIDs(expiredVerifyUsers)
+			updateResult := s.db.Model(&models.LicenseUser{}).
+				Where("user_id IN ?", userIDs).
+				Updates(map[string]interface{}{
+					"pending_verify_code":    nil,
+					"pending_verify_expires": nil,
+					"reset_fail_count":       0,
+				})
 
-	if result.Error != nil {
-		kit.Logger.Error("检查过期验证码失败", zap.Error(result.Error))
-		return 0
-	}
+			if updateResult.Error != nil {
+				kit.Logger.Error("清理过期验证码失败",
+					zap.Int("count", len(expiredVerifyUsers)),
+					zap.Error(updateResult.Error))
+				return 0
+			}
 
-	if len(expiredVerifyUsers) == 0 {
-		return 0
-	}
-
-	userIDs := make([]string, len(expiredVerifyUsers))
-	for i, user := range expiredVerifyUsers {
-		userIDs[i] = user.UserID
-	}
-
-	updateResult := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
-		Updates(map[string]interface{}{
-			"pending_verify_code":    nil,
-			"pending_verify_expires": nil,
-			"reset_fail_count":       0,
-		})
-
-	if updateResult.Error != nil {
-		kit.Logger.Error("清理过期验证码失败",
-			zap.Int("count", len(expiredVerifyUsers)),
-			zap.Error(updateResult.Error))
-		return 0
-	}
-
-	kit.Logger.Info("已清理过期验证码",
-		zap.Int("count", len(expiredVerifyUsers)),
-		zap.Int64("affected_rows", updateResult.RowsAffected))
-	return int(updateResult.RowsAffected)
+			kit.Logger.Info("已清理过期验证码",
+				zap.Int("count", len(expiredVerifyUsers)),
+				zap.Int64("affected_rows", updateResult.RowsAffected))
+			return int(updateResult.RowsAffected)
+		},
+	)
 }
 
 // clearExpiredResetLocks 清理过期的重置锁定
 func (s *UserService) clearExpiredResetLocks(now time.Time) int {
-	var expiredResetLockUsers []models.LicenseUser
-	result := s.db.Where("reset_locked_until IS NOT NULL AND reset_locked_until < ?", now).
-		Find(&expiredResetLockUsers)
+	return s.processExpiredUserBatches(
+		"检查过期重置锁定失败",
+		"reset_locked_until IS NOT NULL AND reset_locked_until < ?",
+		[]interface{}{now},
+		func(expiredResetLockUsers []models.LicenseUser) int {
+			userIDs := licenseUserIDs(expiredResetLockUsers)
+			updateResult := s.db.Model(&models.LicenseUser{}).
+				Where("user_id IN ?", userIDs).
+				Updates(map[string]interface{}{
+					"reset_locked_until": nil,
+					"reset_fail_count":   0,
+				})
 
-	if result.Error != nil {
-		kit.Logger.Error("检查过期重置锁定失败", zap.Error(result.Error))
-		return 0
-	}
+			if updateResult.Error != nil {
+				kit.Logger.Error("清理过期重置锁定失败",
+					zap.Int("count", len(expiredResetLockUsers)),
+					zap.Error(updateResult.Error))
+				return 0
+			}
 
-	if len(expiredResetLockUsers) == 0 {
-		return 0
-	}
-
-	userIDs := make([]string, len(expiredResetLockUsers))
-	for i, user := range expiredResetLockUsers {
-		userIDs[i] = user.UserID
-	}
-
-	updateResult := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
-		Updates(map[string]interface{}{
-			"reset_locked_until": nil,
-			"reset_fail_count":   0,
-		})
-
-	if updateResult.Error != nil {
-		kit.Logger.Error("清理过期重置锁定失败",
-			zap.Int("count", len(expiredResetLockUsers)),
-			zap.Error(updateResult.Error))
-		return 0
-	}
-
-	kit.Logger.Info("已清理过期重置锁定",
-		zap.Int("count", len(expiredResetLockUsers)),
-		zap.Int64("affected_rows", updateResult.RowsAffected))
-	return int(updateResult.RowsAffected)
+			kit.Logger.Info("已清理过期重置锁定",
+				zap.Int("count", len(expiredResetLockUsers)),
+				zap.Int64("affected_rows", updateResult.RowsAffected))
+			return int(updateResult.RowsAffected)
+		},
+	)
 }
 
 // resetDailyUnbindCount 重置每日换绑次数
 func (s *UserService) resetDailyUnbindCount(now time.Time) int {
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	var resetUnbindUsers []models.LicenseUser
-	result := s.db.Where("last_unbind_at IS NOT NULL AND last_unbind_at < ?", todayStart).
-		Find(&resetUnbindUsers)
+	return s.processExpiredUserBatches(
+		"检查需要重置换绑次数的用户失败",
+		"last_unbind_at IS NOT NULL AND last_unbind_at < ?",
+		[]interface{}{todayStart},
+		func(resetUnbindUsers []models.LicenseUser) int {
+			userIDs := licenseUserIDs(resetUnbindUsers)
+			updateResult := s.db.Model(&models.LicenseUser{}).
+				Where("user_id IN ?", userIDs).
+				Update("unbind_count_today", 0)
 
-	if result.Error != nil {
-		kit.Logger.Error("检查需要重置换绑次数的用户失败", zap.Error(result.Error))
-		return 0
+			if updateResult.Error != nil {
+				kit.Logger.Error("重置换绑次数失败",
+					zap.Int("count", len(resetUnbindUsers)),
+					zap.Error(updateResult.Error))
+				return 0
+			}
+
+			kit.Logger.Info("已重置换绑次数",
+				zap.Int("count", len(resetUnbindUsers)),
+				zap.Int64("affected_rows", updateResult.RowsAffected))
+			return int(updateResult.RowsAffected)
+		},
+	)
+}
+
+func (s *UserService) processExpiredUserBatches(errorMessage, condition string, args []interface{}, process func([]models.LicenseUser) int) int {
+	cursor := ""
+	total := 0
+	for {
+		var users []models.LicenseUser
+		query := s.db.Where(condition, args...).Order("user_id ASC").Limit(userMaintenanceBatchSize)
+		if cursor != "" {
+			query = query.Where("user_id > ?", cursor)
+		}
+		if result := query.Find(&users); result.Error != nil {
+			kit.Logger.Error(errorMessage, zap.Error(result.Error))
+			return total
+		}
+		if len(users) == 0 {
+			return total
+		}
+
+		total += process(users)
+		cursor = users[len(users)-1].UserID
+		if len(users) < userMaintenanceBatchSize {
+			return total
+		}
 	}
+}
 
-	if len(resetUnbindUsers) == 0 {
-		return 0
-	}
-
-	userIDs := make([]string, len(resetUnbindUsers))
-	for i, user := range resetUnbindUsers {
+func licenseUserIDs(users []models.LicenseUser) []string {
+	userIDs := make([]string, len(users))
+	for i, user := range users {
 		userIDs[i] = user.UserID
 	}
-
-	updateResult := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
-		Update("unbind_count_today", 0)
-
-	if updateResult.Error != nil {
-		kit.Logger.Error("重置换绑次数失败",
-			zap.Int("count", len(resetUnbindUsers)),
-			zap.Error(updateResult.Error))
-		return 0
-	}
-
-	kit.Logger.Info("已重置换绑次数",
-		zap.Int("count", len(resetUnbindUsers)),
-		zap.Int64("affected_rows", updateResult.RowsAffected))
-	return int(updateResult.RowsAffected)
+	return userIDs
 }
 
 // logUserStatusCounts 统计各状态用户数量

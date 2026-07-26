@@ -1,6 +1,10 @@
 package services
 
 import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,7 +13,34 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+type userMaintenanceSQLCaptureLogger struct {
+	logger.Interface
+	mu      sync.Mutex
+	queries []string
+}
+
+func (l *userMaintenanceSQLCaptureLogger) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	query, _ := fc()
+	l.mu.Lock()
+	l.queries = append(l.queries, query)
+	l.mu.Unlock()
+}
+
+func (l *userMaintenanceSQLCaptureLogger) selectQueriesContaining(fragment string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	queries := make([]string, 0)
+	for _, query := range l.queries {
+		if strings.HasPrefix(strings.TrimSpace(query), "SELECT") && strings.Contains(query, fragment) {
+			queries = append(queries, query)
+		}
+	}
+	return queries
+}
 
 func setupUserServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -118,6 +149,47 @@ func TestUserServiceCheckUserStatusMaintainsUsers(t *testing.T) {
 	require.Equal(t, 0, user.UnbindCountToday)
 	user = loadUserServiceUser(t, db, "unbind-today")
 	require.Equal(t, 2, user.UnbindCountToday)
+}
+
+func TestUserServiceCheckUserStatusProcessesExpiredUsersInBoundedBatches(t *testing.T) {
+	const maintenanceBatchSize = 100
+
+	db := setupUserServiceTestDB(t)
+	seedUserServiceApp(t, db, "app-maintenance", "time")
+
+	now := time.Now()
+	past := now.Add(-time.Hour)
+	yesterday := now.Add(-24 * time.Hour)
+	batchCount := maintenanceBatchSize + 1
+	for i := 0; i < batchCount; i++ {
+		suffix := fmt.Sprintf("%03d", i)
+		users := []models.LicenseUser{
+			{UserID: "frozen-" + suffix, AppID: "app-maintenance", Username: "frozen-" + suffix, Status: models.UserStatusFrozen, BalanceTime: 1, LockedUntil: &past},
+			{UserID: "verify-" + suffix, AppID: "app-maintenance", Username: "verify-" + suffix, Status: models.UserStatusActive, BalanceTime: 1, PendingVerifyCode: "expired", PendingVerifyExpires: &past},
+			{UserID: "reset-" + suffix, AppID: "app-maintenance", Username: "reset-" + suffix, Status: models.UserStatusActive, BalanceTime: 1, ResetLockedUntil: &past},
+			{UserID: "unbind-" + suffix, AppID: "app-maintenance", Username: "unbind-" + suffix, Status: models.UserStatusActive, BalanceTime: 1, LastUnbindAt: &yesterday, UnbindCountToday: 1},
+		}
+		for _, user := range users {
+			require.NoError(t, db.Create(&user).Error)
+		}
+	}
+
+	capture := &userMaintenanceSQLCaptureLogger{Interface: logger.Default}
+	service := NewUserService(db.Session(&gorm.Session{Logger: capture}))
+	require.Equal(t, batchCount*4, service.CheckUserStatus())
+
+	for _, predicate := range []string{
+		"status = \"frozen\" AND locked_until IS NOT NULL",
+		"pending_verify_expires IS NOT NULL",
+		"reset_locked_until IS NOT NULL",
+		"last_unbind_at IS NOT NULL",
+	} {
+		queries := capture.selectQueriesContaining(predicate)
+		require.Len(t, queries, 2, "predicate %q should be processed in two bounded batches", predicate)
+		for _, query := range queries {
+			require.Contains(t, query, fmt.Sprintf("LIMIT %d", maintenanceBatchSize))
+		}
+	}
 }
 
 func TestUserServiceFreezeAndUnfreezeUser(t *testing.T) {
