@@ -32,7 +32,7 @@ type AppFileCleanupTask struct {
 	AttemptCount      int        `gorm:"not null;default:0" json:"attempt_count"`
 	NextAttemptAt     time.Time  `gorm:"index:idx_app_file_cleanup_tasks_due,priority:2;not null" json:"next_attempt_at"`
 	ProcessingStarted *time.Time `gorm:"column:processing_started_at;index" json:"processing_started_at,omitempty"`
-	LastError         string     `gorm:"type:text;not null;default:''" json:"last_error,omitempty"`
+	LastError         string     `gorm:"type:text;not null" json:"last_error,omitempty"`
 	CompletedAt       *time.Time `json:"completed_at,omitempty"`
 }
 

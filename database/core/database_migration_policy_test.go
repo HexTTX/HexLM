@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"testing"
 
 	"hexlm/config"
@@ -9,6 +10,8 @@ import (
 	"github.com/glebarez/sqlite"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -50,4 +53,57 @@ func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.
 
 	require.NoError(t, recordAutoMigratedSchemaVersion(db, "sqlite"))
 	require.NoError(t, CheckVersionedMigrationStatus(db, "sqlite"))
+}
+
+func TestInitializeDatabaseSchemaMakesEmptySQLiteReadyForProductionStartup(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+
+	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
+	require.True(t, db.Migrator().HasTable(&models.User{}))
+	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
+}
+
+func TestInitializeDatabaseSchemaMakesEmptyServerReadyForProductionStartup(t *testing.T) {
+	tests := []struct {
+		name   string
+		driver string
+		dsnEnv string
+		open   func(string) (*gorm.DB, error)
+	}{
+		{
+			name:   "mysql",
+			driver: "mysql",
+			dsnEnv: "HEXLM_TEST_MYSQL_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+			},
+		},
+		{
+			name:   "postgres",
+			driver: "postgres",
+			dsnEnv: "HEXLM_TEST_POSTGRES_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(postgres.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dsn := os.Getenv(test.dsnEnv)
+			if dsn == "" {
+				t.Skipf("set %s to run the server initialization integration test", test.dsnEnv)
+			}
+			db, err := test.open(dsn)
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+
+			require.NoError(t, InitializeDatabaseSchema(db, test.driver))
+			require.True(t, db.Migrator().HasTable(&models.User{}))
+			require.NoError(t, requireVersionedMigrationStatus(db, test.driver))
+		})
+	}
 }

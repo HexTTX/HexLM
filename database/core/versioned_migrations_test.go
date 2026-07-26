@@ -427,6 +427,16 @@ func TestAppFileCleanupTaskMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_app_file_cleanup_tasks_due ON app_file_cleanup_tasks(status, next_attempt_at)"))
 }
 
+func TestPromotionUsageMigrationSkipsAutoMigratedIndexes(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.PromotionUsage{}))
+
+	migration := VersionedMigration{Driver: "mysql", Version: 9, Name: "promotion_usages"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_promotion_usages_order_id ON promotion_usages(order_id)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_promotion_usages_promotion_buyer_status ON promotion_usages(promotion_id, buyer_key, status)"))
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_promotion_usages_app_id ON promotion_usages(app_id)"))
+}
+
 func TestVersionedMigrationsSkipColumnsAlreadyCreatedByCurrentModels(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(

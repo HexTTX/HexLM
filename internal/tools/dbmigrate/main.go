@@ -40,8 +40,8 @@ func main() {
 		os.Exit(0)
 	}
 
-	if err := core.ApplyVersionedMigrations(db, driver); err != nil {
-		log.Fatalf("apply migrations failed: %v", err)
+	if err := core.InitializeDatabaseSchema(db, driver); err != nil {
+		log.Fatalf("initialize database schema failed: %v", err)
 	}
 	log.Println("database migrations applied")
 }

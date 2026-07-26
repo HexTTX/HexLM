@@ -2,6 +2,7 @@ package core
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"hexlm/config"
 	"hexlm/database/models"
@@ -234,81 +235,8 @@ func InitDatabase() error {
 
 	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
 	if shouldAutoMigrate() {
-		err = DB.AutoMigrate(
-			&models.User{},
-			&models.App{},
-			&models.ShopLink{},
-			&models.LicenseUser{},
-			&models.Session{},
-			&models.Card{},
-			&models.Product{},
-			&models.Order{},
-			&models.Agent{},
-			&models.SupplyOrder{},
-			&models.AgentAuditRecord{},
-			// 公告
-			&models.Announcement{},
-			&models.AnnouncementReceipt{},
-			&models.AnnouncementTask{},
-			// async outbox queue
-			&models.OutboxTask{},
-			// task queue
-			&models.QueueTask{},
-			// 日志
-			&models.OperationLog{},
-			&models.ActivationLog{},
-			&models.BalanceLog{},
-			&models.BillingOperation{},
-			&models.UnbindLog{},
-			&models.CompensationRecord{},
-			&models.SalesRecord{},
-			// 支付与促销
-			&models.PaymentChannel{},
-			&models.Promotion{},
-			&models.PromotionUsage{},
-			&models.OrderAuditLog{},              // 订单审计日志
-			&models.Refund{},                     // 退款记录
-			&models.PaymentReconciliationState{}, // 支付对账状态
-			&models.SchedulerLease{},              // 集群调度租约
-			// 云服务
-			&models.CloudConfig{},
-			&models.CloudFunction{},
-			&models.CloudPush{},
-			&models.CloudPushReceipt{},
-			&models.CloudStorage{},
-			&models.UserStorage{},
-			&models.AppVersion{},
-			&models.AppFileCleanupTask{},
-			// 系统
-			&models.Changelog{},
-			&models.SystemConfig{},
-			&models.WebhookChannel{},
-			&models.WebhookDelivery{},
-			&models.ClientConfigNonce{},
-			// 验证与日志
-			&models.VerificationCode{},
-			&models.TrialRecord{},
-			&models.RegisterLog{},
-			&models.LoginLog{},
-			&models.ScriptErrorLog{},
-			&models.DeviceBlacklist{},
-			&models.AuthQueryLog{},
-			&models.RechargeLog{},
-			&models.TransferLog{},
-			&models.ChangePasswordLog{},
-			&models.ForgetPasswordLog{},
-			// 通知与验证码发送记录（verify_code 已改为加盐哈希存储）
-			&models.Notification{},
-			&models.EmailLog{},
-			&models.SMSLog{},
-			// 状态码映射
-			&models.ErrorCodeMapping{},
-		)
-		if err != nil {
-			return fmt.Errorf("failed to migrate database: %w", err)
-		}
-		if err := recordAutoMigratedSchemaVersion(DB, dbCfg.Type); err != nil {
-			return fmt.Errorf("failed to establish versioned migration baseline: %w", err)
+		if err := InitializeDatabaseSchema(DB, dbCfg.Type); err != nil {
+			return fmt.Errorf("failed to initialize database schema: %w", err)
 		}
 		ensureAppKeyColumns()
 		if err := backfillMissingShopKeys(); err != nil {
@@ -343,6 +271,83 @@ func recordAutoMigratedSchemaVersion(db *gorm.DB, driver string) error {
 		return fmt.Errorf("record auto-migrated schema version: %w", err)
 	}
 	return nil
+}
+
+// InitializeDatabaseSchema creates the application schema and records the matching migration baseline.
+func InitializeDatabaseSchema(db *gorm.DB, driver string) error {
+	if db == nil {
+		return errors.New("database is required")
+	}
+	if err := db.AutoMigrate(databaseSchemaModels()...); err != nil {
+		return fmt.Errorf("migrate database schema: %w", err)
+	}
+	if err := recordAutoMigratedSchemaVersion(db, driver); err != nil {
+		return fmt.Errorf("establish versioned migration baseline: %w", err)
+	}
+	return nil
+}
+
+func databaseSchemaModels() []interface{} {
+	return []interface{}{
+		&models.User{},
+		&models.App{},
+		&models.ShopLink{},
+		&models.LicenseUser{},
+		&models.Session{},
+		&models.Card{},
+		&models.Product{},
+		&models.Order{},
+		&models.Agent{},
+		&models.SupplyOrder{},
+		&models.AgentAuditRecord{},
+		&models.Announcement{},
+		&models.AnnouncementReceipt{},
+		&models.AnnouncementTask{},
+		&models.OutboxTask{},
+		&models.QueueTask{},
+		&models.OperationLog{},
+		&models.ActivationLog{},
+		&models.BalanceLog{},
+		&models.BillingOperation{},
+		&models.UnbindLog{},
+		&models.CompensationRecord{},
+		&models.SalesRecord{},
+		&models.PaymentChannel{},
+		&models.Promotion{},
+		&models.PromotionUsage{},
+		&models.OrderAuditLog{},
+		&models.Refund{},
+		&models.PaymentReconciliationState{},
+		&models.SchedulerLease{},
+		&models.CloudConfig{},
+		&models.CloudFunction{},
+		&models.CloudPush{},
+		&models.CloudPushReceipt{},
+		&models.CloudStorage{},
+		&models.UserStorage{},
+		&models.AppVersion{},
+		&models.AppFileCleanupTask{},
+		&models.Changelog{},
+		&models.SystemConfig{},
+		&models.WebhookChannel{},
+		&models.WebhookDelivery{},
+		&models.ClientConfigNonce{},
+		&models.VerificationCode{},
+		&models.TrialRecord{},
+		&models.RegisterLog{},
+		&models.LoginLog{},
+		&models.ScriptErrorLog{},
+		&models.DeviceBlacklist{},
+		&models.AuthQueryLog{},
+		&models.RechargeLog{},
+		&models.TransferLog{},
+		&models.ChangePasswordLog{},
+		&models.ForgetPasswordLog{},
+		&models.Notification{},
+		&models.EmailLog{},
+		&models.SMSLog{},
+		&models.ErrorCodeMapping{},
+	}
 }
 
 func shouldAutoMigrate() bool {

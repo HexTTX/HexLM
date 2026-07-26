@@ -27,12 +27,12 @@ type EmailLog struct {
 	VerifyCodeExpiresAt *time.Time `gorm:"column:verify_code_expires_at" json:"verify_code_expires_at"`
 
 	// 发送状态
-	Status       string     `gorm:"size:20;default:'pending';column:status;index" json:"status"`
-	ErrorMessage string     `gorm:"size:500;column:error_message" json:"error_message"`
+	Status       string `gorm:"size:20;default:'pending';column:status;index" json:"status"`
+	ErrorMessage string `gorm:"size:500;column:error_message" json:"error_message"`
 
 	// 第三方信息
-	Provider  string     `gorm:"size:50;column:provider" json:"provider"`
-	MessageID string     `gorm:"size:100;column:message_id" json:"message_id"`
+	Provider  string `gorm:"size:50;column:provider" json:"provider"`
+	MessageID string `gorm:"size:100;column:message_id" json:"message_id"`
 
 	// 重试信息
 	RetryCount  int        `gorm:"default:0;column:retry_count" json:"retry_count"`
@@ -146,7 +146,7 @@ type Notification struct {
 	ReadAt *time.Time `gorm:"column:read_at" json:"read_at"`
 
 	// 发送时间
-	SentAt    time.Time  `gorm:"default:CURRENT_TIMESTAMP;column:sent_at" json:"sent_at"`
+	SentAt    time.Time  `gorm:"column:sent_at" json:"sent_at"`
 	ExpiresAt *time.Time `gorm:"column:expires_at" json:"expires_at"`
 
 	// 时间戳

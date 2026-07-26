@@ -375,6 +375,15 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "idx_sales_records_user_app_created"):
 			return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
 		}
+	case 9:
+		switch {
+		case strings.Contains(normalized, "idx_promotion_usages_order_id"):
+			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_order_id")
+		case strings.Contains(normalized, "idx_promotion_usages_promotion_buyer_status"):
+			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_promotion_buyer_status")
+		case strings.Contains(normalized, "idx_promotion_usages_app_id"):
+			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_app_id")
+		}
 	case 2:
 		if normalizeMigrationDriver(migration.Driver) != "mysql" {
 			return false
