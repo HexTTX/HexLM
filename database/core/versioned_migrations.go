@@ -146,16 +146,8 @@ func withVersionedMigrationLock(db *gorm.DB, driver string, run func(*gorm.DB) e
 
 func withSQLiteVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {
 	return db.Connection(func(conn *gorm.DB) (err error) {
-		deadline := time.Now().Add(migrationLockTimeout)
-		for {
-			err = conn.Exec("BEGIN IMMEDIATE").Error
-			if err == nil {
-				break
-			}
-			if !isSQLiteMigrationLockError(err) || time.Now().After(deadline) {
-				return fmt.Errorf("acquire SQLite migration lock: %w", err)
-			}
-			time.Sleep(migrationLockRetryInterval)
+		if err := acquireSQLiteMigrationLock(conn); err != nil {
+			return err
 		}
 
 		committed := false
@@ -175,6 +167,20 @@ func withSQLiteVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) err
 		committed = true
 		return nil
 	})
+}
+
+func acquireSQLiteMigrationLock(conn *gorm.DB) error {
+	deadline := time.Now().Add(migrationLockTimeout)
+	for {
+		err := conn.Exec("BEGIN IMMEDIATE").Error
+		if err == nil {
+			return nil
+		}
+		if !isSQLiteMigrationLockError(err) || time.Now().After(deadline) {
+			return fmt.Errorf("acquire SQLite migration lock: %w", err)
+		}
+		time.Sleep(migrationLockRetryInterval)
+	}
 }
 
 func withMySQLVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {

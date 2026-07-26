@@ -41,6 +41,7 @@ const (
 	SystemWebhookDeliveryBatchSize     = 20
 	SystemWebhookDeliveryClaimTTL      = 2 * time.Minute
 	webhookChannelDeletedMessage       = "Webhook channel deleted"
+	webhookDeliveryStatusFilter        = "status = ?"
 )
 
 type SystemWebhookDeliveryScheduler struct {
@@ -571,7 +572,7 @@ func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.Web
 
 func (s *SystemWebhookService) claimableDeliveries(now time.Time, limit int) ([]models.WebhookDelivery, error) {
 	queries := []*gorm.DB{
-		s.db.Where("status = ?", models.WebhookDeliveryStatusPending),
+		s.db.Where(webhookDeliveryStatusFilter, models.WebhookDeliveryStatusPending),
 		s.db.Where("status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)", models.WebhookDeliveryStatusRetrying, now),
 		s.db.Where("status = ? AND (claim_expires_at IS NULL OR claim_expires_at <= ?)", models.WebhookDeliveryStatusProcessing, now),
 	}
@@ -720,7 +721,7 @@ func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters Syste
 		query = query.Where("enabled = ?", *filters.Enabled)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(webhookDeliveryStatusFilter, filters.Status)
 	}
 	return query
 }
@@ -730,7 +731,7 @@ func (s *SystemWebhookService) applyDeliveryFilters(query *gorm.DB, filters Syst
 		query = query.Where("channel_id = ?", filters.ChannelID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(webhookDeliveryStatusFilter, filters.Status)
 	}
 	if filters.EventType != "" {
 		query = query.Where("event_type = ?", filters.EventType)

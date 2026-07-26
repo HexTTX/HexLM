@@ -128,6 +128,22 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 		now = time.Now()
 	}
 
+	records, err := s.loadAgentAuditStatusSyncRecords(userID, now)
+	if err != nil {
+		return 0, err
+	}
+	if len(records) == 0 {
+		return 0, nil
+	}
+
+	cardsByID, usernamesByID, err := s.loadAgentAuditStatusSyncLookups(records)
+	if err != nil {
+		return 0, err
+	}
+	return s.applyAgentAuditStatusUpdates(records, cardsByID, usernamesByID, now)
+}
+
+func (s *AgentAuditService) loadAgentAuditStatusSyncRecords(userID string, now time.Time) ([]models.AgentAuditRecord, error) {
 	var records []models.AgentAuditRecord
 	if err := s.db.Model(&models.AgentAuditRecord{}).
 		Joins("JOIN cards ON cards.card_id = agent_audit_records.card_id AND cards.deleted_at IS NULL").
@@ -140,19 +156,19 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 		Order("agent_audit_records.record_id ASC").
 		Limit(agentAuditStatusSyncBatchSize).
 		Find(&records).Error; err != nil {
-		return 0, err
+		return nil, err
 	}
-	if len(records) == 0 {
-		return 0, nil
-	}
+	return records, nil
+}
 
+func (s *AgentAuditService) loadAgentAuditStatusSyncLookups(records []models.AgentAuditRecord) (map[string]models.Card, map[string]string, error) {
 	cardIDs := make([]string, 0, len(records))
 	for _, record := range records {
 		cardIDs = append(cardIDs, record.CardID)
 	}
 	var cards []models.Card
 	if err := s.db.Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
-		return 0, err
+		return nil, nil, err
 	}
 	cardsByID := make(map[string]models.Card, len(cards))
 	usedByIDs := make([]string, 0, len(cards))
@@ -166,13 +182,16 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 	if len(usedByIDs) > 0 {
 		var users []models.LicenseUser
 		if err := s.db.Select("user_id", "username").Where("user_id IN ?", usedByIDs).Find(&users).Error; err != nil {
-			return 0, err
+			return nil, nil, err
 		}
 		for _, user := range users {
 			usernamesByID[user.UserID] = user.Username
 		}
 	}
+	return cardsByID, usernamesByID, nil
+}
 
+func (s *AgentAuditService) applyAgentAuditStatusUpdates(records []models.AgentAuditRecord, cardsByID map[string]models.Card, usernamesByID map[string]string, now time.Time) (int, error) {
 	updatedCount := 0
 	for _, record := range records {
 		card, found := cardsByID[record.CardID]

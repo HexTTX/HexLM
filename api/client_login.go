@@ -75,8 +75,15 @@ func clientCardLoginWithSQLiteWriteAdmission(c *gin.Context, app *models.App, ca
 // clientAccountLogin 账密登录逻辑
 func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, captchaID, captcha string) {
 	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
-	CreateLoginLog := func(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-		CreateLoginLogWithService(authService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+	loginAudit := clientLoginAuditRecorder{
+		authService:   authService,
+		appID:         app.AppID,
+		ip:            c.ClientIP(),
+		userAgent:     c.GetHeader("User-Agent"),
+		deviceInfo:    deviceInfo,
+		clientIP:      c.ClientIP(),
+		clientVersion: clientVersion,
+		loginMethod:   "password",
 	}
 
 	// 检查是否允许账密登录
@@ -89,23 +96,20 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 	rate, burst := clientAccountLoginRateLimitFor(c.ClientIP())
 	allowed, errMsg := checkRateLimit(c, rate, burst)
 	if !allowed {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", errMsg)
+		loginAudit.record("", username, deviceID, "failed", errMsg)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 	allowed, errMsg = checkRateLimitWithKey(c, clientAccountLoginRateLimitKey(app.AppID, username), rate, burst)
 	if !allowed {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", errMsg)
+		loginAudit.record("", username, deviceID, "failed", errMsg)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 
 	lockResult := checkLoginCaptchaLock(username, c.ClientIP())
 	if lockResult.Locked {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "图形验证码失败次数过多")
+		loginAudit.record("", username, deviceID, "failed", "图形验证码失败次数过多")
 		data := clientLoginCaptchaChallengeData(true)
 		data["retry_after"] = lockResult.RetryAfter
 		kit.BusinessErrorWithData(c, kit.CodeRateLimited, kit.GetErrorMessage(kit.CodeRateLimited), data)
@@ -114,8 +118,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 
 	captchaRequired := isClientLoginCaptchaRequired(username, c.ClientIP())
 	if captchaRequired && !VerifyClientCaptcha(captchaID, captcha) {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "图形验证码错误或已过期")
+		loginAudit.record("", username, deviceID, "failed", "图形验证码错误或已过期")
 		kit.BusinessErrorWithData(c, kit.CodeVerificationCodeError, "图形验证码错误或已过期", clientLoginCaptchaChallengeData(true))
 		return
 	}
@@ -123,8 +126,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 	// 检查版本要求（如果配置了强制更新）
 	if app.ForceUpdate && clientVersion != "" {
 		if err := ValidateClientVersion(app, clientVersion); err != nil {
-			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+			loginAudit.record("", username, deviceID, "failed", err.Error())
 			kit.BusinessError(c, kit.CodeParamError, err.Error())
 			return
 		}
@@ -134,14 +136,12 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 	if deviceID != "" {
 		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
 		if err != nil {
-			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备检查失败")
+			loginAudit.record("", username, deviceID, "failed", "设备检查失败")
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备已被封禁")
+			loginAudit.record("", username, deviceID, "failed", "设备已被封禁")
 			kit.DeviceBanned(c)
 			return
 		}
@@ -158,14 +158,12 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
 			return
 		}
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		loginAudit.record("", username, deviceID, "failed", "用户名或密码错误")
 		kit.SystemError(c)
 		return
 	}
 	if accountCheck == nil {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		loginAudit.record("", username, deviceID, "failed", "用户名或密码错误")
 		writeClientLoginInvalidCredentials(c, username)
 		return
 	}
@@ -174,14 +172,12 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		if accountCheck.User != nil {
 			userID = accountCheck.User.UserID
 		}
-		CreateLoginLog(app.AppID, userID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		loginAudit.record(userID, username, deviceID, "failed", "用户名或密码错误")
 		writeClientLoginInvalidCredentials(c, username)
 		return
 	}
 	if accountCheck.Failure == services.AccountLoginCheckFailureLocked {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被锁定")
+		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", "账号已被锁定")
 		alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
 			"client_login_locked:"+accountCheck.User.UserID,
 			"客户端用户被锁定",
@@ -194,8 +190,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		return
 	}
 	if accountCheck.Failure == services.AccountLoginCheckFailureLockedByFailures {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "登录失败次数过多，账号已被锁定")
+		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", "登录失败次数过多，账号已被锁定")
 		alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
 			"client_login_locked_by_failures:"+accountCheck.User.UserID,
 			"客户端用户被锁定",
@@ -208,8 +203,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		return
 	}
 	if accountCheck.Failure == services.AccountLoginCheckFailureBanned {
-		CreateLoginLog(app.AppID, accountCheck.User.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被禁用")
+		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", "账号已被禁用")
 		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
 			"client_disabled_account:"+accountCheck.User.UserID,
 			"停用账号尝试登录",
@@ -222,8 +216,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		return
 	}
 	if accountCheck.User == nil {
-		CreateLoginLog(app.AppID, "", username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "用户名或密码错误")
+		loginAudit.record("", username, deviceID, "failed", "用户名或密码错误")
 		writeClientLoginInvalidCredentials(c, username)
 		return
 	}
@@ -231,15 +224,13 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 
 	challengeCode, err := prepareAppChallengeForScene(app, "login", user.Email, user.Phone, verificationCode)
 	if err != nil {
-		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+		loginAudit.record(user.UserID, username, deviceID, "failed", err.Error())
 		kit.BusinessError(c, kit.CodeParamError, err.Error())
 		return
 	}
 
 	if accountCheck.IsExpired && !app.AllowExpiredLogin {
-		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已过期")
+		loginAudit.record(user.UserID, username, deviceID, "failed", "账号已过期")
 		kit.AccountExpired(c)
 		return
 	}
@@ -249,8 +240,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 		if user.DeviceID != deviceID {
 			allowed, err := CheckDeviceUnbindLimit(app, user.UserID)
 			if err != nil || !allowed {
-				CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备不匹配且无法转绑")
+				loginAudit.record(user.UserID, username, deviceID, "failed", "设备不匹配且无法转绑")
 				kit.DeviceMismatch(c)
 				return
 			}
@@ -274,8 +264,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			return
 		}
 		if errors.Is(err, services.ErrAccountLoginFinalizeUserBanned) {
-			CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被禁用")
+			loginAudit.record(user.UserID, username, deviceID, "failed", "账号已被禁用")
 			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
 				"client_disabled_account:"+user.UserID,
 				"停用账号尝试登录",
@@ -288,8 +277,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			return
 		}
 		if errors.Is(err, services.ErrAccountLoginFinalizeUserLocked) {
-			CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已被锁定")
+			loginAudit.record(user.UserID, username, deviceID, "failed", "账号已被锁定")
 			alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
 				"client_login_locked:"+user.UserID,
 				"客户端用户被锁定",
@@ -302,31 +290,26 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			return
 		}
 		if errors.Is(err, services.ErrAccountLoginFinalizeUserExpired) {
-			CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "账号已过期")
+			loginAudit.record(user.UserID, username, deviceID, "failed", "账号已过期")
 			kit.AccountExpired(c)
 			return
 		}
 		if errors.Is(err, services.ErrAccountLoginFinalizeDeviceRebindLimit) {
-			CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "设备不匹配且无法转绑")
+			loginAudit.record(user.UserID, username, deviceID, "failed", "设备不匹配且无法转绑")
 			kit.DeviceMismatch(c)
 			return
 		}
 		if errors.Is(err, services.ErrVerificationCodeInvalid) || errors.Is(err, services.ErrVerificationCodeUsed) || errors.Is(err, services.ErrVerificationCodeExpired) {
-			CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", err.Error())
+			loginAudit.record(user.UserID, username, deviceID, "failed", err.Error())
 			kit.BusinessError(c, kit.CodeParamError, err.Error())
 			return
 		}
-		CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "failed", "会话创建失败")
+		loginAudit.record(user.UserID, username, deviceID, "failed", "会话创建失败")
 		kit.SystemError(c)
 		return
 	}
 
-	CreateLoginLog(app.AppID, user.UserID, username, deviceID, c.ClientIP(),
-		c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "password", "success", "")
+	loginAudit.record(user.UserID, username, deviceID, "success", "")
 	clearLoginCaptchaFailureState(username, c.ClientIP())
 
 	c.JSON(http.StatusOK, gin.H{
@@ -387,9 +370,19 @@ func writeClientLoginInvalidCredentials(c *gin.Context, username string) {
 // clientCardLogin 卡密登录逻辑
 func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, deviceInfo, clientVersion string) {
 	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
-	CreateLoginLogWithSQLiteWriteAdmissionHeld := func(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-		CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService, appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg)
+	loginAudit := clientLoginAuditRecorder{
+		authService:   authService,
+		appID:         app.AppID,
+		ip:            c.ClientIP(),
+		userAgent:     c.GetHeader("User-Agent"),
+		deviceInfo:    deviceInfo,
+		clientIP:      c.ClientIP(),
+		clientVersion: clientVersion,
+		loginMethod:   "card",
 	}
+	rateLimitAudit := loginAudit
+	rateLimitAudit.deviceInfo = ""
+	rateLimitAudit.clientVersion = ""
 
 	// 检查是否允许卡密登录
 	if !strings.Contains(app.LoginMode, "card") {
@@ -400,8 +393,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	// IP 限流检查（每分钟 5 次，突发 10 次）
 	allowed, errMsg := checkRateLimit(c, 12*time.Second, 10)
 	if !allowed {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", "", c.ClientIP(),
-			c.GetHeader("User-Agent"), "", c.ClientIP(), "", "card", "failed", errMsg)
+		rateLimitAudit.recordWithSQLiteWriteAdmissionHeld("", "", "", "failed", errMsg)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
@@ -409,8 +401,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	// 检查版本要求
 	if app.ForceUpdate && clientVersion != "" {
 		if err := ValidateClientVersion(app, clientVersion); err != nil {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", err.Error())
+			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", err.Error())
 			kit.BusinessError(c, kit.CodeParamError, err.Error())
 			return
 		}
@@ -420,14 +411,12 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	if deviceID != "" {
 		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
 		if err != nil {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备检查失败")
+			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", "设备检查失败")
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", deviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备已被封禁")
+			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", "设备已被封禁")
 			kit.DeviceBanned(c)
 			return
 		}
@@ -439,8 +428,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		DeviceID: deviceID,
 	})
 	if err != nil {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "卡密验证失败")
+		loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", "卡密验证失败")
 		kit.LogSecurityEvent(c, "card_validation_failed", "medium", map[string]interface{}{
 			"code":   cardCode,
 			"reason": err.Error(),
@@ -455,8 +443,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 
 	// 检查用户状态
 	if user.Status == models.UserStatusBanned {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "账号已被禁用")
+		loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "账号已被禁用")
 		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
 			"card_login_disabled:"+user.UserID,
 			"停用账号尝试登录",
@@ -474,14 +461,12 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		if user.DeviceID != deviceID {
 			allowed, checkErr := CheckDeviceUnbindLimit(app, user.UserID)
 			if checkErr != nil || !allowed {
-				CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "设备不匹配且无法转绑")
+				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "设备不匹配且无法转绑")
 				kit.DeviceMismatch(c)
 				return
 			}
 			if unbindErr := UnbindDeviceInternal(user, app, deviceID, "auto"); unbindErr != nil {
-				CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-					c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", unbindErr.Error())
+				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", unbindErr.Error())
 				kit.BusinessError(c, kit.CodeForbidden, unbindErr.Error())
 				return
 			}
@@ -497,8 +482,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		IsNewUser:       cardLoginResult.IsNewUser,
 		IsCardUsedLogin: isCardUsedLogin,
 	}); err != nil {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "充值失败")
+		loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "充值失败")
 		kit.LogError(c, err, "充值失败", nil)
 		kit.RechargeFailed(c)
 		return
@@ -513,8 +497,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		UserAgent:  c.Request.UserAgent(),
 	})
 	if err != nil {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "failed", "创建会话失败")
+		loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "创建会话失败")
 		kit.LogError(c, err, "创建会话失败", nil)
 		kit.SystemError(c)
 		return
@@ -538,8 +521,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	if isCardUsedLogin {
 		loginMsg = "卡密二次登录"
 	}
-	CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, deviceID, c.ClientIP(),
-		c.GetHeader("User-Agent"), deviceInfo, c.ClientIP(), clientVersion, "card", "success", loginMsg)
+	loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "success", loginMsg)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
