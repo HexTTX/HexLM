@@ -319,6 +319,63 @@ func TestVersionedMigrationServerLocksSerializeConnections(t *testing.T) {
 	}
 }
 
+func TestServerVersionedMigrationLockAppliesAndCommitsMigration(t *testing.T) {
+	tests := []struct {
+		name   string
+		driver string
+		dsnEnv string
+		open   func(string) (*gorm.DB, error)
+	}{
+		{
+			name:   "mysql",
+			driver: "mysql",
+			dsnEnv: "HEXLM_TEST_MYSQL_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(mysql.Open(dsn), &gorm.Config{})
+			},
+		},
+		{
+			name:   "postgres",
+			driver: "postgres",
+			dsnEnv: "HEXLM_TEST_POSTGRES_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(postgres.Open(dsn), &gorm.Config{})
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dsn := os.Getenv(test.dsnEnv)
+			if dsn == "" {
+				t.Skipf("set %s to run the server migration integration test", test.dsnEnv)
+			}
+			db, err := test.open(dsn)
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+			require.NoError(t, ensureSchemaMigrationsTable(db))
+
+			migration := VersionedMigration{
+				Version:  999,
+				Name:     "server_lock_commit_probe",
+				Driver:   test.driver,
+				SQL:      "CREATE TABLE migration_lock_commit_probe (id BIGINT PRIMARY KEY)",
+				Checksum: "server-lock-commit-probe",
+			}
+			require.NoError(t, withVersionedMigrationLock(db, test.driver, func(lockedDB *gorm.DB) error {
+				return applyVersionedMigration(lockedDB, migration)
+			}))
+			require.True(t, db.Migrator().HasTable("migration_lock_commit_probe"))
+
+			applied, err := getAppliedMigration(db, migration.Version)
+			require.NoError(t, err)
+			require.NotNil(t, applied)
+		})
+	}
+}
+
 func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Order{}))

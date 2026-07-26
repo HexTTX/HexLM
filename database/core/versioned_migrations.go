@@ -188,7 +188,7 @@ func withMySQLVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) erro
 				err = fmt.Errorf("release MySQL migration lock: %w", releaseErr)
 			}
 		}()
-		return run(conn)
+		return run(conn.Session(&gorm.Session{SkipDefaultTransaction: true}))
 	})
 }
 
@@ -214,7 +214,7 @@ func withPostgresVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) e
 				err = fmt.Errorf("release PostgreSQL migration lock: %w", releaseErr)
 			}
 		}()
-		return run(conn)
+		return run(conn.Session(&gorm.Session{SkipDefaultTransaction: true}))
 	})
 }
 
@@ -289,7 +289,7 @@ func getAppliedMigration(db *gorm.DB, version int64) (*SchemaMigration, error) {
 
 func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		return applyVersionedMigrationStatements(tx, migration)
+		return applyVersionedMigrationStatements(tx.Session(&gorm.Session{SkipDefaultTransaction: true}), migration)
 	})
 }
 
