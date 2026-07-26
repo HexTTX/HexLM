@@ -1,7 +1,10 @@
 package core
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +13,8 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
@@ -154,6 +159,164 @@ func TestApplyVersionedMigrationsIsIdempotent(t *testing.T) {
 	require.EqualValues(t, 1, count)
 	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", 2).Count(&count).Error)
 	require.EqualValues(t, 1, count)
+}
+
+func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "versioned-migrations.db")
+	first, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+	second, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+
+	for _, db := range []*gorm.DB{first, second} {
+		sqlDB, dbErr := db.DB()
+		require.NoError(t, dbErr)
+		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+		require.NoError(t, db.Exec("PRAGMA busy_timeout = 5000").Error)
+	}
+
+	require.NoError(t, first.AutoMigrate(&models.Order{}))
+	createLegacyVersionedMigrationTables(t, first)
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var runners sync.WaitGroup
+	for _, db := range []*gorm.DB{first, second} {
+		runners.Add(1)
+		go func(db *gorm.DB) {
+			defer runners.Done()
+			<-start
+			errs <- ApplyVersionedMigrations(db, "sqlite")
+		}(db)
+	}
+	close(start)
+	runners.Wait()
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	require.NoError(t, CheckVersionedMigrationStatus(first, "sqlite"))
+
+	var records []SchemaMigration
+	require.NoError(t, first.Order("version ASC").Find(&records).Error)
+	require.Len(t, records, 17)
+}
+
+func TestSQLiteVersionedMigrationLockRollsBackFailedDDLAndAllowsRecovery(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "versioned-migration-recovery.db")
+	first, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+	second, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
+	require.NoError(t, err)
+	for _, db := range []*gorm.DB{first, second} {
+		sqlDB, dbErr := db.DB()
+		require.NoError(t, dbErr)
+		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	}
+
+	err = withVersionedMigrationLock(first, "sqlite", func(lockedDB *gorm.DB) error {
+		return applyVersionedMigrationStatements(lockedDB, VersionedMigration{
+			Version:  999,
+			Name:     "failure_recovery_probe",
+			Driver:   "sqlite",
+			SQL:      "CREATE TABLE migration_failure_probe (id INTEGER PRIMARY KEY); INVALID MIGRATION SQL;",
+			Checksum: "failure-recovery-probe",
+		})
+	})
+	require.Error(t, err)
+	require.False(t, first.Migrator().HasTable("migration_failure_probe"))
+	require.False(t, first.Migrator().HasTable(&SchemaMigration{}))
+
+	recovered := false
+	require.NoError(t, withVersionedMigrationLock(second, "sqlite", func(*gorm.DB) error {
+		recovered = true
+		return nil
+	}))
+	require.True(t, recovered)
+}
+
+func TestVersionedMigrationServerLocksSerializeConnections(t *testing.T) {
+	tests := []struct {
+		name   string
+		driver string
+		dsnEnv string
+		open   func(string) (*gorm.DB, error)
+	}{
+		{
+			name:   "mysql",
+			driver: "mysql",
+			dsnEnv: "HEXLM_TEST_MYSQL_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(mysql.Open(dsn), &gorm.Config{})
+			},
+		},
+		{
+			name:   "postgres",
+			driver: "postgres",
+			dsnEnv: "HEXLM_TEST_POSTGRES_DSN",
+			open: func(dsn string) (*gorm.DB, error) {
+				return gorm.Open(postgres.Open(dsn), &gorm.Config{})
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dsn := os.Getenv(test.dsnEnv)
+			if dsn == "" {
+				t.Skipf("set %s to run the server lock integration test", test.dsnEnv)
+			}
+			first, err := test.open(dsn)
+			require.NoError(t, err)
+			second, err := test.open(dsn)
+			require.NoError(t, err)
+			for _, db := range []*gorm.DB{first, second} {
+				sqlDB, dbErr := db.DB()
+				require.NoError(t, dbErr)
+				sqlDB.SetMaxOpenConns(1)
+				t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+			}
+
+			ownerEntered := make(chan struct{})
+			releaseOwner := make(chan struct{})
+			ownerErr := make(chan error, 1)
+			go func() {
+				ownerErr <- withVersionedMigrationLock(first, test.driver, func(*gorm.DB) error {
+					close(ownerEntered)
+					<-releaseOwner
+					return nil
+				})
+			}()
+			<-ownerEntered
+
+			secondEntered := make(chan struct{})
+			secondErr := make(chan error, 1)
+			go func() {
+				secondErr <- withVersionedMigrationLock(second, test.driver, func(*gorm.DB) error {
+					close(secondEntered)
+					return nil
+				})
+			}()
+
+			select {
+			case <-secondEntered:
+				t.Fatal("second connection acquired the migration lock while the owner still held it")
+			case <-time.After(250 * time.Millisecond):
+			}
+
+			close(releaseOwner)
+			require.NoError(t, <-ownerErr)
+			require.NoError(t, <-secondErr)
+			select {
+			case <-secondEntered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("second connection did not acquire the migration lock after release")
+			}
+		})
+	}
 }
 
 func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {

@@ -43,6 +43,13 @@ type VersionedMigration struct {
 	Checksum string
 }
 
+const (
+	migrationLockTimeout             = 30 * time.Second
+	migrationLockRetryInterval       = 100 * time.Millisecond
+	migrationLockName                = "hexlm_versioned_migrations"
+	migrationLockKey           int64 = 4_798_294_137_386_512_111
+)
+
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
 func LoadVersionedMigrations(driver string) ([]VersionedMigration, error) {
 	driver = normalizeMigrationDriver(driver)
@@ -87,9 +94,17 @@ func ApplyVersionedMigrations(db *gorm.DB, driver string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureSchemaMigrationsTable(db); err != nil {
-		return err
-	}
+
+	driver = normalizeMigrationDriver(driver)
+	return withVersionedMigrationLock(db, driver, func(lockedDB *gorm.DB) error {
+		if err := ensureSchemaMigrationsTable(lockedDB); err != nil {
+			return err
+		}
+		return applyPendingVersionedMigrations(lockedDB, migrations, driver)
+	})
+}
+
+func applyPendingVersionedMigrations(db *gorm.DB, migrations []VersionedMigration, driver string) error {
 	for _, migration := range migrations {
 		applied, err := getAppliedMigration(db, migration.Version)
 		if err != nil {
@@ -101,11 +116,111 @@ func ApplyVersionedMigrations(db *gorm.DB, driver string) error {
 			}
 			continue
 		}
+		if normalizeMigrationDriver(driver) == "sqlite" {
+			if err := applyVersionedMigrationStatements(db, migration); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := applyVersionedMigration(db, migration); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func withVersionedMigrationLock(db *gorm.DB, driver string, run func(*gorm.DB) error) error {
+	switch normalizeMigrationDriver(driver) {
+	case "mysql":
+		return withMySQLVersionedMigrationLock(db, run)
+	case "postgres":
+		return withPostgresVersionedMigrationLock(db, run)
+	default:
+		return withSQLiteVersionedMigrationLock(db, run)
+	}
+}
+
+func withSQLiteVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {
+	return db.Connection(func(conn *gorm.DB) (err error) {
+		deadline := time.Now().Add(migrationLockTimeout)
+		for {
+			err = conn.Exec("BEGIN IMMEDIATE").Error
+			if err == nil {
+				break
+			}
+			if !isSQLiteMigrationLockError(err) || time.Now().After(deadline) {
+				return fmt.Errorf("acquire SQLite migration lock: %w", err)
+			}
+			time.Sleep(migrationLockRetryInterval)
+		}
+
+		committed := false
+		defer func() {
+			if !committed {
+				_ = conn.Exec("ROLLBACK").Error
+			}
+		}()
+
+		lockedConn := conn.Session(&gorm.Session{SkipDefaultTransaction: true})
+		if err = run(lockedConn); err != nil {
+			return err
+		}
+		if err = conn.Exec("COMMIT").Error; err != nil {
+			return fmt.Errorf("commit SQLite migrations: %w", err)
+		}
+		committed = true
+		return nil
+	})
+}
+
+func withMySQLVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {
+	return db.Connection(func(conn *gorm.DB) (err error) {
+		var acquired int
+		if err = conn.Raw("SELECT GET_LOCK(?, ?)", migrationLockName, int(migrationLockTimeout.Seconds())).Scan(&acquired).Error; err != nil {
+			return fmt.Errorf("acquire MySQL migration lock: %w", err)
+		}
+		if acquired != 1 {
+			return fmt.Errorf("acquire MySQL migration lock: timed out after %s", migrationLockTimeout)
+		}
+		defer func() {
+			var released int
+			if releaseErr := conn.Raw("SELECT RELEASE_LOCK(?)", migrationLockName).Scan(&released).Error; releaseErr != nil && err == nil {
+				err = fmt.Errorf("release MySQL migration lock: %w", releaseErr)
+			}
+		}()
+		return run(conn)
+	})
+}
+
+func withPostgresVersionedMigrationLock(db *gorm.DB, run func(*gorm.DB) error) error {
+	return db.Connection(func(conn *gorm.DB) (err error) {
+		deadline := time.Now().Add(migrationLockTimeout)
+		for {
+			var acquired bool
+			if err = conn.Raw("SELECT pg_try_advisory_lock(?)", migrationLockKey).Scan(&acquired).Error; err != nil {
+				return fmt.Errorf("acquire PostgreSQL migration lock: %w", err)
+			}
+			if acquired {
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("acquire PostgreSQL migration lock: timed out after %s", migrationLockTimeout)
+			}
+			time.Sleep(migrationLockRetryInterval)
+		}
+		defer func() {
+			var released bool
+			if releaseErr := conn.Raw("SELECT pg_advisory_unlock(?)", migrationLockKey).Scan(&released).Error; releaseErr != nil && err == nil {
+				err = fmt.Errorf("release PostgreSQL migration lock: %w", releaseErr)
+			}
+		}()
+		return run(conn)
+	})
+}
+
+func isSQLiteMigrationLockError(err error) bool {
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "database is locked") || strings.Contains(message, "database is busy")
 }
 
 // CheckVersionedMigrationStatus checks whether the database is at the latest embedded migration.
@@ -174,24 +289,28 @@ func getAppliedMigration(db *gorm.DB, version int64) (*SchemaMigration, error) {
 
 func applyVersionedMigration(db *gorm.DB, migration VersionedMigration) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		sql := strings.TrimSpace(migration.SQL)
-		if sql != "" {
-			for _, statement := range splitMigrationStatements(sql) {
-				if skipAlreadyAppliedMigrationStatement(tx, migration, statement) {
-					continue
-				}
-				if err := tx.Exec(statement).Error; err != nil {
-					return fmt.Errorf("apply migration %d %s: %w", migration.Version, migration.Name, err)
-				}
+		return applyVersionedMigrationStatements(tx, migration)
+	})
+}
+
+func applyVersionedMigrationStatements(db *gorm.DB, migration VersionedMigration) error {
+	sql := strings.TrimSpace(migration.SQL)
+	if sql != "" {
+		for _, statement := range splitMigrationStatements(sql) {
+			if skipAlreadyAppliedMigrationStatement(db, migration, statement) {
+				continue
+			}
+			if err := db.Exec(statement).Error; err != nil {
+				return fmt.Errorf("apply migration %d %s: %w", migration.Version, migration.Name, err)
 			}
 		}
-		return tx.Create(&SchemaMigration{
-			Version:   migration.Version,
-			Name:      migration.Name,
-			Checksum:  migration.Checksum,
-			AppliedAt: time.Now(),
-		}).Error
-	})
+	}
+	return db.Create(&SchemaMigration{
+		Version:   migration.Version,
+		Name:      migration.Name,
+		Checksum:  migration.Checksum,
+		AppliedAt: time.Now(),
+	}).Error
 }
 
 func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigration, statement string) bool {
