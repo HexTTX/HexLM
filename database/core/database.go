@@ -306,6 +306,9 @@ func InitDatabase() error {
 		if err != nil {
 			return fmt.Errorf("failed to migrate database: %w", err)
 		}
+		if err := recordAutoMigratedSchemaVersion(DB, dbCfg.Type); err != nil {
+			return fmt.Errorf("failed to establish versioned migration baseline: %w", err)
+		}
 		ensureAppKeyColumns()
 		if err := backfillMissingShopKeys(); err != nil {
 			return fmt.Errorf("failed to backfill shop keys: %w", err)
@@ -330,6 +333,13 @@ func InitDatabase() error {
 func requireVersionedMigrationStatus(db *gorm.DB, driver string) error {
 	if err := CheckVersionedMigrationStatus(db, driver); err != nil {
 		return fmt.Errorf("database migrations are not up to date; run dbmigrate before starting: %w", err)
+	}
+	return nil
+}
+
+func recordAutoMigratedSchemaVersion(db *gorm.DB, driver string) error {
+	if err := ApplyVersionedMigrations(db, driver); err != nil {
+		return fmt.Errorf("record auto-migrated schema version: %w", err)
 	}
 	return nil
 }
