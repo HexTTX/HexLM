@@ -379,13 +379,16 @@ func ResolveDatabaseConfig(dbCfg config.DatabaseConfig) (config.DatabaseConfig, 
 		}(),
 	}
 
+	probeErrors := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		probe, err := openDatabaseByType(candidate)
 		if err != nil {
+			probeErrors = append(probeErrors, fmt.Sprintf("%s: %v", candidate.Type, err))
 			continue
 		}
 		sqlDB, err := probe.DB()
 		if err != nil {
+			probeErrors = append(probeErrors, fmt.Sprintf("%s: %v", candidate.Type, err))
 			continue
 		}
 		pingErr := sqlDB.Ping()
@@ -394,15 +397,10 @@ func ResolveDatabaseConfig(dbCfg config.DatabaseConfig) (config.DatabaseConfig, 
 			rememberResolvedDatabaseType(candidate.Type)
 			return candidate, nil
 		}
+		probeErrors = append(probeErrors, fmt.Sprintf("%s: %v", candidate.Type, pingErr))
 	}
 
-	fallback := dbCfg
-	fallback.Type = "sqlite"
-	if fallback.Path == "" {
-		fallback.Path = config.DefaultConfig().Database.Path
-	}
-	rememberResolvedDatabaseType(fallback.Type)
-	return fallback, nil
+	return config.DatabaseConfig{}, fmt.Errorf("auto database detection could not reach a server database; configure sqlite explicitly or restore the intended server database (%s)", strings.Join(probeErrors, "; "))
 }
 
 func rememberResolvedDatabaseType(dbType string) {

@@ -89,7 +89,7 @@ func TestOpenDatabaseWithConfigNormalizesDatabaseType(t *testing.T) {
 	require.NotContains(t, err.Error(), "unsupported database type")
 }
 
-func TestResolveDatabaseConfigAutoFallsBackToSQLite(t *testing.T) {
+func TestResolveDatabaseConfigAutoRejectsUnreachableServerCandidates(t *testing.T) {
 	cfg := config.DatabaseConfig{
 		Type:     "auto",
 		Host:     "127.0.0.1",
@@ -99,13 +99,14 @@ func TestResolveDatabaseConfigAutoFallsBackToSQLite(t *testing.T) {
 		Path:     filepath.Join(t.TempDir(), "auto.db"),
 	}
 
-	resolved, err := ResolveDatabaseConfig(cfg)
-	require.NoError(t, err)
-	require.Equal(t, "sqlite", resolved.Type)
+	_, err := ResolveDatabaseConfig(cfg)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "auto database detection")
+	require.NoFileExists(t, cfg.Path)
 }
 
-func TestOpenDatabaseWithConfigAutoFallsBackToSQLite(t *testing.T) {
-	db, err := OpenDatabaseWithConfig(config.DatabaseConfig{
+func TestOpenDatabaseWithConfigAutoRejectsUnreachableServerCandidates(t *testing.T) {
+	_, err := OpenDatabaseWithConfig(config.DatabaseConfig{
 		Type:     "auto",
 		Host:     "127.0.0.1",
 		Port:     1,
@@ -113,11 +114,8 @@ func TestOpenDatabaseWithConfigAutoFallsBackToSQLite(t *testing.T) {
 		Name:     "hexlm",
 		Path:     filepath.Join(t.TempDir(), "auto-open.db"),
 	})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	defer func() { _ = sqlDB.Close() }()
-	require.NoError(t, sqlDB.Ping())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "auto database detection")
 }
 
 func TestDetectInstallStatusRecognizesPostgresConfig(t *testing.T) {
