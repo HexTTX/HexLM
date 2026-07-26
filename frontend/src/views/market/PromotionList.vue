@@ -881,8 +881,8 @@ const showHelp = () => {
                             <Input id="market-promotion-discount-value" type="number" v-model.number="editingPromotion.discount_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="百分比或金额" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label for="market-promotion-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
-                            <Input id="market-promotion-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            <Label for="market-promotion-discount-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input id="market-promotion-discount-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
 
@@ -896,8 +896,8 @@ const showHelp = () => {
                             <Input id="market-promotion-gift-points" type="number" v-model.number="editingPromotion.gift_points" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label for="market-promotion-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
-                            <Input id="market-promotion-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                            <Label for="market-promotion-gift-min-purchase" class="block text-xs font-bold opacity-70 uppercase">最低消费 (¥)</Label>
+                            <Input id="market-promotion-gift-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
                 </div>

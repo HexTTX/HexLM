@@ -771,21 +771,21 @@ const showHelp = () => {
                             <Transition name="field-fade" mode="out-in">
                                 <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[320px] sm:max-w-none sm:grid-cols-2">
                                     <div class="space-y-1.5">
-                                        <Label for="market-product-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
-                                        <Input id="market-product-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                        <Label for="market-product-combo-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
+                                        <Input id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label for="market-product-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
-                                        <Input id="market-product-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                        <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
+                                        <Input id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
                                 <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
-                                    <Label for="market-product-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
-                                    <Input id="market-product-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                    <Label for="market-product-time-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
+                                    <Input id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
                                 <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
-                                    <Label for="market-product-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
-                                    <Input id="market-product-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                    <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
+                                    <Input id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                             </Transition>
                         <div

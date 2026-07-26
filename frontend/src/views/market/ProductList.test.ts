@@ -428,13 +428,15 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="market-product-description"]').text()).toContain('商品描述')
     expect(wrapper.get('#market-product-description').element.tagName).toBe('TEXTAREA')
     expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').find('label').exists()).toBe(false)
+    expect(wrapper.get('label[for="market-product-time-only-value"]').text()).toContain('时长')
+    expect(wrapper.findAll('[id="market-product-time-only-value"]')).toHaveLength(1)
 
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
 
-    expect(wrapper.get('label[for="market-product-time-value"]').text()).toContain('时长')
-    expect(wrapper.get('label[for="market-product-points-value"]').text()).toContain('点数')
-    expect(wrapper.findAll('[id="market-product-time-value"]')).toHaveLength(1)
-    expect(wrapper.findAll('[id="market-product-points-value"]')).toHaveLength(1)
+    expect(wrapper.get('label[for="market-product-combo-time-value"]').text()).toContain('时长')
+    expect(wrapper.get('label[for="market-product-combo-points-value"]').text()).toContain('点数')
+    expect(wrapper.findAll('[id="market-product-combo-time-value"]')).toHaveLength(1)
+    expect(wrapper.findAll('[id="market-product-combo-points-value"]')).toHaveLength(1)
   })
 
   it('shows the newly created product after reloading the list', async () => {

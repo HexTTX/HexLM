@@ -451,6 +451,8 @@ describe('PromotionList', () => {
     expect(wrapper.get('#market-promotion-type').attributes('id')).toBe('market-promotion-type')
     expect(wrapper.get('label[for="market-promotion-start-at"]').text()).toContain('开始时间')
     expect(wrapper.get('#market-promotion-start-at').attributes('type')).toBe('date')
+    expect(wrapper.get('label[for="market-promotion-discount-min-purchase"]').text()).toContain('最低消费')
+    expect(wrapper.get('#market-promotion-discount-min-purchase').element.tagName).toBe('INPUT')
     expect(wrapper.get('label[for="market-promotion-description"]').classes()).toContain('sr-only')
     expect(wrapper.get('#market-promotion-description').element.tagName).toBe('TEXTAREA')
   })
