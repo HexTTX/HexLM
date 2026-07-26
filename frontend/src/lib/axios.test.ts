@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockLogout = vi.fn()
@@ -94,6 +95,12 @@ describe('api response errors', () => {
       message: '应用存在关联数据，无法删除',
       data: payload,
     })
+  })
+
+  it('does not return rejected promises from async interceptors', () => {
+    const source = readFileSync('src/lib/axios.ts', 'utf8')
+
+    expect(source).not.toContain('return Promise.reject')
   })
 
   it('logs out and redirects when an agent account becomes inactive', async () => {

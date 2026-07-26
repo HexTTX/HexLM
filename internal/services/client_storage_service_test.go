@@ -23,6 +23,10 @@ func setupClientStorageServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestClientStorageKeyScopeConditionIncludesAppUserAndKey(t *testing.T) {
+	require.Equal(t, "app_id = ? AND license_user_id = ? AND `key` = ?", clientStorageKeyScopeCondition)
+}
+
 func TestClientStorageServiceSetCreatesAndUpdatesValue(t *testing.T) {
 	db := setupClientStorageServiceTestDB(t)
 	service := NewClientStorageService(db)

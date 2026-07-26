@@ -1,46 +1,54 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const repo = process.env.RELEASE_REPOSITORY || process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
 const releaseHostUrl = normalizeBaseUrl(process.env.RELEASE_HOST_URL || process.env.GITHUB_SERVER_URL || 'https://github.com');
-const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
-const tag = process.env.RELEASE_TAG || `v${version}`;
-const releaseCommit = process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
-const previousTag = process.env.RELEASE_PREVIOUS_TAG || resolvePreviousTag(tag);
-const outputPath = process.env.RELEASE_NOTES_OUTPUT || path.join('dist', 'RELEASE_NOTES.md');
 
-if (!version) {
-  fail('Usage: node scripts/generate-release-notes.mjs <X.Y.Z>');
+function main() {
+  const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
+  const tag = process.env.RELEASE_TAG || `v${version}`;
+  const releaseCommit = process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
+  const previousTag = process.env.RELEASE_PREVIOUS_TAG || resolvePreviousTag(tag);
+  const outputPath = process.env.RELEASE_NOTES_OUTPUT || path.join('dist', 'RELEASE_NOTES.md');
+
+  if (!version) {
+    fail('Usage: node scripts/generate-release-notes.mjs <X.Y.Z>');
+  }
+
+  const release = findRelease(version);
+  const curated = readCuratedReleaseNotes(version);
+  if (!curated) {
+    console.warn(`Warning: docs/releases/v${version}.md not found. Falling back to assets/changelogs.json; official releases should include an English release draft.`);
+  }
+  const body = [
+    `# HexLM v${version}`,
+    '',
+    buildSummary(release),
+    '',
+    buildReleaseMetadata(version, tag, releaseCommit, previousTag),
+    '',
+    buildDownloadSection(version, tag),
+    '',
+    buildHighlights(curated, release),
+    '',
+    buildWhatsChanged(curated, release),
+    '',
+    buildUpgradeNotes(curated),
+    '',
+    buildVerifySection(version),
+    '',
+  ].join('\n');
+
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  fs.writeFileSync(outputPath, body, 'utf8');
+  console.log(`Generated ${outputPath}`);
 }
 
-const release = findRelease(version);
-const curated = readCuratedReleaseNotes(version);
-if (!curated) {
-  console.warn(`Warning: docs/releases/v${version}.md not found. Falling back to assets/changelogs.json; official releases should include an English release draft.`);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }
-const body = [
-  `# HexLM v${version}`,
-  '',
-  buildSummary(release),
-  '',
-  buildReleaseMetadata(version, tag, releaseCommit, previousTag),
-  '',
-  buildDownloadSection(version, tag),
-  '',
-  buildHighlights(curated, release),
-  '',
-  buildWhatsChanged(curated, release),
-  '',
-  buildUpgradeNotes(curated),
-  '',
-  buildVerifySection(version),
-  '',
-].join('\n');
-
-fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-fs.writeFileSync(outputPath, body, 'utf8');
-console.log(`Generated ${outputPath}`);
 
 function normalizeVersion(value) {
   return String(value || '').trim().replace(/^refs\/tags\//, '').replace(/^v/, '');
@@ -132,8 +140,12 @@ function normalizeCommitSha(value) {
   return /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed : '';
 }
 
-function normalizeBaseUrl(value) {
-  return String(value || 'https://github.com').trim().replace(/\/+$/, '');
+export function normalizeBaseUrl(value) {
+  let normalized = String(value || 'https://github.com').trim();
+  while (normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 function buildDownloadSection(targetVersion, releaseTag) {

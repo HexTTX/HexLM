@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	ClientStorageMaxValueSize = int64(65536)
-	ClientStorageMaxTotalSize = int64(1048576)
+	ClientStorageMaxValueSize      = int64(65536)
+	ClientStorageMaxTotalSize      = int64(1048576)
+	clientStorageKeyScopeCondition = "app_id = ? AND license_user_id = ? AND `key` = ?"
 )
 
 var (
@@ -90,7 +91,7 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 		}
 
 		var storage models.UserStorage
-		err := tx.Where("app_id = ? AND license_user_id = ? AND `key` = ?", input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
+		err := tx.Where(clientStorageKeyScopeCondition, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			storage = models.UserStorage{
@@ -128,7 +129,7 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 // Get 读取用户云存储键值。
 func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientStorageGetResult, error) {
 	var storage models.UserStorage
-	if err := s.db.Where("app_id = ? AND license_user_id = ? AND `key` = ?", appID, licenseUserID, key).First(&storage).Error; err != nil {
+	if err := s.db.Where(clientStorageKeyScopeCondition, appID, licenseUserID, key).First(&storage).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrClientStorageNotFound
 		}
@@ -146,7 +147,7 @@ func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientSto
 // Delete 删除用户云存储键值。
 func (s *ClientStorageService) Delete(appID, licenseUserID, key string) error {
 	return s.withWriteTransaction(appID, licenseUserID, func(tx *gorm.DB) error {
-		result := tx.Where("app_id = ? AND license_user_id = ? AND `key` = ?", appID, licenseUserID, key).Delete(&models.UserStorage{})
+		result := tx.Where(clientStorageKeyScopeCondition, appID, licenseUserID, key).Delete(&models.UserStorage{})
 		if result.Error != nil {
 			return result.Error
 		}

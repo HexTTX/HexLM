@@ -179,7 +179,7 @@ authApi.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<{ error?: string; message?: string }>) => {
     await logoutForInactiveAgent(error);
-    return Promise.reject(createApiErrorFromAxios(error));
+    throw createApiErrorFromAxios(error);
   },
 );
 
@@ -200,7 +200,7 @@ api.interceptors.request.use(async (config) => {
         } catch {
           const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
           onRefreshFailed(refreshError);
-          return Promise.reject(refreshError);
+          throw refreshError;
         } finally {
           isRefreshing = false;
         }
@@ -247,7 +247,7 @@ api.interceptors.response.use(
     const originalRequest = error.config;
 
     if (await logoutForInactiveAgent(error)) {
-      return Promise.reject(createApiErrorFromAxios(error));
+      throw createApiErrorFromAxios(error);
     }
     
     // 处理 401 未授权错误
@@ -265,7 +265,7 @@ api.interceptors.response.use(
         } catch {
           const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
           onRefreshFailed(refreshError);
-          return Promise.reject(refreshError);
+          throw refreshError;
         } finally {
           isRefreshing = false;
         }
@@ -298,7 +298,7 @@ api.interceptors.response.use(
     }
 
     // 统一错误格式
-    return Promise.reject(createApiErrorFromAxios(error));
+    throw createApiErrorFromAxios(error);
   }
 );
 
