@@ -12,6 +12,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const errorCodeMappingScopeCondition = "app_id = ? AND original_code = ?"
+
 var (
 	ErrErrorCodeAppNotFound         = errors.New("error code app not found")
 	ErrErrorCodeActiveAppNotFound   = errors.New("active error code app not found")
@@ -69,7 +71,7 @@ func (s *ErrorCodeMappingService) SaveMapping(userID string, input SaveErrorCode
 	}
 
 	var mapping models.ErrorCodeMapping
-	err := s.db.Where("app_id = ? AND original_code = ?", input.AppID, input.OriginalCode).First(&mapping).Error
+	err := s.db.Where(errorCodeMappingScopeCondition, input.AppID, input.OriginalCode).First(&mapping).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -122,7 +124,7 @@ func saveBatchMappings(db *gorm.DB, appID string, entries []batchErrorCodeMappin
 	idOffset := uint(0)
 	for _, entry := range entries {
 		var mapping models.ErrorCodeMapping
-		err := db.Where("app_id = ? AND original_code = ?", appID, entry.originalCode).First(&mapping).Error
+		err := db.Where(errorCodeMappingScopeCondition, appID, entry.originalCode).First(&mapping).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -209,7 +211,7 @@ func (s *ErrorCodeMappingService) DeleteMapping(userID, appID string, originalCo
 	if err := s.ensureOwnedApp(userID, appID); err != nil {
 		return err
 	}
-	return s.db.Where("app_id = ? AND original_code = ?", appID, originalCode).Delete(&models.ErrorCodeMapping{}).Error
+	return s.db.Where(errorCodeMappingScopeCondition, appID, originalCode).Delete(&models.ErrorCodeMapping{}).Error
 }
 
 // ListActiveAppMappings 获取启用应用的状态码映射。
