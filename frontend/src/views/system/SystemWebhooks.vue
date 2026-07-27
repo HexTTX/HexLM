@@ -1206,7 +1206,15 @@ onMounted(() => {
                             data-testid="system-settings-inner-card"
                         >
                             <div class="flex shrink-0 items-center">
+                                <Label
+                                    id="webhook-channel-select-label"
+                                    for="webhook-channel-select"
+                                    class="sr-only"
+                                >
+                                    钩子渠道
+                                </Label>
                                 <Select
+                                    id="webhook-channel-select"
                                     :model-value="selectedWebhookChannel"
                                     @update:model-value="
                                         startNewWebhookChannel(
@@ -1215,6 +1223,8 @@ onMounted(() => {
                                     "
                                 >
                                     <SelectTrigger
+                                        id="webhook-channel-select-trigger"
+                                        aria-labelledby="webhook-channel-select-label"
                                         class="h-8 w-full min-w-0 border-border/60 bg-background/80 text-xs shadow-none"
                                         data-testid="webhook-channel-select-trigger"
                                     >
@@ -1451,12 +1461,12 @@ onMounted(() => {
                                                 <div
                                                     class="min-w-0 flex-1 space-y-1.5"
                                                 >
-                                                    <Label
+                                                    <div
                                                         aria-hidden="true"
                                                         class="invisible text-xs text-muted-foreground"
                                                     >
                                                         {{ field.label }}
-                                                    </Label>
+                                                    </div>
                                                     <div
                                                         class="flex h-8 items-center justify-between rounded-md border border-input bg-card/50 px-3"
                                                     >
@@ -1487,13 +1497,13 @@ onMounted(() => {
                                                 </div>
                                                     <TooltipProvider>
                                                         <div class="shrink-0 space-y-1.5">
-                                                            <Label
+                                                            <div
                                                                 aria-hidden="true"
                                                                 class="invisible text-xs text-muted-foreground"
                                                                 data-testid="webhook-config-actions-label"
                                                             >
                                                                 快捷操作
-                                                            </Label>
+                                                            </div>
                                                             <div
                                                                 class="flex h-8 items-center gap-1.5"
                                                                 data-testid="webhook-config-actions"
@@ -1662,12 +1672,12 @@ onMounted(() => {
                                                     "
                                                     class="w-24 shrink-0 space-y-1.5"
                                                 >
-                                                    <Label
+                                                    <div
                                                         aria-hidden="true"
                                                         class="invisible text-xs text-muted-foreground"
                                                     >
                                                         更多配置
-                                                    </Label>
+                                                    </div>
                                                     <Button
                                                         type="button"
                                                         variant="outline"
@@ -1733,8 +1743,20 @@ onMounted(() => {
                                                 <div
                                                     class="flex min-w-0 flex-1 items-center gap-2"
                                                 >
-                                                    <Select v-model="selectedWebhookTemplateKind">
+                                                    <Label
+                                                        id="webhook-template-kind-desktop-label"
+                                                        for="webhook-template-kind-desktop"
+                                                        class="sr-only"
+                                                    >
+                                                        模板类型
+                                                    </Label>
+                                                    <Select
+                                                        id="webhook-template-kind-desktop"
+                                                        v-model="selectedWebhookTemplateKind"
+                                                    >
                                                         <SelectTrigger
+                                                            id="webhook-template-kind-desktop-trigger"
+                                                            aria-labelledby="webhook-template-kind-desktop-label"
                                                             class="hidden h-8 w-full min-w-0 bg-background/70 px-3 text-xs md:flex"
                                                             data-testid="webhook-template-kind-select-desktop"
                                                         >
@@ -1762,8 +1784,20 @@ onMounted(() => {
                                                             </SelectItem>
                                                         </SelectContent>
                                                     </Select>
-                                                    <Select v-model="selectedWebhookTemplateKind">
+                                                    <Label
+                                                        id="webhook-template-kind-mobile-label"
+                                                        for="webhook-template-kind-mobile"
+                                                        class="sr-only"
+                                                    >
+                                                        模板类型
+                                                    </Label>
+                                                    <Select
+                                                        id="webhook-template-kind-mobile"
+                                                        v-model="selectedWebhookTemplateKind"
+                                                    >
                                                         <SelectTrigger
+                                                            id="webhook-template-kind-mobile-trigger"
+                                                            aria-labelledby="webhook-template-kind-mobile-label"
                                                             class="h-8 min-w-0 bg-background/70 px-3 text-xs md:hidden"
                                                             data-testid="webhook-template-kind-select-mobile"
                                                         >
@@ -1827,7 +1861,15 @@ onMounted(() => {
                                                     </div>
                                                 </div>
                                             </div>
+                                            <Label
+                                                id="webhook-template-textarea-label"
+                                                for="webhook-template-textarea"
+                                                class="sr-only"
+                                            >
+                                                推送模板内容
+                                            </Label>
                                             <textarea
+                                                id="webhook-template-textarea"
                                                 v-model="
                                                     selectedWebhookTemplateText
                                                 "
@@ -1861,8 +1903,13 @@ onMounted(() => {
                                             data-testid="webhook-retry-settings"
                                         >
                                             <div class="space-y-1.5">
-                                                <Label class="text-xs text-muted-foreground">最多尝试次数</Label>
+                                                <Label
+                                                    id="webhook-retry-max-retries-label"
+                                                    for="webhook-retry-max-retries"
+                                                    class="text-xs text-muted-foreground"
+                                                >最多尝试次数</Label>
                                                 <Input
+                                                    id="webhook-retry-max-retries"
                                                     v-model.number="webhookRetryPolicy.maxRetries"
                                                     type="number"
                                                     min="1"
@@ -1872,12 +1919,21 @@ onMounted(() => {
                                                 />
                                             </div>
                                             <div class="space-y-1.5">
-                                                <Label class="text-xs text-muted-foreground">退避策略</Label>
+                                                <Label
+                                                    id="webhook-retry-strategy-label"
+                                                    for="webhook-retry-strategy"
+                                                    class="text-xs text-muted-foreground"
+                                                >退避策略</Label>
                                                 <Select
+                                                    id="webhook-retry-strategy"
                                                     :model-value="webhookRetryPolicy.retryStrategy"
                                                     @update:model-value="webhookRetryPolicy.retryStrategy = String($event)"
                                                 >
-                                                    <SelectTrigger class="h-8 bg-background/70 text-xs">
+                                                    <SelectTrigger
+                                                        id="webhook-retry-strategy-trigger"
+                                                        aria-labelledby="webhook-retry-strategy-label"
+                                                        class="h-8 bg-background/70 text-xs"
+                                                    >
                                                         <span class="truncate">{{ webhookRetryPolicy.retryStrategy === 'fixed' ? '固定间隔' : webhookRetryPolicy.retryStrategy === 'exponential' ? '指数退避' : '平方退避（兼容）' }}</span>
                                                     </SelectTrigger>
                                                     <SelectContent>
@@ -1888,8 +1944,13 @@ onMounted(() => {
                                                 </Select>
                                             </div>
                                             <div class="space-y-1.5">
-                                                <Label class="text-xs text-muted-foreground">基础间隔（秒）</Label>
+                                                <Label
+                                                    id="webhook-retry-interval-seconds-label"
+                                                    for="webhook-retry-interval-seconds"
+                                                    class="text-xs text-muted-foreground"
+                                                >基础间隔（秒）</Label>
                                                 <Input
+                                                    id="webhook-retry-interval-seconds"
                                                     v-model.number="webhookRetryPolicy.retryIntervalSeconds"
                                                     type="number"
                                                     min="1"
@@ -1899,8 +1960,13 @@ onMounted(() => {
                                                 />
                                             </div>
                                             <div class="space-y-1.5">
-                                                <Label class="text-xs text-muted-foreground">最大延迟（秒）</Label>
+                                                <Label
+                                                    id="webhook-retry-max-delay-seconds-label"
+                                                    for="webhook-retry-max-delay-seconds"
+                                                    class="text-xs text-muted-foreground"
+                                                >最大延迟（秒）</Label>
                                                 <Input
+                                                    id="webhook-retry-max-delay-seconds"
                                                     v-model.number="webhookRetryPolicy.maxRetryDelaySeconds"
                                                     type="number"
                                                     min="0"

@@ -1125,4 +1125,35 @@ describe('SystemWebhooks', () => {
     expect(username.attributes('autocomplete')).toBe('off')
     expect(avatarUrl.attributes('autocomplete')).toBe('off')
   })
+
+  it('associates webhook controls with accessible labels', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    const expectLabelFor = (labelId: string, controlId: string) => {
+      expect(wrapper.get(`#${labelId}`).attributes('for')).toBe(controlId)
+      expect(wrapper.find(`#${controlId}`).exists()).toBe(true)
+    }
+
+    expectLabelFor('webhook-channel-select-label', 'webhook-channel-select')
+    expect(wrapper.get('#webhook-channel-select-trigger').attributes('aria-labelledby')).toBe('webhook-channel-select-label')
+
+    await wrapper.get('[data-testid="webhook-template-settings-toggle"]').trigger('click')
+    expectLabelFor('webhook-template-kind-desktop-label', 'webhook-template-kind-desktop')
+    expect(wrapper.get('#webhook-template-kind-desktop-trigger').attributes('aria-labelledby')).toBe('webhook-template-kind-desktop-label')
+    expectLabelFor('webhook-template-kind-mobile-label', 'webhook-template-kind-mobile')
+    expect(wrapper.get('#webhook-template-kind-mobile-trigger').attributes('aria-labelledby')).toBe('webhook-template-kind-mobile-label')
+    expectLabelFor('webhook-template-textarea-label', 'webhook-template-textarea')
+
+    await wrapper.get('[data-testid="webhook-retry-settings-toggle"]').trigger('click')
+    expectLabelFor('webhook-retry-max-retries-label', 'webhook-retry-max-retries')
+    expectLabelFor('webhook-retry-strategy-label', 'webhook-retry-strategy')
+    expect(wrapper.get('#webhook-retry-strategy-trigger').attributes('aria-labelledby')).toBe('webhook-retry-strategy-label')
+    expectLabelFor('webhook-retry-interval-seconds-label', 'webhook-retry-interval-seconds')
+    expectLabelFor('webhook-retry-max-delay-seconds-label', 'webhook-retry-max-delay-seconds')
+
+    expect(wrapper.find('[data-testid="webhook-status-actions-field"] label[aria-hidden="true"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-config-actions-label"]').element.tagName).toBe('DIV')
+    expect(wrapper.find('[data-testid="webhook-channel-name-advanced-row"] label[aria-hidden="true"]').exists()).toBe(false)
+  })
 })
