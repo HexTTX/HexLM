@@ -855,4 +855,53 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('版本更新')
     expect(toast.error).toHaveBeenCalledWith('刷新失败')
   })
+
+  it('associates push form controls with accessible labels', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    teleportedButtonByText('新建推送').click()
+    await flushPromises()
+
+    const expectLabelFor = (labelId: string, controlId: string) => {
+      const label = document.getElementById(labelId)
+      expect(label?.getAttribute('for')).toBe(controlId)
+      expect(document.getElementById(controlId)).not.toBeNull()
+    }
+    const expectSelectLabel = (labelId: string, selectId: string) => {
+      expectLabelFor(labelId, selectId)
+      expect(document.getElementById(`${selectId}-trigger`)?.getAttribute('aria-labelledby')).toBe(labelId)
+    }
+
+    expectSelectLabel('cloud-push-status-filter-label', 'cloud-push-status-filter')
+    expectLabelFor('cloud-push-mobile-title-label', 'cloud-push-mobile-title')
+    expectLabelFor('cloud-push-mobile-content-label', 'cloud-push-mobile-content')
+    expectLabelFor('cloud-push-mobile-data-label', 'cloud-push-mobile-data')
+    expectSelectLabel('cloud-push-mobile-type-label', 'cloud-push-mobile-type')
+    expectSelectLabel('cloud-push-mobile-target-label', 'cloud-push-mobile-target')
+    expectLabelFor('cloud-push-desktop-title-label', 'cloud-push-desktop-title')
+    expectSelectLabel('cloud-push-desktop-type-label', 'cloud-push-desktop-type')
+    expectSelectLabel('cloud-push-desktop-target-label', 'cloud-push-desktop-target')
+    expectLabelFor('cloud-push-desktop-content-label', 'cloud-push-desktop-content')
+
+    const targetOption = wrapper.findAll('button').find((button) => button.text().trim() === '指定用户')
+    if (!targetOption) throw new Error('Push target option not found')
+    await targetOption.trigger('click')
+    await flushPromises()
+    expectLabelFor('cloud-push-mobile-target-value-label', 'cloud-push-mobile-target-value')
+    expectLabelFor('cloud-push-desktop-target-value-label', 'cloud-push-desktop-target-value')
+
+    const desktopDataToggle = document.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-data-toggle"]')
+    if (!desktopDataToggle) throw new Error('Desktop data toggle not found')
+    desktopDataToggle.click()
+
+    const desktopScheduleToggle = document.querySelector<HTMLButtonElement>('[data-testid="cloud-push-desktop-schedule-toggle"]')
+    if (!desktopScheduleToggle) throw new Error('Desktop schedule toggle not found')
+    desktopScheduleToggle.click()
+    await flushPromises()
+
+    expectLabelFor('cloud-push-desktop-data-label', 'cloud-push-desktop-data')
+    expectLabelFor('cloud-push-mobile-scheduled-at-label', 'cloud-push-mobile-scheduled-at')
+    expectLabelFor('cloud-push-desktop-scheduled-at-label', 'cloud-push-desktop-scheduled-at')
+  })
 })
