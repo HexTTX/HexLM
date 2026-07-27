@@ -340,6 +340,18 @@ describe('OperationLog', () => {
     expect(wrapper.text()).toContain('失败')
     expect(wrapper.text()).toContain('共 32 条记录')
     expect(wrapper.text()).toContain('当前第 1 / 3 页')
+    for (const [selectId, labelId, triggerTestId] of [
+      ['operation-scope-filter-mobile', 'operation-scope-filter-mobile-label', 'operation-log-scope-filter-select'],
+      ['operation-scope-filter-desktop', 'operation-scope-filter-desktop-label', 'operation-log-scope-filter-select-desktop'],
+      ['operation-module-filter-mobile', 'operation-module-filter-mobile-label', 'operation-log-module-filter-select'],
+      ['operation-module-filter-desktop', 'operation-module-filter-desktop-label', 'operation-log-module-filter-select-desktop'],
+      ['operation-level-filter', 'operation-level-filter-label', 'operation-log-level-filter-select'],
+      ['operation-date-filter', 'operation-date-filter-label', 'operation-log-date-filter-select'],
+    ]) {
+      expect(wrapper.get(`#${selectId}`).attributes('id')).toBe(selectId)
+      expect(wrapper.get(`label[for="${selectId}"]`).attributes('for')).toBe(selectId)
+      expect(wrapper.get(`[data-testid="${triggerTestId}"]`).attributes('aria-labelledby')).toBe(labelId)
+    }
     expect(wrapper.find('p[title="重置账户密码"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
   })
@@ -362,12 +374,14 @@ describe('OperationLog', () => {
     const actions = firstCard.get('[data-testid="operation-log-mobile-actions"]')
     expect(actions.classes()).toEqual(expect.arrayContaining(['flex-col', 'items-center']))
     expect(actions.find('[data-testid="operation-log-mobile-detail-button"]').exists()).toBe(true)
+    const firstCardTrigger = firstCard.get('[data-testid="operation-log-mobile-card-trigger"]')
+    expect(firstCardTrigger.element.tagName).toBe('BUTTON')
 
-    await firstCard.trigger('click')
+    await firstCardTrigger.trigger('click')
     expect(firstCard.text()).toContain('目标 ID')
     expect(firstCard.text()).toContain('127.0.0.1')
 
-    await secondCard.trigger('click')
+    await secondCard.get('[data-testid="operation-log-mobile-card-trigger"]').trigger('click')
     expect(firstCard.text()).not.toContain('目标 ID')
     expect(secondCard.text()).toContain('权限不足')
   })

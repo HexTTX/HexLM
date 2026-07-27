@@ -63,11 +63,13 @@
 
     <div data-testid="operation-log-filters" class="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:space-y-0">
       <div data-testid="operation-log-scope-row" class="grid grid-cols-2 gap-2 sm:contents">
-        <Select :model-value="scopeFilter" @update:model-value="value => scopeFilter = value as OperationLogScope">
+        <Label id="operation-scope-filter-mobile-label" for="operation-scope-filter-mobile" class="sr-only">筛选日志范围</Label>
+        <Select id="operation-scope-filter-mobile" :model-value="scopeFilter" @update:model-value="value => scopeFilter = value as OperationLogScope">
           <SelectTrigger
+            id="operation-scope-filter-mobile-trigger"
             data-testid="operation-log-scope-filter-select"
             class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-            aria-label="筛选日志范围"
+            aria-labelledby="operation-scope-filter-mobile-label"
           >
             <SelectValue />
           </SelectTrigger>
@@ -81,11 +83,13 @@
             </SelectItem>
           </SelectContent>
         </Select>
-        <Select v-model="scopeFilter">
+        <Label id="operation-scope-filter-desktop-label" for="operation-scope-filter-desktop" class="sr-only">筛选日志范围</Label>
+        <Select id="operation-scope-filter-desktop" v-model="scopeFilter">
           <SelectTrigger
+            id="operation-scope-filter-desktop-trigger"
             data-testid="operation-log-scope-filter-select-desktop"
             class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
-            aria-label="筛选日志范围"
+            aria-labelledby="operation-scope-filter-desktop-label"
           >
             <SelectValue />
           </SelectTrigger>
@@ -99,11 +103,13 @@
           </SelectContent>
         </Select>
 
-        <Select :model-value="moduleFilter" @update:model-value="value => moduleFilter = value as string">
+        <Label id="operation-module-filter-mobile-label" for="operation-module-filter-mobile" class="sr-only">筛选模块</Label>
+        <Select id="operation-module-filter-mobile" :model-value="moduleFilter" @update:model-value="value => moduleFilter = value as string">
           <SelectTrigger
+            id="operation-module-filter-mobile-trigger"
             data-testid="operation-log-module-filter-select"
             class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-            aria-label="筛选模块"
+            aria-labelledby="operation-module-filter-mobile-label"
           >
             <SelectValue />
           </SelectTrigger>
@@ -117,11 +123,13 @@
             </SelectItem>
           </SelectContent>
         </Select>
-        <Select v-model="moduleFilter">
+        <Label id="operation-module-filter-desktop-label" for="operation-module-filter-desktop" class="sr-only">筛选模块</Label>
+        <Select id="operation-module-filter-desktop" v-model="moduleFilter">
           <SelectTrigger
+            id="operation-module-filter-desktop-trigger"
             data-testid="operation-log-module-filter-select-desktop"
             class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
-            aria-label="筛选模块"
+            aria-labelledby="operation-module-filter-desktop-label"
           >
             <SelectValue />
           </SelectTrigger>
@@ -142,11 +150,13 @@
           <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
         </div>
         <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
-          <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
+          <Label id="operation-level-filter-label" for="operation-level-filter" class="sr-only">筛选操作结果</Label>
+          <Select id="operation-level-filter" :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
             <SelectTrigger
+              id="operation-level-filter-trigger"
               data-testid="operation-log-level-filter-select"
               class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-              aria-label="筛选操作结果"
+              aria-labelledby="operation-level-filter-label"
             >
               <SelectValue />
             </SelectTrigger>
@@ -167,11 +177,13 @@
           </button>
         </div>
         <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
-          <Select :model-value="dateRange" @update:model-value="value => dateRange = value as string">
+          <Label id="operation-date-filter-label" for="operation-date-filter" class="sr-only">筛选操作时间</Label>
+          <Select id="operation-date-filter" :model-value="dateRange" @update:model-value="value => dateRange = value as string">
             <SelectTrigger
+              id="operation-date-filter-trigger"
               data-testid="operation-log-date-filter-select"
               class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-              aria-label="筛选操作时间"
+              aria-labelledby="operation-date-filter-label"
             >
               <SelectValue />
             </SelectTrigger>
@@ -224,61 +236,65 @@
             v-else
             :key="log.log_id"
             data-testid="operation-log-mobile-card"
-            role="button"
-            tabindex="0"
-            class="overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
+            class="relative overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
             :class="{ 'border-red-500/30 bg-red-500/5': !log.success }"
-            @click="toggleLogDetail(log.log_id)"
-            @keydown.enter.prevent="toggleLogDetail(log.log_id)"
-            @keydown.space.prevent="toggleLogDetail(log.log_id)"
           >
-            <div class="sm:hidden">
-            <div class="flex min-w-0 items-start gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex min-w-0 items-center gap-2">
-                  <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
-                    {{ getModuleLabel(log.module) }}
-                  </Badge>
-                  <span class="truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
+            <button
+              type="button"
+              data-testid="operation-log-mobile-card-trigger"
+              class="block w-full pr-10 text-left"
+              :aria-expanded="expandedLogId === log.log_id"
+              @click="toggleLogDetail(log.log_id)"
+            >
+              <div class="sm:hidden">
+              <div class="flex min-w-0 items-start gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <Badge variant="outline" :class="cn('shrink-0 text-[10px]', getModuleStyle(log.module))">
+                      {{ getModuleLabel(log.module) }}
+                    </Badge>
+                    <span class="truncate text-sm font-medium text-foreground">{{ getActionLabel(log.action) }}</span>
+                  </div>
+                  <p class="mt-2 break-words text-sm text-foreground">{{ log.detail || '-' }}</p>
                 </div>
-                <p class="mt-2 break-words text-sm text-foreground">{{ log.detail || '-' }}</p>
+                <div class="flex shrink-0 items-center gap-1.5 text-xs" :class="log.success ? 'text-green-500' : 'text-red-500'">
+                  <component :is="log.success ? CheckCircle : XCircle" class="h-4 w-4" />
+                  <span>{{ log.success ? '成功' : '失败' }}</span>
+                </div>
               </div>
-              <div class="flex shrink-0 items-center gap-1.5 text-xs" :class="log.success ? 'text-green-500' : 'text-red-500'">
-                <component :is="log.success ? CheckCircle : XCircle" class="h-4 w-4" />
-                <span>{{ log.success ? '成功' : '失败' }}</span>
+              <div class="mt-2 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
+                <span class="truncate">{{ getOperatorLabel(log) }}</span>
+                <span class="shrink-0">{{ formatDateTime(log.created_at) }}</span>
               </div>
-              <div data-testid="operation-log-mobile-actions" class="flex shrink-0 flex-col items-center gap-1">
-                <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
-                <TooltipButton
-                  data-testid="operation-log-mobile-detail-button"
-                  label="查看完整详情"
-                  variant="ghost"
-                  size="icon"
-                  class="h-6 w-6"
-                  @click.stop="viewDetail(log)"
-                >
-                  <Eye class="h-3.5 w-3.5" />
-                </TooltipButton>
-              </div>
-            </div>
-            <div class="mt-2 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
-              <span class="truncate">{{ getOperatorLabel(log) }}</span>
-              <span class="shrink-0">{{ formatDateTime(log.created_at) }}</span>
-            </div>
 
-            <div v-if="expandedLogId === log.log_id" class="mt-3 space-y-3 border-t pt-3 text-xs">
-              <div class="grid grid-cols-2 gap-x-3 gap-y-2">
-                <div class="min-w-0">
-                  <p class="text-muted-foreground">目标 ID</p>
-                  <p class="mt-0.5 truncate font-mono">{{ log.target_id || '-' }}</p>
+              <div v-if="expandedLogId === log.log_id" class="mt-3 space-y-3 border-t pt-3 text-xs">
+                <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <div class="min-w-0">
+                    <p class="text-muted-foreground">目标 ID</p>
+                    <p class="mt-0.5 truncate font-mono">{{ log.target_id || '-' }}</p>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-muted-foreground">IP 地址</p>
+                    <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="mt-0.5 block truncate" />
+                  </div>
                 </div>
-                <div class="min-w-0">
-                  <p class="text-muted-foreground">IP 地址</p>
-                  <IPLocationText :ip="log.ip" :location="log.location" :carrier="log.carrier" class="mt-0.5 block truncate" />
-                </div>
+                <p v-if="log.error" class="break-words rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-500">{{ log.error }}</p>
               </div>
-              <p v-if="log.error" class="break-words rounded-md border border-red-500/20 bg-red-500/10 p-2 text-red-500">{{ log.error }}</p>
-            </div>
+              </div>
+            </button>
+
+            <div data-testid="operation-log-mobile-actions" class="absolute right-3 top-3 flex shrink-0 flex-col items-center gap-1">
+              <ChevronDown aria-hidden="true" class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
+              <TooltipButton
+                data-testid="operation-log-mobile-detail-button"
+                label="查看完整详情"
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6"
+                @click.stop="viewDetail(log)"
+              >
+                <Eye class="h-3.5 w-3.5" />
+              </TooltipButton>
             </div>
 
             <div data-testid="operation-log-compact-card" class="hidden sm:block xl:hidden">
@@ -641,6 +657,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
