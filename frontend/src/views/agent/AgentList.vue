@@ -453,8 +453,21 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AgentStatusFilter">
+                <Label
+                    id="agent-status-filter-label"
+                    for="agent-status-filter"
+                    class="sr-only"
+                >
+                    筛选代理状态
+                </Label>
+                <Select
+                    id="agent-status-filter"
+                    :model-value="statusFilter"
+                    @update:model-value="value => statusFilter = value as AgentStatusFilter"
+                >
                     <SelectTrigger
+                        id="agent-status-filter-trigger"
+                        aria-labelledby="agent-status-filter-label"
                         data-testid="agent-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选代理状态"
@@ -647,20 +660,20 @@ const showHelp = () => {
                 <div data-testid="agent-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <div data-testid="agent-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
-                            <Input v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理商名称" />
+                            <Label id="agent-name-label" for="agent-name" class="block text-xs font-bold opacity-70 uppercase">代理名称</Label>
+                            <Input id="agent-name" v-model="editingAgent.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理商名称" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">联系人</Label>
-                            <Input v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="联系人姓名" />
+                            <Label id="agent-contact-label" for="agent-contact" class="block text-xs font-bold opacity-70 uppercase">联系人</Label>
+                            <Input id="agent-contact" v-model="editingAgent.contact" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="联系人姓名" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">联系电话</Label>
-                            <Input v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="手机号码" />
+                            <Label id="agent-phone-label" for="agent-phone" class="block text-xs font-bold opacity-70 uppercase">联系电话</Label>
+                            <Input id="agent-phone" v-model="editingAgent.phone" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="手机号码" />
                         </div>
                         <div class="space-y-1.5 max-sm:col-span-2">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
-                            <Input v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
+                            <Label id="agent-email-label" for="agent-email" class="block text-xs font-bold opacity-70 uppercase">邮箱</Label>
+                            <Input id="agent-email" v-model="editingAgent.email" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="电子邮箱" />
                         </div>
                     </div>
                 </div>
@@ -669,19 +682,19 @@ const showHelp = () => {
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">登录账号</Label>
-                                <Input v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理登录账号" />
+                                <Label id="agent-username-label" for="agent-username" class="block text-xs font-bold opacity-70 uppercase">登录账号</Label>
+                                <Input id="agent-username" v-model="editingAgent.username" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="代理登录账号" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
-                                <Input v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
+                                <Label id="agent-password-label" for="agent-password" class="block text-xs font-bold opacity-70 uppercase">登录密码</Label>
+                                <Input id="agent-password" v-model="editingAgent.password" type="password" data-testid="agent-password-input" :maxlength="accountPasswordMaxLength" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="isNewAgent ? '' : '留空则不修改'" />
                             </div>
                         </div>
                         <div data-testid="agent-edit-account-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">代理等级</Label>
-                                <Select v-model="editingAgent.level">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <Label id="agent-level-label" for="agent-level" class="block text-xs font-bold opacity-70 uppercase">代理等级</Label>
+                                <Select id="agent-level" v-model="editingAgent.level">
+                                    <SelectTrigger id="agent-level-trigger" aria-labelledby="agent-level-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="gold">金牌代理</SelectItem>
                                         <SelectItem value="silver">银牌代理</SelectItem>
@@ -690,9 +703,9 @@ const showHelp = () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">账号状态</Label>
-                                <Select v-model="editingAgent.status">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <Label id="agent-status-label" for="agent-status" class="block text-xs font-bold opacity-70 uppercase">账号状态</Label>
+                                <Select id="agent-status" v-model="editingAgent.status">
+                                    <SelectTrigger id="agent-status-trigger" aria-labelledby="agent-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="active">正常</SelectItem>
                                         <SelectItem value="pending">待审核</SelectItem>
@@ -701,8 +714,8 @@ const showHelp = () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5 max-sm:col-span-2">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">佣金比例(%)</Label>
-                                <Input type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Label id="agent-commission-label" for="agent-commission" class="block text-xs font-bold opacity-70 uppercase">佣金比例(%)</Label>
+                                <Input id="agent-commission" type="number" v-model.number="editingAgent.commission_rate" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
@@ -710,12 +723,12 @@ const showHelp = () => {
 
                 <div class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
                     <div class="mb-3 flex items-center justify-between gap-2">
-                        <Label class="flex items-center text-xs font-bold opacity-70 uppercase">
+                        <div id="agent-authorized-apps-label" class="flex items-center text-xs font-bold opacity-70 uppercase">
                             <Package class="mr-1.5 h-3.5 w-3.5" /> 授权应用
-                        </Label>
+                        </div>
                         <span class="text-[11px] text-muted-foreground">{{ editingAgent.authorized_apps?.length || 0 }} 个已选择</span>
                     </div>
-                    <div class="grid max-h-[168px] gap-2 overflow-y-auto sm:grid-cols-2">
+                    <div role="group" aria-labelledby="agent-authorized-apps-label" class="grid max-h-[168px] gap-2 overflow-y-auto sm:grid-cols-2">
                         <div v-if="appStore.apps.length === 0" class="rounded-md border border-dashed border-border/60 px-3 py-3 text-center text-xs text-muted-foreground">
                             暂无应用
                         </div>

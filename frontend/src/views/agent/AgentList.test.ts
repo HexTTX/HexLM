@@ -258,6 +258,40 @@ describe('AgentList', () => {
     expect(wrapper.find('[data-testid="agent-mobile-card"]').exists()).toBe(false)
   })
 
+  it('associates agent filters and editor controls with accessible labels', async () => {
+    setupAppStore()
+    const wrapper = await mountAgentList()
+
+    const expectLabelFor = (labelId: string, controlId: string) => {
+      const label = document.getElementById(labelId)
+      expect(label?.getAttribute('for')).toBe(controlId)
+      expect(document.getElementById(controlId)).not.toBeNull()
+    }
+    const expectSelectLabel = (labelId: string, selectId: string) => {
+      expectLabelFor(labelId, selectId)
+      expect(document.getElementById(`${selectId}-trigger`)?.getAttribute('aria-labelledby')).toBe(labelId)
+    }
+
+    expectSelectLabel('agent-status-filter-label', 'agent-status-filter')
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    expectLabelFor('agent-name-label', 'agent-name')
+    expectLabelFor('agent-contact-label', 'agent-contact')
+    expectLabelFor('agent-phone-label', 'agent-phone')
+    expectLabelFor('agent-email-label', 'agent-email')
+    expectLabelFor('agent-username-label', 'agent-username')
+    expectLabelFor('agent-password-label', 'agent-password')
+    expectSelectLabel('agent-level-label', 'agent-level')
+    expectSelectLabel('agent-status-label', 'agent-status')
+    expectLabelFor('agent-commission-label', 'agent-commission')
+
+    const authorizedAppsLabel = document.getElementById('agent-authorized-apps-label')
+    expect(authorizedAppsLabel?.textContent).toContain('授权应用')
+    expect(document.querySelector('[role="group"][aria-labelledby="agent-authorized-apps-label"]')).not.toBeNull()
+  })
+
   it('uses a full-width add agent action in the mobile header', async () => {
     setupAppStore()
     const wrapper = await mountAgentList()
