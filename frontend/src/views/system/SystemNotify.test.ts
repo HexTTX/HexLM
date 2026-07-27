@@ -183,7 +183,6 @@ describe('SystemNotify', () => {
       'system-notify-email-username',
       'system-notify-email-password',
       'system-notify-email-from-name',
-      'system-notify-sms-provider',
       'system-notify-sms-access-key',
       'system-notify-sms-secret-key',
       'system-notify-sms-sign-name',
@@ -194,7 +193,10 @@ describe('SystemNotify', () => {
       expectLabeledControl(id)
     }
 
+    const smsProviderLabel = wrapper.get('#system-notify-sms-provider-label')
+    expect(smsProviderLabel.attributes('for')).toBe('system-notify-sms-provider')
     expect(wrapper.get('select').attributes('data-root-id')).toBe('system-notify-sms-provider')
+    expect(wrapper.get('#system-notify-sms-provider-trigger').attributes('aria-labelledby')).toBe('system-notify-sms-provider-label')
 
     await wrapper.get('select').setValue('tencent')
     expectLabeledControl('system-notify-sms-app-id')
