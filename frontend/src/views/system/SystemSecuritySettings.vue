@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -177,9 +178,9 @@ defineExpose({
             </div>
 
             <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] text-muted-foreground">复杂度</span>
-                <Select v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
-                    <SelectTrigger class="w-28 h-7 text-[11px]">
+                <Label id="captcha-complexity-label" for="captcha-complexity-select" class="text-[11px] text-muted-foreground">复杂度</Label>
+                <Select id="captcha-complexity-select" v-model="captchaState.complexity" @update:model-value="updateCaptchaSetting">
+                    <SelectTrigger id="captcha-complexity-trigger" aria-labelledby="captcha-complexity-label" class="w-28 h-7 text-[11px]">
                         <SelectValue placeholder="选择复杂度" />
                     </SelectTrigger>
                     <SelectContent class="w-28 min-w-0">
@@ -192,10 +193,11 @@ defineExpose({
 
             <div class="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5" data-testid="registration-ip-daily-limit">
                 <div class="space-y-0.5">
-                    <div class="text-xs font-bold text-muted-foreground uppercase tracking-wider">每 IP 每日成功注册上限</div>
+                    <Label for="registration-ip-daily-limit" class="text-xs font-bold text-muted-foreground uppercase tracking-wider">每 IP 每日成功注册上限</Label>
                     <p class="text-[10px] text-muted-foreground leading-relaxed">0 表示不限制，仅统计注册成功的请求</p>
                 </div>
                 <input
+                    id="registration-ip-daily-limit"
                     v-model.number="captchaState.registration_ip_daily_limit"
                     type="number"
                     min="0"
@@ -331,7 +333,9 @@ defineExpose({
                     </div>
 
                     <div class="flex items-center gap-2">
+                        <Label for="app-key-reencrypt-confirm" class="sr-only">输入 REENCRYPT 确认</Label>
                         <input
+                            id="app-key-reencrypt-confirm"
                             v-model="appKeyConfirmText"
                             type="text"
                             autocomplete="off"
@@ -342,8 +346,9 @@ defineExpose({
                 </div>
 
                 <div v-if="appKeyReencryptResult?.failures.length" class="space-y-1.5">
-                    <div class="text-[11px] font-medium text-destructive">失败明细</div>
+                    <Label for="app-key-reencrypt-failures" class="text-[11px] font-medium text-destructive">失败明细</Label>
                     <Textarea
+                        id="app-key-reencrypt-failures"
                         readonly
                         class="min-h-[56px] font-mono text-[11px]"
                         :model-value="appKeyReencryptResult.failures.map(item => `${item.app_id} ${item.field}: ${item.error}`).join('\n')"

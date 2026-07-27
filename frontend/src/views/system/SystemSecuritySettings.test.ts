@@ -100,6 +100,13 @@ describe('SystemSecuritySettings', () => {
     const numberInputs = wrapper.findAll('input[type="number"]')
     expect(numberInputs).toHaveLength(7)
     expect(numberInputs.every(input => input.classes().includes('security-number-input'))).toBe(true)
+    expect(wrapper.get('#captcha-complexity-select').attributes('id')).toBe('captcha-complexity-select')
+    expect(wrapper.get('label[for="captcha-complexity-select"]').attributes('for')).toBe('captcha-complexity-select')
+    expect(wrapper.get('#captcha-complexity-trigger').attributes('aria-labelledby')).toBe('captcha-complexity-label')
+    expect(wrapper.get('#registration-ip-daily-limit').attributes('id')).toBe('registration-ip-daily-limit')
+    expect(wrapper.get('label[for="registration-ip-daily-limit"]').attributes('for')).toBe('registration-ip-daily-limit')
+    expect(wrapper.get('#app-key-reencrypt-confirm').attributes('id')).toBe('app-key-reencrypt-confirm')
+    expect(wrapper.get('label[for="app-key-reencrypt-confirm"]').attributes('for')).toBe('app-key-reencrypt-confirm')
   })
 
   it('loads and saves the daily registration IP limit before failure lock', async () => {
@@ -249,6 +256,8 @@ describe('SystemSecuritySettings', () => {
     expect(toast.success).toHaveBeenCalledWith('应用密钥 dry-run 存在失败字段')
     expect(wrapper.text()).toContain('失败明细')
     const textarea = wrapper.find('textarea')
+    expect(textarea.attributes('id')).toBe('app-key-reencrypt-failures')
+    expect(wrapper.get('label[for="app-key-reencrypt-failures"]').attributes('for')).toBe('app-key-reencrypt-failures')
     expect(textarea.element.value).toContain('app-1 secret_key_encrypted')
   })
 })
