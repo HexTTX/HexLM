@@ -467,6 +467,27 @@ describe('AgentList', () => {
     expect(toast.deleted).toHaveBeenCalledWith('代理商已删除')
   })
 
+  it('activates pending and inactive agents', async () => {
+    setupAppStore()
+    const inactiveAgent: Agent = {
+      ...agents[1]!,
+      id: 'agent-3',
+      name: 'Inactive Agent',
+      status: 'inactive'
+    }
+    mockAgentResponses([...agents, inactiveAgent])
+    const wrapper = await mountAgentList()
+
+    await exactButtonsByText(wrapper, '审核通过')[0]!.trigger('click')
+    await flushPromises()
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-2/status', { status: 'active' })
+    expect(toast.enabled).toHaveBeenCalledWith('代理商已启用')
+
+    await exactButtonsByText(wrapper, '启用')[0]!.trigger('click')
+    await flushPromises()
+    expect(mockedApiPut).toHaveBeenCalledWith('/agents/agent-3/status', { status: 'active' })
+  })
+
   it('shows status toggle error and keeps agent status when update fails', async () => {
     setupAppStore()
     const wrapper = await mountAgentList()

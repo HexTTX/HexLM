@@ -352,7 +352,7 @@ const saveAgent = async () => {
 };
 
 const toggleStatus = async (agent: Agent) => {
-    const newStatus = agent.status === 'pending' ? 'active' : (agent.status === 'active' ? 'inactive' : 'active');
+    const newStatus: AgentStatus = agent.status === 'active' ? 'inactive' : 'active';
     try {
         await api.put(`/agents/${agent.id}/status`, { status: newStatus });
         agent.status = newStatus;
