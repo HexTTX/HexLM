@@ -429,7 +429,10 @@ describe('DocsTools', () => {
 
     await buttonByText(wrapper, '发送').trigger('click')
     await flushPromises()
-    await wrapper.find('[role="button"]').trigger('click')
+    const historyItem = wrapper.get('[data-testid="docs-history-item"]')
+    const historyItemTrigger = historyItem.get('[data-testid="docs-history-item-trigger"]')
+    expect(historyItemTrigger.element.tagName).toBe('BUTTON')
+    await historyItemTrigger.trigger('click')
     await flushPromises()
 
     const dialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
@@ -998,7 +1001,7 @@ describe('DocsTools', () => {
     expect(wrapper.text()).toContain('/client/login')
     expect(wrapper.text()).toContain('x2')
 
-    await wrapper.find('[role="button"]').trigger('click')
+    await wrapper.get('[data-testid="docs-history-item-trigger"]').trigger('click')
     await flushPromises()
     expect(document.body.textContent).toContain('请求历史详情')
     expect(document.body.textContent).toContain('"username": "Saved"')
@@ -1097,7 +1100,7 @@ describe('DocsTools', () => {
     }]))
 
     const wrapper = await mountDocsTools()
-    await wrapper.find('[role="button"]').trigger('click')
+    await wrapper.get('[data-testid="docs-history-item-trigger"]').trigger('click')
     await flushPromises()
 
     const requestText = document.body.querySelector('[role="dialog"]')?.textContent || ''
@@ -1121,7 +1124,7 @@ describe('DocsTools', () => {
     wrapper.unmount()
 
     const remountedWrapper = await mountDocsTools()
-    await remountedWrapper.find('[role="button"]').trigger('click')
+    await remountedWrapper.get('[data-testid="docs-history-item-trigger"]').trigger('click')
     await flushPromises()
 
     const requestText = document.body.querySelector('[role="dialog"]')?.textContent || ''
