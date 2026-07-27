@@ -411,6 +411,37 @@ describe('CloudFunctions', () => {
     expect(wrapper.get('[data-testid="cloud-function-edit-runtime-heading"]').classes()).toContain('sm:flex')
   })
 
+  it('associates function filters and editor controls with accessible labels', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    const expectLabelFor = (labelId: string, controlId: string) => {
+      const label = document.getElementById(labelId)
+      expect(label?.getAttribute('for')).toBe(controlId)
+      expect(document.getElementById(controlId)).not.toBeNull()
+    }
+    const expectSelectLabel = (labelId: string, selectId: string) => {
+      expectLabelFor(labelId, selectId)
+      expect(document.getElementById(`${selectId}-trigger`)?.getAttribute('aria-labelledby')).toBe(labelId)
+    }
+
+    expectSelectLabel('cloud-functions-status-filter-label', 'cloud-functions-status-filter')
+
+    teleportedButtonByText('创建函数').click()
+    await flushPromises()
+
+    expectLabelFor('cloud-function-name-label', 'cloud-function-name')
+    expectLabelFor('cloud-function-description-label', 'cloud-function-description')
+    expectSelectLabel('cloud-function-runtime-label', 'cloud-function-runtime')
+    expectSelectLabel('cloud-function-trigger-label', 'cloud-function-trigger')
+    expectLabelFor('cloud-function-timeout-label', 'cloud-function-timeout')
+    expectSelectLabel('cloud-function-status-label', 'cloud-function-status')
+
+    await menuButton(cardByText(wrapper, 'syncUser', 'Sync user data'), '编辑代码').trigger('click')
+    await flushPromises()
+    expectLabelFor('cloud-function-code-label', 'cloud-function-code')
+  })
+
   it('filters functions by keyword and status', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
