@@ -11,6 +11,8 @@ import (
 	"hexlm/internal/services"
 )
 
+const dashboardUserStatsLoadError = "加载用户统计失败"
+
 // DashboardStats 仪表盘统计响应
 type DashboardStats = services.DashboardStats
 
@@ -301,13 +303,13 @@ func GetUserStats(c *gin.Context) {
 	}
 	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardUserStatsLoadError})
 		return
 	}
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardUserStatsLoadError})
 		return
 	}
 	c.JSON(http.StatusOK, result)
@@ -327,7 +329,7 @@ func GetAgentUserStats(c *gin.Context) {
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardUserStatsLoadError})
 		return
 	}
 	c.JSON(http.StatusOK, result)
