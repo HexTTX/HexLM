@@ -401,16 +401,18 @@ onMounted(() => {
                 <!-- SMTP 服务器 -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">SMTP 服务器</Label>
+                        <Label for="system-notify-email-smtp-host" class="text-xs font-bold opacity-70 uppercase">SMTP 服务器</Label>
                         <Input
+                            id="system-notify-email-smtp-host"
                             v-model="emailConfig.email_smtp_host"
                             placeholder="smtp.example.com"
                             class="h-9"
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">端口</Label>
+                        <Label for="system-notify-email-smtp-port" class="text-xs font-bold opacity-70 uppercase">端口</Label>
                         <Input
+                            id="system-notify-email-smtp-port"
                             v-model="emailConfig.email_smtp_port"
                             placeholder="587"
                             class="h-9"
@@ -421,8 +423,9 @@ onMounted(() => {
                 <!-- 账号密码 -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">发件邮箱</Label>
+                        <Label for="system-notify-email-username" class="text-xs font-bold opacity-70 uppercase">发件邮箱</Label>
                         <Input
+                            id="system-notify-email-username"
                             v-model="emailConfig.email_username"
                             placeholder="noreply@example.com"
                             autocomplete="off"
@@ -432,9 +435,10 @@ onMounted(() => {
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">授权密码</Label>
+                        <Label for="system-notify-email-password" class="text-xs font-bold opacity-70 uppercase">授权密码</Label>
                         <div class="relative">
                             <Input
+                                id="system-notify-email-password"
                                 v-model="emailConfig.email_password"
                                 v-bind="secretInputAttrs"
                                 :type="showEmailPassword ? 'text' : 'password'"
@@ -455,8 +459,9 @@ onMounted(() => {
 
                 <!-- 发件人名称 -->
                 <div class="space-y-1.5">
-                    <Label class="text-xs font-bold opacity-70 uppercase">发件人名称</Label>
+                    <Label for="system-notify-email-from-name" class="text-xs font-bold opacity-70 uppercase">发件人名称</Label>
                     <Input
+                        id="system-notify-email-from-name"
                         v-model="emailConfig.email_from_name"
                         placeholder="HexLM"
                         class="h-9 max-w-xs"
@@ -507,9 +512,9 @@ onMounted(() => {
 
                 <!-- 服务商选择 -->
                 <div class="space-y-1.5">
-                    <Label class="text-xs font-bold opacity-70 uppercase">短信服务商</Label>
+                    <Label for="system-notify-sms-provider" class="text-xs font-bold opacity-70 uppercase">短信服务商</Label>
                     <Select v-model="smsConfig.sms_provider">
-                        <SelectTrigger class="w-full max-w-xs h-9">
+                        <SelectTrigger id="system-notify-sms-provider" class="w-full max-w-xs h-9">
                             <SelectValue placeholder="选择服务商" />
                         </SelectTrigger>
                         <SelectContent>
@@ -527,17 +532,19 @@ onMounted(() => {
                 <!-- API 密钥 -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">Access Key</Label>
+                        <Label for="system-notify-sms-access-key" class="text-xs font-bold opacity-70 uppercase">Access Key</Label>
                         <Input
+                            id="system-notify-sms-access-key"
                             v-model="smsConfig.sms_access_key"
                             :placeholder="smsConfig.sms_provider === 'tencent' ? 'SecretId' : (smsConfig.sms_provider === 'juhe' ? 'API Key' : 'AccessKeyId')"
                             class="h-9"
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">Secret Key</Label>
+                        <Label for="system-notify-sms-secret-key" class="text-xs font-bold opacity-70 uppercase">Secret Key</Label>
                         <div class="relative">
                             <Input
+                                id="system-notify-sms-secret-key"
                                 v-model="smsConfig.sms_secret_key"
                                 v-bind="secretInputAttrs"
                                 :type="showSmsSecretKey ? 'text' : 'password'"
@@ -559,16 +566,18 @@ onMounted(() => {
                 <!-- 签名和模板 -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">短信签名</Label>
+                        <Label for="system-notify-sms-sign-name" class="text-xs font-bold opacity-70 uppercase">短信签名</Label>
                         <Input
+                            id="system-notify-sms-sign-name"
                             v-model="smsConfig.sms_sign_name"
                             placeholder="您的签名名称"
                             class="h-9"
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">模板ID</Label>
+                        <Label for="system-notify-sms-template-id" class="text-xs font-bold opacity-70 uppercase">模板ID</Label>
                         <Input
+                            id="system-notify-sms-template-id"
                             v-model="smsConfig.sms_template_id"
                             :placeholder="smsConfig.sms_provider === 'juhe' ? 'tpl_id' : 'SMS_123456789'"
                             class="h-9"
@@ -578,16 +587,18 @@ onMounted(() => {
 
                 <div v-if="smsConfig.sms_provider === 'tencent'" class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">短信应用 ID</Label>
+                        <Label for="system-notify-sms-app-id" class="text-xs font-bold opacity-70 uppercase">短信应用 ID</Label>
                         <Input
+                            id="system-notify-sms-app-id"
                             v-model="smsConfig.sms_app_id"
                             placeholder="1400000000"
                             class="h-9"
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">地域</Label>
+                        <Label for="system-notify-sms-region" class="text-xs font-bold opacity-70 uppercase">地域</Label>
                         <Input
+                            id="system-notify-sms-region"
                             v-model="smsConfig.sms_region"
                             placeholder="ap-guangzhou"
                             class="h-9"
@@ -597,16 +608,18 @@ onMounted(() => {
 
                 <div class="grid grid-cols-2 gap-3">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">自定义 Endpoint</Label>
+                        <Label for="system-notify-sms-endpoint" class="text-xs font-bold opacity-70 uppercase">自定义 Endpoint</Label>
                         <Input
+                            id="system-notify-sms-endpoint"
                             v-model="smsConfig.sms_endpoint"
                             :placeholder="smsConfig.sms_provider === 'juhe' ? 'https://v.juhe.cn/sms/send' : '默认供应商 endpoint'"
                             class="h-9"
                         />
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">模板变量</Label>
+                        <Label for="system-notify-sms-template-var" class="text-xs font-bold opacity-70 uppercase">模板变量</Label>
                         <Input
+                            id="system-notify-sms-template-var"
                             v-model="smsConfig.sms_template_var"
                             :placeholder="smsConfig.sms_provider === 'juhe' ? '#code#' : 'code'"
                             class="h-9"
@@ -638,8 +651,9 @@ onMounted(() => {
             </DialogHeader>
             <div class="py-4">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <Label class="text-xs font-bold opacity-70 uppercase">接收目标</Label>
+                    <Label for="system-notify-test-target" class="text-xs font-bold opacity-70 uppercase">接收目标</Label>
                     <Input
+                        id="system-notify-test-target"
                         v-model="testTarget"
                         :placeholder="testType === 'email' ? 'test@example.com' : '13800138000'"
                         class="mt-2 h-9"

@@ -40,7 +40,7 @@ vi.mock('@/components/ui/select', () => ({
   Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
   SelectContent: { template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { template: '<div><slot /></div>' },
+  SelectTrigger: { props: ['id'], template: '<div :id="id"><slot /></div>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -166,6 +166,41 @@ describe('SystemNotify', () => {
     expect(smtpPasswordInput.attributes('data-1p-ignore')).toBe('true')
     expect(smtpPasswordInput.classes()).not.toContain('text-security-disc')
     expect(inputByPlaceholder(wrapper, 'HexLM').element.value).toBe('HexLM')
+  })
+
+  it('associates every notification field with an accessible label', async () => {
+    setupUser('admin')
+    const wrapper = await mountSystemNotify()
+
+    const expectLabeledControl = (id: string) => {
+      expect(wrapper.get(`#${id}`).attributes('id')).toBe(id)
+      expect(wrapper.get(`label[for="${id}"]`).attributes('for')).toBe(id)
+    }
+
+    for (const id of [
+      'system-notify-email-smtp-host',
+      'system-notify-email-smtp-port',
+      'system-notify-email-username',
+      'system-notify-email-password',
+      'system-notify-email-from-name',
+      'system-notify-sms-provider',
+      'system-notify-sms-access-key',
+      'system-notify-sms-secret-key',
+      'system-notify-sms-sign-name',
+      'system-notify-sms-template-id',
+      'system-notify-sms-endpoint',
+      'system-notify-sms-template-var'
+    ]) {
+      expectLabeledControl(id)
+    }
+
+    await wrapper.get('select').setValue('tencent')
+    expectLabeledControl('system-notify-sms-app-id')
+    expectLabeledControl('system-notify-sms-region')
+
+    buttonByText('发送测试').click()
+    await flushPromises()
+    expectLabeledControl('system-notify-test-target')
   })
 
   it('does not load configs for agents and shows permission notice', async () => {
