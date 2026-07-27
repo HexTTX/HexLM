@@ -4,7 +4,6 @@ import { CheckCircle, ChevronDown, ChevronLeft, ChevronRight, History, XCircle }
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
@@ -199,7 +198,7 @@ watch(() => props.open, (open) => {
                 <div v-if="historyDetailTabModel === 'request'" class="space-y-4">
                     <div class="space-y-2">
                         <div data-testid="docs-history-path-heading" class="flex min-w-0 items-center justify-between gap-3">
-                            <Label class="shrink-0 text-xs text-muted-foreground">{{ hasPathDifference ? '实发路径' : '请求路径' }}</Label>
+                            <div class="shrink-0 text-xs text-muted-foreground">{{ hasPathDifference ? '实发路径' : '请求路径' }}</div>
                             <p v-if="hasPathDifference" class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                                 <span class="shrink-0">原始路径</span>
                                 <code class="min-w-0 truncate font-mono">{{ selectedHistoryDetail.path }}</code>
@@ -209,7 +208,7 @@ watch(() => props.open, (open) => {
                     </div>
 
                     <div v-if="isRequestBodyEmpty" class="flex items-center justify-between border-y border-border/60 py-1.5">
-                        <Label class="text-xs text-muted-foreground">请求体</Label>
+                        <div class="text-xs text-muted-foreground">请求体</div>
                         <Button
                             data-testid="docs-history-body-toggle"
                             variant="ghost"
@@ -225,23 +224,23 @@ watch(() => props.open, (open) => {
 
                     <div v-if="!isRequestBodyEmpty || requestBodyDetailsOpen" class="grid gap-3 md:grid-cols-2">
                         <div class="space-y-2">
-                            <Label class="text-xs text-muted-foreground">原始请求体</Label>
+                            <div class="text-xs text-muted-foreground">原始请求体</div>
                             <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistoryDetail.body) }}</code></pre>
                         </div>
                         <div class="space-y-2">
-                            <Label class="text-xs text-muted-foreground">实发请求体</Label>
+                            <div class="text-xs text-muted-foreground">实发请求体</div>
                             <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.actualBody) }}</code></pre>
                         </div>
                     </div>
 
                     <div class="space-y-2">
-                        <Label class="text-xs text-muted-foreground">请求头</Label>
+                        <div class="text-xs text-muted-foreground">请求头</div>
                         <pre class="max-h-44 overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.headers) }}</code></pre>
                     </div>
                 </div>
 
                 <div v-else class="space-y-2">
-                    <Label class="text-xs text-muted-foreground">响应结果</Label>
+                    <div class="text-xs text-muted-foreground">响应结果</div>
                     <pre class="max-h-[22rem] overflow-auto rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-foreground whitespace-pre-wrap break-all"><code>{{ formatHistoryDetailValue(selectedHistorySnapshot.responseBody || '无响应快照') }}</code></pre>
                 </div>
 

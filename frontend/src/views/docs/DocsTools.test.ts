@@ -1012,9 +1012,11 @@ describe('DocsTools', () => {
     const requestDialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(requestDialogText).toContain('请求路径')
     expect(requestDialogText).not.toContain('实发路径')
+    expect(document.body.querySelector('[role="dialog"] label')).toBeNull()
     documentButtonByText('响应').click()
     await flushPromises()
     expect(document.body.textContent).not.toContain('"token": "NEW"')
+    expect(document.body.querySelector('[role="dialog"] label')).toBeNull()
 
     ;(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="上一条"]') as HTMLButtonElement).click()
     await flushPromises()
