@@ -10,6 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const agentPortalAppScopeCondition = "app_id IN ? AND agent_id = ?"
+
 // AgentAppSummary 是代理门户应用概览项。
 type AgentAppSummary struct {
 	AppID       string `json:"app_id"`
@@ -152,12 +154,12 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 
 	if len(appIDs) > 0 {
 		if err := s.db.Model(&models.LicenseUser{}).
-			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Where(agentPortalAppScopeCondition, appIDs, agent.AgentID).
 			Count(&stats.UserCount).Error; err != nil {
 			return AgentPortalDashboardStats{}, fmt.Errorf("count agent users: %w", err)
 		}
 		if err := s.db.Model(&models.Card{}).
-			Where("app_id IN ? AND agent_id = ?", appIDs, agent.AgentID).
+			Where(agentPortalAppScopeCondition, appIDs, agent.AgentID).
 			Count(&stats.CardCount).Error; err != nil {
 			return AgentPortalDashboardStats{}, fmt.Errorf("count agent cards: %w", err)
 		}
@@ -203,7 +205,7 @@ func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID str
 
 	query := s.db.Model(&models.LicenseUser{}).
 		Select("app_id, COUNT(*) as count").
-		Where("app_id IN ? AND agent_id = ?", appIDs, agentID)
+		Where(agentPortalAppScopeCondition, appIDs, agentID)
 
 	var aggs []userCountAgg
 	if err := query.Group("app_id").Scan(&aggs).Error; err != nil {
