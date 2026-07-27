@@ -201,6 +201,37 @@ func TestDashboardServiceGetDashboardStatsV2ReturnsErrorWhenAggregateQueryFails(
 	require.Error(t, err)
 }
 
+func TestDashboardRegionName(t *testing.T) {
+	tests := []struct {
+		name   string
+		result IPRegionResult
+		scope  string
+		want   string
+	}{
+		{name: "international country", result: IPRegionResult{Country: "美国"}, scope: "international", want: "美国"},
+		{name: "international unknown", result: IPRegionResult{}, scope: "international", want: "未知"},
+		{name: "domestic province", result: IPRegionResult{Country: "中国", Province: "广东省"}, scope: "domestic", want: "广东省"},
+		{name: "domestic unknown province", result: IPRegionResult{Country: "中国"}, scope: "domestic", want: "未知"},
+		{name: "domestic overseas", result: IPRegionResult{Country: "美国"}, scope: "domestic", want: "海外"},
+		{name: "domestic unknown country", result: IPRegionResult{}, scope: "domestic", want: "未知"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, dashboardRegionName(tt.result, tt.scope))
+		})
+	}
+}
+
+func TestDashboardRegionItemsSortAndRoundPercent(t *testing.T) {
+	items := dashboardRegionItems(map[string]int64{"广东省": 3, "海外": 1}, 4)
+
+	require.Equal(t, []RegionItem{
+		{Name: "广东省", Count: 3, Percent: 75},
+		{Name: "海外", Count: 1, Percent: 25},
+	}, items)
+}
+
 func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 	db := setupDashboardServiceTestDB(t)
 	service := NewDashboardService(db)

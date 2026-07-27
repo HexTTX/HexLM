@@ -4,12 +4,22 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"sync"
 	"time"
 
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+)
+
+const (
+	dashboardDateFormat        = "2006-01-02"
+	dashboardAppScope          = "app_id IN ?"
+	dashboardAppStatusScope    = "app_id IN ? AND status = ?"
+	dashboardAppStatusesScope  = "app_id IN ? AND status IN ?"
+	dashboardPaidAtScope       = "app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?"
+	dashboardRevenueExpression = "COALESCE(SUM(total_amount), 0)"
 )
 
 // DashboardStats 仪表盘统计响应。
@@ -122,8 +132,8 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	var mu sync.Mutex
 	var queryErr error
 
-	today := now.Format("2006-01-02")
-	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
+	today := now.Format(dashboardDateFormat)
+	yesterday := now.AddDate(0, 0, -1).Format(dashboardDateFormat)
 	cutoff := now.Add(-120 * time.Second)
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
@@ -186,10 +196,7 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) (Da
 		return stats, nil
 	}
 
-	today := now.Format("2006-01-02")
-	todayStart, _ := time.Parse("2006-01-02", today)
-	todayEnd := todayStart.Add(24 * time.Hour)
-	cutoff := now.Add(-120 * time.Second)
+	window := newDashboardDateWindow(now)
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -206,103 +213,25 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) (Da
 	}
 
 	s.runAggregateQuery(&wg, func() {
-		if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Count(&stats.TotalApps).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.App{}).Where("user_id = ? AND status = ?", userID, "active").Count(&stats.ActiveApps).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardAppStats(userID, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ?", appIDs).Count(&stats.TotalUsers).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(created_at) = ?", appIDs, today).Count(&stats.TodayNewUsers).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.LicenseUser{}).Where("app_id IN ? AND DATE(last_login_at) = ?", appIDs, today).Count(&stats.TodayActiveUsers).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardUserStats(appIDs, window.today, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		if err := s.db.Model(&models.Session{}).
-			Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
-			Distinct("user_id").Count(&stats.OnlineUsers).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardOnlineStats(appIDs, window.cutoff, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		paidStatuses := GetPaidStatuses()
-		successStatuses := GetSuccessStatuses()
-
-		if err := s.db.Model(&models.Order{}).Where("app_id IN ?", appIDs).Count(&stats.TotalOrders).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart, todayEnd).Count(&stats.TodayOrders).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.Order{}).Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).Count(&stats.PendingOrders).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-
-		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND status IN ?", appIDs, paidStatuses).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TotalRevenue).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-
-		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, todayStart, todayEnd).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&stats.TodayRevenue).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardOrderStats(appIDs, window.todayStart, window.todayEnd, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		usedStatuses := []string{models.CardStatusBound, models.CardStatusRecharged}
-		if err := s.db.Model(&models.Card{}).Where("app_id IN ?", appIDs).Count(&stats.TotalCards).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status = ?", appIDs, models.CardStatusUnused).Count(&stats.UnusedCards).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ?", appIDs, usedStatuses).Count(&stats.UsedCards).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.Card{}).Where("app_id IN ? AND status IN ? AND DATE(updated_at) = ?", appIDs, usedStatuses, today).Count(&stats.TodayUsedCards).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardCardStats(appIDs, window.today, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		if err := s.db.Model(&models.Session{}).
-			Where("app_id IN ? AND status = ?", appIDs, models.SessionStatusOnline).
-			Count(&stats.ActiveSessions).Error; err != nil {
-			recordQueryError(err)
-			return
-		}
-		if err := s.db.Model(&models.LoginLog{}).
-			Where("app_id IN ? AND DATE(created_at) = ?", appIDs, today).
-			Count(&stats.TodayLogins).Error; err != nil {
-			recordQueryError(err)
-		}
+		recordQueryError(s.populateDashboardSessionStats(appIDs, window.today, &stats))
 	})
-
 	s.runAggregateQuery(&wg, func() {
-		channelStats, err := s.getChannelStats(appIDs, GetPaidStatuses(), todayStart, todayEnd)
+		channelStats, err := s.getChannelStats(appIDs, GetPaidStatuses(), window.todayStart, window.todayEnd)
 		if err != nil {
 			recordQueryError(err)
 			return
@@ -319,6 +248,109 @@ func (s *DashboardService) GetDashboardStatsV2(userID string, now time.Time) (Da
 	}
 
 	return stats, nil
+}
+
+type dashboardDateWindow struct {
+	today      string
+	todayStart time.Time
+	todayEnd   time.Time
+	cutoff     time.Time
+}
+
+func newDashboardDateWindow(now time.Time) dashboardDateWindow {
+	today := now.Format(dashboardDateFormat)
+	todayStart, _ := time.Parse(dashboardDateFormat, today)
+	return dashboardDateWindow{
+		today:      today,
+		todayStart: todayStart,
+		todayEnd:   todayStart.Add(24 * time.Hour),
+		cutoff:     now.Add(-120 * time.Second),
+	}
+}
+
+func (s *DashboardService) populateDashboardAppStats(userID string, stats *DashboardStatsV2) error {
+	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Count(&stats.TotalApps).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.App{}).
+		Where("user_id = ? AND status = ?", userID, "active").
+		Count(&stats.ActiveApps).Error
+}
+
+func (s *DashboardService) populateDashboardUserStats(appIDs []string, today string, stats *DashboardStatsV2) error {
+	if err := s.db.Model(&models.LicenseUser{}).Where(dashboardAppScope, appIDs).Count(&stats.TotalUsers).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where(dashboardAppScope+" AND DATE(created_at) = ?", appIDs, today).
+		Count(&stats.TodayNewUsers).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.LicenseUser{}).
+		Where(dashboardAppScope+" AND DATE(last_login_at) = ?", appIDs, today).
+		Count(&stats.TodayActiveUsers).Error
+}
+
+func (s *DashboardService) populateDashboardOnlineStats(appIDs []string, cutoff time.Time, stats *DashboardStatsV2) error {
+	return s.db.Model(&models.Session{}).
+		Where(dashboardAppStatusScope+" AND last_heartbeat_at > ?", appIDs, models.SessionStatusOnline, cutoff).
+		Distinct("user_id").Count(&stats.OnlineUsers).Error
+}
+
+func (s *DashboardService) populateDashboardOrderStats(appIDs []string, todayStart, todayEnd time.Time, stats *DashboardStatsV2) error {
+	if err := s.db.Model(&models.Order{}).Where(dashboardAppScope, appIDs).Count(&stats.TotalOrders).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Order{}).
+		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ?", appIDs, todayStart, todayEnd).
+		Count(&stats.TodayOrders).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Order{}).
+		Where(dashboardAppStatusScope, appIDs, models.OrderStatusPending).
+		Count(&stats.PendingOrders).Error; err != nil {
+		return err
+	}
+
+	if err := s.db.Model(&models.Order{}).
+		Where(dashboardAppStatusesScope, appIDs, GetPaidStatuses()).
+		Select(dashboardRevenueExpression).Scan(&stats.TotalRevenue).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.Order{}).
+		Where(dashboardPaidAtScope, appIDs, GetSuccessStatuses(), todayStart, todayEnd).
+		Select(dashboardRevenueExpression).Scan(&stats.TodayRevenue).Error
+}
+
+func (s *DashboardService) populateDashboardCardStats(appIDs []string, today string, stats *DashboardStatsV2) error {
+	if err := s.db.Model(&models.Card{}).Where(dashboardAppScope, appIDs).Count(&stats.TotalCards).Error; err != nil {
+		return err
+	}
+	if err := s.db.Model(&models.Card{}).
+		Where(dashboardAppStatusScope, appIDs, models.CardStatusUnused).
+		Count(&stats.UnusedCards).Error; err != nil {
+		return err
+	}
+	usedStatuses := []string{models.CardStatusBound, models.CardStatusRecharged}
+	if err := s.db.Model(&models.Card{}).
+		Where(dashboardAppStatusesScope, appIDs, usedStatuses).
+		Count(&stats.UsedCards).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.Card{}).
+		Where(dashboardAppStatusesScope+" AND DATE(updated_at) = ?", appIDs, usedStatuses, today).
+		Count(&stats.TodayUsedCards).Error
+}
+
+func (s *DashboardService) populateDashboardSessionStats(appIDs []string, today string, stats *DashboardStatsV2) error {
+	if err := s.db.Model(&models.Session{}).
+		Where(dashboardAppStatusScope, appIDs, models.SessionStatusOnline).
+		Count(&stats.ActiveSessions).Error; err != nil {
+		return err
+	}
+	return s.db.Model(&models.LoginLog{}).
+		Where(dashboardAppScope+" AND DATE(created_at) = ?", appIDs, today).
+		Count(&stats.TodayLogins).Error
 }
 
 // TrendPoint 趋势图单个数据点。
@@ -509,70 +541,64 @@ func (s *DashboardService) GetRegionDistribution(appIDs []string, period string,
 
 	var ips []string
 	s.db.Model(&models.LoginLog{}).
-		Where("app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now).
+		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now).
 		Pluck("ip", &ips)
 
 	counts := make(map[string]int64)
-	var total int64
-
 	for _, ip := range ips {
-		result := ipSvc.Resolve(ip)
-		var key string
-		if scope == "international" {
-			key = result.Country
-			if key == "" {
-				key = "未知"
-			}
-		} else {
-			if result.Country == "中国" {
-				key = result.Province
-				if key == "" {
-					key = "未知"
-				}
-			} else if result.Country != "" {
-				key = "海外"
-			} else {
-				key = "未知"
-			}
-		}
-		counts[key]++
-		total++
+		counts[dashboardRegionName(ipSvc.Resolve(ip), scope)]++
 	}
 
-	type kv struct {
-		Key   string
-		Count int64
-	}
-	sorted := make([]kv, 0, len(counts))
-	for k, v := range counts {
-		sorted = append(sorted, kv{k, v})
-	}
-	for i := 0; i < len(sorted); i++ {
-		for j := i + 1; j < len(sorted); j++ {
-			if sorted[j].Count > sorted[i].Count {
-				sorted[i], sorted[j] = sorted[j], sorted[i]
-			}
-		}
-	}
+	total := int64(len(ips))
+	return RegionDistributionResponse{Regions: dashboardRegionItems(counts, total), Total: total}
+}
 
-	limit := 10
-	if len(sorted) < limit {
-		limit = len(sorted)
+func dashboardRegionName(result IPRegionResult, scope string) string {
+	if scope == "international" {
+		if result.Country != "" {
+			return result.Country
+		}
+		return "未知"
 	}
+	if result.Country == "中国" {
+		if result.Province != "" {
+			return result.Province
+		}
+		return "未知"
+	}
+	if result.Country != "" {
+		return "海外"
+	}
+	return "未知"
+}
+
+func dashboardRegionItems(counts map[string]int64, total int64) []RegionItem {
+	type regionCount struct {
+		name  string
+		count int64
+	}
+	sorted := make([]regionCount, 0, len(counts))
+	for name, count := range counts {
+		sorted = append(sorted, regionCount{name: name, count: count})
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].count > sorted[j].count
+	})
+
+	limit := min(10, len(sorted))
 	regions := make([]RegionItem, limit)
-	for i := 0; i < limit; i++ {
-		pct := float64(0)
+	for i := range regions {
+		percent := float64(0)
 		if total > 0 {
-			pct = float64(sorted[i].Count) / float64(total) * 100
+			percent = float64(sorted[i].count) / float64(total) * 100
 		}
 		regions[i] = RegionItem{
-			Name:    sorted[i].Key,
-			Count:   sorted[i].Count,
-			Percent: math.Round(pct*10) / 10,
+			Name:    sorted[i].name,
+			Count:   sorted[i].count,
+			Percent: math.Round(percent*10) / 10,
 		}
 	}
-
-	return RegionDistributionResponse{Regions: regions, Total: total}
+	return regions
 }
 
 // UserStatsResponse 用户统计响应。
@@ -757,8 +783,8 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	s.runAggregateQuery(&wg, func() {
 		var revenue float64
 		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, start, now).
-			Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue).Error; err != nil {
+			Where(dashboardPaidAtScope, appIDs, successStatuses, start, now).
+			Select(dashboardRevenueExpression).Scan(&revenue).Error; err != nil {
 			recordQueryError(err)
 			return
 		}
@@ -783,7 +809,7 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	s.runAggregateQuery(&wg, func() {
 		var count int64
 		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, successStatuses, start, now).
+			Where(dashboardPaidAtScope, appIDs, successStatuses, start, now).
 			Count(&count).Error; err != nil {
 			recordQueryError(err)
 			return
@@ -796,7 +822,7 @@ func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now t
 	s.runAggregateQuery(&wg, func() {
 		var count int64
 		if err := s.db.Model(&models.Order{}).
-			Where("app_id IN ? AND status = ?", appIDs, models.OrderStatusPending).
+			Where(dashboardAppStatusScope, appIDs, models.OrderStatusPending).
 			Count(&count).Error; err != nil {
 			recordQueryError(err)
 			return
@@ -823,7 +849,7 @@ func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []strin
 	var channelAggs []channelAgg
 	if err := s.db.Model(&models.Order{}).
 		Select("payment_method, SUM(total_amount) as total_amount, COUNT(*) as total_count").
-		Where("app_id IN ? AND status IN ?", appIDs, paidStatuses).
+		Where(dashboardAppStatusesScope, appIDs, paidStatuses).
 		Group("payment_method").
 		Scan(&channelAggs).Error; err != nil {
 		return nil, err
@@ -832,7 +858,7 @@ func (s *DashboardService) getChannelStats(appIDs []string, paidStatuses []strin
 	var todayChannelAggs []channelAgg
 	if err := s.db.Model(&models.Order{}).
 		Select("payment_method, SUM(total_amount) as total_amount, COUNT(*) as total_count").
-		Where("app_id IN ? AND status IN ? AND paid_at >= ? AND paid_at < ?", appIDs, paidStatuses, todayStart, todayEnd).
+		Where(dashboardPaidAtScope, appIDs, paidStatuses, todayStart, todayEnd).
 		Group("payment_method").
 		Scan(&todayChannelAggs).Error; err != nil {
 		return nil, err
