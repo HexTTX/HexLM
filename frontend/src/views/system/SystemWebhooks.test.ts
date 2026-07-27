@@ -624,9 +624,12 @@ describe('SystemWebhooks', () => {
     expect(deliveryDialogText).not.toContain('2026-07-01T15:30:00Z')
     expect(deliveryDialogText).toContain('POST https://api.day.app/****')
     expect(deliveryDialogText).not.toContain('test-key')
+    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').find('label').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
-    expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()).toContain('{"ok":true}')
+    const responseDialog = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]')
+    expect(responseDialog.text()).toContain('{"ok":true}')
+    expect(responseDialog.find('label').exists()).toBe(false)
 
     await wrapper.get('[data-testid="webhook-log-clear-button"]').trigger('click')
     await flushPromises()

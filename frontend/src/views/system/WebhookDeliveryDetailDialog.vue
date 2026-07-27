@@ -10,7 +10,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Loader2, RotateCcw } from "lucide-vue-next";
 import { cn } from "@/lib/utils";
-import { Label } from "@/components/ui/label";
 import { formatDateTime } from "@/utils/formatters";
 import { formatWebhookEventType } from "./webhookEventLabels";
 
@@ -149,9 +148,7 @@ const formatDeliveryTime = (value?: string) => {
                     </button>
                 </div>
                 <div v-if="detailTab === 'request'" class="space-y-2">
-                    <Label class="text-xs text-muted-foreground"
-                        >请求摘要</Label
-                    >
+                    <div class="text-xs text-muted-foreground">请求摘要</div>
                     <pre
                         class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"
                     ><code>{{ delivery.request_summary || '无请求摘要' }}</code></pre>
@@ -185,9 +182,9 @@ const formatDeliveryTime = (value?: string) => {
                     </div>
                 </div>
                 <div v-else class="space-y-2">
-                    <Label class="text-xs text-muted-foreground"
-                        >第三方响应原文（已脱敏）</Label
-                    >
+                    <div class="text-xs text-muted-foreground">
+                        第三方响应原文（已脱敏）
+                    </div>
                     <pre
                         class="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-zinc-950 p-3 text-xs text-zinc-100"
                     ><code>{{ delivery.response_body_excerpt || delivery.error_message || '无响应内容' }}</code></pre>
