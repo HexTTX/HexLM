@@ -80,53 +80,75 @@ type ClientStorageListResult struct {
 	MaxSize   int64
 }
 
-// Set 创建或覆盖用户云存储键值。
-func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageSetResult, error) {
+func prepareClientStorageSet(input ClientStorageSetInput) (int64, time.Time, error) {
 	valueSize := int64(len(input.Value))
 	if valueSize > ClientStorageMaxValueSize {
-		return nil, ErrClientStorageValueTooLarge
+		return 0, time.Time{}, ErrClientStorageValueTooLarge
 	}
 
 	updatedAt := input.Now
 	if updatedAt.IsZero() {
 		updatedAt = time.Now()
 	}
+	return valueSize, updatedAt, nil
+}
+
+func ensureClientStorageQuota(tx *gorm.DB, input ClientStorageSetInput, valueSize int64) error {
+	var totalSize int64
+	if err := tx.Model(&models.UserStorage{}).
+		Where(clientStorageScopeCondition, input.AppID, input.LicenseUserID).
+		Where(clause.Neq{Column: clause.Column{Name: "key"}, Value: input.Key}).
+		Select("COALESCE(SUM(size), 0)").Scan(&totalSize).Error; err != nil {
+		return err
+	}
+	if totalSize+valueSize > ClientStorageMaxTotalSize {
+		return ErrClientStorageQuotaExceeded
+	}
+	return nil
+}
+
+func upsertClientStorage(tx *gorm.DB, input ClientStorageSetInput, valueSize int64) (models.UserStorage, error) {
+	var storage models.UserStorage
+	err := clientStorageKeyScopeQuery(tx, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		storage = models.UserStorage{
+			AppID:         input.AppID,
+			LicenseUserID: input.LicenseUserID,
+			Key:           input.Key,
+			Value:         input.Value,
+			Size:          valueSize,
+		}
+		if err := tx.Create(&storage).Error; err != nil {
+			return models.UserStorage{}, err
+		}
+	case err != nil:
+		return models.UserStorage{}, err
+	default:
+		storage.Value = input.Value
+		storage.Size = valueSize
+		if err := tx.Save(&storage).Error; err != nil {
+			return models.UserStorage{}, err
+		}
+	}
+	return storage, nil
+}
+
+// Set 创建或覆盖用户云存储键值。
+func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageSetResult, error) {
+	valueSize, updatedAt, err := prepareClientStorageSet(input)
+	if err != nil {
+		return nil, err
+	}
 
 	var result *ClientStorageSetResult
 	if err := s.withWriteTransaction(input.AppID, input.LicenseUserID, func(tx *gorm.DB) error {
-		var totalSize int64
-		if err := tx.Model(&models.UserStorage{}).
-			Where(clientStorageScopeCondition, input.AppID, input.LicenseUserID).
-			Where(clause.Neq{Column: clause.Column{Name: "key"}, Value: input.Key}).
-			Select("COALESCE(SUM(size), 0)").Scan(&totalSize).Error; err != nil {
+		if err := ensureClientStorageQuota(tx, input, valueSize); err != nil {
 			return err
 		}
-		if totalSize+valueSize > ClientStorageMaxTotalSize {
-			return ErrClientStorageQuotaExceeded
-		}
-
-		var storage models.UserStorage
-		err := clientStorageKeyScopeQuery(tx, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			storage = models.UserStorage{
-				AppID:         input.AppID,
-				LicenseUserID: input.LicenseUserID,
-				Key:           input.Key,
-				Value:         input.Value,
-				Size:          valueSize,
-			}
-			if err := tx.Create(&storage).Error; err != nil {
-				return err
-			}
-		case err != nil:
+		storage, err := upsertClientStorage(tx, input, valueSize)
+		if err != nil {
 			return err
-		default:
-			storage.Value = input.Value
-			storage.Size = valueSize
-			if err := tx.Save(&storage).Error; err != nil {
-				return err
-			}
 		}
 
 		result = &ClientStorageSetResult{
