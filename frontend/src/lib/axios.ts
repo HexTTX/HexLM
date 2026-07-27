@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useUserStore, type UserInfo } from '@/stores/user';
 import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
 
@@ -138,6 +138,58 @@ async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
   }
 }
 
+function createTokenRefreshError(): ApiError {
+  return createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
+}
+
+async function refreshRequestToken(config: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> {
+  isRefreshing = true;
+  try {
+    const { token, expiresIn } = await refreshToken();
+    onRefreshed(token, expiresIn);
+    config.headers.Authorization = `Bearer ${token}`;
+    return config;
+  } catch {
+    const refreshError = createTokenRefreshError();
+    onRefreshFailed(refreshError);
+    throw refreshError;
+  } finally {
+    isRefreshing = false;
+  }
+}
+
+function waitForRequestToken(config: InternalAxiosRequestConfig): Promise<InternalAxiosRequestConfig> {
+  return new Promise((resolve, reject) => {
+    subscribeTokenRefresh({
+      resolve: (token: string) => {
+        config.headers.Authorization = `Bearer ${token}`;
+        resolve(config);
+      },
+      reject,
+    });
+  });
+}
+
+async function attachRequestAuth(
+  config: InternalAxiosRequestConfig,
+  userStore: ReturnType<typeof useUserStore>,
+): Promise<InternalAxiosRequestConfig> {
+  if (!userStore.token) return config;
+  if (!isTokenExpiringSoon()) {
+    config.headers.Authorization = `Bearer ${userStore.token}`;
+    return config;
+  }
+  if (!isRefreshing) return refreshRequestToken(config);
+  return waitForRequestToken(config);
+}
+
+function attachCsrfToken(config: InternalAxiosRequestConfig): InternalAxiosRequestConfig {
+  if (!config.method || config.method.toLowerCase() === 'get') return config;
+  const csrfToken = localStorage.getItem('csrf_token');
+  if (csrfToken) config.headers['X-CSRF-Token'] = csrfToken;
+  return config;
+}
+
 // 页面刷新后用 HttpOnly Refresh Cookie 恢复内存认证状态。
 export async function restoreAuthSession(): Promise<boolean> {
   const userStore = useUserStore();
@@ -187,52 +239,65 @@ authApi.interceptors.response.use(
 
 api.interceptors.request.use(async (config) => {
   const userStore = useUserStore();
-
-  if (userStore.token) {
-    // 检查 Token 是否即将过期
-    if (isTokenExpiringSoon()) {
-      if (!isRefreshing) {
-        isRefreshing = true;
-        try {
-          const { token, expiresIn } = await refreshToken();
-          onRefreshed(token, expiresIn);
-          config.headers.Authorization = `Bearer ${token}`;
-        } catch {
-          const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
-          onRefreshFailed(refreshError);
-          throw refreshError;
-        } finally {
-          isRefreshing = false;
-        }
-      } else {
-        // 如果正在刷新，等待刷新完成
-        return new Promise((resolve, reject) => {
-          subscribeTokenRefresh({
-            resolve: (token: string) => {
-              config.headers.Authorization = `Bearer ${token}`;
-              resolve(config);
-            },
-            reject,
-          });
-        });
-      }
-    } else {
-      config.headers.Authorization = `Bearer ${userStore.token}`;
-    }
-  }
-
-  // 添加 CSRF token（对于非 GET 请求）
-  if (config.method && config.method.toLowerCase() !== 'get') {
-    const csrfToken = localStorage.getItem('csrf_token');
-    if (csrfToken) {
-      config.headers['X-CSRF-Token'] = csrfToken;
-    }
-  }
-
-  return config;
+  return attachCsrfToken(await attachRequestAuth(config, userStore));
 });
 
 // ==================== 响应拦截器 ====================
+
+async function refreshAndRetryRequest(originalRequest: InternalAxiosRequestConfig) {
+  isRefreshing = true;
+  try {
+    const { token, expiresIn } = await refreshToken();
+    onRefreshed(token, expiresIn);
+    originalRequest.headers.Authorization = `Bearer ${token}`;
+    return api(originalRequest);
+  } catch {
+    const refreshError = createTokenRefreshError();
+    onRefreshFailed(refreshError);
+    throw refreshError;
+  } finally {
+    isRefreshing = false;
+  }
+}
+
+function waitForRetryRequest(originalRequest: InternalAxiosRequestConfig) {
+  return new Promise((resolve, reject) => {
+    subscribeTokenRefresh({
+      resolve: (token: string) => {
+        originalRequest.headers.Authorization = `Bearer ${token}`;
+        resolve(api(originalRequest));
+      },
+      reject,
+    });
+  });
+}
+
+async function recoverUnauthorizedRequest(
+  error: AxiosError,
+  originalRequest?: InternalAxiosRequestConfig,
+) {
+  if (error.response?.status !== 401 || !originalRequest) return undefined;
+  const userStore = useUserStore();
+  if (!isRefreshing && userStore.token) return refreshAndRetryRequest(originalRequest);
+  if (isRefreshing) return waitForRetryRequest(originalRequest);
+  userStore.logout();
+  await redirectToLogin();
+  return undefined;
+}
+
+function retryCsrfRequest(
+  error: AxiosError<{ error?: string; message?: string; csrf_token?: string }>,
+  originalRequest?: InternalAxiosRequestConfig,
+) {
+  if (error.response?.status !== 403 || error.response.data?.error !== '缺少 CSRF token' || !originalRequest) {
+    return undefined;
+  }
+  const newCsrfToken = error.response.data.csrf_token;
+  if (!newCsrfToken) return undefined;
+  localStorage.setItem('csrf_token', newCsrfToken);
+  originalRequest.headers['X-CSRF-Token'] = newCsrfToken;
+  return api(originalRequest);
+}
 
 api.interceptors.response.use(
   (response) => {
@@ -250,52 +315,11 @@ api.interceptors.response.use(
       throw createApiErrorFromAxios(error);
     }
     
-    // 处理 401 未授权错误
-    if (error.response?.status === 401 && originalRequest) {
-      const userStore = useUserStore();
+    const unauthorizedResponse = await recoverUnauthorizedRequest(error, originalRequest);
+    if (unauthorizedResponse) return unauthorizedResponse;
 
-      // 如果不是已经在刷新 Token，尝试刷新
-      if (!isRefreshing && userStore.token) {
-        isRefreshing = true;
-        try {
-          const { token, expiresIn } = await refreshToken();
-          onRefreshed(token, expiresIn);
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-          return api(originalRequest);
-        } catch {
-          const refreshError = createApiError(401, 'TOKEN_REFRESH_FAILED', '登录已过期，请重新登录');
-          onRefreshFailed(refreshError);
-          throw refreshError;
-        } finally {
-          isRefreshing = false;
-        }
-      } else if (isRefreshing) {
-        // 如果正在刷新，等待刷新完成
-        return new Promise((resolve, reject) => {
-          subscribeTokenRefresh({
-            resolve: (token: string) => {
-              originalRequest.headers.Authorization = `Bearer ${token}`;
-              resolve(api(originalRequest));
-            },
-            reject,
-          });
-        });
-      } else {
-        // 没有 Token，直接登出
-        userStore.logout();
-        await redirectToLogin();
-      }
-    }
-
-    // 处理 403 CSRF 错误
-    if (error.response?.status === 403 && error.response.data?.error === '缺少 CSRF token') {
-      const newCsrfToken = error.response.data?.csrf_token;
-      if (newCsrfToken && originalRequest) {
-        localStorage.setItem('csrf_token', newCsrfToken);
-        originalRequest.headers['X-CSRF-Token'] = newCsrfToken;
-        return api(originalRequest);
-      }
-    }
+    const csrfResponse = retryCsrfRequest(error, originalRequest);
+    if (csrfResponse) return csrfResponse;
 
     // 统一错误格式
     throw createApiErrorFromAxios(error);
