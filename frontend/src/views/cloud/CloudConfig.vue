@@ -497,8 +497,21 @@ onUnmounted(() => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ConfigStatusFilter">
+                <Label
+                    id="cloud-config-status-filter-label"
+                    for="cloud-config-status-filter"
+                    class="sr-only"
+                >
+                    筛选配置状态
+                </Label>
+                <Select
+                    id="cloud-config-status-filter"
+                    :model-value="statusFilter"
+                    @update:model-value="value => statusFilter = value as ConfigStatusFilter"
+                >
                     <SelectTrigger
+                        id="cloud-config-status-filter-trigger"
+                        aria-labelledby="cloud-config-status-filter-label"
                         data-testid="cloud-config-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选配置状态"
@@ -661,9 +674,9 @@ onUnmounted(() => {
                         </div>
                         <div data-testid="cloud-config-edit-basic-fields" class="grid grid-cols-2 gap-2">
                             <div class="space-y-1.5">
-                                <Label for="cloud-config-type" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">数据类型</Label>
-                                <Select v-model="editingConfig.type">
-                                    <SelectTrigger id="cloud-config-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <Label id="cloud-config-type-label" for="cloud-config-type" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">数据类型</Label>
+                                <Select id="cloud-config-type" v-model="editingConfig.type">
+                                    <SelectTrigger id="cloud-config-type-trigger" aria-labelledby="cloud-config-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="string">字符串</SelectItem>
                                         <SelectItem value="number">数字</SelectItem>
@@ -673,9 +686,9 @@ onUnmounted(() => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="cloud-config-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置状态</Label>
-                                <Select v-model="editingConfig.status">
-                                    <SelectTrigger id="cloud-config-status" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <Label id="cloud-config-status-label" for="cloud-config-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置状态</Label>
+                                <Select id="cloud-config-status" v-model="editingConfig.status">
+                                    <SelectTrigger id="cloud-config-status-trigger" aria-labelledby="cloud-config-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="active">启用</SelectItem>
                                         <SelectItem value="inactive">停用</SelectItem>

@@ -543,6 +543,8 @@ describe('CloudConfig', () => {
       expect(editForm.find(`label[for="${id}"]`).exists()).toBe(true)
       expect(editForm.find(`#${id}`).exists()).toBe(true)
     }
+    expect(editForm.get('#cloud-config-type-trigger').attributes('aria-labelledby')).toBe('cloud-config-type-label')
+    expect(editForm.get('#cloud-config-status-trigger').attributes('aria-labelledby')).toBe('cloud-config-status-label')
   })
 
   it('filters configs by keyword and status', async () => {
