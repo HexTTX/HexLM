@@ -156,8 +156,13 @@ describe('Install', () => {
     for (const id of ['install-server-port', 'install-sqlite-path', 'install-admin-username', 'install-admin-email']) {
       expectLabeledControl(id)
     }
-    for (const id of ['install-database-type', 'install-cache-type']) {
-      expectLabeledControl(id)
+    for (const [selectId, labelId, triggerId] of [
+      ['install-database-select', 'install-database-label', 'install-database-trigger'],
+      ['install-cache-select', 'install-cache-label', 'install-cache-trigger'],
+    ]) {
+      expect(wrapper.get(`#${selectId}`).attributes('id')).toBe(selectId)
+      expect(wrapper.get(`label[for="${selectId}"]`).attributes('for')).toBe(selectId)
+      expect(wrapper.get(`#${triggerId}`).attributes('aria-labelledby')).toBe(labelId)
     }
 
     await wrapper.get('[data-testid="install-database-select"]').setValue('mysql')
@@ -166,9 +171,12 @@ describe('Install', () => {
     }
 
     await wrapper.get('[data-testid="install-database-select"]').setValue('postgres')
-    for (const id of ['install-postgres-host', 'install-postgres-port', 'install-postgres-user', 'install-postgres-pass', 'install-postgres-db', 'install-postgres-ssl-mode']) {
+    for (const id of ['install-postgres-host', 'install-postgres-port', 'install-postgres-user', 'install-postgres-pass', 'install-postgres-db']) {
       expectLabeledControl(id)
     }
+    expect(wrapper.get('#install-postgres-ssl-select').attributes('id')).toBe('install-postgres-ssl-select')
+    expect(wrapper.get('label[for="install-postgres-ssl-select"]').attributes('for')).toBe('install-postgres-ssl-select')
+    expect(wrapper.get('#install-postgres-ssl-trigger').attributes('aria-labelledby')).toBe('install-postgres-ssl-label')
 
     await wrapper.get('[data-testid="install-cache-select"]').setValue('redis')
     for (const id of ['install-redis-addr', 'install-redis-password', 'install-redis-db']) {

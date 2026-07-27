@@ -182,9 +182,9 @@ onMounted(() => {
             </div>
             <div data-testid="install-data-source-controls" class="grid grid-cols-2 gap-3 lg:contents">
               <div data-testid="install-database-mode-control" class="min-w-0 space-y-1.5">
-                <Label for="install-database-type" class="text-xs text-slate-600 dark:text-white/70">数据库类型</Label>
-                <Select v-model="form.database_type" data-testid="install-database-select">
-                  <SelectTrigger id="install-database-type" data-testid="install-database-trigger" :class="installSelectTriggerClass">
+                <Label id="install-database-label" for="install-database-select" class="text-xs text-slate-600 dark:text-white/70">数据库类型</Label>
+                <Select id="install-database-select" v-model="form.database_type" data-testid="install-database-select">
+                  <SelectTrigger id="install-database-trigger" aria-labelledby="install-database-label" data-testid="install-database-trigger" :class="installSelectTriggerClass">
                     <SelectValue placeholder="选择数据库" />
                   </SelectTrigger>
                   <SelectContent>
@@ -195,9 +195,9 @@ onMounted(() => {
                 </Select>
               </div>
               <div data-testid="install-cache-mode-control" class="min-w-0 space-y-1.5">
-                <Label for="install-cache-type" class="text-xs text-slate-600 dark:text-white/70">缓存类型</Label>
-                <Select v-model="cacheType" data-testid="install-cache-select">
-                  <SelectTrigger id="install-cache-type" data-testid="install-cache-trigger" :class="installSelectTriggerClass">
+                <Label id="install-cache-label" for="install-cache-select" class="text-xs text-slate-600 dark:text-white/70">缓存类型</Label>
+                <Select id="install-cache-select" v-model="cacheType" data-testid="install-cache-select">
+                  <SelectTrigger id="install-cache-trigger" aria-labelledby="install-cache-label" data-testid="install-cache-trigger" :class="installSelectTriggerClass">
                     <SelectValue placeholder="选择缓存" />
                   </SelectTrigger>
                   <SelectContent>
@@ -261,9 +261,9 @@ onMounted(() => {
               <Input id="install-postgres-db" v-model="form.postgres_db" placeholder="HEXLM" :class="installInputClass" />
             </div>
             <div class="space-y-1.5">
-              <Label for="install-postgres-ssl-mode" class="text-xs text-slate-600 dark:text-white/70">SSL 模式</Label>
-              <Select v-model="form.postgres_ssl_mode">
-                <SelectTrigger id="install-postgres-ssl-mode" :class="installSelectTriggerClass">
+              <Label id="install-postgres-ssl-label" for="install-postgres-ssl-select" class="text-xs text-slate-600 dark:text-white/70">SSL 模式</Label>
+              <Select id="install-postgres-ssl-select" v-model="form.postgres_ssl_mode">
+                <SelectTrigger id="install-postgres-ssl-trigger" aria-labelledby="install-postgres-ssl-label" :class="installSelectTriggerClass">
                   <SelectValue placeholder="选择 SSL 模式" />
                 </SelectTrigger>
                 <SelectContent>
