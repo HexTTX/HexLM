@@ -55,10 +55,10 @@ type RefreshSubscriber = {
 };
 
 let refreshSubscribers: RefreshSubscriber[] = [];
-let authRedirectHandler: (() => unknown | Promise<unknown>) | null = null;
+let authRedirectHandler: (() => void | Promise<unknown>) | null = null;
 let sessionRestorePromise: Promise<boolean> | null = null;
 
-export function setAuthRedirectHandler(handler: () => unknown | Promise<unknown>) {
+export function setAuthRedirectHandler(handler: () => void | Promise<unknown>) {
   authRedirectHandler = handler;
 }
 
