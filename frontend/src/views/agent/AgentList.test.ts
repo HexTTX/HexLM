@@ -289,7 +289,7 @@ describe('AgentList', () => {
 
     const authorizedAppsLabel = document.getElementById('agent-authorized-apps-label')
     expect(authorizedAppsLabel?.textContent).toContain('授权应用')
-    expect(document.querySelector('[role="group"][aria-labelledby="agent-authorized-apps-label"]')).not.toBeNull()
+    expect(document.querySelector('fieldset[aria-labelledby="agent-authorized-apps-label"]')).not.toBeNull()
   })
 
   it('uses a full-width add agent action in the mobile header', async () => {

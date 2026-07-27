@@ -728,7 +728,7 @@ const showHelp = () => {
                         </div>
                         <span class="text-[11px] text-muted-foreground">{{ editingAgent.authorized_apps?.length || 0 }} 个已选择</span>
                     </div>
-                    <div role="group" aria-labelledby="agent-authorized-apps-label" class="grid max-h-[168px] gap-2 overflow-y-auto sm:grid-cols-2">
+                    <fieldset aria-labelledby="agent-authorized-apps-label" class="grid max-h-[168px] gap-2 overflow-y-auto border-0 p-0 sm:grid-cols-2">
                         <div v-if="appStore.apps.length === 0" class="rounded-md border border-dashed border-border/60 px-3 py-3 text-center text-xs text-muted-foreground">
                             暂无应用
                         </div>
@@ -752,7 +752,7 @@ const showHelp = () => {
                             </div>
                             <span class="min-w-0 truncate text-sm">{{ app.name }}</span>
                         </button>
-                    </div>
+                    </fieldset>
                 </div>
             </div>
             <DialogFooter data-testid="agent-edit-footer" class="shrink-0 max-sm:flex-row max-sm:justify-between max-sm:gap-3">
