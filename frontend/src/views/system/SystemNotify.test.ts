@@ -37,7 +37,7 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
+  Select: { props: ['id', 'modelValue'], emits: ['update:modelValue'], template: '<select :data-root-id="id" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
   SelectContent: { template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
   SelectTrigger: { props: ['id'], template: '<div :id="id"><slot /></div>' },
@@ -193,6 +193,8 @@ describe('SystemNotify', () => {
     ]) {
       expectLabeledControl(id)
     }
+
+    expect(wrapper.get('select').attributes('data-root-id')).toBe('system-notify-sms-provider')
 
     await wrapper.get('select').setValue('tencent')
     expectLabeledControl('system-notify-sms-app-id')

@@ -513,7 +513,7 @@ onMounted(() => {
                 <!-- 服务商选择 -->
                 <div class="space-y-1.5">
                     <Label for="system-notify-sms-provider" class="text-xs font-bold opacity-70 uppercase">短信服务商</Label>
-                    <Select v-model="smsConfig.sms_provider">
+                    <Select id="system-notify-sms-provider" v-model="smsConfig.sms_provider">
                         <SelectTrigger id="system-notify-sms-provider" class="w-full max-w-xs h-9">
                             <SelectValue placeholder="选择服务商" />
                         </SelectTrigger>
