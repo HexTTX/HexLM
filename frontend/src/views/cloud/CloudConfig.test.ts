@@ -538,6 +538,11 @@ describe('CloudConfig', () => {
     ]))
     expect(wrapper.get('[data-testid="cloud-config-edit-basic-heading"]').text()).toBe('基础设置')
     expect(wrapper.get('[data-testid="cloud-config-edit-content-heading"]').text()).toBe('配置内容')
+    const editForm = wrapper.get('[data-testid="cloud-config-edit-form"]')
+    for (const id of ['cloud-config-key', 'cloud-config-type', 'cloud-config-status', 'cloud-config-value', 'cloud-config-description']) {
+      expect(editForm.find(`label[for="${id}"]`).exists()).toBe(true)
+      expect(editForm.find(`#${id}`).exists()).toBe(true)
+    }
   })
 
   it('filters configs by keyword and status', async () => {

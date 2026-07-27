@@ -656,14 +656,14 @@ onUnmounted(() => {
                     <h3 data-testid="cloud-config-edit-basic-heading" class="hidden text-sm font-medium text-foreground sm:block">基础设置</h3>
                     <div data-testid="cloud-config-edit-basic-layout" class="space-y-3 sm:grid sm:grid-cols-[1.35fr_1fr] sm:gap-3 sm:space-y-0">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置键名</Label>
-                            <Input v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
+                            <Label for="cloud-config-key" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置键名</Label>
+                            <Input id="cloud-config-key" v-model="editingConfig.key" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="如: app_name" :disabled="!isNewConfig" />
                         </div>
                         <div data-testid="cloud-config-edit-basic-fields" class="grid grid-cols-2 gap-2">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">数据类型</Label>
+                                <Label for="cloud-config-type" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">数据类型</Label>
                                 <Select v-model="editingConfig.type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="cloud-config-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="string">字符串</SelectItem>
                                         <SelectItem value="number">数字</SelectItem>
@@ -673,9 +673,9 @@ onUnmounted(() => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置状态</Label>
+                                <Label for="cloud-config-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置状态</Label>
                                 <Select v-model="editingConfig.status">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="cloud-config-status" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="active">启用</SelectItem>
                                         <SelectItem value="inactive">停用</SelectItem>
@@ -690,14 +690,14 @@ onUnmounted(() => {
                     <h3 data-testid="cloud-config-edit-content-heading" class="hidden text-sm font-medium text-foreground sm:block">配置内容</h3>
                     <div data-testid="cloud-config-edit-content-layout" class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                         <div :class="cn('space-y-1.5', editingConfig.type === 'json' && 'sm:col-span-2')">
-                            <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置值</Label>
-                            <Textarea v-if="editingConfig.type === 'json'" v-model="editingConfig.value" rows="4" :class="['w-full min-w-0 rounded-md font-mono text-sm', dialogTextareaClass]" placeholder='{"key": "value"}' />
-                            <Input v-else-if="editingConfig.type === 'boolean'" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="true 或 false" />
-                            <Input v-else v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :type="editingConfig.type === 'number' ? 'number' : 'text'" />
+                            <Label for="cloud-config-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置值</Label>
+                            <Textarea v-if="editingConfig.type === 'json'" id="cloud-config-value" v-model="editingConfig.value" rows="4" :class="['w-full min-w-0 rounded-md font-mono text-sm', dialogTextareaClass]" placeholder='{"key": "value"}' />
+                            <Input v-else-if="editingConfig.type === 'boolean'" id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="true 或 false" />
+                            <Input v-else id="cloud-config-value" v-model="editingConfig.value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :type="editingConfig.type === 'number' ? 'number' : 'text'" />
                         </div>
                         <div :class="cn('space-y-1.5', editingConfig.type === 'json' && 'sm:col-span-2')">
-                            <Label class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">描述说明</Label>
-                            <Input v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="配置项用途说明..." />
+                            <Label for="cloud-config-description" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">描述说明</Label>
+                            <Input id="cloud-config-description" v-model="editingConfig.description" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="配置项用途说明..." />
                         </div>
                     </div>
                 </div>
