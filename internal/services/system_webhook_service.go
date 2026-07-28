@@ -42,6 +42,8 @@ const (
 	SystemWebhookDeliveryClaimTTL      = 2 * time.Minute
 	webhookChannelDeletedMessage       = "Webhook channel deleted"
 	webhookDeliveryStatusFilter        = "status = ?"
+	webhookChannelIDCondition          = "channel_id = ?"
+	webhookDeliveryIDCondition         = "delivery_id = ?"
 )
 
 type SystemWebhookDeliveryScheduler struct {
@@ -255,7 +257,7 @@ func (s *SystemWebhookService) ListChannels(filters SystemWebhookChannelFilters,
 
 func (s *SystemWebhookService) GetChannel(channelID string) (*models.WebhookChannel, error) {
 	var channel models.WebhookChannel
-	if err := s.db.Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
+	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return nil, err
 	}
 	maskWebhookChannel(&channel)
@@ -280,7 +282,7 @@ func (s *SystemWebhookService) CreateChannel(channel *models.WebhookChannel) err
 
 func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookChannelUpdates) (*models.WebhookChannel, error) {
 	var channel models.WebhookChannel
-	if err := s.db.Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
+	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return nil, err
 	}
 
@@ -347,7 +349,7 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 
 func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("channel_id = ?", channelID).Delete(&models.WebhookChannel{})
+		result := tx.Where(webhookChannelIDCondition, channelID).Delete(&models.WebhookChannel{})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -355,7 +357,7 @@ func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 			return gorm.ErrRecordNotFound
 		}
 		return tx.Model(&models.WebhookDelivery{}).
-			Where("channel_id = ? AND status IN ?", channelID, []string{
+			Where(webhookChannelIDCondition+" AND status IN ?", channelID, []string{
 				models.WebhookDeliveryStatusPending,
 				models.WebhookDeliveryStatusRetrying,
 				models.WebhookDeliveryStatusProcessing,
@@ -371,7 +373,7 @@ func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) er
 				continue
 			}
 			if err := tx.Model(&models.WebhookChannel{}).
-				Where("channel_id = ?", order.ID).
+				Where(webhookChannelIDCondition, order.ID).
 				Update("sort_order", order.SortOrder).Error; err != nil {
 				return err
 			}
@@ -382,7 +384,7 @@ func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) er
 
 func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (SystemWebhookDispatchResult, error) {
 	var channel models.WebhookChannel
-	if err := s.db.Where("channel_id = ?", channelID).First(&channel).Error; err != nil {
+	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return SystemWebhookDispatchResult{}, err
 	}
 	event := SystemWebhookEvent{
@@ -483,7 +485,7 @@ func (s *SystemWebhookService) DeleteDeliveries(filters SystemWebhookDeliveryFil
 // ReplayDelivery creates a fresh pending delivery from a failed delivery while preserving the original audit record.
 func (s *SystemWebhookService) ReplayDelivery(deliveryID string) (*models.WebhookDelivery, error) {
 	var original models.WebhookDelivery
-	if err := s.db.Where("delivery_id = ?", deliveryID).First(&original).Error; err != nil {
+	if err := s.db.Where(webhookDeliveryIDCondition, deliveryID).First(&original).Error; err != nil {
 		return nil, err
 	}
 	if original.Status != models.WebhookDeliveryStatusFailed {
@@ -627,7 +629,7 @@ func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, no
 
 func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
 	var channel models.WebhookChannel
-	if err := s.db.Where("channel_id = ?", delivery.ChannelID).First(&channel).Error; err != nil {
+	if err := s.db.Where(webhookChannelIDCondition, delivery.ChannelID).First(&channel).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return s.finalizeClaimedDeliveryForDeletedChannel(delivery)
 		}
@@ -677,7 +679,7 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 	if update.RowsAffected == 0 {
 		return delivery, ErrWebhookDeliveryClaimLost
 	}
-	if err := s.db.Where("delivery_id = ?", delivery.DeliveryID).First(&delivery).Error; err != nil {
+	if err := s.db.Where(webhookDeliveryIDCondition, delivery.DeliveryID).First(&delivery).Error; err != nil {
 		return delivery, err
 	}
 	return delivery, nil
@@ -696,7 +698,7 @@ func (s *SystemWebhookService) finalizeClaimedDeliveryForDeletedChannel(delivery
 	if update.RowsAffected == 0 {
 		return delivery, ErrWebhookDeliveryClaimLost
 	}
-	if err := s.db.Where("delivery_id = ?", delivery.DeliveryID).First(&delivery).Error; err != nil {
+	if err := s.db.Where(webhookDeliveryIDCondition, delivery.DeliveryID).First(&delivery).Error; err != nil {
 		return delivery, err
 	}
 	return delivery, nil
@@ -728,7 +730,7 @@ func (s *SystemWebhookService) applyChannelFilters(query *gorm.DB, filters Syste
 
 func (s *SystemWebhookService) applyDeliveryFilters(query *gorm.DB, filters SystemWebhookDeliveryFilters) *gorm.DB {
 	if filters.ChannelID != "" {
-		query = query.Where("channel_id = ?", filters.ChannelID)
+		query = query.Where(webhookChannelIDCondition, filters.ChannelID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where(webhookDeliveryStatusFilter, filters.Status)

@@ -31,6 +31,11 @@ func setupSystemWebhookServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestSystemWebhookQueryConditions(t *testing.T) {
+	require.Equal(t, "channel_id = ?", webhookChannelIDCondition)
+	require.Equal(t, "delivery_id = ?", webhookDeliveryIDCondition)
+}
+
 func TestSystemWebhookServiceTestChannelAcquiresSQLiteAdmissionAfterDispatch(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	oldConfig := config.ConfigData
