@@ -480,12 +480,15 @@ onUnmounted(() => {
             :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
         >
             <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:max-xl:w-full sm:max-xl:flex-none sm:flex-1">
+                <label for="compensation-search" class="sr-only">搜索补偿记录</label>
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+                <label for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
+                        id="compensation-status-filter"
                         data-testid="compensation-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选补偿状态"
@@ -702,8 +705,9 @@ onUnmounted(() => {
                 <div data-testid="compensation-create-target-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">补偿对象</p>
                     <div class="space-y-1.5">
-                        <Label class="block text-xs font-bold opacity-70 uppercase">搜索用户</Label>
+                        <Label for="compensation-user-search" class="block text-xs font-bold opacity-70 uppercase">搜索用户</Label>
                         <Input
+                            id="compensation-user-search"
                             v-model="compensationUserSearch"
                             :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]"
                             placeholder="搜索用户名 / 用户ID"
@@ -742,9 +746,9 @@ onUnmounted(() => {
                     <div class="space-y-3">
                         <div data-testid="compensation-create-content-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-[220px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
+                                <Label for="compensation-type" class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
                                 <Select v-model="newComp.type">
-                                    <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="compensation-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="time">时长补偿</SelectItem>
                                         <SelectItem value="points">点数补偿</SelectItem>
@@ -754,13 +758,13 @@ onUnmounted(() => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">{{ compensationAmountLabel }}</Label>
-                                <Input type="number" v-model.number="newComp.amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="compensationAmountPlaceholder" min="0" />
+                                <Label for="compensation-amount" class="block text-xs font-bold opacity-70 uppercase">{{ compensationAmountLabel }}</Label>
+                                <Input id="compensation-amount" type="number" v-model.number="newComp.amount" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="compensationAmountPlaceholder" min="0" />
                             </div>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">补偿原因</Label>
-                            <Textarea v-model="newComp.reason" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="详细说明补偿原因..." />
+                            <Label for="compensation-reason" class="block text-xs font-bold opacity-70 uppercase">补偿原因</Label>
+                            <Textarea id="compensation-reason" v-model="newComp.reason" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="详细说明补偿原因..." />
                         </div>
                     </div>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">

@@ -237,6 +237,7 @@ describe('BalanceDetail', () => {
     expect(wrapper.text()).toContain('-15 分钟')
     expect(wrapper.text()).toContain('-3')
     expect(wrapper.text()).toContain('违规扣除')
+    expect(wrapper.findAll('th').every(header => header.attributes('scope') === 'col')).toBe(true)
   })
 
   it('reloads admin records with keyword and type filters', async () => {
@@ -277,6 +278,7 @@ describe('BalanceDetail', () => {
         app_id: 'app-1'
       }
     })
+    expect(wrapper.findAll('th').every(header => header.attributes('scope') === 'col')).toBe(true)
     expect(wrapper.text()).toContain('支出')
     expect(wrapper.text()).toContain('-25.50')
     expect(wrapper.text()).toContain('购买月卡套餐')

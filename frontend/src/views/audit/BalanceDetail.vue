@@ -271,19 +271,19 @@ onMounted(() => {
                 <table class="w-full">
                     <thead class="bg-muted/30">
                         <tr v-if="isAgent" class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">类型</th>
-                            <th class="text-center p-3 font-medium">金额</th>
-                            <th class="text-center p-3 font-medium">余额</th>
-                            <th class="text-left p-3 font-medium">说明</th>
-                            <th class="text-center p-3 font-medium">时间</th>
+                            <th scope="col" class="text-left p-3 font-medium">类型</th>
+                            <th scope="col" class="text-center p-3 font-medium">金额</th>
+                            <th scope="col" class="text-center p-3 font-medium">余额</th>
+                            <th scope="col" class="text-left p-3 font-medium">说明</th>
+                            <th scope="col" class="text-center p-3 font-medium">时间</th>
                         </tr>
                         <tr v-else class="text-xs text-muted-foreground">
-                            <th class="text-left p-3 font-medium">类型</th>
-                            <th class="text-left p-3 font-medium">用户</th>
-                            <th class="text-center p-3 font-medium">时长变化</th>
-                            <th class="text-center p-3 font-medium">点数变化</th>
-                            <th class="text-left p-3 font-medium">备注</th>
-                            <th class="text-center p-3 font-medium">时间</th>
+                            <th scope="col" class="text-left p-3 font-medium">类型</th>
+                            <th scope="col" class="text-left p-3 font-medium">用户</th>
+                            <th scope="col" class="text-center p-3 font-medium">时长变化</th>
+                            <th scope="col" class="text-center p-3 font-medium">点数变化</th>
+                            <th scope="col" class="text-left p-3 font-medium">备注</th>
+                            <th scope="col" class="text-center p-3 font-medium">时间</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y">

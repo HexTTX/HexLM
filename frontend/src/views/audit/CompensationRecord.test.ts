@@ -534,6 +534,17 @@ describe('CompensationRecord', () => {
     expect(wrapper.get('[data-testid="compensation-create-content-section"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-t', 'sm:pt-5'
     ]))
+    expect(wrapper.get('label[for="compensation-search"]').text()).toBe('搜索补偿记录')
+    expect(wrapper.find('#compensation-status-filter').exists()).toBe(true)
+    expect(wrapper.get('label[for="compensation-status-filter"]').text()).toBe('筛选补偿状态')
+    expect(wrapper.find('#compensation-user-search').exists()).toBe(true)
+    expect(wrapper.get('label[for="compensation-user-search"]').text()).toBe('搜索用户')
+    expect(wrapper.find('#compensation-type').exists()).toBe(true)
+    expect(wrapper.get('label[for="compensation-type"]').text()).toBe('补偿类型')
+    expect(wrapper.find('#compensation-amount').exists()).toBe(true)
+    expect(wrapper.get('label[for="compensation-amount"]').text()).toContain('补偿')
+    expect(wrapper.find('#compensation-reason').exists()).toBe(true)
+    expect(wrapper.get('label[for="compensation-reason"]').text()).toBe('补偿原因')
     await buttonByText(wrapper, '提交').trigger('click')
 
     expect(toast.warning).toHaveBeenCalledWith('请填写完整信息')
