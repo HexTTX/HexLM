@@ -546,15 +546,17 @@ const applyRecommendedBarkConfig = () => {
                             class="min-w-0 space-y-1.5"
                         >
                             <template v-if="field.kind === 'checkbox'">
-                                <Label
+                                <p
                                     class="text-xs text-muted-foreground"
                                 >
                                     {{ field.label }}
-                                </Label>
+                                </p>
                                 <label
+                                    :for="`webhook-bark-expert-${fieldIndex}`"
                                     class="flex h-8 items-center gap-2 rounded-md border border-input bg-card/50 px-3 text-xs text-muted-foreground"
                                 >
                                     <input
+                                        :id="`webhook-bark-expert-${fieldIndex}`"
                                         type="checkbox"
                                         class="h-3.5 w-3.5 rounded border-border accent-primary"
                                         :checked="
