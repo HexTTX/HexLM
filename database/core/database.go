@@ -150,18 +150,55 @@ func InitDatabase() error {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 
+	if err := configureDatabaseRuntime(DB, dbCfg); err != nil {
+		return err
+	}
+	if err := configureDatabaseObservability(DB); err != nil {
+		return err
+	}
+
+	// 自动迁移前先做一次升级前备份，保证 schema 变更失败可回滚到升级前状态
+	BackupDatabaseBeforeMigration()
+
+	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
+	if shouldAutoMigrate() {
+		if err := InitializeDatabaseSchema(DB, dbCfg.Type); err != nil {
+			return fmt.Errorf("failed to initialize database schema: %w", err)
+		}
+		ensureAppKeyColumns()
+		if err := backfillMissingShopKeys(); err != nil {
+			return fmt.Errorf("failed to backfill shop keys: %w", err)
+		}
+	} else {
+		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
+		if err := requireVersionedMigrationStatus(DB, config.GetDatabaseType()); err != nil {
+			return err
+		}
+	}
+	LogVersionedMigrationStatus(DB, config.GetDatabaseType())
+
+	// 初始数据（可通过配置关闭，生产环境建议关闭）
+	if config.GetDatabaseAutoSeed() {
+		seedAdminUser()
+	} else {
+		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
+	}
+	return nil
+}
+
+func configureDatabaseRuntime(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 	// 获取底层SQL DB
-	sqlDB, err := DB.DB()
+	sqlDB, err := db.DB()
 	if err != nil {
 		return fmt.Errorf("failed to get database instance: %w", err)
 	}
 
 	configureDatabasePool(sqlDB, dbCfg)
-	if err := applySQLiteRuntimeSettings(DB, dbCfg); err != nil {
+	if err := applySQLiteRuntimeSettings(db, dbCfg); err != nil {
 		return fmt.Errorf("failed to apply sqlite runtime settings: %w", err)
 	}
 	if isSQLiteDatabase(dbCfg.Type) {
-		if err := registerSQLiteLockConflictCallbacks(DB); err != nil {
+		if err := registerSQLiteLockConflictCallbacks(db); err != nil {
 			return fmt.Errorf("failed to register sqlite runtime metrics: %w", err)
 		}
 	}
@@ -176,12 +213,16 @@ func InitDatabase() error {
 		)
 	}
 
+	return nil
+}
+
+func configureDatabaseObservability(db *gorm.DB) error {
 	// 配置 GORM 日志级别
 	logLevel := logger.Silent
 	if config.GetAppEnvironment() == "development" {
 		logLevel = logger.Info
 	}
-	DB.Logger = logger.Default.LogMode(logLevel)
+	db.Logger = logger.Default.LogMode(logLevel)
 
 	// 添加慢查询监控回调
 	slowQueryThreshold := time.Duration(config.GetDatabaseSlowQueryThreshold()) * time.Millisecond
@@ -191,12 +232,12 @@ func InitDatabase() error {
 	// 初始化慢查询监控器
 	InitSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
 
-	if err := DB.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
+	if err := db.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
 		db.InstanceSet("query_start_time", time.Now())
 	}); err != nil {
 		return fmt.Errorf("failed to register slow query start callback: %w", err)
 	}
-	if err := DB.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
+	if err := db.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
 		if startTime, ok := db.InstanceGet("query_start_time"); ok {
 			duration := time.Since(startTime.(time.Time))
 
@@ -230,32 +271,6 @@ func InitDatabase() error {
 		)
 	}
 
-	// 自动迁移前先做一次升级前备份，保证 schema 变更失败可回滚到升级前状态
-	BackupDatabaseBeforeMigration()
-
-	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
-	if shouldAutoMigrate() {
-		if err := InitializeDatabaseSchema(DB, dbCfg.Type); err != nil {
-			return fmt.Errorf("failed to initialize database schema: %w", err)
-		}
-		ensureAppKeyColumns()
-		if err := backfillMissingShopKeys(); err != nil {
-			return fmt.Errorf("failed to backfill shop keys: %w", err)
-		}
-	} else {
-		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
-		if err := requireVersionedMigrationStatus(DB, config.GetDatabaseType()); err != nil {
-			return err
-		}
-	}
-	LogVersionedMigrationStatus(DB, config.GetDatabaseType())
-
-	// 初始数据（可通过配置关闭，生产环境建议关闭）
-	if config.GetDatabaseAutoSeed() {
-		seedAdminUser()
-	} else {
-		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
-	}
 	return nil
 }
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -259,6 +260,68 @@ func TestConfigureDatabasePoolAllowsSQLiteOverride(t *testing.T) {
 
 	stats := sqlDB.Stats()
 	require.Equal(t, 2, stats.MaxOpenConnections)
+}
+
+func TestConfigureDatabaseRuntimeAppliesSQLiteSettings(t *testing.T) {
+	previousLockConflicts := atomic.SwapInt64(&sqliteLockConflictCount, 0)
+	t.Cleanup(func() { atomic.StoreInt64(&sqliteLockConflictCount, previousLockConflicts) })
+
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "runtime.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	require.NoError(t, configureDatabaseRuntime(db, config.DatabaseConfig{
+		Type:                "sqlite",
+		SQLiteMaxOpenConns:  1,
+		SQLiteJournalMode:   "WAL",
+		SQLiteBusyTimeoutMS: 3000,
+		SQLiteCacheSize:     -20000,
+	}))
+
+	require.Equal(t, 1, sqlDB.Stats().MaxOpenConnections)
+	var busyTimeout int
+	require.NoError(t, db.Raw("PRAGMA busy_timeout").Scan(&busyTimeout).Error)
+	require.Equal(t, 3000, busyTimeout)
+
+	queryCallback := db.Callback().Query().Get("runtime_stats:sqlite_lock_query")
+	require.NotNil(t, queryCallback)
+	queryCallback(&gorm.DB{Error: errors.New("database is locked")})
+	require.Equal(t, int64(1), atomic.LoadInt64(&sqliteLockConflictCount))
+	require.NotNil(t, db.Callback().Create().Get("runtime_stats:sqlite_lock_create"))
+	require.NotNil(t, db.Callback().Update().Get("runtime_stats:sqlite_lock_update"))
+	require.NotNil(t, db.Callback().Delete().Get("runtime_stats:sqlite_lock_delete"))
+	require.NotNil(t, db.Callback().Row().Get("runtime_stats:sqlite_lock_row"))
+	require.NotNil(t, db.Callback().Raw().Get("runtime_stats:sqlite_lock_raw"))
+}
+
+func TestConfigureDatabaseObservabilityInitializesSlowQueryMonitor(t *testing.T) {
+	oldConfigData := config.ConfigData
+	oldMonitor := slowQueryMonitor
+	t.Cleanup(func() {
+		config.ConfigData = oldConfigData
+		slowQueryMonitor = oldMonitor
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.SlowQueryThreshold = 0
+	config.ConfigData.Database.SlowQueryAlert = 100
+	config.ConfigData.Database.SlowQueryWindow = 60
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	require.NoError(t, configureDatabaseObservability(db))
+
+	require.NotNil(t, slowQueryMonitor)
+	require.Equal(t, int64(100), slowQueryMonitor.alertThreshold)
+	require.Equal(t, time.Minute, slowQueryMonitor.windowDuration)
+	require.NotNil(t, db.Callback().Query().Get("slow_query:start"))
+	require.NotNil(t, db.Callback().Query().Get("slow_query:end"))
 }
 
 func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
