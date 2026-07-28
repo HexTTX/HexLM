@@ -60,7 +60,6 @@ interface App {
 
 const apps = ref<App[]>([]);
 const loading = ref(false);
-const themeRevision = ref(0);
 let themeObserver: MutationObserver | null = null;
 let componentActive = true;
 let appsRequestSeq = 0;
@@ -101,10 +100,11 @@ const fetchApps = async () => {
 };
 
 onMounted(() => {
+    mapThemeColors.value = getMapThemeColors();
     fetchApps();
     if (typeof MutationObserver !== 'undefined') {
         themeObserver = new MutationObserver(() => {
-            themeRevision.value += 1;
+            mapThemeColors.value = getMapThemeColors();
         });
         themeObserver.observe(document.documentElement, {
             attributes: true,
@@ -666,13 +666,43 @@ const resolveHSL = (cssVar: string, fallback: string): string => {
     } catch { return fallback; }
 };
 
+interface MapThemeColors {
+    tooltipBackground: string;
+    border: string;
+    tooltipText: string;
+    mutedText: string;
+    muted: string;
+    visualMapPrimary: string;
+    emphasisPrimary: string;
+}
+
+const mapThemeColors = ref<MapThemeColors>({
+    tooltipBackground: '#ffffff',
+    border: '#cbd5e1',
+    tooltipText: '#0f172a',
+    mutedText: '#64748b',
+    muted: '#e2e8f0',
+    visualMapPrimary: '#3b82f6',
+    emphasisPrimary: '#60a5fa'
+});
+
+const getMapThemeColors = (): MapThemeColors => ({
+    tooltipBackground: resolveHSL('--popover', '#ffffff'),
+    border: resolveHSL('--border', '#cbd5e1'),
+    tooltipText: resolveHSL('--popover-foreground', '#0f172a'),
+    mutedText: resolveHSL('--muted-foreground', '#64748b'),
+    muted: resolveHSL('--muted', '#e2e8f0'),
+    visualMapPrimary: resolveHSL('--primary', '#3b82f6'),
+    emphasisPrimary: resolveHSL('--primary', '#60a5fa')
+});
+
 const currentMapName = computed(() => {
     if (regionScope.value === 'international') return 'world';
     return selectedProvince.value || 'china';
 });
 
 const mapChartOption = computed(() => {
-    themeRevision.value;
+    const themeColors = mapThemeColors.value;
     const regions = displayRegions.value;
     const regionMap = new Map<string, number>();
     for (const r of regions) {
@@ -683,9 +713,9 @@ const mapChartOption = computed(() => {
     return {
         tooltip: {
             trigger: 'item',
-            backgroundColor: resolveHSL('--popover', '#ffffff'),
-            borderColor: resolveHSL('--border', '#cbd5e1'),
-            textStyle: { color: resolveHSL('--popover-foreground', '#0f172a'), fontSize: 12 },
+            backgroundColor: themeColors.tooltipBackground,
+            borderColor: themeColors.border,
+            textStyle: { color: themeColors.tooltipText, fontSize: 12 },
             formatter: (p: { name: string; value?: number }) =>
                 `${p.name}: ${(p.value || 0).toLocaleString()}`
         },
@@ -695,8 +725,8 @@ const mapChartOption = computed(() => {
             left: 4,
             bottom: 4,
             text: ['高', '低'],
-            textStyle: { color: resolveHSL('--muted-foreground', '#64748b'), fontSize: 9 },
-            inRange: { color: [resolveHSL('--muted', '#e2e8f0'), resolveHSL('--primary', '#3b82f6')] },
+            textStyle: { color: themeColors.mutedText, fontSize: 9 },
+            inRange: { color: [themeColors.muted, themeColors.visualMapPrimary] },
             itemWidth: 8,
             itemHeight: 50,
             show: !selectedProvince.value
@@ -710,12 +740,12 @@ const mapChartOption = computed(() => {
             label: { show: false },
             emphasis: {
                 label: { show: true, fontSize: 10, color: '#fff' },
-                itemStyle: { areaColor: resolveHSL('--primary', '#60a5fa') }
+                itemStyle: { areaColor: themeColors.emphasisPrimary }
             },
             itemStyle: {
-                borderColor: resolveHSL('--border', '#cbd5e1'),
+                borderColor: themeColors.border,
                 borderWidth: 0.5,
-                areaColor: resolveHSL('--muted', '#e2e8f0')
+                areaColor: themeColors.muted
             },
             select: { disabled: true },
             data: displayRegions.value.map(r => ({

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -1167,5 +1168,13 @@ describe('DashboardOverview', () => {
     expect(mapChartOption(wrapper).visualMap.inRange.color).toEqual(['hsl(220, 12%, 18%)', 'hsl(160, 84%, 35%)'])
     expect(mapChartOption(wrapper).series[0].emphasis.itemStyle.areaColor).toBe('hsl(160, 84%, 35%)')
     vi.useRealTimers()
+  })
+
+  it('keeps map theme colors in reactive chart state', () => {
+    const source = readFileSync('src/views/dashboard/DashboardOverview.vue', 'utf8')
+
+    expect(source).toContain('const mapThemeColors = ref<MapThemeColors>(')
+    expect(source).toContain('mapThemeColors.value = getMapThemeColors();')
+    expect(source).not.toContain('themeRevision.value;')
   })
 })
