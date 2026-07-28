@@ -324,6 +324,44 @@ func TestConfigureDatabaseObservabilityInitializesSlowQueryMonitor(t *testing.T)
 	require.NotNil(t, db.Callback().Query().Get("slow_query:end"))
 }
 
+func TestRegisterSlowQueryCallbacksRegistersBothCallbacks(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	require.NoError(t, registerSlowQueryCallbacks(db, time.Millisecond))
+	require.NotNil(t, db.Callback().Query().Get("slow_query:start"))
+	require.NotNil(t, db.Callback().Query().Get("slow_query:end"))
+}
+
+func TestSlowQueryEndCallbackCountsThresholdExceededQuery(t *testing.T) {
+	oldMonitor := slowQueryMonitor
+	t.Cleanup(func() { slowQueryMonitor = oldMonitor })
+	setupSlowQueryAlertCapture(t)
+	InitSlowQueryMonitor(100, time.Minute)
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer func() { _ = sqlDB.Close() }()
+
+	require.NoError(t, registerSlowQueryCallbacks(db, 0))
+	queryDB := db.InstanceSet("query_start_time", time.Now().Add(-time.Millisecond))
+	queryDB.Statement.SQL.WriteString("SELECT 1")
+	queryDB.Statement.RowsAffected = 1
+
+	endCallback := db.Callback().Query().Get("slow_query:end")
+	require.NotNil(t, endCallback)
+	endCallback(queryDB)
+
+	stats := GetSlowQueryStats()
+	require.Equal(t, int64(1), stats["slow_queries"])
+	require.Equal(t, int64(2), stats["total_queries"])
+}
+
 func TestApplySQLiteRuntimeSettingsAppliesPragmas(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "pragma.db")), &gorm.Config{})
 	require.NoError(t, err)

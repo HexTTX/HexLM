@@ -217,12 +217,7 @@ func configureDatabaseRuntime(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 }
 
 func configureDatabaseObservability(db *gorm.DB) error {
-	// 配置 GORM 日志级别
-	logLevel := logger.Silent
-	if config.GetAppEnvironment() == "development" {
-		logLevel = logger.Info
-	}
-	db.Logger = logger.Default.LogMode(logLevel)
+	configureGORMLogger(db)
 
 	// 添加慢查询监控回调
 	slowQueryThreshold := time.Duration(config.GetDatabaseSlowQueryThreshold()) * time.Millisecond
@@ -232,36 +227,8 @@ func configureDatabaseObservability(db *gorm.DB) error {
 	// 初始化慢查询监控器
 	InitSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
 
-	if err := db.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
-		db.InstanceSet("query_start_time", time.Now())
-	}); err != nil {
-		return fmt.Errorf("failed to register slow query start callback: %w", err)
-	}
-	if err := db.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
-		if startTime, ok := db.InstanceGet("query_start_time"); ok {
-			duration := time.Since(startTime.(time.Time))
-
-			// 记录所有查询
-			if slowQueryMonitor != nil {
-				slowQueryMonitor.RecordQuery()
-			}
-
-			// 检查是否为慢查询
-			if duration > slowQueryThreshold {
-				kit.Logger.Warn("慢查询检测",
-					zap.String("sql", db.Statement.SQL.String()),
-					zap.String("duration", duration.String()),
-					zap.Int64("rows", db.Statement.RowsAffected),
-				)
-
-				// 记录慢查询
-				if slowQueryMonitor != nil {
-					slowQueryMonitor.RecordSlowQuery()
-				}
-			}
-		}
-	}); err != nil {
-		return fmt.Errorf("failed to register slow query end callback: %w", err)
+	if err := registerSlowQueryCallbacks(db, slowQueryThreshold); err != nil {
+		return err
 	}
 	if config.GetLoggingLevel() == "debug" {
 		kit.Logger.Info("slow query monitor enabled",
@@ -272,6 +239,55 @@ func configureDatabaseObservability(db *gorm.DB) error {
 	}
 
 	return nil
+}
+
+func configureGORMLogger(db *gorm.DB) {
+	logLevel := logger.Silent
+	if config.GetAppEnvironment() == "development" {
+		logLevel = logger.Info
+	}
+	db.Logger = logger.Default.LogMode(logLevel)
+}
+
+func registerSlowQueryCallbacks(db *gorm.DB, slowQueryThreshold time.Duration) error {
+	if err := db.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
+		db.InstanceSet("query_start_time", time.Now())
+	}); err != nil {
+		return fmt.Errorf("failed to register slow query start callback: %w", err)
+	}
+	if err := db.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
+		recordSlowQuery(db, slowQueryThreshold)
+	}); err != nil {
+		return fmt.Errorf("failed to register slow query end callback: %w", err)
+	}
+	return nil
+}
+
+func recordSlowQuery(db *gorm.DB, slowQueryThreshold time.Duration) {
+	startTime, ok := db.InstanceGet("query_start_time")
+	if !ok {
+		return
+	}
+	duration := time.Since(startTime.(time.Time))
+
+	// 记录所有查询
+	if slowQueryMonitor != nil {
+		slowQueryMonitor.RecordQuery()
+	}
+
+	if duration <= slowQueryThreshold {
+		return
+	}
+
+	kit.Logger.Warn("慢查询检测",
+		zap.String("sql", db.Statement.SQL.String()),
+		zap.String("duration", duration.String()),
+		zap.Int64("rows", db.Statement.RowsAffected),
+	)
+
+	if slowQueryMonitor != nil {
+		slowQueryMonitor.RecordSlowQuery()
+	}
 }
 
 func requireVersionedMigrationStatus(db *gorm.DB, driver string) error {
