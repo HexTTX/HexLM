@@ -21,6 +21,10 @@ func setupAgentPortalCardServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestAgentPortalCardIDQueryCondition(t *testing.T) {
+	require.Equal(t, "card_id = ?", agentPortalCardIDCondition)
+}
+
 func TestAgentPortalCardServiceCreateCards(t *testing.T) {
 	db := setupAgentPortalCardServiceTestDB(t)
 	service := NewAgentPortalCardService(db)

@@ -13,6 +13,7 @@ var (
 	ErrAgentPortalCardNotFound  = errors.New("agent portal card not found")
 	ErrAgentPortalCardForbidden = errors.New("agent portal card forbidden")
 	ErrAgentPortalCardImmutable = errors.New("agent portal card immutable")
+	agentPortalCardIDCondition  = "card_id = ?"
 )
 
 // AgentPortalCardService 管理代理门户卡密写操作。
@@ -46,10 +47,10 @@ func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID
 	}
 
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("card_id = ?", cardID).Delete(&models.Card{}).Error; err != nil {
+		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.Card{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("card_id = ?", cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
+		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
 			return err
 		}
 		return nil
@@ -82,7 +83,7 @@ func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, 
 
 func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID string) (*models.Card, error) {
 	var card models.Card
-	if err := db.Where("card_id = ?", cardID).First(&card).Error; err != nil {
+	if err := db.Where(agentPortalCardIDCondition, cardID).First(&card).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalCardNotFound
 		}
