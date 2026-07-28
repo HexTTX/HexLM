@@ -19,7 +19,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          const normalizedId = id.replace(/\\/g, '/')
+          const normalizedId = id.replaceAll('\\', '/')
 
           if (normalizedId.includes('/node_modules/echarts/')) return 'echarts'
           if (normalizedId.includes('/node_modules/zrender/')) return 'zrender'

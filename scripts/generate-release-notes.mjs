@@ -296,10 +296,6 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function trimSentence(value) {
-  return String(value || '').trim().replace(/[。.!！]+$/, '');
-}
-
 function joinEnglishList(items) {
   if (items.length <= 1) {
     return items[0] || '';
