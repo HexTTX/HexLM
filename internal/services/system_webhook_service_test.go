@@ -36,6 +36,36 @@ func TestSystemWebhookQueryConditions(t *testing.T) {
 	require.Equal(t, "delivery_id = ?", webhookDeliveryIDCondition)
 }
 
+func TestWebhookChannelUpdateValues(t *testing.T) {
+	name := "Updated channel"
+	enabled := false
+
+	values, err := webhookChannelUpdateValues(models.WebhookChannel{}, WebhookChannelUpdates{
+		Name:      &name,
+		Enabled:   &enabled,
+		UpdatedBy: "admin-1",
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{
+		"name":       name,
+		"enabled":    enabled,
+		"updated_by": "admin-1",
+	}, values)
+}
+
+func TestMaskWebhookHeaderMap(t *testing.T) {
+	masked := maskWebhookHeaderMap(map[string]interface{}{
+		"Authorization":   "Bearer secret-token",
+		"X-Webhook-Token": "header-secret",
+		"X-Trace":         "trace-1",
+	})
+
+	require.Equal(t, "Be****en", masked["Authorization"])
+	require.Equal(t, "he****et", masked["X-Webhook-Token"])
+	require.Equal(t, "trace-1", masked["X-Trace"])
+}
+
 func TestSystemWebhookServiceTestChannelAcquiresSQLiteAdmissionAfterDispatch(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	oldConfig := config.ConfigData

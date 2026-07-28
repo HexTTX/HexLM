@@ -286,13 +286,42 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 		return nil, err
 	}
 
+	values, err := webhookChannelUpdateValues(channel, updates)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) > 0 {
+		if err := s.db.Model(&channel).Updates(values).Error; err != nil {
+			return nil, err
+		}
+	}
+	return s.GetChannel(channelID)
+}
+
+func webhookChannelUpdateValues(channel models.WebhookChannel, updates WebhookChannelUpdates) (map[string]interface{}, error) {
 	values := map[string]interface{}{}
+	if err := appendWebhookChannelFieldUpdates(values, updates); err != nil {
+		return nil, err
+	}
+	if updates.ConfigJSON != "" {
+		values["config_json"] = mergeWebhookConfig(channel.ConfigJSON, updates.ConfigJSON)
+	}
+	if err := appendWebhookRetryPolicyUpdate(values, channel, updates); err != nil {
+		return nil, err
+	}
+	if updates.UpdatedBy != "" {
+		values["updated_by"] = updates.UpdatedBy
+	}
+	return values, nil
+}
+
+func appendWebhookChannelFieldUpdates(values map[string]interface{}, updates WebhookChannelUpdates) error {
 	if updates.Name != nil {
 		values["name"] = *updates.Name
 	}
 	if updates.Provider != nil {
 		if !IsSupportedWebhookProvider(*updates.Provider) {
-			return nil, ErrInvalidWebhookProvider
+			return ErrInvalidWebhookProvider
 		}
 		values["provider"] = *updates.Provider
 	}
@@ -308,43 +337,44 @@ func (s *SystemWebhookService) UpdateChannel(channelID string, updates WebhookCh
 	if updates.EventTypes != nil {
 		values["event_types"] = *updates.EventTypes
 	}
-	if updates.ConfigJSON != "" {
-		values["config_json"] = mergeWebhookConfig(channel.ConfigJSON, updates.ConfigJSON)
-	}
 	if updates.Description != nil {
 		values["description"] = *updates.Description
 	}
-	if updates.MaxRetries != nil || updates.RetryStrategy != nil || updates.RetryIntervalSeconds != nil || updates.MaxRetryDelaySeconds != nil {
-		updatedPolicy := channel
-		if updates.MaxRetries != nil {
-			updatedPolicy.MaxRetries = *updates.MaxRetries
-		}
-		if updates.RetryStrategy != nil {
-			updatedPolicy.RetryStrategy = *updates.RetryStrategy
-		}
-		if updates.RetryIntervalSeconds != nil {
-			updatedPolicy.RetryIntervalSeconds = *updates.RetryIntervalSeconds
-		}
-		if updates.MaxRetryDelaySeconds != nil {
-			updatedPolicy.MaxRetryDelaySeconds = *updates.MaxRetryDelaySeconds
-		}
-		if err := normalizeWebhookRetryPolicy(&updatedPolicy); err != nil {
-			return nil, err
-		}
-		values["max_retries"] = updatedPolicy.MaxRetries
-		values["retry_strategy"] = updatedPolicy.RetryStrategy
-		values["retry_interval_seconds"] = updatedPolicy.RetryIntervalSeconds
-		values["max_retry_delay_seconds"] = updatedPolicy.MaxRetryDelaySeconds
+	return nil
+}
+
+func appendWebhookRetryPolicyUpdate(values map[string]interface{}, channel models.WebhookChannel, updates WebhookChannelUpdates) error {
+	if !hasWebhookRetryPolicyUpdate(updates) {
+		return nil
 	}
-	if updates.UpdatedBy != "" {
-		values["updated_by"] = updates.UpdatedBy
+	updatedPolicy := channel
+	if updates.MaxRetries != nil {
+		updatedPolicy.MaxRetries = *updates.MaxRetries
 	}
-	if len(values) > 0 {
-		if err := s.db.Model(&channel).Updates(values).Error; err != nil {
-			return nil, err
-		}
+	if updates.RetryStrategy != nil {
+		updatedPolicy.RetryStrategy = *updates.RetryStrategy
 	}
-	return s.GetChannel(channelID)
+	if updates.RetryIntervalSeconds != nil {
+		updatedPolicy.RetryIntervalSeconds = *updates.RetryIntervalSeconds
+	}
+	if updates.MaxRetryDelaySeconds != nil {
+		updatedPolicy.MaxRetryDelaySeconds = *updates.MaxRetryDelaySeconds
+	}
+	if err := normalizeWebhookRetryPolicy(&updatedPolicy); err != nil {
+		return err
+	}
+	values["max_retries"] = updatedPolicy.MaxRetries
+	values["retry_strategy"] = updatedPolicy.RetryStrategy
+	values["retry_interval_seconds"] = updatedPolicy.RetryIntervalSeconds
+	values["max_retry_delay_seconds"] = updatedPolicy.MaxRetryDelaySeconds
+	return nil
+}
+
+func hasWebhookRetryPolicyUpdate(updates WebhookChannelUpdates) bool {
+	return updates.MaxRetries != nil ||
+		updates.RetryStrategy != nil ||
+		updates.RetryIntervalSeconds != nil ||
+		updates.MaxRetryDelaySeconds != nil
 }
 
 func (s *SystemWebhookService) DeleteChannel(channelID string) error {
@@ -962,37 +992,43 @@ func isWebhookHeadersKey(key string) bool {
 func maskWebhookHeaderConfigValue(value interface{}) interface{} {
 	switch typed := value.(type) {
 	case string:
-		var headers map[string]interface{}
-		if err := json.Unmarshal([]byte(typed), &headers); err != nil {
-			return typed
-		}
-		for key, headerValue := range headers {
-			if isWebhookSecretHeaderKey(key) {
-				if text, ok := headerValue.(string); ok {
-					headers[key] = maskSecretValue(text)
-				}
-			}
-		}
-		out, err := json.Marshal(headers)
-		if err != nil {
-			return typed
-		}
-		return string(out)
+		return maskWebhookHeaderJSONString(typed)
 	case map[string]interface{}:
-		headers := map[string]interface{}{}
-		for key, headerValue := range typed {
-			if isWebhookSecretHeaderKey(key) {
-				if text, ok := headerValue.(string); ok {
-					headers[key] = maskSecretValue(text)
-					continue
-				}
-			}
-			headers[key] = headerValue
-		}
-		return headers
+		return maskWebhookHeaderMap(typed)
 	default:
 		return value
 	}
+}
+
+func maskWebhookHeaderJSONString(value string) string {
+	var headers map[string]interface{}
+	if err := json.Unmarshal([]byte(value), &headers); err != nil {
+		return value
+	}
+	out, err := json.Marshal(maskWebhookHeaderMap(headers))
+	if err != nil {
+		return value
+	}
+	return string(out)
+}
+
+func maskWebhookHeaderMap(headers map[string]interface{}) map[string]interface{} {
+	masked := make(map[string]interface{}, len(headers))
+	for key, value := range headers {
+		masked[key] = maskWebhookHeaderValue(key, value)
+	}
+	return masked
+}
+
+func maskWebhookHeaderValue(key string, value interface{}) interface{} {
+	if !isWebhookSecretHeaderKey(key) {
+		return value
+	}
+	text, ok := value.(string)
+	if !ok {
+		return value
+	}
+	return maskSecretValue(text)
 }
 
 func mergeWebhookHeaderConfigValue(current, incoming interface{}) interface{} {
