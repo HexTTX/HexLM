@@ -218,6 +218,8 @@ describe('SessionMonitor', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="session-status-filter"]').text()).toBe('筛选会话状态')
+    expect(wrapper.get('[data-testid="session-status-filter-select"]').attributes('aria-labelledby')).toBe('session-status-filter-label')
     expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
       'sm:min-w-[220px]'

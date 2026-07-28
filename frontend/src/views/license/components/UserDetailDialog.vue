@@ -189,9 +189,9 @@ const unbindQuotaModel = computed({
                                 <Input id="license-user-detail-email" v-model="emailModel" placeholder="输入邮箱" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="license-user-detail-vip-level" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">VIP等级</Label>
-                                <Select v-model="vipLevelModel">
-                                    <SelectTrigger id="license-user-detail-vip-level" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-user-detail-vip-level-label" for="license-user-detail-vip-level" class="text-xs font-bold uppercase opacity-70 lg:font-medium lg:opacity-100">VIP等级</Label>
+                                <Select id="license-user-detail-vip-level" v-model="vipLevelModel">
+                                    <SelectTrigger id="license-user-detail-vip-level-trigger" aria-labelledby="license-user-detail-vip-level-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue :placeholder="vipLabels[editForm.vip_level] || '普通用户'" />
                                     </SelectTrigger>
                                     <SelectContent>

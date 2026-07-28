@@ -19,10 +19,10 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: { props: ['id'], template: '<div :id="id"><slot /></div>' },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { props: ['value'], template: '<button type="button" :data-value="value"><slot /></button>' },
-  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { props: ['id'], template: '<button :id="id" type="button"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -148,6 +148,7 @@ describe('UserDetailDialog', () => {
       expect(wrapper.find(`#${id}`).exists()).toBe(true)
       expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
     }
+    expect(wrapper.get('#license-user-detail-vip-level-trigger').attributes('aria-labelledby')).toBe('license-user-detail-vip-level-label')
 
     expect(wrapper.text()).toContain('编辑用户')
     expect(wrapper.text()).toContain('编辑信息')

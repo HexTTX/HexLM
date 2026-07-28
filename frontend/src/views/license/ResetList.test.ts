@@ -194,6 +194,8 @@ describe('ResetList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="reset-status-filter"]').text()).toBe('筛选换机状态')
+    expect(wrapper.get('[data-testid="reset-status-filter-select"]').attributes('aria-labelledby')).toBe('reset-status-filter-label')
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Old PC')
     expect(wrapper.text()).toContain('New Laptop')

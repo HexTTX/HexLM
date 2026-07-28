@@ -138,6 +138,8 @@ describe('UserListToolbar', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="user-status-filter"]').text()).toBe('筛选用户状态')
+    expect(wrapper.get('[data-testid="user-status-filter-select"]').attributes('aria-labelledby')).toBe('user-status-filter-label')
     const mobileStatusContent = wrapper.getComponent(SelectContent)
     expect(mobileStatusContent.props('class')).toContain('min-w-0')
     expect(mobileStatusContent.props('class')).toContain('sm:min-w-32')

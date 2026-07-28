@@ -476,12 +476,13 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Label for="session-status-filter" class="sr-only">筛选会话状态</Label>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as SessionStatusFilter">
+                <Label id="session-status-filter-label" for="session-status-filter" class="sr-only">筛选会话状态</Label>
+                <Select id="session-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as SessionStatusFilter">
                     <SelectTrigger
-                        id="session-status-filter"
+                        id="session-status-filter-trigger"
                         data-testid="session-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="session-status-filter-label"
                         aria-label="筛选会话状态"
                         :disabled="!appStore.currentAppId"
                     >

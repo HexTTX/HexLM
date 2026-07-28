@@ -1044,12 +1044,13 @@ const exportCards = async () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Label for="card-status-filter" class="sr-only">筛选卡密状态</Label>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
+                <Label id="card-status-filter-label" for="card-status-filter" class="sr-only">筛选卡密状态</Label>
+                <Select id="card-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as CardStatusFilter">
                     <SelectTrigger
-                        id="card-status-filter"
+                        id="card-status-filter-trigger"
                         data-testid="card-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="card-status-filter-label"
                         aria-label="筛选卡密状态"
                         :disabled="!appStore.currentAppId"
                     >
@@ -1274,9 +1275,9 @@ const exportCards = async () => {
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
-                                <Label for="license-card-generate-type" :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Select v-model="generateForm.type">
-                                    <SelectTrigger id="license-card-generate-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-card-generate-type-label" for="license-card-generate-type" :class="dialogFieldLabelClass">卡密类型</Label>
+                                <Select id="license-card-generate-type" v-model="generateForm.type">
+                                    <SelectTrigger id="license-card-generate-type-trigger" aria-labelledby="license-card-generate-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1287,9 +1288,9 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="license-card-generate-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
-                                <Select v-model="generateForm.usage_type">
-                                    <SelectTrigger id="license-card-generate-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-card-generate-usage-type-label" for="license-card-generate-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
+                                <Select id="license-card-generate-usage-type" v-model="generateForm.usage_type">
+                                    <SelectTrigger id="license-card-generate-usage-type-trigger" aria-labelledby="license-card-generate-usage-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1391,9 +1392,9 @@ const exportCards = async () => {
                         </div>
                         <div data-testid="card-create-fields" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
-                                <Label for="license-card-create-type" :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Select v-model="createForm.type">
-                                    <SelectTrigger id="license-card-create-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-card-create-type-label" for="license-card-create-type" :class="dialogFieldLabelClass">卡密类型</Label>
+                                <Select id="license-card-create-type" v-model="createForm.type">
+                                    <SelectTrigger id="license-card-create-type-trigger" aria-labelledby="license-card-create-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1404,9 +1405,9 @@ const exportCards = async () => {
                                 </Select>
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="license-card-create-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
-                                <Select v-model="createForm.usage_type">
-                                    <SelectTrigger id="license-card-create-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-card-create-usage-type-label" for="license-card-create-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
+                                <Select id="license-card-create-usage-type" v-model="createForm.usage_type">
+                                    <SelectTrigger id="license-card-create-usage-type-trigger" aria-labelledby="license-card-create-usage-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1558,9 +1559,9 @@ const exportCards = async () => {
                                 <Input id="license-card-detail-type" v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="license-card-detail-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
-                                <Select v-model="detailEditForm.usage_type">
-                                    <SelectTrigger id="license-card-detail-usage-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Label id="license-card-detail-usage-type-label" for="license-card-detail-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
+                                <Select id="license-card-detail-usage-type" v-model="detailEditForm.usage_type">
+                                    <SelectTrigger id="license-card-detail-usage-type-trigger" aria-labelledby="license-card-detail-usage-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>

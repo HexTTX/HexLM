@@ -68,7 +68,7 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: { props: ['id'], template: '<div :id="id"><slot /></div>' },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { template: '<button type="button"><slot /></button>' },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
@@ -404,6 +404,8 @@ describe('CardList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="card-status-filter"]').text()).toBe('筛选卡密状态')
+    expect(wrapper.get('[data-testid="card-status-filter-select"]').attributes('aria-labelledby')).toBe('card-status-filter-label')
     expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'rounded',
@@ -627,6 +629,8 @@ describe('CardList', () => {
       expect(wrapper.find(`#${id}`).exists()).toBe(true)
       expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
     }
+    expect(wrapper.get('#license-card-create-type-trigger').attributes('aria-labelledby')).toBe('license-card-create-type-label')
+    expect(wrapper.get('#license-card-create-usage-type-trigger').attributes('aria-labelledby')).toBe('license-card-create-usage-type-label')
 
     await wrapper.get<HTMLInputElement>('input[placeholder="请输入卡密码"]').setValue('HEXLM-1111-2222-3333')
     await exactButtonByText(wrapper, '创建').trigger('click')
@@ -682,6 +686,8 @@ describe('CardList', () => {
       'sm:max-w-[680px]',
       'sm:p-6'
     ]))
+    expect(wrapper.get('#license-card-generate-type-trigger').attributes('aria-labelledby')).toBe('license-card-generate-type-label')
+    expect(wrapper.get('#license-card-generate-usage-type-trigger').attributes('aria-labelledby')).toBe('license-card-generate-usage-type-label')
     await exactButtonByText(wrapper, '生成').trigger('click')
     await flushPromises()
 
@@ -860,6 +866,7 @@ describe('CardList', () => {
       'sm:border-0',
       'sm:py-0'
     ]))
+    expect(wrapper.get('#license-card-detail-usage-type-trigger').attributes('aria-labelledby')).toBe('license-card-detail-usage-type-label')
     expect(wrapper.get('[data-testid="card-detail-description"]').text()).toContain('编辑当前卡密的权益和有效期')
     const footerTransition = wrapper.find('[data-testid="card-detail-footer-transition"]')
     expect(footerTransition.exists()).toBe(true)
