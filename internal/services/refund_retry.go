@@ -293,28 +293,12 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 			return err
 		}
 
-		refundResult := tx.Model(&models.Refund{}).
-			Where("refund_id = ? AND status = ?", refund.RefundID, models.RefundStatusProcessing).
-			Updates(updates)
-		if refundResult.Error != nil {
-			return refundResult.Error
-		}
-		if refundResult.RowsAffected == 0 {
-			return fmt.Errorf("refund status changed before completion")
-		}
-
 		beforeStatus := order.Status
-		orderResult := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, beforeStatus).
-			Updates(map[string]interface{}{
-				"status":      models.OrderStatusRefunded,
-				"refunded_at": now,
-			})
-		if orderResult.Error != nil {
-			return orderResult.Error
+		if err := markRefundSuccess(tx, refund.RefundID, updates); err != nil {
+			return err
 		}
-		if orderResult.RowsAffected == 0 {
-			return fmt.Errorf("order status changed before refund completion")
+		if err := markOrderRefunded(tx, order.OrderID, beforeStatus, now); err != nil {
+			return err
 		}
 
 		return models.CreateOrderAuditLogWithStatusChange(
@@ -342,6 +326,35 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 
 	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)
+	return nil
+}
+
+func markRefundSuccess(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
+	result := tx.Model(&models.Refund{}).
+		Where("refund_id = ? AND status = ?", refundID, models.RefundStatusProcessing).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("refund status changed before completion")
+	}
+	return nil
+}
+
+func markOrderRefunded(tx *gorm.DB, orderID, status string, now time.Time) error {
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", orderID, status).
+		Updates(map[string]interface{}{
+			"status":      models.OrderStatusRefunded,
+			"refunded_at": now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("order status changed before refund completion")
+	}
 	return nil
 }
 
