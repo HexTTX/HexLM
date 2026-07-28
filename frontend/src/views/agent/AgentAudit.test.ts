@@ -249,6 +249,9 @@ describe('AgentAudit', () => {
     expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
     )
+    expect(wrapper.get('#agent-audit-status-filter-label').attributes('for')).toBe('agent-audit-status-filter')
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').attributes('id')).toBe('agent-audit-status-filter-trigger')
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').attributes('aria-labelledby')).toBe('agent-audit-status-filter-label')
     expect(wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )

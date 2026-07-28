@@ -453,10 +453,13 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as SupplyStatusFilter">
+                <Label id="agent-supply-status-filter-label" for="agent-supply-status-filter" class="sr-only">筛选供货状态</Label>
+                <Select id="agent-supply-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as SupplyStatusFilter">
                     <SelectTrigger
+                        id="agent-supply-status-filter-trigger"
                         data-testid="agent-supply-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="agent-supply-status-filter-label"
                         aria-label="筛选供货状态"
                         :disabled="!appStore.currentAppId"
                     >
@@ -710,9 +713,9 @@ const showHelp = () => {
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-2">
                     <div class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-x-3 sm:gap-y-2 sm:space-y-0">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
-                            <Select v-model="newOrder.agent_id">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
+                            <Label id="agent-supply-order-agent-label" for="agent-supply-order-agent" class="block text-xs font-bold opacity-70 uppercase">选择代理商</Label>
+                            <Select id="agent-supply-order-agent" v-model="newOrder.agent_id">
+                                <SelectTrigger id="agent-supply-order-agent-trigger" aria-labelledby="agent-supply-order-agent-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择代理商" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem v-for="agent in agents" :key="agent.id" :value="agent.id">
                                         {{ agent.name }} - 余额 {{ formatMoney(agent.balance) }}
@@ -721,9 +724,9 @@ const showHelp = () => {
                             </Select>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">选择商品</Label>
-                            <Select v-model="newOrder.product_id">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
+                            <Label id="agent-supply-order-product-label" for="agent-supply-order-product" class="block text-xs font-bold opacity-70 uppercase">选择商品</Label>
+                            <Select id="agent-supply-order-product" v-model="newOrder.product_id">
+                                <SelectTrigger id="agent-supply-order-product-trigger" aria-labelledby="agent-supply-order-product-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="选择商品" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem v-for="product in products" :key="product.id" :value="product.id">
                                         {{ product.name }} - {{ formatMoney(product.price) }}
@@ -733,12 +736,12 @@ const showHelp = () => {
                         </div>
                         <div class="grid gap-2 sm:col-span-2 sm:grid-cols-[180px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">数量</Label>
-                                <Input type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" min="1" />
+                                <Label for="agent-supply-order-quantity" class="block text-xs font-bold opacity-70 uppercase">数量</Label>
+                                <Input id="agent-supply-order-quantity" type="number" v-model.number="newOrder.quantity" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" min="1" />
                             </div>
                             <div class="space-y-1.5">
-                                <Label class="block text-xs font-bold opacity-70 uppercase">备注</Label>
-                                <Input v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="可选" />
+                                <Label for="agent-supply-order-remark" class="block text-xs font-bold opacity-70 uppercase">备注</Label>
+                                <Input id="agent-supply-order-remark" v-model="newOrder.remark" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="可选" />
                             </div>
                         </div>
                         <div v-if="createOptionsLoading" class="text-xs text-muted-foreground sm:col-span-2">正在加载可供货代理商和商品...</div>

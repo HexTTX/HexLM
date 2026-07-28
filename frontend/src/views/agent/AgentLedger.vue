@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vu
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
@@ -369,10 +370,13 @@ onUnmounted(() => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as LedgerTypeFilter">
+                <Label id="agent-ledger-type-filter-label" for="agent-ledger-type-filter" class="sr-only">筛选流水类型</Label>
+                <Select id="agent-ledger-type-filter" :model-value="typeFilter" @update:model-value="value => typeFilter = value as LedgerTypeFilter">
                     <SelectTrigger
+                        id="agent-ledger-type-filter-trigger"
                         data-testid="agent-ledger-type-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="agent-ledger-type-filter-label"
                         aria-label="筛选流水类型"
                         :disabled="!appStore.currentAppId"
                     >

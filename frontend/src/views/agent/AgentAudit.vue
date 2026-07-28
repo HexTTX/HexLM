@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -389,10 +390,13 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as AuditStatusFilter">
+                <Label id="agent-audit-status-filter-label" for="agent-audit-status-filter" class="sr-only">筛选提卡状态</Label>
+                <Select id="agent-audit-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as AuditStatusFilter">
                     <SelectTrigger
+                        id="agent-audit-status-filter-trigger"
                         data-testid="agent-audit-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="agent-audit-status-filter-label"
                         aria-label="筛选提卡状态"
                         :disabled="!appStore.currentAppId"
                     >

@@ -325,6 +325,9 @@ describe('AgentSupply', () => {
     expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
     )
+    expect(wrapper.get('#agent-supply-status-filter-label').attributes('for')).toBe('agent-supply-status-filter')
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').attributes('id')).toBe('agent-supply-status-filter-trigger')
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').attributes('aria-labelledby')).toBe('agent-supply-status-filter-label')
     expect(wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )
@@ -454,6 +457,15 @@ describe('AgentSupply', () => {
 
     await buttonByText(wrapper, '新建供货').trigger('click')
     await flushPromises()
+
+    expect(wrapper.get('label[for="agent-supply-order-agent"]').text()).toBe('选择代理商')
+    expect(wrapper.find('#agent-supply-order-agent').exists()).toBe(true)
+    expect(wrapper.get('label[for="agent-supply-order-product"]').text()).toBe('选择商品')
+    expect(wrapper.find('#agent-supply-order-product').exists()).toBe(true)
+    expect(wrapper.get('label[for="agent-supply-order-quantity"]').text()).toBe('数量')
+    expect(wrapper.find('#agent-supply-order-quantity').exists()).toBe(true)
+    expect(wrapper.get('label[for="agent-supply-order-remark"]').text()).toBe('备注')
+    expect(wrapper.find('#agent-supply-order-remark').exists()).toBe(true)
 
     await exactButtonByText(wrapper, '创建订单').trigger('click')
     expect(toast.warning).toHaveBeenCalledWith('请选择代理商和商品')

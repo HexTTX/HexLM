@@ -203,6 +203,9 @@ describe('AgentLedger', () => {
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
     )
+    expect(wrapper.get('#agent-ledger-type-filter-label').attributes('for')).toBe('agent-ledger-type-filter')
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').attributes('id')).toBe('agent-ledger-type-filter-trigger')
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').attributes('aria-labelledby')).toBe('agent-ledger-type-filter-label')
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').classes()).toEqual(
       expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
     )
