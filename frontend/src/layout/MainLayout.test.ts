@@ -218,6 +218,9 @@ describe('MainLayout', () => {
       'flex-1',
       'xl:flex-none'
     ]))
+    expect(wrapper.get('[data-app-select-shell] label').attributes('for')).toBe('app-selector')
+    expect(wrapper.get('[data-app-select-shell] button').attributes('id')).toBe('app-selector')
+    expect(wrapper.get('[data-app-select-shell] button').attributes('aria-label')).toBe('选择应用')
     expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
       'empty:hidden',
       'shrink-0',

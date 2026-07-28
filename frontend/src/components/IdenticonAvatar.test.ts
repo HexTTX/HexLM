@@ -26,6 +26,15 @@ describe('IdenticonAvatar', () => {
       .not.toEqual(second.findAll('[data-identicon-cell="on"]').map(cell => cell.attributes('x') + ':' + cell.attributes('y')))
   })
 
+  it('uses complete Unicode code points when hashing an emoji seed', () => {
+    const wrapper = mount(IdenticonAvatar, {
+      props: { seed: 'user-😀' }
+    })
+
+    expect(wrapper.findAll('[data-identicon-cell="on"]').map(cell => cell.attributes('x') + ':' + cell.attributes('y')))
+      .toEqual(['1:0', '3:0', '2:0', '1:2', '3:2', '0:3', '4:3', '1:3', '3:3', '2:3', '1:4', '3:4', '2:4'])
+  })
+
   it('renders a muted placeholder for empty seeds', () => {
     const wrapper = mount(IdenticonAvatar, {
       props: { seed: '', label: '未知用户' }

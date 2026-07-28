@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from "vue"
-import { computed, useAttrs } from "vue"
+import { computed, useAttrs, useId } from "vue"
 import { useVModel } from "@vueuse/core"
 import { cn } from "@/lib/utils"
 
@@ -19,6 +19,8 @@ const emits = defineEmits<{
 }>()
 
 const attrs = useAttrs()
+const generatedId = `input-${useId()}`
+const inputId = computed(() => String(attrs.id ?? generatedId))
 
 const modelValue = useVModel(props, "modelValue", emits, {
   passive: true,
@@ -35,7 +37,7 @@ const inputClass = computed(() =>
 </script>
 
 <template>
-  <input v-bind="$attrs" v-model="modelValue" :class="inputClass">
+  <input v-bind="$attrs" :id="inputId" v-model="modelValue" :class="inputClass">
 </template>
 
 <style scoped>

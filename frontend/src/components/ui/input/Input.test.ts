@@ -14,4 +14,14 @@ describe('Input', () => {
     expect(numberInput.get('input').classes()).toContain('input-no-spinner')
     expect(textInput.get('input').classes()).not.toContain('input-no-spinner')
   })
+
+  it('provides an id for label association without replacing a caller supplied id', () => {
+    const generated = mount(Input)
+    const supplied = mount(Input, {
+      attrs: { id: 'user-email' }
+    })
+
+    expect(generated.get('input').attributes('id')).toMatch(/^input-/)
+    expect(supplied.get('input').attributes('id')).toBe('user-email')
+  })
 })

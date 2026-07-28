@@ -22,8 +22,8 @@ const hasSeed = computed(() => normalizedSeed.value.length > 0);
 
 const hashSeed = (value: string) => {
     let hash = 2166136261;
-    for (let i = 0; i < value.length; i += 1) {
-        hash ^= value.charCodeAt(i);
+    for (const character of value) {
+        hash ^= character.codePointAt(0) ?? 0;
         hash = Math.imul(hash, 16777619);
     }
     return hash >>> 0;
