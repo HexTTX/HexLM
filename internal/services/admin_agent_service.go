@@ -48,6 +48,12 @@ type AdminAgentService struct {
 	db *gorm.DB
 }
 
+type adminAgentCascadeDelete struct {
+	condition string
+	args      []interface{}
+	model     interface{}
+}
+
 // NewAdminAgentService 创建管理后台代理商服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewAdminAgentService(db ...*gorm.DB) *AdminAgentService {
 	selectedDB := selectServiceDB(db...)
@@ -164,25 +170,7 @@ func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]
 // DeleteAgentCascade 级联删除代理商及其关联数据。
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.SupplyOrder{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.Card{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.LicenseUser{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("module = ? AND target_id = ?", "agent", agent.AgentID).Delete(&models.OperationLog{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("license_user_id = ?", agent.AgentID).Delete(&models.BalanceLog{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("buyer_type = ? AND buyer_id = ?", "agent", agent.AgentID).Delete(&models.SalesRecord{}).Error; err != nil {
+		if err := deleteAdminAgentCascadeRecords(tx, agent.AgentID); err != nil {
 			return err
 		}
 		return tx.Delete(agent).Error
@@ -190,6 +178,24 @@ func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 		return err
 	}
 	core.RefreshAgentCache(agent.AgentID)
+	return nil
+}
+
+func deleteAdminAgentCascadeRecords(tx *gorm.DB, agentID string) error {
+	deletions := []adminAgentCascadeDelete{
+		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.AgentAuditRecord{}},
+		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.SupplyOrder{}},
+		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.Card{}},
+		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.LicenseUser{}},
+		{condition: "module = ? AND target_id = ?", args: []interface{}{"agent", agentID}, model: &models.OperationLog{}},
+		{condition: "license_user_id = ?", args: []interface{}{agentID}, model: &models.BalanceLog{}},
+		{condition: "buyer_type = ? AND buyer_id = ?", args: []interface{}{"agent", agentID}, model: &models.SalesRecord{}},
+	}
+	for _, deletion := range deletions {
+		if err := tx.Where(deletion.condition, deletion.args...).Delete(deletion.model).Error; err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
