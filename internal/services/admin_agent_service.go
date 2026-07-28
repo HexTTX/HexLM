@@ -13,6 +13,7 @@ import (
 var errAdminAgentBalanceChanged = errors.New("agent balance changed concurrently")
 
 const (
+	adminAgentIDFilter         = "agent_id = ?"
 	adminAgentUserFilter       = "user_id = ?"
 	adminAgentUserStatusFilter = "user_id = ? AND status = ?"
 )
@@ -163,16 +164,16 @@ func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]
 // DeleteAgentCascade 级联删除代理商及其关联数据。
 func (s *AdminAgentService) DeleteAgentCascade(agent *models.Agent) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
+		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.SupplyOrder{}).Error; err != nil {
+		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.SupplyOrder{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.Card{}).Error; err != nil {
+		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.Card{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("agent_id = ?", agent.AgentID).Delete(&models.LicenseUser{}).Error; err != nil {
+		if err := tx.Where(adminAgentIDFilter, agent.AgentID).Delete(&models.LicenseUser{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("module = ? AND target_id = ?", "agent", agent.AgentID).Delete(&models.OperationLog{}).Error; err != nil {
@@ -207,7 +208,7 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 		var result AdminAgentRechargeResult
 		err := s.db.Transaction(func(tx *gorm.DB) error {
 			var current models.Agent
-			if err := tx.Where("agent_id = ?", agent.AgentID).First(&current).Error; err != nil {
+			if err := tx.Where(adminAgentIDFilter, agent.AgentID).First(&current).Error; err != nil {
 				return err
 			}
 
