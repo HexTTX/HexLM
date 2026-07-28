@@ -536,21 +536,15 @@ func databasePoolProfile(dbType string) databasePoolConfig {
 			connMaxIdleTime: 10 * time.Minute,
 		}
 	}
-	switch strings.ToLower(strings.TrimSpace(dbType)) {
-	case "mysql", "postgres", "postgresql":
-		return databasePoolConfig{
-			maxIdleConns:    10,
-			maxOpenConns:    25,
-			connMaxLifetime: 30 * time.Minute,
-			connMaxIdleTime: 5 * time.Minute,
-		}
-	default:
-		return databasePoolConfig{
-			maxIdleConns:    10,
-			maxOpenConns:    25,
-			connMaxLifetime: 30 * time.Minute,
-			connMaxIdleTime: 5 * time.Minute,
-		}
+	return serverDatabasePoolProfile()
+}
+
+func serverDatabasePoolProfile() databasePoolConfig {
+	return databasePoolConfig{
+		maxIdleConns:    10,
+		maxOpenConns:    25,
+		connMaxLifetime: 30 * time.Minute,
+		connMaxIdleTime: 5 * time.Minute,
 	}
 }
 

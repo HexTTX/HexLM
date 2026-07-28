@@ -197,6 +197,15 @@ func TestDatabasePoolSettingsUsesServerProfileWhenUnset(t *testing.T) {
 	require.Equal(t, 5*time.Minute, settings.connMaxIdleTime)
 }
 
+func TestServerDatabasePoolProfileUsesSharedDefaults(t *testing.T) {
+	settings := serverDatabasePoolProfile()
+
+	require.Equal(t, 10, settings.maxIdleConns)
+	require.Equal(t, 25, settings.maxOpenConns)
+	require.Equal(t, 30*time.Minute, settings.connMaxLifetime)
+	require.Equal(t, 5*time.Minute, settings.connMaxIdleTime)
+}
+
 func TestDatabasePoolSettingsUsesServerProfileFromDefaultConfig(t *testing.T) {
 	dbCfg := config.DefaultConfig().Database
 	dbCfg.Type = "mysql"
