@@ -57,10 +57,10 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: { props: ['id'], template: '<div :id="id"><slot /></div>' },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { template: '<button type="button"><slot /></button>' },
-  SelectTrigger: { template: '<button type="button"><slot /></button>' },
+  SelectTrigger: { props: ['id'], template: '<button :id="id" type="button"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -300,6 +300,8 @@ describe('CloudStorage', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="cloud-storage-category-filter"]').text()).toBe('筛选文件分类')
+    expect(wrapper.get('[data-testid="cloud-storage-category-filter-select"]').attributes('aria-labelledby')).toBe('cloud-storage-category-filter-label')
     expect(wrapper.get('[data-testid="cloud-storage-category-filter-chip-image"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'rounded',
@@ -492,6 +494,7 @@ describe('CloudStorage', () => {
 
     const typeValue = detailDialog.querySelector('[data-testid="cloud-storage-detail-type-value"]')
     expect(Array.from(typeValue?.classList ?? [])).toEqual(expect.arrayContaining(['min-w-0', 'truncate']))
+    expect(detailContent?.querySelectorAll('label') ?? []).toHaveLength(0)
 
     const pathRow = detailDialog.querySelector('[data-testid="cloud-storage-detail-path-row"]')
     expect(Array.from(pathRow?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid', 'sm:grid-cols-[72px_minmax(0,1fr)_auto]', 'sm:space-y-0']))
@@ -533,6 +536,11 @@ describe('CloudStorage', () => {
     expect(Array.from(formGrid?.classList ?? [])).toEqual(expect.arrayContaining(['sm:grid-cols-[minmax(0,1fr)_160px]', 'sm:gap-3']))
     expect(Array.from(footer?.classList ?? [])).toContain('sm:pt-0')
     expect(editDialog.querySelector('[data-testid="cloud-storage-edit-section-label"]')).toBeNull()
+    expect(editDialog.querySelector('label[for="cloud-storage-edit-name"]')?.textContent).toContain('文件名称')
+    expect(editDialog.querySelector('#cloud-storage-edit-name')).not.toBeNull()
+    expect(editDialog.querySelector('label[for="cloud-storage-edit-category"]')?.textContent).toContain('文件分类')
+    expect(editDialog.querySelector('#cloud-storage-edit-category')).not.toBeNull()
+    expect(editDialog.querySelector('#cloud-storage-edit-category-trigger')?.getAttribute('aria-labelledby')).toBe('cloud-storage-edit-category-label')
   })
 
   it('validates and updates file metadata', async () => {

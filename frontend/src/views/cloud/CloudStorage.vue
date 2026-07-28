@@ -489,10 +489,13 @@ onUnmounted(() => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="categoryFilter" @update:model-value="value => categoryFilter = value as FileCategoryFilter">
+                <Label id="cloud-storage-category-filter-label" for="cloud-storage-category-filter" class="sr-only">筛选文件分类</Label>
+                <Select id="cloud-storage-category-filter" :model-value="categoryFilter" @update:model-value="value => categoryFilter = value as FileCategoryFilter">
                     <SelectTrigger
+                        id="cloud-storage-category-filter-trigger"
                         data-testid="cloud-storage-category-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        aria-labelledby="cloud-storage-category-filter-label"
                         aria-label="筛选文件分类"
                         :disabled="!appStore.currentAppId"
                     >
@@ -694,7 +697,7 @@ onUnmounted(() => {
 
                 <div data-testid="cloud-storage-detail-path-row" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
                     <div class="flex items-center justify-between sm:contents">
-                        <Label class="text-xs font-bold opacity-70 uppercase">存储路径</Label>
+                        <p class="text-xs font-bold opacity-70 uppercase">存储路径</p>
                         <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="copyText(viewingFile.path, '已复制文件路径')">
                             <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
                         </Button>
@@ -704,7 +707,7 @@ onUnmounted(() => {
 
                 <div v-if="viewingFile.hash" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
                     <div class="flex items-center justify-between sm:contents">
-                        <Label class="text-xs font-bold opacity-70 uppercase">文件哈希</Label>
+                        <p class="text-xs font-bold opacity-70 uppercase">文件哈希</p>
                         <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="copyText(viewingFile.hash, '已复制文件哈希')">
                             <Copy class="w-3.5 h-3.5 mr-1.5" /> 复制
                         </Button>
@@ -714,7 +717,7 @@ onUnmounted(() => {
 
                 <div v-if="viewingFile.url" class="space-y-2 sm:grid sm:grid-cols-[72px_minmax(0,1fr)_auto] sm:items-center sm:gap-3 sm:space-y-0">
                     <div class="flex items-center justify-between sm:contents">
-                        <Label class="text-xs font-bold opacity-70 uppercase">访问链接</Label>
+                        <p class="text-xs font-bold opacity-70 uppercase">访问链接</p>
                         <Button variant="ghost" size="sm" class="h-7 text-xs sm:order-3" @click="openFileUrl(viewingFile)">
                             <ExternalLink class="w-3.5 h-3.5 mr-1.5" /> 打开
                         </Button>
@@ -749,13 +752,13 @@ onUnmounted(() => {
                 <div data-testid="cloud-storage-edit-form-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <div data-testid="cloud-storage-edit-form-grid" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px] sm:gap-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
-                            <Input v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入文件名称" />
+                            <Label for="cloud-storage-edit-name" class="block text-xs font-bold opacity-70 uppercase">文件名称</Label>
+                            <Input id="cloud-storage-edit-name" v-model="editingFile.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入文件名称" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">文件分类</Label>
-                            <Select v-model="editingFile.category">
-                                <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                            <Label id="cloud-storage-edit-category-label" for="cloud-storage-edit-category" class="block text-xs font-bold opacity-70 uppercase">文件分类</Label>
+                            <Select id="cloud-storage-edit-category" v-model="editingFile.category">
+                                <SelectTrigger id="cloud-storage-edit-category-trigger" aria-labelledby="cloud-storage-edit-category-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="image">图片</SelectItem>
                                     <SelectItem value="document">文档</SelectItem>
