@@ -644,8 +644,11 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as PromotionStatusFilter">
+                <Label id="promotion-status-filter-label" for="promotion-status-filter" class="sr-only">筛选活动状态</Label>
+                <Select id="promotion-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as PromotionStatusFilter">
                     <SelectTrigger
+                        id="promotion-status-filter-trigger"
+                        aria-labelledby="promotion-status-filter-label"
                         data-testid="promotion-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选活动状态"
@@ -830,9 +833,9 @@ const showHelp = () => {
                                 <Input id="market-promotion-name" v-model="editingPromotion.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入活动名称..." />
                             </div>
                             <div class="space-y-1.5">
-                                <Label for="market-promotion-type" class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
-                                <Select v-model="editingPromotion.type">
-                                    <SelectTrigger id="market-promotion-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                <Label id="market-promotion-type-label" for="market-promotion-type" class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
+                                <Select id="market-promotion-type" v-model="editingPromotion.type">
+                                    <SelectTrigger id="market-promotion-type-trigger" aria-labelledby="market-promotion-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="discount">限时折扣</SelectItem>
                                         <SelectItem value="gift">赠送活动</SelectItem>
@@ -867,9 +870,9 @@ const showHelp = () => {
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label for="market-promotion-discount-type" class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
-                            <Select v-model="editingPromotion.discount_type">
-                                <SelectTrigger id="market-promotion-discount-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                            <Label id="market-promotion-discount-type-label" for="market-promotion-discount-type" class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
+                            <Select id="market-promotion-discount-type" v-model="editingPromotion.discount_type">
+                                <SelectTrigger id="market-promotion-discount-type-trigger" aria-labelledby="market-promotion-discount-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="percent">百分比</SelectItem>
                                     <SelectItem value="fixed">固定金额</SelectItem>

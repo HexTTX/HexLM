@@ -275,6 +275,9 @@ describe('PromotionList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="promotion-status-filter"]').text()).toContain('筛选活动状态')
+    expect(wrapper.get('[data-testid="promotion-status-filter-select"]').attributes('id')).toBe('promotion-status-filter-trigger')
+    expect(wrapper.get('[data-testid="promotion-status-filter-select"]').attributes('aria-labelledby')).toBe('promotion-status-filter-label')
     expect(wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'rounded',
@@ -448,7 +451,11 @@ describe('PromotionList', () => {
     expect(wrapper.get('label[for="market-promotion-name"]').text()).toContain('活动名称')
     expect(wrapper.get('#market-promotion-name').attributes('placeholder')).toBe('输入活动名称...')
     expect(wrapper.get('label[for="market-promotion-type"]').text()).toContain('活动类型')
+    expect(wrapper.get('label[for="market-promotion-type"]').attributes('id')).toBe('market-promotion-type-label')
     expect(wrapper.get('#market-promotion-type').attributes('id')).toBe('market-promotion-type')
+    expect(wrapper.get('#market-promotion-type-trigger').attributes('aria-labelledby')).toBe('market-promotion-type-label')
+    expect(wrapper.get('label[for="market-promotion-discount-type"]').attributes('id')).toBe('market-promotion-discount-type-label')
+    expect(wrapper.get('#market-promotion-discount-type-trigger').attributes('aria-labelledby')).toBe('market-promotion-discount-type-label')
     expect(wrapper.get('label[for="market-promotion-start-at"]').text()).toContain('开始时间')
     expect(wrapper.get('#market-promotion-start-at').attributes('type')).toBe('date')
     expect(wrapper.get('label[for="market-promotion-discount-min-purchase"]').text()).toContain('最低消费')

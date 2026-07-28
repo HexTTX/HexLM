@@ -469,8 +469,11 @@ const showHelp = () => {
             mobile-inline-controls
         >
             <template #filters>
-                <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as ProductStatusFilter">
+                <Label id="product-status-filter-label" for="product-status-filter" class="sr-only">筛选商品状态</Label>
+                <Select id="product-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as ProductStatusFilter">
                     <SelectTrigger
+                        id="product-status-filter-trigger"
+                        aria-labelledby="product-status-filter-label"
                         data-testid="product-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选商品状态"
@@ -719,9 +722,9 @@ const showHelp = () => {
                                     <Input id="market-product-name" v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="输入商品名称..." />
                                 </div>
                                 <div class="space-y-1.5">
-                                    <Label for="market-product-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售状态</Label>
-                                    <Select v-model="editingProduct.status">
-                                    <SelectTrigger id="market-product-status" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <Label id="market-product-status-label" for="market-product-status" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">销售状态</Label>
+                                    <Select id="market-product-status" v-model="editingProduct.status">
+                                    <SelectTrigger id="market-product-status-trigger" aria-labelledby="market-product-status-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="active">在售</SelectItem>
                                             <SelectItem value="inactive">下架</SelectItem>

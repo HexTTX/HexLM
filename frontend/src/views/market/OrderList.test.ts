@@ -326,6 +326,9 @@ describe('OrderList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="order-status-filter"]').text()).toContain('筛选订单状态')
+    expect(wrapper.get('[data-testid="order-status-filter-select"]').attributes('id')).toBe('order-status-filter-trigger')
+    expect(wrapper.get('[data-testid="order-status-filter-select"]').attributes('aria-labelledby')).toBe('order-status-filter-label')
     expect(wrapper.get('[data-testid="order-status-filter-chip-paid"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'rounded',

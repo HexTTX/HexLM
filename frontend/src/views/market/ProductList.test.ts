@@ -273,6 +273,9 @@ describe('ProductList', () => {
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('label[for="product-status-filter"]').text()).toContain('筛选商品状态')
+    expect(wrapper.get('[data-testid="product-status-filter-select"]').attributes('id')).toBe('product-status-filter-trigger')
+    expect(wrapper.get('[data-testid="product-status-filter-select"]').attributes('aria-labelledby')).toBe('product-status-filter-label')
     expect(wrapper.get('[data-testid="product-status-filter-chip-inactive"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'rounded',
@@ -424,7 +427,9 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="market-product-name"]').text()).toContain('商品名称')
     expect(wrapper.get('#market-product-name').attributes('placeholder')).toBe('输入商品名称...')
     expect(wrapper.get('label[for="market-product-status"]').text()).toContain('销售状态')
+    expect(wrapper.get('label[for="market-product-status"]').attributes('id')).toBe('market-product-status-label')
     expect(wrapper.get('#market-product-status').attributes('id')).toBe('market-product-status')
+    expect(wrapper.get('#market-product-status-trigger').attributes('aria-labelledby')).toBe('market-product-status-label')
     expect(wrapper.get('label[for="market-product-description"]').text()).toContain('商品描述')
     expect(wrapper.get('#market-product-description').element.tagName).toBe('TEXTAREA')
     expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').find('label').exists()).toBe(false)

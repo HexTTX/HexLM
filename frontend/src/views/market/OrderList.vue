@@ -57,8 +57,11 @@
       mobile-inline-controls
     >
       <template #filters>
-        <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as OrderStatusFilter">
+        <Label id="order-status-filter-label" for="order-status-filter" class="sr-only">筛选订单状态</Label>
+        <Select id="order-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as OrderStatusFilter">
           <SelectTrigger
+            id="order-status-filter-trigger"
+            aria-labelledby="order-status-filter-label"
             data-testid="order-status-filter-select"
             class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-label="筛选订单状态"
@@ -225,6 +228,7 @@ import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
