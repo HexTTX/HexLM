@@ -27,6 +27,13 @@ describe('validateEmail', () => {
     const email = `${'a'.repeat(120)}@example.com`
     expect(validateEmail(email)).toBe('邮箱长度不能超过128位')
   })
+
+  it('rejects overly long malformed emails before structural validation', () => {
+    const email = `user@${'domain.'.repeat(20)}@`
+
+    expect(email.length).toBeGreaterThan(128)
+    expect(validateEmail(email)).toBe('邮箱长度不能超过128位')
+  })
 })
 
 describe('validateUsername', () => {

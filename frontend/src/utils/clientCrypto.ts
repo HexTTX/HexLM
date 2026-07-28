@@ -28,7 +28,7 @@ export const bytesToBase64 = (bytes: Uint8Array) => {
     let binary = '';
     const chunkSize = 0x8000;
     for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.slice(i, i + chunkSize));
+        binary += String.fromCodePoint(...bytes.slice(i, i + chunkSize));
     }
     return btoa(binary);
 };
@@ -37,7 +37,7 @@ export const base64ToBytes = (value: string) => {
     const binary = atob(value.trim());
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
+        bytes[i] = binary.codePointAt(i) ?? 0;
     }
     return bytes;
 };

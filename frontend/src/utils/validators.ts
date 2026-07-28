@@ -12,15 +12,23 @@ export function validateEmail(email: string): string | null {
     return null; // 邮箱是可选的
   }
 
-  // 基本邮箱格式验证
-  const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!regex.test(email)) {
-    return '邮箱格式不正确';
-  }
-
   // 邮箱长度验证
   if (email.length > 128) {
     return '邮箱长度不能超过128位';
+  }
+
+  // 用分隔符位置判断格式，避免不可信输入在多段域名上触发正则回溯。
+  const atIndex = email.indexOf('@');
+  const hasSingleAt = atIndex > 0 && atIndex === email.lastIndexOf('@');
+  const domain = hasSingleAt ? email.slice(atIndex + 1) : '';
+  const domainDotIndex = domain.lastIndexOf('.');
+  if (
+    !hasSingleAt
+    || /\s/.test(email)
+    || domainDotIndex <= 0
+    || domainDotIndex === domain.length - 1
+  ) {
+    return '邮箱格式不正确';
   }
 
   // 检查邮箱是否包含连续的点
@@ -153,7 +161,7 @@ export function validateUrl(url: string): string | null {
  * @returns 错误信息，验证通过返回 null
  */
 export function validateNumberRange(value: number, min: number, max: number, fieldName: string): string | null {
-  if (isNaN(value)) {
+  if (Number.isNaN(value)) {
     return `${fieldName}必须是数字`;
   }
 
