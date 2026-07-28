@@ -183,6 +183,10 @@ describe('AgentLayout', () => {
       'flex-1',
       'xl:flex-none'
     ]))
+    expect(wrapper.get('[data-app-select-shell] label').attributes('for')).toBe('agent-app-selector')
+    expect(wrapper.get('[data-app-select-shell] label').attributes('id')).toBe('agent-app-selector-label')
+    expect(wrapper.get('[data-app-select-shell] button').attributes('id')).toBe('agent-app-selector')
+    expect(wrapper.get('[data-app-select-shell] button').attributes('aria-labelledby')).toBe('agent-app-selector-label')
     expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
       'empty:hidden',
       'shrink-0',

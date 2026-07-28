@@ -398,12 +398,12 @@ const breadcrumbChain = computed(() => {
                 <!-- 应用筛选器 -->
                 <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full min-w-0 items-center gap-2 sm:flex-1 xl:w-auto xl:flex-none">
                   <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 xl:flex-none">
-                    <label for="app-selector" class="sr-only">选择应用</label>
+                    <label id="app-selector-label" for="app-selector" class="sr-only">选择应用</label>
                     <Select
                       :model-value="appStore.currentAppId || ''"
                       @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
                     >
-                      <SelectTrigger id="app-selector" aria-label="选择应用" class="h-8 w-full min-w-0 text-xs xl:w-36">
+                      <SelectTrigger id="app-selector" aria-labelledby="app-selector-label" class="h-8 w-full min-w-0 text-xs xl:w-36">
                         <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
                         <SelectValue placeholder="选择应用" />
                       </SelectTrigger>
