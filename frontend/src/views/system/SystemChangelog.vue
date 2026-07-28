@@ -571,9 +571,10 @@ const handleDelete = async () => {
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                     <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">版本号</Label>
+                            <Label for="changelog-version" class="block text-xs font-bold opacity-70 uppercase">版本号</Label>
                             <div class="relative">
                                 <Input
+                                    id="changelog-version"
                                     v-model="publishForm.version"
                                     :placeholder="suggestedVersion"
                                     :class="cn('h-9 w-full min-w-0 rounded-md font-mono', versionError && 'border-red-500 focus-visible:ring-red-500')"
@@ -584,12 +585,12 @@ const handleDelete = async () => {
                             <p v-else-if="!publishForm.version" class="text-[10px] text-muted-foreground">建议: {{ suggestedVersion }}</p>
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">发布日期</Label>
-                            <Input v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            <Label for="changelog-date" class="block text-xs font-bold opacity-70 uppercase">发布日期</Label>
+                            <Input id="changelog-date" v-model="publishForm.date" type="date" :class="['changelog-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                         </div>
                         <div class="space-y-1.5">
-                            <Label class="block text-xs font-bold opacity-70 uppercase">版本标签</Label>
-                            <Select v-model="publishForm.tag">
+                            <Label for="changelog-tag" class="block text-xs font-bold opacity-70 uppercase">版本标签</Label>
+                            <Select id="changelog-tag" v-model="publishForm.tag">
                                 <SelectTrigger :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue placeholder="无标签" /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="none">无标签</SelectItem>
@@ -671,7 +672,9 @@ const handleDelete = async () => {
                             </TooltipProvider>
 
                             <!-- 内容输入 -->
+                            <Label :for="`changelog-change-${index}`" class="sr-only">更新内容 {{ index + 1 }}</Label>
                             <Input
+                                :id="`changelog-change-${index}`"
                                 v-model="item.desc"
                                 placeholder="输入更新内容，按 Enter 添加新行..."
                                 :class="['h-8 flex-1 change-input rounded-md', dialogInputClass]"
@@ -705,9 +708,9 @@ const handleDelete = async () => {
                 </div>
 
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 space-y-3">
-                    <Label class="text-xs font-bold opacity-70 uppercase flex items-center">
+                    <p data-testid="changelog-preview-heading" class="text-xs font-bold opacity-70 uppercase flex items-center">
                         <Eye class="w-3 h-3 mr-1.5" /> 发布预览
-                    </Label>
+                    </p>
                     <Card class="shadow-none border-muted">
                         <CardContent class="p-3">
                             <div class="flex items-center space-x-3 mb-3">

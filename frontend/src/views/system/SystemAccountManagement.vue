@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
@@ -628,13 +629,16 @@ onMounted(loadAccounts);
         </div>
 
         <div class="grid grid-cols-2 gap-2 md:grid-cols-[minmax(180px,1fr)_140px_150px]" data-testid="account-management-filters">
+            <Label for="account-management-search" class="sr-only">搜索账户</Label>
             <Input
+                id="account-management-search"
                 v-model="searchKeyword"
                 placeholder="搜索用户名、邮箱"
                 class="col-span-2 h-8 md:col-span-1"
                 data-testid="account-management-search"
             />
-            <Select v-model="statusFilter">
+            <Label for="account-management-status-filter-desktop" class="sr-only">筛选账户状态</Label>
+            <Select id="account-management-status-filter-desktop" v-model="statusFilter">
                 <SelectTrigger
                     class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
                     data-testid="account-management-status-filter-desktop"
@@ -652,7 +656,8 @@ onMounted(loadAccounts);
                     <SelectItem value="pending">待初始化</SelectItem>
                 </SelectContent>
             </Select>
-            <Select v-model="statusFilter">
+            <Label for="account-management-status-filter-mobile" class="sr-only">筛选账户状态</Label>
+            <Select id="account-management-status-filter-mobile" v-model="statusFilter">
                 <SelectTrigger
                     class="h-8 border-input bg-background px-3 text-sm md:hidden"
                     data-testid="account-management-status-filter-mobile"
@@ -667,7 +672,8 @@ onMounted(loadAccounts);
                     <SelectItem value="pending">待初始化</SelectItem>
                 </SelectContent>
             </Select>
-            <Select v-model="roleFilter">
+            <Label for="account-management-role-filter-desktop" class="sr-only">筛选账户角色</Label>
+            <Select id="account-management-role-filter-desktop" v-model="roleFilter">
                 <SelectTrigger
                     class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
                     data-testid="account-management-role-filter-desktop"
@@ -685,7 +691,8 @@ onMounted(loadAccounts);
                     <SelectItem value="readonly_ops">只读运维</SelectItem>
                 </SelectContent>
             </Select>
-            <Select v-model="roleFilter">
+            <Label for="account-management-role-filter-mobile" class="sr-only">筛选账户角色</Label>
+            <Select id="account-management-role-filter-mobile" v-model="roleFilter">
                 <SelectTrigger
                     class="h-8 border-input bg-background px-3 text-sm md:hidden"
                     data-testid="account-management-role-filter-mobile"

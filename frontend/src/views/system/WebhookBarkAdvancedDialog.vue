@@ -270,8 +270,9 @@ const applyRecommendedBarkConfig = () => {
                         <div class="grid min-w-0 gap-3 md:grid-cols-2">
                             <div class="min-w-0 space-y-1.5">
                                 <Label
+                                    id="webhook-bark-advanced-level-label"
                                     for="webhook-bark-advanced-level"
-                                    class="text-xs text-muted-foreground"
+                                    class="hidden text-xs text-muted-foreground md:block"
                                 >
                                     通知等级
                                 </Label>
@@ -293,10 +294,19 @@ const applyRecommendedBarkConfig = () => {
                                     </option>
                                 </select>
                                 <Select
+                                    id="webhook-bark-advanced-level-mobile"
                                     :model-value="String(config.level ?? 'timeSensitive')"
                                     @update:model-value="config.level = String($event)"
                                 >
+                                    <Label
+                                        id="webhook-bark-advanced-level-mobile-label"
+                                        for="webhook-bark-advanced-level-mobile"
+                                        class="text-xs text-muted-foreground md:hidden"
+                                    >
+                                        通知等级
+                                    </Label>
                                     <SelectTrigger
+                                        aria-labelledby="webhook-bark-advanced-level-mobile-label"
                                         class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
                                         data-testid="webhook-bark-advanced-field-level-mobile"
                                     >
@@ -324,8 +334,9 @@ const applyRecommendedBarkConfig = () => {
                             </div>
                             <div class="min-w-0 space-y-1.5">
                                 <Label
+                                    id="webhook-bark-advanced-sound-label"
                                     for="webhook-bark-advanced-sound"
-                                    class="text-xs text-muted-foreground"
+                                    class="hidden text-xs text-muted-foreground md:block"
                                 >
                                     提示音
                                 </Label>
@@ -347,10 +358,19 @@ const applyRecommendedBarkConfig = () => {
                                     </option>
                                 </select>
                                 <Select
+                                    id="webhook-bark-advanced-sound-mobile"
                                     :model-value="String(config.sound ?? '')"
                                     @update:model-value="config.sound = String($event)"
                                 >
+                                    <Label
+                                        id="webhook-bark-advanced-sound-mobile-label"
+                                        for="webhook-bark-advanced-sound-mobile"
+                                        class="text-xs text-muted-foreground md:hidden"
+                                    >
+                                        提示音
+                                    </Label>
                                     <SelectTrigger
+                                        aria-labelledby="webhook-bark-advanced-sound-mobile-label"
                                         class="h-8 min-w-0 bg-card/50 px-3 text-xs md:hidden"
                                         data-testid="webhook-bark-advanced-field-sound-mobile"
                                     >

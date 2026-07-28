@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import SystemWebhooks from './SystemWebhooks.vue'
 import api from '@/lib/axios'
@@ -81,6 +81,8 @@ const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 
+enableAutoUnmount(afterEach)
+
 const flushAsyncComponents = async () => {
   await vi.dynamicImportSettled()
   await flushPromises()
@@ -158,6 +160,10 @@ const createdTelegramPayload = {
 describe('SystemWebhooks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockedApiGet.mockReset()
+    mockedApiPost.mockReset()
+    mockedApiPut.mockReset()
+    mockedApiDelete.mockReset()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
@@ -386,6 +392,12 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-bark-advanced-field-level-mobile"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
     expect(wrapper.get('[data-testid="webhook-bark-advanced-field-sound"]').classes()).toEqual(expect.arrayContaining(['hidden', 'md:block']))
     expect(wrapper.get('[data-testid="webhook-bark-advanced-field-sound-mobile"]').classes()).toEqual(expect.arrayContaining(['md:hidden']))
+    expect(wrapper.get('#webhook-bark-advanced-level-label').attributes('for')).toBe('webhook-bark-advanced-level')
+    expect(wrapper.get('#webhook-bark-advanced-level-mobile-label').attributes('for')).toBe('webhook-bark-advanced-level-mobile')
+    expect(wrapper.find('#webhook-bark-advanced-level-mobile').exists()).toBe(true)
+    expect(wrapper.get('#webhook-bark-advanced-sound-label').attributes('for')).toBe('webhook-bark-advanced-sound')
+    expect(wrapper.get('#webhook-bark-advanced-sound-mobile-label').attributes('for')).toBe('webhook-bark-advanced-sound-mobile')
+    expect(wrapper.find('#webhook-bark-advanced-sound-mobile').exists()).toBe(true)
     await wrapper.get('[data-testid="webhook-bark-advanced-field-group"]').setValue('Prod')
     await wrapper.get('[data-testid="webhook-bark-advanced-field-sound"]').setValue('alarm')
     await wrapper.get('[data-testid="webhook-bark-advanced-field-url"]').setValue('https://console.example.test/alerts')
