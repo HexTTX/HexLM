@@ -485,13 +485,13 @@ onUnmounted(() => {
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
-                <label for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
+                <label id="compensation-status-filter-label" for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
                         id="compensation-status-filter"
                         data-testid="compensation-status-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-                        aria-label="筛选补偿状态"
+                        aria-labelledby="compensation-status-filter-label"
                         :disabled="!appStore.currentAppId"
                     >
                         <SelectValue />
@@ -746,9 +746,9 @@ onUnmounted(() => {
                     <div class="space-y-3">
                         <div data-testid="compensation-create-content-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-[220px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
-                                <Label for="compensation-type" class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
+                                <Label id="compensation-type-label" for="compensation-type" class="block text-xs font-bold opacity-70 uppercase">补偿类型</Label>
                                 <Select v-model="newComp.type">
-                                    <SelectTrigger id="compensation-type" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectTrigger id="compensation-type" aria-labelledby="compensation-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="time">时长补偿</SelectItem>
                                         <SelectItem value="points">点数补偿</SelectItem>

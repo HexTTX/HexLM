@@ -342,13 +342,13 @@ onMounted(async () => {
       <label for="script-error-module" class="sr-only">按模块筛选</label>
       <Input id="script-error-module" v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-24 shrink-0 sm:w-36" :disabled="!hasActiveApp" />
       <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
-        <label for="script-error-level-filter" class="sr-only">筛选错误级别</label>
+        <label id="script-error-level-filter-label" for="script-error-level-filter" class="sr-only">筛选错误级别</label>
         <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
           <SelectTrigger
             id="script-error-level-filter"
             data-testid="script-error-level-filter-select"
             class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-            aria-label="筛选错误级别"
+            aria-labelledby="script-error-level-filter-label"
             :disabled="!hasActiveApp"
           >
             <SelectValue />

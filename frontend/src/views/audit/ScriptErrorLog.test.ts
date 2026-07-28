@@ -272,6 +272,7 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.get('label[for="script-error-module"]').text()).toBe('按模块筛选')
     expect(wrapper.find('#script-error-level-filter').exists()).toBe(true)
     expect(wrapper.get('label[for="script-error-level-filter"]').text()).toBe('筛选错误级别')
+    expect(wrapper.get('[data-testid="script-error-level-filter-select"]').attributes('aria-labelledby')).toBe('script-error-level-filter-label')
     expect(wrapper.find('[title="payment"]').exists()).toBe(false)
     expect(wrapper.find('[title="支付脚本异常"]').exists()).toBe(false)
     expect(wrapper.find('[title="1.0.0"]').exists()).toBe(false)

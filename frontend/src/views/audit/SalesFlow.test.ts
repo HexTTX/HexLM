@@ -304,8 +304,10 @@ describe('SalesFlow', () => {
     expect(wrapper.get('label[for="sales-search"]').text()).toBe('搜索销售记录')
     expect(wrapper.find('#sales-flow-type-filter').exists()).toBe(true)
     expect(wrapper.get('label[for="sales-flow-type-filter"]').text()).toBe('筛选销售类型')
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-select"]').attributes('aria-labelledby')).toBe('sales-flow-type-filter-label')
     expect(wrapper.find('#sales-flow-date-filter').exists()).toBe(true)
     expect(wrapper.get('label[for="sales-flow-date-filter"]').text()).toBe('筛选销售时间')
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-select"]').attributes('aria-labelledby')).toBe('sales-flow-date-filter-label')
     expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
   })
 

@@ -266,13 +266,13 @@ onMounted(() => {
                 <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto xl:rounded-lg xl:border xl:p-1">
-                <label for="activation-source-filter" class="sr-only">筛选激活来源</label>
+                <label id="activation-source-filter-label" for="activation-source-filter" class="sr-only">筛选激活来源</label>
                 <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
                         id="activation-source-filter"
                         data-testid="activation-source-filter-select"
                         class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-20 xl:hidden"
-                        aria-label="筛选激活来源"
+                        aria-labelledby="activation-source-filter-label"
                         :disabled="!appStore.currentAppId"
                     >
                         <SelectValue />

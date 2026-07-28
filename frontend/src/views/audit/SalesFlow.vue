@@ -47,13 +47,13 @@
         />
       </div>
       <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
-        <label for="sales-flow-type-filter" class="sr-only">筛选销售类型</label>
+        <label id="sales-flow-type-filter-label" for="sales-flow-type-filter" class="sr-only">筛选销售类型</label>
         <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as string">
           <SelectTrigger
             id="sales-flow-type-filter"
             data-testid="sales-flow-type-filter-select"
             class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-            aria-label="筛选销售类型"
+            aria-labelledby="sales-flow-type-filter-label"
             :disabled="!appStore.currentAppId"
           >
             <SelectValue />
@@ -75,13 +75,13 @@
         </button>
       </div>
       <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
-        <label for="sales-flow-date-filter" class="sr-only">筛选销售时间</label>
+        <label id="sales-flow-date-filter-label" for="sales-flow-date-filter" class="sr-only">筛选销售时间</label>
         <Select :model-value="dateRange" @update:model-value="value => dateRange = value as string">
           <SelectTrigger
             id="sales-flow-date-filter"
             data-testid="sales-flow-date-filter-select"
             class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
-            aria-label="筛选销售时间"
+            aria-labelledby="sales-flow-date-filter-label"
             :disabled="!appStore.currentAppId"
           >
             <SelectValue />
