@@ -28,13 +28,13 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/components/ui/select', () => ({
   Select: {
-    props: ['modelValue'],
+    props: ['id', 'modelValue'],
     emits: ['update:modelValue'],
-    template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
+    template: '<select :id="id" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
   },
   SelectContent: { template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { props: ['class'], template: '<span :class="$props.class"><slot /></span>' },
+  SelectTrigger: { props: ['class', 'id'], template: '<span :id="$props.id" :class="$props.class" v-bind="$attrs"><slot /></span>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -436,6 +436,8 @@ describe('DocsApi', () => {
   it('searches endpoints and switches selected endpoint', async () => {
     const wrapper = await mountDocsApi()
 
+    expect(wrapper.find('label[for="docs-api-search"]').text()).toBe('搜索接口')
+    expect(wrapper.find('#docs-api-search').exists()).toBe(true)
     await inputByPlaceholder(wrapper, '搜索接口...').setValue('登录')
 
     expect(wrapper.text()).toContain('1 / 3')
@@ -581,6 +583,8 @@ describe('DocsApi', () => {
       'w-full',
       'md:w-48'
     ]))
+    expect(wrapper.find('label[for="docs-api-status-mapping-app"]').text()).toBe('选择应用查看映射')
+    expect(wrapper.find('#docs-api-status-mapping-app').exists()).toBe(true)
     expect(wrapper.get('[data-testid="docs-api-refresh-status-button"]').classes()).toEqual(expect.arrayContaining([
       'w-8',
       'px-0',
@@ -651,7 +655,8 @@ describe('DocsApi', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('编辑状态码映射')
-    await wrapper.find('input[type="number"]').setValue('8100')
+    expect(wrapper.find('label[for="docs-api-mapped-code"]').text()).toBe('映射状态码')
+    await wrapper.find('input#docs-api-mapped-code').setValue('8100')
     await buttonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 

@@ -85,7 +85,9 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                     <span class="text-[10px] text-muted-foreground">{{ quickApiCountLabel }}</span>
                 </div>
                 <div class="space-y-2">
+                    <Label for="docs-request-api-filter" class="sr-only">快速筛选接口</Label>
                     <Input
+                        id="docs-request-api-filter"
                         v-model="apiPathKeywordModel"
                         placeholder="按名称、路径或方法筛选"
                         class="h-8 text-xs"
@@ -141,8 +143,9 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
         <Card class="shadow-none border-muted">
             <CardContent class="p-4 space-y-4">
                 <div data-testid="docs-request-path-row" class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 md:flex md:items-center md:gap-0 md:space-x-3">
-                    <Select v-model="selectedMethodModel">
-                        <SelectTrigger class="h-9 w-full md:w-28">
+                    <Label id="docs-request-method-label" for="docs-request-method" class="sr-only">请求方法</Label>
+                    <Select id="docs-request-method" v-model="selectedMethodModel">
+                        <SelectTrigger id="docs-request-method-trigger" aria-labelledby="docs-request-method-label" class="h-9 w-full md:w-28">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent class="min-w-[--reka-select-trigger-width]">
@@ -178,7 +181,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
 
                 <div v-if="showRequestBody" class="space-y-2">
                     <div class="flex items-center justify-between">
-                        <Label class="text-xs font-bold opacity-70">请求体 (JSON)</Label>
+                        <Label for="request-body" class="text-xs font-bold opacity-70">请求体 (JSON)</Label>
                         <Button variant="ghost" size="sm" class="h-6 text-xs" @click="emit('format-body')">
                             <Code2 class="w-3 h-3 mr-1" /> 格式化
                         </Button>

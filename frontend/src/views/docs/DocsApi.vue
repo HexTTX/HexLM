@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -830,7 +831,8 @@ onMounted(() => {
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
                             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                            <Input v-model="searchQuery" placeholder="搜索接口..." class="h-9 pl-9 pr-16" />
+                            <Label for="docs-api-search" class="sr-only">搜索接口</Label>
+                            <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="h-9 pl-9 pr-16" />
                             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
                                 {{ endpointCountLabel }}
                             </span>
@@ -1263,8 +1265,9 @@ onMounted(() => {
                                  </h4>
                                  <div data-testid="docs-api-error-actions" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
                                      <div data-testid="docs-api-app-select-trigger" class="min-w-0 w-full md:w-48">
-                                         <Select v-model="selectedAppId">
-                                             <SelectTrigger class="h-8 w-full">
+                                         <Label id="docs-api-status-mapping-app-label" for="docs-api-status-mapping-app" class="sr-only">选择应用查看映射</Label>
+                                         <Select id="docs-api-status-mapping-app" v-model="selectedAppId">
+                                             <SelectTrigger id="docs-api-status-mapping-app-trigger" aria-labelledby="docs-api-status-mapping-app-label" class="h-8 w-full">
                                                  <SelectValue placeholder="选择应用查看映射" />
                                              </SelectTrigger>
                                              <SelectContent>
@@ -1401,8 +1404,9 @@ onMounted(() => {
                         </div>
                         <div class="text-muted-foreground">→</div>
                         <div>
-                            <div class="text-xs text-muted-foreground">映射状态码</div>
+                            <Label for="docs-api-mapped-code" class="text-xs text-muted-foreground">映射状态码</Label>
                             <Input
+                                id="docs-api-mapped-code"
                                 v-model.number="editingMappedCode"
                                 type="number"
                                 class="w-24 text-center font-mono"

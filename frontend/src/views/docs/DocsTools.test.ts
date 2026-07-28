@@ -46,9 +46,9 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/components/ui/select', () => ({
   Select: {
-    props: ['modelValue', 'disabled'],
+    props: ['id', 'modelValue', 'disabled'],
     emits: ['update:modelValue'],
-    template: '<select data-testid="method-select" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
+    template: '<select :id="id" data-testid="method-select" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>'
   },
   SelectContent: { props: ['class'], template: '<div data-testid="docs-request-method-content" :class="$props.class"><slot /></div>' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
@@ -239,6 +239,12 @@ describe('DocsTools', () => {
       'md:flex'
     ]))
     expect(wrapper.get('[data-testid="docs-request-method-content"]').classes()).toContain('min-w-[--reka-select-trigger-width]')
+    expect(wrapper.find('label[for="docs-request-api-filter"]').text()).toBe('快速筛选接口')
+    expect(wrapper.find('#docs-request-api-filter').exists()).toBe(true)
+    expect(wrapper.find('label[for="docs-request-method"]').text()).toBe('请求方法')
+    expect(wrapper.find('#docs-request-method').exists()).toBe(true)
+    expect(document.querySelector('label[for="docs-tools-app-selector"]')?.textContent).toBe('选择应用')
+    expect(document.querySelector('#docs-tools-app-selector')).not.toBeNull()
     expect(wrapper.get('[data-testid="docs-request-send-button"]').classes()).toEqual(expect.arrayContaining([
       'col-span-2',
       'w-full',
@@ -501,6 +507,7 @@ describe('DocsTools', () => {
 
     await buttonByText(wrapper, '客户端登录').trigger('click')
     await flushPromises()
+    expect(wrapper.find('label[for="request-body"]').text()).toBe('请求体 (JSON)')
     const textarea = wrapper.find('textarea[aria-label="请求体"]')
     expect((textarea.element as HTMLTextAreaElement).value).toContain('"authCode": "test"')
     expect((textarea.element as HTMLTextAreaElement).value).toContain('"device_id": "HEXON-LBNC"')

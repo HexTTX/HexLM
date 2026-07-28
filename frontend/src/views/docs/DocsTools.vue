@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
 import { storeToRefs } from 'pinia';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Clock, CheckCircle, XCircle,
@@ -1501,13 +1502,17 @@ onUnmounted(() => {
         </Teleport>
 
         <Teleport to="#page-header-actions" defer>
+            <Label id="docs-tools-app-selector-label" for="docs-tools-app-selector" class="sr-only">选择应用</Label>
             <Select
                 v-if="!appStore.loading && appStore.apps.length > 0"
+                id="docs-tools-app-selector"
                 :model-value="appStore.currentAppId || ''"
                 :disabled="isAppSelectorDisabled"
                 @update:model-value="(value) => appStore.setCurrentApp(value ? String(value) : null)"
             >
                 <SelectTrigger
+                    id="docs-tools-app-selector-trigger"
+                    aria-labelledby="docs-tools-app-selector-label"
                     :class="cn(
                         'mr-2 h-8 w-36 text-xs sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none',
                         isAppSelectorDisabled && 'cursor-not-allowed opacity-60'
