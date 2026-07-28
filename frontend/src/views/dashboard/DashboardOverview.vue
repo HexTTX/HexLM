@@ -672,7 +672,7 @@ const currentMapName = computed(() => {
 });
 
 const mapChartOption = computed(() => {
-    void themeRevision.value;
+    themeRevision.value;
     const regions = displayRegions.value;
     const regionMap = new Map<string, number>();
     for (const r of regions) {
