@@ -672,7 +672,7 @@ const currentMapName = computed(() => {
 });
 
 const mapChartOption = computed(() => {
-    themeRevision.value;
+    void themeRevision.value;
     const regions = displayRegions.value;
     const regionMap = new Map<string, number>();
     for (const r of regions) {
@@ -1423,7 +1423,8 @@ const handleDeleteApp = async () => {
                     </div>
 
                     <!-- 隐藏的文件上传 input -->
-                    <input ref="iconFileInput" type="file" accept=".svg,.png,.jpg,.jpeg"
+                    <Label for="dashboard-app-icon-upload" class="sr-only">上传应用图标</Label>
+                    <input id="dashboard-app-icon-upload" ref="iconFileInput" type="file" accept=".svg,.png,.jpg,.jpeg"
                         class="hidden" @change="handleIconUpload" />
 
                     <!-- 添加应用按钮 -->
@@ -1451,9 +1452,9 @@ const handleDeleteApp = async () => {
             <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
                 <div class="space-y-4">
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
+                        <Label for="dashboard-create-app-name" class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
                         <div class="flex items-center gap-2">
-                            <Input v-model="newAppForm.name" placeholder="例如：我的应用"
+                            <Input id="dashboard-create-app-name" v-model="newAppForm.name" placeholder="例如：我的应用"
                                 :class="cn(dialogInputClass, 'h-9 min-w-0 flex-1', nameInputShake && 'shake-warning border-yellow-500 ring-2 ring-yellow-500/30')" />
                             <TooltipProvider>
                                 <Tooltip>
@@ -1480,8 +1481,8 @@ const handleDeleteApp = async () => {
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label class="text-xs font-bold opacity-70 uppercase">应用描述 (可选)</Label>
-                        <Textarea v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
+                        <Label for="dashboard-create-app-description" class="text-xs font-bold opacity-70 uppercase">应用描述 (可选)</Label>
+                        <Textarea id="dashboard-create-app-description" v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
                     </div>
                 </div>
                 <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
@@ -1526,11 +1527,11 @@ const handleDeleteApp = async () => {
                 </p>
             </div>
             <div class="relative rounded-lg border border-border/60 bg-muted/10 p-3">
-                <Label class="block text-xs font-bold text-muted-foreground uppercase">
+                <Label for="dashboard-delete-confirmation" class="block text-xs font-bold text-muted-foreground uppercase">
                     请输入 <span class="font-bold select-none">{{ appToDelete?.name }}</span> 以确认
                 </Label>
                 <div class="mt-2 flex items-center gap-2">
-                    <Input v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" />
+                    <Input id="dashboard-delete-confirmation" v-model="deleteConfirmInput" placeholder="输入应用名称..." :class="[dialogInputClass, 'h-9 min-w-0 flex-1 focus-visible:ring-destructive']" />
                     <TooltipButton
                         variant="outline"
                         size="icon"

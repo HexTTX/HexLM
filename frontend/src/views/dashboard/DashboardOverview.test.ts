@@ -730,6 +730,10 @@ describe('DashboardOverview', () => {
     const wrapper = await mountDashboard()
 
     await buttonByText(wrapper, '添加应用').trigger('click')
+    expect(wrapper.get('label[for="dashboard-create-app-name"]').text()).toBe('应用名称')
+    expect(wrapper.find('#dashboard-create-app-name').exists()).toBe(true)
+    expect(wrapper.get('label[for="dashboard-create-app-description"]').text()).toBe('应用描述 (可选)')
+    expect(wrapper.find('#dashboard-create-app-description').exists()).toBe(true)
     await inputByPlaceholder(wrapper, '例如：我的应用').setValue('New App')
     await textareaByPlaceholder(wrapper, '简单描述该应用的用途...').setValue('new app description')
     await buttonByText(wrapper, '立即创建').trigger('click')
@@ -852,6 +856,8 @@ describe('DashboardOverview', () => {
     expect(normalizedText).toContain('删除应用ActiveApp会同时清除授权数据、激活码和用户记录。')
     expect(normalizedText).toContain('风险提示')
     expect(normalizedText).not.toContain('请确认删除范围并完成下方校验。')
+    expect(wrapper.get('label[for="dashboard-delete-confirmation"]').text()).toContain('请输入')
+    expect(wrapper.find('#dashboard-delete-confirmation').exists()).toBe(true)
 
     const fillButton = wrapper.get('button[aria-label="填入应用名称"]')
     await fillButton.trigger('click')
@@ -1048,6 +1054,8 @@ describe('DashboardOverview', () => {
     const wrapper = await mountDashboard()
     await buttonByText(wrapper, '管理').trigger('click')
 
+    expect(wrapper.get('label[for="dashboard-app-icon-upload"]').text()).toBe('上传应用图标')
+
     const iconCards = wrapper.findAll('div').filter(d => {
       const classes = d.attributes('class') || ''
       return classes.includes('w-[50px]') && classes.includes('h-[50px]')
@@ -1055,7 +1063,7 @@ describe('DashboardOverview', () => {
 
     await iconCards[0]!.trigger('click')
 
-    const input = wrapper.find('input[type="file"]')
+    const input = wrapper.get('input#dashboard-app-icon-upload')
     Object.defineProperty(input.element, 'files', {
       value: [new File(['icon'], 'icon.png', { type: 'image/png' })],
       configurable: true
