@@ -216,6 +216,37 @@ describe('CloudConfig', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('loads every config page so configurations beyond the first 100 remain searchable', async () => {
+    const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
+      ...configs[0],
+      id: `config-${index + 1}`,
+      key: `feature.flag.${index + 1}`
+    }))
+    const laterConfig = {
+      ...configs[1],
+      id: 'config-101',
+      key: 'later.config'
+    }
+    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+      if (url !== 'cloud/configs') return Promise.resolve({ data: {} })
+      if (config?.params?.page === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 101, items: [laterConfig] } })
+    })
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
+      params: { page: 1, page_size: 100, app_id: 'app-1' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
+      params: { page: 2, page_size: 100, app_id: 'app-1' }
+    })
+    await searchInput(wrapper).setValue('later.config')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('later.config')
+  })
+
   it('shows module disabled state and routes to app config', async () => {
     setupCurrentApp()
     moduleDisabled.value = true
@@ -317,6 +348,7 @@ describe('CloudConfig', () => {
     ])
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }
@@ -566,6 +598,7 @@ describe('CloudConfig', () => {
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/configs', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1',
         status: 'active',
@@ -584,6 +617,7 @@ describe('CloudConfig', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }

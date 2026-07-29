@@ -74,6 +74,7 @@ type StatusType = 'active' | 'inactive';
 type StatusFilter = 'all' | StatusType;
 
 interface CloudFunctionParams {
+    page: number;
     page_size: number;
     app_id?: string;
     status?: StatusType;
@@ -95,6 +96,7 @@ interface RawCloudFunction {
 }
 
 interface CloudFunctionsResponse {
+    total?: number;
     items?: RawCloudFunction[];
 }
 
@@ -153,28 +155,47 @@ const loadFunctions = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudFunctionParams = { page_size: 100 };
-        params.app_id = request.appId;
-        if (statusFilter.value !== 'all') params.status = statusFilter.value;
+        const loadedFunctions: CloudFunction[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
 
-        const res = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
-        if (!request.isCurrent()) return false;
-        functions.value = (res.data.items || []).map((f) => ({
-            id: String(f.id ?? ''),
-            name: f.name || '',
-            description: f.description || '',
-            runtime: f.runtime === 'javascript' || f.runtime === 'js' ? 'javascript' : 'unsupported',
-            trigger: f.trigger_type === 'schedule' ? 'schedule' : (f.trigger_type || 'http'),
-            status: f.status === 'active' ? 'active' : 'inactive',
-            code: f.code || '',
-            timeout: f.timeout || 30,
-            stats: {
-                total_calls: f.invoke_count ?? 0,
-                avg_duration: f.avg_duration ?? 0,
-            },
-            last_run: f.last_invoked_at || null,
-            created_at: f.created_at || ''
-        }));
+        do {
+            const params: CloudFunctionParams = {
+                page,
+                page_size: 100,
+                app_id: request.appId,
+            };
+            if (statusFilter.value !== 'all') params.status = statusFilter.value;
+
+            const res = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
+            if (!request.isCurrent()) return false;
+            const items = res.data.items || [];
+            total = res.data.total ?? items.length;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error('cloud function page returned no items');
+            }
+            loadedFunctions.push(...items.map((f): CloudFunction => ({
+                id: String(f.id ?? ''),
+                name: f.name || '',
+                description: f.description || '',
+                runtime: f.runtime === 'javascript' || f.runtime === 'js' ? 'javascript' : 'unsupported',
+                trigger: f.trigger_type === 'schedule' ? 'schedule' : (f.trigger_type || 'http'),
+                status: f.status === 'active' ? 'active' : 'inactive',
+                code: f.code || '',
+                timeout: f.timeout || 30,
+                stats: {
+                    total_calls: f.invoke_count ?? 0,
+                    avg_duration: f.avg_duration ?? 0,
+                },
+                last_run: f.last_invoked_at || null,
+                created_at: f.created_at || ''
+            })));
+            page += 1;
+        } while (fetched < total && fetched > 0);
+
+        functions.value = loadedFunctions;
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;

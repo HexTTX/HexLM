@@ -64,6 +64,7 @@ type ConfigStatus = ConfigItem['status'];
 type ConfigStatusFilter = 'all' | ConfigStatus;
 
 interface CloudConfigParams {
+    page: number;
     page_size: number;
     app_id?: string;
     status?: ConfigStatus;
@@ -82,6 +83,7 @@ interface RawConfigItem {
 }
 
 interface CloudConfigResponse {
+    total?: number;
     items?: RawConfigItem[];
 }
 
@@ -122,23 +124,42 @@ const loadConfigs = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudConfigParams = { page_size: 100 };
-        params.app_id = request.appId;
-        if (statusFilter.value !== 'all') params.status = statusFilter.value;
-        if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+        const loadedConfigs: ConfigItem[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
 
-        const res = await api.get<CloudConfigResponse>('cloud/configs', { params });
-        if (!request.isCurrent()) return false;
-        configs.value = (res.data.items || []).map((c) => ({
-            id: String(c.id ?? ''),
-            key: c.key || '',
-            value: c.value || '',
-            type: c.type || 'string',
-            status: c.status === 'inactive' ? 'inactive' : 'active',
-            description: c.description || '',
-            updated_at: c.updated_at || '',
-            version: c.version ?? 1
-        }));
+        do {
+            const params: CloudConfigParams = {
+                page,
+                page_size: 100,
+                app_id: request.appId,
+            };
+            if (statusFilter.value !== 'all') params.status = statusFilter.value;
+            if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
+
+            const res = await api.get<CloudConfigResponse>('cloud/configs', { params });
+            if (!request.isCurrent()) return false;
+            const items = res.data.items || [];
+            total = res.data.total ?? items.length;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error('cloud config page returned no items');
+            }
+            loadedConfigs.push(...items.map((c): ConfigItem => ({
+                id: String(c.id ?? ''),
+                key: c.key || '',
+                value: c.value || '',
+                type: c.type || 'string',
+                status: c.status === 'inactive' ? 'inactive' : 'active',
+                description: c.description || '',
+                updated_at: c.updated_at || '',
+                version: c.version ?? 1
+            })));
+            page += 1;
+        } while (fetched < total && fetched > 0);
+
+        configs.value = loadedConfigs;
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;

@@ -92,6 +92,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiDelete = vi.mocked(api.delete)
+let mountedCloudPushWrappers: Array<ReturnType<typeof mount>> = []
 
 const messages = [
   {
@@ -202,6 +203,7 @@ async function mountCloudPush() {
   const wrapper = mount(CloudPush, {
     attachTo: document.body
   })
+  mountedCloudPushWrappers.push(wrapper)
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -303,6 +305,8 @@ describe('CloudPush', () => {
   })
 
   afterEach(() => {
+    mountedCloudPushWrappers.forEach(wrapper => wrapper.unmount())
+    mountedCloudPushWrappers = []
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -318,6 +322,37 @@ describe('CloudPush', () => {
     expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/pushes', expect.anything())
     expect(wrapper.text()).toContain('暂无推送记录，请先创建应用')
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads every push page so pushes beyond the first 100 remain searchable', async () => {
+    const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
+      ...messages[0],
+      id: `push-${index + 1}`,
+      title: `推送 ${index + 1}`
+    }))
+    const laterMessage = {
+      ...messages[1],
+      id: 'push-101',
+      title: 'later push'
+    }
+    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+      if (url !== 'cloud/pushes') return Promise.resolve({ data: {} })
+      if (config?.params?.page === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 101, items: [laterMessage] } })
+    })
+    setupCurrentApp()
+    const wrapper = await mountCloudPush()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
+      params: { page: 1, page_size: 100, app_id: 'app-1' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
+      params: { page: 2, page_size: 100, app_id: 'app-1' }
+    })
+    await searchInput(wrapper).setValue('later push')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('later push')
   })
 
   it('shows module disabled state and routes to app config', async () => {
@@ -384,6 +419,7 @@ describe('CloudPush', () => {
     ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }
@@ -567,6 +603,7 @@ describe('CloudPush', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }

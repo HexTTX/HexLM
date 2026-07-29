@@ -72,6 +72,7 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
+let mountedCloudFunctionWrappers: Array<ReturnType<typeof mount>> = []
 
 const functions = [
   {
@@ -108,6 +109,7 @@ async function mountCloudFunctions() {
   const wrapper = mount(CloudFunctions, {
     attachTo: document.body
   })
+  mountedCloudFunctionWrappers.push(wrapper)
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -201,6 +203,8 @@ describe('CloudFunctions', () => {
   })
 
   afterEach(() => {
+    mountedCloudFunctionWrappers.forEach(wrapper => wrapper.unmount())
+    mountedCloudFunctionWrappers = []
     vi.clearAllTimers()
     vi.useRealTimers()
     document.body.innerHTML = ''
@@ -215,6 +219,37 @@ describe('CloudFunctions', () => {
     expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/functions', expect.anything())
     expect(wrapper.text()).toContain('暂无云函数，请先创建应用')
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('loads every function page so functions beyond the first 100 remain searchable', async () => {
+    const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
+      ...functions[0],
+      id: `func-${index + 1}`,
+      name: `function${index + 1}`
+    }))
+    const laterFunction = {
+      ...functions[1],
+      id: 'func-101',
+      name: 'laterFunction'
+    }
+    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+      if (url !== 'cloud/functions') return Promise.resolve({ data: {} })
+      if (config?.params?.page === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 101, items: [laterFunction] } })
+    })
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
+      params: { page: 1, page_size: 100, app_id: 'app-1' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
+      params: { page: 2, page_size: 100, app_id: 'app-1' }
+    })
+    await searchInput(wrapper).setValue('laterFunction')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('laterFunction')
   })
 
   it('shows module disabled state and routes to app config', async () => {
@@ -263,6 +298,7 @@ describe('CloudFunctions', () => {
     ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }
@@ -461,6 +497,7 @@ describe('CloudFunctions', () => {
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('cloud/functions', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1',
         status: 'active'
@@ -478,6 +515,7 @@ describe('CloudFunctions', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }

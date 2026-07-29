@@ -76,6 +76,7 @@ interface PushMessage {
 type PushStatusFilter = 'all' | PushStatusType;
 
 interface CloudPushParams {
+    page: number;
     page_size: number;
     app_id?: string;
 }
@@ -99,6 +100,7 @@ interface RawPushMessage {
 }
 
 interface CloudPushResponse {
+    total?: number;
     items?: RawPushMessage[];
 }
 
@@ -166,30 +168,48 @@ const loadMessages = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudPushParams = { page_size: 100 };
-        params.app_id = request.appId;
+        const loadedMessages: PushMessage[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
 
-        const res = await api.get<CloudPushResponse>('cloud/pushes', { params });
-        if (!request.isCurrent()) return false;
-        messages.value = (res.data.items || []).map((m) => ({
-            id: String(m.id ?? ''),
-            title: m.title || '',
-            content: m.content || '',
-            data: m.data || '',
-            type: (m.type || 'notification') as PushMessageType,
-            target: (m.target_type || 'all') as PushTargetType,
-            target_value: m.target_value || '',
-            status: normalizePushStatus(m.status, m.scheduled_at),
-            stats: {
-                total: m.total_count ?? 0,
-                delivered: m.success_count ?? 0,
-                opened: m.read_count ?? 0,
-                failed: m.fail_count ?? 0
-            },
-            scheduled_at: m.scheduled_at || null,
-            sent_at: m.sent_at || null,
-            created_at: m.created_at || ''
-        }));
+        do {
+            const params: CloudPushParams = {
+                page,
+                page_size: 100,
+                app_id: request.appId,
+            };
+            const res = await api.get<CloudPushResponse>('cloud/pushes', { params });
+            if (!request.isCurrent()) return false;
+            const items = res.data.items || [];
+            total = res.data.total ?? items.length;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error('cloud push page returned no items');
+            }
+            loadedMessages.push(...items.map((m) => ({
+                id: String(m.id ?? ''),
+                title: m.title || '',
+                content: m.content || '',
+                data: m.data || '',
+                type: (m.type || 'notification') as PushMessageType,
+                target: (m.target_type || 'all') as PushTargetType,
+                target_value: m.target_value || '',
+                status: normalizePushStatus(m.status, m.scheduled_at),
+                stats: {
+                    total: m.total_count ?? 0,
+                    delivered: m.success_count ?? 0,
+                    opened: m.read_count ?? 0,
+                    failed: m.fail_count ?? 0
+                },
+                scheduled_at: m.scheduled_at || null,
+                sent_at: m.sent_at || null,
+                created_at: m.created_at || ''
+            })));
+            page += 1;
+        } while (fetched < total && fetched > 0);
+
+        messages.value = loadedMessages;
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;
