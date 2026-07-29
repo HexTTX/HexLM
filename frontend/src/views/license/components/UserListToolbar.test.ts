@@ -168,6 +168,7 @@ describe('UserListToolbar', () => {
 
     expect(headerButtonByText('导出').disabled).toBe(true)
     expect(headerButtonByText('刷新').disabled).toBe(true)
+    expect(document.querySelector('#app-filter-actions [data-testid="user-mobile-export-button"]')).toBeNull()
     expect((document.querySelector('#user-search') as HTMLInputElement).disabled).toBe(true)
   })
 

@@ -69,6 +69,7 @@ let createObjectURL: ReturnType<typeof vi.fn>
 let revokeObjectURL: ReturnType<typeof vi.fn>
 let clickSpy: ReturnType<typeof vi.spyOn>
 let exportedBlob: Blob | null
+const mountedWrappers: Array<ReturnType<typeof mount>> = []
 
 const records: AgentAuditRecord[] = [
   {
@@ -104,6 +105,7 @@ async function mountAgentAudit() {
   const wrapper = mount(AgentAudit, {
     attachTo: document.body
   })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -198,6 +200,7 @@ describe('AgentAudit', () => {
   })
 
   afterEach(() => {
+    mountedWrappers.splice(0).forEach(wrapper => wrapper.unmount())
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -217,9 +220,11 @@ describe('AgentAudit', () => {
     setupAppStore(null)
     const wrapper = await mountAgentAudit()
 
+    expect(useAppStore().currentAppId).toBeNull()
     expect(mockedApiGet).not.toHaveBeenCalledWith('agents/audit', expect.anything())
     expect(wrapper.text()).toContain('暂无提卡审计，请先创建应用')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
+    expect(document.querySelector('[data-testid="agent-audit-mobile-export-button"]')).toBeNull()
   })
 
   it('loads audit records when module is enabled', async () => {

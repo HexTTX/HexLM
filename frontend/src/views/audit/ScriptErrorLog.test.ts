@@ -231,6 +231,7 @@ describe('ScriptErrorLog', () => {
     expect(moduleInput(wrapper).attributes('disabled')).toBeDefined()
     expect(buttonByText(wrapper, '刷新').attributes('disabled')).toBeDefined()
     expect(teleportedButtonByText('导出').hasAttribute('disabled')).toBe(true)
+    expect(document.querySelector('[data-testid="script-error-mobile-export-button"]')).toBeNull()
   })
 
   it('loads script error logs and renders rows and pagination', async () => {

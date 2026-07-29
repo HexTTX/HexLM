@@ -268,6 +268,7 @@ describe('SalesFlow', () => {
     expect(wrapper.find('.bg-card.border.border-border').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
     expect(buttonByText(wrapper, '刷新').attributes('disabled')).toBeDefined()
+    expect(document.querySelector('[data-testid="sales-flow-mobile-export-button"]')).toBeNull()
   })
 
   it('loads admin sales records and renders rows', async () => {

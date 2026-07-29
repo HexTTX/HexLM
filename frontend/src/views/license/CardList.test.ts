@@ -226,6 +226,7 @@ describe('CardList', () => {
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('未找到匹配的卡密，请先创建应用')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
+    expect(document.querySelector('[data-testid="card-mobile-export-button"]')).toBeNull()
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 

@@ -257,6 +257,7 @@ describe('OrderList', () => {
     expect(mockedApiGet).not.toHaveBeenCalledWith('/market/orders', expect.anything())
     expect(wrapper.text()).toContain('暂无订单数据，请先创建应用')
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(document.querySelector('[data-testid="order-mobile-export-button"]')).toBeNull()
   })
 
   it('shows market disabled and loading states', async () => {

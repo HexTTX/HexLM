@@ -93,7 +93,7 @@ function toggleManageMode() {
         </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+    <Teleport v-if="hasAppFilterActions && currentAppId" to="#app-filter-actions" defer>
         <Button
             data-testid="user-mobile-export-button"
             variant="outline"

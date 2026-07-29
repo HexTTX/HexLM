@@ -208,6 +208,7 @@ describe('ActivationLog', () => {
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+    expect(document.querySelector('[data-testid="activation-mobile-export-button"]')).toBeNull()
   })
 
   it('loads activation records and renders rows', async () => {

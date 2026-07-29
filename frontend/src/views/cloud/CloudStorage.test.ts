@@ -239,6 +239,7 @@ describe('CloudStorage', () => {
     expect(mockedApiGet).not.toHaveBeenCalledWith('cloud/storage', expect.anything())
     expect(wrapper.text()).toContain('暂无云文件，请先创建应用')
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(document.querySelector('[data-testid="cloud-storage-mobile-sync-button"]')).toBeNull()
   })
 
   it('does not synchronize when the application scope clears before the next render', async () => {

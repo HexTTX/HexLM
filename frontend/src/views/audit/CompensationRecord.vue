@@ -431,7 +431,7 @@ onUnmounted(() => {
             </Button>
         </Teleport>
 
-        <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+        <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
             <Button
                 data-testid="compensation-mobile-export-button"
                 variant="outline"
@@ -484,7 +484,7 @@ onUnmounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 py-0.5 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
                 <label id="compensation-status-filter-label" for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
@@ -517,11 +517,7 @@ onUnmounted(() => {
             @retry="refreshRecords"
         />
 
-        <ListEmptyState v-if="!appStore.currentAppId" :icon="Gift" message="暂无补偿记录，请先创建应用" compact>
-            <Button @click="openCreateDialog" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-if="!appStore.currentAppId" :icon="Gift" message="暂无补偿记录，请先创建应用" compact />
 
         <template v-else>
             <Card v-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">

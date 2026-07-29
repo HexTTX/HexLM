@@ -269,9 +269,13 @@ describe('CompensationRecord', () => {
 
     expect(mockedApiGet).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('暂无补偿记录，请先创建应用')
+    expect(wrapper.text()).not.toContain('创建第一条补偿记录')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('py-0.5')
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
+    expect(document.querySelector('[data-testid="compensation-mobile-export-button"]')).toBeNull()
+    expect(document.querySelector('[data-testid="compensation-mobile-create-button"]')).toBeNull()
   })
 
   it('mounts without extraneous select content attribute warnings', async () => {

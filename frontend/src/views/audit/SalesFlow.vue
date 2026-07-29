@@ -6,7 +6,7 @@
       </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+    <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
       <Button
         data-testid="sales-flow-mobile-export-button"
         variant="outline"
