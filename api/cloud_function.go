@@ -204,13 +204,25 @@ func CreateCloudFunction(c *gin.Context) {
 	if timeout == 0 {
 		timeout = 30
 	}
-	if err := validateCloudFunctionResources(req.Code, nil, timeout); err != nil {
-		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
-		return
+	runtime := req.Runtime
+	if runtime == "" {
+		runtime = "javascript"
+	}
+	triggerType := req.TriggerType
+	if triggerType == "" {
+		triggerType = "http"
 	}
 	status := req.Status
 	if status == "" {
 		status = "active"
+	}
+	if err := validateCloudFunctionExecutionFields(&runtime, &triggerType, &status); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := validateCloudFunctionResources(req.Code, nil, timeout); err != nil {
+		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
+		return
 	}
 
 	item := models.CloudFunction{
@@ -219,9 +231,9 @@ func CreateCloudFunction(c *gin.Context) {
 		Name:          req.Name,
 		Description:   req.Description,
 		Code:          req.Code,
-		Runtime:       req.Runtime,
+		Runtime:       runtime,
 		Timeout:       timeout,
-		TriggerType:   req.TriggerType,
+		TriggerType:   triggerType,
 		TriggerConfig: req.TriggerConfig,
 		Status:        status,
 	}
@@ -257,6 +269,10 @@ func UpdateCloudFunction(c *gin.Context) {
 	var req cloudFunctionUpdateRequest
 	if err := bindStrictJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if err := validateCloudFunctionExecutionFields(req.Runtime, req.TriggerType, req.Status); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -445,8 +461,21 @@ func executeCloudFunction(code, runtime string, params map[string]interface{}, t
 	case "lua":
 		return nil, fmt.Errorf("lua 运行时暂未支持")
 	default:
-		return executeJavaScript(ctx, code, params)
+		return nil, fmt.Errorf("不支持的云函数运行时: %s", runtime)
 	}
+}
+
+func validateCloudFunctionExecutionFields(runtime, triggerType, status *string) error {
+	if runtime != nil && *runtime != "javascript" && *runtime != "js" {
+		return errors.New("无效的运行时")
+	}
+	if triggerType != nil && *triggerType != "http" && *triggerType != "event" && *triggerType != "schedule" {
+		return errors.New("无效的触发类型")
+	}
+	if status != nil && *status != "active" && *status != "inactive" {
+		return errors.New("无效的状态值")
+	}
+	return nil
 }
 
 // executeJavaScript 执行 JavaScript 代码
