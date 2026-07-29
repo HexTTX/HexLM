@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils';
 import { requestServerLogout } from '@/lib/session';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useMobileTabSwipeNavigation } from '@/composables/useMobileTabSwipeNavigation';
 
 const router = useRouter();
 const route = useRoute();
@@ -112,6 +113,12 @@ const activeParentMenu = computed(() => {
   return undefined;
 });
 
+const activeChildMenuPath = computed(() => {
+  const children = activeParentMenu.value?.children
+  const matchedChild = children?.find(child => route.path === child.path || route.path.startsWith(`${child.path}/`))
+  return matchedChild?.path ?? route.path
+})
+
 const handleSidebarClick = async (item: MenuItem) => {
   try {
     await nextTick();
@@ -125,6 +132,23 @@ const handleSidebarClick = async (item: MenuItem) => {
     console.error('Navigation error:', error);
   }
 };
+
+const mobileTabSwipeNavigation = useMobileTabSwipeNavigation({
+  getTabPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
+  getActivePath: () => activeChildMenuPath.value,
+  isMobileViewport: () => {
+    return (activeParentMenu.value?.children?.length ?? 0) > 1 &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 639px)').matches;
+  },
+  navigate: (path) => {
+    try {
+      router.push(path);
+    } catch (error) {
+      console.error('Mobile tab navigation error:', error);
+    }
+  },
+});
 
 // 捕获子组件的错误
 onErrorCaptured((error, _instance, info) => {
@@ -323,7 +347,13 @@ onErrorCaptured((error, _instance, info) => {
               </div>
             </div>
           </div>
-          <div class="flex-1 overflow-hidden flex flex-col">
+          <div
+            data-testid="agent-route-stage"
+            class="flex-1 overflow-hidden flex flex-col"
+            @touchstart.passive="mobileTabSwipeNavigation.onTouchStart"
+            @touchend.passive="mobileTabSwipeNavigation.onTouchEnd"
+            @touchcancel.passive="mobileTabSwipeNavigation.onTouchCancel"
+          >
             <router-view></router-view>
           </div>
         </div>

@@ -124,6 +124,29 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
+function stubPhoneViewport() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+    matches: query === '(max-width: 639px)',
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })))
+}
+
+function dispatchTouchEvent(target: HTMLElement, type: 'touchstart' | 'touchend', touches: { clientX: number, clientY: number }[]) {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    touches: { value: type === 'touchstart' ? touches : [] },
+    changedTouches: { value: type === 'touchend' ? touches : [] },
+  })
+  target.dispatchEvent(event)
+  return event
+}
+
 describe('AgentLayout', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -235,6 +258,21 @@ describe('AgentLayout', () => {
 
     await buttonByText(wrapper, '卡密管理').trigger('click')
     expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/cards')
+  })
+
+  it('navigates to the adjacent child tab after a phone content-area right swipe', async () => {
+    routerMocks.route.path = '/agent-portal/cards'
+    routerMocks.route.meta = { title: '卡密管理' }
+    stubPhoneViewport()
+    const wrapper = await mountAgentLayout()
+    const routeStage = wrapper.get('[data-testid="agent-route-stage"]').element as HTMLElement
+
+    const startEvent = dispatchTouchEvent(routeStage, 'touchstart', [{ clientX: 100, clientY: 90 }])
+    const endEvent = dispatchTouchEvent(routeStage, 'touchend', [{ clientX: 200, clientY: 102 }])
+
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/users')
+    expect(startEvent.defaultPrevented).toBe(false)
+    expect(endEvent.defaultPrevented).toBe(false)
   })
 
   it('opens agent profile dialog and returns to agent dashboard when closed', async () => {
