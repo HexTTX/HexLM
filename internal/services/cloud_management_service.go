@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"hexlm/database/models"
@@ -437,16 +438,6 @@ func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorag
 		return true, nil
 	}
 
-	var existing models.CloudStorage
-	if err := s.db.Unscoped().
-		Where("user_id = ? AND app_id = ? AND path = ?", item.UserID, item.AppID, item.Path).
-		First(&existing).Error; err != nil {
-		return false, err
-	}
-	if !existing.DeletedAt.Valid {
-		return false, nil
-	}
-
 	updates := map[string]interface{}{
 		"name":       item.Name,
 		"type":       item.Type,
@@ -454,23 +445,91 @@ func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorag
 		"hash":       item.Hash,
 		"category":   item.Category,
 		"deleted_at": nil,
+		"updated_at": time.Now(),
 	}
 	result = s.db.Unscoped().Model(&models.CloudStorage{}).
-		Where("id = ? AND deleted_at IS NOT NULL", existing.ID).
+		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL", item.UserID, item.AppID, item.Path).
 		Updates(updates)
 	if result.Error != nil {
 		return false, result.Error
 	}
-	return result.RowsAffected == 1, nil
+	if result.RowsAffected == 1 {
+		return true, nil
+	}
+
+	result = s.db.Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ? AND path = ?", item.UserID, item.AppID, item.Path).
+		UpdateColumn("updated_at", time.Now())
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 1 {
+		return false, nil
+	}
+
+	// A reconciliation may soft-delete the index between the two conditional updates.
+	result = s.db.Unscoped().Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL", item.UserID, item.AppID, item.Path).
+		Updates(updates)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 1 {
+		return true, nil
+	}
+
+	return false, fmt.Errorf("cloud storage index became unavailable during synchronization")
 }
 
 // ListCloudStorageByApp 查询指定所有者和应用的云存储记录，用于本地文件同步。
 func (s *CloudManagementService) ListCloudStorageByApp(userID, appID string) ([]models.CloudStorage, error) {
 	var items []models.CloudStorage
-	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).Limit(50000).Find(&items).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).Order("id ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+const cloudStorageReconciliationBatchSize = 1000
+
+// ReconcileMissingCloudStorageFiles removes indexes absent from a completed storage scan.
+// Indexes confirmed after the scan began are preserved for concurrent synchronizations.
+func (s *CloudManagementService) ReconcileMissingCloudStorageFiles(userID, appID string, foundPaths map[string]struct{}, scanStartedAt time.Time) (int64, error) {
+	var removed int64
+	cursor := ""
+
+	for {
+		var items []models.CloudStorage
+		query := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ?", userID, appID, scanStartedAt).Order("id ASC").Limit(cloudStorageReconciliationBatchSize)
+		if cursor != "" {
+			query = query.Where("id > ?", cursor)
+		}
+		if err := query.Find(&items).Error; err != nil {
+			return removed, err
+		}
+		if len(items) == 0 {
+			return removed, nil
+		}
+
+		missingIDs := make([]string, 0, len(items))
+		for _, item := range items {
+			if _, found := foundPaths[item.Path]; !found {
+				missingIDs = append(missingIDs, item.ID)
+			}
+		}
+		if len(missingIDs) > 0 {
+			result := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ? AND id IN ?", userID, appID, scanStartedAt, missingIDs).Delete(&models.CloudStorage{})
+			if result.Error != nil {
+				return removed, result.Error
+			}
+			removed += result.RowsAffected
+		}
+
+		cursor = items[len(items)-1].ID
+		if len(items) < cloudStorageReconciliationBatchSize {
+			return removed, nil
+		}
+	}
 }
 
 func normalizeCloudPage(page, pageSize int) (int, int) {

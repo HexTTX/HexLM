@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -359,17 +360,17 @@ func TestCloudManagementServiceEnsureCloudStorageFileCountsConcurrentRestoreOnce
 	require.NoError(t, db.Create(deleted).Error)
 	require.NoError(t, db.Delete(deleted).Error)
 
-	readStarted := make(chan struct{}, 2)
-	releaseReads := make(chan struct{})
-	releaseReadsOnce := sync.Once{}
-	release := func() { releaseReadsOnce.Do(func() { close(releaseReads) }) }
+	updatesStarted := make(chan struct{}, 2)
+	releaseUpdates := make(chan struct{})
+	releaseUpdatesOnce := sync.Once{}
+	release := func() { releaseUpdatesOnce.Do(func() { close(releaseUpdates) }) }
 	t.Cleanup(release)
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:pause-cloud-storage-restore-read", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:pause-cloud-storage-restore-update", func(tx *gorm.DB) {
 		if tx.Statement.Table != "cloud_storage" {
 			return
 		}
-		readStarted <- struct{}{}
-		<-releaseReads
+		updatesStarted <- struct{}{}
+		<-releaseUpdates
 	}))
 
 	start := make(chan struct{})
@@ -389,9 +390,9 @@ func TestCloudManagementServiceEnsureCloudStorageFileCountsConcurrentRestoreOnce
 	close(start)
 	for range 2 {
 		select {
-		case <-readStarted:
+		case <-updatesStarted:
 		case <-time.After(5 * time.Second):
-			t.Fatal("concurrent restore reads did not both reach the synchronization point")
+			t.Fatal("concurrent restore updates did not both reach the synchronization point")
 		}
 	}
 	release()
@@ -409,4 +410,100 @@ func TestCloudManagementServiceEnsureCloudStorageFileCountsConcurrentRestoreOnce
 		}
 	}
 	require.Equal(t, 1, addedCount)
+}
+
+func TestCloudManagementServiceReconcileMissingCloudStorageFilesProcessesAllBatches(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	const staleCount = 50001
+	staleUpdatedAt := time.Now().Add(-time.Hour).UTC()
+	items := make([]models.CloudStorage, 0, staleCount)
+	for i := 0; i < staleCount; i++ {
+		items = append(items, models.CloudStorage{
+			ID:        fmt.Sprintf("storage-stale-%05d", i),
+			UserID:    "owner-1",
+			AppID:     "app-1",
+			Name:      fmt.Sprintf("stale-%05d.txt", i),
+			Path:      fmt.Sprintf("apps/app-1/stale-%05d.txt", i),
+			Category:  "document",
+			UpdatedAt: staleUpdatedAt,
+		})
+	}
+	require.NoError(t, db.CreateInBatches(items, 1000).Error)
+
+	removed, err := service.ReconcileMissingCloudStorageFiles("owner-1", "app-1", map[string]struct{}{}, time.Now().UTC())
+	require.NoError(t, err)
+	require.EqualValues(t, staleCount, removed)
+
+	var remaining int64
+	require.NoError(t, db.Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ?", "owner-1", "app-1").
+		Count(&remaining).Error)
+	require.Zero(t, remaining)
+}
+
+func TestCloudManagementServiceReconcileMissingCloudStorageFilesPreservesIndexConfirmedAfterScanStarted(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+	service := NewCloudManagementService(db)
+	scanStartedAt := time.Now().UTC()
+
+	record := models.CloudStorage{
+		ID:        "storage-confirmed-after-scan",
+		UserID:    "owner-1",
+		AppID:     "app-1",
+		Name:      "report.txt",
+		Path:      "apps/app-1/report.txt",
+		Category:  "document",
+		UpdatedAt: scanStartedAt.Add(-time.Hour),
+	}
+	require.NoError(t, db.Create(&record).Error)
+
+	added, err := service.EnsureCloudStorageFile(&models.CloudStorage{
+		ID:       "storage-confirmation-request",
+		UserID:   record.UserID,
+		AppID:    record.AppID,
+		Name:     record.Name,
+		Path:     record.Path,
+		Category: record.Category,
+	})
+	require.NoError(t, err)
+	require.False(t, added)
+
+	removed, err := service.ReconcileMissingCloudStorageFiles(record.UserID, record.AppID, map[string]struct{}{}, scanStartedAt)
+	require.NoError(t, err)
+	require.Zero(t, removed)
+
+	var remaining int64
+	require.NoError(t, db.Model(&models.CloudStorage{}).Where("id = ?", record.ID).Count(&remaining).Error)
+	require.Equal(t, int64(1), remaining)
+}
+
+func TestCloudManagementServiceEnsureCloudStorageFileRestoresIndexDeletedDuringReconciliation(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+	service := NewCloudManagementService(db)
+
+	item := &models.CloudStorage{
+		ID:        "storage-deleted-during-reconciliation",
+		UserID:    "owner-1",
+		AppID:     "app-1",
+		Name:      "report.txt",
+		Path:      "apps/app-1/report.txt",
+		Category:  "document",
+		UpdatedAt: time.Now().Add(-time.Hour).UTC(),
+	}
+	require.NoError(t, db.Create(item).Error)
+
+	scanStartedAt := time.Now().UTC()
+	require.NoError(t, db.Where("id = ? AND updated_at <= ?", item.ID, scanStartedAt).Delete(&models.CloudStorage{}).Error)
+
+	added, err := service.EnsureCloudStorageFile(item)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	var restored models.CloudStorage
+	require.NoError(t, db.Where("id = ?", item.ID).First(&restored).Error)
+	require.False(t, restored.DeletedAt.Valid)
 }

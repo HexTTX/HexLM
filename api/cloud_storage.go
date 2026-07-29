@@ -330,6 +330,7 @@ func SyncCloudStorage(c *gin.Context) {
 
 	var filesAdded, filesRemoved int64
 	cloudService := serviceProvider().CloudManagement()
+	scanStartedAt := time.Now()
 
 	// 扫描目录中的文件
 	var foundPaths []string
@@ -377,29 +378,15 @@ func SyncCloudStorage(c *gin.Context) {
 		return
 	}
 
-	// 检查数据库中是否有已删除的文件
-	dbFiles, err := cloudService.ListCloudStorageByApp(userID, appID)
+	pathSet := make(map[string]struct{}, len(foundPaths))
+	for _, p := range foundPaths {
+		pathSet[p] = struct{}{}
+	}
+	filesRemoved, err = cloudService.ReconcileMissingCloudStorageFiles(userID, appID, pathSet, scanStartedAt)
 	if err != nil {
-		kit.Logger.Error("查询云存储记录失败", zap.String("app_id", appID), zap.Error(err))
+		kit.Logger.Error("删除失效云存储记录失败", zap.String("app_id", appID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
 		return
-	}
-
-	pathSet := make(map[string]bool)
-	for _, p := range foundPaths {
-		pathSet[p] = true
-	}
-
-	for _, dbFile := range dbFiles {
-		if !pathSet[dbFile.Path] {
-			// 文件已从磁盘删除
-			if err := cloudService.DeleteCloudStorageFile(&dbFile); err != nil {
-				kit.Logger.Error("删除失效云存储记录失败", zap.String("app_id", appID), zap.Error(err))
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "同步云存储失败"})
-				return
-			}
-			filesRemoved++
-		}
 	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -167,6 +168,78 @@ func TestSyncCloudStorageStoresOnlySafeRelativePaths(t *testing.T) {
 	require.False(t, filepath.IsAbs(item.Path))
 	require.Equal(t, "app-cloud-storage", item.AppID)
 	require.Equal(t, env.ownerID, item.UserID)
+}
+
+func TestSyncCloudStorageReconcilesMissingIndexesAndAuditsActualCount(t *testing.T) {
+	env := setupCloudStorageAPITestEnv(t)
+	retainedPath := filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "assets", "retained.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(retainedPath), 0755))
+	require.NoError(t, os.WriteFile(retainedPath, []byte("retained"), 0600))
+
+	previousScan := time.Now().Add(-time.Hour).UTC()
+	require.NoError(t, env.db.Create(&[]models.CloudStorage{
+		{
+			ID:        "storage-retained",
+			UserID:    env.ownerID,
+			AppID:     "app-cloud-storage",
+			Name:      "retained.txt",
+			Path:      "apps/app-cloud-storage/assets/retained.txt",
+			Category:  "document",
+			UpdatedAt: previousScan,
+		},
+		{
+			ID:        "storage-stale",
+			UserID:    env.ownerID,
+			AppID:     "app-cloud-storage",
+			Name:      "stale.txt",
+			Path:      "apps/app-cloud-storage/assets/stale.txt",
+			Category:  "document",
+			UpdatedAt: previousScan,
+		},
+		{
+			ID:        "storage-foreign",
+			UserID:    "other-owner",
+			AppID:     "app-cloud-storage",
+			Name:      "foreign.txt",
+			Path:      "apps/app-cloud-storage/assets/foreign.txt",
+			Category:  "document",
+			UpdatedAt: previousScan,
+		},
+		{
+			ID:        "storage-other-app",
+			UserID:    env.ownerID,
+			AppID:     "other-app",
+			Name:      "other-app.txt",
+			Path:      "apps/other-app/assets/other-app.txt",
+			Category:  "document",
+			UpdatedAt: previousScan,
+		},
+	}).Error)
+
+	response := invokeHandler(t, SyncCloudStorage, http.MethodPost, "/cloud/storage/sync?app_id=app-cloud-storage", nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	require.Equal(t, float64(0), payload["files_added"])
+	require.Equal(t, float64(1), payload["files_removed"])
+
+	var retained, stale, foreign, otherApp int64
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", "storage-retained").Count(&retained).Error)
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", "storage-stale").Count(&stale).Error)
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", "storage-foreign").Count(&foreign).Error)
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", "storage-other-app").Count(&otherApp).Error)
+	require.EqualValues(t, 1, retained)
+	require.Zero(t, stale)
+	require.EqualValues(t, 1, foreign)
+	require.EqualValues(t, 1, otherApp)
+
+	var audit models.OperationLog
+	require.NoError(t, env.db.Where("user_id = ? AND app_id = ? AND module = ? AND action = ?", env.ownerID, "app-cloud-storage", "cloud_storage", "sync").First(&audit).Error)
+	require.True(t, audit.Success)
+	require.Contains(t, audit.Detail, "新增 0 个，移除 1 个")
 }
 
 func TestCloudStorageRequiresAppScopeBeforeReadOrSync(t *testing.T) {
