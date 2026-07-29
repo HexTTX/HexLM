@@ -445,6 +445,27 @@ describe('OperationLog', () => {
     expect(wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
   })
 
+  it('expands the mobile export action when no application exists', async () => {
+    const appStore = useAppStore()
+    appStore.apps = []
+    appStore.setCurrentApp(null)
+
+    await mountOperationLog()
+
+    const mobileExportButton = filterActionButtonByLabel('导出操作日志')
+    expect(mobileExportButton.classList.contains('w-full')).toBe(true)
+    expect(mobileExportButton.classList.contains('w-8')).toBe(false)
+  })
+
+  it('hides the mobile export action when the current log result is empty', async () => {
+    setupCurrentApp(null)
+    mockLogResponses([], 0)
+
+    await mountOperationLog()
+
+    expect(document.querySelector('#app-filter-actions button[aria-label="导出操作日志"]')).toBeNull()
+  })
+
   it('moves scope and module filters before export on compact desktop', async () => {
     setListViewport(true, 640, 990)
     setupCurrentApp()

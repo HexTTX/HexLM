@@ -34,12 +34,12 @@
       </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
+    <Teleport v-if="hasAppFilterActions && logs.length > 0" to="#app-filter-actions" defer>
       <Button
         data-testid="operation-log-mobile-export-button"
         variant="outline"
         size="icon"
-        class="h-8 w-8 !flex-none sm:hidden"
+        :class="['h-8 !flex-none sm:hidden', appStore.currentAppId ? 'w-8' : 'w-full']"
         aria-label="导出操作日志"
         :disabled="logs.length === 0"
         @click="exportLogs"
