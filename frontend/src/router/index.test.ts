@@ -104,7 +104,18 @@ describe('router public shop routes', () => {
     await router.isReady()
 
     expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
-    expect(router.currentRoute.value.path).toBe('/dashboard/overview')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/dashboard/overview'))
+  })
+
+  it('keeps the login route navigable while refresh-session recovery is pending', async () => {
+    mockRestoreAuthSession.mockImplementation(() => new Promise(() => undefined))
+    const { default: router } = await import('./index')
+
+    await router.push('/login')
+    await router.isReady()
+
+    expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/login')
   })
 
   it('allows the development-only install preview when the system is installed', async () => {

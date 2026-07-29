@@ -266,7 +266,7 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
-  const shouldRestoreSession = !isPublic || to.path === '/' || to.path === '/login';
+  const shouldRestoreSession = !isPublic;
   if (shouldRestoreSession && !userStore.token) {
     await restoreAuthSession();
   }
@@ -309,6 +309,19 @@ router.beforeEach(async (to, _from, next) => {
 
 router.afterEach((to) => {
   document.title = resolveDocumentTitle(to.path);
+
+  if (!['/', '/login'].includes(to.path) || useUserStore().token) return;
+
+  void restoreAuthSession().then((restored) => {
+    const userStore = useUserStore();
+    const currentPath = router.currentRoute.value.path;
+    if (!restored || userStore.token === '' || !['/', '/login'].includes(currentPath)) return;
+
+    const dashboardPath = userStore.user?.role === 'agent'
+      ? '/agent-portal/dashboard'
+      : '/dashboard/overview';
+    void router.replace(dashboardPath).catch(() => undefined);
+  });
 });
 
 export default router;
