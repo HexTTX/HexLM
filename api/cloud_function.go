@@ -30,6 +30,13 @@ const (
 	maxCloudAppConcurrency         = 10
 )
 
+func normalizeCloudFunctionTimeout(timeout int) int {
+	if timeout <= 0 {
+		return maxCloudFunctionTimeoutSeconds
+	}
+	return timeout
+}
+
 var cloudFunctionRuns = newCloudFunctionRunLimiter()
 
 type cloudFunctionResourceError struct {
@@ -200,10 +207,7 @@ func CreateCloudFunction(c *gin.Context) {
 		return
 	}
 
-	timeout := req.Timeout
-	if timeout == 0 {
-		timeout = 30
-	}
+	timeout := normalizeCloudFunctionTimeout(req.Timeout)
 	runtime := req.Runtime
 	if runtime == "" {
 		runtime = "javascript"
@@ -282,14 +286,18 @@ func UpdateCloudFunction(c *gin.Context) {
 	}
 	timeout := item.Timeout
 	if req.Timeout != nil {
-		timeout = *req.Timeout
+		timeout = normalizeCloudFunctionTimeout(*req.Timeout)
 	}
 	if err := validateCloudFunctionResources(code, nil, timeout); err != nil {
 		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
 		return
 	}
 
-	updated, err := cloudService.UpdateCloudFunction(item, req.updates())
+	updates := req.updates()
+	if req.Timeout != nil {
+		updates["timeout"] = timeout
+	}
+	updated, err := cloudService.UpdateCloudFunction(item, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
@@ -444,9 +452,7 @@ func RunCloudFunction(c *gin.Context) {
 
 // executeCloudFunction 执行云函数代码
 func executeCloudFunction(code, runtime string, params map[string]interface{}, timeout int) (interface{}, error) {
-	if timeout <= 0 {
-		timeout = 30
-	}
+	timeout = normalizeCloudFunctionTimeout(timeout)
 	if err := validateCloudFunctionResources(code, params, timeout); err != nil {
 		return nil, err
 	}
@@ -531,9 +537,7 @@ func validateCloudFunctionResources(code string, params map[string]interface{}, 
 	if len([]byte(code)) > maxCloudFunctionCodeBytes {
 		return newCloudFunctionResourceError("CLOUD_FUNCTION_CODE_SIZE_EXCEEDED", fmt.Sprintf("云函数代码体积超限，最大 %d bytes", maxCloudFunctionCodeBytes))
 	}
-	if timeout <= 0 {
-		timeout = 30
-	}
+	timeout = normalizeCloudFunctionTimeout(timeout)
 	if timeout > maxCloudFunctionTimeoutSeconds {
 		return newCloudFunctionResourceError("CLOUD_FUNCTION_TIMEOUT_EXCEEDED", fmt.Sprintf("云函数超时时间超限，最大 %d 秒", maxCloudFunctionTimeoutSeconds))
 	}
