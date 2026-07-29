@@ -242,6 +242,37 @@ describe('CloudStorage', () => {
     expect(document.querySelector('[data-testid="cloud-storage-mobile-sync-button"]')).toBeNull()
   })
 
+  it('loads every storage page so files beyond the first 100 remain searchable', async () => {
+    const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
+      ...files[0],
+      id: `file-${index + 1}`,
+      name: `文件 ${index + 1}`
+    }))
+    const laterFile = {
+      ...files[1],
+      id: 'file-101',
+      name: 'archived-contract.pdf'
+    }
+    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+      if (url !== 'cloud/storage') return Promise.resolve({ data: {} })
+      if (config?.params?.page === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 101, items: [laterFile] } })
+    })
+    setupCurrentApp()
+    const wrapper = await mountCloudStorage()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
+      params: { page: 1, page_size: 100, app_id: 'app-1' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
+      params: { page: 2, page_size: 100, app_id: 'app-1' }
+    })
+    await searchInput(wrapper).setValue('archived-contract')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('archived-contract.pdf')
+  })
+
   it('does not synchronize when the application scope clears before the next render', async () => {
     setupCurrentApp()
     mockStorageResponses([])
@@ -310,6 +341,7 @@ describe('CloudStorage', () => {
     ]))
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }
@@ -413,6 +445,7 @@ describe('CloudStorage', () => {
 
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }
@@ -434,6 +467,7 @@ describe('CloudStorage', () => {
     })
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
+        page: 1,
         page_size: 100,
         app_id: 'app-1'
       }

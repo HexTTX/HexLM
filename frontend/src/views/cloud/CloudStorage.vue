@@ -67,6 +67,7 @@ interface CloudStorageFile {
 }
 
 interface CloudStorageParams {
+    page: number;
     page_size: number;
     app_id?: string;
 }
@@ -88,6 +89,7 @@ interface RawCloudStorageFile {
 }
 
 interface CloudStorageResponse {
+    total?: number;
     items?: RawCloudStorageFile[];
 }
 
@@ -157,26 +159,44 @@ const loadFiles = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: CloudStorageParams = { page_size: 100 };
-        params.app_id = request.appId;
+        const loadedFiles: CloudStorageFile[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
 
-        const res = await api.get<CloudStorageResponse>('cloud/storage', { params });
-        if (!request.isCurrent()) return false;
-        files.value = (res.data.items || []).map((item) => ({
-            id: String(item.id ?? ''),
-            app_id: item.app_id || '',
-            name: item.name || '',
-            path: item.path || '',
-            url: item.url || '',
-            type: item.type || 'application/octet-stream',
-            size: item.size ?? 0,
-            hash: item.hash || '',
-            category: normalizeFileCategory(item.category),
-            is_public: item.is_public === true,
-            download_count: item.download_count ?? 0,
-            created_at: item.created_at || '',
-            updated_at: item.updated_at || '',
-        }));
+        do {
+            const params: CloudStorageParams = {
+                page,
+                page_size: 100,
+                app_id: request.appId,
+            };
+            const res = await api.get<CloudStorageResponse>('cloud/storage', { params });
+            if (!request.isCurrent()) return false;
+            const items = res.data.items || [];
+            total = res.data.total ?? items.length;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error('cloud storage page returned no items');
+            }
+            loadedFiles.push(...items.map((item) => ({
+                id: String(item.id ?? ''),
+                app_id: item.app_id || '',
+                name: item.name || '',
+                path: item.path || '',
+                url: item.url || '',
+                type: item.type || 'application/octet-stream',
+                size: item.size ?? 0,
+                hash: item.hash || '',
+                category: normalizeFileCategory(item.category),
+                is_public: item.is_public === true,
+                download_count: item.download_count ?? 0,
+                created_at: item.created_at || '',
+                updated_at: item.updated_at || '',
+            })));
+            page += 1;
+        } while (fetched < total && fetched > 0);
+
+        files.value = loadedFiles;
         return true;
     } catch (err: unknown) {
         if (!request.isCurrent()) return false;
