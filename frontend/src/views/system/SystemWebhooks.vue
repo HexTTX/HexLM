@@ -189,6 +189,8 @@ const selectedWebhookChannel = ref<WebhookChannelKey>("telegram");
 const selectedSavedWebhookChannelId = ref("");
 const savedWebhookChannels = ref<SavedWebhookChannel[]>([]);
 const webhookDeliveries = ref<WebhookDeliveryDTO[]>([]);
+const savedWebhookChannelsLoadError = ref(false);
+const webhookDeliveriesLoadError = ref(false);
 const selectedWebhookDeliveryId = ref("");
 const isAlertItemsExpanded = ref(true);
 const isWebhookTemplateSettingsExpanded = ref(false);
@@ -817,6 +819,8 @@ const mapWebhookChannelDTO = (
 const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
     selectedSavedWebhookChannelId.value = channel.id;
     selectedWebhookChannel.value = channel.provider;
+    webhookDeliveries.value = [];
+    webhookDeliveriesLoadError.value = false;
     selectedWebhookDeliveryId.value = "";
     webhookDeliveryDetailOpen.value = false;
     webhookTestError.value = "";
@@ -850,6 +854,7 @@ const startNewWebhookChannel = (provider: WebhookChannelKey) => {
     selectedWebhookDeliveryId.value = "";
     webhookDeliveryDetailOpen.value = false;
     webhookDeliveries.value = [];
+    webhookDeliveriesLoadError.value = false;
     webhookTestError.value = "";
     webhookFieldErrors.value = {};
     resetWebhookForm(provider);
@@ -870,12 +875,13 @@ const loadSavedWebhookChannels = async () => {
             );
 
         savedWebhookChannels.value = channels;
+        savedWebhookChannelsLoadError.value = false;
         const selected = channels[0];
         if (selected) {
             applyWebhookChannelToForm(selected);
         }
     } catch {
-        savedWebhookChannels.value = [];
+        savedWebhookChannelsLoadError.value = true;
     }
 };
 
@@ -1088,6 +1094,7 @@ const loadWebhookDeliveries = async (
     const channelID = selectedSavedWebhookChannelId.value;
     if (!channelID) {
         webhookDeliveries.value = [];
+        webhookDeliveriesLoadError.value = false;
         selectedWebhookDeliveryId.value = "";
         webhookDeliveryDetailOpen.value = false;
         return;
@@ -1101,6 +1108,7 @@ const loadWebhookDeliveries = async (
             },
         );
         webhookDeliveries.value = response.data.items;
+        webhookDeliveriesLoadError.value = false;
         if (
             options.selectFirst ||
             !selectedWebhookDeliveryId.value ||
@@ -1112,9 +1120,7 @@ const loadWebhookDeliveries = async (
                 response.data.items[0]?.delivery_id || "";
         }
     } catch {
-        webhookDeliveries.value = [];
-        selectedWebhookDeliveryId.value = "";
-        webhookDeliveryDetailOpen.value = false;
+        webhookDeliveriesLoadError.value = true;
     }
 };
 
@@ -1276,7 +1282,26 @@ onMounted(() => {
                                 </Select>
                             </div>
                             <div
-                                v-if="savedWebhookChannels.length === 0"
+                                v-if="savedWebhookChannelsLoadError"
+                                class="flex min-h-0 flex-1 items-center justify-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-4 text-center text-[11px] leading-4 text-destructive"
+                                data-testid="webhook-saved-channel-load-error"
+                            >
+                                <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+                                <span>渠道列表加载失败</span>
+                                <TooltipButton
+                                    label="重新加载渠道列表"
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-6 w-6 text-destructive hover:text-destructive"
+                                    data-testid="webhook-saved-channel-retry"
+                                    @click="void loadSavedWebhookChannels()"
+                                >
+                                    <RotateCcw class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                            </div>
+                            <div
+                                v-else-if="savedWebhookChannels.length === 0"
                                 class="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground"
                                 data-testid="webhook-saved-channel-empty"
                             >
@@ -2065,7 +2090,8 @@ onMounted(() => {
                                     class="h-6 w-6"
                                     :disabled="
                                         !selectedSavedWebhookChannelId ||
-                                        webhookDeliveries.length === 0
+                                        webhookDeliveries.length === 0 ||
+                                        webhookDeliveriesLoadError
                                     "
                                     data-testid="webhook-log-clear-button"
                                     @click="clearSelectedWebhookDeliveries"
@@ -2085,7 +2111,26 @@ onMounted(() => {
                                     {{ webhookTestError }}
                                 </div>
                                 <div
-                                    v-if="webhookDeliveries.length === 0"
+                                    v-if="webhookDeliveriesLoadError"
+                                    class="flex min-h-0 flex-1 items-center justify-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-4 text-center text-[11px] leading-4 text-destructive"
+                                    data-testid="webhook-delivery-load-error"
+                                >
+                                    <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+                                    <span>投递日志加载失败</span>
+                                    <TooltipButton
+                                        label="重新加载投递日志"
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-6 w-6 text-destructive hover:text-destructive"
+                                        data-testid="webhook-delivery-retry"
+                                        @click="void loadWebhookDeliveries({ selectFirst: true })"
+                                    >
+                                        <RotateCcw class="h-3.5 w-3.5" />
+                                    </TooltipButton>
+                                </div>
+                                <div
+                                    v-else-if="webhookDeliveries.length === 0"
                                     class="flex min-h-0 flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground"
                                     data-testid="webhook-log-empty"
                                 >

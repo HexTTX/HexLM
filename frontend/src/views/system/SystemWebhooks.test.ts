@@ -215,6 +215,47 @@ describe('SystemWebhooks', () => {
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
+  it('shows a retryable channel loading error instead of the saved-channel empty state', async () => {
+    mockedApiGet.mockRejectedValue(new Error('channel list unavailable'))
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-saved-channel-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
+
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    await wrapper.get('[data-testid="webhook-saved-channel-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-saved-channel-load-error"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('已有 Bark')
+  })
+
+  it('shows a retryable delivery loading error instead of the delivery empty state', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.reject(new Error('delivery list unavailable'))
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-delivery-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-log-empty"]').exists()).toBe(false)
+
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: structuredClone(deliveryPayload) })
+      return Promise.resolve({ data: structuredClone(listPayload) })
+    })
+    await wrapper.get('[data-testid="webhook-delivery-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-delivery-load-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="webhook-delivery-item-del_001"]').exists()).toBe(true)
+  })
+
   it('loads saved webhook channels in a bounded scroll area when present', async () => {
     mockedApiGet.mockResolvedValueOnce({ data: structuredClone(listPayload) })
     const wrapper = mount(SystemWebhooks)
