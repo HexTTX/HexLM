@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { menuItems } from '@/config/menu';
-import { getActiveChildMenuPath, getActiveParentMenu, needsAppFilterForPath } from '@/layout/navigation';
+import { getActiveChildMenuPath, getActiveParentMenu, getMobileEmptyAppToolbarMode, needsAppFilterForPath } from '@/layout/navigation';
 import { pageHeaderActionsClass, pageHeaderControlsClass } from '@/layout/pageActions';
 
 describe('layout navigation state', () => {
@@ -39,6 +39,47 @@ describe('layout navigation state', () => {
   it('shows the global app selector for agent ledger like agent audit', () => {
     expect(needsAppFilterForPath('/agent/audit')).toBe(true);
     expect(needsAppFilterForPath('/agent/ledger')).toBe(true);
+  });
+
+  it('collapses the user-profile mobile toolbar only when no application is selected', () => {
+    expect(getMobileEmptyAppToolbarMode('/license/users', null)).toBe('collapse');
+    expect(getMobileEmptyAppToolbarMode('/license/users', 'app-1')).toBe('default');
+  });
+
+  it('collapses the session-monitor mobile toolbar when no application is selected', () => {
+    expect(getMobileEmptyAppToolbarMode('/license/monitor', null)).toBe('collapse');
+  });
+
+  it('collapses every other requested mobile toolbar when no application is selected', () => {
+    [
+      '/license/cards',
+      '/license/compensations',
+      '/cloud/storage',
+      '/cloud/functions',
+      '/cloud/config',
+      '/cloud/push',
+      '/market/orders',
+      '/market/products',
+      '/market/promotions',
+      '/agent/audit',
+      '/agent/ledger',
+      '/agent/supply',
+      '/audit/sales',
+      '/audit/activations',
+      '/audit/script-errors',
+      '/docs/sdk',
+      '/docs/api',
+      '/system/settings',
+      '/system/changelog',
+      '/system/about',
+    ].forEach(routePath => {
+      expect(getMobileEmptyAppToolbarMode(routePath, null)).toBe('collapse');
+    });
+  });
+
+  it('keeps the operation-log mobile toolbar for a global action without an application', () => {
+    expect(getMobileEmptyAppToolbarMode('/audit/logs', null)).toBe('full-width-global-action');
+    expect(getMobileEmptyAppToolbarMode('/audit/logs', 'app-1')).toBe('default');
   });
 
   it('keeps page header action buttons visually grouped', () => {

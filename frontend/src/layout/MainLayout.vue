@@ -41,7 +41,7 @@ import {
   prefetchAdminRoute,
   type AdminRoutePrefetchPriority
 } from '@/lib/adminRoutePrefetch';
-import { getActiveChildMenuPath, getActiveParentMenu, needsAppFilterForPath } from '@/layout/navigation';
+import { getActiveChildMenuPath, getActiveParentMenu, getMobileEmptyAppToolbarMode, needsAppFilterForPath } from '@/layout/navigation';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 
@@ -60,6 +60,10 @@ watch(() => appStore.currentAppId, (currentAppId, previousAppId) => {
 // 需要显示应用筛选器的模块
 const needsAppFilter = computed(() => {
   return needsAppFilterForPath(route.path);
+});
+
+const mobileEmptyAppToolbarMode = computed(() => {
+  return getMobileEmptyAppToolbarMode(route.path, appStore.currentAppId);
 });
 
 // 当进入需要应用筛选的模块时，加载应用列表
@@ -379,7 +383,7 @@ const breadcrumbChain = computed(() => {
                 </TabsList>
               </Tabs>
               <!-- 右侧控件区域 -->
-              <div :class="cn(pageHeaderControlsClass, !needsAppFilter && 'sm:[&:has(#page-header-actions:empty)]:hidden xl:flex')">
+              <div :class="cn(pageHeaderControlsClass, mobileEmptyAppToolbarMode === 'collapse' && 'max-sm:hidden', mobileEmptyAppToolbarMode === 'full-width-global-action' && 'max-sm:[&:has(#app-filter-actions:empty)]:hidden', !needsAppFilter && 'sm:[&:has(#page-header-actions:empty)]:hidden xl:flex')">
                 <!-- 应用筛选器 -->
                 <div v-if="needsAppFilter" data-app-filter-row class="flex w-full max-w-full min-w-0 items-center gap-2 sm:flex-1 xl:w-auto xl:flex-none">
                   <div v-if="!appStore.loading && appStore.apps.length > 0" data-app-select-shell class="min-w-0 flex-1 xl:flex-none">
@@ -407,11 +411,11 @@ const breadcrumbChain = computed(() => {
                   <div v-else-if="appStore.loading" data-app-select-shell class="flex h-8 min-w-0 flex-1 items-center justify-center text-xs text-muted-foreground xl:w-36 xl:flex-none">
                     加载中...
                   </div>
-                  <div id="app-filter-actions" class="flex shrink-0 items-center gap-1.5 empty:hidden sm:hidden"></div>
+                  <div id="app-filter-actions" :class="cn('flex shrink-0 items-center gap-1.5 empty:hidden sm:hidden', mobileEmptyAppToolbarMode === 'full-width-global-action' && 'w-full')"></div>
                   <!-- 当没有应用时，不显示"暂无应用"文字，避免与空状态引导重复 -->
                 </div>
                 <!-- 页面自定义控件插槽 -->
-                <div id="page-header-actions" :class="cn(pageHeaderActionsClass, 'empty:hidden', !needsAppFilter && 'sm:flex-1 xl:flex-none')"></div>
+                <div id="page-header-actions" :class="cn(pageHeaderActionsClass, 'empty:hidden', mobileEmptyAppToolbarMode === 'full-width-global-action' && 'max-sm:hidden', !needsAppFilter && 'sm:flex-1 xl:flex-none')"></div>
               </div>
             </div>
           </div>

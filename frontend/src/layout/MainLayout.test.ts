@@ -243,6 +243,50 @@ describe('MainLayout', () => {
     expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalledTimes(1)
   })
 
+  it('collapses the mobile user-profile control row when no application exists', async () => {
+    mockedApiGet.mockResolvedValue({ data: [] })
+
+    const wrapper = await mountMainLayout()
+    const mobileControls = wrapper.get('#app-filter-actions').element.parentElement?.parentElement
+
+    expect(mobileControls?.classList).toContain('max-sm:hidden')
+  })
+
+  it('collapses the mobile session-monitor control row when no application exists', async () => {
+    routerMocks.route.path = '/license/monitor'
+    routerMocks.route.meta = { title: '会话监控' }
+    mockedApiGet.mockResolvedValue({ data: [] })
+
+    const wrapper = await mountMainLayout()
+    const mobileControls = wrapper.get('#app-filter-actions').element.parentElement?.parentElement
+
+    expect(mobileControls?.classList).toContain('max-sm:hidden')
+  })
+
+  it('keeps a full-width mobile operation-log action row when no application exists', async () => {
+    routerMocks.route.path = '/audit/logs'
+    routerMocks.route.meta = { title: '操作日志' }
+    mockedApiGet.mockResolvedValue({ data: [] })
+
+    const wrapper = await mountMainLayout()
+    const filterActions = wrapper.get('#app-filter-actions')
+    const mobileControls = filterActions.element.parentElement?.parentElement
+
+    expect(filterActions.classes()).toContain('w-full')
+    expect(mobileControls?.classList).not.toContain('max-sm:hidden')
+  })
+
+  it('hides the empty mobile operation-log page action row to keep the lower spacing aligned', async () => {
+    routerMocks.route.path = '/audit/logs'
+    routerMocks.route.meta = { title: '操作日志' }
+    mockedApiGet.mockResolvedValue({ data: [] })
+
+    const wrapper = await mountMainLayout()
+    const mobileControls = wrapper.get('#app-filter-actions').element.parentElement?.parentElement
+
+    expect(mobileControls?.classList).toContain('max-sm:[&:has(#app-filter-actions:empty)]:hidden')
+  })
+
   it('keeps tabs stacked while placing the app selector and commands on a compact desktop row', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
       matches: query === '(min-width: 640px) and (max-width: 1279px)',

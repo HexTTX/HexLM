@@ -1,6 +1,33 @@
 import type { MenuChildItem, MenuItem } from '@/config/menu';
 
 const dashboardManagedPrefixes = ['/apps/'];
+const mobileEmptyAppToolbarModes = new Map<string, Exclude<MobileEmptyAppToolbarMode, 'default'>>([
+  ['/license/users', 'collapse'],
+  ['/license/cards', 'collapse'],
+  ['/license/compensations', 'collapse'],
+  ['/license/monitor', 'collapse'],
+  ['/cloud/functions', 'collapse'],
+  ['/cloud/config', 'collapse'],
+  ['/cloud/push', 'collapse'],
+  ['/cloud/storage', 'collapse'],
+  ['/market/products', 'collapse'],
+  ['/market/promotions', 'collapse'],
+  ['/market/orders', 'collapse'],
+  ['/agent/supply', 'collapse'],
+  ['/agent/audit', 'collapse'],
+  ['/agent/ledger', 'collapse'],
+  ['/audit/sales', 'collapse'],
+  ['/audit/activations', 'collapse'],
+  ['/audit/script-errors', 'collapse'],
+  ['/audit/logs', 'full-width-global-action'],
+  ['/docs/sdk', 'collapse'],
+  ['/docs/api', 'collapse'],
+  ['/system/settings', 'collapse'],
+  ['/system/changelog', 'collapse'],
+  ['/system/about', 'collapse'],
+]);
+
+export type MobileEmptyAppToolbarMode = 'default' | 'collapse' | 'full-width-global-action';
 
 export function pathMatchesMenuPrefix(routePath: string, menuPath: string): boolean {
   return routePath === menuPath || routePath.startsWith(`${menuPath}/`);
@@ -35,4 +62,12 @@ export function needsAppFilterForPath(routePath: string): boolean {
          routePath === '/agent/supply' ||
          routePath === '/agent/audit' ||
          routePath === '/agent/ledger';
+}
+
+export function getMobileEmptyAppToolbarMode(routePath: string, currentAppId: string | null): MobileEmptyAppToolbarMode {
+  if (currentAppId) {
+    return 'default';
+  }
+
+  return mobileEmptyAppToolbarModes.get(routePath) ?? 'default';
 }
