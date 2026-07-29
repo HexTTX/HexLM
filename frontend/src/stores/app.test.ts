@@ -137,6 +137,29 @@ describe('useAppStore', () => {
     expect(store.installed).toBe(false)
   })
 
+  it('shares a pending install status check with concurrent callers', async () => {
+    let resolveInstallStatus!: (value: { data: { installed: boolean } }) => void
+    mockedPublicApiGet.mockReturnValueOnce(new Promise(resolve => {
+      resolveInstallStatus = resolve
+    }))
+    const store = useAppStore()
+    let secondResult: boolean | undefined
+
+    const firstCheck = store.checkInstalled()
+    const secondCheck = store.checkInstalled().then(result => {
+      secondResult = result
+      return result
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 120))
+    expect(secondResult).toBeUndefined()
+
+    resolveInstallStatus({ data: { installed: false } })
+    await expect(firstCheck).resolves.toBe(false)
+    await expect(secondCheck).resolves.toBe(false)
+    expect(mockedPublicApiGet).toHaveBeenCalledTimes(1)
+  })
+
   it('defaults install status to true when check fails and can reset cache', async () => {
     mockedPublicApiGet.mockRejectedValue(new Error('network error'))
     const store = useAppStore()

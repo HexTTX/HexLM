@@ -19,7 +19,7 @@ export const useAppStore = defineStore('app', () => {
 
     // 安装状态缓存
     const installed = ref<boolean | null>(null);
-    const checkingInstall = ref(false);
+    let installStatusPromise: Promise<boolean> | null = null;
 
     const getAppsCacheKey = () => {
         const userStore = useUserStore();
@@ -111,28 +111,28 @@ export const useAppStore = defineStore('app', () => {
     };
 
     // 检查安装状态（带缓存）
-    const checkInstalled = async (): Promise<boolean> => {
+    const checkInstalled = (): Promise<boolean> => {
         // 已缓存直接返回
         if (installed.value !== null) {
-            return installed.value;
+            return Promise.resolve(installed.value);
         }
-        // 正在检查中，等待结果
-        if (checkingInstall.value) {
-            // 简单轮询等待
-            await new Promise(resolve => setTimeout(resolve, 100));
-            return installed.value ?? true;
-        }
-        checkingInstall.value = true;
-        try {
-            const res = await publicApi.get('/api/install/status', { timeout: 5000 });
-            installed.value = res.data?.installed === true;
-            return installed.value;
-        } catch {
-            installed.value = true;
-            return true;
-        } finally {
-            checkingInstall.value = false;
-        }
+
+        if (installStatusPromise) return installStatusPromise;
+
+        installStatusPromise = (async () => {
+            try {
+                const res = await publicApi.get('/api/install/status', { timeout: 5000 });
+                installed.value = res.data?.installed === true;
+                return installed.value;
+            } catch {
+                installed.value = true;
+                return true;
+            } finally {
+                installStatusPromise = null;
+            }
+        })();
+
+        return installStatusPromise;
     };
 
     // 设置安装状态（安装完成后调用）
