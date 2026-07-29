@@ -68,6 +68,50 @@ func TestClientCloudPushServiceListFiltersTargetsTypeAndPagination(t *testing.T)
 	require.Equal(t, "push-all-old", result.Items[0].ID)
 }
 
+func TestClientCloudPushServiceListTreatsDeviceIDPatternCharactersLiterally(t *testing.T) {
+	db := setupClientCloudPushServiceTestDB(t)
+	service := NewClientCloudPushService(db)
+
+	pushes := []models.CloudPush{
+		{
+			ID:          "push-multi-device-target",
+			AppID:       "app-device-pattern",
+			UserID:      "admin",
+			Title:       "multi-device target",
+			Type:        "message",
+			TargetType:  "device",
+			TargetValue: "device-a,device-b",
+			Status:      models.CloudPushStatusSent,
+		},
+		{
+			ID:          "push-single-character-target",
+			AppID:       "app-device-pattern",
+			UserID:      "admin",
+			Title:       "single-character target",
+			Type:        "message",
+			TargetType:  "device",
+			TargetValue: "a,b",
+			Status:      models.CloudPushStatusSent,
+		},
+	}
+	require.NoError(t, db.Create(&pushes).Error)
+
+	for _, deviceID := range []string{"%", "_"} {
+		t.Run(deviceID, func(t *testing.T) {
+			result, err := service.List(ClientCloudPushListInput{
+				AppID:    "app-device-pattern",
+				UserID:   "user-device-pattern",
+				DeviceID: deviceID,
+				Page:     1,
+				PageSize: 20,
+			})
+			require.NoError(t, err)
+			require.Zero(t, result.Total)
+			require.Empty(t, result.Items)
+		})
+	}
+}
+
 func TestClientCloudPushServiceListUnreadOnlyAndReadState(t *testing.T) {
 	db := setupClientCloudPushServiceTestDB(t)
 	service := NewClientCloudPushService(db)

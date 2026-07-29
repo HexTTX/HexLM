@@ -221,8 +221,9 @@ func buildClientCloudPushCSVMatchClause(targetType string, value string) (string
 	}
 
 	normalizedColumn := "REPLACE(cloud_pushes.target_value, ' ', '')"
+	escapedValue := escapeClientCloudPushLikePattern(value)
 	clause := fmt.Sprintf(
-		"(cloud_pushes.target_type = ? AND (%s = ? OR %s LIKE ? OR %s LIKE ? OR %s LIKE ?))",
+		"(cloud_pushes.target_type = ? AND (%s = ? OR %s LIKE ? ESCAPE '\\' OR %s LIKE ? ESCAPE '\\' OR %s LIKE ? ESCAPE '\\'))",
 		normalizedColumn,
 		normalizedColumn,
 		normalizedColumn,
@@ -232,10 +233,19 @@ func buildClientCloudPushCSVMatchClause(targetType string, value string) (string
 	return clause, []interface{}{
 		targetType,
 		value,
-		value + ",%",
-		"%," + value,
-		"%," + value + ",%",
+		escapedValue + ",%",
+		"%," + escapedValue,
+		"%," + escapedValue + ",%",
 	}
+}
+
+func escapeClientCloudPushLikePattern(value string) string {
+	replacer := strings.NewReplacer(
+		"\\", "\\\\",
+		"%", "\\%",
+		"_", "\\_",
+	)
+	return replacer.Replace(value)
 }
 
 func clientCloudPushTargetsClient(push *models.CloudPush, userID string, deviceID string) bool {
