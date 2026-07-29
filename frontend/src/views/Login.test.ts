@@ -317,6 +317,40 @@ describe('Login', () => {
     expect(push).toHaveBeenCalledWith('/')
   })
 
+  it('navigates home before a delayed csrf token request settles', async () => {
+    let resolveCsrf: (value: { data: { csrf_token: string } }) => void = () => undefined
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockReturnValueOnce(new Promise(resolve => {
+        resolveCsrf = resolve
+      }))
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    try {
+      expect(useUserStore().token).toBe('access-token')
+      expect(push).toHaveBeenCalledWith('/')
+      expect(localStorage.getItem('csrf_token')).toBeNull()
+    } finally {
+      resolveCsrf({ data: { csrf_token: 'csrf-token' } })
+      await flushPromises()
+    }
+
+    expect(localStorage.getItem('csrf_token')).toBe('csrf-token')
+  })
+
   it('rejects empty required login fields before submitting', async () => {
     const wrapper = await mountLogin()
 
@@ -379,6 +413,30 @@ describe('Login', () => {
     expect(console.warn).toHaveBeenCalledWith('获取 CSRF token 失败', expect.any(Error))
     expect(push).toHaveBeenCalledWith('/')
     expect(wrapper.text()).not.toContain('登录失败')
+  })
+
+  it('shows a controlled error when navigation after login fails', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    push.mockResolvedValueOnce(new Error('navigation unavailable'))
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(console.error).toHaveBeenCalledWith('登录后导航失败', expect.any(Error))
+    expect(wrapper.text()).toContain('登录成功，但无法进入系统，请刷新后重试')
   })
 
   it('requires password change before navigating when login response asks for it', async () => {

@@ -188,20 +188,27 @@ const handleLogin = async () => {
     appStore.reset();
     userStore.setLogin(res.data.access_token, res.data.user, res.data.expires_in);
 
-    try {
-      const csrfRes = await authApi.get('/auth/csrf-token', { timeout: 5000 });
-      if (csrfRes.data.csrf_token) {
-        localStorage.setItem('csrf_token', csrfRes.data.csrf_token);
-      }
-    } catch (csrfErr) {
-      console.warn('获取 CSRF token 失败', csrfErr);
-    }
+    const csrfTokenPromise = authApi.get('/auth/csrf-token', { timeout: 5000 })
+      .then((csrfRes) => {
+        if (csrfRes.data.csrf_token) {
+          localStorage.setItem('csrf_token', csrfRes.data.csrf_token);
+        }
+      })
+      .catch((csrfErr) => {
+        console.warn('获取 CSRF token 失败', csrfErr);
+      });
+
     if (res.data.user?.force_password_change) {
+      await csrfTokenPromise;
       openForcePasswordDialog(password.value);
       return;
     }
 
-    router.push('/');
+    const navigationFailure = await router.push('/').catch((navigationErr) => navigationErr);
+    if (navigationFailure) {
+      console.error('登录后导航失败', navigationFailure);
+      error.value = '登录成功，但无法进入系统，请刷新后重试';
+    }
   } catch (e: unknown) {
     console.error(e);
     error.value = getErrorMessage(e, '登录失败，请检查网络');
