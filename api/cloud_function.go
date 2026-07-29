@@ -393,6 +393,15 @@ func RunCloudFunction(c *gin.Context) {
 
 	if err != nil {
 		logCloudFunctionResourceRejection(c, item, err)
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_function",
+			Action:   "run",
+			TargetID: item.ID,
+			Detail:   "运行云函数失败: " + item.Name,
+			Success:  false,
+			Error:    err.Error(),
+		})
 		payload := cloudFunctionErrorPayload(err)
 		payload["success"] = false
 		payload["duration"] = fmt.Sprintf("%dms", duration.Milliseconds())
