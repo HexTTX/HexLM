@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,14 @@ type ClientCloudPushService struct {
 func NewClientCloudPushService(db ...*gorm.DB) *ClientCloudPushService {
 	selectedDB := selectServiceDB(db...)
 	return &ClientCloudPushService{db: selectedDB}
+}
+
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *ClientCloudPushService) WithContext(ctx context.Context) *ClientCloudPushService {
+	if ctx == nil {
+		return s
+	}
+	return &ClientCloudPushService{db: s.db.WithContext(ctx)}
 }
 
 type ClientCloudPushListInput struct {

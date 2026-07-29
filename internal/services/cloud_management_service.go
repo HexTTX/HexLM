@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"time"
 
 	"hexlm/database/models"
@@ -90,6 +91,14 @@ type CloudManagementService struct {
 func NewCloudManagementService(db ...*gorm.DB) *CloudManagementService {
 	selectedDB := selectServiceDB(db...)
 	return &CloudManagementService{db: selectedDB}
+}
+
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *CloudManagementService) WithContext(ctx context.Context) *CloudManagementService {
+	if ctx == nil {
+		return s
+	}
+	return &CloudManagementService{db: s.db.WithContext(ctx)}
 }
 
 // ListCloudConfigs 查询云配置列表。

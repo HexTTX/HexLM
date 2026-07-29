@@ -43,7 +43,7 @@ func GetCloudConfigs(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().CloudManagement().ListCloudConfigs(userID, services.CloudConfigFilters{
+	result, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudConfigs(userID, services.CloudConfigFilters{
 		AppID:   appID,
 		Status:  status,
 		Keyword: keyword,
@@ -61,7 +61,7 @@ func GetCloudConfigStats(c *gin.Context) {
 	appID := c.Query("app_id")
 	userID, _ := getUserID(c)
 
-	stats, err := serviceProvider().CloudManagement().GetCloudConfigStats(userID, appID)
+	stats, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetCloudConfigStats(userID, appID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
@@ -79,7 +79,7 @@ func GetCloudConfig(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	item, err := serviceProvider().CloudManagement().GetCloudConfigForUser(id, userID)
+	item, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetCloudConfigForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "配置不存在"})
 		return
@@ -130,7 +130,7 @@ func CreateCloudConfig(c *gin.Context) {
 		Version:     1,
 	}
 
-	if err := serviceProvider().CloudManagement().CreateCloudConfig(&item); err != nil {
+	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudConfig(&item); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -151,7 +151,7 @@ func UpdateCloudConfig(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudConfigForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "配置不存在"})
@@ -190,7 +190,7 @@ func DeleteCloudConfig(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudConfigForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "配置不存在"})
@@ -232,7 +232,7 @@ func ClientGetCloudConfigs(c *gin.Context) {
 	// 支持按 key 查询单个配置
 	key := c.Query("key")
 
-	configs, err := serviceProvider().CloudManagement().ListActiveClientCloudConfigs(app.AppID, key)
+	configs, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListActiveClientCloudConfigs(app.AppID, key)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
@@ -265,7 +265,7 @@ func ClientGetCloudConfigByKey(c *gin.Context) {
 		return
 	}
 
-	cfg, err := serviceProvider().CloudManagement().GetActiveClientCloudConfigByKey(app.AppID, key)
+	cfg, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetActiveClientCloudConfigByKey(app.AppID, key)
 	if err != nil {
 		kit.NotFound(c, "配置不存在")
 		return

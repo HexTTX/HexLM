@@ -54,7 +54,7 @@ func ClientGetCloudPushes(c *gin.Context) {
 		pageSize = 20
 	}
 
-	result, err := serviceProvider().ClientCloudPush().List(services.ClientCloudPushListInput{
+	result, err := serviceProvider().ClientCloudPush().WithContext(c.Request.Context()).List(services.ClientCloudPushListInput{
 		AppID:      app.AppID,
 		UserID:     user.UserID,
 		DeviceID:   getSessionDeviceID(session, user),
@@ -98,7 +98,7 @@ func ClientReadCloudPush(c *gin.Context) {
 	if session != nil {
 		sessionID = session.SessionID
 	}
-	result, err := serviceProvider().ClientCloudPush().MarkRead(services.ClientCloudPushReadInput{
+	result, err := serviceProvider().ClientCloudPush().WithContext(c.Request.Context()).MarkRead(services.ClientCloudPushReadInput{
 		AppID:     app.AppID,
 		UserID:    user.UserID,
 		DeviceID:  getSessionDeviceID(session, user),

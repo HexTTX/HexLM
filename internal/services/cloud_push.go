@@ -27,6 +27,8 @@ var (
 type CloudPushScheduler struct {
 	ticker   *time.Ticker
 	stopChan chan struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
 // CloudPushDispatchService 管理云推送定时扫描与派发 DB 访问。
@@ -39,12 +41,27 @@ func NewCloudPushDispatchService(db ...*gorm.DB) *CloudPushDispatchService {
 	return &CloudPushDispatchService{db: selectServiceDB(db...)}
 }
 
+// WithContext returns a service whose database work honors the supplied request context.
+func (s *CloudPushDispatchService) WithContext(ctx context.Context) *CloudPushDispatchService {
+	if ctx == nil {
+		return s
+	}
+	return &CloudPushDispatchService{db: s.db.WithContext(ctx)}
+}
+
 func StartCloudPushScheduler() {
+	ctx, cancel := context.WithCancel(context.Background())
 	scheduler := &CloudPushScheduler{
 		ticker:   time.NewTicker(CloudPushCheckInterval),
 		stopChan: make(chan struct{}),
+		ctx:      ctx,
+		cancel:   cancel,
 	}
-	if !serviceSchedulerWaits.begin("cloud_push", func() { close(scheduler.stopChan) }) {
+	if !serviceSchedulerWaits.begin("cloud_push", func() {
+		cancel()
+		close(scheduler.stopChan)
+	}) {
+		cancel()
 		kit.SugaredLogger.Warn("cloud push scheduler already running")
 		return
 	}
@@ -66,6 +83,7 @@ func WaitCloudPushScheduler(ctx context.Context) error {
 
 func (s *CloudPushScheduler) run() {
 	defer func() {
+		s.cancel()
 		if r := recover(); r != nil {
 			s.handlePanic(r)
 		}
@@ -80,7 +98,7 @@ func (s *CloudPushScheduler) run() {
 				return
 			default:
 			}
-			if err := ProcessDueCloudPushes(); err != nil {
+			if err := ProcessDueCloudPushesWithContext(s.ctx); err != nil {
 				kit.SugaredLogger.Error("failed to process scheduled cloud pushes: %v", err)
 			}
 		case <-s.stopChan:
@@ -103,7 +121,12 @@ func (s *CloudPushScheduler) handlePanic(r interface{}) {
 }
 
 func ProcessDueCloudPushes() error {
-	return NewCloudPushDispatchService().ProcessDueCloudPushes()
+	return ProcessDueCloudPushesWithContext(context.Background())
+}
+
+// ProcessDueCloudPushesWithContext processes due cloud pushes with an explicitly owned context.
+func ProcessDueCloudPushesWithContext(ctx context.Context) error {
+	return NewCloudPushDispatchService().WithContext(ctx).ProcessDueCloudPushes()
 }
 
 // ProcessDueCloudPushes 处理到期云推送任务。
@@ -143,7 +166,12 @@ func (s *CloudPushDispatchService) ProcessDueCloudPushes() error {
 }
 
 func DispatchCloudPushByID(id string) (int64, error) {
-	return NewCloudPushDispatchService().DispatchCloudPushByID(id)
+	return DispatchCloudPushByIDWithContext(context.Background(), id)
+}
+
+// DispatchCloudPushByIDWithContext dispatches a cloud push with an explicitly owned context.
+func DispatchCloudPushByIDWithContext(ctx context.Context, id string) (int64, error) {
+	return NewCloudPushDispatchService().WithContext(ctx).DispatchCloudPushByID(id)
 }
 
 // DispatchCloudPushByID 按 ID 派发云推送。

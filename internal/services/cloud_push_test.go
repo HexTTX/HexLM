@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -172,4 +173,32 @@ func TestCloudPushSchedulerHandlePanicSendsAlert(t *testing.T) {
 		defer capture.mu.Unlock()
 		return len(capture.payloads) == 1 && capture.payloads[0].Title == "cloud push scheduler panic"
 	}, time.Second, 2*time.Millisecond)
+}
+
+func TestCloudPushSchedulerCancelsOwnedContextOnStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ticker := time.NewTicker(time.Hour)
+	scheduler := &CloudPushScheduler{
+		ticker:   ticker,
+		stopChan: make(chan struct{}),
+		ctx:      ctx,
+		cancel:   cancel,
+	}
+
+	done := make(chan struct{})
+	go func() {
+		scheduler.run()
+		close(done)
+	}()
+
+	close(scheduler.stopChan)
+	require.Eventually(t, func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, time.Second, time.Millisecond)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
 }

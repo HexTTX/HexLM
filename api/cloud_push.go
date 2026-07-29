@@ -43,7 +43,7 @@ func GetCloudPushes(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().CloudManagement().ListCloudPushes(userID, services.CloudPushFilters{
+	result, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudPushes(userID, services.CloudPushFilters{
 		AppID:  appID,
 		Status: status,
 	}, page, pageSize)
@@ -60,7 +60,7 @@ func GetCloudPushStats(c *gin.Context) {
 	appID := c.Query("app_id")
 	userID, _ := getUserID(c)
 
-	stats, err := serviceProvider().CloudManagement().GetCloudPushStats(userID, appID)
+	stats, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetCloudPushStats(userID, appID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
@@ -121,7 +121,7 @@ func CreateCloudPush(c *gin.Context) {
 		}
 	}
 
-	if err := serviceProvider().CloudManagement().CreateCloudPush(&item); err != nil {
+	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudPush(&item); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -142,7 +142,8 @@ func SendCloudPush(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	item, err := serviceProvider().CloudManagement().GetCloudPushForUser(id, userID)
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
+	item, err := cloudService.GetCloudPushForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
 		return
@@ -153,7 +154,7 @@ func SendCloudPush(c *gin.Context) {
 		return
 	}
 
-	targetCount, err := services.DispatchCloudPushByID(item.ID)
+	targetCount, err := services.NewCloudPushDispatchService(serviceProvider().DB()).WithContext(c.Request.Context()).DispatchCloudPushByID(item.ID)
 	if err != nil {
 		if errors.Is(err, services.ErrCloudPushStatusInvalid) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "推送状态不允许发送"})
@@ -198,7 +199,7 @@ func CancelCloudPush(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudPushForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
@@ -242,7 +243,7 @@ func DeleteCloudPush(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudPushForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})
@@ -277,7 +278,7 @@ func RetryCloudPush(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudPushForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "推送不存在"})

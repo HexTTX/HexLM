@@ -145,7 +145,7 @@ func GetCloudFunctions(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().CloudManagement().ListCloudFunctions(userID, services.CloudFunctionFilters{
+	result, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudFunctions(userID, services.CloudFunctionFilters{
 		AppID:  appID,
 		Status: status,
 	}, page, pageSize)
@@ -162,7 +162,7 @@ func GetCloudFunctionStats(c *gin.Context) {
 	appID := c.Query("app_id")
 	userID, _ := getUserID(c)
 
-	stats, err := serviceProvider().CloudManagement().GetCloudFunctionStats(userID, appID)
+	stats, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetCloudFunctionStats(userID, appID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
@@ -226,7 +226,7 @@ func CreateCloudFunction(c *gin.Context) {
 		Status:        status,
 	}
 
-	if err := serviceProvider().CloudManagement().CreateCloudFunction(&item); err != nil {
+	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudFunction(&item); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -247,7 +247,7 @@ func UpdateCloudFunction(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
@@ -299,7 +299,7 @@ func DeleteCloudFunction(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
@@ -334,7 +334,7 @@ func RunCloudFunction(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
@@ -516,7 +516,7 @@ func UpdateCloudFunctionStatus(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudFunctionForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "云函数不存在"})
