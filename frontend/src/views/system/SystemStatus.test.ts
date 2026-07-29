@@ -308,9 +308,9 @@ describe('SystemStatus', () => {
     expect(wrapper.get('[data-testid="mobile-status-account-card"]').text()).toContain('legacy@example.test')
   })
 
-  it('opens the current profile and logs out from the mobile account card', async () => {
+  it('opens the current profile and clears mobile session when logout remains pending', async () => {
     setupUser('agent')
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    const fetchMock = vi.fn().mockImplementation(() => new Promise(() => undefined))
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = await mountSystemStatus()
 

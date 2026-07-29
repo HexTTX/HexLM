@@ -248,8 +248,9 @@ describe('AgentLayout', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/dashboard')
   })
 
-  it('logs out with csrf header then clears agent user and app state', async () => {
+  it('clears local agent session when the logout request remains pending', async () => {
     localStorage.setItem('csrf_token', 'agent-csrf')
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise(() => undefined)))
     const wrapper = await mountAgentLayout()
     const userStore = useUserStore()
     const appStore = useAppStore()

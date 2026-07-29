@@ -34,6 +34,7 @@ import Profile from '@/views/Profile.vue';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { cn } from '@/lib/utils';
+import { requestServerLogout } from '@/lib/session';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 
@@ -74,28 +75,12 @@ watch(() => route.path, (path) => {
   lastNonProfilePath.value = path;
 }, { immediate: true });
 
-const handleLogout = async () => {
-  try {
-    if (userStore.token) {
-      const csrfToken = localStorage.getItem('csrf_token');
-      await fetch('/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${userStore.token}`,
-          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-        },
-        body: JSON.stringify({}),
-      });
-    }
-  } catch (error) {
-    console.error('Logout request failed:', error);
-  } finally {
-    userStore.logout();
-    appStore.reset();
-    router.push('/login');
-  }
+const handleLogout = () => {
+  if (userStore.token) requestServerLogout(userStore.token);
+
+  userStore.logout();
+  appStore.reset();
+  router.push('/login');
 };
 
 const toggleCollapse = () => {

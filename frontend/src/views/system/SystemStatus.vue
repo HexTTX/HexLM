@@ -12,6 +12,7 @@ import { useToast } from '@/composables/useToast';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { useRouter } from 'vue-router';
+import { requestServerLogout } from '@/lib/session';
 import {
     Select,
     SelectContent,
@@ -214,28 +215,12 @@ const openCurrentProfile = () => {
     router.push(isAgent.value ? '/agent-portal/profile' : '/profile');
 };
 
-const handleMobileLogout = async () => {
-    try {
-        if (userStore.token) {
-            const csrfToken = localStorage.getItem('csrf_token');
-            await fetch('/auth/logout', {
-                method: 'POST',
-                credentials: 'include',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${userStore.token}`,
-                    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-                },
-                body: JSON.stringify({}),
-            });
-        }
-    } catch (error) {
-        console.error('Logout request failed:', error);
-    } finally {
-        userStore.logout();
-        appStore.reset();
-        router.push('/login');
-    }
+const handleMobileLogout = () => {
+    if (userStore.token) requestServerLogout(userStore.token);
+
+    userStore.logout();
+    appStore.reset();
+    router.push('/login');
 };
 
 // 更新时间

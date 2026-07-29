@@ -440,8 +440,9 @@ describe('MainLayout', () => {
     expect(routerMocks.push).toHaveBeenCalledWith('/dashboard/overview')
   })
 
-  it('logs out with csrf header then clears user and app state', async () => {
+  it('clears local session when the logout request remains pending', async () => {
     localStorage.setItem('csrf_token', 'csrf-1')
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise(() => undefined)))
     const wrapper = await mountMainLayout()
     const userStore = useUserStore()
     const appStore = useAppStore()
