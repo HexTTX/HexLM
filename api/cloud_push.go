@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -116,7 +116,7 @@ func CreateCloudPush(c *gin.Context) {
 	}
 
 	if req.ScheduledAt != "" {
-		if t, err := time.Parse("2006-01-02 15:04:05", req.ScheduledAt); err == nil {
+		if t, err := biztime.ParseBizDateTime(req.ScheduledAt); err == nil {
 			item.ScheduledAt = &t
 		}
 	}

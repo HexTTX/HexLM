@@ -2364,7 +2364,7 @@ func BuildApiDocs() gin.H {
 					{"name": "type", "type": "string", "required": false, "desc": "推送类型，支持 notification/message/command"},
 					{"name": "target_type", "type": "string", "required": true, "desc": "目标类型，支持 all/user/device/tag"},
 					{"name": "target_value", "type": "string", "required": false, "desc": "目标值，多个值使用逗号分隔"},
-					{"name": "scheduled_at", "type": "string", "required": false, "desc": "定时发送时间，格式 2006-01-02 15:04:05"},
+					{"name": "scheduled_at", "type": "string", "required": false, "desc": "定时发送时间，格式 2006-01-02 15:04:05，按 Asia/Shanghai 业务时区解释"},
 				}), `{"id":"push_001","app_id":"app_001","title":"版本更新提醒","content":"请升级到 3.2.0","data":"{\"version\":\"3.2.0\"}","type":"notification","target_type":"all","target_value":"","status":"pending","scheduled_at":"2026-04-21T12:00:00Z","sent_at":null,"total_count":0,"success_count":0,"fail_count":0,"read_count":0,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}`),
 				endpoint("POST", "/api/v1/cloud/pushes/:id/send", "立即发送云推送", "对待发送状态的推送执行实际下发", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"推送成功","target_count":128}`),
 				endpoint("POST", "/api/v1/cloud/pushes/:id/cancel", "取消云推送", "将待发送推送标记为已取消", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已取消"}`),
