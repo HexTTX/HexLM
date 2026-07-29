@@ -1119,23 +1119,39 @@ const loadWebhookDeliveries = async (
     }
 
     try {
-        const response = await api.get<SystemWebhookDeliveryListResponse>(
-            "system/webhook-deliveries",
-            {
-                params: { page: 1, page_size: 20, channel_id: channelID },
-            },
-        );
-        webhookDeliveries.value = response.data.items;
+        const deliveries: WebhookDeliveryDTO[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
+
+        do {
+            const response = await api.get<SystemWebhookDeliveryListResponse>(
+                "system/webhook-deliveries",
+                {
+                    params: { page, page_size: 20, channel_id: channelID },
+                },
+            );
+            const items = response.data.items;
+            total = response.data.total;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error("webhook delivery page returned no items");
+            }
+            deliveries.push(...items);
+            page += 1;
+        } while (fetched < total && fetched > 0);
+
+        webhookDeliveries.value = deliveries;
         webhookDeliveriesLoadError.value = false;
         if (
             options.selectFirst ||
             !selectedWebhookDeliveryId.value ||
-            !response.data.items.some(
+            !deliveries.some(
                 (item) => item.delivery_id === selectedWebhookDeliveryId.value,
             )
         ) {
             selectedWebhookDeliveryId.value =
-                response.data.items[0]?.delivery_id || "";
+                deliveries[0]?.delivery_id || "";
         }
     } catch {
         webhookDeliveriesLoadError.value = true;

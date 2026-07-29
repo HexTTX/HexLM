@@ -324,6 +324,40 @@ describe('SystemWebhooks', () => {
     expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_101/test')
   })
 
+  it('loads every delivery page so a later failed delivery can be replayed', async () => {
+    const firstPageItems = Array.from({ length: 20 }, (_, index) => ({
+      ...structuredClone(deliveryPayload.items[0]),
+      delivery_id: `del_${index + 1}`
+    }))
+    const laterFailedDelivery = {
+      ...structuredClone(deliveryPayload.items[0]),
+      delivery_id: 'del_021',
+      status: 'failed',
+      response_status: 500,
+      error_message: 'upstream failure'
+    }
+    mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
+      if (url === 'system/webhooks') return Promise.resolve({ data: structuredClone(listPayload) })
+      if (config?.params?.page === 1) return Promise.resolve({ data: { total: 21, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 21, items: [laterFailedDelivery] } })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { page: 1, page_size: 20, channel_id: 'wh_existing' }
+    })
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhook-deliveries', {
+      params: { page: 2, page_size: 20, channel_id: 'wh_existing' }
+    })
+    await wrapper.get('[data-testid="webhook-delivery-item-del_021"]').trigger('click')
+    await flushAsyncComponents()
+    await wrapper.get('[data-testid="webhook-delivery-replay-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhook-deliveries/del_021/replay')
+  })
+
   it('persists the selected webhook channel and displays the returned item', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()
