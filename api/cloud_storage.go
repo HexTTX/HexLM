@@ -125,29 +125,45 @@ func DeleteCloudStorageFile(c *gin.Context) {
 					zap.String("path_status", "unsafe"),
 				)
 			}
-			_ = cloudService.DeleteCloudStorageFile(item)
-			recordSuccessfulAdminOperation(c, adminOperationAuditInput{
-				AppID:    item.AppID,
-				Module:   "cloud_storage",
-				Action:   "delete",
-				TargetID: item.ID,
-				Detail:   "删除云存储: " + item.Name,
-			})
-			c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
-			return
-		}
-		if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
+		} else if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
 			if kit.Logger != nil {
-				kit.Logger.Warn("删除云存储文件失败，继续删除数据库记录",
+				kit.Logger.Error("删除云存储文件失败",
 					zap.String("cloud_storage_id", item.ID),
 					zap.String("path_status", "safe"),
 					zap.String("error_type", classifyFileOperationError(err)),
 				)
 			}
+			recordAdminOperation(c, adminOperationAuditInput{
+				AppID:    item.AppID,
+				Module:   "cloud_storage",
+				Action:   "delete",
+				TargetID: item.ID,
+				Detail:   "删除云存储失败: " + item.Name,
+				Error:    "file_remove_failed",
+			})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件失败"})
+			return
 		}
 	}
 
-	_ = cloudService.DeleteCloudStorageFile(item)
+	if err := cloudService.DeleteCloudStorageFile(item); err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("删除云存储索引失败",
+				zap.String("cloud_storage_id", item.ID),
+				zap.Error(err),
+			)
+		}
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_storage",
+			Action:   "delete",
+			TargetID: item.ID,
+			Detail:   "删除云存储失败: " + item.Name,
+			Error:    "index_delete_failed",
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除记录失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
 		Module:   "cloud_storage",

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -144,6 +145,89 @@ func TestDeleteCloudStorageFileDoesNotRemovePathOutsideStorageRoot(t *testing.T)
 	var count int64
 	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&count).Error)
 	require.Zero(t, count)
+}
+
+func TestDeleteCloudStorageFileDoesNotReportSuccessWhenPhysicalDeleteFails(t *testing.T) {
+	env := setupCloudStorageAPITestEnv(t)
+	storageDir := filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "assets", "non-empty")
+	require.NoError(t, os.MkdirAll(storageDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(storageDir, "child.txt"), []byte("keep"), 0600))
+
+	item := models.CloudStorage{
+		ID:       "storage-physical-delete-failure",
+		UserID:   env.ownerID,
+		AppID:    "app-cloud-storage",
+		Name:     "non-empty",
+		Path:     "apps/app-cloud-storage/assets/non-empty",
+		Category: "document",
+	}
+	require.NoError(t, env.db.Create(&item).Error)
+
+	response := invokeHandler(t, DeleteCloudStorageFile, http.MethodDelete, "/cloud/storage/"+item.ID, nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+		c.Params = gin.Params{{Key: "id", Value: item.ID}}
+	})
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.DirExists(t, storageDir)
+	require.FileExists(t, filepath.Join(storageDir, "child.txt"))
+
+	var remaining, successfulAudits, failedAudits int64
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, true).Count(&successfulAudits).Error)
+	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, false).Count(&failedAudits).Error)
+	require.EqualValues(t, 1, remaining)
+	require.Zero(t, successfulAudits)
+	require.EqualValues(t, 1, failedAudits)
+}
+
+func TestDeleteCloudStorageFileDoesNotReportSuccessWhenIndexDeleteFails(t *testing.T) {
+	env := setupCloudStorageAPITestEnv(t)
+	storagePath := filepath.Join(env.storageRoot, "apps", "app-cloud-storage", "assets", "delete-failure.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(storagePath), 0755))
+	require.NoError(t, os.WriteFile(storagePath, []byte("remove"), 0600))
+
+	item := models.CloudStorage{
+		ID:       "storage-index-delete-failure",
+		UserID:   env.ownerID,
+		AppID:    "app-cloud-storage",
+		Name:     "delete-failure.txt",
+		Path:     "apps/app-cloud-storage/assets/delete-failure.txt",
+		Category: "document",
+	}
+	require.NoError(t, env.db.Create(&item).Error)
+	failNextDelete := true
+	require.NoError(t, env.db.Callback().Delete().Before("gorm:delete").Register("test:fail-first-cloud-storage-index-delete", func(tx *gorm.DB) {
+		if failNextDelete {
+			failNextDelete = false
+			tx.AddError(errors.New("forced cloud storage index deletion failure"))
+		}
+	}))
+
+	response := invokeHandler(t, DeleteCloudStorageFile, http.MethodDelete, "/cloud/storage/"+item.ID, nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+		c.Params = gin.Params{{Key: "id", Value: item.ID}}
+	})
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.NoFileExists(t, storagePath)
+
+	var remaining, successfulAudits, failedAudits int64
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, true).Count(&successfulAudits).Error)
+	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, false).Count(&failedAudits).Error)
+	require.EqualValues(t, 1, remaining)
+	require.Zero(t, successfulAudits)
+	require.EqualValues(t, 1, failedAudits)
+
+	retryResponse := invokeHandler(t, DeleteCloudStorageFile, http.MethodDelete, "/cloud/storage/"+item.ID, nil, func(c *gin.Context) {
+		c.Set("user_id", env.ownerID)
+		c.Params = gin.Params{{Key: "id", Value: item.ID}}
+	})
+	require.Equal(t, http.StatusOK, retryResponse.Code)
+
+	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, true).Count(&successfulAudits).Error)
+	require.Zero(t, remaining)
+	require.EqualValues(t, 1, successfulAudits)
 }
 
 func TestSyncCloudStorageStoresOnlySafeRelativePaths(t *testing.T) {
