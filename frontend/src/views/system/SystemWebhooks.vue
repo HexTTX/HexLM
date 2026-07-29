@@ -222,6 +222,7 @@ const defaultWebhookRetryPolicy = () => ({
     maxRetryDelaySeconds: 0,
 });
 const webhookRetryPolicy = ref(defaultWebhookRetryPolicy());
+const webhookChannelPageSize = 100;
 
 const defaultWebhookChannel: WebhookChannel = {
     key: "telegram",
@@ -862,17 +863,34 @@ const startNewWebhookChannel = (provider: WebhookChannelKey) => {
 
 const loadSavedWebhookChannels = async () => {
     try {
-        const response = await api.get<SystemWebhookChannelListResponse>(
-            "system/webhooks",
-            {
-                params: { page: 1, page_size: 100 },
-            },
-        );
-        const channels = response.data.items
-            .map(mapWebhookChannelDTO)
-            .filter(
-                (channel): channel is SavedWebhookChannel => channel !== null,
+        const channels: SavedWebhookChannel[] = [];
+        let page = 1;
+        let total = 0;
+        let fetched = 0;
+
+        do {
+            const response = await api.get<SystemWebhookChannelListResponse>(
+                "system/webhooks",
+                {
+                    params: { page, page_size: webhookChannelPageSize },
+                },
             );
+            const items = response.data.items;
+            total = response.data.total;
+            fetched += items.length;
+            if (items.length === 0 && fetched < total) {
+                throw new Error("webhook channel page returned no items");
+            }
+            channels.push(
+                ...items
+                    .map(mapWebhookChannelDTO)
+                    .filter(
+                        (channel): channel is SavedWebhookChannel =>
+                            channel !== null,
+                    ),
+            );
+            page += 1;
+        } while (fetched < total && fetched > 0);
 
         savedWebhookChannels.value = channels;
         savedWebhookChannelsLoadError.value = false;

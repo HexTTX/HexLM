@@ -234,6 +234,18 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-saved-channel-item-wh_existing"]').text()).toContain('已有 Bark')
   })
 
+  it('shows a retryable channel loading error when a non-final page is unexpectedly empty', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      return Promise.resolve({ data: { total: 101, items: [] } })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="webhook-saved-channel-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="webhook-saved-channel-empty"]').exists()).toBe(false)
+  })
+
   it('shows a retryable delivery loading error instead of the delivery empty state', async () => {
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') return Promise.reject(new Error('delivery list unavailable'))
@@ -275,6 +287,41 @@ describe('SystemWebhooks', () => {
     expect(savedItem.text()).toContain('已有 Bark')
     expect(savedItem.text()).toContain('Bark')
     expect(savedItem.attributes('aria-pressed')).toBe('true')
+  })
+
+  it('loads every saved webhook channel page so the 101st channel remains manageable', async () => {
+    const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
+      ...structuredClone(listPayload.items[0]),
+      channel_id: `wh_${index + 1}`,
+      name: `渠道 ${index + 1}`,
+      sort_order: index
+    }))
+    const secondPageItem = {
+      ...structuredClone(listPayload.items[0]),
+      channel_id: 'wh_101',
+      name: '第 101 条渠道',
+      sort_order: 100
+    }
+    let channelRequestCount = 0
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'system/webhook-deliveries') return Promise.resolve({ data: { total: 0, items: [] } })
+      channelRequestCount += 1
+      if (channelRequestCount === 1) return Promise.resolve({ data: { total: 101, items: firstPageItems } })
+      return Promise.resolve({ data: { total: 101, items: [secondPageItem] } })
+    })
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 1, page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('system/webhooks', { params: { page: 2, page_size: 100 } })
+    const laterChannel = wrapper.get('[data-testid="webhook-saved-channel-item-wh_101"]')
+    expect(laterChannel.text()).toContain('第 101 条渠道')
+
+    await laterChannel.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="webhook-config-inline-test-button"]').trigger('click')
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/webhooks/wh_101/test')
   })
 
   it('persists the selected webhook channel and displays the returned item', async () => {
