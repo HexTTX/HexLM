@@ -62,6 +62,7 @@ func setupCloudStorageAPITestEnv(t *testing.T) *cloudStorageAPITestEnv {
 		&models.CloudStorage{},
 		&models.OperationLog{},
 	))
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
 	core.DB = db
 
 	storageRoot := filepath.Join(t.TempDir(), "storage")

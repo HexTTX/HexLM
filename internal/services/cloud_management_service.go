@@ -424,6 +424,46 @@ func (s *CloudManagementService) CreateCloudStorageFile(item *models.CloudStorag
 	return s.db.Create(item).Error
 }
 
+// EnsureCloudStorageFile creates a file index once or restores its soft-deleted record.
+func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorage) (bool, error) {
+	result := s.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "app_id"}, {Name: "path"}},
+		DoNothing: true,
+	}).Create(item)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 1 {
+		return true, nil
+	}
+
+	var existing models.CloudStorage
+	if err := s.db.Unscoped().
+		Where("user_id = ? AND app_id = ? AND path = ?", item.UserID, item.AppID, item.Path).
+		First(&existing).Error; err != nil {
+		return false, err
+	}
+	if !existing.DeletedAt.Valid {
+		return false, nil
+	}
+
+	updates := map[string]interface{}{
+		"name":       item.Name,
+		"type":       item.Type,
+		"size":       item.Size,
+		"hash":       item.Hash,
+		"category":   item.Category,
+		"deleted_at": nil,
+	}
+	result = s.db.Unscoped().Model(&models.CloudStorage{}).
+		Where("id = ? AND deleted_at IS NOT NULL", existing.ID).
+		Updates(updates)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
 // ListCloudStorageByApp 查询指定所有者和应用的云存储记录，用于本地文件同步。
 func (s *CloudManagementService) ListCloudStorageByApp(userID, appID string) ([]models.CloudStorage, error) {
 	var items []models.CloudStorage

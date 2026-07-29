@@ -59,8 +59,7 @@ Upgrade Flow). Backups are best-effort and never block startup.
 `migrations/<driver>/000001_baseline.sql` captures the initial schema.
 `000002_unique_order_payment_no.sql` is the first incremental migration and is
 present for SQLite, MySQL, and PostgreSQL. The current latest migration is
-`000006_client_config_nonces.sql`, which adds the `client_config_nonces` table,
-its composite `(app_id, nonce_hash)` unique index, and the expiration index for
-replay-protection cleanup. Add `000007_*.sql` for the next destructive or
-constraint migration, keeping the sequence and checksums aligned across
-supported drivers.
+`000019_cloud_storage_unique_index.sql`, which removes duplicate cloud-storage
+rows and adds the `(user_id, app_id, path)` unique index. Add
+`000020_*.sql` for the next destructive or constraint migration, keeping the
+sequence and checksums aligned across supported drivers.

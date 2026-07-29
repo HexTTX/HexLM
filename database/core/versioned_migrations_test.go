@@ -43,6 +43,9 @@ func createLegacyWebhookDeliveriesTable(t *testing.T, db *gorm.DB) {
 
 func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
+	// Complete versioned-migration runs happen after all current models are
+	// auto-migrated; include cloud_storage for its version-19 constraint.
+	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
 		app_id TEXT PRIMARY KEY,
@@ -77,7 +80,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 18)
+	require.Len(t, records, 19)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -120,6 +123,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "scheduler_leases", records[16].Name)
 	require.EqualValues(t, 18, records[17].Version)
 	require.Equal(t, "cross_application_log_indexes", records[17].Name)
+	require.EqualValues(t, 19, records[18].Version)
+	require.Equal(t, "cloud_storage_unique_index", records[18].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
@@ -203,7 +208,7 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 
 	var records []SchemaMigration
 	require.NoError(t, first.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 18)
+	require.Len(t, records, 19)
 }
 
 func TestMySQLMigrationLockNameScopesByDatabase(t *testing.T) {
@@ -427,6 +432,15 @@ func TestMySQLClientConfigNonceMigrationSkipsAutoMigratedIndexes(t *testing.T) {
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE INDEX idx_client_config_nonces_expires_at ON client_config_nonces(expires_at)"))
 }
 
+func TestMySQLCloudStorageUniqueIndexMigrationSkipsCreatedIndexAfterPartialFailure(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.CloudStorage{}))
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+
+	migration := VersionedMigration{Driver: "mysql", Version: 19, Name: "cloud_storage_unique_index"}
+	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)"))
+}
+
 func TestCredentialVerifierStorageMigrationSkipsAutoMigratedColumns(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.VerificationCode{}))
@@ -586,7 +600,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 18)
+	require.Len(t, migrations, 19)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -625,13 +639,15 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "scheduler_leases", migrations[16].Name)
 	require.EqualValues(t, 18, migrations[17].Version)
 	require.Equal(t, "cross_application_log_indexes", migrations[17].Name)
+	require.EqualValues(t, 19, migrations[18].Version)
+	require.Equal(t, "cloud_storage_unique_index", migrations[18].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 18)
+	require.Len(t, migrations, 19)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -670,6 +686,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "scheduler_leases", migrations[16].Name)
 	require.EqualValues(t, 18, migrations[17].Version)
 	require.Equal(t, "cross_application_log_indexes", migrations[17].Name)
+	require.EqualValues(t, 19, migrations[18].Version)
+	require.Equal(t, "cloud_storage_unique_index", migrations[18].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -711,7 +729,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 18)
+			require.Len(t, migrations, 19)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -726,7 +744,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 18)
+			require.Len(t, migrations, 19)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -757,7 +775,7 @@ func TestScheduledQueryIndexMigrationResourcesAreAvailableForAllDrivers(t *testi
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 18)
+			require.Len(t, migrations, 19)
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
@@ -771,7 +789,7 @@ func TestCrossApplicationLogIndexMigrationsExistForEveryDriver(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 18)
+			require.Len(t, migrations, 19)
 			migration := migrations[17]
 			require.EqualValues(t, 18, migration.Version)
 			require.Equal(t, "cross_application_log_indexes", migration.Name)
@@ -827,6 +845,58 @@ func TestCrossApplicationLogIndexMigrationAppliesAndSkipsAutoMigratedIndexes(t *
 	}
 	require.NoError(t, db.Where("version = ?", 18).Delete(&SchemaMigration{}).Error)
 	require.NoError(t, applyPendingVersionedMigrations(db, crossApplicationIndexMigration, "sqlite"))
+}
+
+func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.CloudStorage{}))
+
+	active := &models.CloudStorage{ID: "storage-active", UserID: "owner-1", AppID: "app-1", Name: "report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 12}
+	deleted := &models.CloudStorage{ID: "storage-deleted", UserID: "owner-1", AppID: "app-1", Name: "old-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
+	deletedLater := &models.CloudStorage{ID: "storage-deleted-later", UserID: "owner-1", AppID: "app-1", Name: "later-deleted-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 1}
+	duplicate := &models.CloudStorage{ID: "storage-duplicate", UserID: "owner-1", AppID: "app-1", Name: "duplicate-report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 2}
+	require.NoError(t, db.Create(active).Error)
+	require.NoError(t, db.Create(deleted).Error)
+	require.NoError(t, db.Create(deletedLater).Error)
+	require.NoError(t, db.Create(duplicate).Error)
+	require.NoError(t, db.Delete(deleted).Error)
+	require.NoError(t, db.Delete(deletedLater).Error)
+	require.NoError(t, db.Unscoped().Model(deleted).Update("deleted_at", time.Now().Add(-time.Hour)).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, 19)
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[18]}, "sqlite"))
+
+	var rows []models.CloudStorage
+	require.NoError(t, db.Unscoped().
+		Where("user_id = ? AND app_id = ? AND path = ?", "owner-1", "app-1", "apps/app-1/report.txt").
+		Find(&rows).Error)
+	require.Len(t, rows, 1)
+	require.False(t, rows[0].DeletedAt.Valid)
+	require.True(t, db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path"))
+
+	err = db.Create(&models.CloudStorage{ID: "storage-later-duplicate", UserID: "owner-1", AppID: "app-1", Name: "later.txt", Path: "apps/app-1/report.txt", Category: "document"}).Error
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "UNIQUE")
+}
+
+func TestCloudStorageUniqueIndexMigrationResourcesDeduplicateSoftDeletedRows(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, 19)
+			sql := migrations[18].SQL
+			require.Contains(t, sql, "idx_cloud_storage_owner_app_path")
+			require.Contains(t, sql, "user_id, app_id, path")
+			if driver == "postgres" {
+				require.Contains(t, sql, "duplicate.deleted_at IS NULL AND retained.deleted_at IS NULL")
+				require.Contains(t, sql, "duplicate.deleted_at IS NOT NULL AND retained.deleted_at IS NOT NULL")
+				require.NotContains(t, sql, "IS NOT DISTINCT FROM")
+			}
+		})
+	}
 }
 
 func TestRequireVersionedMigrationStatusRejectsPendingMigrations(t *testing.T) {

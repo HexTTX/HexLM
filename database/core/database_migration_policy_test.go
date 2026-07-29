@@ -51,6 +51,7 @@ func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.
 		&models.VerificationCode{},
 		&models.AppFileCleanupTask{},
 		&models.PromotionUsage{},
+		&models.CloudStorage{},
 	))
 
 	require.NoError(t, recordAutoMigratedSchemaVersion(db, "sqlite"))

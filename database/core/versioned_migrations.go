@@ -353,6 +353,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 19:
+		if strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") {
+			return db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")
+		}
 	case 18:
 		switch {
 		case strings.Contains(normalized, "idx_operation_logs_user_created"):

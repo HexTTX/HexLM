@@ -2,12 +2,14 @@ package services
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -15,7 +17,7 @@ import (
 func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"-"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudConfig{},
@@ -254,4 +256,157 @@ func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndLis
 	require.NoError(t, service.DeleteCloudStorageFile(updated))
 	_, err = service.GetCloudStorageFileForUser("file-created", "owner-1")
 	require.Error(t, err)
+}
+
+func TestCloudManagementServiceEnsureCloudStorageFileConvergesConcurrentIndexes(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+	service := NewCloudManagementService(db)
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	created := make(chan bool, 2)
+	var workers sync.WaitGroup
+	for _, id := range []string{"storage-concurrent-a", "storage-concurrent-b"} {
+		workers.Add(1)
+		go func(id string) {
+			defer workers.Done()
+			<-start
+			added, err := service.EnsureCloudStorageFile(&models.CloudStorage{
+				ID:       id,
+				UserID:   "owner-1",
+				AppID:    "app-1",
+				Name:     "report.txt",
+				Path:     "apps/app-1/report.txt",
+				Category: "document",
+				Size:     12,
+			})
+			created <- added
+			errs <- err
+		}(id)
+	}
+	close(start)
+	workers.Wait()
+	close(errs)
+	close(created)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	var createCount int
+	for added := range created {
+		if added {
+			createCount++
+		}
+	}
+	require.Equal(t, 1, createCount)
+
+	var count int64
+	require.NoError(t, db.Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ? AND path = ?", "owner-1", "app-1", "apps/app-1/report.txt").
+		Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
+func TestCloudManagementServiceEnsureCloudStorageFileRestoresDeletedIndex(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+	service := NewCloudManagementService(db)
+
+	deleted := &models.CloudStorage{
+		ID:       "storage-deleted",
+		UserID:   "owner-1",
+		AppID:    "app-1",
+		Name:     "old-name.txt",
+		Path:     "apps/app-1/report.txt",
+		Category: "document",
+		Size:     1,
+	}
+	require.NoError(t, db.Create(deleted).Error)
+	require.NoError(t, db.Delete(deleted).Error)
+
+	created, err := service.EnsureCloudStorageFile(&models.CloudStorage{
+		ID:       "storage-recreated",
+		UserID:   "owner-1",
+		AppID:    "app-1",
+		Name:     "report.txt",
+		Path:     "apps/app-1/report.txt",
+		Category: "document",
+		Size:     12,
+	})
+	require.NoError(t, err)
+	require.True(t, created)
+
+	var restored models.CloudStorage
+	require.NoError(t, db.Where("user_id = ? AND app_id = ? AND path = ?", "owner-1", "app-1", "apps/app-1/report.txt").First(&restored).Error)
+	require.Equal(t, "storage-deleted", restored.ID)
+	require.Equal(t, "report.txt", restored.Name)
+	require.EqualValues(t, 12, restored.Size)
+
+	var allRows int64
+	require.NoError(t, db.Unscoped().Model(&models.CloudStorage{}).
+		Where("user_id = ? AND app_id = ? AND path = ?", "owner-1", "app-1", "apps/app-1/report.txt").
+		Count(&allRows).Error)
+	require.EqualValues(t, 1, allRows)
+}
+
+func TestCloudManagementServiceEnsureCloudStorageFileCountsConcurrentRestoreOnce(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
+	service := NewCloudManagementService(db)
+
+	deleted := &models.CloudStorage{ID: "storage-concurrent-deleted", UserID: "owner-1", AppID: "app-1", Name: "old-report.txt", Path: "apps/app-1/report.txt", Category: "document"}
+	require.NoError(t, db.Create(deleted).Error)
+	require.NoError(t, db.Delete(deleted).Error)
+
+	readStarted := make(chan struct{}, 2)
+	releaseReads := make(chan struct{})
+	releaseReadsOnce := sync.Once{}
+	release := func() { releaseReadsOnce.Do(func() { close(releaseReads) }) }
+	t.Cleanup(release)
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:pause-cloud-storage-restore-read", func(tx *gorm.DB) {
+		if tx.Statement.Table != "cloud_storage" {
+			return
+		}
+		readStarted <- struct{}{}
+		<-releaseReads
+	}))
+
+	start := make(chan struct{})
+	results := make(chan bool, 2)
+	errs := make(chan error, 2)
+	var workers sync.WaitGroup
+	for _, id := range []string{"storage-restore-a", "storage-restore-b"} {
+		workers.Add(1)
+		go func(id string) {
+			defer workers.Done()
+			<-start
+			added, err := service.EnsureCloudStorageFile(&models.CloudStorage{ID: id, UserID: "owner-1", AppID: "app-1", Name: "report.txt", Path: "apps/app-1/report.txt", Category: "document", Size: 12})
+			results <- added
+			errs <- err
+		}(id)
+	}
+	close(start)
+	for range 2 {
+		select {
+		case <-readStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("concurrent restore reads did not both reach the synchronization point")
+		}
+	}
+	release()
+	workers.Wait()
+	close(results)
+	close(errs)
+
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	var addedCount int
+	for added := range results {
+		if added {
+			addedCount++
+		}
+	}
+	require.Equal(t, 1, addedCount)
 }

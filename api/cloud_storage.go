@@ -19,7 +19,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 // ========== 云存储 ==========
@@ -353,26 +352,22 @@ func SyncCloudStorage(c *gin.Context) {
 		}
 		foundPaths = append(foundPaths, relativePath)
 
-		// 检查文件是否已在数据库中
-		if _, err := cloudService.GetCloudStorageByPath(userID, appID, relativePath); err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("find cloud storage file: %w", err)
-			}
-			// 文件不在数据库中，添加
-			hash := calculateFileHash(path)
-			newFile := models.CloudStorage{
-				AppID:    appID,
-				UserID:   userID,
-				Name:     info.Name(),
-				Path:     relativePath,
-				Type:     getFileType(info.Name()),
-				Size:     info.Size(),
-				Hash:     hash,
-				Category: getCategoryFromExt(filepath.Ext(info.Name())),
-			}
-			if err := cloudService.CreateCloudStorageFile(&newFile); err != nil {
-				return fmt.Errorf("create cloud storage file: %w", err)
-			}
+		hash := calculateFileHash(path)
+		newFile := models.CloudStorage{
+			AppID:    appID,
+			UserID:   userID,
+			Name:     info.Name(),
+			Path:     relativePath,
+			Type:     getFileType(info.Name()),
+			Size:     info.Size(),
+			Hash:     hash,
+			Category: getCategoryFromExt(filepath.Ext(info.Name())),
+		}
+		added, err := cloudService.EnsureCloudStorageFile(&newFile)
+		if err != nil {
+			return fmt.Errorf("ensure cloud storage file: %w", err)
+		}
+		if added {
 			filesAdded++
 		}
 		return nil
