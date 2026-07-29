@@ -116,9 +116,12 @@ func CreateCloudPush(c *gin.Context) {
 	}
 
 	if req.ScheduledAt != "" {
-		if t, err := biztime.ParseBizDateTime(req.ScheduledAt); err == nil {
-			item.ScheduledAt = &t
+		t, err := biztime.ParseBizDateTime(req.ScheduledAt)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "定时发送时间格式错误"})
+			return
 		}
+		item.ScheduledAt = &t
 	}
 
 	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudPush(&item); err != nil {
