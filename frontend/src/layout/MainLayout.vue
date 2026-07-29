@@ -44,6 +44,7 @@ import {
 import { getActiveChildMenuPath, getActiveParentMenu, getMobileEmptyAppToolbarMode, needsAppFilterForPath } from '@/layout/navigation';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useMobileTabSwipeNavigation } from '@/composables/useMobileTabSwipeNavigation';
 
 const router = useRouter();
 const route = useRoute();
@@ -207,6 +208,25 @@ const handleSidebarClick = async (item: MenuItem) => {
     console.error('Navigation error:', error);
   }
 };
+
+const mobileTabSwipeNavigation = useMobileTabSwipeNavigation({
+  getTabPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
+  getActivePath: () => activeChildMenuPath.value,
+  isMobileViewport: () => {
+    return !hideBuiltInTabs.value &&
+      (activeParentMenu.value?.children?.length ?? 0) > 1 &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 639px)').matches;
+  },
+  navigate: (path) => {
+    try {
+      handleRouteIntent(path, 'immediate');
+      router.push(path);
+    } catch (error) {
+      console.error('Mobile tab navigation error:', error);
+    }
+  },
+});
 
 // 捕获子组件的错误
 onErrorCaptured((error, _instance, info) => {
@@ -419,7 +439,13 @@ const breadcrumbChain = computed(() => {
               </div>
             </div>
           </div>
-          <div data-testid="admin-route-stage" class="relative flex-1 min-h-0 overflow-hidden">
+          <div
+            data-testid="admin-route-stage"
+            class="relative flex-1 min-h-0 overflow-hidden"
+            @touchstart.passive="mobileTabSwipeNavigation.onTouchStart"
+            @touchend.passive="mobileTabSwipeNavigation.onTouchEnd"
+            @touchcancel.passive="mobileTabSwipeNavigation.onTouchCancel"
+          >
             <RouterView v-slot="{ Component, route: routeRecord }">
               <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
                 <component :is="Component" />

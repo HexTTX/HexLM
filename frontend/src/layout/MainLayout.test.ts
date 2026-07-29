@@ -153,6 +153,29 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
+function stubPhoneViewport() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+    matches: query === '(max-width: 639px)',
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })))
+}
+
+function dispatchTouchEvent(target: HTMLElement, type: 'touchstart' | 'touchend', touches: { clientX: number, clientY: number }[]) {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    touches: { value: type === 'touchstart' ? touches : [] },
+    changedTouches: { value: type === 'touchend' ? touches : [] },
+  })
+  target.dispatchEvent(event)
+  return event
+}
+
 describe('MainLayout', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -379,6 +402,19 @@ describe('MainLayout', () => {
     ]))
     expect(source).toContain(':key="routeRecord.fullPath"')
     expect(source).not.toContain('<KeepAlive')
+  })
+
+  it('navigates to the adjacent child tab after a phone content-area left swipe', async () => {
+    stubPhoneViewport()
+    const wrapper = await mountMainLayout()
+    const routeStage = wrapper.get('[data-testid="admin-route-stage"]').element as HTMLElement
+
+    const startEvent = dispatchTouchEvent(routeStage, 'touchstart', [{ clientX: 220, clientY: 100 }])
+    const endEvent = dispatchTouchEvent(routeStage, 'touchend', [{ clientX: 120, clientY: 112 }])
+
+    expect(routerMocks.push).toHaveBeenCalledWith('/license/cards')
+    expect(startEvent.defaultPrevented).toBe(false)
+    expect(endEvent.defaultPrevented).toBe(false)
   })
 
   it('navigates through sidebar parent items and child tabs', async () => {
