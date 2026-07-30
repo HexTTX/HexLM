@@ -25,6 +25,8 @@ func setupShopServiceTestDB(t *testing.T) *gorm.DB {
 		&models.LicenseUser{},
 		&models.PaymentChannel{},
 		&models.Order{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
 	))
 	return db
 }
@@ -216,6 +218,81 @@ func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
 	updatedProduct, err := service.GetActiveProduct("product-stock", "shop-app")
 	require.NoError(t, err)
 	require.Equal(t, 1, updatedProduct.Sold)
+}
+
+func TestReviewFUL020CancelPendingOrderReleasesPaymentLimitReservationOnlyOnce(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	const businessDate = "2026-07-30"
+	const buyerKey = "buyer-ful020-cancel"
+	const channelKey = "channel-ful020-cancel"
+	order := &models.Order{
+		OrderID:       "order-ful020-cancel",
+		OrderNo:       "ORD-FUL020-CANCEL",
+		AppID:         "shop-app",
+		Username:      buyerKey,
+		PaymentMethod: channelKey,
+		Quantity:      1,
+		TotalAmount:   60,
+		Status:        models.OrderStatusPending,
+		Source:        "shop",
+	}
+	require.NoError(t, db.Create(order).Error)
+	seedReviewFUL020Reservation(t, db, businessDate, buyerKey, channelKey, order, 6000)
+
+	require.NoError(t, service.CancelPendingOrderAndReleaseReservations(order))
+	require.NoError(t, service.CancelPendingOrderAndReleaseReservations(order))
+	requireReviewFUL020BucketAmounts(t, db, businessDate, buyerKey, channelKey, 0, 0)
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, "released")
+}
+
+func TestReviewFUL020ShopCheckoutRollsBackOrderAndStockWhenPaymentLimitIsReserved(t *testing.T) {
+	previousConfig := DefaultPaymentLimitConfig
+	DefaultPaymentLimitConfig = PaymentLimitConfig{
+		MinAmount:          1,
+		MaxAmount:          100,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  100,
+		PlatformDailyLimit: 100,
+	}
+	t.Cleanup(func() { DefaultPaymentLimitConfig = previousConfig })
+
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	product := &models.Product{
+		ProductID: "product-ful020-payment-limit", AppID: "shop-app", Name: "Payment Limit Product",
+		Type: models.ProductTypeTime, Price: 60, Status: models.ProductStatusActive,
+	}
+	channel := &models.PaymentChannel{
+		ID: "channel-ful020-payment-limit", UserID: "admin-shop", Name: "Payment Limit Channel",
+		Code: "ful020-payment-limit", Type: "online", Status: models.PaymentChannelStatusActive,
+		MinAmount: 1, MaxAmount: 100, Config: `{"channel_daily_limit":100}`,
+	}
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(channel).Error)
+
+	first := &models.Order{
+		AppID: product.AppID, ProductID: product.ProductID, ProductName: product.Name, ProductType: product.Type,
+		Username: "buyer-ful020-shop", Quantity: 1, UnitPrice: product.Price, TotalAmount: product.Price,
+		PaymentMethod: channel.Code, Status: models.OrderStatusPending, Source: "shop",
+	}
+	second := &models.Order{
+		AppID: product.AppID, ProductID: product.ProductID, ProductName: product.Name, ProductType: product.Type,
+		Username: "buyer-ful020-shop", Quantity: 1, UnitPrice: product.Price, TotalAmount: product.Price,
+		PaymentMethod: channel.Code, Status: models.OrderStatusPending, Source: "shop",
+	}
+	require.NoError(t, service.CreateOrderAndReserveProduct(first, product, channel))
+	require.ErrorIs(t, service.CreateOrderAndReserveProduct(second, product, channel), ErrDailyLimitExceeded)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ?", product.ProductID).Count(&orderCount).Error)
+	require.Equal(t, int64(1), orderCount)
+	var storedProduct models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&storedProduct).Error)
+	require.Equal(t, 1, storedProduct.Sold)
+	var reservationCount int64
+	require.NoError(t, db.Model(&models.PaymentLimitReservation{}).Count(&reservationCount).Error)
+	require.Equal(t, int64(1), reservationCount)
 }
 
 func TestShopServiceReleaseReservedProductStock(t *testing.T) {

@@ -27,6 +27,8 @@ func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.PaymentChannel{},
 		&models.Order{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
 		&models.App{},
 		&models.LicenseUser{},
 		&models.BalanceLog{},
@@ -34,6 +36,49 @@ func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
 		&models.PromotionUsage{},
 	))
 	return db
+}
+
+func seedReviewFUL020Reservation(t *testing.T, db *gorm.DB, businessDate, buyerKey, channelKey string, order *models.Order, amount int64) {
+	t.Helper()
+	require.NoError(t, db.Create([]models.PaymentLimitBucket{
+		{BusinessDate: businessDate, ScopeType: models.PaymentLimitScopeBuyer, ScopeKey: buyerKey, ReservedAmount: amount},
+		{BusinessDate: businessDate, ScopeType: models.PaymentLimitScopeChannel, ScopeKey: channelKey, ReservedAmount: amount},
+		{BusinessDate: businessDate, ScopeType: models.PaymentLimitScopePlatform, ScopeKey: models.PaymentLimitPlatformScopeKey, ReservedAmount: amount},
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentLimitReservation{
+		OrderID:          order.OrderID,
+		OrderNo:          order.OrderNo,
+		BusinessDate:     businessDate,
+		BuyerScopeKey:    buyerKey,
+		ChannelScopeKey:  channelKey,
+		PlatformScopeKey: models.PaymentLimitPlatformScopeKey,
+		AmountFen:        amount,
+		Status:           models.PaymentLimitReservationStatusReserved,
+	}).Error)
+}
+
+func requireReviewFUL020BucketAmounts(t *testing.T, db *gorm.DB, businessDate, buyerKey, channelKey string, reserved, settled int64) {
+	t.Helper()
+	for _, scope := range []struct {
+		scopeType string
+		scopeKey  string
+	}{
+		{scopeType: models.PaymentLimitScopeBuyer, scopeKey: buyerKey},
+		{scopeType: models.PaymentLimitScopeChannel, scopeKey: channelKey},
+		{scopeType: models.PaymentLimitScopePlatform, scopeKey: models.PaymentLimitPlatformScopeKey},
+	} {
+		var bucket models.PaymentLimitBucket
+		require.NoError(t, db.Where("business_date = ? AND scope_type = ? AND scope_key = ?", businessDate, scope.scopeType, scope.scopeKey).First(&bucket).Error)
+		require.Equal(t, reserved, bucket.ReservedAmount, scope.scopeType)
+		require.Equal(t, settled, bucket.SettledAmount, scope.scopeType)
+	}
+}
+
+func requireReviewFUL020ReservationStatus(t *testing.T, db *gorm.DB, orderID, want string) {
+	t.Helper()
+	var reservation models.PaymentLimitReservation
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&reservation).Error)
+	require.Equal(t, want, reservation.Status)
 }
 
 func TestPaymentCallbackServiceGetChannelConfig(t *testing.T) {
@@ -117,6 +162,165 @@ func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {
 	require.Equal(t, int64(1), auditCount)
 }
 
+func TestReviewFUL020TwoPublicShopOrdersCannotBothSettlePastDailyLimits(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	previousConfig := DefaultPaymentLimitConfig
+	DefaultPaymentLimitConfig = PaymentLimitConfig{
+		MinAmount:          1,
+		MaxAmount:          100,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  100,
+		PlatformDailyLimit: 100,
+	}
+	t.Cleanup(func() {
+		DefaultPaymentLimitConfig = previousConfig
+	})
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-ful020-daily-limit",
+		UserID:            "owner-ful020-daily-limit",
+		Name:              "Daily Limit App",
+		MarketAutoDeliver: false,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:        "channel-ful020-daily-limit",
+		Code:      "ful020-daily-limit",
+		Name:      "FUL020 Daily Limit",
+		Type:      "online",
+		Status:    models.PaymentChannelStatusActive,
+		MinAmount: 1,
+		MaxAmount: 100,
+		Config:    `{"channel_daily_limit":100}`,
+	}).Error)
+	first := &models.Order{
+		OrderID:       "order-ful020-daily-limit-first",
+		OrderNo:       "ORD-FUL020-DAILY-LIMIT-FIRST",
+		AppID:         "app-ful020-daily-limit",
+		Username:      "buyer-ful020-daily-limit",
+		PaymentMethod: "ful020-daily-limit",
+		Status:        models.OrderStatusPending,
+		TotalAmount:   60,
+		Source:        "shop",
+	}
+	second := &models.Order{
+		OrderID:       "order-ful020-daily-limit-second",
+		OrderNo:       "ORD-FUL020-DAILY-LIMIT-SECOND",
+		AppID:         "app-ful020-daily-limit",
+		Username:      "buyer-ful020-daily-limit",
+		PaymentMethod: "ful020-daily-limit",
+		Status:        models.OrderStatusPending,
+		TotalAmount:   60,
+		Source:        "shop",
+	}
+	require.NoError(t, db.Create([]*models.Order{first, second}).Error)
+	seedReviewFUL020Reservation(t, db, "2026-07-30", first.Username, "channel-ful020-daily-limit", first, 6000)
+
+	for _, order := range []*models.Order{first, second} {
+		require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{
+			OrderNo: order.OrderNo,
+			TradeNo: "TRADE-" + order.OrderNo,
+			Amount:  60,
+			Status:  payment.PaymentStatusPaid,
+		}))
+	}
+
+	var settledTotal float64
+	require.NoError(t, db.Model(&models.Order{}).
+		Where("source = ? AND username = ? AND payment_method = ? AND status = ?", "shop", first.Username, first.PaymentMethod, models.OrderStatusPaid).
+		Select("COALESCE(SUM(total_amount), 0)").Scan(&settledTotal).Error)
+	require.Equal(t, 60.0, settledTotal)
+}
+
+func TestReviewFUL020PaymentCallbackSettlesReservationOnlyOnce(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	const businessDate = "2026-07-30"
+	const buyerKey = "buyer-ful020"
+	const channelKey = "channel-ful020"
+	order := &models.Order{
+		OrderID:       "order-ful020-settlement",
+		OrderNo:       "ORD-FUL020-SETTLEMENT",
+		AppID:         "app-ful020-settlement",
+		Username:      buyerKey,
+		PaymentMethod: channelKey,
+		Status:        models.OrderStatusPending,
+		TotalAmount:   60,
+		Source:        "shop",
+	}
+	require.NoError(t, db.Create(order).Error)
+	seedReviewFUL020Reservation(t, db, businessDate, buyerKey, channelKey, order, 6000)
+
+	notification := &payment.PaymentNotification{
+		OrderNo: "ORD-FUL020-SETTLEMENT",
+		TradeNo: "TRADE-FUL020-SETTLEMENT",
+		Amount:  60,
+		Status:  payment.PaymentStatusPaid,
+	}
+	require.NoError(t, service.HandlePaymentSuccess(notification))
+	requireReviewFUL020BucketAmounts(t, db, businessDate, buyerKey, channelKey, 0, 6000)
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, "settled")
+
+	require.NoError(t, service.HandlePaymentSuccess(notification))
+	requireReviewFUL020BucketAmounts(t, db, businessDate, buyerKey, channelKey, 0, 6000)
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, "settled")
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", notification.OrderNo).Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}
+
+func TestReviewFUL020LateCallbackAfterReleasedReservationIsAuditedWithoutFulfillment(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             "app-ful020-released",
+		UserID:            "owner-ful020-released",
+		Name:              "Released Reservation App",
+		MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:   "user-ful020-released",
+		AppID:    "app-ful020-released",
+		Username: "buyer-ful020-released",
+	}).Error)
+	order := &models.Order{
+		OrderID:     "order-ful020-released",
+		OrderNo:     "ORD-FUL020-RELEASED",
+		AppID:       "app-ful020-released",
+		UserID:      "user-ful020-released",
+		Username:    "buyer-ful020-released",
+		Status:      models.OrderStatusCancelled,
+		TotalAmount: 60,
+		TimeValue:   30,
+		PointsValue: 40,
+		Source:      "shop",
+	}
+	require.NoError(t, db.Create(order).Error)
+	seedReviewFUL020Reservation(t, db, "2026-07-30", order.Username, "channel-ful020-released", order, 6000)
+	require.NoError(t, db.Model(&models.PaymentLimitReservation{}).Where("order_id = ?", order.OrderID).Update("status", models.PaymentLimitReservationStatusReleased).Error)
+	require.NoError(t, db.Model(&models.PaymentLimitBucket{}).Where("business_date = ?", "2026-07-30").Update("reserved_amount", 0).Error)
+
+	require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{
+		OrderNo: "ORD-FUL020-RELEASED",
+		TradeNo: "TRADE-FUL020-RELEASED",
+		Amount:  60,
+		Status:  payment.PaymentStatusPaid,
+	}))
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_no = ?", "ORD-FUL020-RELEASED").First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusCancelled, storedOrder.Status)
+	require.Nil(t, storedOrder.DeliveredAt)
+	requireReviewFUL020ReservationStatus(t, db, storedOrder.OrderID, "released")
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-ful020-released").First(&user).Error)
+	require.Zero(t, user.BalanceTime)
+	require.Zero(t, user.BalancePoints)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-FUL020-RELEASED").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+}
+
 func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
 	db := setupPaymentCallbackServiceTestDB(t)
 	service := NewPaymentCallbackService(db)
@@ -127,7 +331,7 @@ func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
 		Name:              "Promotion Payment App",
 		MarketAutoDeliver: false,
 	}).Error)
-	require.NoError(t, db.Create(&models.Order{
+	order := &models.Order{
 		OrderID:     "order-ful010-payment",
 		OrderNo:     "ORD-FUL010-PAYMENT",
 		AppID:       "app-ful010-payment",
@@ -135,7 +339,8 @@ func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
 		Status:      models.OrderStatusPending,
 		TotalAmount: 15,
 		Source:      "shop",
-	}).Error)
+	}
+	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(&models.PromotionUsage{
 		UsageID:        "usage-ful010-payment",
 		PromotionID:    "promotion-ful010-payment",
@@ -144,6 +349,7 @@ func TestFUL010PaymentCallbackConsumesPromotionUsage(t *testing.T) {
 		DiscountAmount: 5,
 		Status:         models.PromotionUsageStatusReserved,
 	}).Error)
+	seedReviewFUL020Reservation(t, db, "2026-07-22", "username:promotion-buyer", "channel-ful010-payment", order, 1500)
 
 	require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{
 		OrderNo: "ORD-FUL010-PAYMENT",

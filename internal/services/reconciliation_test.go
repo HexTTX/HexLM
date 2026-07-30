@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 	"hexlm/payment"
@@ -77,6 +78,8 @@ func setupReconciliationTestDB(t *testing.T) *gorm.DB {
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.PaymentChannel{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
 		&models.PaymentReconciliationState{},
 	))
 	return db
@@ -240,11 +243,12 @@ func TestFUL010ReconciliationMarkPaidConsumesPromotionUsage(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	service := NewReconciliationService(db)
 	order := models.Order{
-		OrderID: "order-ful010-reconciliation-paid",
-		OrderNo: "ORD-FUL010-RECONCILIATION-PAID",
-		AppID:   "app-reconciliation",
-		Status:  models.OrderStatusPending,
-		Source:  "shop",
+		OrderID:  "order-ful010-reconciliation-paid",
+		OrderNo:  "ORD-FUL010-RECONCILIATION-PAID",
+		AppID:    "app-reconciliation",
+		Username: "buyer-ful010-reconciliation",
+		Status:   models.OrderStatusPending,
+		Source:   "shop",
 	}
 	require.NoError(t, db.Create(&order).Error)
 	require.NoError(t, db.Create(&models.PromotionUsage{
@@ -255,6 +259,21 @@ func TestFUL010ReconciliationMarkPaidConsumesPromotionUsage(t *testing.T) {
 		Status:      models.PromotionUsageStatusReserved,
 	}).Error)
 	paidAt := time.Now()
+	businessDate := biztime.ToBizDateStr(paidAt)
+	require.NoError(t, db.Create(&models.PaymentLimitBucket{
+		BusinessDate:   businessDate,
+		ScopeType:      models.PaymentLimitScopeBuyer,
+		ScopeKey:       "username:buyer-ful010-reconciliation",
+		ReservedAmount: 100,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentLimitReservation{
+		OrderID:       order.OrderID,
+		OrderNo:       order.OrderNo,
+		BusinessDate:  businessDate,
+		BuyerScopeKey: "username:buyer-ful010-reconciliation",
+		AmountFen:     100,
+		Status:        models.PaymentLimitReservationStatusReserved,
+	}).Error)
 
 	require.NoError(t, service.markOrderPaid(&order, &payment.QueryOrderResponse{
 		TradeNo: "trade-ful010-reconciliation-paid",

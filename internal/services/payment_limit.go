@@ -4,23 +4,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // 支付限额相关错误
 var (
-	ErrAmountTooSmall        = errors.New("支付金额低于最小限额")
-	ErrAmountTooLarge        = errors.New("支付金额超过单笔限额")
-	ErrDailyLimitExceeded    = errors.New("已超过每日支付限额")
-	ErrChannelLimitExceeded  = errors.New("支付渠道已达每日限额")
-	ErrPlatformLimitExceeded = errors.New("平台已达每日限额")
-	ErrPaymentChannelMissing = errors.New("支付渠道不存在或未启用")
-	ErrPaymentChannelInvalid = errors.New("支付渠道限额配置无效")
+	ErrAmountTooSmall                     = errors.New("支付金额低于最小限额")
+	ErrAmountTooLarge                     = errors.New("支付金额超过单笔限额")
+	ErrDailyLimitExceeded                 = errors.New("已超过每日支付限额")
+	ErrChannelLimitExceeded               = errors.New("支付渠道已达每日限额")
+	ErrPlatformLimitExceeded              = errors.New("平台已达每日限额")
+	ErrPaymentChannelMissing              = errors.New("支付渠道不存在或未启用")
+	ErrPaymentChannelInvalid              = errors.New("支付渠道限额配置无效")
+	ErrPaymentAmountInvalid               = errors.New("支付金额必须精确到分")
+	ErrPaymentLimitReservationUnavailable = errors.New("支付限额预占不存在或已失效")
 )
 
 // PaymentLimitConfig 限额配置
@@ -54,9 +60,489 @@ type PaymentLimitService struct {
 	db     *gorm.DB
 }
 
+type paymentLimitScope struct {
+	scopeType string
+	scopeKey  string
+	limit     Amount
+}
+
 // NewPaymentLimitService 创建限额服务
 func NewPaymentLimitService(config PaymentLimitConfig, db ...*gorm.DB) *PaymentLimitService {
 	return &PaymentLimitService{config: config, db: selectServiceDB(db...)}
+}
+
+// ReserveCheckout records every enabled daily-limit commitment in the caller's
+// transaction. The order must be created in that same transaction so a failed
+// condition update rolls back stock, promotion, order, and buckets together.
+func (s *PaymentLimitService) ReserveCheckout(tx *gorm.DB, order *models.Order, channel *models.PaymentChannel, now time.Time) error {
+	if tx == nil {
+		return errors.New("payment limit reservation requires a transaction")
+	}
+	if order == nil || order.OrderID == "" || order.OrderNo == "" {
+		return errors.New("payment limit reservation requires a persisted order identity")
+	}
+	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
+		return ErrPaymentChannelMissing
+	}
+
+	amount, err := paymentLimitAmountFromYuan(order.TotalAmount)
+	if err != nil {
+		return err
+	}
+	if err := s.validateCheckoutAmount(channel, amount); err != nil {
+		return err
+	}
+
+	businessDate := biztime.ToBizDateStr(now)
+	scopes, err := s.checkoutReservationScopes(order, channel)
+	if err != nil {
+		return err
+	}
+	for _, scope := range scopes {
+		if err := s.reserveScope(tx, businessDate, scope, amount, now); err != nil {
+			return err
+		}
+	}
+
+	reservation := models.PaymentLimitReservation{
+		OrderID:          order.OrderID,
+		OrderNo:          order.OrderNo,
+		BusinessDate:     businessDate,
+		BuyerScopeKey:    paymentLimitScopeKey(scopes, models.PaymentLimitScopeBuyer),
+		ChannelScopeKey:  paymentLimitScopeKey(scopes, models.PaymentLimitScopeChannel),
+		PlatformScopeKey: paymentLimitScopeKey(scopes, models.PaymentLimitScopePlatform),
+		AmountFen:        amount.Fen(),
+		Status:           models.PaymentLimitReservationStatusReserved,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	return tx.Create(&reservation).Error
+}
+
+// SettleReservation transfers a specific order's commitment into settled
+// totals. A bucket cannot authorize a callback unless its own reservation is
+// still reserved.
+func (s *PaymentLimitService) SettleReservation(tx *gorm.DB, order *models.Order, now time.Time) (bool, error) {
+	if tx == nil {
+		return false, errors.New("payment limit settlement requires a transaction")
+	}
+	if order == nil || order.OrderID == "" {
+		return false, ErrPaymentLimitReservationUnavailable
+	}
+
+	var reservation models.PaymentLimitReservation
+	result := tx.Model(&models.PaymentLimitReservation{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.PaymentLimitReservationStatusReserved).
+		Updates(map[string]interface{}{
+			"status":     models.PaymentLimitReservationStatusSettled,
+			"updated_at": now,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, ErrPaymentLimitReservationUnavailable
+	}
+	if err := tx.Where("order_id = ?", order.OrderID).First(&reservation).Error; err != nil {
+		return false, err
+	}
+	if reservation.AmountFen <= 0 {
+		return false, ErrPaymentLimitReservationUnavailable
+	}
+	for _, scope := range reservationScopes(reservation) {
+		result = tx.Model(&models.PaymentLimitBucket{}).
+			Where("business_date = ? AND scope_type = ? AND scope_key = ? AND reserved_amount >= ?",
+				reservation.BusinessDate, scope.scopeType, scope.scopeKey, reservation.AmountFen).
+			Updates(map[string]interface{}{
+				"reserved_amount": gorm.Expr("reserved_amount - ?", reservation.AmountFen),
+				"settled_amount":  gorm.Expr("settled_amount + ?", reservation.AmountFen),
+				"updated_at":      now,
+			})
+		if result.Error != nil {
+			return false, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return false, ErrPaymentLimitReservationUnavailable
+		}
+	}
+	return true, nil
+}
+
+// ReleaseReservation returns an unsettled order's commitment exactly once.
+// Calling it after settlement or after a previous release is intentionally a
+// no-op so close and timeout paths can safely share the operation.
+func (s *PaymentLimitService) ReleaseReservation(tx *gorm.DB, order *models.Order, now time.Time) (bool, error) {
+	if tx == nil {
+		return false, errors.New("payment limit release requires a transaction")
+	}
+	if order == nil || order.OrderID == "" {
+		return false, nil
+	}
+
+	var reservation models.PaymentLimitReservation
+	result := tx.Model(&models.PaymentLimitReservation{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.PaymentLimitReservationStatusReserved).
+		Updates(map[string]interface{}{
+			"status":     models.PaymentLimitReservationStatusReleased,
+			"updated_at": now,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, nil
+	}
+	if err := tx.Where("order_id = ?", order.OrderID).First(&reservation).Error; err != nil {
+		return false, err
+	}
+	for _, scope := range reservationScopes(reservation) {
+		result = tx.Model(&models.PaymentLimitBucket{}).
+			Where("business_date = ? AND scope_type = ? AND scope_key = ? AND reserved_amount >= ?",
+				reservation.BusinessDate, scope.scopeType, scope.scopeKey, reservation.AmountFen).
+			Updates(map[string]interface{}{
+				"reserved_amount": gorm.Expr("reserved_amount - ?", reservation.AmountFen),
+				"updated_at":      now,
+			})
+		if result.Error != nil {
+			return false, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return false, ErrPaymentLimitReservationUnavailable
+		}
+	}
+	return true, nil
+}
+
+func (s *PaymentLimitService) HasReleasedReservation(orderID string) (bool, error) {
+	var count int64
+	err := s.db.Model(&models.PaymentLimitReservation{}).
+		Where("order_id = ? AND status IN ?", orderID, []string{
+			models.PaymentLimitReservationStatusReleased,
+			models.PaymentLimitReservationStatusBlocked,
+		}).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// RebuildCurrentBusinessDayReservations restores the durable commitment facts
+// for public-shop orders that existed before the reservation migration. Orders
+// that cannot be assigned safely remain blocked instead of being guessed into
+// an arbitrary channel or allowing an automatic payment settlement.
+func (s *PaymentLimitService) RebuildCurrentBusinessDayReservations(now time.Time) error {
+	businessDate := biztime.ToBizDateStr(now)
+	var orders []models.Order
+	if err := s.db.Where("source = ? AND status IN ?", "shop", []string{
+		models.OrderStatusPending,
+		models.OrderStatusPaid,
+		models.OrderStatusDelivered,
+		models.OrderStatusCompleted,
+	}).Order("created_at ASC, order_id ASC").Find(&orders).Error; err != nil {
+		return err
+	}
+
+	for index := range orders {
+		order := &orders[index]
+		if biztime.ToBizDateStr(order.CreatedAt) != businessDate {
+			continue
+		}
+		if err := s.rebuildOrderReservation(order, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *PaymentLimitService) rebuildOrderReservation(order *models.Order, now time.Time) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var existingCount int64
+		if err := tx.Model(&models.PaymentLimitReservation{}).Where("order_id = ?", order.OrderID).Count(&existingCount).Error; err != nil {
+			return err
+		}
+		if existingCount > 0 {
+			return nil
+		}
+
+		channel, err := s.rebuildPaymentChannel(tx, order)
+		if err != nil {
+			return s.blockRebuiltReservation(tx, order, now, "unresolved_payment_channel")
+		}
+		if order.Status == models.OrderStatusPending {
+			reserveErr := tx.Transaction(func(nested *gorm.DB) error {
+				return s.ReserveCheckout(nested, order, channel, now)
+			})
+			if reserveErr == nil {
+				return nil
+			}
+			if isPaymentLimitRecoveryConflict(reserveErr) {
+				return s.blockRebuiltReservation(tx, order, now, paymentLimitRecoveryReason(reserveErr))
+			}
+			return reserveErr
+		}
+		return s.rebuildSettledReservation(tx, order, channel, now)
+	})
+}
+
+func (s *PaymentLimitService) rebuildPaymentChannel(tx *gorm.DB, order *models.Order) (*models.PaymentChannel, error) {
+	var app models.App
+	if err := tx.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		return nil, err
+	}
+
+	var channel models.PaymentChannel
+	err := tx.Where("id = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).
+		First(&channel).Error
+	if err == nil {
+		return &channel, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+
+	var channels []models.PaymentChannel
+	if err := tx.Where("code = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).
+		Limit(2).
+		Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	if len(channels) != 1 {
+		return nil, ErrPaymentChannelMissing
+	}
+	return &channels[0], nil
+}
+
+func (s *PaymentLimitService) rebuildSettledReservation(tx *gorm.DB, order *models.Order, channel *models.PaymentChannel, now time.Time) error {
+	amount, err := paymentLimitAmountFromYuan(order.TotalAmount)
+	if err != nil {
+		return s.blockRebuiltReservation(tx, order, now, "invalid_payment_amount")
+	}
+	if err := s.validateCheckoutAmount(channel, amount); err != nil {
+		return s.blockRebuiltReservation(tx, order, now, paymentLimitRecoveryReason(err))
+	}
+	scopes, err := s.checkoutReservationScopes(order, channel)
+	if err != nil {
+		return s.blockRebuiltReservation(tx, order, now, paymentLimitRecoveryReason(err))
+	}
+	businessDate := biztime.ToBizDateStr(now)
+	for _, scope := range scopes {
+		if err := s.ensureReservationBucket(tx, businessDate, scope, now); err != nil {
+			return err
+		}
+		result := tx.Model(&models.PaymentLimitBucket{}).
+			Where("business_date = ? AND scope_type = ? AND scope_key = ?", businessDate, scope.scopeType, scope.scopeKey).
+			Updates(map[string]interface{}{
+				"settled_amount": gorm.Expr("settled_amount + ?", amount.Fen()),
+				"updated_at":     now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("payment limit recovery did not update a settled bucket")
+		}
+	}
+	return tx.Create(&models.PaymentLimitReservation{
+		OrderID:          order.OrderID,
+		OrderNo:          order.OrderNo,
+		BusinessDate:     businessDate,
+		BuyerScopeKey:    paymentLimitScopeKey(scopes, models.PaymentLimitScopeBuyer),
+		ChannelScopeKey:  paymentLimitScopeKey(scopes, models.PaymentLimitScopeChannel),
+		PlatformScopeKey: paymentLimitScopeKey(scopes, models.PaymentLimitScopePlatform),
+		AmountFen:        amount.Fen(),
+		Status:           models.PaymentLimitReservationStatusSettled,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}).Error
+}
+
+func (s *PaymentLimitService) blockRebuiltReservation(tx *gorm.DB, order *models.Order, now time.Time, reason string) error {
+	amount, _ := paymentLimitAmountFromYuan(order.TotalAmount)
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "order_id"}},
+		DoNothing: true,
+	}).Create(&models.PaymentLimitReservation{
+		OrderID:       order.OrderID,
+		OrderNo:       order.OrderNo,
+		BusinessDate:  biztime.ToBizDateStr(now),
+		AmountFen:     amount.Fen(),
+		Status:        models.PaymentLimitReservationStatusBlocked,
+		FailureReason: reason,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}).Error
+}
+
+func (s *PaymentLimitService) ensureReservationBucket(tx *gorm.DB, businessDate string, scope paymentLimitScope, now time.Time) error {
+	bucket := models.PaymentLimitBucket{
+		BusinessDate: businessDate,
+		ScopeType:    scope.scopeType,
+		ScopeKey:     scope.scopeKey,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "business_date"}, {Name: "scope_type"}, {Name: "scope_key"}},
+		DoNothing: true,
+	}).Create(&bucket).Error
+}
+
+func isPaymentLimitRecoveryConflict(err error) bool {
+	return errors.Is(err, ErrAmountTooSmall) ||
+		errors.Is(err, ErrAmountTooLarge) ||
+		errors.Is(err, ErrDailyLimitExceeded) ||
+		errors.Is(err, ErrChannelLimitExceeded) ||
+		errors.Is(err, ErrPlatformLimitExceeded) ||
+		errors.Is(err, ErrPaymentChannelMissing) ||
+		errors.Is(err, ErrPaymentChannelInvalid) ||
+		errors.Is(err, ErrPaymentAmountInvalid)
+}
+
+func paymentLimitRecoveryReason(err error) string {
+	switch {
+	case errors.Is(err, ErrDailyLimitExceeded):
+		return "buyer_daily_limit_exceeded"
+	case errors.Is(err, ErrChannelLimitExceeded):
+		return "channel_daily_limit_exceeded"
+	case errors.Is(err, ErrPlatformLimitExceeded):
+		return "platform_daily_limit_exceeded"
+	case errors.Is(err, ErrPaymentChannelMissing):
+		return "unresolved_payment_channel"
+	case errors.Is(err, ErrPaymentAmountInvalid):
+		return "invalid_payment_amount"
+	default:
+		return "invalid_payment_limit_configuration"
+	}
+}
+
+func (s *PaymentLimitService) validateCheckoutAmount(channel *models.PaymentChannel, amount Amount) error {
+	minAmount, err := paymentLimitAmountFromYuan(s.channelMinAmount(channel))
+	if err != nil {
+		return ErrPaymentChannelInvalid
+	}
+	if amount < minAmount {
+		return ErrAmountTooSmall
+	}
+	maxAmount, err := paymentLimitAmountFromYuan(s.channelMaxAmount(channel))
+	if err != nil {
+		return ErrPaymentChannelInvalid
+	}
+	if maxAmount > 0 && amount > maxAmount {
+		return ErrAmountTooLarge
+	}
+	return nil
+}
+
+func (s *PaymentLimitService) checkoutReservationScopes(order *models.Order, channel *models.PaymentChannel) ([]paymentLimitScope, error) {
+	scopes := make([]paymentLimitScope, 0, 3)
+	if s.config.UserDailyLimit > 0 {
+		if buyerKey := paymentLimitBuyerScopeKey(order.UserID, order.Username); buyerKey != "" {
+			limit, err := paymentLimitAmountFromYuan(s.config.UserDailyLimit)
+			if err != nil {
+				return nil, ErrPaymentChannelInvalid
+			}
+			scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopeBuyer, buyerKey, limit})
+		}
+	}
+
+	channelLimit, err := s.parseChannelDailyLimit(channel)
+	if err != nil {
+		return nil, err
+	}
+	if channelLimit > 0 {
+		limit, err := paymentLimitAmountFromYuan(channelLimit)
+		if err != nil {
+			return nil, ErrPaymentChannelInvalid
+		}
+		scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopeChannel, channel.ID, limit})
+	}
+	if s.config.PlatformDailyLimit > 0 {
+		limit, err := paymentLimitAmountFromYuan(s.config.PlatformDailyLimit)
+		if err != nil {
+			return nil, ErrPaymentChannelInvalid
+		}
+		scopes = append(scopes, paymentLimitScope{models.PaymentLimitScopePlatform, models.PaymentLimitPlatformScopeKey, limit})
+	}
+	return scopes, nil
+}
+
+func (s *PaymentLimitService) reserveScope(tx *gorm.DB, businessDate string, scope paymentLimitScope, amount Amount, now time.Time) error {
+	bucket := models.PaymentLimitBucket{
+		BusinessDate: businessDate,
+		ScopeType:    scope.scopeType,
+		ScopeKey:     scope.scopeKey,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "business_date"}, {Name: "scope_type"}, {Name: "scope_key"}},
+		DoNothing: true,
+	}).Create(&bucket).Error; err != nil {
+		return err
+	}
+	result := tx.Model(&models.PaymentLimitBucket{}).
+		Where("business_date = ? AND scope_type = ? AND scope_key = ? AND reserved_amount + settled_amount + ? <= ?",
+			businessDate, scope.scopeType, scope.scopeKey, amount.Fen(), scope.limit.Fen()).
+		Updates(map[string]interface{}{
+			"reserved_amount": gorm.Expr("reserved_amount + ?", amount.Fen()),
+			"updated_at":      now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		switch scope.scopeType {
+		case models.PaymentLimitScopeBuyer:
+			return ErrDailyLimitExceeded
+		case models.PaymentLimitScopeChannel:
+			return ErrChannelLimitExceeded
+		default:
+			return ErrPlatformLimitExceeded
+		}
+	}
+	return nil
+}
+
+func paymentLimitAmountFromYuan(yuan float64) (Amount, error) {
+	if math.IsNaN(yuan) || math.IsInf(yuan, 0) || yuan < 0 {
+		return 0, ErrPaymentAmountInvalid
+	}
+	amount := NewAmountFromYuan(yuan)
+	if math.Abs(amount.Yuan()-yuan) > 0.0000001 {
+		return 0, ErrPaymentAmountInvalid
+	}
+	return amount, nil
+}
+
+func paymentLimitBuyerScopeKey(userID, username string) string {
+	if key := strings.TrimSpace(userID); key != "" {
+		return "user:" + key
+	}
+	if key := strings.ToLower(strings.TrimSpace(username)); key != "" {
+		return "username:" + key
+	}
+	return ""
+}
+
+func paymentLimitScopeKey(scopes []paymentLimitScope, scopeType string) string {
+	for _, scope := range scopes {
+		if scope.scopeType == scopeType {
+			return scope.scopeKey
+		}
+	}
+	return ""
+}
+
+func reservationScopes(reservation models.PaymentLimitReservation) []paymentLimitScope {
+	scopes := make([]paymentLimitScope, 0, 3)
+	if reservation.BuyerScopeKey != "" {
+		scopes = append(scopes, paymentLimitScope{scopeType: models.PaymentLimitScopeBuyer, scopeKey: reservation.BuyerScopeKey})
+	}
+	if reservation.ChannelScopeKey != "" {
+		scopes = append(scopes, paymentLimitScope{scopeType: models.PaymentLimitScopeChannel, scopeKey: reservation.ChannelScopeKey})
+	}
+	if reservation.PlatformScopeKey != "" {
+		scopes = append(scopes, paymentLimitScope{scopeType: models.PaymentLimitScopePlatform, scopeKey: reservation.PlatformScopeKey})
+	}
+	return scopes
 }
 
 // CheckLimit 检查支付限额

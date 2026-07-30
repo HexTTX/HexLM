@@ -26,7 +26,12 @@ func setupOrderTimeoutServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.Product{}))
+	require.NoError(t, db.AutoMigrate(
+		&models.Order{},
+		&models.Product{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
+	))
 	return db
 }
 

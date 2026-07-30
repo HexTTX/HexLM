@@ -67,6 +67,7 @@ const (
 	OrderAuditRefundCompleted  = "REFUND_COMPLETED"     // 退款完成
 	OrderAuditRefundFailed     = "REFUND_FAILED"        // 退款失败
 	OrderAuditStatusChanged    = "ORDER_STATUS_CHANGED" // 状态变更
+	OrderAuditPaymentRejected  = "PAYMENT_REJECTED"     // 支付回调已拒绝
 )
 
 // CreateOrderAuditLog 创建订单审计日志

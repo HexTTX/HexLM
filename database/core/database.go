@@ -400,6 +400,8 @@ func databaseSchemaModels() []interface{} {
 		&models.CompensationRecord{},
 		&models.SalesRecord{},
 		&models.PaymentChannel{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.OrderAuditLog{},

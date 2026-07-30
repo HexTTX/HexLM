@@ -31,7 +31,17 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.ShopLink{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.PromotionUsage{}, &models.Order{}))
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.ShopLink{},
+		&models.Product{},
+		&models.PaymentChannel{},
+		&models.Promotion{},
+		&models.PromotionUsage{},
+		&models.Order{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
+	))
 	core.DB = db
 
 	t.Cleanup(func() {

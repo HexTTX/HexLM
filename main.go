@@ -251,6 +251,9 @@ func main() {
 		})
 
 		bootstrap.RunStartupMigrations()
+		if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig, core.DB).RebuildCurrentBusinessDayReservations(time.Now()); err != nil {
+			kit.SugaredLogger.Fatalf("[支付] 恢复支付限额预占失败: %v", err)
+		}
 
 		// 启动应用调度器（仅安装模式下启动，依赖数据库）
 		bootstrap.StartAppSchedulers()

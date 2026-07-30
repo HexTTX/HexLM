@@ -34,6 +34,8 @@ func setupCommerceLicenseE2ETestDB(t *testing.T) *gorm.DB {
 		&models.Product{},
 		&models.PaymentChannel{},
 		&models.Order{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
 		&models.PromotionUsage{},
 		&models.LicenseUser{},
 		&models.BalanceLog{},
@@ -63,7 +65,7 @@ func TestCommerceLicenseE2EPathAutoDeliversAndSupportsClientDeduct(t *testing.T)
 		HeartbeatInterval: 60,
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
-	require.NoError(t, db.Create(&models.PaymentChannel{
+	channel := &models.PaymentChannel{
 		ID:           "channel-commerce-e2e",
 		UserID:       app.UserID,
 		Name:         "Card",
@@ -71,7 +73,8 @@ func TestCommerceLicenseE2EPathAutoDeliversAndSupportsClientDeduct(t *testing.T)
 		Type:         "card",
 		Status:       models.PaymentChannelStatusActive,
 		HealthStatus: "healthy",
-	}).Error)
+	}
+	require.NoError(t, db.Create(channel).Error)
 	product := models.Product{
 		ProductID:   "product-commerce-e2e",
 		AppID:       app.AppID,
@@ -121,10 +124,9 @@ func TestCommerceLicenseE2EPathAutoDeliversAndSupportsClientDeduct(t *testing.T)
 		Source:        "shop",
 		IP:            "127.0.0.1",
 	}
-	require.NoError(t, shopService.CreateOrder(order))
+	require.NoError(t, shopService.CreateOrderAndReserveProduct(order, &product, channel))
 	require.NotEmpty(t, order.OrderID)
 	require.NotEmpty(t, order.OrderNo)
-	require.NoError(t, shopService.IncrementProductSold(&product))
 
 	paidAt := time.Date(2026, 5, 30, 10, 0, 0, 0, time.UTC)
 	require.NoError(t, callbackService.HandlePaymentSuccess(&payment.PaymentNotification{

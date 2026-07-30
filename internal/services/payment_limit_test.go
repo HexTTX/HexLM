@@ -17,8 +17,75 @@ func setupPaymentLimitTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.PaymentChannel{}))
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.Order{},
+		&models.PaymentChannel{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
+	))
 	return db
+}
+
+func TestReviewFUL020RebuildCurrentBusinessDayReservationsBlocksOnlyUnrecoverableOrders(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Date(2026, 7, 30, 12, 0, 0, 0, time.FixedZone("CST", 8*60*60))
+	require.NoError(t, db.Create(&models.App{
+		AppID: "app-ful020-rebuild", UserID: "owner-ful020-rebuild", Name: "Rebuild App",
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID: "channel-ful020-rebuild", UserID: "owner-ful020-rebuild", Name: "Rebuild Channel",
+		Code: "rebuild-pay", Type: "online", Status: models.PaymentChannelStatusActive,
+		MinAmount: 1, MaxAmount: 100, Config: `{"channel_daily_limit":100}`,
+	}).Error)
+	orders := []models.Order{
+		{OrderID: "order-ful020-rebuild-first", OrderNo: "ORD-FUL020-REBUILD-FIRST", AppID: "app-ful020-rebuild", Username: "buyer-ful020-rebuild", PaymentMethod: "rebuild-pay", Status: models.OrderStatusPending, TotalAmount: 60, Source: "shop", CreatedAt: now},
+		{OrderID: "order-ful020-rebuild-over-limit", OrderNo: "ORD-FUL020-REBUILD-OVER", AppID: "app-ful020-rebuild", Username: "buyer-ful020-rebuild", PaymentMethod: "rebuild-pay", Status: models.OrderStatusPending, TotalAmount: 60, Source: "shop", CreatedAt: now.Add(time.Minute)},
+		{OrderID: "order-ful020-rebuild-missing", OrderNo: "ORD-FUL020-REBUILD-MISSING", AppID: "app-ful020-rebuild", Username: "buyer-ful020-missing", PaymentMethod: "missing-pay", Status: models.OrderStatusPending, TotalAmount: 20, Source: "shop", CreatedAt: now.Add(2 * time.Minute)},
+		{OrderID: "order-ful020-rebuild-paid", OrderNo: "ORD-FUL020-REBUILD-PAID", AppID: "app-ful020-rebuild", Username: "buyer-ful020-paid", PaymentMethod: "rebuild-pay", Status: models.OrderStatusPaid, TotalAmount: 20, Source: "shop", CreatedAt: now.Add(3 * time.Minute)},
+	}
+	require.NoError(t, db.Create(&orders).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:          1,
+		MaxAmount:          100,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  100,
+		PlatformDailyLimit: 100,
+	}, db)
+	require.NoError(t, service.RebuildCurrentBusinessDayReservations(now))
+	require.NoError(t, service.RebuildCurrentBusinessDayReservations(now))
+
+	var reservations []models.PaymentLimitReservation
+	require.NoError(t, db.Order("order_id ASC").Find(&reservations).Error)
+	require.Len(t, reservations, 4)
+	statuses := map[string]string{}
+	for _, reservation := range reservations {
+		statuses[reservation.OrderID] = reservation.Status
+	}
+	require.Equal(t, models.PaymentLimitReservationStatusReserved, statuses["order-ful020-rebuild-first"])
+	require.Equal(t, models.PaymentLimitReservationStatusBlocked, statuses["order-ful020-rebuild-over-limit"])
+	require.Equal(t, models.PaymentLimitReservationStatusBlocked, statuses["order-ful020-rebuild-missing"])
+	require.Equal(t, models.PaymentLimitReservationStatusSettled, statuses["order-ful020-rebuild-paid"])
+
+	var buckets []models.PaymentLimitBucket
+	require.NoError(t, db.Find(&buckets).Error)
+	require.Len(t, buckets, 4)
+	for _, bucket := range buckets {
+		switch bucket.ScopeType {
+		case models.PaymentLimitScopeChannel, models.PaymentLimitScopePlatform:
+			require.EqualValues(t, 6000, bucket.ReservedAmount)
+			require.EqualValues(t, 2000, bucket.SettledAmount)
+		case models.PaymentLimitScopeBuyer:
+			if bucket.ScopeKey == "username:buyer-ful020-rebuild" {
+				require.EqualValues(t, 6000, bucket.ReservedAmount)
+				require.Zero(t, bucket.SettledAmount)
+			} else {
+				require.Zero(t, bucket.ReservedAmount)
+				require.EqualValues(t, 2000, bucket.SettledAmount)
+			}
+		}
+	}
 }
 
 func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, status string, amount float64, paidAt *time.Time) {
@@ -129,6 +196,63 @@ func TestPaymentLimitServiceCheckLimitForChannelAndBuyerUsesUsername(t *testing.
 
 	require.ErrorIs(t, service.CheckLimitForChannelAndBuyer("", "buyer-name", &channel, 40), ErrDailyLimitExceeded)
 	require.NoError(t, service.CheckLimitForChannelAndBuyer("", "other-buyer", &channel, 40))
+}
+
+func TestReviewFUL020PublicShopCheckoutsReserveBuyerChannelAndPlatformDailyLimits(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	seedPaymentLimitChannel(t, db, "ful020-public", 1, 100, `{"channel_daily_limit":100}`)
+
+	var channel models.PaymentChannel
+	require.NoError(t, db.Where("code = ?", "ful020-public").First(&channel).Error)
+	first := &models.Order{
+		OrderID:       "ful020-first-pending",
+		OrderNo:       "ORD-FUL020-FIRST",
+		AppID:         "app-ful020",
+		Username:      "buyer-ful020",
+		PaymentMethod: channel.Code,
+		Status:        models.OrderStatusPending,
+		TotalAmount:   60,
+		Source:        "shop",
+	}
+	second := &models.Order{
+		OrderID:       "ful020-second-pending",
+		OrderNo:       "ORD-FUL020-SECOND",
+		AppID:         "app-ful020",
+		Username:      "buyer-ful020",
+		PaymentMethod: channel.Code,
+		Status:        models.OrderStatusPending,
+		TotalAmount:   60,
+		Source:        "shop",
+	}
+	require.NoError(t, db.Create(first).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{
+		MinAmount:          1,
+		MaxAmount:          100,
+		UserDailyLimit:     100,
+		ChannelDailyLimit:  100,
+		PlatformDailyLimit: 100,
+	}, db)
+
+	now := time.Now()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return service.ReserveCheckout(tx, first, &channel, now)
+	}))
+	err := db.Transaction(func(tx *gorm.DB) error {
+		return service.ReserveCheckout(tx, second, &channel, now)
+	})
+	require.ErrorIs(t, err, ErrDailyLimitExceeded)
+
+	var reservationCount int64
+	require.NoError(t, db.Model(&models.PaymentLimitReservation{}).Count(&reservationCount).Error)
+	require.Equal(t, int64(1), reservationCount)
+	var buckets []models.PaymentLimitBucket
+	require.NoError(t, db.Find(&buckets).Error)
+	require.Len(t, buckets, 3)
+	for _, bucket := range buckets {
+		require.EqualValues(t, 6000, bucket.ReservedAmount)
+		require.Zero(t, bucket.SettledAmount)
+	}
 }
 
 func TestPaymentLimitServiceStatsAndLimitInfo(t *testing.T) {

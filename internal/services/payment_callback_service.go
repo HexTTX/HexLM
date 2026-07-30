@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -72,6 +73,15 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 
 	shouldProcess, err := s.shouldProcessPaymentSuccess(notification, &order)
 	if err != nil || !shouldProcess {
+		if err == nil && order.Source == "shop" && order.Status != models.OrderStatusPending {
+			released, releasedErr := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).HasReleasedReservation(order.OrderID)
+			if releasedErr != nil {
+				return releasedErr
+			}
+			if released {
+				return s.writeRejectedPaymentCallbackAudit(&order, "支付成功回调已拒绝：订单不再持有有效的支付限额预占")
+			}
+		}
 		return err
 	}
 
@@ -94,6 +104,9 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	processed, err := s.processPaymentSuccessTransaction(tx, &order, notification, beforeStatus, paidAt, autoDeliver)
 	if err != nil {
 		tx.Rollback()
+		if errors.Is(err, ErrPaymentLimitReservationUnavailable) && order.Source == "shop" {
+			return s.writeRejectedPaymentCallbackAudit(&order, "支付成功回调已拒绝：支付限额预占不存在或已失效")
+		}
 		return err
 	}
 	if !processed {
@@ -117,6 +130,13 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 }
 
 func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, order *models.Order, notification *payment.PaymentNotification, beforeStatus string, paidAt *time.Time, autoDeliver bool) (bool, error) {
+	if order.Source == "shop" {
+		settled, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).SettleReservation(tx, order, *paidAt)
+		if err != nil || !settled {
+			return false, err
+		}
+	}
+
 	updated, err := s.markPaymentOrderPaid(tx, order, notification.TradeNo, paidAt)
 	if err != nil || !updated {
 		return updated, err
@@ -129,6 +149,32 @@ func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, o
 		return true, nil
 	}
 	return s.autoDeliverPaymentOrder(tx, order)
+}
+
+func (s *PaymentCallbackService) writeRejectedPaymentCallbackAudit(order *models.Order, detail string) error {
+	var existingCount int64
+	if err := s.db.Model(&models.OrderAuditLog{}).
+		Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditPaymentRejected).
+		Count(&existingCount).Error; err != nil {
+		return err
+	}
+	if existingCount > 0 {
+		return nil
+	}
+	return s.db.Create(&models.OrderAuditLog{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		Action:       models.OrderAuditPaymentRejected,
+		Detail:       detail,
+		BeforeStatus: order.Status,
+		AfterStatus:  order.Status,
+		OperatorID:   "system",
+		OperatorName: "支付回调",
+		OperatorType: "callback",
+		Source:       "payment_callback",
+		IP:           "127.0.0.1",
+		AppID:        order.AppID,
+	}).Error
 }
 
 func (s *PaymentCallbackService) shouldProcessPaymentSuccess(notification *payment.PaymentNotification, order *models.Order) (bool, error) {

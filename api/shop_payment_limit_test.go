@@ -8,6 +8,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -49,7 +50,16 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.PromotionUsage{}, &models.Order{}))
+	require.NoError(t, db.AutoMigrate(
+		&models.App{},
+		&models.Product{},
+		&models.PaymentChannel{},
+		&models.Promotion{},
+		&models.PromotionUsage{},
+		&models.Order{},
+		&models.PaymentLimitBucket{},
+		&models.PaymentLimitReservation{},
+	))
 	core.DB = db
 
 	require.NoError(t, db.Create(&models.App{
@@ -137,6 +147,12 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 		Source:        "shop",
 		PaidAt:        &now,
 	}).Error)
+	require.NoError(t, db.Create(&models.PaymentLimitBucket{
+		BusinessDate:  biztime.ToBizDateStr(now),
+		ScopeType:     models.PaymentLimitScopeChannel,
+		ScopeKey:      "channel-daily-limit",
+		SettledAmount: 2000,
+	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
 		"app_id":       "shop-limit-app",
@@ -195,6 +211,12 @@ func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
 		Status:        models.OrderStatusPaid,
 		Source:        "shop",
 		PaidAt:        &now,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentLimitBucket{
+		BusinessDate:  biztime.ToBizDateStr(now),
+		ScopeType:     models.PaymentLimitScopeBuyer,
+		ScopeKey:      "username:buyer-name",
+		SettledAmount: 7000,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{

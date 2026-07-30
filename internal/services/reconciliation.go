@@ -371,6 +371,15 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 				return nil
 			}
 		}
+		if order.Source == "shop" {
+			settled, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).SettleReservation(tx, order, paidAt)
+			if err != nil {
+				return err
+			}
+			if !settled {
+				return ErrPaymentLimitReservationUnavailable
+			}
+		}
 
 		updates := map[string]interface{}{
 			"status":     models.OrderStatusPaid,
@@ -426,6 +435,11 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 			return nil
 		}
 		updated = true
+		if order.Source == "shop" {
+			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+				return err
+			}
+		}
 
 		if order.ProductID != "" {
 			quantity := int(order.Quantity)

@@ -149,7 +149,7 @@ func (s *ShopService) CreateOrder(order *models.Order) error {
 }
 
 // CreateOrderAndReserveProduct 在同一事务内预占商品库存并创建商城订单。
-func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product *models.Product) error {
+func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product *models.Product, paymentChannels ...*models.PaymentChannel) error {
 	if product == nil {
 		return gorm.ErrRecordNotFound
 	}
@@ -174,6 +174,11 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		if err := createOrderWithRetry(tx, order); err != nil {
 			return err
 		}
+		if channel := selectedPaymentChannel(paymentChannels); channel != nil {
+			if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, channel, time.Now()); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -187,7 +192,7 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 
 // CreateOrderAndReserveProductWithPromotion validates the requested promotion
 // before the promotional checkout flow reserves stock and creates an order.
-func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time) error {
+func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time, paymentChannels ...*models.PaymentChannel) error {
 	if order == nil {
 		return gorm.ErrRecordNotFound
 	}
@@ -247,6 +252,11 @@ func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Or
 			order.PointsValue = product.PointsValue + promotion.GiftPoints
 			if err := createOrderWithRetry(tx, order); err != nil {
 				return err
+			}
+			if channel := selectedPaymentChannel(paymentChannels); channel != nil {
+				if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, channel, now); err != nil {
+					return err
+				}
 			}
 
 			return tx.Create(&models.PromotionUsage{
@@ -481,6 +491,11 @@ func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Ord
 			return nil
 		}
 		cancelled = true
+		if order.Source == "shop" {
+			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+				return err
+			}
+		}
 
 		if order.ProductID != "" {
 			quantity := normalizeOrderQuantity(order.Quantity)
@@ -506,6 +521,13 @@ func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Ord
 		invalidateScopedProductListCache()
 	}
 	return nil
+}
+
+func selectedPaymentChannel(channels []*models.PaymentChannel) *models.PaymentChannel {
+	if len(channels) == 0 {
+		return nil
+	}
+	return channels[0]
 }
 
 func releasePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {

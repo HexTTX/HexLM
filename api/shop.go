@@ -356,10 +356,6 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "支付渠道不可用"})
 		return
 	}
-	if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig).CheckLimitForChannelAndBuyer("", req.Username, channel, finalAmount); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": paymentLimitErrorMessage(err)})
-		return
-	}
 
 	notifyURLBase, err := shopPaymentNotifyURLBase(c)
 	if err != nil {
@@ -387,9 +383,9 @@ func CreateShopOrder(c *gin.Context) {
 	}
 
 	if req.PromotionID != "" {
-		err = shopService.CreateOrderAndReserveProductWithPromotion(&order, req.PromotionID, time.Now())
+		err = shopService.CreateOrderAndReserveProductWithPromotion(&order, req.PromotionID, time.Now(), channel)
 	} else {
-		err = shopService.CreateOrderAndReserveProduct(&order, product)
+		err = shopService.CreateOrderAndReserveProduct(&order, product, channel)
 	}
 	if err != nil {
 		if errors.Is(err, services.ErrShopProductSoldOut) {
@@ -405,6 +401,9 @@ func CreateShopOrder(c *gin.Context) {
 			return
 		}
 		if writeShopPromotionCheckoutError(c, err) {
+			return
+		}
+		if writeShopPaymentLimitError(c, err) {
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
@@ -678,6 +677,23 @@ func paymentLimitErrorMessage(err error) string {
 		return "支付渠道限额配置无效"
 	default:
 		return "支付限额校验失败"
+	}
+}
+
+func writeShopPaymentLimitError(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, services.ErrAmountTooSmall),
+		errors.Is(err, services.ErrAmountTooLarge),
+		errors.Is(err, services.ErrDailyLimitExceeded),
+		errors.Is(err, services.ErrChannelLimitExceeded),
+		errors.Is(err, services.ErrPlatformLimitExceeded),
+		errors.Is(err, services.ErrPaymentChannelMissing),
+		errors.Is(err, services.ErrPaymentChannelInvalid),
+		errors.Is(err, services.ErrPaymentAmountInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": paymentLimitErrorMessage(err)})
+		return true
+	default:
+		return false
 	}
 }
 
