@@ -84,7 +84,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 25)
+	require.Len(t, records, 26)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -216,7 +216,7 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 
 	var records []SchemaMigration
 	require.NoError(t, first.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 25)
+	require.Len(t, records, 26)
 }
 
 func TestMySQLMigrationLockNameScopesByDatabase(t *testing.T) {
@@ -608,7 +608,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -676,7 +676,7 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	for _, migration := range migrations[:19] {
 		require.NoError(t, db.Create(&SchemaMigration{
 			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
@@ -745,7 +745,7 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			migration := migrations[19]
 			require.EqualValues(t, 20, migration.Version)
 			require.Equal(t, "cloud_config_key_integrity", migration.Name)
@@ -759,7 +759,7 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 func TestMySQLCloudConfigKeyIntegrityMigrationPreservesKeyCase(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 
 	sql := migrations[19].SQL
 	require.Contains(t, sql, "GROUP BY app_id, CONVERT(`key` USING utf8mb4) COLLATE utf8mb4_bin")
@@ -885,7 +885,7 @@ func TestCloudPushTargetMigrationIsDefinedForAllDrivers(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -971,7 +971,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -986,7 +986,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -1017,7 +1017,7 @@ func TestScheduledQueryIndexMigrationResourcesAreAvailableForAllDrivers(t *testi
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
@@ -1031,7 +1031,7 @@ func TestCrossApplicationLogIndexMigrationsExistForEveryDriver(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			migration := migrations[17]
 			require.EqualValues(t, 18, migration.Version)
 			require.Equal(t, "cross_application_log_indexes", migration.Name)
@@ -1107,7 +1107,7 @@ func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *tes
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[18]}, "sqlite"))
 
 	var rows []models.CloudStorage
@@ -1128,7 +1128,7 @@ func TestCloudStorageUniqueIndexMigrationResourcesDeduplicateSoftDeletedRows(t *
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			sql := migrations[18].SQL
 			require.Contains(t, sql, "idx_cloud_storage_owner_app_path")
 			require.Contains(t, sql, "user_id, app_id, path")
@@ -1157,7 +1157,7 @@ func TestCloudFunctionTriggerMigrationQuarantinesLegacyConfigurations(t *testing
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	for _, migration := range migrations[:21] {
 		require.NoError(t, db.Create(&SchemaMigration{
 			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
@@ -1227,7 +1227,7 @@ func TestCloudFunctionTriggerMigrationIsDefinedForAllDrivers(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			migration := migrations[21]
 			require.EqualValues(t, 22, migration.Version)
 			require.Equal(t, "cloud_function_trigger_contract", migration.Name)
@@ -1243,7 +1243,7 @@ func TestPaymentLimitReservationMigrationIsDefinedForAllDrivers(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 25)
+			require.Len(t, migrations, 26)
 			migration := migrations[22]
 			require.EqualValues(t, 23, migration.Version)
 			require.Equal(t, "payment_limit_reservations", migration.Name)
@@ -1269,7 +1269,7 @@ func TestRefundReconciliationMigrationQuarantinesHistoricalStates(t *testing.T) 
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	require.EqualValues(t, 24, migrations[23].Version)
 	require.Equal(t, "refund_reconciliation_cases", migrations[23].Name)
 	require.Contains(t, migrations[23].SQL, "refund_reconciliation_cases")
@@ -1319,7 +1319,7 @@ func TestRefundReconciliationMigrationAddsKeyToLegacyRefunds(t *testing.T) {
 	require.Nil(t, cancelled.RefundOrderKey)
 	require.NotNil(t, successful.RefundOrderKey)
 	require.Equal(t, "order-legacy-success", *successful.RefundOrderKey)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 }
 
 func TestPaymentChannelScopeMigrationBackfillsOnlyUniqueHistoricalChannels(t *testing.T) {
@@ -1362,11 +1362,72 @@ func TestPaymentChannelScopeMigrationBackfillsOnlyUniqueHistoricalChannels(t *te
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 25)
+	require.Len(t, migrations, 26)
 	require.EqualValues(t, 25, migrations[24].Version)
 	require.Equal(t, "payment_channel_tenant_scope", migrations[24].Name)
 	require.Contains(t, migrations[24].SQL, "payment_channel_id")
 	require.Contains(t, migrations[24].SQL, "payment_channel_reconciliation_cases")
+}
+
+func TestManualOrderFulfillmentMigrationQuarantinesMissingLedgerFacts(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.BalanceLog{}))
+	createLegacyVersionedMigrationTables(t, db)
+	require.NoError(t, db.Create([]models.Order{
+		{OrderID: "order-fulfillment-missing", OrderNo: "ORDER-FULFILLMENT-MISSING", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusCompleted, TimeValue: 30},
+		{OrderID: "order-fulfillment-covered", OrderNo: "ORDER-FULFILLMENT-COVERED", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusDelivered, TimeValue: 10},
+		{OrderID: "order-fulfillment-pending", OrderNo: "ORDER-FULFILLMENT-PENDING", AppID: "app-fulfillment", UserID: "user-fulfillment", Status: models.OrderStatusPending, TimeValue: 5},
+	}).Error)
+	require.NoError(t, db.Create(&models.BalanceLog{
+		AppID: "app-fulfillment", LicenseUserID: "user-fulfillment", UserID: "owner-fulfillment",
+		Type: models.BalanceLogTypeRecharge, RelatedType: "order", RelatedID: "order-fulfillment-covered",
+	}).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, 26)
+	require.EqualValues(t, 26, migrations[25].Version)
+	require.Equal(t, "manual_order_fulfillment_reconciliation", migrations[25].Name)
+	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+
+	var cases []struct {
+		OrderID        string
+		OriginalStatus string
+		Reason         string
+		Status         string
+	}
+	require.NoError(t, db.Table("order_fulfillment_reconciliation_cases").Order("order_id ASC").Find(&cases).Error)
+	require.Len(t, cases, 1)
+	require.Equal(t, "order-fulfillment-missing", cases[0].OrderID)
+	require.Equal(t, models.OrderStatusCompleted, cases[0].OriginalStatus)
+	require.Equal(t, "pending", cases[0].Status)
+	require.Contains(t, cases[0].Reason, "fulfillment")
+
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", "order-fulfillment-missing").Error)
+	require.Equal(t, models.OrderStatusCompleted, storedOrder.Status)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "order-fulfillment-missing").Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+
+	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, db.Table("order_fulfillment_reconciliation_cases").Count(new(int64)).Error)
+}
+
+func TestManualOrderFulfillmentMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, 26)
+			migration := migrations[25]
+			require.EqualValues(t, 26, migration.Version)
+			require.Equal(t, "manual_order_fulfillment_reconciliation", migration.Name)
+			require.Contains(t, migration.SQL, "order_fulfillment_reconciliation_cases")
+			require.Contains(t, migration.SQL, "balance_logs")
+			require.Contains(t, migration.SQL, "order balance ledger")
+		})
+	}
 }
 
 func createLegacyCloudFunctionsTable(t *testing.T, db *gorm.DB) {

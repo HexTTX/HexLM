@@ -209,6 +209,12 @@ func CreateOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
 		return
 	}
+	status, err := services.NormalizeManualOrderStatus(req.Status)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "手工创建订单初始状态只能为 pending，请先创建订单再进行履约"})
+		return
+	}
+	req.Status = status
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
@@ -279,10 +285,7 @@ func CreateOrder(c *gin.Context) {
 	if totalAmount == 0 {
 		totalAmount = req.UnitPrice * quantity
 	}
-	status := req.Status
-	if status == "" {
-		status = models.OrderStatusPending
-	}
+	status = req.Status
 	source := req.Source
 	if source == "" {
 		source = "admin"
@@ -305,16 +308,6 @@ func CreateOrder(c *gin.Context) {
 		Source:        source,
 		Remark:        req.Remark,
 		IP:            c.ClientIP(),
-	}
-
-	// 如果状态是已支付或已完成，设置时间戳
-	now := time.Now()
-	if status == models.OrderStatusPaid || status == models.OrderStatusCompleted {
-		order.PaidAt = &now
-	}
-	if status == models.OrderStatusCompleted {
-		order.DeliveredAt = &now
-		order.CompletedAt = &now
 	}
 
 	if err := orderService.CreateOrder(&order); err != nil {

@@ -386,3 +386,33 @@ func TestFUL005CreateOrderReturnsInternalServerErrorForReferenceLookupFailure(t 
 		})
 	}
 }
+
+func TestFUL023CreateOrderRejectsNonPendingInitialStatuses(t *testing.T) {
+	statuses := []string{
+		models.OrderStatusPaid,
+		models.OrderStatusRecharging,
+		models.OrderStatusDelivered,
+		models.OrderStatusCompleted,
+		models.OrderStatusRefunding,
+		models.OrderStatusRefunded,
+		models.OrderStatusRefundFailed,
+		models.OrderStatusCancelled,
+		"unknown",
+	}
+
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			env := setupFUL005OrderAppScopeTestEnv(t)
+			response := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+				"app_id": env.appA.AppID,
+				"status": status,
+			}, func(c *gin.Context, _ *http.Request) {
+				c.Set("user_id", env.ownerID)
+			})
+
+			assert.Equal(t, http.StatusBadRequest, response.Code)
+			assert.Contains(t, response.Body.String(), models.OrderStatusPending)
+			assertFUL005CreateOrderRejectedWithoutSideEffects(t, env)
+		})
+	}
+}

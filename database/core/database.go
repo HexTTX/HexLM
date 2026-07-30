@@ -408,6 +408,7 @@ func databaseSchemaModels() []interface{} {
 		&models.OrderAuditLog{},
 		&models.Refund{},
 		&models.RefundReconciliationCase{},
+		&models.OrderFulfillmentReconciliationCase{},
 		&models.PaymentReconciliationState{},
 		&models.SchedulerLease{},
 		&models.CloudConfig{},

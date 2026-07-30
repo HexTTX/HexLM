@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hexlm/database/core"
@@ -69,6 +70,24 @@ var validOrderTransitions = map[string][]string{
 }
 
 var ErrOrderStatusChanged = errors.New("order status changed")
+
+var (
+	ErrManualOrderStatus     = errors.New("manual order creation requires pending status")
+	ErrManualOrderTimestamps = errors.New("manual order creation cannot set lifecycle timestamps")
+)
+
+// NormalizeManualOrderStatus validates and normalizes the only initial status
+// supported by the normal administrator order-creation command.
+func NormalizeManualOrderStatus(status string) (string, error) {
+	status = strings.TrimSpace(status)
+	if status == "" {
+		return models.OrderStatusPending, nil
+	}
+	if status != models.OrderStatusPending {
+		return "", fmt.Errorf("%w: %s", ErrManualOrderStatus, status)
+	}
+	return status, nil
+}
 
 // ValidateStatusTransition 验证订单状态转换是否合法
 func (s *OrderService) ValidateStatusTransition(currentStatus, newStatus string) *StatusTransitionResult {
@@ -469,6 +488,17 @@ func (s *OrderService) FindLicenseUserForApp(appID, userID string) (*models.Lice
 
 // CreateOrder 创建订单。
 func (s *OrderService) CreateOrder(order *models.Order) error {
+	if order == nil {
+		return errors.New("order is required")
+	}
+	status, err := NormalizeManualOrderStatus(order.Status)
+	if err != nil {
+		return err
+	}
+	if order.PaidAt != nil || order.DeliveredAt != nil || order.CompletedAt != nil || order.RefundedAt != nil || order.CancelledAt != nil {
+		return ErrManualOrderTimestamps
+	}
+	order.Status = status
 	if err := createOrderWithRetry(s.db, order); err != nil {
 		return err
 	}

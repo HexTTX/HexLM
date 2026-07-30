@@ -68,3 +68,70 @@ func TestFUL011OrderStatusEndpointDeliversPaidOrderWithEntitlement(t *testing.T)
 	require.Equal(t, 7, balanceLog.TimeChange)
 	require.Equal(t, 5, balanceLog.PointsChange)
 }
+
+func TestFUL023PendingManualOrderStillUsesControlledFulfillmentPath(t *testing.T) {
+	db := setupAPI006CacheScopeTestEnv(t)
+
+	const (
+		ownerID = "ful023-owner"
+		appID   = "ful023-app"
+		userID  = "ful023-user"
+	)
+	require.NoError(t, db.AutoMigrate(&models.BalanceLog{}))
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             appID,
+		UserID:            ownerID,
+		Name:              "FUL023 App",
+		MarketAutoDeliver: false,
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", appID).Update("market_auto_deliver", false).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID:        userID,
+		AppID:         appID,
+		Username:      "ful023_user",
+		Status:        models.UserStatusActive,
+		BalanceTime:   1,
+		BalancePoints: 2,
+	}).Error)
+
+	response := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/orders", map[string]any{
+		"app_id":       appID,
+		"user_id":      userID,
+		"product_name": "FUL023 Manual Product",
+		"product_type": models.ProductTypeTime,
+		"time_value":   7,
+		"points_value": 3,
+	}, withAPI006User(ownerID))
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var order models.Order
+	require.NoError(t, db.Where("app_id = ?", appID).First(&order).Error)
+	require.Equal(t, models.OrderStatusPending, order.Status)
+	require.Nil(t, order.PaidAt)
+	require.Nil(t, order.DeliveredAt)
+	require.Nil(t, order.CompletedAt)
+
+	paidResponse := invokeJSONHandler(t, UpdateOrderStatus, http.MethodPut, "/api/orders/"+order.OrderID+"/status", map[string]any{
+		"status": models.OrderStatusPaid,
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: order.OrderID}))
+	require.Equal(t, http.StatusOK, paidResponse.Code)
+
+	deliveredResponse := invokeJSONHandler(t, UpdateOrderStatus, http.MethodPut, "/api/orders/"+order.OrderID+"/status", map[string]any{
+		"status": models.OrderStatusDelivered,
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: order.OrderID}))
+	require.Equal(t, http.StatusOK, deliveredResponse.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	require.NotNil(t, storedOrder.PaidAt)
+	require.NotNil(t, storedOrder.DeliveredAt)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.First(&storedUser, "user_id = ? AND app_id = ?", userID, appID).Error)
+	require.Equal(t, 8, storedUser.BalanceTime)
+	require.Equal(t, 5, storedUser.BalancePoints)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_type = ? AND related_id = ?", "order", order.OrderID).Count(&balanceLogCount).Error)
+	require.EqualValues(t, 1, balanceLogCount)
+}

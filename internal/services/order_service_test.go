@@ -139,6 +139,62 @@ func TestOrderServiceCreateOrderLookupAndRemark(t *testing.T) {
 	require.Equal(t, "checked", stored.AdminRemark)
 }
 
+func TestFUL023OrderServiceCreateOrderEnforcesPendingInitialStatus(t *testing.T) {
+	statuses := []string{
+		models.OrderStatusPaid,
+		models.OrderStatusRecharging,
+		models.OrderStatusDelivered,
+		models.OrderStatusCompleted,
+		models.OrderStatusRefunding,
+		models.OrderStatusRefunded,
+		models.OrderStatusRefundFailed,
+		models.OrderStatusCancelled,
+		"unknown",
+	}
+
+	for _, status := range statuses {
+		t.Run(status, func(t *testing.T) {
+			db := setupOrderServiceTestDB(t)
+			service := NewOrderService(db)
+			order := &models.Order{AppID: "app-1", Status: status}
+
+			err := service.CreateOrder(order)
+
+			require.ErrorIs(t, err, ErrManualOrderStatus)
+			var orderCount int64
+			require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+			require.Zero(t, orderCount)
+		})
+	}
+
+	t.Run("empty status defaults to pending", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		order := &models.Order{AppID: "app-1"}
+
+		require.NoError(t, service.CreateOrder(order))
+		stored, err := service.GetOrderByID(order.OrderID)
+		require.NoError(t, err)
+		require.Equal(t, models.OrderStatusPending, stored.Status)
+		require.Nil(t, stored.PaidAt)
+		require.Nil(t, stored.DeliveredAt)
+		require.Nil(t, stored.CompletedAt)
+		require.Nil(t, stored.RefundedAt)
+	})
+
+	t.Run("rejects lifecycle timestamps", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		now := time.Now()
+		order := &models.Order{AppID: "app-1", Status: models.OrderStatusPending, PaidAt: &now}
+
+		require.ErrorIs(t, service.CreateOrder(order), ErrManualOrderTimestamps)
+		var orderCount int64
+		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+		require.Zero(t, orderCount)
+	})
+}
+
 func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {
 	db := setupOrderServiceTestDB(t)
 	service := NewOrderService(db)

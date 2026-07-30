@@ -381,6 +381,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "idx_refund_reconciliation_status"):
 			return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_status")
 		}
+	case 26:
+		if strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_fulfillment_reconciliation_cases") {
+			return !db.Migrator().HasTable(&models.Order{}) || !db.Migrator().HasTable(&models.BalanceLog{})
+		}
 	case 22:
 		if !db.Migrator().HasTable(&models.CloudFunction{}) {
 			return true
