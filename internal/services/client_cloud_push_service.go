@@ -116,10 +116,11 @@ func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCl
 
 		var receipts []models.CloudPushReceipt
 		if err := s.db.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", input.AppID, input.UserID, pushIDs).
-			Find(&receipts).Error; err == nil {
-			for _, receipt := range receipts {
-				receiptByPushID[receipt.PushID] = receipt
-			}
+			Find(&receipts).Error; err != nil {
+			return nil, err
+		}
+		for _, receipt := range receipts {
+			receiptByPushID[receipt.PushID] = receipt
 		}
 	}
 

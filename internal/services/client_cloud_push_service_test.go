@@ -148,6 +148,39 @@ func TestClientCloudPushServiceListUnreadOnlyAndReadState(t *testing.T) {
 	require.Equal(t, "push-unread", unreadResult.Items[0].ID)
 }
 
+func TestClientCloudPushServiceListReturnsReceiptLookupFailures(t *testing.T) {
+	db := setupClientCloudPushServiceTestDB(t)
+	service := NewClientCloudPushService(db)
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID:         "push-receipt-query-failure",
+		AppID:      "app-receipt-query-failure",
+		UserID:     "admin",
+		Title:      "receipt query failure",
+		Type:       "message",
+		TargetType: "all",
+		Status:     models.CloudPushStatusSent,
+	}).Error)
+
+	injectedErr := errors.New("receipt query failed")
+	callbackName := "test:client-cloud-push-receipt-query-failure"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (&models.CloudPushReceipt{}).TableName() {
+			tx.AddError(injectedErr)
+		}
+	}))
+
+	result, err := service.List(ClientCloudPushListInput{
+		AppID:    "app-receipt-query-failure",
+		UserID:   "user-receipt-query-failure",
+		Page:     1,
+		PageSize: 20,
+	})
+
+	require.NoError(t, db.Callback().Query().Remove(callbackName))
+	require.ErrorIs(t, err, injectedErr)
+	require.Nil(t, result)
+}
+
 func TestClientCloudPushServiceMarkReadCreatesReceiptAndIncrementsOnce(t *testing.T) {
 	db := setupClientCloudPushServiceTestDB(t)
 	service := NewClientCloudPushService(db)
