@@ -258,7 +258,7 @@ func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing
 	require.Equal(t, 3, runTarget.InvokeCount)
 	require.NotNil(t, runTarget.LastInvokedAt)
 	require.True(t, runTarget.LastInvokedAt.Equal(now))
-	require.InDelta(t, 10, runTarget.AvgDuration, 0.001)
+	require.InDelta(t, 20, runTarget.AvgDuration, 0.001)
 
 	require.NoError(t, service.UpdateCloudFunctionStatus(runTarget, "inactive"))
 	runTarget, err = service.GetCloudFunctionForUser("fn-b", "owner-1")
@@ -268,6 +268,79 @@ func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing
 	require.NoError(t, service.DeleteCloudFunction(updated))
 	_, err = service.GetCloudFunctionForUser("fn-created", "owner-1")
 	require.Error(t, err)
+}
+
+func TestCloudManagementServiceRecordCloudFunctionRunUpdatesWeightedAverage(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	function := &models.CloudFunction{
+		ID:          "fn-average-duration",
+		UserID:      "owner-1",
+		AppID:       "app-1",
+		Name:        "average-duration",
+		Status:      "active",
+		InvokeCount: 2,
+		AvgDuration: 10,
+	}
+	require.NoError(t, db.Create(function).Error)
+
+	require.NoError(t, service.RecordCloudFunctionRun(function, 40, time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)))
+
+	var stored models.CloudFunction
+	require.NoError(t, db.First(&stored, "id = ?", function.ID).Error)
+	require.Equal(t, 3, stored.InvokeCount)
+	require.InDelta(t, 20, stored.AvgDuration, 0.001)
+}
+
+func TestCloudManagementServiceRecordCloudFunctionRunDoesNotLoseStaleSnapshots(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	function := &models.CloudFunction{
+		ID:          "fn-concurrent-runs",
+		UserID:      "owner-1",
+		AppID:       "app-1",
+		Name:        "concurrent-runs",
+		Status:      "active",
+		InvokeCount: 2,
+		AvgDuration: 10,
+	}
+	require.NoError(t, db.Create(function).Error)
+
+	firstSnapshot, err := service.GetCloudFunctionForUser(function.ID, function.UserID)
+	require.NoError(t, err)
+	secondSnapshot, err := service.GetCloudFunctionForUser(function.ID, function.UserID)
+	require.NoError(t, err)
+	firstRunAt := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
+	secondRunAt := firstRunAt.Add(time.Second)
+
+	require.NoError(t, service.RecordCloudFunctionRun(firstSnapshot, 40, firstRunAt))
+	require.NoError(t, service.RecordCloudFunctionRun(secondSnapshot, 80, secondRunAt))
+
+	var stored models.CloudFunction
+	require.NoError(t, db.First(&stored, "id = ?", function.ID).Error)
+	require.Equal(t, 4, stored.InvokeCount)
+	require.InDelta(t, 35, stored.AvgDuration, 0.001)
+	require.NotNil(t, stored.LastInvokedAt)
+	require.True(t, stored.LastInvokedAt.Equal(secondRunAt))
+}
+
+func TestCloudManagementServiceRecordCloudFunctionRunRejectsDeletedFunction(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	function := &models.CloudFunction{
+		ID:      "fn-deleted-before-metrics",
+		UserID:  "owner-1",
+		AppID:   "app-1",
+		Name:    "deleted-before-metrics",
+		Status:  "active",
+		Runtime: "javascript",
+	}
+	require.NoError(t, db.Create(function).Error)
+
+	require.NoError(t, db.Delete(&models.CloudFunction{}, "id = ?", function.ID).Error)
+	err := service.RecordCloudFunctionRun(function, 40, time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC))
+
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 }
 
 func TestCloudManagementServiceCloudPushListStatsCreateCancelDeleteAndRetry(t *testing.T) {

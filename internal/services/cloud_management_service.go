@@ -464,10 +464,22 @@ func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction)
 
 // RecordCloudFunctionRun 更新云函数运行统计。
 func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFunction, durationMs float64, now time.Time) error {
-	return s.db.Model(item).Updates(map[string]interface{}{
-		"invoke_count":    item.InvokeCount + 1,
-		"last_invoked_at": now,
-	}).Error
+	result := s.db.Model(&models.CloudFunction{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
+		"invoke_count": gorm.Expr("invoke_count + ?", 1),
+		"avg_duration": gorm.Expr("(avg_duration * invoke_count + ?) / (invoke_count + 1)", durationMs),
+		"last_invoked_at": gorm.Expr(
+			"CASE WHEN last_invoked_at IS NULL OR last_invoked_at < ? THEN ? ELSE last_invoked_at END",
+			now,
+			now,
+		),
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // UpdateCloudFunctionStatus 更新云函数状态。
