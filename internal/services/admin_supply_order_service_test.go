@@ -509,3 +509,33 @@ func TestReviewFUL026CancelSupplyOrderRejectsAfterProcessing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.SupplyOrderStatusCompleted, reloaded.Status)
 }
+
+func TestReviewFUL027DeleteSupplyOrderRejectsStaleCompletedOrder(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful027", UserID: "owner-ful027", Name: "Agent FUL-027"}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL027", UserID: "owner-ful027", AppID: "app-ful027", AgentID: "agent-ful027", AgentName: "Agent FUL-027", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	var staleOrder models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&staleOrder).Error)
+	_, err := service.ProcessSupplyOrder(order, []string{"CARD-FUL027"}, time.Date(2026, 7, 30, 19, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	require.ErrorIs(t, service.DeleteSupplyOrder(&staleOrder), ErrSupplyOrderNotDeletable)
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful027", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusCompleted, reloaded.Status)
+	require.Equal(t, models.StringArray{"CARD-FUL027"}, reloaded.Cards)
+
+	var cardCount, auditCount int64
+	require.NoError(t, db.Model(&models.Card{}).Where("batch_no = ?", order.OrderNo).Count(&cardCount).Error)
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("supply_order = ?", order.OrderNo).Count(&auditCount).Error)
+	require.Equal(t, int64(1), cardCount)
+	require.Equal(t, int64(1), auditCount)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", order.AgentID).First(&agent).Error)
+	require.Equal(t, 60.0, agent.TotalSales)
+	require.Equal(t, 1, agent.TotalOrders)
+}

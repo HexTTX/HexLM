@@ -328,6 +328,10 @@ func DeleteSupplyOrder(c *gin.Context) {
 	}
 
 	if err := supplyOrderService.DeleteSupplyOrder(order); err != nil {
+		if errors.Is(err, services.ErrSupplyOrderNotDeletable) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "只能删除待处理或失败的订单"})
+			return
+		}
 		kit.Logger.Error("删除供货订单失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除供货订单失败"})
 		return

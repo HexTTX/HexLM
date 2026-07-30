@@ -18,6 +18,7 @@ var (
 	ErrSupplyOrderQuantityExceeded   = errors.New("supply order quantity exceeds limit")
 	ErrSupplyOrderInsufficientFunds  = errors.New("supply order insufficient funds")
 	ErrSupplyOrderProductUnavailable = errors.New("supply order product unavailable")
+	ErrSupplyOrderNotDeletable       = errors.New("supply order not deletable")
 )
 
 const (
@@ -451,7 +452,19 @@ func (s *AdminSupplyOrderService) CancelSupplyOrder(order *models.SupplyOrder, u
 
 // DeleteSupplyOrder 删除供货订单。
 func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) error {
-	return s.db.Delete(order).Error
+	deleteQuery := s.db.Model(&models.SupplyOrder{}).
+		Where("order_id = ? AND status IN ?", order.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed})
+	if order.ID != 0 {
+		deleteQuery = deleteQuery.Where("supply_order_id = ?", order.ID)
+	}
+	result := deleteQuery.Delete(&models.SupplyOrder{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrSupplyOrderNotDeletable
+	}
+	return nil
 }
 
 // RetrySupplyOrder 将失败供货订单重置为待处理。
