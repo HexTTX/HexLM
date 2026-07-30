@@ -20,9 +20,11 @@ const (
 	cloudFunctionWorkerFlag          = "--cloud-function-worker"
 	cloudFunctionWorkerTestEnv       = "HEXML_CLOUD_FUNCTION_WORKER"
 	cloudFunctionWorkerCoverageEnv   = "HEXML_CLOUD_FUNCTION_WORKER_COVERAGE"
-	cloudFunctionWorkerTestBytes     = 8 * 1024 * 1024
+	cloudFunctionWorkerTestBytes     = 32 * 1024 * 1024
 	cloudFunctionWorkerCoverageBytes = 32 * 1024 * 1024
 )
+
+var cloudFunctionTestWorkerGate = make(chan struct{}, maxCloudFunctionConcurrency)
 
 type cloudFunctionWorkerRequest struct {
 	Code   string                 `json:"code"`
@@ -77,6 +79,12 @@ func writeCloudFunctionWorkerResponse(output io.Writer, response cloudFunctionWo
 
 // executeJavaScript executes user code outside the API process so one run cannot exhaust its heap.
 func executeJavaScript(ctx context.Context, code string, params map[string]interface{}) (interface{}, error) {
+	releaseTestWorker, err := acquireCloudFunctionTestWorker(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseTestWorker()
+
 	payload, err := json.Marshal(cloudFunctionWorkerRequest{Code: code, Params: params})
 	if err != nil {
 		return nil, fmt.Errorf("编码云函数运行器请求: %w", err)
@@ -136,6 +144,23 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 		return nil, errors.New("云函数运行器返回结果无效")
 	}
 	return result, nil
+}
+
+func acquireCloudFunctionTestWorker(ctx context.Context) (func(), error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return func() {}, nil
+	}
+	base := strings.ToLower(filepath.Base(executable))
+	if !strings.HasSuffix(base, ".test") && !strings.HasSuffix(base, ".test.exe") {
+		return func() {}, nil
+	}
+	select {
+	case cloudFunctionTestWorkerGate <- struct{}{}:
+		return func() { <-cloudFunctionTestWorkerGate }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("执行错误: 执行超时")
+	}
 }
 
 func newCloudFunctionWorkerCommand(ctx context.Context) (*exec.Cmd, error) {
