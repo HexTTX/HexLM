@@ -17,8 +17,11 @@ import (
 )
 
 const (
-	cloudFunctionWorkerFlag    = "--cloud-function-worker"
-	cloudFunctionWorkerTestEnv = "HEXML_CLOUD_FUNCTION_WORKER"
+	cloudFunctionWorkerFlag          = "--cloud-function-worker"
+	cloudFunctionWorkerTestEnv       = "HEXML_CLOUD_FUNCTION_WORKER"
+	cloudFunctionWorkerCoverageEnv   = "HEXML_CLOUD_FUNCTION_WORKER_COVERAGE"
+	cloudFunctionWorkerTestBytes     = 8 * 1024 * 1024
+	cloudFunctionWorkerCoverageBytes = 32 * 1024 * 1024
 )
 
 type cloudFunctionWorkerRequest struct {
@@ -34,7 +37,13 @@ type cloudFunctionWorkerResponse struct {
 // RunCloudFunctionWorker executes exactly one JavaScript invocation in an isolated process.
 func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
 	debug.SetMemoryLimit(maxCloudFunctionMemoryBytes)
-	if err := configureCloudFunctionWorkerMemoryLimit(maxCloudFunctionMemoryBytes); err != nil {
+	memoryLimit := maxCloudFunctionMemoryBytes
+	if os.Getenv(cloudFunctionWorkerCoverageEnv) == "1" {
+		memoryLimit += cloudFunctionWorkerCoverageBytes
+	} else if os.Getenv(cloudFunctionWorkerTestEnv) == "1" {
+		memoryLimit += cloudFunctionWorkerTestBytes
+	}
+	if err := configureCloudFunctionWorkerMemoryLimit(memoryLimit); err != nil {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器内存限制初始化失败"})
 	}
 
