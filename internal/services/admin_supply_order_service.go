@@ -19,6 +19,7 @@ var (
 	ErrSupplyOrderInsufficientFunds  = errors.New("supply order insufficient funds")
 	ErrSupplyOrderProductUnavailable = errors.New("supply order product unavailable")
 	ErrSupplyOrderNotDeletable       = errors.New("supply order not deletable")
+	ErrSupplyOrderRetryNotAllowed    = errors.New("supply order retry not allowed")
 )
 
 const (
@@ -469,7 +470,31 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 
 // RetrySupplyOrder 将失败供货订单重置为待处理。
 func (s *AdminSupplyOrderService) RetrySupplyOrder(order *models.SupplyOrder) error {
-	return s.db.Model(order).Update("status", models.SupplyOrderStatusPending).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var cancellationCount int64
+		if err := tx.Model(&models.BalanceLog{}).
+			Where("related_type = ? AND related_id = ? AND type = ?", "supply_order_cancel", order.OrderNo, models.BalanceLogTypeCompensate).
+			Count(&cancellationCount).Error; err != nil {
+			return err
+		}
+		if cancellationCount > 0 {
+			return ErrSupplyOrderRetryNotAllowed
+		}
+
+		retryQuery := tx.Model(&models.SupplyOrder{}).
+			Where("order_id = ? AND status = ?", order.OrderNo, models.SupplyOrderStatusFailed)
+		if order.ID != 0 {
+			retryQuery = retryQuery.Where("supply_order_id = ?", order.ID)
+		}
+		result := retryQuery.Update("status", models.SupplyOrderStatusPending)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrSupplyOrderRetryNotAllowed
+		}
+		return nil
+	})
 }
 
 func (s *AdminSupplyOrderService) applySupplyOrderFilters(query *gorm.DB, filters AdminSupplyOrderFilters) *gorm.DB {

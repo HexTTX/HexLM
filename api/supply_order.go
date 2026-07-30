@@ -366,6 +366,10 @@ func RetrySupplyOrder(c *gin.Context) {
 
 	// 重置状态为待处理
 	if err := supplyOrderService.RetrySupplyOrder(order); err != nil {
+		if errors.Is(err, services.ErrSupplyOrderRetryNotAllowed) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "已取消并退款的订单不可重试"})
+			return
+		}
 		kit.Logger.Error("重试供货订单失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "重试供货订单失败"})
 		return

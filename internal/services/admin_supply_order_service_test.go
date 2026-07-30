@@ -445,11 +445,7 @@ func TestAdminSupplyOrderServiceCancelDeleteAndRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
 
-	require.NoError(t, service.RetrySupplyOrder(reloaded))
-	reloaded, err = service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
-	require.NoError(t, err)
-	require.Equal(t, models.SupplyOrderStatusPending, reloaded.Status)
-
+	require.ErrorIs(t, service.RetrySupplyOrder(reloaded), ErrSupplyOrderRetryNotAllowed)
 	require.NoError(t, service.DeleteSupplyOrder(reloaded))
 	_, err = service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
 	require.Error(t, err)
@@ -538,4 +534,42 @@ func TestReviewFUL027DeleteSupplyOrderRejectsStaleCompletedOrder(t *testing.T) {
 	require.NoError(t, db.Where("agent_id = ?", order.AgentID).First(&agent).Error)
 	require.Equal(t, 60.0, agent.TotalSales)
 	require.Equal(t, 1, agent.TotalOrders)
+}
+
+func TestReviewFUL028RetrySupplyOrderRejectsRefundedCancellation(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful028", UserID: "owner-ful028", Name: "Agent FUL-028", Balance: 40}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL028", UserID: "owner-ful028", AppID: "app-ful028", AgentID: "agent-ful028", AgentName: "Agent FUL-028", Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, service.CancelSupplyOrder(order, "owner-ful028"))
+
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful028", order.OrderNo)
+	require.NoError(t, err)
+	require.ErrorIs(t, service.RetrySupplyOrder(reloaded), ErrSupplyOrderRetryNotAllowed)
+
+	reloaded, err = service.GetSupplyOrderByOrderNo("owner-ful028", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
+	agent, err := service.FindAgentForUser("agent-ful028", "owner-ful028")
+	require.NoError(t, err)
+	require.Equal(t, 100.0, agent.Balance)
+
+	var cardCount, cancellationLogCount int64
+	require.NoError(t, db.Model(&models.Card{}).Where("batch_no = ?", order.OrderNo).Count(&cardCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_type = ? AND related_id = ?", "supply_order_cancel", order.OrderNo).Count(&cancellationLogCount).Error)
+	require.Zero(t, cardCount)
+	require.Equal(t, int64(1), cancellationLogCount)
+}
+
+func TestReviewFUL028RetrySupplyOrderAllowsProcessingFailure(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL028-RETRY", UserID: "owner-ful028-retry", AppID: "app-ful028-retry", AgentID: "agent-ful028-retry", AgentName: "Agent FUL-028 Retry", Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusFailed, AdminRemark: "生成卡密失败"}
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.RetrySupplyOrder(order))
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful028-retry", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusPending, reloaded.Status)
 }
