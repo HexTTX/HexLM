@@ -9,13 +9,11 @@ import (
 )
 
 func configureCloudFunctionWorkerMemoryLimit(limitBytes int) error {
-	// RLIMIT_AS includes the Go runtime, shared libraries, and virtual mappings
-	// required by goja. Leave address-space headroom while the Go heap limit
-	// remains enforced by debug.SetMemoryLimit in the worker.
-	const addressSpaceHeadroom = 128 * 1024 * 1024
-	return unix.Setrlimit(unix.RLIMIT_AS, &unix.Rlimit{
-		Cur: uint64(limitBytes + addressSpaceHeadroom),
-		Max: uint64(limitBytes + addressSpaceHeadroom),
+	// RLIMIT_DATA limits the worker's data and anonymous allocations without
+	// counting the Go runtime's shared libraries and virtual address mappings.
+	return unix.Setrlimit(unix.RLIMIT_DATA, &unix.Rlimit{
+		Cur: uint64(limitBytes),
+		Max: uint64(limitBytes),
 	})
 }
 
