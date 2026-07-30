@@ -164,6 +164,28 @@ func TestReviewCLD020ClientCloudConfigReadsRejectLegacyMalformedValues(t *testin
 	require.Error(t, err)
 }
 
+func TestReviewCLD021CloudConfigUpdatesRejectStaleVersion(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	original := &models.CloudConfig{ID: "cfg-concurrent", UserID: "owner-1", AppID: "app-1", Key: "concurrent", Value: "initial", Type: "string", Status: models.CloudConfigStatusActive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(original))
+
+	var first, second models.CloudConfig
+	require.NoError(t, db.First(&first, "id = ?", original.ID).Error)
+	require.NoError(t, db.First(&second, "id = ?", original.ID).Error)
+	_, err := service.UpdateCloudConfig(&first, map[string]interface{}{"value": "first"})
+	require.NoError(t, err)
+
+	_, err = service.UpdateCloudConfig(&second, map[string]interface{}{"value": "second"})
+	require.Error(t, err)
+	require.EqualError(t, err, "cloud config version conflict")
+
+	var stored models.CloudConfig
+	require.NoError(t, db.First(&stored, "id = ?", original.ID).Error)
+	require.Equal(t, "first", stored.Value)
+	require.Equal(t, 2, stored.Version)
+}
+
 func TestCloudManagementServiceCloudConfigRejectsDuplicateRenameAndActivation(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)

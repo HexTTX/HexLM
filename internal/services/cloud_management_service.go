@@ -100,6 +100,7 @@ var (
 	ErrCloudConfigTypeUnsupported           = errors.New("cloud config type unsupported")
 	ErrCloudConfigStatusUnsupported         = errors.New("cloud config status unsupported")
 	ErrCloudConfigValueInvalid              = errors.New("cloud config value invalid")
+	ErrCloudConfigVersionConflict            = errors.New("cloud config version conflict")
 	ErrCloudFunctionTriggerUnsupported      = errors.New("cloud function trigger unsupported")
 )
 
@@ -217,6 +218,9 @@ func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) err
 	if item.Status == "" {
 		item.Status = models.CloudConfigStatusActive
 	}
+	if item.Version < 1 {
+		item.Version = 1
+	}
 	normalizedValue, err := validateCloudConfigContract(item.Type, item.Status, item.Value)
 	if err != nil {
 		return err
@@ -296,8 +300,14 @@ func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, upd
 		if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, visibleKey, item.ID); err != nil {
 			return err
 		}
-		if err := tx.Model(item).Updates(updates).Error; err != nil {
-			return normalizeCloudConfigKeyConflict(err)
+		result := tx.Model(&models.CloudConfig{}).
+			Where("id = ? AND version = ?", item.ID, item.Version).
+			Updates(updates)
+		if result.Error != nil {
+			return normalizeCloudConfigKeyConflict(result.Error)
+		}
+		if result.RowsAffected != 1 {
+			return ErrCloudConfigVersionConflict
 		}
 		return tx.First(item, "id = ?", item.ID).Error
 	}); err != nil {

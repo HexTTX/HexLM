@@ -2320,7 +2320,7 @@ func BuildApiDocs() gin.H {
 					{"name": "key", "type": "string", "required": true, "desc": "待处理配置键"},
 					{"name": "config_id", "type": "string", "required": true, "desc": "从待处理项 config_ids 中选择的配置 ID"},
 				}), `{"id":"cfg_002","app_id":"app_001","key":"version","value":"1.0.6","type":"string","description":"当前版本号","version":4,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
-				endpoint("PUT", "/api/v1/cloud/configs/:id", "更新云配置", "更新云配置内容，接口接受局部字段更新并自动递增 version", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+				endpoint("PUT", "/api/v1/cloud/configs/:id", "更新云配置", "更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "key", "type": "string", "required": false, "desc": "新的配置键名"},
 					{"name": "value", "type": "string", "required": false, "desc": "新的配置值"},
 					{"name": "type", "type": "string", "required": false, "desc": "新的配置类型"},

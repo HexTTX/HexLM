@@ -210,6 +210,10 @@ func UpdateCloudConfig(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 			return
 		}
+		if errors.Is(err, services.ErrCloudConfigVersionConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "配置已被其他请求修改，请刷新后重试"})
+			return
+		}
 		if errors.Is(err, services.ErrCloudConfigKeyConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": "当前应用已存在同名启用配置"})
 			return
