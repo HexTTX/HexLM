@@ -27,6 +27,7 @@ import { useAppStore } from '@/stores/app';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import CloudConfigKeyReconciliationCases from './CloudConfigKeyReconciliationCases.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -87,8 +88,21 @@ interface CloudConfigResponse {
     items?: RawConfigItem[];
 }
 
+interface CloudConfigKeyReconciliationCase {
+    key?: string;
+    config_ids?: string;
+    status?: string;
+}
+
+interface CloudConfigKeyReconciliationResponse {
+    items?: CloudConfigKeyReconciliationCase[];
+}
+
 // 数据状态
 const configs = ref<ConfigItem[]>([]);
+const reconciliationCases = ref<Array<{ key: string; config_ids: string }>>([]);
+const reconciliationLoadError = ref('');
+const resolvingConfigID = ref('');
 const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
@@ -110,11 +124,28 @@ const loadConfigs = async (refresh = false) => {
     const request = latestAppRequest.start();
     if (!request.appId) {
         configs.value = [];
+		reconciliationCases.value = [];
+		reconciliationLoadError.value = '';
         loadError.value = '';
         loading.value = false;
         isRefreshing.value = false;
         return false;
     }
+
+	try {
+		const response = await api.get<CloudConfigKeyReconciliationResponse>('cloud/configs/reconciliation-cases', {
+			params: { app_id: request.appId }
+		});
+		if (!request.isCurrent()) return false;
+		reconciliationCases.value = (response.data.items || [])
+			.filter(item => item.status === 'pending' && item.key && item.config_ids)
+			.map(item => ({ key: item.key!, config_ids: item.config_ids! }));
+		reconciliationLoadError.value = '';
+	} catch (err: unknown) {
+		if (!request.isCurrent()) return false;
+		reconciliationCases.value = [];
+		reconciliationLoadError.value = getErrorMessage(err, '加载历史冲突失败');
+	}
 
     const hadCachedItems = configs.value.length > 0;
     if (refresh && hadCachedItems) {
@@ -377,6 +408,25 @@ const deleteConfig = async (config: ConfigItem) => {
     }
 };
 
+const resolveCloudConfigKeyReconciliation = async (key: string, configID: string) => {
+	if (!appStore.currentAppId || !window.confirm(`确认采用 ${key} 的此配置值吗？`)) return;
+
+	resolvingConfigID.value = configID;
+	try {
+		await api.post('cloud/configs/reconciliation-cases/resolve', {
+			app_id: appStore.currentAppId,
+			key,
+			config_id: configID
+		});
+		toast.success('已启用选定的云配置');
+		await loadConfigs();
+	} catch (err: unknown) {
+		toast.error(getErrorMessage(err, '处理历史冲突失败'));
+	} finally {
+		resolvingConfigID.value = '';
+	}
+};
+
 const copyKey = (key: string) => {
     navigator.clipboard.writeText(key);
     toast.success('已复制配置键');
@@ -557,6 +607,18 @@ onUnmounted(() => {
                 </button>
             </template>
         </ListSearchToolbar>
+
+        <CloudConfigKeyReconciliationCases
+            v-if="reconciliationCases.length > 0"
+            :cases="reconciliationCases"
+            :configs="configs"
+            :resolving-config-i-d="resolvingConfigID"
+            @resolve="resolveCloudConfigKeyReconciliation"
+        />
+        <div v-else-if="reconciliationLoadError" class="flex items-center justify-between gap-3 border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <span class="text-muted-foreground">{{ reconciliationLoadError }}</span>
+            <Button size="sm" variant="outline" @click="loadConfigs">重试</Button>
+        </div>
 
         <ListLoadingState v-if="loading" />
 

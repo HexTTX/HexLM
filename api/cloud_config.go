@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
@@ -11,6 +12,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // ========== 云配置 ==========
@@ -88,6 +90,26 @@ func GetCloudConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, item)
 }
 
+// GetCloudConfigKeyReconciliationCases lists unresolved legacy duplicate-key cases for an app.
+func GetCloudConfigKeyReconciliationCases(c *gin.Context) {
+	appID := strings.TrimSpace(c.Query("app_id"))
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "应用不能为空"})
+		return
+	}
+	if !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	cases, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudConfigKeyReconciliationCases(appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": cases})
+}
+
 // CreateCloudConfig 创建云配置
 func CreateCloudConfig(c *gin.Context) {
 	var req struct {
@@ -131,6 +153,14 @@ func CreateCloudConfig(c *gin.Context) {
 	}
 
 	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudConfig(&item); err != nil {
+		if errors.Is(err, services.ErrCloudConfigKeyConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "当前应用已存在同名启用配置"})
+			return
+		}
+		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
+			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -170,6 +200,14 @@ func UpdateCloudConfig(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 			return
 		}
+		if errors.Is(err, services.ErrCloudConfigKeyConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "当前应用已存在同名启用配置"})
+			return
+		}
+		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
+			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}
@@ -185,6 +223,51 @@ func UpdateCloudConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, updated)
 }
 
+// ResolveCloudConfigKeyReconciliationCase chooses one quarantined legacy config to enable.
+func ResolveCloudConfigKeyReconciliationCase(c *gin.Context) {
+	var req struct {
+		AppID    string `json:"app_id"`
+		Key      string `json:"key"`
+		ConfigID string `json:"config_id"`
+	}
+	if err := bindStrictJSON(c, &req); err != nil || strings.TrimSpace(req.AppID) == "" || strings.TrimSpace(req.Key) == "" || strings.TrimSpace(req.ConfigID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	req.AppID = strings.TrimSpace(req.AppID)
+	req.Key = strings.TrimSpace(req.Key)
+	req.ConfigID = strings.TrimSpace(req.ConfigID)
+	if !verifyAppOwnershipByAppID(c, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		return
+	}
+	userID, _ := getUserID(c)
+
+	resolved, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).
+		ResolveCloudConfigKeyReconciliation(req.AppID, req.Key, req.ConfigID, userID)
+	if err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID: req.AppID, Module: "cloud_config", Action: "reconcile_key", TargetID: req.ConfigID,
+			Detail: "处理云配置键冲突失败: " + req.Key, Success: false, Error: err.Error(),
+		})
+		switch {
+		case errors.Is(err, services.ErrCloudConfigKeyConflict), errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired):
+			c.JSON(http.StatusConflict, gin.H{"error": "配置键冲突状态已变化，请刷新后重试"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "待处理配置不存在"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "处理失败"})
+		}
+		return
+	}
+
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: req.AppID, Module: "cloud_config", Action: "reconcile_key", TargetID: resolved.ID,
+		Detail: "处理云配置键冲突: " + req.Key,
+	})
+	c.JSON(http.StatusOK, resolved)
+}
+
 // DeleteCloudConfig 删除云配置
 func DeleteCloudConfig(c *gin.Context) {
 	id := c.Param("id")
@@ -198,6 +281,10 @@ func DeleteCloudConfig(c *gin.Context) {
 	}
 
 	if err := cloudService.DeleteCloudConfig(item); err != nil {
+		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
+			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			return
+		}
 		recordAdminOperation(c, adminOperationAuditInput{
 			AppID:    item.AppID,
 			Module:   "cloud_config",

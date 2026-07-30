@@ -353,6 +353,13 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 20:
+		switch {
+		case strings.Contains(normalized, "add column client_visible_key"):
+			return db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
+		case strings.Contains(normalized, "create unique index idx_cloud_configs_app_visible_key"):
+			return db.Migrator().HasIndex(&models.CloudConfig{}, "idx_cloud_configs_app_visible_key")
+		}
 	case 19:
 		if strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") {
 			return db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")

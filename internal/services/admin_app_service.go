@@ -324,6 +324,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.Product{},
 		&models.Order{},
 		&models.CloudConfig{},
+		&models.CloudConfigKeyReconciliationCase{},
 		&models.Announcement{},
 		&models.AnnouncementTask{},
 		&models.AnnouncementReceipt{},

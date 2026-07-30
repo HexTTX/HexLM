@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
@@ -22,6 +23,7 @@ func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudConfig{},
+		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
 		&models.CloudPush{},
 		&models.CloudStorage{},
@@ -76,6 +78,144 @@ func TestCloudManagementServiceCloudConfigListStatsCRUDAndClientReads(t *testing
 	require.NoError(t, service.DeleteCloudConfig(updated))
 	_, err = service.GetCloudConfigForUser("cfg-created", "owner-1")
 	require.Error(t, err)
+}
+
+func TestCloudManagementServiceCloudConfigRejectsDuplicateVisibleKey(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	first := &models.CloudConfig{ID: "config-visible-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "enabled", Status: models.CloudConfigStatusActive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(first))
+
+	duplicate := &models.CloudConfig{ID: "config-visible-duplicate", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "disabled", Status: models.CloudConfigStatusActive, Version: 1}
+	err := service.CreateCloudConfig(duplicate)
+	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
+
+	var stored []models.CloudConfig
+	require.NoError(t, db.Where("app_id = ? AND key = ?", first.AppID, first.Key).Find(&stored).Error)
+	require.Len(t, stored, 1)
+	require.Equal(t, first.Value, stored[0].Value)
+}
+
+func TestCloudManagementServiceCloudConfigRejectsDuplicateRenameAndActivation(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	active := &models.CloudConfig{ID: "config-active", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	otherActive := &models.CloudConfig{ID: "config-other-active", UserID: "owner-1", AppID: "app-1", Key: "other_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	inactive := &models.CloudConfig{ID: "config-inactive", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusInactive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(active))
+	require.NoError(t, service.CreateCloudConfig(otherActive))
+	require.NoError(t, service.CreateCloudConfig(inactive))
+
+	_, err := service.UpdateCloudConfig(otherActive, map[string]interface{}{"key": "feature_flag"})
+	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
+	_, err = service.UpdateCloudConfig(inactive, map[string]interface{}{"status": models.CloudConfigStatusActive})
+	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
+
+	var stored models.CloudConfig
+	require.NoError(t, db.First(&stored, "id = ?", otherActive.ID).Error)
+	require.Equal(t, "other_flag", stored.Key)
+	stored = models.CloudConfig{}
+	require.NoError(t, db.First(&stored, "id = ?", inactive.ID).Error)
+	require.Equal(t, models.CloudConfigStatusInactive, stored.Status)
+}
+
+func TestCloudManagementServiceCloudConfigInvalidatesCacheOnlyAfterSuccess(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	oldCache := core.Cache
+	cache := &cloudConfigCacheRecorder{}
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
+
+	first := &models.CloudConfig{ID: "config-cache-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(first))
+	require.Equal(t, []string{core.CloudConfigCachePrefix + "app-1"}, cache.deleted)
+
+	cache.deleted = nil
+	duplicate := &models.CloudConfig{ID: "config-cache-duplicate", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	require.ErrorIs(t, service.CreateCloudConfig(duplicate), ErrCloudConfigKeyConflict)
+	require.Empty(t, cache.deleted)
+}
+
+func TestCloudManagementServiceCloudConfigReusesKeyAfterDeactivateAndDelete(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	first := &models.CloudConfig{ID: "config-reuse-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	second := &models.CloudConfig{ID: "config-reuse-second", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusInactive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(first))
+	require.NoError(t, service.CreateCloudConfig(second))
+
+	_, err := service.UpdateCloudConfig(first, map[string]interface{}{"status": models.CloudConfigStatusInactive})
+	require.NoError(t, err)
+	updatedSecond, err := service.UpdateCloudConfig(second, map[string]interface{}{"status": models.CloudConfigStatusActive})
+	require.NoError(t, err)
+
+	visible, err := service.GetActiveClientCloudConfigByKey("app-1", "feature_flag")
+	require.NoError(t, err)
+	require.Equal(t, updatedSecond.ID, visible.ID)
+
+	require.NoError(t, service.DeleteCloudConfig(updatedSecond))
+	third := &models.CloudConfig{ID: "config-reuse-third", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Status: models.CloudConfigStatusActive, Version: 1}
+	require.NoError(t, service.CreateCloudConfig(third))
+}
+
+func TestCloudManagementServiceCloudConfigReconciliationSelectsOnlyExplicitCandidate(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	first := &models.CloudConfig{ID: "config-reconciliation-first", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "first", Status: models.CloudConfigStatusInactive, Version: 1}
+	second := &models.CloudConfig{ID: "config-reconciliation-second", UserID: "owner-1", AppID: "app-1", Key: "feature_flag", Value: "second", Status: models.CloudConfigStatusInactive, Version: 1}
+	require.NoError(t, db.Create([]*models.CloudConfig{first, second}).Error)
+	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{
+		AppID: "app-1", Key: "feature_flag", ConfigIDs: first.ID + "," + second.ID,
+		Status: models.CloudConfigKeyReconciliationStatusPending,
+	}).Error)
+
+	cases, err := service.ListCloudConfigKeyReconciliationCases("app-1")
+	require.NoError(t, err)
+	require.Len(t, cases, 1)
+	require.Equal(t, "feature_flag", cases[0].Key)
+
+	_, err = service.UpdateCloudConfig(first, map[string]interface{}{"status": models.CloudConfigStatusActive})
+	require.ErrorIs(t, err, ErrCloudConfigKeyReconciliationRequired)
+
+	resolved, err := service.ResolveCloudConfigKeyReconciliation("app-1", "feature_flag", second.ID, "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, second.ID, resolved.ID)
+	require.Equal(t, models.CloudConfigStatusActive, resolved.Status)
+	require.NotNil(t, resolved.ClientVisibleKey)
+	require.Equal(t, "feature_flag", *resolved.ClientVisibleKey)
+
+	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "app-1", "feature_flag").First(&reconciliationCase).Error)
+	require.Equal(t, models.CloudConfigKeyReconciliationStatusResolved, reconciliationCase.Status)
+	require.Equal(t, second.ID, *reconciliationCase.ResolvedConfigID)
+	require.Equal(t, "owner-1", *reconciliationCase.ResolvedByUserID)
+	require.NotNil(t, reconciliationCase.ResolvedAt)
+
+	visible, err := service.GetActiveClientCloudConfigByKey("app-1", "feature_flag")
+	require.NoError(t, err)
+	require.Equal(t, second.ID, visible.ID)
+}
+
+type cloudConfigCacheRecorder struct {
+	deleted []string
+}
+
+func (c *cloudConfigCacheRecorder) Get(string) (string, error) {
+	return "", errors.New("cache miss")
+}
+
+func (c *cloudConfigCacheRecorder) Set(string, string, time.Duration) error {
+	return nil
+}
+
+func (c *cloudConfigCacheRecorder) Delete(key string) error {
+	c.deleted = append(c.deleted, key)
+	return nil
 }
 
 func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing.T) {

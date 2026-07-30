@@ -356,6 +356,22 @@ describe('OperationLog', () => {
     expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
   })
 
+  it('renders reconciliation actions with a Chinese label', async () => {
+    setupCurrentApp()
+    mockLogResponses([{
+      ...logs[0]!,
+      log_id: 'log-reconcile-key',
+      module: 'cloud_config',
+      action: 'reconcile_key',
+      detail: '处理云配置键冲突: feature.flag',
+    }], 1)
+
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.text()).toContain('云配置')
+    expect(wrapper.text()).toContain('处理配置键冲突')
+  })
+
   it('renders compact mobile operation cards with a single expanded detail', async () => {
     setupCurrentApp()
     setListViewport(false)

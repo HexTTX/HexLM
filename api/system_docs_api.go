@@ -1092,7 +1092,15 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/cloud/configs": {
 		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", "items.key": "配置键名", "items.value": "配置原始值", "items.type": "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
-		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", "items.key": "同一应用内应保持唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", "items.key": "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+	},
+	"/api/v1/cloud/configs/reconciliation-cases": {
+		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", "items.key": "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", "items.status": "对账状态"},
+		responseHelp:         map[string]string{"items": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。", "items.key": "同一应用内被隔离的历史重复键。", "items.config_ids": "仅可提交其中一个 ID 到结案接口。", "items.status": "pending 表示尚未选择恢复下发的配置。"},
+	},
+	"/api/v1/cloud/configs/reconciliation-cases/resolve": {
+		responseDescriptions: map[string]string{"id": "已启用的配置 ID", "key": "配置键名", "value": "已选配置原始值", "version": "处理后配置修订版本", "status": "启用状态"},
+		responseHelp:         map[string]string{"id": "必须属于指定应用和待处理对账项。", "key": "处理后该键恢复唯一客户端可见值。", "value": "返回管理员显式确认后被启用的原始值。", "version": "处理会递增选中配置的版本。", "status": "成功后固定为 active。"},
 	},
 	"/api/v1/cloud/configs/stats": {
 		responseHelp: map[string]string{"total": "当前应用范围内的配置总数。", "active": "会向客户端下发的启用配置数量。", "inactive": "保留在后台但不会向客户端下发的配置数量。"},
@@ -2293,6 +2301,7 @@ func BuildApiDocs() gin.H {
 			"endpoints": []gin.H{
 				endpoint("GET", "/api/v1/cloud/configs", "获取云配置列表", "按应用、状态和关键字检索云配置", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"cfg_001","app_id":"app_001","key":"version","value":"1.0.5","type":"string","description":"当前版本号","version":3,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z","user_id":"admin_001"}]}`),
 				endpoint("GET", "/api/v1/cloud/configs/stats", "获取云配置统计", "返回云配置总数、启用数和停用数", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":12,"active":10,"inactive":2}`),
+				endpoint("GET", "/api/v1/cloud/configs/reconciliation-cases", "获取历史配置键冲突", "返回当前应用待管理员选择的历史重复启用键", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"items":[{"app_id":"app_001","key":"version","config_ids":"cfg_001,cfg_002","status":"pending","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}]}`),
 				endpoint("GET", "/api/v1/cloud/configs/:id", "获取单个云配置", "根据配置 ID 获取完整配置详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"cfg_001","app_id":"app_001","key":"version","value":"1.0.5","type":"string","description":"当前版本号","version":3,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z","user_id":"admin_001"}`),
 				endpoint("POST", "/api/v1/cloud/configs", "创建云配置", "创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
@@ -2302,6 +2311,11 @@ func BuildApiDocs() gin.H {
 					{"name": "description", "type": "string", "required": false, "desc": "配置说明"},
 					{"name": "status", "type": "string", "required": false, "desc": "状态，支持 active/inactive"},
 				}), `{"id":"cfg_001","app_id":"app_001","key":"version","value":"1.0.5","type":"string","description":"当前版本号","version":1,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}`),
+				endpoint("POST", "/api/v1/cloud/configs/reconciliation-cases/resolve", "处理历史配置键冲突", "从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409", true, mergeParams(adminAuthHeader, []gin.H{
+					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
+					{"name": "key", "type": "string", "required": true, "desc": "待处理配置键"},
+					{"name": "config_id", "type": "string", "required": true, "desc": "从待处理项 config_ids 中选择的配置 ID"},
+				}), `{"id":"cfg_002","app_id":"app_001","key":"version","value":"1.0.6","type":"string","description":"当前版本号","version":4,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
 				endpoint("PUT", "/api/v1/cloud/configs/:id", "更新云配置", "更新云配置内容，接口接受局部字段更新并自动递增 version", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "key", "type": "string", "required": false, "desc": "新的配置键名"},
 					{"name": "value", "type": "string", "required": false, "desc": "新的配置值"},

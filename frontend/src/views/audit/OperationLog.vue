@@ -1039,6 +1039,7 @@ const getActionIcon = (action: string) => {
     refresh_cert: RefreshCw,
     delete_deliveries: Trash2,
     replay_delivery: RefreshCw,
+			reconcile_key: CheckCircle,
   };
   return icons[action] || Activity;
 };
@@ -1099,6 +1100,7 @@ const getActionLabel = (action: string) => {
     refresh_cert: '刷新证书',
     delete_deliveries: '删除投递日志',
     replay_delivery: '重放投递',
+			reconcile_key: '处理配置键冲突',
     batch_ban: '批量封禁',
     batch_unban: '批量解封',
     batch_set_expired: '批量过期',

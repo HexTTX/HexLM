@@ -271,6 +271,8 @@ func registerAdminRoutes(r *gin.Engine) {
 	{
 		cloudConfigs.GET("", api.GetCloudConfigs)
 		cloudConfigs.GET("/stats", api.GetCloudConfigStats)
+		cloudConfigs.GET("/reconciliation-cases", api.GetCloudConfigKeyReconciliationCases)
+		cloudConfigs.POST("/reconciliation-cases/resolve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ResolveCloudConfigKeyReconciliationCase)
 		cloudConfigs.GET("/:id", api.GetCloudConfig)
 		cloudConfigs.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudConfig)
 		cloudConfigs.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudConfig)

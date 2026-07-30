@@ -29,8 +29,8 @@ func GetCloudConfigs(appID string) ([]models.CloudConfig, error) {
 
 	// 2. 缓存未命中，从数据库查询
 	var configs []models.CloudConfig
-	if err := DB.Where("app_id = ? AND status = ?", appID, models.CloudConfigStatusActive).
-		Order("priority DESC").
+	if err := DB.Where("app_id = ? AND client_visible_key IS NOT NULL", appID).
+		Order("client_visible_key ASC, id ASC").
 		Find(&configs).Error; err != nil {
 		return nil, err
 	}

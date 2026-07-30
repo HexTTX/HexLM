@@ -247,6 +247,38 @@ describe('CloudConfig', () => {
     expect(wrapper.text()).toContain('later.config')
   })
 
+  it('shows each legacy key conflict and resolves the explicitly selected configuration', async () => {
+    const conflictingConfigs = [
+      { ...configs[0], id: 'config-1', key: 'feature.flag', value: 'first value', status: 'inactive' },
+      { ...configs[1], id: 'config-2', key: 'feature.flag', value: 'second value', status: 'inactive' }
+    ]
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'cloud/configs/reconciliation-cases') {
+        return Promise.resolve({
+          data: { items: [{ app_id: 'app-1', key: 'feature.flag', config_ids: 'config-1,config-2', status: 'pending' }] }
+        })
+      }
+      if (url === 'cloud/configs') return Promise.resolve({ data: { items: conflictingConfigs } })
+      return Promise.resolve({ data: {} })
+    })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    setupCurrentApp()
+    const wrapper = await mountCloudConfig()
+
+    expect(wrapper.text()).toContain('历史配置键冲突')
+    expect(wrapper.get('[data-testid="cloud-config-reconciliation-case-feature.flag"]').text()).toContain('feature.flag')
+    expect(wrapper.text()).toContain('first value')
+    expect(wrapper.text()).toContain('second value')
+
+    await wrapper.get('[data-testid="cloud-config-reconciliation-resolve-config-2"]').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('cloud/configs/reconciliation-cases/resolve', {
+      app_id: 'app-1', key: 'feature.flag', config_id: 'config-2'
+    })
+    expect(toast.success).toHaveBeenCalledWith('已启用选定的云配置')
+  })
+
   it('shows module disabled state and routes to app config', async () => {
     setupCurrentApp()
     moduleDisabled.value = true

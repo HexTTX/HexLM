@@ -27,6 +27,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.AppVersion{},
 		&models.Product{},
 		&models.CloudConfig{},
+		&models.CloudConfigKeyReconciliationCase{},
 		&models.Announcement{},
 		&models.AnnouncementTask{},
 		&models.AnnouncementReceipt{},
@@ -351,6 +352,7 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, db.Create(&models.CloudFunction{ID: "function-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup", Status: models.CloudFunctionStatusActive}).Error)
 	require.NoError(t, db.Create(&models.CloudPush{ID: "push-delete-cloud", AppID: app.AppID, UserID: app.UserID, Title: "cleanup", TargetType: "all", Status: models.CloudPushStatusPending}).Error)
 	require.NoError(t, db.Create(&models.CloudStorage{ID: "storage-delete-cloud", AppID: app.AppID, UserID: app.UserID, Name: "cleanup.txt", Path: "apps/" + app.AppID + "/cleanup.txt"}).Error)
+	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "cleanup_key", ConfigIDs: "cleanup-a,cleanup-b", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.ShopLink{ID: "shop-delete-cloud", AppID: app.AppID, OwnerType: models.ShopLinkOwnerAdmin, OwnerID: app.UserID, Sequence: 1, RawKey: "shop-delete-cloud-raw", PublicCode: "shop-delete-cloud-public"}).Error)
 	require.NoError(t, db.Create(&models.AnnouncementReceipt{ReceiptID: "receipt-delete-cloud", AppID: app.AppID, AnnouncementID: "announcement-delete-cloud", UserID: "user-delete-cloud"}).Error)
 	require.NoError(t, db.Create(&models.BillingOperation{OperationID: "billing-delete-cloud", AppID: app.AppID, UserID: "user-delete-cloud", IdempotencyKey: "delete-cloud", Type: models.BillingOperationTypeDeductPoints, Status: models.BillingOperationStatusSuccess}).Error)
@@ -364,18 +366,19 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, service.DeleteAppCascade(app))
 
 	for name, model := range map[string]any{
-		"cloud_functions":       &models.CloudFunction{},
-		"cloud_pushes":          &models.CloudPush{},
-		"cloud_storage":         &models.CloudStorage{},
-		"shop_links":            &models.ShopLink{},
-		"announcement_receipts": &models.AnnouncementReceipt{},
-		"billing_operations":    &models.BillingOperation{},
-		"client_config_nonces":  &models.ClientConfigNonce{},
-		"promotions":            &models.Promotion{},
-		"activation_logs":       &models.ActivationLog{},
-		"unbind_logs":           &models.UnbindLog{},
-		"compensation_records":  &models.CompensationRecord{},
-		"sales_records":         &models.SalesRecord{},
+		"cloud_functions":                       &models.CloudFunction{},
+		"cloud_pushes":                          &models.CloudPush{},
+		"cloud_storage":                         &models.CloudStorage{},
+		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
+		"shop_links":                            &models.ShopLink{},
+		"announcement_receipts":                 &models.AnnouncementReceipt{},
+		"billing_operations":                    &models.BillingOperation{},
+		"client_config_nonces":                  &models.ClientConfigNonce{},
+		"promotions":                            &models.Promotion{},
+		"activation_logs":                       &models.ActivationLog{},
+		"unbind_logs":                           &models.UnbindLog{},
+		"compensation_records":                  &models.CompensationRecord{},
+		"sales_records":                         &models.SalesRecord{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
@@ -424,6 +427,7 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.NoError(t, db.Create(&models.Order{OrderID: "force-order", AppID: app.AppID, OrderNo: "FORCE-ORDER", UserID: "force-user", Username: "force", Status: models.OrderStatusPaid}).Error)
 	require.NoError(t, db.Create(&models.Session{SessionID: "force-session", AppID: app.AppID, UserID: "force-user", SessionToken: "force-token", LastHeartbeatAt: now, Status: models.SessionStatusOnline}).Error)
 	require.NoError(t, db.Create(&models.CloudConfig{ID: "force-cloud", AppID: app.AppID, UserID: app.UserID, Key: "feature", Value: "on", Status: "active"}).Error)
+	require.NoError(t, db.Create(&models.CloudConfigKeyReconciliationCase{AppID: app.AppID, Key: "feature", ConfigIDs: "force-cloud,force-cloud-history", Status: models.CloudConfigKeyReconciliationStatusPending}).Error)
 	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "force-announcement", AppID: app.AppID, UserID: app.UserID, Title: "Notice", Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusDraft}).Error)
 	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
@@ -444,22 +448,23 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.Equal(t, int64(1), summary.OrderCount)
 
 	for name, model := range map[string]any{
-		"apps":            &models.App{},
-		"license_users":   &models.LicenseUser{},
-		"cards":           &models.Card{},
-		"orders":          &models.Order{},
-		"sessions":        &models.Session{},
-		"cloud_configs":   &models.CloudConfig{},
-		"cloud_functions": &models.CloudFunction{},
-		"cloud_pushes":    &models.CloudPush{},
-		"cloud_storage":   &models.CloudStorage{},
-		"shop_links":      &models.ShopLink{},
-		"announcements":   &models.Announcement{},
-		"products":        &models.Product{},
-		"refunds":         &models.Refund{},
-		"supply_orders":   &models.SupplyOrder{},
-		"auth_query_logs": &models.AuthQueryLog{},
-		"operation_logs":  &models.OperationLog{},
+		"apps":                                  &models.App{},
+		"license_users":                         &models.LicenseUser{},
+		"cards":                                 &models.Card{},
+		"orders":                                &models.Order{},
+		"sessions":                              &models.Session{},
+		"cloud_configs":                         &models.CloudConfig{},
+		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
+		"cloud_functions":                       &models.CloudFunction{},
+		"cloud_pushes":                          &models.CloudPush{},
+		"cloud_storage":                         &models.CloudStorage{},
+		"shop_links":                            &models.ShopLink{},
+		"announcements":                         &models.Announcement{},
+		"products":                              &models.Product{},
+		"refunds":                               &models.Refund{},
+		"supply_orders":                         &models.SupplyOrder{},
+		"auth_query_logs":                       &models.AuthQueryLog{},
+		"operation_logs":                        &models.OperationLog{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)

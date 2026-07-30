@@ -2,9 +2,12 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
@@ -88,6 +91,11 @@ type CloudManagementService struct {
 	db *gorm.DB
 }
 
+var (
+	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
+	ErrCloudConfigKeyReconciliationRequired = errors.New("cloud config key reconciliation required")
+)
+
 // NewCloudManagementService 创建云管理服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewCloudManagementService(db ...*gorm.DB) *CloudManagementService {
 	selectedDB := selectServiceDB(db...)
@@ -139,7 +147,20 @@ func (s *CloudManagementService) GetCloudConfigForUser(id, userID string) (*mode
 
 // CreateCloudConfig 创建云配置。
 func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) error {
-	return s.db.Create(item).Error
+	item.SetClientVisibleKey()
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, item.ClientVisibleKey, ""); err != nil {
+			return err
+		}
+		if err := tx.Create(item).Error; err != nil {
+			return normalizeCloudConfigKeyConflict(err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	core.InvalidateCloudConfigs(item.AppID)
+	return nil
 }
 
 // UpdateCloudConfig 更新云配置并重新读取。
@@ -148,30 +169,128 @@ func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, upd
 	if err != nil {
 		return nil, err
 	}
+	key := item.Key
+	if updatedKey, ok := updates["key"].(string); ok {
+		key = updatedKey
+	}
+	status := item.Status
+	if updatedStatus, ok := updates["status"].(string); ok {
+		status = updatedStatus
+	}
+	visibleKey := cloudConfigVisibleKey(key, status)
+	updates["client_visible_key"] = visibleKey
 	updates["version"] = item.Version + 1
-	if err := s.db.Model(item).Updates(updates).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if key != item.Key {
+			if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
+				return err
+			}
+		}
+		if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, visibleKey, item.ID); err != nil {
+			return err
+		}
+		if err := tx.Model(item).Updates(updates).Error; err != nil {
+			return normalizeCloudConfigKeyConflict(err)
+		}
+		return tx.First(item, "id = ?", item.ID).Error
+	}); err != nil {
 		return nil, err
 	}
-	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
-		return nil, err
-	}
+	core.InvalidateCloudConfigs(item.AppID)
 	return item, nil
 }
 
 // DeleteCloudConfig 删除云配置。
 func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) error {
-	return s.db.Delete(item).Error
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
+			return err
+		}
+		if err := tx.Model(&models.CloudConfig{}).Where("id = ?", item.ID).Update("client_visible_key", nil).Error; err != nil {
+			return err
+		}
+		return tx.Delete(item).Error
+	}); err != nil {
+		return err
+	}
+	core.InvalidateCloudConfigs(item.AppID)
+	return nil
+}
+
+// ListCloudConfigKeyReconciliationCases returns unresolved legacy key conflicts for an app.
+func (s *CloudManagementService) ListCloudConfigKeyReconciliationCases(appID string) ([]models.CloudConfigKeyReconciliationCase, error) {
+	if !s.db.Migrator().HasTable(&models.CloudConfigKeyReconciliationCase{}) {
+		return []models.CloudConfigKeyReconciliationCase{}, nil
+	}
+	var cases []models.CloudConfigKeyReconciliationCase
+	if err := s.db.Where("app_id = ? AND status = ?", appID, models.CloudConfigKeyReconciliationStatusPending).
+		Order("config_key ASC").Find(&cases).Error; err != nil {
+		return nil, err
+	}
+	return cases, nil
+}
+
+// ResolveCloudConfigKeyReconciliation explicitly enables one quarantined legacy candidate.
+func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key, configID, userID string) (*models.CloudConfig, error) {
+	var resolved models.CloudConfig
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var reconciliationCase models.CloudConfigKeyReconciliationCase
+		if err := tx.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+			First(&reconciliationCase).Error; err != nil {
+			return err
+		}
+		if !cloudConfigReconciliationCaseContains(reconciliationCase.ConfigIDs, configID) {
+			return ErrCloudConfigKeyReconciliationRequired
+		}
+
+		if err := tx.Where("id = ? AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
+			First(&resolved).Error; err != nil {
+			return err
+		}
+		visibleKey := cloudConfigVisibleKey(key, models.CloudConfigStatusActive)
+		if err := ensureCloudConfigVisibleKeyAvailableWithoutReconciliationCheck(tx, appID, visibleKey, resolved.ID); err != nil {
+			return err
+		}
+		if err := tx.Model(&resolved).Updates(map[string]interface{}{
+			"status":             models.CloudConfigStatusActive,
+			"client_visible_key": visibleKey,
+			"version":            resolved.Version + 1,
+		}).Error; err != nil {
+			return normalizeCloudConfigKeyConflict(err)
+		}
+
+		now := time.Now()
+		result := tx.Model(&models.CloudConfigKeyReconciliationCase{}).
+			Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+			Updates(map[string]interface{}{
+				"status":              models.CloudConfigKeyReconciliationStatusResolved,
+				"resolved_config_id":  resolved.ID,
+				"resolved_by_user_id": userID,
+				"resolved_at":         now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrCloudConfigKeyReconciliationRequired
+		}
+		return tx.First(&resolved, "id = ?", resolved.ID).Error
+	}); err != nil {
+		return nil, err
+	}
+	core.InvalidateCloudConfigs(appID)
+	return &resolved, nil
 }
 
 // ListActiveClientCloudConfigs 查询客户端可用云配置。
 func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string) ([]models.CloudConfig, error) {
-	query := s.db.Where("app_id = ? AND status = ?", appID, "active")
+	query := s.db.Where("app_id = ? AND client_visible_key IS NOT NULL", appID)
 	if key != "" {
-		query = query.Where(clause.Eq{Column: clause.Column{Name: "key"}, Value: key})
+		query = query.Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key})
 	}
 
 	var configs []models.CloudConfig
-	if err := query.Limit(1000).Find(&configs).Error; err != nil {
+	if err := query.Order("client_visible_key ASC, id ASC").Limit(1000).Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	return configs, nil
@@ -180,12 +299,107 @@ func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string)
 // GetActiveClientCloudConfigByKey 查询客户端可用单个云配置。
 func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key string) (*models.CloudConfig, error) {
 	var cfg models.CloudConfig
-	if err := s.db.Where("app_id = ? AND status = ?", appID, "active").
-		Where(clause.Eq{Column: clause.Column{Name: "key"}, Value: key}).
+	if err := s.db.Where("app_id = ?", appID).
+		Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key}).
+		Order("id ASC").
 		First(&cfg).Error; err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+func cloudConfigVisibleKey(key, status string) *string {
+	if status != models.CloudConfigStatusActive {
+		return nil
+	}
+	visibleKey := key
+	return &visibleKey
+}
+
+func ensureCloudConfigVisibleKeyAvailable(db *gorm.DB, appID string, visibleKey *string, excludedID string) error {
+	if visibleKey == nil {
+		return nil
+	}
+	if err := ensureCloudConfigKeyHasNoPendingReconciliation(db, appID, *visibleKey); err != nil {
+		return err
+	}
+	return ensureCloudConfigVisibleKeyAvailableWithoutReconciliationCheck(db, appID, visibleKey, excludedID)
+}
+
+func ensureCloudConfigVisibleKeyAvailableWithoutReconciliationCheck(db *gorm.DB, appID string, visibleKey *string, excludedID string) error {
+	if visibleKey == nil {
+		return nil
+	}
+	query := db.Where("app_id = ? AND client_visible_key = ?", appID, *visibleKey)
+	if excludedID != "" {
+		query = query.Where("id <> ?", excludedID)
+	}
+	var existing models.CloudConfig
+	err := query.First(&existing).Error
+	if err == nil {
+		return ErrCloudConfigKeyConflict
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	return err
+}
+
+func ensureCloudConfigKeyHasNoPendingReconciliation(db *gorm.DB, appID, key string) error {
+	if !db.Migrator().HasTable(&models.CloudConfigKeyReconciliationCase{}) {
+		return nil
+	}
+	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	err := db.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+		First(&reconciliationCase).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ErrCloudConfigKeyReconciliationRequired
+}
+
+func ensureCloudConfigIsNotPendingReconciliationCandidate(db *gorm.DB, appID, key, configID string) error {
+	if !db.Migrator().HasTable(&models.CloudConfigKeyReconciliationCase{}) {
+		return nil
+	}
+	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	err := db.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+		First(&reconciliationCase).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cloudConfigReconciliationCaseContains(reconciliationCase.ConfigIDs, configID) {
+		return ErrCloudConfigKeyReconciliationRequired
+	}
+	return nil
+}
+
+func cloudConfigReconciliationCaseContains(configIDs, configID string) bool {
+	for _, candidateID := range strings.Split(configIDs, ",") {
+		if strings.TrimSpace(candidateID) == configID {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeCloudConfigKeyConflict(err error) error {
+	if err == nil || errors.Is(err, gorm.ErrDuplicatedKey) {
+		return ErrCloudConfigKeyConflict
+	}
+	message := strings.ToLower(err.Error())
+	if strings.Contains(message, "idx_cloud_configs_app_visible_key") ||
+		strings.Contains(message, "cloud_configs.app_id, cloud_configs.client_visible_key") ||
+		strings.Contains(message, "unique constraint failed: cloud_configs.app_id, cloud_configs.client_visible_key") {
+		return ErrCloudConfigKeyConflict
+	}
+	return err
 }
 
 // ListCloudFunctions 查询云函数列表。

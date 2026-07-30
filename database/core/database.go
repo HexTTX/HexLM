@@ -407,6 +407,7 @@ func databaseSchemaModels() []interface{} {
 		&models.PaymentReconciliationState{},
 		&models.SchedulerLease{},
 		&models.CloudConfig{},
+		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
 		&models.CloudPush{},
 		&models.CloudPushReceipt{},

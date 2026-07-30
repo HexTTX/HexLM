@@ -18,10 +18,11 @@ type CloudConfig struct {
 	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
 
 	// 配置信息
-	Key         string `gorm:"index:idx_cloud_config_key;size:100;not null" json:"key"`
-	Value       string `gorm:"type:text" json:"value"`
-	Type        string `gorm:"size:20;default:'string'" json:"type"` // string, number, boolean, json
-	Description string `gorm:"size:255" json:"description"`
+	Key              string  `gorm:"index:idx_cloud_config_key;size:100;not null" json:"key"`
+	ClientVisibleKey *string `gorm:"size:100" json:"-"`
+	Value            string  `gorm:"type:text" json:"value"`
+	Type             string  `gorm:"size:20;default:'string'" json:"type"` // string, number, boolean, json
+	Description      string  `gorm:"size:255" json:"description"`
 
 	// 版本控制
 	Version int `gorm:"default:1" json:"version"`
@@ -42,7 +43,38 @@ func (item *CloudConfig) BeforeCreate(tx *gorm.DB) (err error) {
 	if item.ID == "" {
 		item.ID = uuid.New().String()
 	}
+	if item.Status == "" {
+		item.Status = CloudConfigStatusActive
+	}
+	item.SetClientVisibleKey()
 	return nil
+}
+
+// SetClientVisibleKey maintains the database-backed client visibility invariant.
+func (item *CloudConfig) SetClientVisibleKey() {
+	if item.Status != CloudConfigStatusActive {
+		item.ClientVisibleKey = nil
+		return
+	}
+	visibleKey := item.Key
+	item.ClientVisibleKey = &visibleKey
+}
+
+// CloudConfigKeyReconciliationCase records a legacy duplicate active-key group.
+type CloudConfigKeyReconciliationCase struct {
+	AppID            string     `gorm:"primaryKey;type:varchar(36);column:app_id" json:"app_id"`
+	Key              string     `gorm:"primaryKey;size:100;column:config_key" json:"key"`
+	ConfigIDs        string     `gorm:"type:text;not null;column:config_ids" json:"config_ids"`
+	Status           string     `gorm:"size:20;not null;column:status" json:"status"`
+	ResolvedConfigID *string    `gorm:"type:varchar(36);column:resolved_config_id" json:"resolved_config_id,omitempty"`
+	ResolvedByUserID *string    `gorm:"type:varchar(36);column:resolved_by_user_id" json:"resolved_by_user_id,omitempty"`
+	ResolvedAt       *time.Time `gorm:"column:resolved_at" json:"resolved_at,omitempty"`
+	CreatedAt        time.Time  `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt        time.Time  `gorm:"column:updated_at" json:"updated_at"`
+}
+
+func (CloudConfigKeyReconciliationCase) TableName() string {
+	return "cloud_config_key_reconciliation_cases"
 }
 
 // CloudFunction 云函数
@@ -283,6 +315,9 @@ func (v *AppVersion) BeforeCreate(tx *gorm.DB) (err error) {
 const (
 	CloudConfigStatusActive   = "active"
 	CloudConfigStatusInactive = "inactive"
+
+	CloudConfigKeyReconciliationStatusPending  = "pending"
+	CloudConfigKeyReconciliationStatusResolved = "resolved"
 )
 
 // CloudFunctionStatus 云函数状态
