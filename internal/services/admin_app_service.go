@@ -345,6 +345,7 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.SMSLog{},
 		&models.CloudPushReceipt{},
 		&models.CloudFunction{},
+		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudStorage{},
 		&models.Promotion{},

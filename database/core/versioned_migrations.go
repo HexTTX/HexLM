@@ -353,6 +353,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 22:
+		if !db.Migrator().HasTable(&models.CloudFunction{}) {
+			return true
+		}
 	case 21:
 		if !db.Migrator().HasTable(&models.CloudPush{}) {
 			return true

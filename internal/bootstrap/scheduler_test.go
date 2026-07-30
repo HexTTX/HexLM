@@ -93,3 +93,10 @@ func TestAppSchedulersIncludesUsageSettlement(t *testing.T) {
 	require.True(t, names["database_pool_guardrail"])
 	require.True(t, names["client_config_nonce_cleanup"])
 }
+
+func TestAppSchedulersDoNotRegisterUnimplementedCloudFunctionTriggers(t *testing.T) {
+	for _, scheduler := range appSchedulers {
+		require.NotEqual(t, "cloud_function", scheduler.name)
+		require.NotContains(t, scheduler.name, "cloud_function")
+	}
+}

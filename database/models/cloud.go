@@ -95,7 +95,7 @@ type CloudFunction struct {
 	Timeout     int    `gorm:"default:30" json:"timeout"` // 超时时间(秒)
 
 	// 触发方式
-	TriggerType   string `gorm:"size:20" json:"trigger_type"`     // http, event, schedule
+	TriggerType   string `gorm:"size:20" json:"trigger_type"`     // manual
 	TriggerConfig string `gorm:"type:text" json:"trigger_config"` // 触发配置JSON
 
 	// 状态
@@ -110,6 +110,23 @@ type CloudFunction struct {
 	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
 }
 
+// CloudFunctionTriggerReconciliationCase records a legacy automatic trigger that was disabled during migration.
+type CloudFunctionTriggerReconciliationCase struct {
+	CloudFunctionID       string    `gorm:"primaryKey;type:varchar(36);column:cloud_function_id" json:"cloud_function_id"`
+	AppID                 string    `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	UserID                string    `gorm:"index;not null;type:varchar(36)" json:"user_id"`
+	OriginalTriggerType   string    `gorm:"size:20;not null;column:original_trigger_type" json:"original_trigger_type"`
+	OriginalTriggerConfig string    `gorm:"type:text;not null;column:original_trigger_config" json:"original_trigger_config"`
+	Reason                string    `gorm:"size:64;not null" json:"reason"`
+	Status                string    `gorm:"size:20;not null;default:'pending'" json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+func (CloudFunctionTriggerReconciliationCase) TableName() string {
+	return "cloud_function_trigger_reconciliation_cases"
+}
+
 // TableName 指定表名
 func (CloudFunction) TableName() string {
 	return "cloud_functions"
@@ -118,6 +135,9 @@ func (CloudFunction) TableName() string {
 func (item *CloudFunction) BeforeCreate(tx *gorm.DB) (err error) {
 	if item.ID == "" {
 		item.ID = uuid.New().String()
+	}
+	if item.TriggerType == "" {
+		item.TriggerType = CloudFunctionTriggerManual
 	}
 	return nil
 }
@@ -325,6 +345,11 @@ const (
 const (
 	CloudFunctionStatusActive   = "active"
 	CloudFunctionStatusInactive = "inactive"
+
+	CloudFunctionTriggerManual = "manual"
+
+	CloudFunctionTriggerReconciliationStatusPending  = "pending"
+	CloudFunctionTriggerReconciliationStatusResolved = "resolved"
 )
 
 // AppVersionStatus 应用版本状态

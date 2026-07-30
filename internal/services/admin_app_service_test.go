@@ -48,6 +48,7 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.SMSLog{},
 		&models.CloudPushReceipt{},
 		&models.CloudFunction{},
+		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudStorage{},
 		&models.Promotion{},
@@ -366,7 +367,8 @@ func TestAdminAppServiceDeleteAppCascadeRemovesCloudResourcesAndCreatesCleanupTa
 	require.NoError(t, service.DeleteAppCascade(app))
 
 	for name, model := range map[string]any{
-		"cloud_functions":                       &models.CloudFunction{},
+		"cloud_functions": &models.CloudFunction{},
+		"cloud_function_trigger_reconciliation_cases": &models.CloudFunctionTriggerReconciliationCase{},
 		"cloud_pushes":                          &models.CloudPush{},
 		"cloud_storage":                         &models.CloudStorage{},
 		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CloudFunctions from './CloudFunctions.vue'
@@ -80,7 +80,7 @@ const functions = [
     name: 'syncUser',
     description: 'Sync user data',
     runtime: 'javascript',
-    trigger_type: 'http',
+    trigger_type: 'manual',
     status: 'active',
     code: 'function main() { return true }',
     timeout: 30,
@@ -94,7 +94,7 @@ const functions = [
     name: 'nightlyJob',
     description: 'Nightly schedule',
     runtime: 'lua',
-    trigger_type: 'schedule',
+    trigger_type: 'manual',
     status: 'inactive',
     code: 'return true',
     timeout: 60,
@@ -127,6 +127,9 @@ function mockFunctionResponses(items = functions) {
   mockedApiGet.mockImplementation((url: string) => {
     if (url === 'cloud/functions') {
       return Promise.resolve({ data: { items: items.map(item => ({ ...item })) } })
+    }
+    if (url === 'cloud/functions/reconciliation-cases') {
+      return Promise.resolve({ data: { items: [] } })
     }
     return Promise.resolve({ data: {} })
   })
@@ -306,13 +309,47 @@ describe('CloudFunctions', () => {
     expect(wrapper.text()).toContain('syncUser')
     expect(wrapper.text()).toContain('Sync user data')
     expect(wrapper.text()).toContain('JavaScript')
-    expect(wrapper.text()).toContain('HTTP触发')
+    expect(wrapper.text()).toContain('手动运行')
     expect(wrapper.text()).toContain('运行中')
     expect(wrapper.text()).toContain('1.2K')
     expect(wrapper.text()).toContain('nightlyJob')
     expect(wrapper.text()).toContain('暂不支持')
     expect(wrapper.text()).not.toContain('Lua')
-    expect(wrapper.text()).toContain('定时触发')
+  })
+
+  it('only exposes manual cloud function triggering in the editor', async () => {
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    teleportedButtonByText('创建函数').click()
+    await nextTick()
+
+    expect(wrapper.text()).toContain('手动运行')
+    expect(wrapper.text()).not.toContain('HTTP触发')
+    expect(wrapper.text()).not.toContain('定时触发')
+    expect(wrapper.text()).not.toContain('事件触发')
+  })
+
+  it('shows pending legacy trigger reconciliation snapshots', async () => {
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'cloud/functions') return Promise.resolve({ data: { items: [] } })
+      if (url === 'cloud/functions/reconciliation-cases') {
+        return Promise.resolve({ data: { items: [{
+          cloud_function_id: 'func-legacy',
+          original_trigger_type: 'schedule',
+          original_trigger_config: '{"cron":"0 * * * *"}',
+          reason: 'unsupported_trigger_type',
+          status: 'pending'
+        }] } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    setupCurrentApp()
+    const wrapper = await mountCloudFunctions()
+
+    expect(wrapper.get('[data-testid="cloud-function-reconciliation-cases"]').text()).toContain('待对账')
+    expect(wrapper.text()).toContain('schedule')
+    expect(wrapper.text()).toContain('{"cron":"0 * * * *"}')
   })
 
   it('uses a single-expand mobile summary card without toggling from actions', async () => {
@@ -548,7 +585,7 @@ describe('CloudFunctions', () => {
       name: 'newFunction',
       description: 'New function',
       runtime: 'javascript',
-      trigger_type: 'http',
+      trigger_type: 'manual',
       timeout: 30,
       status: 'inactive'
     }))
@@ -568,7 +605,7 @@ describe('CloudFunctions', () => {
       name: 'syncUser',
       description: 'Updated function',
       runtime: 'javascript',
-      trigger_type: 'http',
+      trigger_type: 'manual',
       code: 'function main() { return true }',
       timeout: 30,
       status: 'active'

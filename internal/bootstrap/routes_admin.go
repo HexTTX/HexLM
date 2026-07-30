@@ -282,9 +282,10 @@ func registerAdminRoutes(r *gin.Engine) {
 	// 云函数
 	cloudFunctions := adminAPI.Group("/cloud/functions")
 	{
-		cloudFunctions.GET("", api.GetCloudFunctions)
-		cloudFunctions.GET("/stats", api.GetCloudFunctionStats)
-		cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
+	cloudFunctions.GET("", api.GetCloudFunctions)
+	cloudFunctions.GET("/stats", api.GetCloudFunctionStats)
+	cloudFunctions.GET("/reconciliation-cases", api.GetCloudFunctionTriggerReconciliationCases)
+	cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
 		cloudFunctions.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunction)
 		cloudFunctions.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunctionStatus)
 		cloudFunctions.POST("/:id/run", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.RunCloudFunction)

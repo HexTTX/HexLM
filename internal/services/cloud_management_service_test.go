@@ -25,6 +25,7 @@ func setupCloudManagementServiceTestDB(t *testing.T) *gorm.DB {
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
+		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudStorage{},
 	))
@@ -268,6 +269,73 @@ func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing
 	require.NoError(t, service.DeleteCloudFunction(updated))
 	_, err = service.GetCloudFunctionForUser("fn-created", "owner-1")
 	require.Error(t, err)
+}
+
+func TestCloudManagementServiceRejectsUnimplementedCloudFunctionTriggers(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	unsupported := &models.CloudFunction{
+		ID:          "fn-unsupported-trigger",
+		UserID:      "owner-1",
+		AppID:       "app-1",
+		Name:        "unsupported-trigger",
+		Runtime:     "javascript",
+		TriggerType: "schedule",
+		Status:      models.CloudFunctionStatusActive,
+	}
+	require.Error(t, service.CreateCloudFunction(unsupported))
+
+	manual := &models.CloudFunction{
+		ID:          "fn-manual-trigger",
+		UserID:      "owner-1",
+		AppID:       "app-1",
+		Name:        "manual-trigger",
+		Runtime:     "javascript",
+		TriggerType: "manual",
+		Status:      models.CloudFunctionStatusActive,
+	}
+	require.NoError(t, service.CreateCloudFunction(manual))
+	_, err := service.UpdateCloudFunction(manual, map[string]interface{}{"trigger_config": `{"topic":"user.created"}`})
+	require.Error(t, err)
+	var stored models.CloudFunction
+	require.NoError(t, db.First(&stored, "id = ?", manual.ID).Error)
+	require.Empty(t, stored.TriggerConfig)
+}
+
+func TestCloudManagementServiceListsPendingCloudFunctionTriggerReconciliationCasesByOwnerAndApp(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
+	cases := []models.CloudFunctionTriggerReconciliationCase{
+		{CloudFunctionID: "fn-later", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "event", OriginalTriggerConfig: `{"topic":"user.created"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now.Add(time.Minute), UpdatedAt: now.Add(time.Minute)},
+		{CloudFunctionID: "fn-first", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "schedule", OriginalTriggerConfig: `{"cron":"0 * * * *"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
+		{CloudFunctionID: "fn-resolved", AppID: "app-1", UserID: "owner-1", OriginalTriggerType: "http", OriginalTriggerConfig: `{"path":"/run"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusResolved, CreatedAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute)},
+		{CloudFunctionID: "fn-other-app", AppID: "app-2", UserID: "owner-1", OriginalTriggerType: "event", OriginalTriggerConfig: `{}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
+		{CloudFunctionID: "fn-other-owner", AppID: "app-1", UserID: "owner-2", OriginalTriggerType: "event", OriginalTriggerConfig: `{}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending, CreatedAt: now, UpdatedAt: now},
+	}
+	require.NoError(t, db.Create(&cases).Error)
+
+	listed, err := service.ListCloudFunctionTriggerReconciliationCases("owner-1", "app-1")
+	require.NoError(t, err)
+	require.Len(t, listed, 2)
+	require.Equal(t, []string{"fn-first", "fn-later"}, []string{listed[0].CloudFunctionID, listed[1].CloudFunctionID})
+	require.Equal(t, `{"cron":"0 * * * *"}`, listed[0].OriginalTriggerConfig)
+}
+
+func TestCloudManagementServiceResolvesCloudFunctionTriggerReconciliationWhenReenabled(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	function := &models.CloudFunction{ID: "fn-reenable", UserID: "owner-1", AppID: "app-1", Name: "reenable", Runtime: "javascript", TriggerType: models.CloudFunctionTriggerManual, Status: models.CloudFunctionStatusInactive}
+	reconciliationCase := &models.CloudFunctionTriggerReconciliationCase{CloudFunctionID: function.ID, AppID: function.AppID, UserID: function.UserID, OriginalTriggerType: "schedule", OriginalTriggerConfig: `{"cron":"0 * * * *"}`, Reason: "unsupported_trigger_type", Status: models.CloudFunctionTriggerReconciliationStatusPending}
+	require.NoError(t, db.Create(function).Error)
+	require.NoError(t, db.Create(reconciliationCase).Error)
+
+	require.NoError(t, service.UpdateCloudFunctionStatus(function, models.CloudFunctionStatusActive))
+	var stored models.CloudFunctionTriggerReconciliationCase
+	require.NoError(t, db.First(&stored, "cloud_function_id = ?", function.ID).Error)
+	require.Equal(t, models.CloudFunctionTriggerReconciliationStatusResolved, stored.Status)
 }
 
 func TestCloudManagementServiceCreateCloudPushRejectsUnsupportedTarget(t *testing.T) {

@@ -897,12 +897,12 @@ var endpointFieldConstraintsByPath = map[string]endpointFieldConstraints{
 	"/api/v1/cloud/functions": {parameters: map[string]apiDocFieldConstraint{
 		"runtime":      {Enum: []string{"javascript", "js"}},
 		"timeout":      docRange(1, 30),
-		"trigger_type": {Enum: []string{"http", "event", "schedule"}},
+		"trigger_type": {Enum: []string{"manual"}},
 	}},
 	"/api/v1/cloud/functions/:id": {parameters: map[string]apiDocFieldConstraint{
 		"runtime":      {Enum: []string{"javascript", "js"}},
 		"timeout":      docRange(1, 30),
-		"trigger_type": {Enum: []string{"http", "event", "schedule"}},
+		"trigger_type": {Enum: []string{"manual"}},
 	}},
 	"/api/v1/cloud/functions/:id/run": {response: map[string]apiDocFieldConstraint{
 		"duration": {Format: "duration"},
@@ -1107,7 +1107,11 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/cloud/functions": {
 		responseDescriptions: map[string]string{"items": "符合筛选条件的云函数列表", "items.code": "函数源码", "items.runtime": "函数运行时", "items.timeout": "单次执行超时秒数", "items.trigger_type": "触发类型", "items.trigger_config": "触发器配置", "items.invoke_count": "累计调用次数", "items.last_invoked_at": "最近调用时间", "items.avg_duration": "平均执行耗时"},
-		responseHelp:         map[string]string{"total": "符合应用和状态筛选的云函数总数。", "items": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。", "items.code": "函数入口为 main(params)；修改前应先验证兼容性。", "items.runtime": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。", "items.timeout": "单位为秒，超过后服务端会中止本次执行。", "items.trigger_type": "决定函数由 HTTP、事件还是计划任务触发。", "items.trigger_config": "JSON 字符串，内容由 trigger_type 解释。", "items.invoke_count": "累计成功或尝试执行次数，用于运营统计。", "items.last_invoked_at": "最近一次执行的服务端时间，未执行时为空。", "items.avg_duration": "平均耗时，单位为毫秒，可用于观察性能回归。"},
+		responseHelp:         map[string]string{"total": "符合应用和状态筛选的云函数总数。", "items": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。", "items.code": "函数入口为 main(params)；修改前应先验证兼容性。", "items.runtime": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。", "items.timeout": "单位为秒，超过后服务端会中止本次执行。", "items.trigger_type": "当前固定为 manual，仅由受认证的管理员手动运行。", "items.trigger_config": "当前必须为空；系统不提供 HTTP、事件或计划触发配置。", "items.invoke_count": "累计成功或尝试执行次数，用于运营统计。", "items.last_invoked_at": "最近一次执行的服务端时间，未执行时为空。", "items.avg_duration": "平均耗时，单位为毫秒，可用于观察性能回归。"},
+	},
+	"/api/v1/cloud/functions/reconciliation-cases": {
+		responseDescriptions: map[string]string{"items": "历史自动触发配置停用后待管理员处理的对账项", "items.cloud_function_id": "对应云函数 ID", "items.original_trigger_type": "迁移前的触发类型", "items.original_trigger_config": "迁移前保留的触发配置快照", "items.reason": "停用原因", "items.status": "当前对账状态"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员和应用范围内 status=pending 的历史对账项；这些函数已被规范化为 inactive/manual，接口不会执行函数。", "items.original_trigger_config": "仅供管理员审查迁移前配置，不代表当前仍支持该触发能力。", "items.status": "pending 表示尚未明确恢复为手动运行；管理员确认后可通过云函数状态操作启用。"},
 	},
 	"/api/v1/cloud/functions/:id/run": {
 		parameterHelp:        map[string]string{"id": "填写要调试执行的云函数 ID；服务端会校验该函数属于当前管理范围。", "params": "传入 main(params) 的 JSON 对象；序列化后最大 32768 bytes。"},
@@ -2331,8 +2335,9 @@ func BuildApiDocs() gin.H {
 			"name": "管理端云函数",
 			"desc": "管理后台 `/api/v1/cloud/functions` 的真实接口，用于管理云函数与手动调试执行",
 			"endpoints": []gin.H{
-				endpoint("GET", "/api/v1/cloud/functions", "获取云函数列表", "按应用和状态检索云函数", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"http","trigger_config":"{\"path\":\"/sync-profile\"}","status":"active","invoke_count":18,"last_invoked_at":"2026-04-21T10:00:00Z","avg_duration":14.5,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}]}`),
+				endpoint("GET", "/api/v1/cloud/functions", "获取云函数列表", "按应用和状态检索云函数；所有函数均由管理员手动运行", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"manual","trigger_config":"","status":"active","invoke_count":18,"last_invoked_at":"2026-04-21T10:00:00Z","avg_duration":14.5,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}]}`),
 				endpoint("GET", "/api/v1/cloud/functions/stats", "获取云函数统计", "返回云函数总数、启用数和停用数", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":6,"active":5,"inactive":1}`),
+				endpoint("GET", "/api/v1/cloud/functions/reconciliation-cases", "获取云函数待对账项", "返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"items":[{"cloud_function_id":"fn_legacy","app_id":"app_001","original_trigger_type":"schedule","original_trigger_config":"{\"cron\":\"0 * * * *\"}","reason":"unsupported_trigger_type","status":"pending"}]}`),
 				endpoint("POST", "/api/v1/cloud/functions", "创建云函数", "创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "name", "type": "string", "required": true, "desc": "函数名称"},
@@ -2340,20 +2345,20 @@ func BuildApiDocs() gin.H {
 					{"name": "code", "type": "string", "required": false, "desc": "函数代码，入口为 main(params)，最多 65536 bytes"},
 					{"name": "runtime", "type": "string", "required": false, "desc": "运行时，当前以 javascript/js 为主"},
 					{"name": "timeout", "type": "number", "required": false, "desc": "执行超时秒数，最多 30 秒"},
-					{"name": "trigger_type", "type": "string", "required": false, "desc": "触发类型，支持 http/event/schedule"},
-					{"name": "trigger_config", "type": "string", "required": false, "desc": "触发配置 JSON 字符串"},
+					{"name": "trigger_type", "type": "string", "required": false, "desc": "触发类型，当前仅支持 manual；省略时默认为 manual"},
+					{"name": "trigger_config", "type": "string", "required": false, "desc": "必须为空；系统不提供自动触发配置"},
 					{"name": "status", "type": "string", "required": false, "desc": "状态，支持 active/inactive"},
-				}), `{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"http","trigger_config":"{\"path\":\"/sync-profile\"}","status":"active","invoke_count":0,"last_invoked_at":null,"avg_duration":0,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}`),
+				}), `{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"manual","trigger_config":"","status":"active","invoke_count":0,"last_invoked_at":null,"avg_duration":0,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}`),
 				endpoint("PUT", "/api/v1/cloud/functions/:id", "更新云函数", "更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "name", "type": "string", "required": false, "desc": "新的函数名称"},
 					{"name": "description", "type": "string", "required": false, "desc": "新的函数说明"},
 					{"name": "code", "type": "string", "required": false, "desc": "新的函数代码，最多 65536 bytes"},
 					{"name": "runtime", "type": "string", "required": false, "desc": "新的运行时"},
 					{"name": "timeout", "type": "number", "required": false, "desc": "新的超时秒数，最多 30 秒"},
-					{"name": "trigger_type", "type": "string", "required": false, "desc": "新的触发类型"},
-					{"name": "trigger_config", "type": "string", "required": false, "desc": "新的触发配置 JSON"},
+					{"name": "trigger_type", "type": "string", "required": false, "desc": "新的触发类型，仅支持 manual"},
+					{"name": "trigger_config", "type": "string", "required": false, "desc": "必须为空；系统不提供自动触发配置"},
 					{"name": "status", "type": "string", "required": false, "desc": "新的状态"},
-				}), `{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步并清洗用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"http","trigger_config":"{\"path\":\"/sync-profile\"}","status":"active","invoke_count":18,"last_invoked_at":"2026-04-21T10:00:00Z","avg_duration":14.5,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:15:00Z","user_id":"admin_001"}`),
+				}), `{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步并清洗用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"manual","trigger_config":"","status":"active","invoke_count":18,"last_invoked_at":"2026-04-21T10:00:00Z","avg_duration":14.5,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:15:00Z","user_id":"admin_001"}`),
 				endpoint("PUT", "/api/v1/cloud/functions/:id/status", "更新云函数状态", "仅更新云函数启用状态", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，仅支持 active 或 inactive"},
 				}), `{"message":"状态更新成功"}`),

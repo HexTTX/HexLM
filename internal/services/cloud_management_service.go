@@ -94,7 +94,15 @@ type CloudManagementService struct {
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
 	ErrCloudConfigKeyReconciliationRequired = errors.New("cloud config key reconciliation required")
+	ErrCloudFunctionTriggerUnsupported      = errors.New("cloud function trigger unsupported")
 )
+
+func validateCloudFunctionTrigger(triggerType, triggerConfig string) error {
+	if triggerType != models.CloudFunctionTriggerManual || strings.TrimSpace(triggerConfig) != "" {
+		return ErrCloudFunctionTriggerUnsupported
+	}
+	return nil
+}
 
 // NewCloudManagementService 创建云管理服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewCloudManagementService(db ...*gorm.DB) *CloudManagementService {
@@ -423,6 +431,24 @@ func (s *CloudManagementService) ListCloudFunctions(userID string, filters Cloud
 	return &CloudFunctionListResult{Total: total, Items: items}, nil
 }
 
+// ListCloudFunctionTriggerReconciliationCases returns pending legacy trigger snapshots for an owned app.
+func (s *CloudManagementService) ListCloudFunctionTriggerReconciliationCases(userID, appID string) ([]models.CloudFunctionTriggerReconciliationCase, error) {
+	if !s.db.Migrator().HasTable(&models.CloudFunctionTriggerReconciliationCase{}) {
+		return []models.CloudFunctionTriggerReconciliationCase{}, nil
+	}
+
+	query := s.db.Where("user_id = ? AND status = ?", userID, models.CloudFunctionTriggerReconciliationStatusPending)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+
+	var cases []models.CloudFunctionTriggerReconciliationCase
+	if err := query.Order("created_at ASC, cloud_function_id ASC").Find(&cases).Error; err != nil {
+		return nil, err
+	}
+	return cases, nil
+}
+
 // GetCloudFunctionStats 获取云函数统计。
 func (s *CloudManagementService) GetCloudFunctionStats(userID, appID string) (*CloudStatusStats, error) {
 	return s.countCloudStatusStats(s.db.Model(&models.CloudFunction{}), userID, appID)
@@ -439,6 +465,12 @@ func (s *CloudManagementService) GetCloudFunctionForUser(id, userID string) (*mo
 
 // CreateCloudFunction 创建云函数。
 func (s *CloudManagementService) CreateCloudFunction(item *models.CloudFunction) error {
+	if item.TriggerType == "" {
+		item.TriggerType = models.CloudFunctionTriggerManual
+	}
+	if err := validateCloudFunctionTrigger(item.TriggerType, item.TriggerConfig); err != nil {
+		return err
+	}
 	return s.db.Create(item).Error
 }
 
@@ -447,6 +479,29 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 	updates, err := allowUpdateFields(updates, "name", "description", "code", "runtime", "timeout", "trigger_type", "trigger_config", "status")
 	if err != nil {
 		return nil, err
+	}
+	triggerType, triggerConfig := item.TriggerType, item.TriggerConfig
+	triggerChanged, configChanged := false, false
+	if value, ok := updates["trigger_type"]; ok {
+		var isString bool
+		triggerType, isString = value.(string)
+		if !isString {
+			return nil, ErrCloudFunctionTriggerUnsupported
+		}
+		triggerChanged = true
+	}
+	if value, ok := updates["trigger_config"]; ok {
+		var isString bool
+		triggerConfig, isString = value.(string)
+		if !isString {
+			return nil, ErrCloudFunctionTriggerUnsupported
+		}
+		configChanged = true
+	}
+	if triggerChanged || configChanged {
+		if err := validateCloudFunctionTrigger(triggerType, triggerConfig); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.db.Model(item).Updates(updates).Error; err != nil {
 		return nil, err
@@ -484,7 +539,22 @@ func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFuncti
 
 // UpdateCloudFunctionStatus 更新云函数状态。
 func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFunction, status string) error {
-	return s.db.Model(item).Update("status", status).Error
+	if status == models.CloudFunctionStatusActive {
+		if err := validateCloudFunctionTrigger(item.TriggerType, item.TriggerConfig); err != nil {
+			return err
+		}
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(item).Update("status", status).Error; err != nil {
+			return err
+		}
+		if status != models.CloudFunctionStatusActive || !tx.Migrator().HasTable(&models.CloudFunctionTriggerReconciliationCase{}) {
+			return nil
+		}
+		return tx.Model(&models.CloudFunctionTriggerReconciliationCase{}).
+			Where("cloud_function_id = ? AND user_id = ? AND status = ?", item.ID, item.UserID, models.CloudFunctionTriggerReconciliationStatusPending).
+			Update("status", models.CloudFunctionTriggerReconciliationStatusResolved).Error
+	})
 }
 
 // ListCloudPushes 查询云推送列表。

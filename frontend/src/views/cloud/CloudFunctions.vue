@@ -10,9 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import {
-    Code2, Plus, Trash2, Play, Square, Clock, Zap,
-    Activity, Terminal, FileCode, CheckCircle,
-    Lightbulb, HelpCircle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal,
+    Code2, Plus, Trash2, Play, Square,
+    Terminal, FileCode, CheckCircle,
+    Lightbulb, HelpCircle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, TriangleAlert,
     Settings, RefreshCw
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
@@ -56,7 +56,7 @@ interface CloudFunction {
     name: string;
     description: string;
     runtime: RuntimeType;
-    trigger: 'http' | 'schedule' | 'event';
+    trigger: 'manual';
     status: 'active' | 'inactive';
     code: string;
     timeout: number;
@@ -69,7 +69,7 @@ interface CloudFunction {
 }
 
 type RuntimeType = 'javascript' | 'unsupported';
-type TriggerType = 'http' | 'schedule' | 'event';
+type TriggerType = 'manual';
 type StatusType = 'active' | 'inactive';
 type StatusFilter = 'all' | StatusType;
 
@@ -85,7 +85,7 @@ interface RawCloudFunction {
     name?: string;
     description?: string;
     runtime?: string;
-    trigger_type?: TriggerType;
+    trigger_type?: string;
     status?: StatusType;
     code?: string;
     timeout?: number;
@@ -100,6 +100,18 @@ interface CloudFunctionsResponse {
     items?: RawCloudFunction[];
 }
 
+interface CloudFunctionTriggerReconciliationCase {
+    cloud_function_id?: string;
+    original_trigger_type?: string;
+    original_trigger_config?: string;
+    reason?: string;
+    status?: string;
+}
+
+interface CloudFunctionTriggerReconciliationResponse {
+    items?: CloudFunctionTriggerReconciliationCase[];
+}
+
 interface CloudFunctionRunResponse {
     success?: boolean;
     error?: string;
@@ -107,6 +119,13 @@ interface CloudFunctionRunResponse {
 
 // 数据状态
 const functions = ref<CloudFunction[]>([]);
+const reconciliationCases = ref<Array<{
+    cloud_function_id: string;
+    original_trigger_type: string;
+    original_trigger_config: string;
+    reason: string;
+}>>([]);
+const reconciliationLoadError = ref('');
 const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
@@ -140,10 +159,32 @@ const loadFunctions = async (refresh = false) => {
     const request = latestAppRequest.start();
     if (!request.appId) {
         functions.value = [];
+        reconciliationCases.value = [];
+        reconciliationLoadError.value = '';
         loadError.value = '';
         loading.value = false;
         isRefreshing.value = false;
         return false;
+    }
+
+    try {
+        const res = await api.get<CloudFunctionTriggerReconciliationResponse>('cloud/functions/reconciliation-cases', {
+            params: { app_id: request.appId }
+        });
+        if (!request.isCurrent()) return false;
+        reconciliationCases.value = (res.data.items || [])
+            .filter(item => item.status === 'pending' && item.cloud_function_id)
+            .map(item => ({
+                cloud_function_id: item.cloud_function_id!,
+                original_trigger_type: item.original_trigger_type || '（空）',
+                original_trigger_config: item.original_trigger_config || '',
+                reason: item.reason || 'legacy_trigger'
+            }));
+        reconciliationLoadError.value = '';
+    } catch (err: unknown) {
+        if (!request.isCurrent()) return false;
+        reconciliationCases.value = [];
+        reconciliationLoadError.value = getErrorMessage(err, '加载云函数待对账项失败');
     }
 
     const hadCachedItems = functions.value.length > 0;
@@ -181,7 +222,7 @@ const loadFunctions = async (refresh = false) => {
                 name: f.name || '',
                 description: f.description || '',
                 runtime: f.runtime === 'javascript' || f.runtime === 'js' ? 'javascript' : 'unsupported',
-                trigger: f.trigger_type === 'schedule' ? 'schedule' : (f.trigger_type || 'http'),
+                trigger: 'manual',
                 status: f.status === 'active' ? 'active' : 'inactive',
                 code: f.code || '',
                 timeout: f.timeout || 30,
@@ -223,9 +264,7 @@ const runtimeConfig: Record<RuntimeType, { label: string; color: string; bg: str
 };
 
 const triggerConfig: Record<TriggerType, { label: string; icon: Component }> = {
-    http: { label: 'HTTP触发', icon: Zap },
-    schedule: { label: '定时触发', icon: Clock },
-    event: { label: '事件触发', icon: Activity }
+    manual: { label: '手动运行', icon: Play }
 };
 
 const statusConfig: Record<StatusType, { label: string; color: string; bg: string; icon: Component }> = {
@@ -384,7 +423,7 @@ const openEditDialog = (func?: CloudFunction) => {
             name: '',
             description: '',
             runtime: 'javascript',
-            trigger: 'http',
+            trigger: 'manual',
             status: 'inactive',
             code: 'function main(params) {\n  return {\n    success: true,\n    params,\n  };\n}',
             timeout: 30,
@@ -430,7 +469,7 @@ const saveFunction = async () => {
                 name: editingFunction.value.name,
                 description: editingFunction.value.description,
                 runtime: 'javascript',
-                trigger_type: editingFunction.value.trigger || 'http',
+                trigger_type: 'manual',
                 code: editingFunction.value.code,
                 timeout: editingFunction.value.timeout || 30,
                 status: editingFunction.value.status || 'inactive',
@@ -441,7 +480,7 @@ const saveFunction = async () => {
                 name: editingFunction.value.name,
                 description: editingFunction.value.description,
                 runtime: 'javascript',
-                trigger_type: editingFunction.value.trigger || 'http',
+                trigger_type: 'manual',
                 code: editingFunction.value.code,
                 timeout: editingFunction.value.timeout || 30,
                 status: editingFunction.value.status || 'inactive',
@@ -531,7 +570,7 @@ const showHelp = () => {
         title: '云函数说明',
         content: [
             '【运行时】\n• JavaScript: Node.js环境\n• 其他运行时暂未开放',
-            '【触发方式】\n• HTTP触发: 通过API调用执行\n• 定时触发: 按计划周期执行\n• 事件触发: 响应系统事件执行',
+            '【触发方式】\n• 手动运行: 仅由管理员通过运行命令执行',
             '【资源配置】\n• 超时时间: 函数最长执行时间\n• 内存配置: 函数可用内存大小，影响计费',
             '【监控指标】\n• 调用次数: 函数被调用的总次数\n• 平均耗时: 函数执行的平均时间\n• 错误率: 执行失败的比例'
         ],
@@ -679,6 +718,37 @@ onUnmounted(() => {
             </template>
         </ListSearchToolbar>
 
+        <section
+            v-if="reconciliationCases.length > 0"
+            data-testid="cloud-function-reconciliation-cases"
+            class="border border-amber-500/40 bg-amber-500/5 p-3"
+            aria-live="polite"
+        >
+            <div class="flex items-start gap-2">
+                <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                <div class="min-w-0">
+                    <p class="text-sm font-medium">云函数待对账</p>
+                    <p class="mt-1 text-xs text-muted-foreground">历史自动触发配置已停用，请确认原配置后再启用为手动运行。</p>
+                </div>
+            </div>
+            <div
+                v-for="reconciliationCase in reconciliationCases"
+                :key="reconciliationCase.cloud_function_id"
+                class="mt-3 border-t border-amber-500/30 pt-3"
+            >
+                <div class="flex min-w-0 items-center justify-between gap-3">
+                    <code class="truncate text-xs font-medium">{{ reconciliationCase.cloud_function_id }}</code>
+                    <Badge variant="outline" class="shrink-0 text-[10px]">已停用 · 待对账</Badge>
+                </div>
+                <p class="mt-1 text-xs text-muted-foreground">原触发方式：{{ reconciliationCase.original_trigger_type }}</p>
+                <pre class="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-md border border-amber-500/20 bg-background/60 p-2 text-[11px] text-muted-foreground">{{ reconciliationCase.original_trigger_config || '（无触发配置）' }}</pre>
+            </div>
+        </section>
+        <div v-else-if="reconciliationLoadError" class="flex items-center justify-between gap-3 border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <span class="text-muted-foreground">{{ reconciliationLoadError }}</span>
+            <Button size="sm" variant="outline" @click="loadFunctions">重试</Button>
+        </div>
+
         <ListLoadingState v-if="loading" />
 
         <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Code2" message="暂无云函数，请先创建应用" compact>
@@ -805,7 +875,7 @@ onUnmounted(() => {
                             <p class="text-[10px] text-muted-foreground">平均耗时</p>
                         </div>
                         <div class="text-center">
-                            <p class="text-sm font-bold">{{ func.trigger === 'schedule' ? '计划' : '实时' }}</p>
+                            <p class="text-sm font-bold">手动</p>
                             <p class="text-[10px] text-muted-foreground">触发模式</p>
                         </div>
                         <div class="text-center">
@@ -820,7 +890,7 @@ onUnmounted(() => {
                         class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
                     >
                         <span class="min-w-0 truncate">超时 {{ func.timeout }}s</span>
-                        <span class="min-w-0 truncate text-right">{{ func.trigger === 'schedule' ? '计划' : '实时' }}触发</span>
+                        <span class="min-w-0 truncate text-right">手动运行</span>
                         <span class="min-w-0 truncate">最后执行 {{ func.last_run ? formatDateTime(func.last_run) : '-' }}</span>
                         <span class="min-w-0 truncate text-right">创建于 {{ formatDateTime(func.created_at) }}</span>
                     </div>
@@ -979,14 +1049,11 @@ onUnmounted(() => {
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-function-trigger-label" for="cloud-function-trigger" class="block text-xs font-semibold text-muted-foreground">触发方式</Label>
-                            <Select id="cloud-function-trigger" v-model="editingFunction.trigger">
-                                <SelectTrigger id="cloud-function-trigger-trigger" aria-labelledby="cloud-function-trigger-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="http">HTTP触发</SelectItem>
-                                    <SelectItem value="schedule">定时触发</SelectItem>
-                                    <SelectItem value="event">事件触发</SelectItem>
-                                </SelectContent>
-                            </Select>
+                            <div id="cloud-function-trigger" data-testid="cloud-function-trigger-manual" class="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-muted/30 px-3 text-sm text-foreground">
+                                <span id="cloud-function-trigger-trigger" aria-labelledby="cloud-function-trigger-label" class="sr-only">手动运行</span>
+                                <Play class="h-3.5 w-3.5" />
+                                手动运行
+                            </div>
                         </div>
                         <div class="space-y-1.5">
                             <Label id="cloud-function-timeout-label" for="cloud-function-timeout" class="block text-xs font-semibold text-muted-foreground">超时时间<span class="ml-1 hidden text-[10px] font-normal sm:inline">上限 {{ CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS }} 秒</span></Label>

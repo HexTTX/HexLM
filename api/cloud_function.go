@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,6 +132,11 @@ type CloudFunctionListResponse struct {
 	Items []models.CloudFunction `json:"items"`
 }
 
+// CloudFunctionTriggerReconciliationResponse returns legacy trigger snapshots that need explicit review.
+type CloudFunctionTriggerReconciliationResponse struct {
+	Items []models.CloudFunctionTriggerReconciliationCase `json:"items"`
+}
+
 // GetCloudFunctions 获取云函数列表
 func GetCloudFunctions(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -182,6 +188,25 @@ func GetCloudFunctionStats(c *gin.Context) {
 	})
 }
 
+// GetCloudFunctionTriggerReconciliationCases lists pending legacy trigger snapshots for an owned app.
+func GetCloudFunctionTriggerReconciliationCases(c *gin.Context) {
+	appID := c.Query("app_id")
+	userID, _ := getUserID(c)
+
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+
+	cases, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudFunctionTriggerReconciliationCases(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, CloudFunctionTriggerReconciliationResponse{Items: cases})
+}
+
 // CreateCloudFunction 创建云函数
 func CreateCloudFunction(c *gin.Context) {
 	var req struct {
@@ -214,13 +239,17 @@ func CreateCloudFunction(c *gin.Context) {
 	}
 	triggerType := req.TriggerType
 	if triggerType == "" {
-		triggerType = "http"
+		triggerType = models.CloudFunctionTriggerManual
 	}
 	status := req.Status
 	if status == "" {
 		status = "active"
 	}
 	if err := validateCloudFunctionExecutionFields(&runtime, &triggerType, &status); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := validateCloudFunctionTriggerContract(triggerType, req.TriggerConfig); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -279,6 +308,22 @@ func UpdateCloudFunction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	triggerType, triggerConfig := item.TriggerType, item.TriggerConfig
+	triggerChanged, configChanged := false, false
+	if req.TriggerType != nil {
+		triggerType = *req.TriggerType
+		triggerChanged = true
+	}
+	if req.TriggerConfig != nil {
+		triggerConfig = *req.TriggerConfig
+		configChanged = true
+	}
+	if triggerChanged || configChanged {
+		if err := validateCloudFunctionTriggerContract(triggerType, triggerConfig); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
 
 	code := item.Code
 	if req.Code != nil {
@@ -299,7 +344,7 @@ func UpdateCloudFunction(c *gin.Context) {
 	}
 	updated, err := cloudService.UpdateCloudFunction(item, updates)
 	if err != nil {
-		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) || errors.Is(err, services.ErrCloudFunctionTriggerUnsupported) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 			return
 		}
@@ -475,11 +520,21 @@ func validateCloudFunctionExecutionFields(runtime, triggerType, status *string) 
 	if runtime != nil && *runtime != "javascript" && *runtime != "js" {
 		return errors.New("无效的运行时")
 	}
-	if triggerType != nil && *triggerType != "http" && *triggerType != "event" && *triggerType != "schedule" {
-		return errors.New("无效的触发类型")
+	if triggerType != nil && *triggerType != models.CloudFunctionTriggerManual {
+		return errors.New("云函数仅支持手动运行")
 	}
 	if status != nil && *status != "active" && *status != "inactive" {
 		return errors.New("无效的状态值")
+	}
+	return nil
+}
+
+func validateCloudFunctionTriggerContract(triggerType, triggerConfig string) error {
+	if triggerType != models.CloudFunctionTriggerManual {
+		return errors.New("云函数仅支持手动运行")
+	}
+	if strings.TrimSpace(triggerConfig) != "" {
+		return errors.New("手动运行云函数不支持触发器配置")
 	}
 	return nil
 }
@@ -588,6 +643,10 @@ func UpdateCloudFunctionStatus(c *gin.Context) {
 			Success:  false,
 			Error:    err.Error(),
 		})
+		if errors.Is(err, services.ErrCloudFunctionTriggerUnsupported) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "云函数仅支持手动运行"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
 		return
 	}

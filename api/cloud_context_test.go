@@ -258,6 +258,7 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 		&models.App{},
 		&models.CloudConfig{},
 		&models.CloudFunction{},
+		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudPushReceipt{},
 		&models.OperationLog{},

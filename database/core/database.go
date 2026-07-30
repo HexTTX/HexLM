@@ -409,6 +409,7 @@ func databaseSchemaModels() []interface{} {
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
 		&models.CloudFunction{},
+		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudPushReceipt{},
 		&models.CloudStorage{},

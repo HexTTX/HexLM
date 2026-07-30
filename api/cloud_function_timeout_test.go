@@ -49,7 +49,7 @@ func TestReviewAPI028CloudFunctionUpdateNormalizesNonpositiveTimeout(t *testing.
 				UserID:      "owner",
 				Name:        "function",
 				Runtime:     "javascript",
-				TriggerType: "http",
+				TriggerType: "manual",
 				Status:      "active",
 				Timeout:     5,
 			}).Error)
