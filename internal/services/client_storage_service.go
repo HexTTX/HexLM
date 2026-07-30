@@ -14,6 +14,7 @@ import (
 const (
 	ClientStorageMaxValueSize   = int64(65536)
 	ClientStorageMaxTotalSize   = int64(1048576)
+	ClientStorageMaxKeys        = 1024
 	clientStorageScopeCondition = "app_id = ? AND license_user_id = ?"
 )
 
@@ -23,9 +24,10 @@ func clientStorageKeyScopeQuery(db *gorm.DB, appID, licenseUserID, key string) *
 }
 
 var (
-	ErrClientStorageNotFound      = errors.New("client storage not found")
-	ErrClientStorageValueTooLarge = errors.New("client storage value too large")
-	ErrClientStorageQuotaExceeded = errors.New("client storage quota exceeded")
+	ErrClientStorageNotFound         = errors.New("client storage not found")
+	ErrClientStorageValueTooLarge    = errors.New("client storage value too large")
+	ErrClientStorageQuotaExceeded    = errors.New("client storage quota exceeded")
+	ErrClientStorageKeyLimitExceeded = errors.New("client storage key limit exceeded")
 )
 
 // ClientStorageService 管理客户端用户云存储。
@@ -78,6 +80,7 @@ type ClientStorageListResult struct {
 	Items     []ClientStorageListItem
 	TotalSize int64
 	MaxSize   int64
+	MaxKeys   int
 }
 
 func prepareClientStorageSet(input ClientStorageSetInput) (int64, time.Time, error) {
@@ -94,6 +97,22 @@ func prepareClientStorageSet(input ClientStorageSetInput) (int64, time.Time, err
 }
 
 func ensureClientStorageQuota(tx *gorm.DB, input ClientStorageSetInput, valueSize int64) error {
+	var currentKeyCount int64
+	if err := clientStorageKeyScopeQuery(tx.Model(&models.UserStorage{}), input.AppID, input.LicenseUserID, input.Key).Count(&currentKeyCount).Error; err != nil {
+		return err
+	}
+	if currentKeyCount == 0 {
+		var keyCount int64
+		if err := tx.Model(&models.UserStorage{}).
+			Where(clientStorageScopeCondition, input.AppID, input.LicenseUserID).
+			Count(&keyCount).Error; err != nil {
+			return err
+		}
+		if keyCount >= ClientStorageMaxKeys {
+			return ErrClientStorageKeyLimitExceeded
+		}
+	}
+
 	var totalSize int64
 	if err := tx.Model(&models.UserStorage{}).
 		Where(clientStorageScopeCondition, input.AppID, input.LicenseUserID).
@@ -239,13 +258,27 @@ func (s *ClientStorageService) withSQLiteImmediateTransaction(operation func(*go
 
 // List 列出用户云存储键并汇总已用容量。
 func (s *ClientStorageService) List(appID, licenseUserID string) (*ClientStorageListResult, error) {
+	var keyCount int64
+	if err := s.db.Model(&models.UserStorage{}).
+		Where(clientStorageScopeCondition, appID, licenseUserID).
+		Count(&keyCount).Error; err != nil {
+		return nil, err
+	}
+	if keyCount > ClientStorageMaxKeys {
+		return nil, ErrClientStorageKeyLimitExceeded
+	}
+
 	var items []ClientStorageListItem
 	if err := s.db.Model(&models.UserStorage{}).
 		Where(clientStorageScopeCondition, appID, licenseUserID).
 		Select([]string{"key", "size", "updated_at"}).
 		Order("updated_at DESC").
+		Limit(ClientStorageMaxKeys + 1).
 		Find(&items).Error; err != nil {
 		return nil, err
+	}
+	if len(items) > ClientStorageMaxKeys {
+		return nil, ErrClientStorageKeyLimitExceeded
 	}
 
 	var totalSize int64
@@ -257,5 +290,6 @@ func (s *ClientStorageService) List(appID, licenseUserID string) (*ClientStorage
 		Items:     items,
 		TotalSize: totalSize,
 		MaxSize:   ClientStorageMaxTotalSize,
+		MaxKeys:   ClientStorageMaxKeys,
 	}, nil
 }

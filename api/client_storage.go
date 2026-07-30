@@ -53,6 +53,8 @@ func ClientStorageSet(c *gin.Context) {
 			kit.DataSizeExceeded(c)
 		case errors.Is(err, services.ErrClientStorageQuotaExceeded):
 			kit.StorageQuotaExhausted(c)
+		case errors.Is(err, services.ErrClientStorageKeyLimitExceeded):
+			kit.StorageQuotaExhausted(c)
 		default:
 			kit.SystemError(c)
 		}
@@ -142,6 +144,7 @@ func ClientStorageList(c *gin.Context) {
 			"total":      len(result.Items),
 			"total_size": result.TotalSize,
 			"max_size":   result.MaxSize,
+			"max_items":  result.MaxKeys,
 		},
 	})
 }

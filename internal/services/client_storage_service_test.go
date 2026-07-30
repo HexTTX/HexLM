@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +78,41 @@ func TestClientStorageServiceSetRejectsValueTooLarge(t *testing.T) {
 		Value:         string(make([]byte, ClientStorageMaxValueSize+1)),
 	})
 	require.True(t, errors.Is(err, ErrClientStorageValueTooLarge))
+}
+
+func TestReviewCLD022ClientStorageBoundsKeyCardinalityAndList(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-cardinality"
+	userID := "user-storage-cardinality"
+
+	for index := 0; index < ClientStorageMaxKeys; index++ {
+		_, err := service.Set(ClientStorageSetInput{
+			AppID:         appID,
+			LicenseUserID: userID,
+			Key:           "key-" + strconv.Itoa(index),
+			Value:         "x",
+		})
+		require.NoError(t, err, index)
+	}
+
+	_, err := service.Set(ClientStorageSetInput{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "key-overflow",
+		Value:         "x",
+	})
+	require.ErrorIs(t, err, ErrClientStorageKeyLimitExceeded)
+
+	result, err := service.List(appID, userID)
+	require.NoError(t, err)
+	require.Len(t, result.Items, ClientStorageMaxKeys)
+	require.Equal(t, ClientStorageMaxKeys, result.MaxKeys)
+
+	legacy := models.UserStorage{AppID: appID, LicenseUserID: userID, Key: "legacy-overflow", Value: "x", Size: 1}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&legacy).Error)
+	_, err = service.List(appID, userID)
+	require.ErrorIs(t, err, ErrClientStorageKeyLimitExceeded)
 }
 
 func TestClientStorageServiceSetRejectsQuotaExceededButExcludesCurrentKey(t *testing.T) {

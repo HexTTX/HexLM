@@ -1052,8 +1052,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/storage": {
 		parameterHelp:        map[string]string{"key": "填写当前用户私有存储键名，最长 100 个字符。", "value": "填写要保存的字符串值；容量限制以服务端配置为准。"},
-		responseDescriptions: map[string]string{"data.key": "已写入的存储键名", "data.size": "当前键值占用字节数", "data.updated_at": "本次写入后的更新时间", "data.items": "当前用户的存储键列表", "data.total": "存储键总数", "data.total_size": "已用总存储大小", "data.max_size": "允许的最大总存储大小"},
-		responseHelp:         map[string]string{"data.key": "用于更新客户端本地存储索引。", "data.value": "读取接口返回的原始字符串；如保存 JSON 需由客户端自行解析。", "data.size": "单位为字节，可用于展示单项占用。", "data.updated_at": "采用服务端时间，可用于本地同步冲突判断。", "data.items": "只返回键和元数据，不返回完整值；需要值时逐项读取。", "data.items.key": "可作为读取或删除接口的路径参数。", "data.items.size": "该键当前值占用的字节数。", "data.items.updated_at": "该键最后写入时间。", "data.total": "当前用户已保存的键数量。", "data.total_size": "当前用户所有值占用的总字节数。", "data.max_size": "总容量上限，写入前可据此提前提示用户。"},
+		responseDescriptions: map[string]string{"data.key": "已写入的存储键名", "data.size": "当前键值占用字节数", "data.updated_at": "本次写入后的更新时间", "data.items": "当前用户的存储键列表", "data.total": "存储键总数", "data.total_size": "已用总存储大小", "data.max_size": "允许的最大总存储大小", "data.max_items": "允许的最大存储键数量"},
+		responseHelp:         map[string]string{"data.key": "用于更新客户端本地存储索引。", "data.value": "读取接口返回的原始字符串；如保存 JSON 需由客户端自行解析。", "data.size": "单位为字节，可用于展示单项占用。", "data.updated_at": "采用服务端时间，可用于本地同步冲突判断。", "data.items": "只返回键和元数据，不返回完整值；需要值时逐项读取。", "data.items.key": "可作为读取或删除接口的路径参数。", "data.items.size": "该键当前值占用的字节数。", "data.items.updated_at": "该键最后写入时间。", "data.total": "当前用户已保存的键数量。", "data.total_size": "当前用户所有值占用的总字节数。", "data.max_size": "总容量上限，写入前可据此提前提示用户。", "data.max_items": "键数量上限为 1024；达到上限后只能覆盖或删除现有键。"},
 	},
 	"/client/storage/:key": {
 		parameterHelp:        map[string]string{"key": "填写当前用户已保存的私有存储键名。"},
@@ -2266,7 +2266,7 @@ func BuildApiDocs() gin.H {
 						schemaField("updated_at", "string", true),
 					),
 				}),
-				endpointWithSchema("GET", "/client/storage", "列出云存储键", "列出当前用户所有存储键及容量信息", true, []gin.H{}, `{"code":100,"data":{"items":[{"key":"settings","size":256,"updated_at":"2026-04-21T10:00:00Z"}],"total":1,"total_size":256,"max_size":1048576}}`, []gin.H{
+				endpointWithSchema("GET", "/client/storage", "列出云存储键", "列出当前用户所有存储键及容量信息；每个用户最多 1024 个键，超过边界的历史数据会显式返回错误", true, []gin.H{}, `{"code":100,"data":{"items":[{"key":"settings","size":256,"updated_at":"2026-04-21T10:00:00Z"}],"total":1,"total_size":256,"max_size":1048576,"max_items":1024}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("items", "array", true,
@@ -2277,6 +2277,7 @@ func BuildApiDocs() gin.H {
 						schemaField("total", "number", true),
 						schemaField("total_size", "number", true),
 						schemaField("max_size", "number", true),
+						schemaField("max_items", "number", true),
 					),
 				}),
 				endpointWithSchema("GET", "/client/storage/:key", "读取云存储数据", "根据 key 读取存储值", true, []gin.H{
