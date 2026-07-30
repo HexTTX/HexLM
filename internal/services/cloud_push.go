@@ -231,7 +231,11 @@ func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, erro
 			return nil
 		}
 
-		targetCount = calculateCloudPushTargetCount(tx, &push)
+		var err error
+		targetCount, err = calculateCloudPushTargetCount(tx, &push)
+		if err != nil {
+			return err
+		}
 		now := time.Now()
 
 		result := tx.Model(&models.CloudPush{}).
@@ -283,28 +287,32 @@ func markCloudPushTargetValidationFailure(tx *gorm.DB, push *models.CloudPush, v
 	return nil
 }
 
-func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) int64 {
+func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) (int64, error) {
 	var targetCount int64
 
 	switch push.TargetType {
 	case CloudPushTargetAll:
-		tx.Model(&models.LicenseUser{}).
+		if err := tx.Model(&models.LicenseUser{}).
 			Where("app_id = ? AND status = ?", push.AppID, "active").
-			Count(&targetCount)
+			Count(&targetCount).Error; err != nil {
+			return 0, err
+		}
 	case CloudPushTargetUser:
 		targetCount = int64(len(splitCSVValues(push.TargetValue)))
 	case CloudPushTargetDevice:
 		deviceIDs := splitCSVValues(push.TargetValue)
 		if len(deviceIDs) == 0 {
-			return 0
+			return 0, nil
 		}
-		tx.Model(&models.Session{}).
+		if err := tx.Model(&models.Session{}).
 			Where("app_id = ? AND device_id IN ?", push.AppID, deviceIDs).
 			Distinct("user_id").
-			Count(&targetCount)
+			Count(&targetCount).Error; err != nil {
+			return 0, err
+		}
 	}
 
-	return targetCount
+	return targetCount, nil
 }
 
 func splitCSVValues(value string) []string {

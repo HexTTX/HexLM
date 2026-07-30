@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestCloudPushCreateRejectsUnsupportedTargetsWithoutSuccessAudit(t *testing.T) {
@@ -36,4 +38,38 @@ func TestCloudPushCreateRejectsUnsupportedTargetsWithoutSuccessAudit(t *testing.
 			require.Zero(t, successfulAudits)
 		})
 	}
+}
+
+func TestCloudPushSendReturnsErrorWithoutSuccessAuditWhenTargetCountQueryFails(t *testing.T) {
+	db := setupAPI024CloudContextTest(t)
+	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}))
+	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID:         "push",
+		AppID:      "app",
+		UserID:     "owner",
+		Title:      "target count error",
+		TargetType: "all",
+		Status:     models.CloudPushStatusPending,
+	}).Error)
+
+	injectedErr := errors.New("target count query failed")
+	callbackName := "test:cloud-push-send-target-count-failure"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (&models.LicenseUser{}).TableName() {
+			tx.AddError(injectedErr)
+		}
+	}))
+
+	response := invokeJSONHandler(t, SendCloudPush, http.MethodPost, "/cloud/pushes/push/send", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", "owner")
+		c.Params = gin.Params{{Key: "id", Value: "push"}}
+	})
+
+	require.NoError(t, db.Callback().Query().Remove(callbackName))
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	var stored models.CloudPush
+	require.NoError(t, db.First(&stored, "id = ?", "push").Error)
+	require.Equal(t, models.CloudPushStatusPending, stored.Status)
+	assertNoSuccessfulAPI024Audit(t, db, "cloud_push", "send")
 }

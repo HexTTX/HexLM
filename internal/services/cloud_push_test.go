@@ -90,6 +90,52 @@ func TestCloudPushDispatchServiceDispatchCloudPushByID(t *testing.T) {
 	require.NotNil(t, updated.SentAt)
 }
 
+func TestCloudPushDispatchServiceKeepsPendingWhenTargetCountQueryFails(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		targetType  string
+		targetValue string
+		table       string
+	}{
+		{name: "all users", targetType: CloudPushTargetAll, table: (&models.LicenseUser{}).TableName()},
+		{name: "devices", targetType: CloudPushTargetDevice, targetValue: "device-1", table: (&models.Session{}).TableName()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := setupCloudPushTestDB(t)
+			service := NewCloudPushDispatchService(db)
+			push := &models.CloudPush{
+				ID:          "push-target-count-error",
+				AppID:       "app-1",
+				UserID:      "admin-1",
+				Title:       "target count error",
+				TargetType:  test.targetType,
+				TargetValue: test.targetValue,
+				Status:      models.CloudPushStatusPending,
+			}
+			require.NoError(t, db.Create(push).Error)
+
+			injectedErr := errors.New("target count query failed")
+			callbackName := "test:cloud-push-target-count-" + test.targetType
+			require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+				if tx.Statement.Table == test.table {
+					tx.AddError(injectedErr)
+				}
+			}))
+
+			_, err := service.DispatchCloudPushByID(push.ID)
+
+			require.NoError(t, db.Callback().Query().Remove(callbackName))
+			require.ErrorIs(t, err, injectedErr)
+			var stored models.CloudPush
+			require.NoError(t, db.First(&stored, "id = ?", push.ID).Error)
+			require.Equal(t, models.CloudPushStatusPending, stored.Status)
+			require.Zero(t, stored.TotalCount)
+			require.Zero(t, stored.SuccessCount)
+			require.Nil(t, stored.SentAt)
+		})
+	}
+}
+
 func TestCloudPushDispatchServiceRejectsUnsupportedTargetWithoutSending(t *testing.T) {
 	db := setupCloudPushTestDB(t)
 	service := NewCloudPushDispatchService(db)
