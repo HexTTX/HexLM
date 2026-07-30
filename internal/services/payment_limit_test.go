@@ -272,6 +272,37 @@ func TestPaymentLimitServicePendingReconciliationIsScopedToChannelOwner(t *testi
 	require.ErrorIs(t, service.CheckLimitForChannelAndBuyer("", "buyer-b", &channels[1], 20), ErrPaymentChannelReconciliationPending)
 }
 
+func TestPaymentLimitServicePendingReconciliationUsesBusinessDayForUTCTimestamp(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	checkedAt := time.Date(2026, 7, 30, 16, 2, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.App{
+		AppID:  "app-reconcile-utc",
+		UserID: "owner-reconcile-utc",
+		Name:   "UTC Reconciliation Owner",
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-reconcile-utc",
+		OrderNo:       "order-reconcile-utc",
+		AppID:         "app-reconcile-utc",
+		PaymentMethod: "alipay",
+		Status:        models.OrderStatusPaid,
+		TotalAmount:   90,
+		PaidAt:        &checkedAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{
+		CaseID:        "case-reconcile-utc",
+		OrderID:       "order-reconcile-utc",
+		OrderNo:       "order-reconcile-utc",
+		AppID:         "app-reconcile-utc",
+		PaymentMethod: "alipay",
+		Reason:        "ambiguous",
+		Status:        models.PaymentChannelReconciliationStatusPending,
+	}).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{}, db)
+	require.ErrorIs(t, service.ensureNoPendingChannelReconciliation(db, "owner-reconcile-utc", "alipay", checkedAt), ErrPaymentChannelReconciliationPending)
+}
+
 func TestReviewFUL020PublicShopCheckoutsReserveBuyerChannelAndPlatformDailyLimits(t *testing.T) {
 	db := setupPaymentLimitTestDB(t)
 	seedPaymentLimitChannel(t, db, "ful020-public", 1, 100, `{"channel_daily_limit":100}`)

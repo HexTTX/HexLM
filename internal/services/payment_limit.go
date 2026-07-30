@@ -758,14 +758,10 @@ func (s *PaymentLimitService) ensureNoPendingChannelReconciliation(db *gorm.DB, 
 	if db == nil || channelOwner == "" || channelCode == "" || !db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
 		return nil
 	}
-	businessDate := biztime.ToBizDateStr(now)
-	startTime, err := time.ParseInLocation("2006-01-02", businessDate, now.Location())
-	if err != nil {
-		return err
-	}
-	endTime := startTime.Add(24 * time.Hour)
+	startTime := biztime.GetBizDayStart(now).UTC()
+	endTime := biztime.GetBizDayEnd(now).UTC()
 	var count int64
-	err = db.Model(&models.PaymentChannelReconciliationCase{}).
+	err := db.Model(&models.PaymentChannelReconciliationCase{}).
 		Joins("JOIN orders ON orders.order_id = payment_channel_reconciliation_cases.order_id").
 		Joins("JOIN apps ON apps.app_id = orders.app_id").
 		Where("payment_channel_reconciliation_cases.status = ? AND apps.user_id = ? AND orders.payment_method = ? AND orders.status IN ? AND orders.paid_at BETWEEN ? AND ?",
