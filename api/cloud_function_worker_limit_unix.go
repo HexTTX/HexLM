@@ -13,7 +13,7 @@ func configureCloudFunctionWorkerMemoryLimit(limitBytes int) error {
 	// counting the Go runtime's shared libraries and virtual address mappings.
 	// Coverage-instrumented test binaries need a small startup allowance; the
 	// Go runtime's 64 MiB limit below remains the logical cloud-function cap.
-	const dataSegmentHeadroom = 8 * 1024 * 1024
+	const dataSegmentHeadroom = 32 * 1024 * 1024
 	return unix.Setrlimit(unix.RLIMIT_DATA, &unix.Rlimit{
 		Cur: uint64(limitBytes + dataSegmentHeadroom),
 		Max: uint64(limitBytes + dataSegmentHeadroom),
