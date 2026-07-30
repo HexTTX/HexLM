@@ -353,6 +353,13 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 21:
+		if !db.Migrator().HasTable(&models.CloudPush{}) {
+			return true
+		}
+		if strings.Contains(normalized, "add column failure_reason") {
+			return db.Migrator().HasColumn(&models.CloudPush{}, "failure_reason")
+		}
 	case 20:
 		switch {
 		case strings.Contains(normalized, "add column client_visible_key"):

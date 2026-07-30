@@ -47,7 +47,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	// Complete versioned-migration runs happen after all current models are
 	// auto-migrated; include the schema models constrained by later migrations.
 	require.NoError(t, db.AutoMigrate(
-		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{},
+		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{}, &models.CloudPush{},
 	))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
@@ -83,7 +83,7 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 
 	var records []SchemaMigration
 	require.NoError(t, db.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 20)
+	require.Len(t, records, 21)
 	require.EqualValues(t, 1, records[0].Version)
 	require.Equal(t, "baseline", records[0].Name)
 	require.NotEmpty(t, records[0].Checksum)
@@ -130,6 +130,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "cloud_storage_unique_index", records[18].Name)
 	require.EqualValues(t, 20, records[19].Version)
 	require.Equal(t, "cloud_config_key_integrity", records[19].Name)
+	require.EqualValues(t, 21, records[20].Version)
+	require.Equal(t, "cloud_push_target_contract", records[20].Name)
 	require.True(t, db.Migrator().HasTable(&models.ClientConfigNonce{}))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_app_hash"))
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
@@ -213,7 +215,7 @@ func TestApplyVersionedMigrationsSerializesConcurrentSQLiteRunners(t *testing.T)
 
 	var records []SchemaMigration
 	require.NoError(t, first.Order("version ASC").Find(&records).Error)
-	require.Len(t, records, 20)
+	require.Len(t, records, 21)
 }
 
 func TestMySQLMigrationLockNameScopesByDatabase(t *testing.T) {
@@ -605,7 +607,7 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 20)
+	require.Len(t, migrations, 21)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "mysql", migrations[0].Driver)
@@ -648,6 +650,8 @@ func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	require.Equal(t, "cloud_storage_unique_index", migrations[18].Name)
 	require.EqualValues(t, 20, migrations[19].Version)
 	require.Equal(t, "cloud_config_key_integrity", migrations[19].Name)
+	require.EqualValues(t, 21, migrations[20].Version)
+	require.Equal(t, "cloud_push_target_contract", migrations[20].Name)
 	require.Equal(t, "mysql", migrations[2].Driver)
 }
 
@@ -671,7 +675,7 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 20)
+	require.Len(t, migrations, 21)
 	for _, migration := range migrations[:19] {
 		require.NoError(t, db.Create(&SchemaMigration{
 			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
@@ -740,8 +744,8 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
-			migration := migrations[len(migrations)-1]
+			require.Len(t, migrations, 21)
+			migration := migrations[19]
 			require.EqualValues(t, 20, migration.Version)
 			require.Equal(t, "cloud_config_key_integrity", migration.Name)
 			require.Contains(t, migration.SQL, "client_visible_key")
@@ -754,9 +758,9 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 func TestMySQLCloudConfigKeyIntegrityMigrationPreservesKeyCase(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 20)
+	require.Len(t, migrations, 21)
 
-	sql := migrations[len(migrations)-1].SQL
+	sql := migrations[19].SQL
 	require.Contains(t, sql, "GROUP BY app_id, CONVERT(`key` USING utf8mb4) COLLATE utf8mb4_bin")
 	require.Contains(t, sql, "reconciliation_case.config_key = CONVERT(config.`key` USING utf8mb4) COLLATE utf8mb4_bin")
 }
@@ -773,10 +777,114 @@ func createLegacyCloudConfigsTable(t *testing.T, db *gorm.DB) {
 	)`).Error)
 }
 
+func createLegacyCloudPushesTable(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Exec(`CREATE TABLE cloud_pushes (
+		id TEXT PRIMARY KEY,
+		app_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		target_type TEXT NOT NULL,
+		target_value TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		total_count INTEGER NOT NULL DEFAULT 0,
+		success_count INTEGER NOT NULL DEFAULT 0,
+		fail_count INTEGER NOT NULL DEFAULT 0,
+		sent_at DATETIME,
+		deleted_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+}
+
+func TestCloudPushTargetMigrationMarksHistoricalTagsFailed(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	createLegacyCloudPushesTable(t, db)
+	now := time.Date(2026, 7, 30, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Exec(
+		"INSERT INTO cloud_pushes (id, app_id, title, target_type, target_value, status, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"tag-pending", "app-1", "pending tag", "tag", "vip", models.CloudPushStatusPending, nil, now, now,
+		"tag-sent", "app-1", "sent tag", "tag", "vip", models.CloudPushStatusSent, now, now, now,
+		"tag-failed", "app-1", "failed tag", "tag", "vip", models.CloudPushStatusFailed, nil, now, now,
+		"supported-all", "app-1", "all users", "all", "", models.CloudPushStatusPending, nil, now, now,
+		"supported-user", "app-1", "one user", "user", "user-1", models.CloudPushStatusPending, nil, now, now,
+		"supported-device", "app-1", "one device", "device", "device-1", models.CloudPushStatusPending, nil, now, now,
+	).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(migrations), 21)
+	migration := migrations[20]
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
+
+	var rows []struct {
+		ID            string
+		Status        string
+		FailureReason string
+		SentAt        *time.Time
+	}
+	require.NoError(t, db.Table("cloud_pushes").Select("id, status, failure_reason, sent_at").Order("id ASC").Scan(&rows).Error)
+	require.Len(t, rows, 6)
+	stateByID := make(map[string]struct {
+		Status        string
+		FailureReason string
+		SentAt        *time.Time
+	}, len(rows))
+	for _, row := range rows {
+		stateByID[row.ID] = struct {
+			Status        string
+			FailureReason string
+			SentAt        *time.Time
+		}{row.Status, row.FailureReason, row.SentAt}
+	}
+	for _, id := range []string{"supported-all", "supported-user", "supported-device"} {
+		state := stateByID[id]
+		require.Equal(t, models.CloudPushStatusPending, state.Status)
+		require.Empty(t, state.FailureReason)
+	}
+	for _, id := range []string{"tag-pending", "tag-failed", "tag-sent"} {
+		state := stateByID[id]
+		require.Equal(t, models.CloudPushStatusFailed, state.Status)
+		require.Equal(t, "unsupported_target_type", state.FailureReason)
+	}
+	require.Nil(t, stateByID["tag-pending"].SentAt)
+	require.NotNil(t, stateByID["tag-sent"].SentAt)
+
+	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
+	var migratedRows []struct {
+		ID            string
+		Status        string
+		FailureReason string
+	}
+	require.NoError(t, db.Table("cloud_pushes").Select("id, status, failure_reason").Order("id ASC").Scan(&migratedRows).Error)
+	require.Len(t, migratedRows, len(rows))
+	for _, row := range migratedRows {
+		first := stateByID[row.ID]
+		require.Equal(t, first.Status, row.Status)
+		require.Equal(t, first.FailureReason, row.FailureReason)
+	}
+}
+
+func TestCloudPushTargetMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, len(migrations), 21)
+			migration := migrations[20]
+			require.EqualValues(t, 21, migration.Version)
+			require.Equal(t, "cloud_push_target_contract", migration.Name)
+			require.Contains(t, migration.SQL, "failure_reason")
+			require.Contains(t, migration.SQL, "unsupported_target_type")
+		})
+	}
+}
+
 func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("postgresql")
 	require.NoError(t, err)
-	require.Len(t, migrations, 20)
+	require.Len(t, migrations, 21)
 	require.EqualValues(t, 1, migrations[0].Version)
 	require.Equal(t, "baseline", migrations[0].Name)
 	require.Equal(t, "postgres", migrations[0].Driver)
@@ -819,6 +927,8 @@ func TestLoadVersionedMigrationsSupportsPostgresBaseline(t *testing.T) {
 	require.Equal(t, "cloud_storage_unique_index", migrations[18].Name)
 	require.EqualValues(t, 20, migrations[19].Version)
 	require.Equal(t, "cloud_config_key_integrity", migrations[19].Name)
+	require.EqualValues(t, 21, migrations[20].Version)
+	require.Equal(t, "cloud_push_target_contract", migrations[20].Name)
 	require.Equal(t, "postgres", migrations[2].Driver)
 }
 
@@ -860,7 +970,7 @@ func TestAppFileCleanupTasksMigrationResourcesDefineDurableRetryState(t *testing
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
+			require.Len(t, migrations, 21)
 			require.EqualValues(t, 8, migrations[7].Version)
 			require.Equal(t, "app_file_cleanup_tasks", migrations[7].Name)
 			require.Contains(t, migrations[7].SQL, "app_file_cleanup_tasks")
@@ -875,7 +985,7 @@ func TestPromotionUsageMigrationResourcesDefineLedgerAndIndexes(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
+			require.Len(t, migrations, 21)
 			require.EqualValues(t, 9, migrations[8].Version)
 			require.Equal(t, "promotion_usages", migrations[8].Name)
 			require.Contains(t, migrations[8].SQL, "CREATE TABLE IF NOT EXISTS promotion_usages")
@@ -906,7 +1016,7 @@ func TestScheduledQueryIndexMigrationResourcesAreAvailableForAllDrivers(t *testi
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
+			require.Len(t, migrations, 21)
 			require.EqualValues(t, 14, migrations[13].Version)
 			require.Equal(t, "scheduled_query_indexes", migrations[13].Name)
 			require.Contains(t, migrations[13].SQL, "idx_orders_status_created_at")
@@ -920,7 +1030,7 @@ func TestCrossApplicationLogIndexMigrationsExistForEveryDriver(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
+			require.Len(t, migrations, 21)
 			migration := migrations[17]
 			require.EqualValues(t, 18, migration.Version)
 			require.Equal(t, "cross_application_log_indexes", migration.Name)
@@ -996,7 +1106,7 @@ func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *tes
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.Len(t, migrations, 20)
+	require.Len(t, migrations, 21)
 	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[18]}, "sqlite"))
 
 	var rows []models.CloudStorage
@@ -1017,7 +1127,7 @@ func TestCloudStorageUniqueIndexMigrationResourcesDeduplicateSoftDeletedRows(t *
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
-			require.Len(t, migrations, 20)
+			require.Len(t, migrations, 21)
 			sql := migrations[18].SQL
 			require.Contains(t, sql, "idx_cloud_storage_owner_app_path")
 			require.Contains(t, sql, "user_id, app_id, path")

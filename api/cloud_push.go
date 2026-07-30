@@ -123,8 +123,16 @@ func CreateCloudPush(c *gin.Context) {
 		}
 		item.ScheduledAt = &t
 	}
+	if err := services.ValidateCloudPushTarget(&item); err != nil {
+		writeCloudPushTargetValidationError(c, err)
+		return
+	}
 
 	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudPush(&item); err != nil {
+		if isCloudPushTargetValidationError(err) {
+			writeCloudPushTargetValidationError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -161,6 +169,10 @@ func SendCloudPush(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, services.ErrCloudPushStatusInvalid) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "推送状态不允许发送"})
+			return
+		}
+		if isCloudPushTargetValidationError(err) {
+			writeCloudPushTargetValidationError(c, err)
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "推送失败"})
@@ -296,6 +308,10 @@ func RetryCloudPush(c *gin.Context) {
 
 	// 重置状态为待发送
 	if err := cloudService.RetryCloudPush(item); err != nil {
+		if isCloudPushTargetValidationError(err) {
+			writeCloudPushTargetValidationError(c, err)
+			return
+		}
 		recordAdminOperation(c, adminOperationAuditInput{
 			AppID:    item.AppID,
 			Module:   "cloud_push",
@@ -318,4 +334,16 @@ func RetryCloudPush(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "已重新加入发送队列"})
+}
+
+func isCloudPushTargetValidationError(err error) bool {
+	return errors.Is(err, services.ErrCloudPushTargetUnsupported) || errors.Is(err, services.ErrCloudPushTargetInvalid)
+}
+
+func writeCloudPushTargetValidationError(c *gin.Context, err error) {
+	message := "推送目标值无效"
+	if errors.Is(err, services.ErrCloudPushTargetUnsupported) {
+		message = "不支持的推送目标类型"
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": message})
 }

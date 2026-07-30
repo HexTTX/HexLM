@@ -17,12 +17,44 @@ import (
 const (
 	CloudPushCheckInterval = 30 * time.Second
 	CloudPushBatchSize     = 100
+
+	CloudPushTargetAll    = "all"
+	CloudPushTargetUser   = "user"
+	CloudPushTargetDevice = "device"
+
+	CloudPushFailureReasonUnsupportedTargetType = "unsupported_target_type"
+	CloudPushFailureReasonInvalidTargetValue    = "invalid_target_value"
 )
 
 var (
-	ErrCloudPushNotFound      = errors.New("cloud push not found")
-	ErrCloudPushStatusInvalid = errors.New("cloud push status invalid")
+	ErrCloudPushNotFound          = errors.New("cloud push not found")
+	ErrCloudPushStatusInvalid     = errors.New("cloud push status invalid")
+	ErrCloudPushTargetUnsupported = errors.New("cloud push target type unsupported")
+	ErrCloudPushTargetInvalid     = errors.New("cloud push target value invalid")
 )
+
+// ValidateCloudPushTarget accepts only target types with a client delivery implementation.
+func ValidateCloudPushTarget(push *models.CloudPush) error {
+	if push == nil {
+		return ErrCloudPushTargetInvalid
+	}
+
+	targetValue := strings.TrimSpace(push.TargetValue)
+	switch push.TargetType {
+	case CloudPushTargetAll:
+		if targetValue != "" {
+			return ErrCloudPushTargetInvalid
+		}
+	case CloudPushTargetUser, CloudPushTargetDevice:
+		if len(splitCSVValues(push.TargetValue)) == 0 {
+			return ErrCloudPushTargetInvalid
+		}
+	default:
+		return ErrCloudPushTargetUnsupported
+	}
+
+	return nil
+}
 
 type CloudPushScheduler struct {
 	ticker   *time.Ticker
@@ -177,6 +209,7 @@ func DispatchCloudPushByIDWithContext(ctx context.Context, id string) (int64, er
 // DispatchCloudPushByID 按 ID 派发云推送。
 func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, error) {
 	var targetCount int64
+	var targetValidationErr error
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var push models.CloudPush
@@ -189,6 +222,13 @@ func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, erro
 
 		if push.Status != models.CloudPushStatusPending {
 			return ErrCloudPushStatusInvalid
+		}
+		if err := ValidateCloudPushTarget(&push); err != nil {
+			if err := markCloudPushTargetValidationFailure(tx, &push, err); err != nil {
+				return err
+			}
+			targetValidationErr = err
+			return nil
 		}
 
 		targetCount = calculateCloudPushTargetCount(tx, &push)
@@ -212,21 +252,48 @@ func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, erro
 
 		return nil
 	})
+	if err != nil {
+		return targetCount, err
+	}
 
-	return targetCount, err
+	return targetCount, targetValidationErr
+}
+
+func markCloudPushTargetValidationFailure(tx *gorm.DB, push *models.CloudPush, validationErr error) error {
+	failureReason := CloudPushFailureReasonInvalidTargetValue
+	if errors.Is(validationErr, ErrCloudPushTargetUnsupported) {
+		failureReason = CloudPushFailureReasonUnsupportedTargetType
+	}
+
+	result := tx.Model(&models.CloudPush{}).
+		Where("id = ? AND status = ?", push.ID, models.CloudPushStatusPending).
+		Updates(map[string]interface{}{
+			"status":         models.CloudPushStatusFailed,
+			"failure_reason": failureReason,
+			"total_count":    0,
+			"success_count":  0,
+			"fail_count":     0,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrCloudPushStatusInvalid
+	}
+	return nil
 }
 
 func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) int64 {
 	var targetCount int64
 
 	switch push.TargetType {
-	case "all":
+	case CloudPushTargetAll:
 		tx.Model(&models.LicenseUser{}).
 			Where("app_id = ? AND status = ?", push.AppID, "active").
 			Count(&targetCount)
-	case "user":
+	case CloudPushTargetUser:
 		targetCount = int64(len(splitCSVValues(push.TargetValue)))
-	case "device":
+	case CloudPushTargetDevice:
 		deviceIDs := splitCSVValues(push.TargetValue)
 		if len(deviceIDs) == 0 {
 			return 0
@@ -235,8 +302,6 @@ func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) int64 {
 			Where("app_id = ? AND device_id IN ?", push.AppID, deviceIDs).
 			Distinct("user_id").
 			Count(&targetCount)
-	case "tag":
-		targetCount = 0
 	}
 
 	return targetCount

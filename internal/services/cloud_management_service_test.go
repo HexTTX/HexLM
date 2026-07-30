@@ -270,6 +270,50 @@ func TestCloudManagementServiceCloudFunctionListStatsCRUDRunAndStatus(t *testing
 	require.Error(t, err)
 }
 
+func TestCloudManagementServiceCreateCloudPushRejectsUnsupportedTarget(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	push := &models.CloudPush{
+		ID:         "push-unsupported-target",
+		AppID:      "app-1",
+		UserID:     "owner-1",
+		Title:      "unsupported target",
+		TargetType: "tag",
+		Status:     models.CloudPushStatusPending,
+	}
+
+	err := service.CreateCloudPush(push)
+
+	require.Error(t, err)
+	var count int64
+	require.NoError(t, db.Model(&models.CloudPush{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func TestCloudManagementServiceRetryCloudPushRejectsUnsupportedTarget(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	push := &models.CloudPush{
+		ID:            "push-retry-unsupported-target",
+		AppID:         "app-1",
+		UserID:        "owner-1",
+		Title:         "unsupported target",
+		TargetType:    "tag",
+		TargetValue:   "vip",
+		Status:        models.CloudPushStatusFailed,
+		FailureReason: CloudPushFailureReasonUnsupportedTargetType,
+	}
+	require.NoError(t, db.Create(push).Error)
+
+	err := service.RetryCloudPush(push)
+
+	require.ErrorIs(t, err, ErrCloudPushTargetUnsupported)
+	var stored models.CloudPush
+	require.NoError(t, db.First(&stored, "id = ?", push.ID).Error)
+	require.Equal(t, models.CloudPushStatusFailed, stored.Status)
+	require.Equal(t, CloudPushFailureReasonUnsupportedTargetType, stored.FailureReason)
+}
+
 func TestCloudManagementServiceRecordCloudFunctionRunUpdatesWeightedAverage(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)

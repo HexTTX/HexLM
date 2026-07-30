@@ -542,6 +542,9 @@ func (s *CloudManagementService) GetCloudPushForUser(id, userID string) (*models
 
 // CreateCloudPush 创建云推送。
 func (s *CloudManagementService) CreateCloudPush(item *models.CloudPush) error {
+	if err := ValidateCloudPushTarget(item); err != nil {
+		return err
+	}
 	return s.db.Create(item).Error
 }
 
@@ -567,8 +570,12 @@ func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
 
 // RetryCloudPush 将失败或取消的云推送重置为待发送。
 func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
+	if err := ValidateCloudPushTarget(item); err != nil {
+		return err
+	}
 	return s.db.Model(item).Updates(map[string]interface{}{
-		"status": models.CloudPushStatusPending,
+		"status":         models.CloudPushStatusPending,
+		"failure_reason": "",
 	}).Error
 }
 

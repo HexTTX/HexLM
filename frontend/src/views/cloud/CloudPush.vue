@@ -14,7 +14,7 @@ import {
     Bell, Plus, Send, Clock, Users, User, CheckCircle, XCircle,
     Eye, Trash2, MessageSquare,
     Lightbulb, HelpCircle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal,
-    Megaphone, Filter, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings2
+    Megaphone, Calendar, Mail, Smartphone, Terminal, RefreshCw, Settings2
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -49,7 +49,8 @@ const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useM
     configTab: 'trial'
 });
 
-type PushTargetType = 'all' | 'user' | 'device' | 'tag';
+type PushTargetType = 'all' | 'user' | 'device';
+type PushTarget = PushTargetType | string;
 type PushStatusType = 'sent' | 'pending' | 'failed' | 'cancelled' | 'scheduled';
 type PushMessageType = 'notification' | 'message' | 'command';
 
@@ -59,7 +60,7 @@ interface PushMessage {
     content: string;
     data: string;
     type: PushMessageType;
-    target: PushTargetType;
+    target: PushTarget;
     target_value: string;
     status: PushStatusType;
     stats: {
@@ -71,6 +72,7 @@ interface PushMessage {
     scheduled_at: string | null;
     sent_at: string | null;
     created_at: string;
+    failure_reason: string;
 }
 
 type PushStatusFilter = 'all' | PushStatusType;
@@ -87,7 +89,7 @@ interface RawPushMessage {
     content?: string;
     data?: string;
     type?: PushMessageType;
-    target_type?: PushTargetType;
+    target_type?: string;
     target_value?: string;
     status?: PushStatusType;
     total_count?: number;
@@ -97,6 +99,7 @@ interface RawPushMessage {
     scheduled_at?: string | null;
     sent_at?: string | null;
     created_at?: string;
+    failure_reason?: string;
 }
 
 interface CloudPushResponse {
@@ -193,7 +196,7 @@ const loadMessages = async (refresh = false) => {
                 content: m.content || '',
                 data: m.data || '',
                 type: (m.type || 'notification') as PushMessageType,
-                target: (m.target_type || 'all') as PushTargetType,
+                target: m.target_type || 'all',
                 target_value: m.target_value || '',
                 status: normalizePushStatus(m.status, m.scheduled_at),
                 stats: {
@@ -204,7 +207,8 @@ const loadMessages = async (refresh = false) => {
                 },
                 scheduled_at: m.scheduled_at || null,
                 sent_at: m.sent_at || null,
-                created_at: m.created_at || ''
+                created_at: m.created_at || '',
+                failure_reason: m.failure_reason || ''
             })));
             page += 1;
         } while (fetched < total && fetched > 0);
@@ -234,8 +238,7 @@ const refreshMessages = async () => {
 const targetConfig: Record<PushTargetType, { label: string; icon: Component; color: string; bg: string }> = {
     all: { label: '全体用户', icon: Users, color: 'text-blue-500', bg: 'bg-blue-500/10' },
     user: { label: '指定用户', icon: User, color: 'text-green-500', bg: 'bg-green-500/10' },
-    device: { label: '指定设备', icon: Smartphone, color: 'text-purple-500', bg: 'bg-purple-500/10' },
-    tag: { label: '标签推送', icon: Filter, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+    device: { label: '指定设备', icon: Smartphone, color: 'text-purple-500', bg: 'bg-purple-500/10' }
 };
 
 const statusConfig: Record<PushStatusType, { label: string; icon: Component; color: string; bg: string }> = {
@@ -252,7 +255,22 @@ const messageTypeConfig: Record<PushMessageType, { label: string; icon: Componen
     command: { label: '命令', icon: Terminal, color: 'text-violet-500', bg: 'bg-violet-500/10' }
 };
 
-const getTargetMeta = (target: PushTargetType) => targetConfig[target] || targetConfig.all;
+const getTargetMeta = (target: PushTarget) => targetConfig[target as PushTargetType] || {
+    label: `未支持目标 (${target || 'unknown'})`,
+    icon: XCircle,
+    color: 'text-red-500',
+    bg: 'bg-red-500/10'
+};
+const getFailureReasonLabel = (reason: string) => {
+    switch (reason) {
+        case 'unsupported_target_type':
+            return '不支持的目标类型';
+        case 'invalid_target_value':
+            return '目标值无效';
+        default:
+            return reason;
+    }
+};
 const getStatusMeta = (status: PushStatusType) => statusConfig[status] || statusConfig.pending;
 const getMessageTypeMeta = (type: PushMessageType) => messageTypeConfig[type] || messageTypeConfig.notification;
 
@@ -512,7 +530,7 @@ const showHelp = () => {
         open: true,
         title: '消息推送说明',
         content: [
-            '【推送目标】\n• 全体用户: 向所有注册用户推送\n• 指定用户: 向特定用户ID推送\n• 指定设备: 向特定设备ID推送\n• 标签推送: 按标签匹配目标用户',
+            '【推送目标】\n• 全体用户: 向所有注册用户推送\n• 指定用户: 向特定用户ID推送\n• 指定设备: 向特定设备ID推送',
             '【推送统计】\n• 送达数: 成功送达设备的数量\n• 打开数: 用户点击查看的数量\n• 送达率/打开率: 衡量推送效果',
             '【定时推送】\n可设置未来时间发送，适合活动预热、节日祝福等场景。',
             '【注意事项】\n• 避免频繁推送，以免被用户关闭通知权限\n• 内容简洁明了，标题吸引眼球\n• 重要通知建议选择用户活跃时段'
@@ -714,6 +732,9 @@ onUnmounted(() => {
                                     </Badge>
                                 </div>
                                 <p class="text-sm text-muted-foreground line-clamp-1 mb-2">{{ msg.content || '仅附加数据' }}</p>
+                                <p v-if="msg.failure_reason" data-testid="cloud-push-failure-reason" class="text-xs text-red-500">
+                                    {{ getFailureReasonLabel(msg.failure_reason) }}
+                                </p>
                                 <div class="hidden items-center space-x-4 text-xs text-muted-foreground sm:flex">
                                     <span class="flex items-center">
                                         <component :is="getTargetMeta(msg.target).icon" class="w-3 h-3 mr-1" />
@@ -845,7 +866,8 @@ onUnmounted(() => {
                         data-testid="cloud-push-mobile-details"
                         class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground sm:hidden"
                     >
-                        <span class="col-span-2 min-w-0 truncate">目标 {{ getTargetMeta(msg.target).label }}{{ msg.target_value ? ` (${msg.target_value})` : '' }}</span>
+                        <span class="col-span-2 min-w-0 truncate">目标 {{ getTargetMeta(msg.target).label }}{{ msg.target_value && !getTargetMeta(msg.target).label.includes(`(${msg.target_value})`) ? ` (${msg.target_value})` : '' }}</span>
+                        <span v-if="msg.failure_reason" class="col-span-2 min-w-0 truncate text-red-500">失败原因 {{ getFailureReasonLabel(msg.failure_reason) }}</span>
                         <template v-if="msg.status === 'sent'">
                             <span class="text-blue-600">打开 {{ msg.stats.opened.toLocaleString() }}</span>
                             <span class="text-right" :class="msg.stats.failed > 0 ? 'text-red-500' : ''">失败 {{ msg.stats.failed }}</span>
@@ -982,19 +1004,18 @@ onUnmounted(() => {
                                     <SelectItem value="all">全体用户</SelectItem>
                                     <SelectItem value="user">指定用户</SelectItem>
                                     <SelectItem value="device">指定设备</SelectItem>
-                                    <SelectItem value="tag">标签推送</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
                         <div v-if="newMessage.target !== 'all'" class="space-y-1.5 sm:col-span-2">
                             <Label id="cloud-push-mobile-target-value-label" for="cloud-push-mobile-target-value" class="block text-xs font-bold opacity-70 uppercase">
-                                {{ newMessage.target === 'device' ? '设备ID' : newMessage.target === 'tag' ? '标签' : '用户ID' }}
+                                {{ newMessage.target === 'device' ? '设备ID' : '用户ID' }}
                             </Label>
                             <Input
                                 id="cloud-push-mobile-target-value"
                                 v-model="newMessage.target_value"
                                 :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]"
-                                :placeholder="newMessage.target === 'device' ? 'device_12345' : newMessage.target === 'tag' ? 'vip,beta' : 'user_12345'"
+                                :placeholder="newMessage.target === 'device' ? 'device_12345' : 'user_12345'"
                             />
                         </div>
                     </div>
@@ -1051,13 +1072,12 @@ onUnmounted(() => {
                                     <SelectItem value="all">全体用户</SelectItem>
                                     <SelectItem value="user">指定用户</SelectItem>
                                     <SelectItem value="device">指定设备</SelectItem>
-                                    <SelectItem value="tag">标签推送</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
                         <div v-if="newMessage.target !== 'all'" class="col-span-3 grid grid-cols-[140px_minmax(0,1fr)] items-center gap-3">
-                            <Label id="cloud-push-desktop-target-value-label" for="cloud-push-desktop-target-value" class="text-xs font-bold opacity-70 uppercase">{{ newMessage.target === 'device' ? '设备ID' : newMessage.target === 'tag' ? '标签' : '用户ID' }}</Label>
-                            <Input id="cloud-push-desktop-target-value" v-model="newMessage.target_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="newMessage.target === 'device' ? 'device_12345' : newMessage.target === 'tag' ? 'vip,beta' : 'user_12345'" />
+                            <Label id="cloud-push-desktop-target-value-label" for="cloud-push-desktop-target-value" class="text-xs font-bold opacity-70 uppercase">{{ newMessage.target === 'device' ? '设备ID' : '用户ID' }}</Label>
+                            <Input id="cloud-push-desktop-target-value" v-model="newMessage.target_value" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" :placeholder="newMessage.target === 'device' ? 'device_12345' : 'user_12345'" />
                         </div>
                     </div>
 
@@ -1133,6 +1153,12 @@ onUnmounted(() => {
                         <p class="text-sm">{{ viewingMessage.content }}</p>
                         <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 max-sm:inline-flex sm:hidden dark:text-cyan-400">
                             推送内容
+                        </span>
+                    </div>
+                    <div v-if="viewingMessage.failure_reason" data-testid="cloud-push-detail-failure-panel" class="relative rounded-lg border border-red-500/20 bg-red-500/5 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">
+                        <p class="text-sm text-red-500">{{ getFailureReasonLabel(viewingMessage.failure_reason) }}</p>
+                        <span class="pointer-events-none absolute right-4 top-2 inline-flex items-center rounded-md bg-red-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-red-600 max-sm:inline-flex sm:hidden dark:text-red-400">
+                            失败原因
                         </span>
                     </div>
                     <div v-if="viewingMessage.data" data-testid="cloud-push-detail-data-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-4 pb-4 pt-7 max-sm:px-3 max-sm:pb-3 max-sm:pt-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-3">

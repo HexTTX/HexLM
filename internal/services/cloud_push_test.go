@@ -90,6 +90,45 @@ func TestCloudPushDispatchServiceDispatchCloudPushByID(t *testing.T) {
 	require.NotNil(t, updated.SentAt)
 }
 
+func TestCloudPushDispatchServiceRejectsUnsupportedTargetWithoutSending(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+	push := &models.CloudPush{
+		ID:          "push-unsupported-target",
+		AppID:       "app-1",
+		UserID:      "admin-1",
+		Title:       "unsupported target",
+		TargetType:  "tag",
+		TargetValue: "vip",
+		Status:      models.CloudPushStatusPending,
+	}
+	require.NoError(t, db.Create(push).Error)
+
+	_, err := service.DispatchCloudPushByID(push.ID)
+
+	require.ErrorIs(t, err, ErrCloudPushTargetUnsupported)
+	var stored models.CloudPush
+	require.NoError(t, db.First(&stored, "id = ?", push.ID).Error)
+	require.Equal(t, models.CloudPushStatusFailed, stored.Status)
+	require.Equal(t, CloudPushFailureReasonUnsupportedTargetType, stored.FailureReason)
+	require.Zero(t, stored.TotalCount)
+	require.Zero(t, stored.SuccessCount)
+	require.Nil(t, stored.SentAt)
+}
+
+func TestValidateCloudPushTargetRejectsDelimiterOnlyIdentifiers(t *testing.T) {
+	for _, targetType := range []string{CloudPushTargetUser, CloudPushTargetDevice} {
+		t.Run(targetType, func(t *testing.T) {
+			err := ValidateCloudPushTarget(&models.CloudPush{
+				TargetType:  targetType,
+				TargetValue: " , \t , ",
+			})
+
+			require.ErrorIs(t, err, ErrCloudPushTargetInvalid)
+		})
+	}
+}
+
 func TestCloudPushDispatchServiceProcessDueCloudPushes(t *testing.T) {
 	db := setupCloudPushTestDB(t)
 	service := NewCloudPushDispatchService(db)

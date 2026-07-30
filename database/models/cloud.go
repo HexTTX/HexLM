@@ -141,7 +141,7 @@ type CloudPush struct {
 	Type string `gorm:"size:20;default:'notification'" json:"type"` // notification, message, command
 
 	// 目标
-	TargetType  string `gorm:"size:20;not null" json:"target_type"` // all, user, device, tag
+	TargetType  string `gorm:"size:20;not null" json:"target_type"` // all, user, device
 	TargetValue string `gorm:"type:text" json:"target_value"`       // 目标值
 
 	// 定时
@@ -149,7 +149,8 @@ type CloudPush struct {
 	SentAt      *time.Time `json:"sent_at"`
 
 	// 状态
-	Status string `gorm:"size:20;default:'pending';index:idx_cloud_pushes_status_scheduled_at,priority:1" json:"status"` // pending, sent, failed, cancelled
+	Status        string `gorm:"size:20;default:'pending';index:idx_cloud_pushes_status_scheduled_at,priority:1" json:"status"` // pending, sent, failed, cancelled
+	FailureReason string `gorm:"size:64;default:''" json:"failure_reason,omitempty"`
 
 	// 统计
 	TotalCount   int `gorm:"default:0" json:"total_count"`   // 目标用户数

@@ -469,6 +469,32 @@ describe('CloudPush', () => {
     expect(firstCard.get('[data-testid="cloud-push-desktop-stats"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:flex']))
   })
 
+  it('keeps migrated unsupported targets and failure reasons visible', async () => {
+    setListViewport(false)
+    setupCurrentApp()
+    const historicalTagMessage = {
+      ...messages[3],
+      id: 'push-historical-tag',
+      title: '历史标签推送',
+      target_type: 'tag',
+      target_value: 'vip',
+      status: 'failed',
+      failure_reason: 'unsupported_target_type'
+    }
+    mockPushResponses([historicalTagMessage])
+
+    const wrapper = await mountCloudPush()
+    const card = wrapper.get('[data-testid="cloud-push-card"]')
+
+    expect(card.text()).toContain('未支持目标 (tag)')
+    expect(card.text()).toContain('不支持的目标类型')
+
+    await card.trigger('click')
+    const details = card.get('[data-testid="cloud-push-mobile-details"]')
+    expect(details.text()).toContain('未支持目标 (tag)')
+    expect(details.text()).toContain('不支持的目标类型')
+  })
+
   it('uses the wide desktop action divider while preserving desktop accordion rows', async () => {
     setListViewport(true)
     setupCurrentApp()
@@ -617,7 +643,7 @@ describe('CloudPush', () => {
 
     teleportedButtonByText('新建推送').click()
     await flushPromises()
-    expect(wrapper.text()).toContain('标签推送')
+    expect(wrapper.text()).not.toContain('标签推送')
     expect(wrapper.text()).not.toContain('用户组')
     await lastExactButtonByText(wrapper, '立即发送').trigger('click')
 
@@ -666,37 +692,18 @@ describe('CloudPush', () => {
     expect(toast.success).toHaveBeenCalledWith('推送已发送')
   })
 
-  it('creates tag targeted push', async () => {
+  it('exposes only supported push target types', async () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
-    mockedApiPost.mockImplementation((url: string) => {
-      if (url === 'cloud/pushes') {
-        return Promise.resolve({ data: { id: 'tag-push' } })
-      }
-      return Promise.resolve({ data: {} })
-    })
 
     teleportedButtonByText('新建推送').click()
     await flushPromises()
-    await inputByPlaceholder(wrapper, '输入推送标题...').setValue('标签推送')
-    await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('标签内容')
-    await exactButtonByText(wrapper, '标签推送').trigger('click')
-    await inputByPlaceholder(wrapper, 'vip,beta').setValue('vip,beta')
-    await lastExactButtonByText(wrapper, '立即发送').trigger('click')
-    await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes', {
-      app_id: 'app-1',
-      title: '标签推送',
-      content: '标签内容',
-      data: '',
-      type: 'notification',
-      target_type: 'tag',
-      target_value: 'vip,beta',
-      scheduled_at: null
-    })
-    expect(mockedApiPost).toHaveBeenCalledWith('cloud/pushes/tag-push/send')
-    expect(toast.success).toHaveBeenCalledWith('推送已发送')
+    expect(wrapper.text()).toContain('全体用户')
+    expect(wrapper.text()).toContain('指定用户')
+    expect(wrapper.text()).toContain('指定设备')
+    expect(wrapper.text()).not.toContain('标签推送')
+    expect(wrapper.findAll('button').some(button => button.text().trim() === '标签推送')).toBe(false)
   })
 
   it('shows create error and keeps dialog state when new push creation fails', async () => {
