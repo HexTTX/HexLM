@@ -135,6 +135,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}
+	if !services.IsAgentAuthorizedForApp(agent, req.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "代理商无权操作此应用"})
+		return
+	}
 
 	unitPrice := req.UnitPrice
 	productName := req.ProductName
@@ -191,6 +195,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		}
 		if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
+			return
+		}
+		if errors.Is(err, services.ErrSupplyOrderAgentAppUnauthorized) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "代理商无权操作此应用"})
 			return
 		}
 		if services.IsDuplicateSupplyOrderNoError(err) {

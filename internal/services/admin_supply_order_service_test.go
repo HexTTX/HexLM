@@ -61,7 +61,7 @@ func TestAdminSupplyOrderServiceListAndStats(t *testing.T) {
 func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 80, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-1"}, DiscountRate: 80, Balance: 500}).Error)
 	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 30, PointsValue: 5, Status: models.ProductStatusActive}).Error)
 
 	order, err := service.CreateSupplyOrder("owner-1", AdminCreateSupplyOrderInput{
@@ -102,12 +102,13 @@ func TestReviewFUL025SupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{
-		AgentID:      "agent-ful025",
-		UserID:       "owner-ful025",
-		Name:         "Agent FUL-025",
-		Status:       models.AgentStatusActive,
-		DiscountRate: 100,
-		Balance:      500,
+		AgentID:        "agent-ful025",
+		UserID:         "owner-ful025",
+		Name:           "Agent FUL-025",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-ful025"},
+		DiscountRate:   100,
+		Balance:        500,
 	}).Error)
 	require.NoError(t, db.Create(&[]models.Product{
 		{ProductID: "product-ful025-active", AppID: "app-ful025", Name: "Active", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
@@ -143,7 +144,7 @@ func TestReviewFUL025SupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
 func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffects(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful002", UserID: "owner-ful002", Name: "Agent FUL-002", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 50}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful002", UserID: "owner-ful002", Name: "Agent FUL-002", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-ful002"}, DiscountRate: 100, Balance: 50}).Error)
 
 	order, err := service.CreateSupplyOrder("owner-ful002", AdminCreateSupplyOrderInput{
 		AppID:       "app-ful002",
@@ -171,7 +172,7 @@ func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffec
 func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 2000}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-ful017"}, DiscountRate: 100, Balance: 2000}).Error)
 
 	for _, quantity := range []int{1001, 0} {
 		order, err := service.CreateSupplyOrder("owner-ful017", AdminCreateSupplyOrderInput{
@@ -211,7 +212,7 @@ func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffect
 func TestAdminSupplyOrderServiceCreateSupplyOrderRetriesDuplicateOrderNo(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-1"}, DiscountRate: 100, Balance: 500}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 
 	oldGenerate := GenerateSupplyOrderNoForService
@@ -572,4 +573,40 @@ func TestReviewFUL028RetrySupplyOrderAllowsProcessingFailure(t *testing.T) {
 	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful028-retry", order.OrderNo)
 	require.NoError(t, err)
 	require.Equal(t, models.SupplyOrderStatusPending, reloaded.Status)
+}
+
+func TestReviewFUL029CreateSupplyOrderRejectsUnauthorizedAgentApp(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "agent-ful029",
+		UserID:         "owner-ful029",
+		Name:           "Agent FUL-029",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-ful029-authorized"},
+		DiscountRate:   100,
+		Balance:        500,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful029", AppID: "app-ful029-unauthorized", Name: "Foreign", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive}).Error)
+
+	order, err := service.CreateSupplyOrder("owner-ful029", AdminCreateSupplyOrderInput{
+		AppID:       "app-ful029-unauthorized",
+		AgentID:     "agent-ful029",
+		ProductID:   "product-ful029",
+		Quantity:    1,
+		UnitPrice:   20,
+		ProductName: "Foreign",
+		ProductType: models.ProductTypeTime,
+	})
+	require.Nil(t, order)
+	require.ErrorIs(t, err, ErrSupplyOrderAgentAppUnauthorized)
+
+	agent, err := service.FindAgentForUser("agent-ful029", "owner-ful029")
+	require.NoError(t, err)
+	require.Equal(t, 500.0, agent.Balance)
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
 }

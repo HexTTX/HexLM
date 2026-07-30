@@ -62,7 +62,7 @@ func TestCreateSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *testing.
 	db := setupSupplyOrderConflictAPITest(t)
 	withFixedSupplyOrderNo(t, "SUP-CONFLICT")
 	require.NoError(t, db.Create(&models.App{AppID: "app-supply-conflict", UserID: "owner-supply-conflict", Name: "App"}).Error)
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-supply-conflict", UserID: "owner-supply-conflict", Name: "Agent One", Status: models.AgentStatusActive, DiscountRate: 100, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-supply-conflict", UserID: "owner-supply-conflict", Name: "Agent One", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-supply-conflict"}, DiscountRate: 100, Balance: 500}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-CONFLICT", UserID: "owner-supply-conflict", AppID: "app-supply-conflict", AgentID: "agent-supply-conflict", AgentName: "Agent One", ProductName: "Manual", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 10, Status: models.SupplyOrderStatusPending}).Error)
 
 	resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
@@ -145,12 +145,13 @@ func TestReviewFUL025CreateSupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
 	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: ownerID, Name: "App A"}).Error)
 	require.NoError(t, db.Create(&models.App{AppID: "app-ful025-api-other", UserID: ownerID, Name: "App B"}).Error)
 	require.NoError(t, db.Create(&models.Agent{
-		AgentID:      "agent-ful025-api",
-		UserID:       ownerID,
-		Name:         "Agent FUL-025 API",
-		Status:       models.AgentStatusActive,
-		DiscountRate: 100,
-		Balance:      500,
+		AgentID:        "agent-ful025-api",
+		UserID:         ownerID,
+		Name:           "Agent FUL-025 API",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{appID},
+		DiscountRate:   100,
+		Balance:        500,
 	}).Error)
 	require.NoError(t, db.Create(&[]models.Product{
 		{ProductID: "product-ful025-api-foreign", AppID: "app-ful025-api-other", Name: "Foreign", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive},
@@ -178,6 +179,47 @@ func TestReviewFUL025CreateSupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
 	require.NoError(t, db.Where("agent_id = ?", "agent-ful025-api").First(&agent).Error)
 	require.Equal(t, 500.0, agent.Balance)
 
+	var orderCount, balanceLogCount, operationLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&operationLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+	require.Zero(t, operationLogCount)
+}
+
+func TestReviewFUL029CreateSupplyOrderRejectsUnauthorizedAgentApp(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	ownerID := "owner-ful029-api"
+	unauthorizedAppID := "app-ful029-api-unauthorized"
+	require.NoError(t, db.Create(&models.App{AppID: "app-ful029-api-authorized", UserID: ownerID, Name: "Authorized"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: unauthorizedAppID, UserID: ownerID, Name: "Unauthorized"}).Error)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "agent-ful029-api",
+		UserID:         ownerID,
+		Name:           "Agent FUL-029 API",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-ful029-api-authorized"},
+		DiscountRate:   100,
+		Balance:        500,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful029-api", AppID: unauthorizedAppID, Name: "Foreign", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive}).Error)
+
+	resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
+		"app_id":     unauthorizedAppID,
+		"agent_id":   "agent-ful029-api",
+		"product_id": "product-ful029-api",
+		"quantity":   1,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", ownerID)
+	})
+
+	require.Equal(t, http.StatusForbidden, resp.Code)
+	require.Contains(t, resp.Body.String(), "代理商无权操作此应用")
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful029-api").First(&agent).Error)
+	require.Equal(t, 500.0, agent.Balance)
 	var orderCount, balanceLogCount, operationLogCount int64
 	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
 	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)

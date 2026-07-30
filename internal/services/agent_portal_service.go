@@ -81,6 +81,19 @@ func (s *AgentPortalService) GetAuthorizedApp(agent *models.Agent, appID string)
 	return &app, true
 }
 
+// IsAgentAuthorizedForApp 判断代理商是否在授权应用列表中。
+func IsAgentAuthorizedForApp(agent *models.Agent, appID string) bool {
+	if agent == nil || strings.TrimSpace(appID) == "" {
+		return false
+	}
+	for _, authorizedAppID := range agent.AuthorizedApps {
+		if authorizedAppID == appID {
+			return true
+		}
+	}
+	return false
+}
+
 // BuildAppSummaries 生成代理门户应用概览，包含用户数和在线数。
 func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []models.App, now time.Time) ([]AgentAppSummary, error) {
 	if agent == nil || len(apps) == 0 {
@@ -176,12 +189,7 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 }
 
 func agentHasAuthorizedApp(agent *models.Agent, appID string) bool {
-	for _, authorizedAppID := range agent.AuthorizedApps {
-		if authorizedAppID == appID {
-			return true
-		}
-	}
-	return false
+	return IsAgentAuthorizedForApp(agent, appID)
 }
 
 func appIDsFromApps(apps []models.App) []string {

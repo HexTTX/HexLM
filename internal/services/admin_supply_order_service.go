@@ -14,12 +14,13 @@ import (
 )
 
 var (
-	ErrSupplyOrderNotPending         = errors.New("supply order not pending")
-	ErrSupplyOrderQuantityExceeded   = errors.New("supply order quantity exceeds limit")
-	ErrSupplyOrderInsufficientFunds  = errors.New("supply order insufficient funds")
-	ErrSupplyOrderProductUnavailable = errors.New("supply order product unavailable")
-	ErrSupplyOrderNotDeletable       = errors.New("supply order not deletable")
-	ErrSupplyOrderRetryNotAllowed    = errors.New("supply order retry not allowed")
+	ErrSupplyOrderNotPending           = errors.New("supply order not pending")
+	ErrSupplyOrderQuantityExceeded     = errors.New("supply order quantity exceeds limit")
+	ErrSupplyOrderInsufficientFunds    = errors.New("supply order insufficient funds")
+	ErrSupplyOrderProductUnavailable   = errors.New("supply order product unavailable")
+	ErrSupplyOrderNotDeletable         = errors.New("supply order not deletable")
+	ErrSupplyOrderRetryNotAllowed      = errors.New("supply order retry not allowed")
+	ErrSupplyOrderAgentAppUnauthorized = errors.New("supply order agent app unauthorized")
 )
 
 const (
@@ -184,6 +185,9 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	agent, err := s.FindAgentForUser(input.AgentID, userID)
 	if err != nil {
 		return nil, err
+	}
+	if !IsAgentAuthorizedForApp(agent, input.AppID) {
+		return nil, ErrSupplyOrderAgentAppUnauthorized
 	}
 
 	productName := input.ProductName
