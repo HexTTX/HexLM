@@ -98,6 +98,48 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
 }
 
+func TestReviewFUL025SupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:      "agent-ful025",
+		UserID:       "owner-ful025",
+		Name:         "Agent FUL-025",
+		Status:       models.AgentStatusActive,
+		DiscountRate: 100,
+		Balance:      500,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Product{
+		{ProductID: "product-ful025-active", AppID: "app-ful025", Name: "Active", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "product-ful025-foreign", AppID: "app-ful025-other", Name: "Foreign", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive},
+		{ProductID: "product-ful025-inactive", AppID: "app-ful025", Name: "Inactive", Type: models.ProductTypeTime, Price: 30, Status: models.ProductStatusInactive},
+	}).Error)
+
+	for _, productID := range []string{"product-ful025-foreign", "product-ful025-inactive", "product-ful025-missing"} {
+		order, err := service.CreateSupplyOrder("owner-ful025", AdminCreateSupplyOrderInput{
+			AppID:       "app-ful025",
+			AgentID:     "agent-ful025",
+			ProductID:   productID,
+			ProductName: "Forged",
+			ProductType: models.ProductTypePoints,
+			Quantity:    1,
+			UnitPrice:   1,
+		})
+		require.Nil(t, order, productID)
+		require.ErrorIs(t, err, ErrSupplyOrderProductUnavailable, productID)
+	}
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful025").First(&agent).Error)
+	require.Equal(t, 500.0, agent.Balance)
+
+	var orderCount, balanceLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+}
+
 func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffects(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)

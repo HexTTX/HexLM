@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	ErrSupplyOrderNotPending        = errors.New("supply order not pending")
-	ErrSupplyOrderQuantityExceeded  = errors.New("supply order quantity exceeds limit")
-	ErrSupplyOrderInsufficientFunds = errors.New("supply order insufficient funds")
+	ErrSupplyOrderNotPending         = errors.New("supply order not pending")
+	ErrSupplyOrderQuantityExceeded   = errors.New("supply order quantity exceeds limit")
+	ErrSupplyOrderInsufficientFunds  = errors.New("supply order insufficient funds")
+	ErrSupplyOrderProductUnavailable = errors.New("supply order product unavailable")
 )
 
 const (
@@ -160,10 +161,13 @@ func (s *AdminSupplyOrderService) FindAgentForUser(agentID, userID string) (*mod
 	return &agent, nil
 }
 
-// FindProduct 按商品 ID 读取商品。
-func (s *AdminSupplyOrderService) FindProduct(productID string) (*models.Product, error) {
+// FindActiveProductForApp 按商品 ID、应用和 active 状态读取可供货商品。
+func (s *AdminSupplyOrderService) FindActiveProductForApp(productID, appID string) (*models.Product, error) {
 	var product models.Product
-	if err := s.db.Where("product_id = ?", productID).First(&product).Error; err != nil {
+	if err := s.db.Where("product_id = ? AND app_id = ? AND status = ?", productID, appID, models.ProductStatusActive).First(&product).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyOrderProductUnavailable
+		}
 		return nil, err
 	}
 	return &product, nil
@@ -184,16 +188,18 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	productType := input.ProductType
 	unitPrice := input.UnitPrice
 	if input.ProductID != "" {
-		if product, err := s.FindProduct(input.ProductID); err == nil {
-			if productName == "" {
-				productName = product.Name
-			}
-			if productType == "" {
-				productType = product.Type
-			}
-			if unitPrice == 0 {
-				unitPrice = product.Price * agent.DiscountRate / 100
-			}
+		product, err := s.FindActiveProductForApp(input.ProductID, input.AppID)
+		if err != nil {
+			return nil, err
+		}
+		if productName == "" {
+			productName = product.Name
+		}
+		if productType == "" {
+			productType = product.Type
+		}
+		if unitPrice == 0 {
+			unitPrice = product.Price * agent.DiscountRate / 100
 		}
 	}
 

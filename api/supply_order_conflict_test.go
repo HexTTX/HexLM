@@ -138,6 +138,55 @@ func TestFUL017CreateSupplyOrderRejectsOversizedQuantity(t *testing.T) {
 	require.Zero(t, balanceLogCount)
 }
 
+func TestReviewFUL025CreateSupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	ownerID := "owner-ful025-api"
+	appID := "app-ful025-api"
+	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: ownerID, Name: "App A"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-ful025-api-other", UserID: ownerID, Name: "App B"}).Error)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:      "agent-ful025-api",
+		UserID:       ownerID,
+		Name:         "Agent FUL-025 API",
+		Status:       models.AgentStatusActive,
+		DiscountRate: 100,
+		Balance:      500,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.Product{
+		{ProductID: "product-ful025-api-foreign", AppID: "app-ful025-api-other", Name: "Foreign", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive},
+		{ProductID: "product-ful025-api-inactive", AppID: appID, Name: "Inactive", Type: models.ProductTypeTime, Price: 30, Status: models.ProductStatusInactive},
+	}).Error)
+
+	for _, productID := range []string{"product-ful025-api-foreign", "product-ful025-api-inactive", "product-ful025-api-missing"} {
+		resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
+			"app_id":       appID,
+			"agent_id":     "agent-ful025-api",
+			"product_id":   productID,
+			"product_name": "Forged",
+			"product_type": models.ProductTypePoints,
+			"quantity":     1,
+			"unit_price":   1,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", ownerID)
+		})
+
+		require.Equal(t, http.StatusBadRequest, resp.Code, productID)
+		require.Contains(t, resp.Body.String(), "商品不存在或已下架", productID)
+	}
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-ful025-api").First(&agent).Error)
+	require.Equal(t, 500.0, agent.Balance)
+
+	var orderCount, balanceLogCount, operationLogCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&operationLogCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, balanceLogCount)
+	require.Zero(t, operationLogCount)
+}
+
 func TestFUL017CreateSupplyOrderValidatesQuantityBeforeAgentOrAppLookup(t *testing.T) {
 	db := setupSupplyOrderConflictAPITest(t)
 

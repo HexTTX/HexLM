@@ -141,17 +141,24 @@ func CreateSupplyOrder(c *gin.Context) {
 	productType := req.ProductType
 
 	if req.ProductID != "" {
-		if product, err := supplyOrderService.FindProduct(req.ProductID); err == nil {
-			if productName == "" {
-				productName = product.Name
+		product, err := supplyOrderService.FindActiveProductForApp(req.ProductID, req.AppID)
+		if err != nil {
+			if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
+				return
 			}
-			if productType == "" {
-				productType = product.Type
-			}
-			if unitPrice == 0 {
-				// 应用代理商折扣
-				unitPrice = product.Price * agent.DiscountRate / 100
-			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "商品读取失败"})
+			return
+		}
+		if productName == "" {
+			productName = product.Name
+		}
+		if productType == "" {
+			productType = product.Type
+		}
+		if unitPrice == 0 {
+			// 应用代理商折扣
+			unitPrice = product.Price * agent.DiscountRate / 100
 		}
 	}
 
@@ -180,6 +187,10 @@ func CreateSupplyOrder(c *gin.Context) {
 		}
 		if errors.Is(err, services.ErrSupplyOrderInsufficientFunds) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "代理商余额不足"})
+			return
+		}
+		if errors.Is(err, services.ErrSupplyOrderProductUnavailable) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在或已下架"})
 			return
 		}
 		if services.IsDuplicateSupplyOrderNoError(err) {
