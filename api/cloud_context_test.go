@@ -72,6 +72,60 @@ func TestReviewAPI024CloudListHonorsCanceledRequest(t *testing.T) {
 	}
 }
 
+func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
+	db := setupAPI024CloudContextTest(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
+
+	callbackName := "review:api030-cloud-storage-query"
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var enteredOnce sync.Once
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "cloud_storage" {
+			return
+		}
+		enteredOnce.Do(func() { entered <- struct{}{} })
+		select {
+		case <-tx.Statement.Context.Done():
+			tx.AddError(tx.Statement.Context.Err())
+		case <-release:
+		}
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Query().Remove(callbackName))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan struct{})
+	defer func() {
+		close(release)
+		<-done
+	}()
+	go func() {
+		response := httptest.NewRecorder()
+		ginContext, _ := gin.CreateTestContext(response)
+		ginContext.Request = httptest.NewRequest(http.MethodGet, "/cloud/storage?app_id=app", nil).WithContext(ctx)
+		ginContext.Set("user_id", "owner")
+		GetCloudStorageFiles(ginContext)
+		close(done)
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("cloud storage query did not reach the blocking callback")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("handler did not exit after the request context was canceled")
+	}
+}
+
 func TestReviewAPI024CloudConfigWriteHonorsCanceledRequest(t *testing.T) {
 	db := setupAPI024CloudContextTest(t)
 	require.NoError(t, db.Create(&models.App{AppID: "app", UserID: "owner", Name: "app"}).Error)
@@ -261,6 +315,7 @@ func setupAPI024CloudContextTest(t *testing.T) *gorm.DB {
 		&models.CloudFunctionTriggerReconciliationCase{},
 		&models.CloudPush{},
 		&models.CloudPushReceipt{},
+		&models.CloudStorage{},
 		&models.OperationLog{},
 	))
 	core.DB = db

@@ -62,7 +62,7 @@ func GetCloudStorageFiles(c *gin.Context) {
 		return
 	}
 
-	result, err := serviceProvider().CloudManagement().ListCloudStorageFiles(userID, services.CloudStorageFilters{
+	result, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).ListCloudStorageFiles(userID, services.CloudStorageFilters{
 		AppID:    appID,
 		Category: category,
 		Keyword:  keyword,
@@ -83,7 +83,7 @@ func GetCloudStorageStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := serviceProvider().CloudManagement().GetCloudStorageStats(userID, appID)
+	stats, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetCloudStorageStats(userID, appID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
 		return
@@ -100,7 +100,7 @@ func DeleteCloudStorageFile(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
@@ -255,7 +255,7 @@ func UpdateCloudStorage(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := getUserID(c)
 
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
@@ -312,6 +312,10 @@ func SyncCloudStorage(c *gin.Context) {
 	if !requireCloudStorageAppScope(c, appID) {
 		return
 	}
+	requestContext := c.Request.Context()
+	if requestContext.Err() != nil {
+		return
+	}
 
 	baseDir, err := resolveCloudStorageRoot()
 	if err != nil {
@@ -328,6 +332,9 @@ func SyncCloudStorage(c *gin.Context) {
 
 	// 确保目录存在
 	if _, err := os.Stat(scanDir); os.IsNotExist(err) {
+		if requestContext.Err() != nil {
+			return
+		}
 		recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 			AppID:  appID,
 			Module: "cloud_storage",
@@ -345,12 +352,15 @@ func SyncCloudStorage(c *gin.Context) {
 	}
 
 	var filesAdded, filesRemoved int64
-	cloudService := serviceProvider().CloudManagement()
+	cloudService := serviceProvider().CloudManagement().WithContext(requestContext)
 	scanStartedAt := time.Now()
 
 	// 扫描目录中的文件
 	var foundPaths []string
 	if err := filepath.Walk(scanDir, func(path string, info os.FileInfo, err error) error {
+		if err := requestContext.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			return fmt.Errorf("walk storage path: %w", err)
 		}
@@ -370,6 +380,9 @@ func SyncCloudStorage(c *gin.Context) {
 		foundPaths = append(foundPaths, relativePath)
 
 		hash := calculateFileHash(path)
+		if err := requestContext.Err(); err != nil {
+			return err
+		}
 		newFile := models.CloudStorage{
 			AppID:    appID,
 			UserID:   userID,
@@ -398,6 +411,9 @@ func SyncCloudStorage(c *gin.Context) {
 	for _, p := range foundPaths {
 		pathSet[p] = struct{}{}
 	}
+	if requestContext.Err() != nil {
+		return
+	}
 	filesRemoved, err = cloudService.ReconcileMissingCloudStorageFiles(userID, appID, pathSet, scanStartedAt)
 	if err != nil {
 		kit.Logger.Error("删除失效云存储记录失败", zap.String("app_id", appID), zap.Error(err))
@@ -405,6 +421,9 @@ func SyncCloudStorage(c *gin.Context) {
 		return
 	}
 
+	if requestContext.Err() != nil {
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:  appID,
 		Module: "cloud_storage",
