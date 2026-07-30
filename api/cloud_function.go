@@ -16,7 +16,6 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
-	"github.com/dop251/goja"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -29,6 +28,8 @@ const (
 	maxCloudFunctionTimeoutSeconds = 30
 	maxCloudFunctionConcurrency    = 2
 	maxCloudAppConcurrency         = 10
+	maxCloudFunctionMemoryBytes    = 64 * 1024 * 1024
+	maxCloudFunctionResultBytes    = 1 * 1024 * 1024
 )
 
 func normalizeCloudFunctionTimeout(timeout int) int {
@@ -537,55 +538,6 @@ func validateCloudFunctionTriggerContract(triggerType, triggerConfig string) err
 		return errors.New("手动运行云函数不支持触发器配置")
 	}
 	return nil
-}
-
-// executeJavaScript 执行 JavaScript 代码
-func executeJavaScript(ctx context.Context, code string, params map[string]interface{}) (interface{}, error) {
-	vm := goja.New()
-
-	// 设置中断处理（超时控制）
-	go func() {
-		<-ctx.Done()
-		vm.Interrupt("执行超时")
-	}()
-
-	// 注入参数
-	if params != nil {
-		if err := vm.Set("params", params); err != nil {
-			return nil, fmt.Errorf("set JavaScript params: %w", err)
-		}
-	}
-
-	// 注入 console.log（简化版）
-	console := vm.NewObject()
-	if err := console.Set("log", func(call goja.FunctionCall) goja.Value {
-		return goja.Undefined()
-	}); err != nil {
-		return nil, fmt.Errorf("set JavaScript console log: %w", err)
-	}
-	if err := vm.Set("console", console); err != nil {
-		return nil, fmt.Errorf("set JavaScript console: %w", err)
-	}
-
-	// 包装用户代码，使其返回 main() 的结果
-	wrappedCode := fmt.Sprintf(`
-		(function() {
-			%s
-			if (typeof main === 'function') {
-				return main(params);
-			}
-			return null;
-		})()
-	`, code)
-
-	// 执行代码
-	val, err := vm.RunString(wrappedCode)
-	if err != nil {
-		return nil, fmt.Errorf("执行错误: %v", err)
-	}
-
-	// 导出结果
-	return val.Export(), nil
 }
 
 func validateCloudFunctionResources(code string, params map[string]interface{}, timeout int) error {

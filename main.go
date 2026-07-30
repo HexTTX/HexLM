@@ -124,6 +124,10 @@ func closePrivatePressureListener(listener privatePressureListener) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--cloud-function-worker" {
+		os.Exit(api.RunCloudFunctionWorker(os.Stdin, os.Stdout))
+	}
+
 	// 解析命令行参数
 	rotateKeys := flag.Bool("rotate-keys", false, "执行密钥轮换")
 	confirm := flag.Bool("confirm", false, "确认执行密钥轮换")

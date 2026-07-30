@@ -1,0 +1,198 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+
+	"github.com/dop251/goja"
+)
+
+const (
+	cloudFunctionWorkerFlag    = "--cloud-function-worker"
+	cloudFunctionWorkerTestEnv = "HEXML_CLOUD_FUNCTION_WORKER"
+)
+
+type cloudFunctionWorkerRequest struct {
+	Code   string                 `json:"code"`
+	Params map[string]interface{} `json:"params"`
+}
+
+type cloudFunctionWorkerResponse struct {
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  string          `json:"error,omitempty"`
+}
+
+// RunCloudFunctionWorker executes exactly one JavaScript invocation in an isolated process.
+func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
+	debug.SetMemoryLimit(maxCloudFunctionMemoryBytes)
+	if err := configureCloudFunctionWorkerMemoryLimit(maxCloudFunctionMemoryBytes); err != nil {
+		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器内存限制初始化失败"})
+	}
+
+	var request cloudFunctionWorkerRequest
+	decoder := json.NewDecoder(io.LimitReader(input, int64(maxCloudFunctionCodeBytes+maxCloudFunctionParamsBytes+1024)))
+	if err := decoder.Decode(&request); err != nil {
+		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器请求无效"})
+	}
+
+	result, err := executeJavaScriptInProcess(context.Background(), request.Code, request.Params)
+	if err != nil {
+		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: err.Error()})
+	}
+	encodedResult, err := json.Marshal(result)
+	if err != nil || len(encodedResult) > maxCloudFunctionResultBytes {
+		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数结果体积超限"})
+	}
+	return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Result: encodedResult})
+}
+
+func writeCloudFunctionWorkerResponse(output io.Writer, response cloudFunctionWorkerResponse) int {
+	encoded, err := json.Marshal(response)
+	if err != nil || len(encoded) > maxCloudFunctionResultBytes+1024 {
+		return 1
+	}
+	if _, err := output.Write(encoded); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// executeJavaScript executes user code outside the API process so one run cannot exhaust its heap.
+func executeJavaScript(ctx context.Context, code string, params map[string]interface{}) (interface{}, error) {
+	payload, err := json.Marshal(cloudFunctionWorkerRequest{Code: code, Params: params})
+	if err != nil {
+		return nil, fmt.Errorf("编码云函数运行器请求: %w", err)
+	}
+
+	command, err := newCloudFunctionWorkerCommand(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stdinReader, stdinWriter := io.Pipe()
+	defer stdinWriter.Close()
+	command.Stdin = stdinReader
+	stdout := &cloudFunctionLimitedBuffer{limit: maxCloudFunctionResultBytes + 1024}
+	command.Stdout = stdout
+	command.Stderr = io.Discard
+	if err := command.Start(); err != nil {
+		return nil, fmt.Errorf("启动云函数运行器: %w", err)
+	}
+	cleanup, err := limitCloudFunctionWorkerProcess(command.Process, maxCloudFunctionMemoryBytes)
+	if err != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("启动受限云函数运行器: %w", err)
+	}
+	defer cleanup()
+	if _, err := stdinWriter.Write(payload); err != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("发送云函数运行器请求: %w", err)
+	}
+	if err := stdinWriter.Close(); err != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("结束云函数运行器请求: %w", err)
+	}
+
+	err = command.Wait()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("执行错误: 执行超时")
+	}
+	if err != nil || stdout.exceeded {
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数内存超限")
+	}
+
+	var response cloudFunctionWorkerResponse
+	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数运行器未返回有效结果")
+	}
+	if response.Error != "" {
+		return nil, errors.New(response.Error)
+	}
+	if len(response.Result) == 0 {
+		return nil, errors.New("云函数运行器未返回结果")
+	}
+	var result interface{}
+	if err := json.Unmarshal(response.Result, &result); err != nil {
+		return nil, errors.New("云函数运行器返回结果无效")
+	}
+	return result, nil
+}
+
+func newCloudFunctionWorkerCommand(ctx context.Context) (*exec.Cmd, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("定位云函数运行器: %w", err)
+	}
+	base := strings.ToLower(filepath.Base(executable))
+	if strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe") {
+		command := exec.CommandContext(ctx, executable, "-test.run=^TestCloudFunctionWorkerProcess$")
+		command.Env = append(os.Environ(), cloudFunctionWorkerTestEnv+"=1")
+		return command, nil
+	}
+	return exec.CommandContext(ctx, executable, cloudFunctionWorkerFlag), nil
+}
+
+type cloudFunctionLimitedBuffer struct {
+	bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (buffer *cloudFunctionLimitedBuffer) Write(data []byte) (int, error) {
+	if buffer.Len()+len(data) > buffer.limit {
+		buffer.exceeded = true
+		return 0, errors.New("cloud function worker output limit exceeded")
+	}
+	return buffer.Buffer.Write(data)
+}
+
+func executeJavaScriptInProcess(ctx context.Context, code string, params map[string]interface{}) (interface{}, error) {
+	vm := goja.New()
+
+	go func() {
+		<-ctx.Done()
+		vm.Interrupt("执行超时")
+	}()
+
+	if params != nil {
+		if err := vm.Set("params", params); err != nil {
+			return nil, fmt.Errorf("set JavaScript params: %w", err)
+		}
+	}
+
+	console := vm.NewObject()
+	if err := console.Set("log", func(call goja.FunctionCall) goja.Value {
+		return goja.Undefined()
+	}); err != nil {
+		return nil, fmt.Errorf("set JavaScript console log: %w", err)
+	}
+	if err := vm.Set("console", console); err != nil {
+		return nil, fmt.Errorf("set JavaScript console: %w", err)
+	}
+
+	wrappedCode := fmt.Sprintf(`
+		(function() {
+			%s
+			if (typeof main === 'function') {
+				return main(params);
+			}
+			return null;
+		})()
+	`, code)
+	val, err := vm.RunString(wrappedCode)
+	if err != nil {
+		return nil, fmt.Errorf("执行错误: %v", err)
+	}
+	return val.Export(), nil
+}

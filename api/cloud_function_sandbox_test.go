@@ -2,12 +2,20 @@ package api
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestCloudFunctionWorkerProcess(t *testing.T) {
+	if os.Getenv(cloudFunctionWorkerTestEnv) != "1" {
+		return
+	}
+	os.Exit(RunCloudFunctionWorker(os.Stdin, os.Stdout))
+}
 
 func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
 	t.Parallel()
@@ -97,6 +105,21 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 	require.Contains(t, err.Error(), "超时时间超限")
 	require.True(t, errors.As(err, &resourceErr))
 	require.Equal(t, "CLOUD_FUNCTION_TIMEOUT_EXCEEDED", resourceErr.Code)
+}
+
+func TestReviewCLD024CloudFunctionMemoryLimitRejectsLargeAllocation(t *testing.T) {
+	result, err := executeCloudFunction(
+		`function main() { return new Uint8Array(64 * 1024 * 1024).byteLength; }`,
+		"javascript",
+		map[string]interface{}{},
+		5,
+	)
+
+	require.Nil(t, result)
+	require.Error(t, err)
+	var resourceErr cloudFunctionResourceError
+	require.ErrorAs(t, err, &resourceErr)
+	require.Equal(t, "CLOUD_FUNCTION_MEMORY_EXCEEDED", resourceErr.Code)
 }
 
 func TestCloudFunctionRunLimiterRejectsConcurrencyAndReleases(t *testing.T) {
