@@ -1033,7 +1033,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/configs": {
 		responseDescriptions: map[string]string{"data": "当前应用启用的云配置键值集合", "data.version": "示例云配置值", "data.update_url": "示例云配置值"},
-		responseHelp:         map[string]string{"data": "对象的键由后台配置决定，客户端应按已知键读取，未知键可忽略以保持前后兼容。", "data.version": "这是名为 version 的示例配置，并非接口固定字段。", "data.update_url": "这是名为 update_url 的示例配置，并非接口固定字段。"},
+		responseHelp:         map[string]string{"data": "对象的键由后台配置决定；服务端按 client_visible_key ASC 返回当前应用全部启用配置，不使用固定条数截断。客户端应按已知键读取，未知键可忽略以保持前后兼容。", "data.version": "这是名为 version 的示例配置，并非接口固定字段。", "data.update_url": "这是名为 update_url 的示例配置，并非接口固定字段。"},
 	},
 	"/client/configs/:key": {
 		parameterHelp:        map[string]string{"key": "填写后台已启用的云配置键名；键不存在或未启用时返回不存在。"},

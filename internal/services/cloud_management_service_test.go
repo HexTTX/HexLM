@@ -81,6 +81,32 @@ func TestCloudManagementServiceCloudConfigListStatsCRUDAndClientReads(t *testing
 	require.Error(t, err)
 }
 
+func TestReviewCLD019ClientCloudConfigReadsReturnEntriesBeyondLegacyLimit(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	items := make([]models.CloudConfig, 0, 1001)
+	for i := 0; i < 1001; i++ {
+		items = append(items, models.CloudConfig{
+			ID:      fmt.Sprintf("cfg-large-%04d", i),
+			UserID:  "owner-1",
+			AppID:   "app-large",
+			Key:     fmt.Sprintf("key-%04d", i),
+			Value:   fmt.Sprintf("value-%04d", i),
+			Type:    "string",
+			Status:  models.CloudConfigStatusActive,
+			Version: 1,
+		})
+	}
+	require.NoError(t, db.CreateInBatches(&items, 250).Error)
+
+	configs, err := service.ListActiveClientCloudConfigs("app-large", "")
+	require.NoError(t, err)
+	require.Len(t, configs, 1001)
+	require.Equal(t, "key-0000", configs[0].Key)
+	require.Equal(t, "key-1000", configs[len(configs)-1].Key)
+}
+
 func TestCloudManagementServiceCloudConfigRejectsDuplicateVisibleKey(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)

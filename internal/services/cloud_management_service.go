@@ -298,7 +298,7 @@ func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string)
 	}
 
 	var configs []models.CloudConfig
-	if err := query.Order("client_visible_key ASC, id ASC").Limit(1000).Find(&configs).Error; err != nil {
+	if err := query.Order("client_visible_key ASC, id ASC").Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	return configs, nil
