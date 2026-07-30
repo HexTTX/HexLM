@@ -65,7 +65,7 @@ interface PushMessage {
     status: PushStatusType;
     stats: {
         total: number;
-        delivered: number;
+        available: number;
         opened: number;
         failed: number;
     };
@@ -201,7 +201,7 @@ const loadMessages = async (refresh = false) => {
                 status: normalizePushStatus(m.status, m.scheduled_at),
                 stats: {
                     total: m.total_count ?? 0,
-                    delivered: m.success_count ?? 0,
+                    available: m.success_count ?? 0,
                     opened: m.read_count ?? 0,
                     failed: m.fail_count ?? 0
                 },
@@ -531,7 +531,7 @@ const showHelp = () => {
         title: '消息推送说明',
         content: [
             '【推送目标】\n• 全体用户: 向所有注册用户推送\n• 指定用户: 向特定用户ID推送\n• 指定设备: 向特定设备ID推送',
-            '【推送统计】\n• 送达数: 成功送达设备的数量\n• 打开数: 用户点击查看的数量\n• 送达率/打开率: 衡量推送效果',
+            '【推送统计】\n• 可拉取数: 服务端已匹配、可供客户端拉取的数量\n• 打开数: 用户点击查看的数量\n• 已读率: 衡量客户端打开情况',
             '【定时推送】\n可设置未来时间发送，适合活动预热、节日祝福等场景。',
             '【注意事项】\n• 避免频繁推送，以免被用户关闭通知权限\n• 内容简洁明了，标题吸引眼球\n• 重要通知建议选择用户活跃时段'
         ],
@@ -769,7 +769,7 @@ onUnmounted(() => {
                             </div>
                             <div v-if="msg.status === 'sent'" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 rounded-md border border-border/50 bg-background/70 px-2.5 py-2">
                                 <span class="flex min-w-0 items-center justify-between gap-2"><span class="truncate">目标数</span><b class="shrink-0 text-foreground">{{ msg.stats.total.toLocaleString() }}</b></span>
-                                <span class="flex min-w-0 items-center justify-between gap-2"><span class="truncate">送达</span><b class="shrink-0 text-green-600">{{ msg.stats.delivered.toLocaleString() }}</b></span>
+                                <span class="flex min-w-0 items-center justify-between gap-2"><span class="truncate">可拉取</span><b class="shrink-0 text-green-600">{{ msg.stats.available.toLocaleString() }}</b></span>
                             </div>
                         </div>
 
@@ -797,8 +797,8 @@ onUnmounted(() => {
                                     <p class="text-[10px] text-muted-foreground">目标数</p>
                                 </div>
                                 <div>
-                                    <p class="text-sm font-bold text-green-600">{{ msg.stats.delivered.toLocaleString() }}</p>
-                                    <p class="text-[10px] text-muted-foreground">送达</p>
+                                    <p class="text-sm font-bold text-green-600">{{ msg.stats.available.toLocaleString() }}</p>
+                                    <p class="text-[10px] text-muted-foreground">可拉取</p>
                                 </div>
                                 <div>
                                     <p class="text-sm font-bold text-blue-600">{{ msg.stats.opened.toLocaleString() }}</p>
@@ -905,7 +905,7 @@ onUnmounted(() => {
                                 <Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusMeta(msg.status).bg, getStatusMeta(msg.status).color)">{{ getStatusMeta(msg.status).label }}</Badge>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold">{{ msg.stats.total.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">目标</p></div>
-                            <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold text-green-600">{{ msg.stats.delivered.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">送达</p></div>
+                            <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold text-green-600">{{ msg.stats.available.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">可拉取</p></div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold text-blue-600">{{ msg.stats.opened.toLocaleString() }}</p><p class="text-[10px] text-muted-foreground">打开</p></div>
                             <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p :class="cn('text-sm font-semibold', msg.stats.failed > 0 ? 'text-destructive' : 'text-muted-foreground')">{{ msg.stats.failed }}</p><p class="text-[10px] text-muted-foreground">失败</p></div>
                             <div data-testid="cloud-push-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
@@ -1176,8 +1176,8 @@ onUnmounted(() => {
                                 <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">目标数</p>
                             </div>
                             <div data-testid="cloud-push-detail-stat-delivered" class="rounded-sm border border-green-500/20 bg-green-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:border-border/50 sm:bg-transparent">
-                                <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-green-600 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.delivered.toLocaleString() }}</p>
-                                <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">成功送达</p>
+                                <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-green-600 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.available.toLocaleString() }}</p>
+                                <p data-testid="cloud-push-detail-stat-label" class="mt-0.5 text-[10px] text-muted-foreground max-sm:order-1 max-sm:mt-0">可拉取</p>
                             </div>
                             <div data-testid="cloud-push-detail-stat-opened" class="rounded-sm border border-blue-500/20 bg-blue-500/10 px-2 py-1.5 text-center max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-2 max-sm:text-left sm:border-border/50 sm:bg-transparent">
                                 <p data-testid="cloud-push-detail-stat-value" class="text-base font-bold leading-tight text-blue-600 max-sm:order-2 max-sm:shrink-0">{{ viewingMessage.stats.opened.toLocaleString() }}</p>

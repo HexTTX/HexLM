@@ -446,7 +446,8 @@ describe('CloudPush', () => {
     const secondCard = cards[1]!
     expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('全体用户')
     expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('目标数100')
-    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('送达90')
+    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).toContain('可拉取90')
+    expect(firstCard.get('[data-testid="cloud-push-mobile-summary"]').text()).not.toContain('送达')
     expect(firstCard.get('[data-testid="cloud-push-mobile-target-row"]').get('[data-testid="cloud-push-mobile-status"]').text()).toContain('已发送')
     expect(firstCard.get('[data-testid="cloud-push-card-actions"]').classes()).toEqual(expect.arrayContaining(['absolute', 'right-3', 'top-3']))
     expect(firstCard.find('[data-testid="cloud-push-mobile-details"]').exists()).toBe(false)
@@ -473,12 +474,21 @@ describe('CloudPush', () => {
     setListViewport(false)
     setupCurrentApp()
     const historicalTagMessage = {
-      ...messages[3],
       id: 'push-historical-tag',
       title: '历史标签推送',
+      content: '失败内容',
+      data: '',
+      type: 'notification',
       target_type: 'tag',
       target_value: 'vip',
       status: 'failed',
+      total_count: 0,
+      success_count: 0,
+      read_count: 0,
+      fail_count: 0,
+      scheduled_at: null,
+      sent_at: null,
+      created_at: '2026-05-18T03:00:00Z',
       failure_reason: 'unsupported_target_type'
     }
     mockPushResponses([historicalTagMessage])
@@ -775,7 +785,8 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('版本更新')
     expect(wrapper.text()).toContain('请升级到新版本')
     expect(wrapper.text()).toContain('{"url":"https://example.test"}')
-    expect(wrapper.text()).toContain('成功送达')
+    expect(wrapper.text()).toContain('可拉取')
+    expect(wrapper.text()).not.toContain('成功送达')
     expect(wrapper.text()).toContain('用户打开')
 
     const detailText = wrapper.text()

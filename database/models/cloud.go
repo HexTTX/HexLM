@@ -154,7 +154,7 @@ type CloudPush struct {
 
 	// 统计
 	TotalCount   int `gorm:"default:0" json:"total_count"`   // 目标用户数
-	SuccessCount int `gorm:"default:0" json:"success_count"` // 成功推送数
+	SuccessCount int `gorm:"default:0" json:"success_count"` // 服务端已匹配、可供客户端拉取的目标数
 	FailCount    int `gorm:"default:0" json:"fail_count"`    // 失败数
 	ReadCount    int `gorm:"default:0" json:"read_count"`    // 已读数
 
