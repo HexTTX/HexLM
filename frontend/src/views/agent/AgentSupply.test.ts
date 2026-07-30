@@ -494,6 +494,56 @@ describe('AgentSupply', () => {
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', { params: { app_id: 'app-1' } })
   })
 
+  it('loads authorized agents and products beyond the first response page', async () => {
+    setupAppStore()
+    const firstPageAgents = Array.from({ length: 100 }, (_, index) => ({
+      ...supplyAgents[0]!,
+      id: `agent-${index + 1}`,
+      name: `Agent ${index + 1}`
+    }))
+    const secondPageAgent = { ...supplyAgents[0]!, id: 'agent-101', name: 'Agent 101' }
+    const firstPageProducts = Array.from({ length: 100 }, (_, index) => ({
+      ...supplyProducts[0]!,
+      id: `product-${index + 1}`,
+      name: `Product ${index + 1}`
+    }))
+    const secondPageProduct = { ...supplyProducts[0]!, id: 'product-101', name: 'Product 101' }
+
+    mockedApiGet.mockImplementation((url, config) => {
+      if (url === 'agents/supply') {
+        return Promise.resolve({ data: { items: [] } })
+      }
+      if (url === 'agents') {
+        const page = Number(config?.params?.page ?? 1)
+        return Promise.resolve({
+          data: {
+            total: 101,
+            items: page === 1 ? firstPageAgents : [secondPageAgent]
+          }
+        })
+      }
+      if (url === '/market/products') {
+        const page = Number(config?.params?.page ?? 1)
+        return Promise.resolve({
+          data: {
+            total: 101,
+            items: page === 1 ? firstPageProducts : [secondPageProduct]
+          }
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAgentSupply()
+    await buttonByText(wrapper, '新建供货').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Agent 101')
+    expect(wrapper.text()).toContain('Product 101')
+    expect(mockedApiGet).toHaveBeenCalledWith('agents', { params: { status: 'active', page: 2, page_size: 100 } })
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', { params: { app_id: 'app-1', status: 'active', page: 2, page_size: 100 } })
+  })
+
   it('shows create error and keeps dialog open when backend rejects supply order', async () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()

@@ -265,6 +265,29 @@ const createSaving = ref(false);
 const createOptionsError = ref('');
 const agents = ref<Agent[]>([]);
 const products = ref<Product[]>([]);
+const createOptionsPageSize = 100;
+
+type PagedOptionResponse<T> = {
+    data: {
+        items?: T[];
+        total?: number;
+    };
+};
+
+const loadAllOptionPages = async <T>(fetchPage: (page?: number) => Promise<PagedOptionResponse<T>>) => {
+    const firstResponse = await fetchPage();
+    const firstItems = firstResponse.data.items || [];
+    const reportedTotal = Number(firstResponse.data.total);
+    const total = Number.isFinite(reportedTotal) ? Math.max(reportedTotal, firstItems.length) : firstItems.length;
+    const pageCount = Math.max(1, Math.ceil(total / createOptionsPageSize));
+
+    if (pageCount === 1) return firstItems;
+
+    const remainingResponses = await Promise.all(
+        Array.from({ length: pageCount - 1 }, (_, index) => fetchPage(index + 2))
+    );
+    return firstItems.concat(...remainingResponses.map(response => response.data.items || []));
+};
 
 const viewDetail = (order: SupplyOrder) => {
     viewingOrder.value = order;
@@ -286,16 +309,28 @@ const loadCreateOptions = async () => {
     createOptionsError.value = '';
     try {
         const [agentRes, productRes] = await Promise.all([
-            api.get('agents', { params: { status: 'active', page_size: 100 } }),
-            api.get('/market/products', { params: { app_id: appStore.currentAppId, status: 'active', page_size: 100 } })
+            loadAllOptionPages<Agent>(page => api.get('agents', {
+                params: {
+                    status: 'active',
+                    ...(page ? { page } : {}),
+                    page_size: createOptionsPageSize
+                }
+            })),
+            loadAllOptionPages<Product>(page => api.get('/market/products', {
+                params: {
+                    app_id: appStore.currentAppId,
+                    status: 'active',
+                    ...(page ? { page } : {}),
+                    page_size: createOptionsPageSize
+                }
+            }))
         ]);
-        const allAgents: Agent[] = agentRes.data.items || [];
-        agents.value = allAgents.filter(agent =>
+        agents.value = agentRes.filter(agent =>
             agent.status === 'active'
             && Array.isArray(agent.authorized_apps)
             && agent.authorized_apps.includes(appStore.currentAppId!)
         );
-        products.value = (productRes.data.items || []).filter((product: Product) => product.status === 'active');
+        products.value = productRes.filter(product => product.status === 'active');
         return true;
     } catch (err: unknown) {
         createOptionsError.value = getErrorMessage(err, '加载代理商或商品失败，请稍后重试');
