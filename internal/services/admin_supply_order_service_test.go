@@ -94,8 +94,60 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	require.Equal(t, 500.0, balanceLog.BeforeMoney)
 	require.Equal(t, 340.0, balanceLog.AfterMoney)
 	require.Equal(t, "supply_order", balanceLog.RelatedType)
-	require.Equal(t, "agent-1", balanceLog.RelatedID)
+	require.Equal(t, order.OrderNo, balanceLog.RelatedID)
 	require.Equal(t, "创建供货订单: manual", balanceLog.Remark)
+}
+
+func TestReviewFUL030SupplyDebitLogUsesOrderIdentifier(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "agent-ful030",
+		UserID:         "owner-ful030",
+		Name:           "Agent FUL-030",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-ful030"},
+		DiscountRate:   100,
+		Balance:        500,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-ful030",
+		AppID:     "app-ful030",
+		Name:      "Month",
+		Type:      models.ProductTypeTime,
+		Price:     100,
+		Status:    models.ProductStatusActive,
+	}).Error)
+
+	first, err := service.CreateSupplyOrder("owner-ful030", AdminCreateSupplyOrderInput{
+		AppID:     "app-ful030",
+		AgentID:   "agent-ful030",
+		ProductID: "product-ful030",
+		Quantity:  1,
+	})
+	require.NoError(t, err)
+	second, err := service.CreateSupplyOrder("owner-ful030", AdminCreateSupplyOrderInput{
+		AppID:     "app-ful030",
+		AgentID:   "agent-ful030",
+		ProductID: "product-ful030",
+		Quantity:  1,
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, first.OrderNo, second.OrderNo)
+
+	var debitLogs []models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ? AND related_type = ?", "agent-ful030", "supply_order").Find(&debitLogs).Error)
+	require.Len(t, debitLogs, 2)
+	var firstDebit, secondDebit models.BalanceLog
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "supply_order", first.OrderNo).First(&firstDebit).Error)
+	require.NoError(t, db.Where("related_type = ? AND related_id = ?", "supply_order", second.OrderNo).First(&secondDebit).Error)
+	require.Equal(t, first.OrderNo, firstDebit.RelatedID)
+	require.Equal(t, second.OrderNo, secondDebit.RelatedID)
+
+	require.NoError(t, service.CancelSupplyOrder(first, "owner-ful030"))
+	var cancelLog models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ? AND related_type = ?", "agent-ful030", "supply_order_cancel").First(&cancelLog).Error)
+	require.Equal(t, first.OrderNo, cancelLog.RelatedID)
 }
 
 func TestReviewFUL025SupplyOrderRejectsOutOfScopeProducts(t *testing.T) {

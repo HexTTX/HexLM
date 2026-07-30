@@ -213,6 +213,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 
 	var order models.SupplyOrder
 	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
+		orderNo := GenerateSupplyOrderNoForService()
 		order = models.SupplyOrder{}
 		err = s.db.Transaction(func(tx *gorm.DB) error {
 			result := tx.Model(&models.Agent{}).
@@ -242,7 +243,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 				BeforeMoney:   updatedAgent.Balance + totalPrice,
 				AfterMoney:    updatedAgent.Balance,
 				RelatedType:   "supply_order",
-				RelatedID:     input.AgentID,
+				RelatedID:     orderNo,
 				Remark:        fmt.Sprintf("创建供货订单: %s", input.Remark),
 			}
 			if err := tx.Create(&balanceLog).Error; err != nil {
@@ -250,7 +251,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 			}
 
 			order = models.SupplyOrder{
-				OrderNo:     GenerateSupplyOrderNoForService(),
+				OrderNo:     orderNo,
 				UserID:      userID,
 				AppID:       input.AppID,
 				AgentID:     input.AgentID,
