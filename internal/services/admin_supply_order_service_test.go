@@ -455,3 +455,57 @@ func TestAdminSupplyOrderServiceCancelDeleteAndRetry(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
 }
+
+func TestReviewFUL026CancelSupplyOrderRejectsStaleOrder(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful026", UserID: "owner-ful026", Name: "Agent FUL-026", Balance: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL026", UserID: "owner-ful026", AppID: "app-ful026", AgentID: "agent-ful026", AgentName: "Agent FUL-026", Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending, Remark: "stale cancel"}
+	require.NoError(t, db.Create(order).Error)
+
+	var staleOrder models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&staleOrder).Error)
+
+	require.NoError(t, service.CancelSupplyOrder(order, "owner-ful026"))
+	require.ErrorIs(t, service.CancelSupplyOrder(&staleOrder, "owner-ful026"), ErrSupplyOrderNotPending)
+
+	agent, err := service.FindAgentForUser("agent-ful026", "owner-ful026")
+	require.NoError(t, err)
+	require.Equal(t, 160.0, agent.Balance)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_type = ? AND related_id = ?", "supply_order_cancel", order.OrderNo).Count(&balanceLogCount).Error)
+	require.Equal(t, int64(1), balanceLogCount)
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful026", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
+}
+
+func TestReviewFUL026CancelSupplyOrderRejectsAfterProcessing(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful026-process", UserID: "owner-ful026-process", Name: "Agent FUL-026 Process", Balance: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL026-PROCESS", UserID: "owner-ful026-process", AppID: "app-ful026-process", AgentID: "agent-ful026-process", AgentName: "Agent FUL-026 Process", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	var staleOrder models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&staleOrder).Error)
+	_, err := service.ProcessSupplyOrder(order, []string{"CARD-FUL026"}, time.Date(2026, 7, 30, 19, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	require.ErrorIs(t, service.CancelSupplyOrder(&staleOrder, "owner-ful026-process"), ErrSupplyOrderNotPending)
+	agent, err := service.FindAgentForUser("agent-ful026-process", "owner-ful026-process")
+	require.NoError(t, err)
+	require.Equal(t, 100.0, agent.Balance)
+
+	var balanceLogCount, cardCount, auditCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_type = ? AND related_id = ?", "supply_order_cancel", order.OrderNo).Count(&balanceLogCount).Error)
+	require.NoError(t, db.Model(&models.Card{}).Where("batch_no = ?", order.OrderNo).Count(&cardCount).Error)
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("supply_order = ?", order.OrderNo).Count(&auditCount).Error)
+	require.Zero(t, balanceLogCount)
+	require.Equal(t, int64(1), cardCount)
+	require.Equal(t, int64(1), auditCount)
+	reloaded, err := service.GetSupplyOrderByOrderNo("owner-ful026-process", order.OrderNo)
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderStatusCompleted, reloaded.Status)
+}

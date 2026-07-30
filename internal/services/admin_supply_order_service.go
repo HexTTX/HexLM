@@ -391,28 +391,52 @@ func IsDuplicateSupplyOrderNoError(err error) bool {
 // CancelSupplyOrder 取消供货订单并退还代理商余额。
 func (s *AdminSupplyOrderService) CancelSupplyOrder(order *models.SupplyOrder, userID string) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		claimQuery := tx.Model(&models.SupplyOrder{}).
+			Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, userID, models.SupplyOrderStatusPending)
+		if order.ID != 0 {
+			claimQuery = claimQuery.Where("supply_order_id = ?", order.ID)
+		}
+		claim := claimQuery.Update("status", models.SupplyOrderStatusFailed)
+		if claim.Error != nil {
+			return claim.Error
+		}
+		if claim.RowsAffected == 0 {
+			return ErrSupplyOrderNotPending
+		}
+
 		var agent models.Agent
 		if err := tx.Where("agent_id = ?", order.AgentID).First(&agent).Error; err != nil {
 			return err
 		}
 
-		beforeBalance := agent.Balance
-		newBalance := beforeBalance + order.TotalPrice
-		if err := tx.Model(&agent).Update("balance", newBalance).Error; err != nil {
+		result := tx.Model(&models.Agent{}).
+			Where("agent_id = ?", agent.AgentID).
+			Update("balance", gorm.Expr("balance + ?", order.TotalPrice))
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+
+		var updatedAgent models.Agent
+		if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
 			return err
 		}
+		beforeBalance := updatedAgent.Balance - order.TotalPrice
+		afterBalance := updatedAgent.Balance
 
 		balanceLog := models.BalanceLog{
 			UserID:        userID,
 			AppID:         order.AppID,
-			LicenseUserID: agent.AgentID,
-			Username:      agent.Name,
+			LicenseUserID: updatedAgent.AgentID,
+			Username:      updatedAgent.Name,
 			Type:          models.BalanceLogTypeCompensate,
 			TimeChange:    0,
 			PointsChange:  0,
 			MoneyChange:   order.TotalPrice,
 			BeforeMoney:   beforeBalance,
-			AfterMoney:    newBalance,
+			AfterMoney:    afterBalance,
 			RelatedType:   "supply_order_cancel",
 			RelatedID:     order.OrderNo,
 			Remark:        fmt.Sprintf("取消供货订单退款: %s", order.Remark),
@@ -421,7 +445,7 @@ func (s *AdminSupplyOrderService) CancelSupplyOrder(order *models.SupplyOrder, u
 			return err
 		}
 
-		return tx.Model(order).Update("status", models.SupplyOrderStatusFailed).Error
+		return nil
 	})
 }
 

@@ -290,6 +290,10 @@ func CancelSupplyOrder(c *gin.Context) {
 	}
 
 	if err := supplyOrderService.CancelSupplyOrder(order, userID); err != nil {
+		if errors.Is(err, services.ErrSupplyOrderNotPending) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待处理的订单"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "代理商不存在"})
 		return
 	}
