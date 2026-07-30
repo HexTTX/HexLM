@@ -1139,7 +1139,15 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/market/orders": {
 		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", "items.status": "订单状态机当前状态，决定是否允许发货、退款或取消。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", "items.status": "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
+	},
+	"/api/v1/market/orders/:id/refund": {
+		responseDescriptions: map[string]string{"message": "退款申请结果", "refund": "新建的退款记录", "refund.status": "退款记录状态"},
+		responseHelp:         map[string]string{"message": "表示退款申请已进入受控流程，不代表渠道已经完成退款。", "refund": "与订单关联的唯一退款记录。", "refund.status": "pending 表示等待渠道处理。"},
+	},
+	"/api/v1/market/orders/:id/refund/reconcile": {
+		responseDescriptions: map[string]string{"message": "退款对账结果", "refund": "完成对账的退款记录", "refund.status": "退款记录状态"},
+		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", "refund.status": "success 表示人工对账已完成。"},
 	},
 	"/api/v1/payment/channels": {
 		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", "items.total_count": "渠道累计交易笔数"},
@@ -2451,7 +2459,7 @@ func BuildApiDocs() gin.H {
 		{
 			"id":   "admin-orders",
 			"name": "管理端订单",
-			"desc": "管理后台 `/api/v1/market/orders` 的真实接口，用于订单查询、状态流转和手动发货",
+			"desc": "管理后台 `/api/v1/market/orders` 的真实接口，用于订单查询、非退款状态流转、退款申请、人工对账和手动发货",
 			"endpoints": []gin.H{
 				endpoint("GET", "/api/v1/market/orders", "获取订单列表", "按应用、状态、支付方式、关键字和日期范围检索订单", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, paymentMethodQueryParam, keywordQueryParam, dateRangeQueryParams, pagingQueryParams), `{"total":1,"items":[{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"paid","paid_at":"2026-04-21T10:05:00Z","delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z"}]}`),
 				endpoint("GET", "/api/v1/market/orders/stats", "获取订单统计", "返回订单状态分布以及累计/今日金额统计", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":32,"pending":4,"paid":6,"completed":18,"refunded":2,"cancelled":2,"total_amount":12880,"today_amount":880,"today_count":6}`),
@@ -2473,10 +2481,19 @@ func BuildApiDocs() gin.H {
 					{"name": "source", "type": "string", "required": false, "desc": "来源，默认 admin"},
 					{"name": "remark", "type": "string", "required": false, "desc": "订单备注"},
 				}), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"","status":"pending","paid_at":null,"delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
-				endpoint("PUT", "/api/v1/market/orders/:id/status", "更新订单状态", "按后端允许的状态流转更新订单状态，可附带管理员备注", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
-					{"name": "status", "type": "string", "required": true, "desc": "目标状态，如 paid/delivered/completed/refunding/refunded/cancelled"},
+				endpoint("PUT", "/api/v1/market/orders/:id/status", "更新订单状态", "按后端允许的非退款状态流转更新订单状态；退款相关状态必须使用退款工作流", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "status", "type": "string", "required": true, "desc": "目标状态，如 paid/delivered/completed/cancelled；不支持 refunding/refunded/refund_failed"},
 					{"name": "admin_remark", "type": "string", "required": false, "desc": "管理员备注"},
 				}), `{"message":"状态更新成功"}`),
+				endpoint("POST", "/api/v1/market/orders/:id/refund", "申请退款", "应用开启退款且订单可退款时创建唯一退款记录并进入 refunding；不会直接完成退款", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "amount", "type": "number", "required": false, "desc": "退款金额，省略或为 0 时使用订单总额"},
+					{"name": "reason", "type": "string", "required": true, "desc": "退款原因"},
+				}), `{"message":"退款申请已提交","refund":{"status":"pending"}}`),
+				endpoint("POST", "/api/v1/market/orders/:id/refund/reconcile", "人工退款对账", "使用外部结算参考和原因完成退款；要求已有退款记录，不调用通用状态接口", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "refund_id", "type": "string", "required": true, "desc": "退款记录 ID"},
+					{"name": "external_reference", "type": "string", "required": true, "desc": "脱敏外部结算参考"},
+					{"name": "reason", "type": "string", "required": true, "desc": "人工对账原因"},
+				}), `{"message":"退款对账已完成","refund":{"status":"success"}}`),
 				endpoint("PUT", "/api/v1/market/orders/:id/remark", "更新订单备注", "更新订单的管理员备注字段", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "admin_remark", "type": "string", "required": false, "desc": "备注内容"},
 				}), `{"message":"备注更新成功"}`),

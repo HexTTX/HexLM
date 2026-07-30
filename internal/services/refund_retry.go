@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -25,6 +26,17 @@ const (
 	RefundRetryBatchSize = 50
 	// RefundRetryLeaseDuration processing 状态在未刷新前可被重新领取的最长时间。
 	RefundRetryLeaseDuration = 5 * time.Minute
+)
+
+var (
+	ErrRefundNotAllowed         = errors.New("refunds are disabled for this application")
+	ErrRefundNotEligible        = errors.New("order is not eligible for refund")
+	ErrRefundAlreadyExists      = errors.New("order already has a refund workflow")
+	ErrRefundAlreadySettled     = errors.New("refund already settled")
+	ErrRefundRecordRequired     = errors.New("refund record is required")
+	ErrRefundEvidenceRequired   = errors.New("external reference and reconciliation reason are required")
+	ErrRefundAmountInvalid      = errors.New("refund amount is invalid")
+	ErrRefundSettlementRequired = errors.New("refund status requires settlement evidence")
 )
 
 // RefundRetryScheduler 退款重试调度器
@@ -192,9 +204,10 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 			Where("refund_id = ? AND retry_count < max_retry AND ((status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
 				refundID, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
 			Updates(map[string]interface{}{
-				"status":      models.RefundStatusProcessing,
-				"retry_count": gorm.Expr("retry_count + ?", 1),
-				"updated_at":  now,
+				"status":           models.RefundStatusProcessing,
+				"retry_count":      gorm.Expr("retry_count + ?", 1),
+				"refund_order_key": gorm.Expr("order_id"),
+				"updated_at":       now,
 			})
 		if result.Error != nil {
 			return result.Error
@@ -251,6 +264,7 @@ func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 // handleRefundFailure 处理退款失败
 func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err error) error {
 	refund.Status = models.RefundStatusFailed
+	refund.RefundOrderKey = nil
 	refund.LastError = err.Error()
 
 	// 计算下次重试时间（指数退避）
@@ -277,14 +291,26 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 
 // handleRefundSuccess 处理退款成功
 func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *payment.RefundResponse) error {
+	var current models.Refund
+	if err := s.db.Where("refund_id = ?", refund.RefundID).First(&current).Error; err != nil {
+		return err
+	}
+	if current.Status == models.RefundStatusSuccess {
+		return nil
+	}
+	if current.Status != models.RefundStatusProcessing {
+		return fmt.Errorf("refund is not processing: %s", current.Status)
+	}
+	refund = &current
 	now := time.Now()
 
 	updates := map[string]interface{}{
-		"status":         models.RefundStatusSuccess,
-		"third_party_no": resp.RefundTradeNo,
-		"completed_at":   now,
-		"last_error":     "",
-		"next_retry_at":  nil,
+		"status":           models.RefundStatusSuccess,
+		"third_party_no":   resp.RefundTradeNo,
+		"completed_at":     now,
+		"last_error":       "",
+		"next_retry_at":    nil,
+		"refund_order_key": refund.OrderID,
 	}
 
 	var order models.Order
@@ -294,10 +320,13 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 		}
 
 		beforeStatus := order.Status
+		if beforeStatus != models.OrderStatusRefunding {
+			return fmt.Errorf("order is not refunding: %s", beforeStatus)
+		}
 		if err := markRefundSuccess(tx, refund.RefundID, updates); err != nil {
 			return err
 		}
-		if err := markOrderRefunded(tx, order.OrderID, beforeStatus, now); err != nil {
+		if err := markOrderRefunded(tx, order.OrderID, now); err != nil {
 			return err
 		}
 
@@ -342,9 +371,9 @@ func markRefundSuccess(tx *gorm.DB, refundID string, updates map[string]interfac
 	return nil
 }
 
-func markOrderRefunded(tx *gorm.DB, orderID, status string, now time.Time) error {
+func markOrderRefunded(tx *gorm.DB, orderID string, now time.Time) error {
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", orderID, status).
+		Where("order_id = ? AND status = ?", orderID, models.OrderStatusRefunding).
 		Updates(map[string]interface{}{
 			"status":      models.OrderStatusRefunded,
 			"refunded_at": now,
@@ -421,24 +450,216 @@ func decodePaymentChannelConfig(configJSON string, config payment.ChannelConfig)
 
 // CreateRefund 创建退款（带重试机制）
 func CreateRefund(db *gorm.DB, order *models.Order, amount float64, reason, applicantID string) (*models.Refund, error) {
-	refund := &models.Refund{
-		OrderID:      order.OrderID,
-		OrderNo:      order.OrderNo,
-		AppID:        order.AppID,
-		RefundNo:     generateRefundNo(),
-		RefundAmount: amount,
-		RefundReason: reason,
-		RefundMethod: order.PaymentMethod,
-		Status:       models.RefundStatusPending,
-		MaxRetry:     3,
-		ApplicantID:  applicantID,
-	}
+	return NewRefundRetryService(db).RequestRefund(order.OrderID, amount, reason, applicantID)
+}
 
-	if err := db.Create(refund).Error; err != nil {
+// RequestRefund admits an order into the refund workflow and creates its
+// pending refund record atomically. No channel call is made here.
+func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reason, applicantID string) (*models.Refund, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, fmt.Errorf("refund reason is required")
+	}
+	var created models.Refund
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var order models.Order
+		if err := tx.Where("order_id = ?", orderID).First(&order).Error; err != nil {
+			return err
+		}
+		var app models.App
+		if err := tx.Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+			return err
+		}
+		if !app.MarketAllowRefund {
+			return ErrRefundNotAllowed
+		}
+		var existing models.Refund
+		result := tx.Where("order_id = ? AND status <> ?", order.OrderID, models.RefundStatusCancelled).
+			Order("created_at DESC").First(&existing)
+		if result.Error == nil {
+			return fmt.Errorf("%w: %s", ErrRefundAlreadyExists, existing.RefundID)
+		}
+		if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return result.Error
+		}
+		if order.Status != models.OrderStatusPaid && order.Status != models.OrderStatusDelivered && order.Status != models.OrderStatusCompleted {
+			return ErrRefundNotEligible
+		}
+		if amount <= 0 {
+			amount = order.TotalAmount
+		}
+		if amount <= 0 || amount > order.TotalAmount+0.0000001 {
+			return fmt.Errorf("%w: must be greater than zero and no more than order total", ErrRefundAmountInvalid)
+		}
+
+		key := order.OrderID
+		created = models.Refund{
+			OrderID:        order.OrderID,
+			OrderNo:        order.OrderNo,
+			AppID:          order.AppID,
+			RefundNo:       generateRefundNo(),
+			RefundAmount:   amount,
+			RefundReason:   reason,
+			RefundMethod:   order.PaymentMethod,
+			Status:         models.RefundStatusPending,
+			MaxRetry:       3,
+			ApplicantID:    applicantID,
+			RefundOrderKey: &key,
+		}
+		if err := tx.Create(&created).Error; err != nil {
+			return err
+		}
+		if result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, order.Status).
+			Updates(map[string]interface{}{"status": models.OrderStatusRefunding}); result.Error != nil {
+			return result.Error
+		} else if result.RowsAffected == 0 {
+			return ErrOrderStatusChanged
+		}
+		if err := models.CreateOrderAuditLogWithStatusChange(
+			tx,
+			&order,
+			models.OrderAuditRefundRequested,
+			fmt.Sprintf("申请退款，金额: %.2f，原因: %s", amount, reason),
+			order.Status,
+			models.OrderStatusRefunding,
+			applicantID,
+			"",
+			"admin",
+			"api",
+			"",
+		); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
+	NewOrderService(s.db).ClearOrderStatsCache(created.AppID)
+	return &created, nil
+}
 
-	return refund, nil
+// ManualReconcileRefund closes a refund using explicit external settlement
+// evidence. It is intentionally separate from the generic order status API.
+func (s *RefundRetryService) ManualReconcileRefund(refundID, externalReference, reason, operatorID string) (*models.Refund, error) {
+	return s.manualReconcileRefund("", refundID, externalReference, reason, operatorID)
+}
+
+// ManualReconcileOrderRefund is the order-scoped variant used by the admin
+// route so a refund ID cannot be replayed against another order URL.
+func (s *RefundRetryService) ManualReconcileOrderRefund(orderID, refundID, externalReference, reason, operatorID string) (*models.Refund, error) {
+	return s.manualReconcileRefund(orderID, refundID, externalReference, reason, operatorID)
+}
+
+func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalReference, reason, operatorID string) (*models.Refund, error) {
+	externalReference = strings.TrimSpace(externalReference)
+	reason = strings.TrimSpace(reason)
+	if externalReference == "" || reason == "" {
+		return nil, ErrRefundEvidenceRequired
+	}
+	var completed models.Refund
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var refund models.Refund
+		if err := tx.Where("refund_id = ?", refundID).First(&refund).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrRefundRecordRequired
+			}
+			return err
+		}
+		if orderID != "" && refund.OrderID != orderID {
+			return ErrRefundRecordRequired
+		}
+		var order models.Order
+		if err := tx.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+			return err
+		}
+		if refund.Status == models.RefundStatusSuccess {
+			if refund.ThirdPartyNo == externalReference {
+				completed = refund
+				return nil
+			}
+			return ErrRefundAlreadySettled
+		}
+		if refund.Status == models.RefundStatusCancelled {
+			return ErrRefundNotEligible
+		}
+		if order.Status != models.OrderStatusRefunding && order.Status != models.OrderStatusRefunded && order.Status != models.OrderStatusRefundFailed {
+			return ErrRefundNotEligible
+		}
+
+		now := time.Now()
+		key := order.OrderID
+		updates := map[string]interface{}{
+			"status":             models.RefundStatusSuccess,
+			"third_party_no":     externalReference,
+			"third_party_status": "manual_reconciled",
+			"completed_at":       now,
+			"last_error":         "",
+			"next_retry_at":      nil,
+			"refund_order_key":   key,
+			"approver_id":        operatorID,
+			"approved_at":        now,
+			"approval_remark":    reason,
+		}
+		if result := tx.Model(&models.Refund{}).Where("refund_id = ? AND status <> ?", refundID, models.RefundStatusSuccess).Updates(updates); result.Error != nil {
+			return result.Error
+		} else if result.RowsAffected == 0 {
+			return ErrRefundAlreadySettled
+		}
+		beforeStatus := order.Status
+		if beforeStatus != models.OrderStatusRefunded {
+			if result := tx.Model(&models.Order{}).
+				Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).
+				Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now}); result.Error != nil {
+				return result.Error
+			} else if result.RowsAffected == 0 {
+				return ErrOrderStatusChanged
+			}
+		}
+		if err := models.CreateOrderAuditLogWithStatusChange(
+			tx,
+			&order,
+			models.OrderAuditRefundCompleted,
+			fmt.Sprintf("人工退款对账完成，外部参考: %s，原因: %s", externalReference, reason),
+			beforeStatus,
+			models.OrderStatusRefunded,
+			operatorID,
+			"",
+			"admin",
+			"manual_reconciliation",
+			"",
+		); err != nil {
+			return err
+		}
+		if err := tx.Model(&models.RefundReconciliationCase{}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.RefundReconciliationStatusPending).
+			Updates(map[string]interface{}{
+				"status":             models.RefundReconciliationStatusResolved,
+				"refund_id":          refund.RefundID,
+				"external_reference": externalReference,
+				"resolution_reason":  reason,
+				"resolved_by":        operatorID,
+				"resolved_at":        now,
+			}).Error; err != nil {
+			return err
+		}
+		refund.Status = models.RefundStatusSuccess
+		refund.ThirdPartyNo = externalReference
+		refund.ThirdPartyStatus = "manual_reconciled"
+		refund.CompletedAt = &now
+		refund.ApproverID = operatorID
+		refund.ApprovedAt = &now
+		refund.ApprovalRemark = reason
+		refund.RefundOrderKey = &key
+		completed = refund
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	NewOrderService(s.db).ClearOrderStatsCache(completed.AppID)
+	return &completed, nil
 }
 
 // generateRefundNo 生成退款单号
@@ -469,6 +690,7 @@ func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	// 重置重试计数，允许立即重试
 	refund.RetryCount = 0
 	refund.Status = models.RefundStatusFailed
+	refund.RefundOrderKey = nil
 	now := time.Now()
 	refund.NextRetryAt = &now
 
@@ -485,8 +707,9 @@ func (s *RefundRetryService) CancelRefund(refundID, reason string) error {
 	return s.db.Model(&models.Refund{}).
 		Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
 		Updates(map[string]interface{}{
-			"status":        models.RefundStatusCancelled,
-			"last_error":    reason,
-			"next_retry_at": nil,
+			"status":           models.RefundStatusCancelled,
+			"refund_order_key": nil,
+			"last_error":       reason,
+			"next_retry_at":    nil,
 		}).Error
 }

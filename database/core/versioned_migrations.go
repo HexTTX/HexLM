@@ -353,6 +353,17 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 24:
+		switch {
+		case strings.Contains(normalized, "add column refund_order_key"):
+			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasColumn(&models.Refund{}, "refund_order_key")
+		case strings.Contains(normalized, "idx_refunds_active_order"):
+			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order")
+		case strings.Contains(normalized, "idx_refund_reconciliation_order"):
+			return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_order")
+		case strings.Contains(normalized, "idx_refund_reconciliation_status"):
+			return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_status")
+		}
 	case 22:
 		if !db.Migrator().HasTable(&models.CloudFunction{}) {
 			return true

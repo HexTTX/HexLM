@@ -58,14 +58,14 @@ type StatusTransitionResult struct {
 // ValidOrderTransitions 定义合法的订单状态转换
 var validOrderTransitions = map[string][]string{
 	models.OrderStatusPending:      {models.OrderStatusPaid, models.OrderStatusCancelled},
-	models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
-	models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted, models.OrderStatusRefunding}, // 充值完成或失败
-	models.OrderStatusDelivered:    {models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusPaid:         {models.OrderStatusRecharging, models.OrderStatusDelivered, models.OrderStatusCancelled},
+	models.OrderStatusRecharging:   {models.OrderStatusDelivered, models.OrderStatusCompleted}, // 充值完成或失败
+	models.OrderStatusDelivered:    {models.OrderStatusCompleted},
 	models.OrderStatusCompleted:    {}, // 已完成不能变更
-	models.OrderStatusRefunding:    {models.OrderStatusRefunded, models.OrderStatusRefundFailed, models.OrderStatusDelivered},
-	models.OrderStatusRefunded:     {},                            // 已退款不能变更
-	models.OrderStatusRefundFailed: {models.OrderStatusRefunding}, // 退款失败可重试
-	models.OrderStatusCancelled:    {},                            // 已取消不能变更
+	models.OrderStatusRefunding:    {}, // refund workflow owns settlement and recovery transitions
+	models.OrderStatusRefunded:     {}, // 已退款不能变更
+	models.OrderStatusRefundFailed: {}, // 退款失败由退款服务重试
+	models.OrderStatusCancelled:    {}, // 已取消不能变更
 }
 
 var ErrOrderStatusChanged = errors.New("order status changed")
@@ -376,6 +376,13 @@ func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order,
 
 // UpdateOrderStatus 更新订单状态
 func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRemark string) error {
+	if isRefundWorkflowStatus(order.Status) || isRefundWorkflowStatus(newStatus) {
+		return ErrRefundSettlementRequired
+	}
+	transition := s.ValidateStatusTransition(order.Status, newStatus)
+	if !transition.Valid {
+		return errors.New(transition.Message)
+	}
 	updates := map[string]interface{}{
 		"status": newStatus,
 	}
@@ -404,6 +411,15 @@ func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRe
 		zap.String("new_status", newStatus))
 
 	return nil
+}
+
+func isRefundWorkflowStatus(status string) bool {
+	switch status {
+	case models.OrderStatusRefunding, models.OrderStatusRefunded, models.OrderStatusRefundFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 // GetOrderByID 根据ID获取订单
@@ -524,10 +540,14 @@ func (s *OrderService) CanDeliver(order *models.Order) (bool, string) {
 // ClearOrderStatsCache 清除订单统计缓存
 func (s *OrderService) ClearOrderStatsCache(appID string) {
 	if err := core.CacheDelete(fmt.Sprintf("order_stats:%s", appID)); err != nil {
-		kit.Logger.Warn("failed to invalidate order statistics cache", zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Warn("failed to invalidate order statistics cache", zap.Error(err))
+		}
 	}
 	if err := core.CacheDeleteByPattern("order_stats:scope:*"); err != nil {
-		kit.Logger.Warn("failed to invalidate scoped order statistics cache", zap.Error(err))
+		if kit.Logger != nil {
+			kit.Logger.Warn("failed to invalidate scoped order statistics cache", zap.Error(err))
+		}
 	}
 }
 

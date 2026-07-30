@@ -108,7 +108,7 @@ func TestAPI006RefundSuccessInvalidatesOrderStatsAfterOrderUpdate(t *testing.T) 
 	db := setupRefundRetryTestDB(t)
 	setupAPI006MutationCache(t)
 	service := NewRefundRetryService(db)
-	order := &models.Order{OrderID: "api006-refund-order", OrderNo: "API006-REFUND", AppID: "app-refund", Status: models.OrderStatusPaid}
+	order := &models.Order{OrderID: "api006-refund-order", OrderNo: "API006-REFUND", AppID: "app-refund", Status: models.OrderStatusRefunding}
 	refund := &models.Refund{RefundID: "api006-refund", OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: order.AppID, RefundNo: "API006-REFUND-NO", RefundAmount: 10, Status: models.RefundStatusProcessing}
 	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(refund).Error)

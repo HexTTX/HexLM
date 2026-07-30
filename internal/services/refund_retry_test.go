@@ -39,6 +39,7 @@ func setupRefundRetryTestDB(t *testing.T) *gorm.DB {
 		&models.Refund{},
 		&models.Order{},
 		&models.OrderAuditLog{},
+		&models.RefundReconciliationCase{},
 		&models.PaymentChannel{},
 		&models.App{},
 	))
@@ -60,6 +61,73 @@ func TestRefundRetryServiceProcessRefundRetriesEmptyQueue(t *testing.T) {
 	service := NewRefundRetryService(db)
 
 	require.NoError(t, service.ProcessRefundRetries())
+}
+
+func TestFUL021RequestRefundHonorsPolicyAndCreatesSingleWorkflow(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	order := models.Order{
+		OrderID:     "order-request-ful021",
+		OrderNo:     "ORD-REQUEST-FUL021",
+		AppID:       "app-refund",
+		Status:      models.OrderStatusPaid,
+		TotalAmount: 20,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	_, err := service.RequestRefund(order.OrderID, 10, "policy disabled", "admin-refund")
+	require.ErrorIs(t, err, ErrRefundNotAllowed)
+
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", order.AppID).Update("market_allow_refund", true).Error)
+	refund, err := service.RequestRefund(order.OrderID, 10, "customer request", "admin-refund")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusPending, refund.Status)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+	var audit models.OrderAuditLog
+	require.NoError(t, db.Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundRequested).First(&audit).Error)
+	require.Equal(t, models.OrderStatusPaid, audit.BeforeStatus)
+	require.Equal(t, models.OrderStatusRefunding, audit.AfterStatus)
+
+	_, err = service.RequestRefund(order.OrderID, 10, "duplicate", "admin-refund")
+	require.ErrorIs(t, err, ErrRefundAlreadyExists)
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
+	require.EqualValues(t, 1, refundCount)
+}
+
+func TestFUL021ManualReconcileRequiresEvidenceAndSettlesOnce(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	order := models.Order{OrderID: "order-reconcile-ful021", OrderNo: "ORD-RECONCILE-FUL021", AppID: "app-refund", Status: models.OrderStatusRefunding, TotalAmount: 20}
+	refund := models.Refund{RefundID: "refund-reconcile-ful021", OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: order.AppID, RefundNo: "REF-RECONCILE-FUL021", RefundAmount: 20, Status: models.RefundStatusPending}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&refund).Error)
+	require.NoError(t, db.Create(&models.RefundReconciliationCase{CaseID: "case-reconcile-ful021", OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: order.AppID, OriginalStatus: order.Status, Reason: "legacy refund state"}).Error)
+
+	_, err := service.ManualReconcileRefund(refund.RefundID, "", "", "admin-refund")
+	require.ErrorIs(t, err, ErrRefundEvidenceRequired)
+	_, err = service.ManualReconcileRefund("missing-refund", "external-1", "manual evidence", "admin-refund")
+	require.ErrorIs(t, err, ErrRefundRecordRequired)
+
+	completed, err := service.ManualReconcileRefund(refund.RefundID, "external-1", "bank settlement confirmed", "admin-refund")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusSuccess, completed.Status)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunded, storedOrder.Status)
+	var storedCase models.RefundReconciliationCase
+	require.NoError(t, db.First(&storedCase, "case_id = ?", "case-reconcile-ful021").Error)
+	require.Equal(t, models.RefundReconciliationStatusResolved, storedCase.Status)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundCompleted).Count(&auditCount).Error)
+	require.EqualValues(t, 1, auditCount)
+
+	completed, err = service.ManualReconcileRefund(refund.RefundID, "external-1", "duplicate callback", "admin-refund")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusSuccess, completed.Status)
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundCompleted).Count(&auditCount).Error)
+	require.EqualValues(t, 1, auditCount)
 }
 
 func TestFUL003ProcessRefundRetriesReclaimsExpiredProcessingRefund(t *testing.T) {
@@ -297,7 +365,7 @@ func TestRefundRetryServiceHandleRefundSuccess(t *testing.T) {
 		OrderID: "order-success",
 		OrderNo: "ORD-REFUND-SUCCESS",
 		AppID:   "app-refund",
-		Status:  models.OrderStatusPaid,
+		Status:  models.OrderStatusRefunding,
 	}
 	refund := models.Refund{
 		RefundID:     "refund-success-update",
@@ -331,7 +399,7 @@ func TestRefundRetryServiceHandleRefundSuccess(t *testing.T) {
 
 	var audit models.OrderAuditLog
 	require.NoError(t, db.Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditRefundCompleted).First(&audit).Error)
-	require.Equal(t, models.OrderStatusPaid, audit.BeforeStatus)
+	require.Equal(t, models.OrderStatusRefunding, audit.BeforeStatus)
 	require.Equal(t, models.OrderStatusRefunded, audit.AfterStatus)
 }
 

@@ -113,6 +113,8 @@ func registerAdminRoutes(r *gin.Engine) {
 		orders.GET("/:id", api.GetOrder)
 		orders.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateOrder)
 		orders.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderStatus)
+		orders.POST("/:id/refund", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RequestOrderRefund)
+		orders.POST("/:id/refund/reconcile", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ReconcileOrderRefund)
 		orders.PUT("/:id/remark", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderRemark)
 		orders.POST("/:id/deliver", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.DeliverOrder)
 		orders.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteOrder)

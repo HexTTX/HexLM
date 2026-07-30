@@ -406,6 +406,7 @@ func databaseSchemaModels() []interface{} {
 		&models.PromotionUsage{},
 		&models.OrderAuditLog{},
 		&models.Refund{},
+		&models.RefundReconciliationCase{},
 		&models.PaymentReconciliationState{},
 		&models.SchedulerLease{},
 		&models.CloudConfig{},

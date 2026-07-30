@@ -162,6 +162,19 @@ func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestFUL021OrderServiceRejectsRefundStatusMutation(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	order := &models.Order{OrderID: "order-refund-status", OrderNo: "ORD-REFUND-STATUS", AppID: "app-1", Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(order).Error)
+
+	err := service.UpdateOrderStatus(order, models.OrderStatusRefunded, "")
+	require.ErrorIs(t, err, ErrRefundSettlementRequired)
+	var stored models.Order
+	require.NoError(t, db.First(&stored, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusPaid, stored.Status)
+}
+
 func TestOrderServiceUpdateOrderWithExpectedStatusRejectsStaleStatus(t *testing.T) {
 	db := setupOrderServiceTestDB(t)
 	service := NewOrderService(db)

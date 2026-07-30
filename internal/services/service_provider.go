@@ -115,6 +115,11 @@ func (p Provider) Order() *OrderService {
 	return NewOrderService(p.DB())
 }
 
+// RefundRetry creates the controlled refund workflow service.
+func (p Provider) RefundRetry() *RefundRetryService {
+	return NewRefundRetryService(p.DB())
+}
+
 // AdminProduct creates an admin product service with the provider DB.
 func (p Provider) AdminProduct() *AdminProductService {
 	return NewAdminProductService(p.DB())

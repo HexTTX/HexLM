@@ -26,11 +26,9 @@ type OrderListResponse struct {
 
 var validOrderStatusTransitions = map[string][]string{
 	models.OrderStatusPending:   {models.OrderStatusPaid, models.OrderStatusCancelled},
-	models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusCancelled},
-	models.OrderStatusDelivered: {models.OrderStatusCompleted, models.OrderStatusRefunding},
+	models.OrderStatusPaid:      {models.OrderStatusDelivered, models.OrderStatusCancelled},
+	models.OrderStatusDelivered: {models.OrderStatusCompleted},
 	models.OrderStatusCompleted: {},
-	models.OrderStatusRefunding: {models.OrderStatusRefunded, models.OrderStatusDelivered},
-	models.OrderStatusRefunded:  {},
 	models.OrderStatusCancelled: {},
 }
 
@@ -374,6 +372,13 @@ func UpdateOrderStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定订单状态"})
 		return
 	}
+	if isRefundWorkflowStatus(order.Status) || isRefundWorkflowStatus(req.Status) {
+		c.JSON(http.StatusConflict, gin.H{
+			"error":  ErrRefundSettlementConflictMessage,
+			"action": "use_refund_workflow",
+		})
+		return
+	}
 
 	if message := validateOrderStatusTransition(order.Status, req.Status); message != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": message})
@@ -433,6 +438,17 @@ func UpdateOrderStatus(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
+}
+
+const ErrRefundSettlementConflictMessage = "退款状态只能通过退款申请、渠道结算或人工对账流程变更"
+
+func isRefundWorkflowStatus(status string) bool {
+	switch status {
+	case models.OrderStatusRefunding, models.OrderStatusRefunded, models.OrderStatusRefundFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 func applyOrderStatusUpdate(orderService *services.OrderService, order *models.Order, targetStatus, adminRemark string, updates map[string]interface{}) (bool, error) {

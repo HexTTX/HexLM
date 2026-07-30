@@ -1,0 +1,103 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type requestOrderRefundRequest struct {
+	Amount float64 `json:"amount"`
+	Reason string  `json:"reason" binding:"required"`
+}
+
+// RequestOrderRefund starts the audited refund workflow for an eligible order.
+func RequestOrderRefund(c *gin.Context) {
+	orderID := c.Param("id")
+	order, err := serviceProvider().Order().GetOrderByID(orderID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		return
+	}
+	var req requestOrderRefundRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Reason) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供退款原因"})
+		return
+	}
+	applicantID, _ := getUserID(c)
+	refund, err := serviceProvider().RefundRetry().RequestRefund(orderID, req.Amount, req.Reason, applicantID)
+	if err != nil {
+		writeRefundWorkflowError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "refund_request",
+		TargetID: refund.RefundID,
+		Detail:   "提交退款申请: " + refund.RefundNo,
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "退款申请已提交", "refund": refund})
+}
+
+type reconcileOrderRefundRequest struct {
+	RefundID          string `json:"refund_id" binding:"required"`
+	ExternalReference string `json:"external_reference" binding:"required"`
+	Reason            string `json:"reason" binding:"required"`
+}
+
+// ReconcileOrderRefund completes a refund using an external settlement
+// reference and an auditable administrator reason.
+func ReconcileOrderRefund(c *gin.Context) {
+	orderID := c.Param("id")
+	order, err := serviceProvider().Order().GetOrderByID(orderID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, order.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
+		return
+	}
+	var req reconcileOrderRefundRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供退款记录、外部结算参考和原因"})
+		return
+	}
+	operatorID, _ := getUserID(c)
+	refund, err := serviceProvider().RefundRetry().ManualReconcileOrderRefund(orderID, req.RefundID, req.ExternalReference, req.Reason, operatorID)
+	if err != nil {
+		writeRefundWorkflowError(c, err)
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    order.AppID,
+		Module:   "order",
+		Action:   "refund_reconcile",
+		TargetID: refund.RefundID,
+		Detail:   "人工退款对账: " + refund.RefundNo,
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "退款对账已完成", "refund": refund})
+}
+
+func writeRefundWorkflowError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrRefundNotAllowed), errors.Is(err, services.ErrRefundNotEligible), errors.Is(err, services.ErrRefundEvidenceRequired), errors.Is(err, services.ErrRefundAmountInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrRefundRecordRequired), errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "退款记录或订单不存在"})
+	case errors.Is(err, services.ErrRefundAlreadyExists), errors.Is(err, services.ErrRefundAlreadySettled), errors.Is(err, services.ErrOrderStatusChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "退款流程处理失败，请稍后再试"})
+	}
+}

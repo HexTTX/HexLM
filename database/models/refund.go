@@ -12,6 +12,10 @@ type Refund struct {
 	OrderID  string `gorm:"not null;type:varchar(36);column:order_id;index" json:"order_id"`
 	OrderNo  string `gorm:"not null;size:32;column:order_no;index" json:"order_no"`
 	AppID    string `gorm:"not null;type:varchar(36);column:app_id" json:"app_id"`
+	// RefundOrderKey is populated only while a refund is pending, processing or
+	// successfully settled. Its unique index prevents two live settlements for
+	// the same order while allowing cancelled/failed history to remain.
+	RefundOrderKey *string `gorm:"type:varchar(36);column:refund_order_key" json:"-"`
 
 	// 退款信息
 	RefundNo     string  `gorm:"uniqueIndex;size:32;not null;column:refund_no" json:"refund_no"`
@@ -60,6 +64,10 @@ func (r *Refund) BeforeCreate(tx *gorm.DB) (err error) {
 	if r.MaxRetry == 0 {
 		r.MaxRetry = 3
 	}
+	if refundUsesOrderKey(r.Status) && r.RefundOrderKey == nil {
+		key := r.OrderID
+		r.RefundOrderKey = &key
+	}
 	return nil
 }
 
@@ -86,4 +94,13 @@ func (r *Refund) ShouldRetryNow() bool {
 		return true
 	}
 	return time.Now().After(*r.NextRetryAt)
+}
+
+func refundUsesOrderKey(status string) bool {
+	switch status {
+	case RefundStatusPending, RefundStatusProcessing, RefundStatusSuccess:
+		return true
+	default:
+		return false
+	}
 }
