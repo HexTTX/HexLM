@@ -23,6 +23,12 @@ type CloudConfigListResponse struct {
 	Items []models.CloudConfig `json:"items"`
 }
 
+func isCloudConfigValidationError(err error) bool {
+	return errors.Is(err, services.ErrCloudConfigTypeUnsupported) ||
+		errors.Is(err, services.ErrCloudConfigStatusUnsupported) ||
+		errors.Is(err, services.ErrCloudConfigValueInvalid)
+}
+
 // GetCloudConfigs 获取云配置列表
 func GetCloudConfigs(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -153,6 +159,10 @@ func CreateCloudConfig(c *gin.Context) {
 	}
 
 	if err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).CreateCloudConfig(&item); err != nil {
+		if isCloudConfigValidationError(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
 		if errors.Is(err, services.ErrCloudConfigKeyConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": "当前应用已存在同名启用配置"})
 			return
@@ -196,7 +206,7 @@ func UpdateCloudConfig(c *gin.Context) {
 
 	updated, err := cloudService.UpdateCloudConfig(item, req.updates())
 	if err != nil {
-		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) || isCloudConfigValidationError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 			return
 		}
@@ -354,7 +364,11 @@ func ClientGetCloudConfigByKey(c *gin.Context) {
 
 	cfg, err := serviceProvider().CloudManagement().WithContext(c.Request.Context()).GetActiveClientCloudConfigByKey(app.AppID, key)
 	if err != nil {
-		kit.NotFound(c, "配置不存在")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			kit.NotFound(c, "配置不存在")
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		}
 		return
 	}
 

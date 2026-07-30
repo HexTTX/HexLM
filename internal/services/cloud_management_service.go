@@ -2,8 +2,11 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,8 +97,58 @@ type CloudManagementService struct {
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
 	ErrCloudConfigKeyReconciliationRequired = errors.New("cloud config key reconciliation required")
+	ErrCloudConfigTypeUnsupported           = errors.New("cloud config type unsupported")
+	ErrCloudConfigStatusUnsupported         = errors.New("cloud config status unsupported")
+	ErrCloudConfigValueInvalid              = errors.New("cloud config value invalid")
 	ErrCloudFunctionTriggerUnsupported      = errors.New("cloud function trigger unsupported")
 )
+
+// normalizeCloudConfigValue validates a typed value before it reaches storage
+// and returns the representation consumed by clients.
+func normalizeCloudConfigValue(configType, value string) (string, error) {
+	switch configType {
+	case "string":
+		return value, nil
+	case "number":
+		number := strings.TrimSpace(value)
+		parsed, err := strconv.ParseFloat(number, 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			return "", fmt.Errorf("%w: number", ErrCloudConfigValueInvalid)
+		}
+		return number, nil
+	case "boolean":
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "true", "1", "yes", "on":
+			return "true", nil
+		case "false", "0", "no", "off":
+			return "false", nil
+		default:
+			return "", fmt.Errorf("%w: boolean", ErrCloudConfigValueInvalid)
+		}
+	case "json":
+		if !json.Valid([]byte(value)) {
+			return "", fmt.Errorf("%w: json", ErrCloudConfigValueInvalid)
+		}
+		return value, nil
+	default:
+		return "", fmt.Errorf("%w: %s", ErrCloudConfigTypeUnsupported, configType)
+	}
+}
+
+func validateCloudConfigContract(configType, status, value string) (string, error) {
+	if configType != "string" && configType != "number" && configType != "boolean" && configType != "json" {
+		return "", fmt.Errorf("%w: %s", ErrCloudConfigTypeUnsupported, configType)
+	}
+	if status != models.CloudConfigStatusActive && status != models.CloudConfigStatusInactive {
+		return "", fmt.Errorf("%w: %s", ErrCloudConfigStatusUnsupported, status)
+	}
+	return normalizeCloudConfigValue(configType, value)
+}
+
+func validateStoredCloudConfig(item *models.CloudConfig) error {
+	_, err := validateCloudConfigContract(item.Type, item.Status, item.Value)
+	return err
+}
 
 func validateCloudFunctionTrigger(triggerType, triggerConfig string) error {
 	if triggerType != models.CloudFunctionTriggerManual || strings.TrimSpace(triggerConfig) != "" {
@@ -155,6 +208,20 @@ func (s *CloudManagementService) GetCloudConfigForUser(id, userID string) (*mode
 
 // CreateCloudConfig 创建云配置。
 func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) error {
+	if item == nil {
+		return fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
+	}
+	if item.Type == "" {
+		item.Type = "string"
+	}
+	if item.Status == "" {
+		item.Status = models.CloudConfigStatusActive
+	}
+	normalizedValue, err := validateCloudConfigContract(item.Type, item.Status, item.Value)
+	if err != nil {
+		return err
+	}
+	item.Value = normalizedValue
 	item.SetClientVisibleKey()
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, item.ClientVisibleKey, ""); err != nil {
@@ -173,6 +240,9 @@ func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) err
 
 // UpdateCloudConfig 更新云配置并重新读取。
 func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, updates map[string]interface{}) (*models.CloudConfig, error) {
+	if item == nil {
+		return nil, fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
+	}
 	updates, err := allowUpdateFields(updates, "key", "value", "type", "description", "status")
 	if err != nil {
 		return nil, err
@@ -182,8 +252,37 @@ func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, upd
 		key = updatedKey
 	}
 	status := item.Status
-	if updatedStatus, ok := updates["status"].(string); ok {
+	if rawStatus, ok := updates["status"]; ok {
+		updatedStatus, valid := rawStatus.(string)
+		if !valid {
+			return nil, fmt.Errorf("%w: status", ErrCloudConfigStatusUnsupported)
+		}
 		status = updatedStatus
+	}
+	configType := item.Type
+	if rawType, ok := updates["type"]; ok {
+		updatedType, valid := rawType.(string)
+		if !valid {
+			return nil, fmt.Errorf("%w: type", ErrCloudConfigTypeUnsupported)
+		}
+		configType = updatedType
+	}
+	value := item.Value
+	if rawValue, ok := updates["value"]; ok {
+		updatedValue, valid := rawValue.(string)
+		if !valid {
+			return nil, fmt.Errorf("%w: value", ErrCloudConfigValueInvalid)
+		}
+		value = updatedValue
+	}
+	normalizedValue, err := validateCloudConfigContract(configType, status, value)
+	if err != nil {
+		return nil, err
+	}
+	if _, hasValue := updates["value"]; hasValue {
+		updates["value"] = normalizedValue
+	} else if _, hasType := updates["type"]; hasType {
+		updates["value"] = normalizedValue
 	}
 	visibleKey := cloudConfigVisibleKey(key, status)
 	updates["client_visible_key"] = visibleKey
@@ -301,6 +400,11 @@ func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string)
 	if err := query.Order("client_visible_key ASC, id ASC").Find(&configs).Error; err != nil {
 		return nil, err
 	}
+	for index := range configs {
+		if err := validateStoredCloudConfig(&configs[index]); err != nil {
+			return nil, err
+		}
+	}
 	return configs, nil
 }
 
@@ -311,6 +415,9 @@ func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key stri
 		Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key}).
 		Order("id ASC").
 		First(&cfg).Error; err != nil {
+		return nil, err
+	}
+	if err := validateStoredCloudConfig(&cfg); err != nil {
 		return nil, err
 	}
 	return &cfg, nil

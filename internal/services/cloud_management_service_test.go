@@ -124,6 +124,46 @@ func TestCloudManagementServiceCloudConfigRejectsDuplicateVisibleKey(t *testing.
 	require.Equal(t, first.Value, stored[0].Value)
 }
 
+func TestReviewCLD020CloudConfigWritesRejectUnsupportedTypesStatusesAndValues(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	invalid := []models.CloudConfig{
+		{ID: "cfg-invalid-type", UserID: "owner-1", AppID: "app-1", Key: "invalid-type", Type: "lua", Status: models.CloudConfigStatusActive, Value: "value"},
+		{ID: "cfg-invalid-status", UserID: "owner-1", AppID: "app-1", Key: "invalid-status", Type: "string", Status: "enabled", Value: "value"},
+		{ID: "cfg-invalid-number", UserID: "owner-1", AppID: "app-1", Key: "invalid-number", Type: "number", Status: models.CloudConfigStatusActive, Value: "abc"},
+		{ID: "cfg-invalid-boolean", UserID: "owner-1", AppID: "app-1", Key: "invalid-boolean", Type: "boolean", Status: models.CloudConfigStatusActive, Value: "maybe"},
+		{ID: "cfg-invalid-json", UserID: "owner-1", AppID: "app-1", Key: "invalid-json", Type: "json", Status: models.CloudConfigStatusActive, Value: `{"missing":`},
+	}
+	for _, item := range invalid {
+		require.Error(t, service.CreateCloudConfig(&item), item.ID)
+	}
+
+	validBoolean := &models.CloudConfig{ID: "cfg-valid-boolean", UserID: "owner-1", AppID: "app-1", Key: "valid-boolean", Type: "boolean", Status: models.CloudConfigStatusActive, Value: "YES"}
+	require.NoError(t, service.CreateCloudConfig(validBoolean))
+	var stored models.CloudConfig
+	require.NoError(t, db.First(&stored, "id = ?", validBoolean.ID).Error)
+	require.Equal(t, "true", stored.Value)
+
+	_, err := service.UpdateCloudConfig(&stored, map[string]interface{}{"value": "not-a-boolean"})
+	require.Error(t, err)
+	require.NoError(t, db.First(&stored, "id = ?", validBoolean.ID).Error)
+	require.Equal(t, "true", stored.Value)
+}
+
+func TestReviewCLD020ClientCloudConfigReadsRejectLegacyMalformedValues(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	visibleKey := "legacy-invalid"
+	legacy := &models.CloudConfig{ID: "cfg-legacy-invalid", UserID: "owner-1", AppID: "app-1", Key: visibleKey, ClientVisibleKey: &visibleKey, Type: "number", Status: models.CloudConfigStatusActive, Value: "abc"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(legacy).Error)
+
+	_, err := service.ListActiveClientCloudConfigs("app-1", "")
+	require.Error(t, err)
+	_, err = service.GetActiveClientCloudConfigByKey("app-1", "legacy-invalid")
+	require.Error(t, err)
+}
+
 func TestCloudManagementServiceCloudConfigRejectsDuplicateRenameAndActivation(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
