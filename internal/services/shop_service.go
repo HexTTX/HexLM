@@ -161,8 +161,16 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		}
 	}
 	reservedProduct := *product
+	selectedChannel := selectedPaymentChannel(paymentChannels)
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if selectedChannel != nil {
+			validatedChannel, err := s.validateCheckoutPaymentChannel(tx, order, selectedChannel)
+			if err != nil {
+				return err
+			}
+			selectedChannel = validatedChannel
+		}
 		// The conditional stock update serializes checkout attempts for this product
 		// before the buyer-specific count and order creation are evaluated.
 		if err := reserveProductStock(tx, &reservedProduct, quantity); err != nil {
@@ -174,8 +182,8 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		if err := createOrderWithRetry(tx, order); err != nil {
 			return err
 		}
-		if channel := selectedPaymentChannel(paymentChannels); channel != nil {
-			if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, channel, time.Now()); err != nil {
+		if selectedChannel != nil {
+			if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, time.Now()); err != nil {
 				return err
 			}
 		}
@@ -201,6 +209,14 @@ func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Or
 	var err error
 	for attempt := 0; attempt < promotionCheckoutTransactionAttempts; attempt++ {
 		err = s.db.Transaction(func(tx *gorm.DB) error {
+			selectedChannel := selectedPaymentChannel(paymentChannels)
+			if selectedChannel != nil {
+				validatedChannel, err := s.validateCheckoutPaymentChannel(tx, order, selectedChannel)
+				if err != nil {
+					return err
+				}
+				selectedChannel = validatedChannel
+			}
 			product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
 			if err != nil {
 				return err
@@ -253,8 +269,8 @@ func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Or
 			if err := createOrderWithRetry(tx, order); err != nil {
 				return err
 			}
-			if channel := selectedPaymentChannel(paymentChannels); channel != nil {
-				if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, channel, now); err != nil {
+			if selectedChannel != nil {
+				if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, now); err != nil {
 					return err
 				}
 			}
@@ -528,6 +544,25 @@ func selectedPaymentChannel(channels []*models.PaymentChannel) *models.PaymentCh
 		return nil
 	}
 	return channels[0]
+}
+
+func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel) (*models.PaymentChannel, error) {
+	if order == nil || requested == nil || strings.TrimSpace(requested.ID) == "" {
+		return nil, ErrPaymentChannelMissing
+	}
+	var app models.App
+	if err := tx.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		return nil, ErrPaymentChannelMissing
+	}
+	var channel models.PaymentChannel
+	if err := tx.Where("id = ? AND user_id = ? AND status = ?", requested.ID, app.UserID, models.PaymentChannelStatusActive).
+		First(&channel).Error; err != nil {
+		return nil, ErrPaymentChannelMissing
+	}
+	channelID := channel.ID
+	order.PaymentChannelID = &channelID
+	order.PaymentMethod = channel.Code
+	return &channel, nil
 }
 
 func releasePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {

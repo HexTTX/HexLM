@@ -402,6 +402,7 @@ func databaseSchemaModels() []interface{} {
 		&models.PaymentChannel{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
+		&models.PaymentChannelReconciliationCase{},
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.OrderAuditLog{},

@@ -353,6 +353,23 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 25:
+		if !db.Migrator().HasTable(&models.Order{}) ||
+			!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
+			!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
+			!db.Migrator().HasColumn(&models.Order{}, "payment_method") {
+			return true
+		}
+		switch {
+		case strings.Contains(normalized, "add column payment_channel_id"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "payment_channel_id")
+		case strings.Contains(normalized, "idx_orders_payment_channel_created_status"):
+			return !db.Migrator().HasColumn(&models.Order{}, "created_at") ||
+				!db.Migrator().HasColumn(&models.Order{}, "status") ||
+				db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_channel_created_status")
+		case strings.HasPrefix(normalized, "update orders"):
+			return !db.Migrator().HasTable(&models.PaymentChannel{})
+		}
 	case 24:
 		switch {
 		case strings.Contains(normalized, "add column refund_order_key"):

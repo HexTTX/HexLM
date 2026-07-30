@@ -220,6 +220,32 @@ func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
 	require.Equal(t, 1, updatedProduct.Sold)
 }
 
+func TestShopServiceCheckoutPersistsConcreteChannelAndRejectsForeignOwnerBeforeStockWrite(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "shop-channel-app", UserID: "shop-owner-a", Name: "Channel App", Status: "active"}).Error)
+	product := &models.Product{ProductID: "shop-channel-product", AppID: "shop-channel-app", Name: "Channel Product", Type: models.ProductTypeTime, Price: 10, Stock: 2, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(product).Error)
+	validChannel := &models.PaymentChannel{ID: "shop-channel-a", UserID: "shop-owner-a", Name: "A Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive}
+	foreignChannel := &models.PaymentChannel{ID: "shop-channel-b", UserID: "shop-owner-b", Name: "B Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive}
+	require.NoError(t, db.Create([]*models.PaymentChannel{validChannel, foreignChannel}).Error)
+
+	foreignOrder := &models.Order{AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UnitPrice: product.Price, TotalAmount: product.Price, PaymentMethod: foreignChannel.Code, Status: models.OrderStatusPending, Source: "shop"}
+	require.ErrorIs(t, service.CreateOrderAndReserveProduct(foreignOrder, product, foreignChannel), ErrPaymentChannelMissing)
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("app_id = ?", product.AppID).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+	var storedProduct models.Product
+	require.NoError(t, db.First(&storedProduct, "product_id = ?", product.ProductID).Error)
+	require.Zero(t, storedProduct.Sold)
+
+	validOrder := &models.Order{AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UnitPrice: product.Price, TotalAmount: product.Price, PaymentMethod: validChannel.Code, Status: models.OrderStatusPending, Source: "shop"}
+	require.NoError(t, service.CreateOrderAndReserveProduct(validOrder, product, validChannel))
+	var paymentChannelID string
+	require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", validOrder.OrderID).Scan(&paymentChannelID).Error)
+	require.Equal(t, validChannel.ID, paymentChannelID)
+}
+
 func TestReviewFUL020CancelPendingOrderReleasesPaymentLimitReservationOnlyOnce(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
@@ -259,6 +285,7 @@ func TestReviewFUL020ShopCheckoutRollsBackOrderAndStockWhenPaymentLimitIsReserve
 
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "shop-app", UserID: "admin-shop", Name: "Shop App", Status: "active"}).Error)
 	product := &models.Product{
 		ProductID: "product-ful020-payment-limit", AppID: "shop-app", Name: "Payment Limit Product",
 		Type: models.ProductTypeTime, Price: 60, Status: models.ProductStatusActive,

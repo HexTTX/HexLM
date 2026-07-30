@@ -1153,6 +1153,14 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", "items.total_count": "渠道累计交易笔数"},
 		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", "items.total_count": "通过该渠道累计处理的订单笔数。"},
 	},
+	"/api/v1/payment/channels/reconciliation-cases": {
+		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", "items.order_no": "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", "items.reason": "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", "items.order_no": "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", "items.reason": "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
+	},
+	"/api/v1/payment/channels/reconciliation-cases/resolve": {
+		responseDescriptions: map[string]string{"message": "支付渠道对账结果"},
+		responseHelp:         map[string]string{"message": "表示历史订单已绑定所选启用渠道并完成对账。"},
+	},
 	"/api/v1/payment/channels/:id/test": {
 		responseHelp: map[string]string{"success": "为 true 表示本次配置校验和连通性测试成功。", "channel_name": "被测试渠道的展示名称。", "channel_type": "被测试渠道类型。", "channel_code": "被测试渠道的稳定代码。", "latency_ms": "本次探测耗时，单位为毫秒。", "tested_at": "服务端完成测试的时间。"},
 	},
@@ -2507,6 +2515,7 @@ func BuildApiDocs() gin.H {
 			"desc": "管理后台 `/api/v1/payment/channels` 的真实接口，用于维护支付渠道、证书和健康状态",
 			"endpoints": []gin.H{
 				endpoint("GET", "/api/v1/payment/channels", "获取支付渠道列表", "按状态和渠道类型检索支付渠道", true, mergeParams(adminAuthHeader, statusQueryParam, typeQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"chan_001","name":"微信支付","code":"wxpay","type":"online","icon":"wechat","remark":"主渠道","config":"{\"mch_id\":\"1900000109\"}","fee_rate":0.38,"fixed_fee":0,"min_amount":1,"max_amount":5000,"status":"active","sort_order":10,"health_status":"healthy","last_health_check":"2026-04-21T10:00:00Z","health_message":"连接正常","latency_ms":320,"total_amount":12880,"total_count":216,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}]}`),
+				endpoint("GET", "/api/v1/payment/channels/reconciliation-cases", "获取支付渠道待对账项", "返回历史订单中尚未明确渠道归属的待对账项", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"items":[{"id":"case_001","order_id":"order_001","order_no":"ORD202604211000000001","app_id":"app_001","payment_method":"wxpay","reason":"ambiguous","status":"pending","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}]}`),
 				endpoint("GET", "/api/v1/payment/channels/:id", "获取单个支付渠道", "根据渠道 ID 获取完整配置", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"chan_001","name":"微信支付","code":"wxpay","type":"online","icon":"wechat","remark":"主渠道","config":"{\"mch_id\":\"1900000109\"}","fee_rate":0.38,"fixed_fee":0,"min_amount":1,"max_amount":5000,"status":"active","sort_order":10,"health_status":"healthy","last_health_check":"2026-04-21T10:00:00Z","health_message":"连接正常","latency_ms":320,"total_amount":12880,"total_count":216,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:00:00Z","user_id":"admin_001"}`),
 				endpoint("POST", "/api/v1/payment/channels", "创建支付渠道", "创建新的支付渠道，未传 status 时默认为 active", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "name", "type": "string", "required": true, "desc": "渠道显示名称"},
@@ -2539,6 +2548,10 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/payment/channels/sort", "更新支付渠道排序", "批量更新支付渠道排序值", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "orders", "type": "array", "required": true, "desc": "排序数组，元素含 id 和 sort_order"},
 				}), `{"message":"排序更新成功"}`),
+				endpoint("POST", "/api/v1/payment/channels/reconciliation-cases/resolve", "处理支付渠道待对账项", "为历史订单明确选择所属支付渠道并完成对账", true, mergeParams(adminAuthHeader, []gin.H{
+					{"name": "order_id", "type": "string", "required": true, "desc": "待对账订单 ID"},
+					{"name": "channel_id", "type": "string", "required": true, "desc": "确认归属的启用支付渠道 ID"},
+				}), `{"message":"对账成功"}`),
 				endpoint("POST", "/api/v1/payment/channels/:id/test", "测试支付渠道", "校验渠道配置并尝试探测连通性", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"channel_name":"微信支付","channel_type":"online","channel_code":"wxpay","latency_ms":320,"message":"微信支付网关连接正常","tested_at":"2026-04-21T10:12:00Z"}`),
 				endpoint("GET", "/api/v1/payment/channels/:id/certs", "获取渠道证书状态", "查看支付渠道的平台证书状态；非微信渠道直接视为有效", true, mergeParams(adminAuthHeader, idPathParam), `{"channel_id":"chan_001","channel_name":"微信支付","certs":[{"serial_no":"6F1A2B3C","effective_at":"2026-04-01 00:00:00","expire_at":"2026-07-01 00:00:00","is_expired":false,"days_until_expiry":71,"downloaded_at":"2026-04-21 10:00:00"}],"has_valid_cert":true}`),
 				endpoint("POST", "/api/v1/payment/channels/:id/certs/refresh", "刷新渠道证书", "提交微信支付平台证书刷新任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"证书刷新已提交，请稍后查看状态"}`),

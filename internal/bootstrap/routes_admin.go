@@ -241,6 +241,8 @@ func registerAdminRoutes(r *gin.Engine) {
 	paymentChannels := adminAPI.Group("/payment/channels")
 	{
 		paymentChannels.GET("", api.GetPaymentChannels)
+		paymentChannels.GET("/reconciliation-cases", api.GetPaymentChannelReconciliationCases)
+		paymentChannels.POST("/reconciliation-cases/resolve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ResolvePaymentChannelReconciliationCase)
 		paymentChannels.GET("/:id", api.GetPaymentChannel)
 		paymentChannels.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreatePaymentChannel)
 		paymentChannels.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdatePaymentChannel)
@@ -284,10 +286,10 @@ func registerAdminRoutes(r *gin.Engine) {
 	// 云函数
 	cloudFunctions := adminAPI.Group("/cloud/functions")
 	{
-	cloudFunctions.GET("", api.GetCloudFunctions)
-	cloudFunctions.GET("/stats", api.GetCloudFunctionStats)
-	cloudFunctions.GET("/reconciliation-cases", api.GetCloudFunctionTriggerReconciliationCases)
-	cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
+		cloudFunctions.GET("", api.GetCloudFunctions)
+		cloudFunctions.GET("/stats", api.GetCloudFunctionStats)
+		cloudFunctions.GET("/reconciliation-cases", api.GetCloudFunctionTriggerReconciliationCases)
+		cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
 		cloudFunctions.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunction)
 		cloudFunctions.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunctionStatus)
 		cloudFunctions.POST("/:id/run", middleware.GlobalRateLimitMiddleware(5*time.Second, 10), api.RunCloudFunction)

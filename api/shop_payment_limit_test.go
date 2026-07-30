@@ -59,6 +59,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		&models.Order{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
+		&models.PaymentChannelReconciliationCase{},
 	))
 	core.DB = db
 
@@ -167,6 +168,40 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.Order{}).Where("order_no <> ?", "ORDER-PAID-LIMIT").Count(&count).Error)
 	require.Equal(t, int64(0), count)
+}
+
+func TestCreateShopOrderRejectsOutOfScopePaymentChannelsBeforeWrites(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-channel-scope",
+		AppID:     "shop-limit-app",
+		Name:      "Channel Scope Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+		Stock:     3,
+	}).Error)
+	require.NoError(t, db.Create(&[]models.PaymentChannel{
+		{ID: "channel-foreign-owner", UserID: "other-owner", Name: "Foreign", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive},
+		{ID: "channel-inactive-owner", UserID: "admin-shop-limit", Name: "Inactive", Code: "wechat", Type: "online", Status: models.PaymentChannelStatusInactive},
+	}).Error)
+
+	for _, paymentCode := range []string{"channel-foreign-owner", "channel-inactive-owner", "channel-missing"} {
+		resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+			"app_id":       "shop-limit-app",
+			"product_id":   "product-channel-scope",
+			"payment_code": paymentCode,
+		}, nil)
+		require.Equal(t, http.StatusBadRequest, resp.Code, paymentCode)
+		require.Equal(t, "支付渠道不可用", decodeJSONBody(t, resp)["error"], paymentCode)
+	}
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+	var product models.Product
+	require.NoError(t, db.First(&product, "product_id = ?", "product-channel-scope").Error)
+	require.Zero(t, product.Sold)
 }
 
 func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {

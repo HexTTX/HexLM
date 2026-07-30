@@ -244,10 +244,28 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 		Action:      "ignored",
 	}
 
-	// 获取支付渠道
+	// 获取支付渠道。新订单使用不可变 ID，旧订单只允许唯一 code 回退。
+	var app models.App
+	if err := s.db.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
+		return result
+	}
 	var channel models.PaymentChannel
-	if err := s.db.Where("id = ? OR code = ?", order.PaymentMethod, order.PaymentMethod).
-		First(&channel).Error; err != nil {
+	var channelErr error
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
+		channelErr = s.db.Where("id = ? AND user_id = ? AND status = ?", *order.PaymentChannelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error
+	} else {
+		var channels []models.PaymentChannel
+		channelErr = s.db.Where("code = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).
+			Limit(2).Find(&channels).Error
+		if channelErr == nil && len(channels) == 1 {
+			channel = channels[0]
+		} else if channelErr == nil {
+			channelErr = gorm.ErrRecordNotFound
+		}
+	}
+	if channelErr != nil {
 		result.Action = "error"
 		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
 		return result

@@ -364,22 +364,24 @@ func CreateShopOrder(c *gin.Context) {
 	}
 
 	// 创建订单
+	channelID := channel.ID
 	order := models.Order{
-		AppID:         app.AppID,
-		UserID:        "",
-		Username:      req.Username,
-		ProductID:     product.ProductID,
-		ProductName:   product.Name,
-		ProductType:   product.Type,
-		TimeValue:     product.TimeValue,
-		PointsValue:   product.PointsValue,
-		Quantity:      1,
-		UnitPrice:     product.Price,
-		TotalAmount:   finalAmount,
-		PaymentMethod: channel.Code,
-		Status:        models.OrderStatusPending,
-		Source:        "shop",
-		IP:            c.ClientIP(),
+		AppID:            app.AppID,
+		UserID:           "",
+		Username:         req.Username,
+		ProductID:        product.ProductID,
+		ProductName:      product.Name,
+		ProductType:      product.Type,
+		TimeValue:        product.TimeValue,
+		PointsValue:      product.PointsValue,
+		Quantity:         1,
+		UnitPrice:        product.Price,
+		TotalAmount:      finalAmount,
+		PaymentMethod:    channel.Code,
+		PaymentChannelID: &channelID,
+		Status:           models.OrderStatusPending,
+		Source:           "shop",
+		IP:               c.ClientIP(),
 	}
 
 	if req.PromotionID != "" {
@@ -673,6 +675,8 @@ func paymentLimitErrorMessage(err error) string {
 		return "平台已达每日限额"
 	case errors.Is(err, services.ErrPaymentChannelMissing):
 		return "支付渠道不可用"
+	case errors.Is(err, services.ErrPaymentChannelReconciliationPending):
+		return "支付渠道历史归属待对账"
 	case errors.Is(err, services.ErrPaymentChannelInvalid):
 		return "支付渠道限额配置无效"
 	default:
@@ -688,6 +692,7 @@ func writeShopPaymentLimitError(c *gin.Context, err error) bool {
 		errors.Is(err, services.ErrChannelLimitExceeded),
 		errors.Is(err, services.ErrPlatformLimitExceeded),
 		errors.Is(err, services.ErrPaymentChannelMissing),
+		errors.Is(err, services.ErrPaymentChannelReconciliationPending),
 		errors.Is(err, services.ErrPaymentChannelInvalid),
 		errors.Is(err, services.ErrPaymentAmountInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"error": paymentLimitErrorMessage(err)})

@@ -236,8 +236,11 @@ func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 	}
 
 	// 获取支付渠道配置
-	channelCode := order.PaymentMethod
-	provider, err := s.getPaymentProviderForApp(order.AppID, channelCode)
+	channelIDOrCode := order.PaymentMethod
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
+		channelIDOrCode = *order.PaymentChannelID
+	}
+	provider, err := s.getPaymentProviderForApp(order.AppID, channelIDOrCode)
 	if err != nil {
 		return s.handleRefundFailure(refund, fmt.Errorf("provider not found: %w", err))
 	}
@@ -397,8 +400,13 @@ func (s *RefundRetryService) getPaymentProviderForApp(appID, channelCode string)
 	}
 
 	var channel models.PaymentChannel
-	if err := s.db.Where("user_id = ? AND code = ? AND status = ?", appOwner.UserID, channelCode, models.PaymentChannelStatusActive).First(&channel).Error; err != nil {
-		return nil, fmt.Errorf("payment channel not found: %s", channelCode)
+	if err := s.db.Where("id = ? AND user_id = ? AND status = ?", channelCode, appOwner.UserID, models.PaymentChannelStatusActive).First(&channel).Error; err != nil {
+		var channels []models.PaymentChannel
+		if fallbackErr := s.db.Where("user_id = ? AND code = ? AND status = ?", appOwner.UserID, channelCode, models.PaymentChannelStatusActive).
+			Limit(2).Find(&channels).Error; fallbackErr != nil || len(channels) != 1 {
+			return nil, fmt.Errorf("payment channel not found: %s", channelCode)
+		}
+		channel = channels[0]
 	}
 
 	providerCode, config, err := paymentProviderConfigFromChannel(&channel)

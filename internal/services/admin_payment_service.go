@@ -1,11 +1,16 @@
 package services
 
 import (
+	"errors"
+	"time"
+
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
+
+var ErrPaymentChannelReconciliationCaseNotFound = errors.New("payment channel reconciliation case not found")
 
 // AdminPaymentChannelFilters 管理后台支付渠道筛选条件。
 type AdminPaymentChannelFilters struct {
@@ -144,6 +149,66 @@ func (s *AdminPaymentService) ListPaymentChannelsForHealth(userID string) ([]mod
 		return nil, err
 	}
 	return channels, nil
+}
+
+// ListPaymentChannelReconciliationCases lists pending historical channel mappings owned by an administrator.
+func (s *AdminPaymentService) ListPaymentChannelReconciliationCases(userID, appID string) ([]models.PaymentChannelReconciliationCase, error) {
+	if !s.db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+		return []models.PaymentChannelReconciliationCase{}, nil
+	}
+	query := s.db.Model(&models.PaymentChannelReconciliationCase{}).
+		Joins("JOIN apps ON apps.app_id = payment_channel_reconciliation_cases.app_id").
+		Where("apps.user_id = ? AND payment_channel_reconciliation_cases.status = ?", userID, models.PaymentChannelReconciliationStatusPending)
+	if appID != "" {
+		query = query.Where("payment_channel_reconciliation_cases.app_id = ?", appID)
+	}
+	var cases []models.PaymentChannelReconciliationCase
+	if err := query.Order("payment_channel_reconciliation_cases.created_at ASC, payment_channel_reconciliation_cases.case_id ASC").Find(&cases).Error; err != nil {
+		return nil, err
+	}
+	return cases, nil
+}
+
+// ResolvePaymentChannelReconciliationCase assigns a proven channel to one legacy order.
+func (s *AdminPaymentService) ResolvePaymentChannelReconciliationCase(orderID, channelID, userID string) (string, error) {
+	if orderID == "" || channelID == "" || userID == "" {
+		return "", ErrPaymentChannelReconciliationCaseNotFound
+	}
+	var appID string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var reconciliationCase models.PaymentChannelReconciliationCase
+		if err := tx.Where("order_id = ? AND status = ?", orderID, models.PaymentChannelReconciliationStatusPending).First(&reconciliationCase).Error; err != nil {
+			return ErrPaymentChannelReconciliationCaseNotFound
+		}
+		var order models.Order
+		if err := tx.Where("order_id = ? AND app_id = ?", orderID, reconciliationCase.AppID).First(&order).Error; err != nil {
+			return ErrPaymentChannelReconciliationCaseNotFound
+		}
+		appID = order.AppID
+		var app models.App
+		if err := tx.Select("user_id").Where("app_id = ? AND user_id = ?", order.AppID, userID).First(&app).Error; err != nil {
+			return ErrPaymentChannelReconciliationCaseNotFound
+		}
+		var channel models.PaymentChannel
+		if err := tx.Where("id = ? AND user_id = ? AND status = ?", channelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error; err != nil {
+			return ErrPaymentChannelReconciliationCaseNotFound
+		}
+		if err := tx.Model(&models.Order{}).Where("order_id = ? AND payment_channel_id IS NULL", orderID).
+			Update("payment_channel_id", channel.ID).Error; err != nil {
+			return err
+		}
+		resolvedAt := time.Now()
+		return tx.Model(&models.PaymentChannelReconciliationCase{}).
+			Where("case_id = ? AND status = ?", reconciliationCase.CaseID, models.PaymentChannelReconciliationStatusPending).
+			Updates(map[string]interface{}{
+				"status":              models.PaymentChannelReconciliationStatusResolved,
+				"resolved_channel_id": channel.ID,
+				"resolved_by":         userID,
+				"resolved_at":         resolvedAt,
+				"updated_at":          resolvedAt,
+			}).Error
+	})
+	return appID, err
 }
 
 // ListPromotions 查询促销活动列表。

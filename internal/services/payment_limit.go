@@ -18,15 +18,16 @@ import (
 
 // 支付限额相关错误
 var (
-	ErrAmountTooSmall                     = errors.New("支付金额低于最小限额")
-	ErrAmountTooLarge                     = errors.New("支付金额超过单笔限额")
-	ErrDailyLimitExceeded                 = errors.New("已超过每日支付限额")
-	ErrChannelLimitExceeded               = errors.New("支付渠道已达每日限额")
-	ErrPlatformLimitExceeded              = errors.New("平台已达每日限额")
-	ErrPaymentChannelMissing              = errors.New("支付渠道不存在或未启用")
-	ErrPaymentChannelInvalid              = errors.New("支付渠道限额配置无效")
-	ErrPaymentAmountInvalid               = errors.New("支付金额必须精确到分")
-	ErrPaymentLimitReservationUnavailable = errors.New("支付限额预占不存在或已失效")
+	ErrAmountTooSmall                      = errors.New("支付金额低于最小限额")
+	ErrAmountTooLarge                      = errors.New("支付金额超过单笔限额")
+	ErrDailyLimitExceeded                  = errors.New("已超过每日支付限额")
+	ErrChannelLimitExceeded                = errors.New("支付渠道已达每日限额")
+	ErrPlatformLimitExceeded               = errors.New("平台已达每日限额")
+	ErrPaymentChannelMissing               = errors.New("支付渠道不存在或未启用")
+	ErrPaymentChannelReconciliationPending = errors.New("支付渠道历史归属待对账")
+	ErrPaymentChannelInvalid               = errors.New("支付渠道限额配置无效")
+	ErrPaymentAmountInvalid                = errors.New("支付金额必须精确到分")
+	ErrPaymentLimitReservationUnavailable  = errors.New("支付限额预占不存在或已失效")
 )
 
 // PaymentLimitConfig 限额配置
@@ -83,6 +84,19 @@ func (s *PaymentLimitService) ReserveCheckout(tx *gorm.DB, order *models.Order, 
 	}
 	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
 		return ErrPaymentChannelMissing
+	}
+	if strings.TrimSpace(channel.ID) == "" {
+		return ErrPaymentChannelMissing
+	}
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != channel.ID {
+		return ErrPaymentChannelMissing
+	}
+	if order.PaymentChannelID == nil {
+		channelID := channel.ID
+		order.PaymentChannelID = &channelID
+	}
+	if err := s.ensureNoPendingChannelReconciliation(tx, channel.UserID, channel.Code, now); err != nil {
+		return err
 	}
 
 	amount, err := paymentLimitAmountFromYuan(order.TotalAmount)
@@ -288,14 +302,13 @@ func (s *PaymentLimitService) rebuildPaymentChannel(tx *gorm.DB, order *models.O
 		return nil, err
 	}
 
-	var channel models.PaymentChannel
-	err := tx.Where("id = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).
-		First(&channel).Error
-	if err == nil {
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
+		var channel models.PaymentChannel
+		if err := tx.Where("id = ? AND user_id = ? AND status = ?", *order.PaymentChannelID, app.UserID, models.PaymentChannelStatusActive).
+			First(&channel).Error; err != nil {
+			return nil, err
+		}
 		return &channel, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
 	}
 
 	var channels []models.PaymentChannel
@@ -392,6 +405,7 @@ func isPaymentLimitRecoveryConflict(err error) bool {
 		errors.Is(err, ErrChannelLimitExceeded) ||
 		errors.Is(err, ErrPlatformLimitExceeded) ||
 		errors.Is(err, ErrPaymentChannelMissing) ||
+		errors.Is(err, ErrPaymentChannelReconciliationPending) ||
 		errors.Is(err, ErrPaymentChannelInvalid) ||
 		errors.Is(err, ErrPaymentAmountInvalid)
 }
@@ -406,6 +420,8 @@ func paymentLimitRecoveryReason(err error) string {
 		return "platform_daily_limit_exceeded"
 	case errors.Is(err, ErrPaymentChannelMissing):
 		return "unresolved_payment_channel"
+	case errors.Is(err, ErrPaymentChannelReconciliationPending):
+		return "payment_channel_reconciliation_pending"
 	case errors.Is(err, ErrPaymentAmountInvalid):
 		return "invalid_payment_amount"
 	default:
@@ -593,7 +609,7 @@ func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername
 		return err
 	}
 	if channelDailyLimit > 0 {
-		channelDaily, err := s.getChannelDailyAmount(channel.Code)
+		channelDaily, err := s.getChannelDailyAmount(channel.ID, channel.UserID, channel.Code)
 		if err != nil {
 			return err
 		}
@@ -631,13 +647,15 @@ func (s *PaymentLimitService) channelMaxAmount(channel *models.PaymentChannel) f
 }
 
 func (s *PaymentLimitService) getActivePaymentChannelByCode(channelCode string) (*models.PaymentChannel, error) {
-	var channel models.PaymentChannel
+	var channels []models.PaymentChannel
 	if err := s.db.Where("code = ? AND status = ?", channelCode, models.PaymentChannelStatusActive).
-		Order("sort_order ASC, created_at DESC").
-		First(&channel).Error; err != nil {
+		Order("sort_order ASC, created_at DESC").Limit(2).Find(&channels).Error; err != nil {
 		return nil, ErrPaymentChannelMissing
 	}
-	return &channel, nil
+	if len(channels) != 1 {
+		return nil, ErrPaymentChannelMissing
+	}
+	return &channels[0], nil
 }
 
 func (s *PaymentLimitService) parseChannelDailyLimit(channel *models.PaymentChannel) (float64, error) {
@@ -716,21 +734,55 @@ func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (floa
 }
 
 // getChannelDailyAmount 获取渠道当日已支付金额
-func (s *PaymentLimitService) getChannelDailyAmount(channelCode string) (float64, error) {
+func (s *PaymentLimitService) getChannelDailyAmount(channelID, channelOwner, channelCode string) (float64, error) {
+	if err := s.ensureNoPendingChannelReconciliation(s.db, channelOwner, channelCode, time.Now()); err != nil {
+		return 0, err
+	}
 	var total float64
 	today := time.Now().Format("2006-01-02")
 	startTime, _ := time.Parse("2006-01-02", today)
 	endTime := startTime.Add(24 * time.Hour)
 
 	err := s.db.Model(&models.Order{}).
-		Where("payment_method = ? AND status IN ? AND paid_at BETWEEN ? AND ?",
-			channelCode,
+		Where("payment_channel_id = ? AND status IN ? AND paid_at BETWEEN ? AND ?",
+			channelID,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
 			startTime, endTime).
 		Select("COALESCE(SUM(total_amount), 0)").
 		Scan(&total).Error
 
 	return total, err
+}
+
+func (s *PaymentLimitService) ensureNoPendingChannelReconciliation(db *gorm.DB, channelOwner, channelCode string, now time.Time) error {
+	if db == nil || channelOwner == "" || channelCode == "" || !db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+		return nil
+	}
+	businessDate := biztime.ToBizDateStr(now)
+	startTime, err := time.ParseInLocation("2006-01-02", businessDate, now.Location())
+	if err != nil {
+		return err
+	}
+	endTime := startTime.Add(24 * time.Hour)
+	var count int64
+	err = db.Model(&models.PaymentChannelReconciliationCase{}).
+		Joins("JOIN orders ON orders.order_id = payment_channel_reconciliation_cases.order_id").
+		Joins("JOIN apps ON apps.app_id = orders.app_id").
+		Where("payment_channel_reconciliation_cases.status = ? AND apps.user_id = ? AND orders.payment_method = ? AND orders.status IN ? AND orders.paid_at BETWEEN ? AND ?",
+			models.PaymentChannelReconciliationStatusPending,
+			channelOwner,
+			channelCode,
+			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
+			startTime,
+			endTime).
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrPaymentChannelReconciliationPending
+	}
+	return nil
 }
 
 // getPlatformDailyAmount 获取平台当日已支付金额
@@ -796,8 +848,8 @@ func (s *PaymentLimitService) GetLimitInfo(userID, channelCode string) map[strin
 
 	// 渠道当日已支付
 	channelDailyLimit, _ := s.getChannelDailyLimit(channelCode)
-	if channelDailyLimit > 0 {
-		channelDaily, _ := s.getChannelDailyAmount(channelCode)
+	if channelErr == nil && channelDailyLimit > 0 {
+		channelDaily, _ := s.getChannelDailyAmount(channel.ID, channel.UserID, channel.Code)
 		info["channel_daily_used"] = channelDaily
 		info["channel_daily_limit"] = channelDailyLimit
 		info["channel_daily_remaining"] = max(0, channelDailyLimit-channelDaily)
@@ -834,20 +886,29 @@ func (s *PaymentLimitService) QueryMethodLimits(paymentMethods []string) (map[st
 	today := time.Now().Format("2006-01-02")
 	startTime, _ := time.Parse("2006-01-02", today)
 
-	// 单次 groupBy 查询所有渠道统计
 	type methodAgg struct {
-		PaymentMethod string
-		TotalAmount   float64
+		PaymentChannelID string
+		TotalAmount      float64
+	}
+	channelsByCode := make(map[string]*models.PaymentChannel, len(paymentMethods))
+	channelIDs := make([]string, 0, len(paymentMethods))
+	for _, method := range paymentMethods {
+		channel, err := s.getActivePaymentChannelByCode(method)
+		if err != nil {
+			return nil, err
+		}
+		channelsByCode[method] = channel
+		channelIDs = append(channelIDs, channel.ID)
 	}
 
 	var usageAggs []methodAgg
 	err := s.db.Model(&models.Order{}).
-		Select("payment_method, SUM(total_amount) as total_amount").
-		Where("payment_method IN ? AND status IN ? AND paid_at >= ?",
-			paymentMethods,
+		Select("payment_channel_id, SUM(total_amount) as total_amount").
+		Where("payment_channel_id IN ? AND status IN ? AND paid_at >= ?",
+			channelIDs,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
 			startTime).
-		Group("payment_method").
+		Group("payment_channel_id").
 		Scan(&usageAggs).Error
 
 	if err != nil {
@@ -857,16 +918,17 @@ func (s *PaymentLimitService) QueryMethodLimits(paymentMethods []string) (map[st
 	// 构建使用量映射
 	usageMap := make(map[string]float64)
 	for _, agg := range usageAggs {
-		usageMap[agg.PaymentMethod] = agg.TotalAmount
+		usageMap[agg.PaymentChannelID] = agg.TotalAmount
 	}
 
 	// 构建结果
 	for _, method := range paymentMethods {
-		dailyLimit, err := s.getChannelDailyLimit(method)
+		channel := channelsByCode[method]
+		dailyLimit, err := s.parseChannelDailyLimit(channel)
 		if err != nil {
 			return nil, err
 		}
-		used := usageMap[method]
+		used := usageMap[channel.ID]
 		var remaining float64
 		if dailyLimit > 0 {
 			remaining = max(0, dailyLimit-used)

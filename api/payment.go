@@ -79,6 +79,52 @@ func GetPaymentChannel(c *gin.Context) {
 	c.JSON(http.StatusOK, paymentChannelResponse(*item))
 }
 
+// GetPaymentChannelReconciliationCases lists legacy orders waiting for an explicit channel mapping.
+func GetPaymentChannelReconciliationCases(c *gin.Context) {
+	appID := c.Query("app_id")
+	if appID != "" && !verifyAppOwnership(c, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		return
+	}
+	userID, _ := getUserID(c)
+	cases, err := serviceProvider().AdminPayment().ListPaymentChannelReconciliationCases(userID, appID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取支付渠道待对账项失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": cases})
+}
+
+// ResolvePaymentChannelReconciliationCase assigns one proven channel to a legacy order.
+func ResolvePaymentChannelReconciliationCase(c *gin.Context) {
+	var req struct {
+		OrderID   string `json:"order_id"`
+		ChannelID string `json:"channel_id"`
+	}
+	if err := bindStrictJSON(c, &req); err != nil || req.OrderID == "" || req.ChannelID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	userID, _ := getUserID(c)
+	appID, err := serviceProvider().AdminPayment().ResolvePaymentChannelReconciliationCase(req.OrderID, req.ChannelID, userID)
+	if err != nil {
+		if errors.Is(err, services.ErrPaymentChannelReconciliationCaseNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "待对账项不存在或无权处理"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "处理支付渠道待对账项失败"})
+		return
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID:    appID,
+		Module:   "payment_channel",
+		Action:   "reconcile",
+		TargetID: req.OrderID,
+		Detail:   "完成历史支付渠道归属对账",
+	})
+	c.JSON(http.StatusOK, gin.H{"message": "对账成功"})
+}
+
 // CreatePaymentChannel 创建支付渠道
 func CreatePaymentChannel(c *gin.Context) {
 	var req struct {

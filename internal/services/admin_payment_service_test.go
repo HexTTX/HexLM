@@ -16,8 +16,32 @@ func setupAdminPaymentServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}))
+	require.NoError(t, db.AutoMigrate(&models.PaymentChannel{}, &models.Promotion{}, &models.App{}, &models.Order{}, &models.PaymentChannelReconciliationCase{}))
 	return db
+}
+
+func TestAdminPaymentServiceResolvesPaymentChannelReconciliationCaseForOwner(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "reconcile-app", UserID: "owner-1", Name: "Reconcile App"}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "reconcile-channel", UserID: "owner-1", Code: "alipay", Name: "Alipay", Type: "online", Status: models.PaymentChannelStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "reconcile-order", OrderNo: "RECONCILE-ORDER", AppID: "reconcile-app", PaymentMethod: "alipay", Status: models.OrderStatusPaid}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{CaseID: "reconcile-case", OrderID: "reconcile-order", OrderNo: "RECONCILE-ORDER", AppID: "reconcile-app", PaymentMethod: "alipay", Reason: "ambiguous", Status: models.PaymentChannelReconciliationStatusPending}).Error)
+
+	cases, err := service.ListPaymentChannelReconciliationCases("owner-1", "")
+	require.NoError(t, err)
+	require.Len(t, cases, 1)
+	appID, err := service.ResolvePaymentChannelReconciliationCase("reconcile-order", "reconcile-channel", "owner-1")
+	require.NoError(t, err)
+	require.Equal(t, "reconcile-app", appID)
+
+	var order models.Order
+	require.NoError(t, db.First(&order, "order_id = ?", "reconcile-order").Error)
+	require.NotNil(t, order.PaymentChannelID)
+	require.Equal(t, "reconcile-channel", *order.PaymentChannelID)
+	var reconciliationCase models.PaymentChannelReconciliationCase
+	require.NoError(t, db.First(&reconciliationCase, "case_id = ?", "reconcile-case").Error)
+	require.Equal(t, models.PaymentChannelReconciliationStatusResolved, reconciliationCase.Status)
 }
 
 func TestAdminPaymentServiceListCreateAndGetPaymentChannels(t *testing.T) {

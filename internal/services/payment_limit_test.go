@@ -23,6 +23,7 @@ func setupPaymentLimitTestDB(t *testing.T) *gorm.DB {
 		&models.PaymentChannel{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
+		&models.PaymentChannelReconciliationCase{},
 	))
 	return db
 }
@@ -90,32 +91,46 @@ func TestReviewFUL020RebuildCurrentBusinessDayReservationsBlocksOnlyUnrecoverabl
 
 func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, status string, amount float64, paidAt *time.Time) {
 	t.Helper()
+	var channel models.PaymentChannel
+	_ = db.Where("code = ? AND status = ?", method, models.PaymentChannelStatusActive).First(&channel).Error
+	var channelID *string
+	if channel.ID != "" {
+		channelID = &channel.ID
+	}
 
 	require.NoError(t, db.Create(&models.Order{
-		OrderID:       orderID,
-		OrderNo:       orderID,
-		AppID:         "app-payment-limit",
-		UserID:        userID,
-		PaymentMethod: method,
-		Status:        status,
-		TotalAmount:   amount,
-		PaidAt:        paidAt,
+		OrderID:          orderID,
+		OrderNo:          orderID,
+		AppID:            "app-payment-limit",
+		UserID:           userID,
+		PaymentMethod:    method,
+		PaymentChannelID: channelID,
+		Status:           status,
+		TotalAmount:      amount,
+		PaidAt:           paidAt,
 	}).Error)
 }
 
 func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, method, status string, amount float64, paidAt *time.Time) {
 	t.Helper()
+	var channel models.PaymentChannel
+	_ = db.Where("code = ? AND status = ?", method, models.PaymentChannelStatusActive).First(&channel).Error
+	var channelID *string
+	if channel.ID != "" {
+		channelID = &channel.ID
+	}
 
 	require.NoError(t, db.Create(&models.Order{
-		OrderID:       orderID,
-		OrderNo:       orderID,
-		AppID:         "app-payment-limit",
-		Username:      username,
-		PaymentMethod: method,
-		Status:        status,
-		TotalAmount:   amount,
-		PaidAt:        paidAt,
-		Source:        "shop",
+		OrderID:          orderID,
+		OrderNo:          orderID,
+		AppID:            "app-payment-limit",
+		Username:         username,
+		PaymentMethod:    method,
+		PaymentChannelID: channelID,
+		Status:           status,
+		TotalAmount:      amount,
+		PaidAt:           paidAt,
+		Source:           "shop",
 	}).Error)
 }
 
@@ -196,6 +211,65 @@ func TestPaymentLimitServiceCheckLimitForChannelAndBuyerUsesUsername(t *testing.
 
 	require.ErrorIs(t, service.CheckLimitForChannelAndBuyer("", "buyer-name", &channel, 40), ErrDailyLimitExceeded)
 	require.NoError(t, service.CheckLimitForChannelAndBuyer("", "other-buyer", &channel, 40))
+}
+
+func TestPaymentLimitServiceCheckLimitForChannelScopesDailyAmountByChannelID(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	channels := []models.PaymentChannel{
+		{ID: "channel-tenant-a-alipay", UserID: "tenant-a", Name: "A Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, Config: `{"channel_daily_limit":100}`},
+		{ID: "channel-tenant-b-alipay", UserID: "tenant-b", Name: "B Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, Config: `{"channel_daily_limit":100}`},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-tenant-b-alipay",
+		OrderNo:       "order-tenant-b-alipay",
+		AppID:         "app-tenant-b",
+		PaymentMethod: "alipay",
+		Status:        models.OrderStatusPaid,
+		TotalAmount:   90,
+		PaidAt:        &now,
+	}).Error)
+	require.NoError(t, db.Exec("UPDATE orders SET payment_channel_id = ? WHERE order_id = ?", "channel-tenant-b-alipay", "order-tenant-b-alipay").Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{MinAmount: 1, MaxAmount: 100, ChannelDailyLimit: 100}, db)
+	require.NoError(t, service.CheckLimitForChannelAndBuyer("", "buyer-a", &channels[0], 20))
+}
+
+func TestPaymentLimitServicePendingReconciliationIsScopedToChannelOwner(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	require.NoError(t, db.Create(&[]models.App{
+		{AppID: "app-reconcile-owner-a", UserID: "owner-reconcile-a", Name: "Owner A"},
+		{AppID: "app-reconcile-owner-b", UserID: "owner-reconcile-b", Name: "Owner B"},
+	}).Error)
+	channels := []models.PaymentChannel{
+		{ID: "channel-reconcile-owner-a", UserID: "owner-reconcile-a", Name: "A Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, Config: `{"channel_daily_limit":100}`},
+		{ID: "channel-reconcile-owner-b", UserID: "owner-reconcile-b", Name: "B Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, Config: `{"channel_daily_limit":100}`},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-reconcile-owner-b",
+		OrderNo:       "order-reconcile-owner-b",
+		AppID:         "app-reconcile-owner-b",
+		PaymentMethod: "alipay",
+		Status:        models.OrderStatusPaid,
+		TotalAmount:   90,
+		PaidAt:        &now,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{
+		CaseID:        "case-reconcile-owner-b",
+		OrderID:       "order-reconcile-owner-b",
+		OrderNo:       "order-reconcile-owner-b",
+		AppID:         "app-reconcile-owner-b",
+		PaymentMethod: "alipay",
+		Reason:        "ambiguous",
+		Status:        models.PaymentChannelReconciliationStatusPending,
+	}).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{MinAmount: 1, MaxAmount: 100}, db)
+	require.NoError(t, service.CheckLimitForChannelAndBuyer("", "buyer-a", &channels[0], 20))
+	require.ErrorIs(t, service.CheckLimitForChannelAndBuyer("", "buyer-b", &channels[1], 20), ErrPaymentChannelReconciliationPending)
 }
 
 func TestReviewFUL020PublicShopCheckoutsReserveBuyerChannelAndPlatformDailyLimits(t *testing.T) {
@@ -314,8 +388,6 @@ func TestPaymentLimitServiceQueryMethodLimits(t *testing.T) {
 func TestPaymentLimitServiceQueryMethodLimitsUsesChannelConfig(t *testing.T) {
 	db := setupPaymentLimitTestDB(t)
 	now := time.Now()
-	seedPaymentLimitOrder(t, db, "order-alipay-config", "user-1", "alipay", models.OrderStatusPaid, 30, &now)
-	seedPaymentLimitOrder(t, db, "order-wechat-config", "user-2", "wechat", models.OrderStatusPaid, 80, &now)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:        "channel-alipay",
 		Name:      "Alipay",
@@ -336,6 +408,8 @@ func TestPaymentLimitServiceQueryMethodLimitsUsesChannelConfig(t *testing.T) {
 		Config:    `{"channel_daily_limit":90}`,
 		UserID:    "admin-payment-limit",
 	}).Error)
+	seedPaymentLimitOrder(t, db, "order-alipay-config", "user-1", "alipay", models.OrderStatusPaid, 30, &now)
+	seedPaymentLimitOrder(t, db, "order-wechat-config", "user-2", "wechat", models.OrderStatusPaid, 80, &now)
 
 	service := NewPaymentLimitService(PaymentLimitConfig{ChannelDailyLimit: 100}, db)
 

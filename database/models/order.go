@@ -10,7 +10,7 @@ import (
 // Order 订单
 type Order struct {
 	OrderID   string         `gorm:"primaryKey;type:varchar(36);column:order_id" json:"id"`
-	CreatedAt time.Time      `gorm:"column:created_at;index:idx_orders_status_created_at,priority:2" json:"created_at"`
+	CreatedAt time.Time      `gorm:"column:created_at;index:idx_orders_status_created_at,priority:2;index:idx_orders_payment_channel_created_status,priority:2" json:"created_at"`
 	UpdatedAt time.Time      `gorm:"column:updated_at" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index;column:deleted_at" json:"-"`
 
@@ -38,11 +38,12 @@ type Order struct {
 	DiscountAmount float64 `gorm:"type:decimal(10,2);default:0;column:discount_amount" json:"discount_amount"`
 
 	// 支付
-	PaymentMethod string `gorm:"size:20;column:payment_method" json:"payment_method"`
-	PaymentNo     string `gorm:"size:64;column:payment_no" json:"payment_no"`
+	PaymentMethod    string  `gorm:"size:20;column:payment_method" json:"payment_method"`
+	PaymentChannelID *string `gorm:"index:idx_orders_payment_channel_created_status,priority:1;type:varchar(36);column:payment_channel_id" json:"payment_channel_id,omitempty"`
+	PaymentNo        string  `gorm:"size:64;column:payment_no" json:"payment_no"`
 
 	// 状态: pending, paid, delivered, completed, refunding, refunded, cancelled
-	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_orders_status_created_at,priority:1" json:"status"`
+	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_orders_status_created_at,priority:1;index:idx_orders_payment_channel_created_status,priority:3" json:"status"`
 
 	// 时间戳
 	PaidAt      *time.Time `gorm:"column:paid_at" json:"paid_at"`

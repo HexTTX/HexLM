@@ -30,7 +30,7 @@ func setupPaymentAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.PaymentChannel{}, &models.Promotion{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.PaymentChannel{}, &models.Promotion{}, &models.Order{}, &models.PaymentChannelReconciliationCase{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -86,6 +86,81 @@ func TestCreateAndListPaymentChannelsUsesCurrentUserScope(t *testing.T) {
 	item := items[0].(map[string]any)
 	require.Equal(t, "Manual Channel", item["name"])
 	require.Equal(t, "owner-payment", item["user_id"])
+}
+
+func TestPaymentChannelReconciliationAPIEnforcesOwnershipAndAuditsResolution(t *testing.T) {
+	db := setupPaymentAPITestEnv(t)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "app-reconcile-owned", UserID: "owner-payment", Name: "Owned App"},
+		{AppID: "app-reconcile-other", UserID: "owner-other", Name: "Other App"},
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{
+		ID:     "channel-reconcile-owned",
+		UserID: "owner-payment",
+		Name:   "Owned Channel",
+		Code:   "alipay",
+		Type:   "online",
+		Status: models.PaymentChannelStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:       "order-reconcile-api",
+		OrderNo:       "ORDER-RECONCILE-API",
+		AppID:         "app-reconcile-owned",
+		PaymentMethod: "alipay",
+		Status:        models.OrderStatusPaid,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{
+		CaseID:        "case-reconcile-api",
+		OrderID:       "order-reconcile-api",
+		OrderNo:       "ORDER-RECONCILE-API",
+		AppID:         "app-reconcile-owned",
+		PaymentMethod: "alipay",
+		Reason:        "ambiguous",
+		Status:        models.PaymentChannelReconciliationStatusPending,
+	}).Error)
+
+	listResp := invokeJSONHandler(t, GetPaymentChannelReconciliationCases, http.MethodGet, "/api/v1/payment/channels/reconciliation-cases?app_id=app-reconcile-owned", nil,
+		withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	items := decodeJSONBody(t, listResp)["items"].([]any)
+	require.Len(t, items, 1)
+
+	forbiddenListResp := invokeJSONHandler(t, GetPaymentChannelReconciliationCases, http.MethodGet, "/api/v1/payment/channels/reconciliation-cases?app_id=app-reconcile-owned", nil,
+		withPaymentAPIUser("owner-other"))
+	require.Equal(t, http.StatusForbidden, forbiddenListResp.Code)
+
+	forbiddenResolveResp := invokeJSONHandler(t, ResolvePaymentChannelReconciliationCase, http.MethodPost, "/api/v1/payment/channels/reconciliation-cases/resolve", map[string]any{
+		"order_id":   "order-reconcile-api",
+		"channel_id": "channel-reconcile-owned",
+	}, withPaymentAPIUser("owner-other"))
+	require.Equal(t, http.StatusNotFound, forbiddenResolveResp.Code)
+
+	resolveResp := invokeJSONHandler(t, ResolvePaymentChannelReconciliationCase, http.MethodPost, "/api/v1/payment/channels/reconciliation-cases/resolve", map[string]any{
+		"order_id":   "order-reconcile-api",
+		"channel_id": "channel-reconcile-owned",
+	}, withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, resolveResp.Code)
+	require.Equal(t, "对账成功", decodeJSONBody(t, resolveResp)["message"])
+
+	var order models.Order
+	require.NoError(t, db.First(&order, "order_id = ?", "order-reconcile-api").Error)
+	require.NotNil(t, order.PaymentChannelID)
+	require.Equal(t, "channel-reconcile-owned", *order.PaymentChannelID)
+	var reconciliationCase models.PaymentChannelReconciliationCase
+	require.NoError(t, db.First(&reconciliationCase, "case_id = ?", "case-reconcile-api").Error)
+	require.Equal(t, models.PaymentChannelReconciliationStatusResolved, reconciliationCase.Status)
+	require.NotNil(t, reconciliationCase.ResolvedBy)
+	require.Equal(t, "owner-payment", *reconciliationCase.ResolvedBy)
+
+	var audit models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ? AND success = ?", "payment_channel", "reconcile", "order-reconcile-api", true).First(&audit).Error)
+	require.Equal(t, "app-reconcile-owned", audit.AppID)
+	require.Equal(t, "owner-payment", audit.UserID)
+
+	listAfterResolveResp := invokeJSONHandler(t, GetPaymentChannelReconciliationCases, http.MethodGet, "/api/v1/payment/channels/reconciliation-cases?app_id=app-reconcile-owned", nil,
+		withPaymentAPIUser("owner-payment"))
+	require.Equal(t, http.StatusOK, listAfterResolveResp.Code)
+	require.Empty(t, decodeJSONBody(t, listAfterResolveResp)["items"])
 }
 
 func TestPaymentChannelAPIResponsesRedactConfiguredSecrets(t *testing.T) {

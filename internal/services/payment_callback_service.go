@@ -26,9 +26,7 @@ func NewPaymentCallbackService(db ...*gorm.DB) *PaymentCallbackService {
 
 // GetAlipayChannelConfig 获取支付宝渠道配置。支持 ID 或 code 查询。
 func (s *PaymentCallbackService) GetAlipayChannelConfig(idOrCode string) (*payment.AlipayConfig, error) {
-	var channel models.PaymentChannel
-	err := s.db.Where("(id = ? OR code = ?) AND status = ?",
-		idOrCode, idOrCode, models.PaymentChannelStatusActive).First(&channel).Error
+	channel, err := s.resolveActivePaymentChannel(idOrCode)
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +44,7 @@ func (s *PaymentCallbackService) GetAlipayChannelConfig(idOrCode string) (*payme
 
 // GetWxpayChannelConfig 获取微信支付渠道配置。支持 ID 或 code 查询。
 func (s *PaymentCallbackService) GetWxpayChannelConfig(idOrCode string) (*payment.WxpayConfig, error) {
-	var channel models.PaymentChannel
-	err := s.db.Where("(id = ? OR code = ?) AND status = ?",
-		idOrCode, idOrCode, models.PaymentChannelStatusActive).First(&channel).Error
+	channel, err := s.resolveActivePaymentChannel(idOrCode)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +58,22 @@ func (s *PaymentCallbackService) GetWxpayChannelConfig(idOrCode string) (*paymen
 	}
 
 	return config, nil
+}
+
+func (s *PaymentCallbackService) resolveActivePaymentChannel(idOrCode string) (*models.PaymentChannel, error) {
+	var channel models.PaymentChannel
+	if err := s.db.Where("id = ? AND status = ?", idOrCode, models.PaymentChannelStatusActive).First(&channel).Error; err == nil {
+		return &channel, nil
+	}
+	var channels []models.PaymentChannel
+	if err := s.db.Where("code = ? AND status = ?", idOrCode, models.PaymentChannelStatusActive).
+		Order("sort_order ASC, created_at DESC").Limit(2).Find(&channels).Error; err != nil || len(channels) != 1 {
+		if err != nil {
+			return nil, err
+		}
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &channels[0], nil
 }
 
 // HandlePaymentSuccess 处理支付成功通知。
