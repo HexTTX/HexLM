@@ -163,6 +163,7 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 
 func (s *RefundRetryService) retryableRefunds(now, leaseExpiredAt time.Time) ([]models.Refund, error) {
 	queries := []*gorm.DB{
+		s.db.Where("status = ? AND retry_count < max_retry", models.RefundStatusPending),
 		s.db.Where("status = ? AND next_retry_at <= ? AND retry_count < max_retry", models.RefundStatusFailed, now),
 		s.db.Where("status = ? AND updated_at <= ? AND retry_count < max_retry", models.RefundStatusProcessing, leaseExpiredAt),
 	}
@@ -201,8 +202,8 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.Refund{}).
-			Where("refund_id = ? AND retry_count < max_retry AND ((status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
-				refundID, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
+			Where("refund_id = ? AND retry_count < max_retry AND (status = ? OR (status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
+				refundID, models.RefundStatusPending, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
 			Updates(map[string]interface{}{
 				"status":           models.RefundStatusProcessing,
 				"retry_count":      gorm.Expr("retry_count + ?", 1),
