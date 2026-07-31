@@ -67,6 +67,8 @@ type paymentLimitScope struct {
 	limit     Amount
 }
 
+const paymentLimitOrderIDPredicate = "order_id = ?"
+
 // NewPaymentLimitService 创建限额服务
 func NewPaymentLimitService(config PaymentLimitConfig, db ...*gorm.DB) *PaymentLimitService {
 	return &PaymentLimitService{config: config, db: selectServiceDB(db...)}
@@ -168,7 +170,7 @@ func (s *PaymentLimitService) SettleReservation(tx *gorm.DB, order *models.Order
 	if result.RowsAffected == 0 {
 		return false, ErrPaymentLimitReservationUnavailable
 	}
-	if err := tx.Where("order_id = ?", order.OrderID).First(&reservation).Error; err != nil {
+	if err := tx.Where(paymentLimitOrderIDPredicate, order.OrderID).First(&reservation).Error; err != nil {
 		return false, err
 	}
 	if reservation.AmountFen <= 0 {
@@ -217,7 +219,7 @@ func (s *PaymentLimitService) ReleaseReservation(tx *gorm.DB, order *models.Orde
 	if result.RowsAffected == 0 {
 		return false, nil
 	}
-	if err := tx.Where("order_id = ?", order.OrderID).First(&reservation).Error; err != nil {
+	if err := tx.Where(paymentLimitOrderIDPredicate, order.OrderID).First(&reservation).Error; err != nil {
 		return false, err
 	}
 	for _, scope := range reservationScopes(reservation) {
@@ -280,7 +282,7 @@ func (s *PaymentLimitService) RebuildCurrentBusinessDayReservations(now time.Tim
 func (s *PaymentLimitService) rebuildOrderReservation(order *models.Order, now time.Time) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var existingCount int64
-		if err := tx.Model(&models.PaymentLimitReservation{}).Where("order_id = ?", order.OrderID).Count(&existingCount).Error; err != nil {
+		if err := tx.Model(&models.PaymentLimitReservation{}).Where(paymentLimitOrderIDPredicate, order.OrderID).Count(&existingCount).Error; err != nil {
 			return err
 		}
 		if existingCount > 0 {
