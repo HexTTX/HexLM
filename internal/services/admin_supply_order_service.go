@@ -79,6 +79,8 @@ type AdminSupplyOrderService struct {
 	db *gorm.DB
 }
 
+const supplyOrderIDPredicate = "supply_order_id = ?"
+
 // NewAdminSupplyOrderService 创建管理后台供货订单服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewAdminSupplyOrderService(db ...*gorm.DB) *AdminSupplyOrderService {
 	selectedDB := selectServiceDB(db...)
@@ -287,7 +289,7 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 	cards := make([]string, order.Quantity)
 	processErr := s.db.Transaction(func(tx *gorm.DB) error {
 		claim := tx.Model(&models.SupplyOrder{}).
-			Where("supply_order_id = ? AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
+			Where(supplyOrderIDPredicate+" AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
 			Update("status", models.SupplyOrderStatusProcessing)
 		if claim.Error != nil {
 			return claim.Error
@@ -419,7 +421,7 @@ func claimSupplyOrderCancellation(tx *gorm.DB, order *models.SupplyOrder, userID
 	claimQuery := tx.Model(&models.SupplyOrder{}).
 		Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, userID, models.SupplyOrderStatusPending)
 	if order.ID != 0 {
-		claimQuery = claimQuery.Where("supply_order_id = ?", order.ID)
+		claimQuery = claimQuery.Where(supplyOrderIDPredicate, order.ID)
 	}
 
 	claim := claimQuery.Update("status", models.SupplyOrderStatusFailed)
@@ -479,7 +481,7 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 	deleteQuery := s.db.Model(&models.SupplyOrder{}).
 		Where("order_id = ? AND status IN ?", order.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed})
 	if order.ID != 0 {
-		deleteQuery = deleteQuery.Where("supply_order_id = ?", order.ID)
+		deleteQuery = deleteQuery.Where(supplyOrderIDPredicate, order.ID)
 	}
 	result := deleteQuery.Delete(&models.SupplyOrder{})
 	if result.Error != nil {
@@ -507,7 +509,7 @@ func (s *AdminSupplyOrderService) RetrySupplyOrder(order *models.SupplyOrder) er
 		retryQuery := tx.Model(&models.SupplyOrder{}).
 			Where("order_id = ? AND status = ?", order.OrderNo, models.SupplyOrderStatusFailed)
 		if order.ID != 0 {
-			retryQuery = retryQuery.Where("supply_order_id = ?", order.ID)
+			retryQuery = retryQuery.Where(supplyOrderIDPredicate, order.ID)
 		}
 		result := retryQuery.Update("status", models.SupplyOrderStatusPending)
 		if result.Error != nil {
