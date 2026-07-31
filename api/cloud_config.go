@@ -17,6 +17,8 @@ import (
 
 // ========== 云配置 ==========
 
+const cloudConfigPendingConflictMessage = "此配置键存在待处理的历史冲突"
+
 // CloudConfigListResponse 云配置列表响应
 type CloudConfigListResponse struct {
 	Total int64                `json:"total"`
@@ -168,7 +170,7 @@ func CreateCloudConfig(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
-			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			c.JSON(http.StatusConflict, gin.H{"error": cloudConfigPendingConflictMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
@@ -219,7 +221,7 @@ func UpdateCloudConfig(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
-			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			c.JSON(http.StatusConflict, gin.H{"error": cloudConfigPendingConflictMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
@@ -296,7 +298,7 @@ func DeleteCloudConfig(c *gin.Context) {
 
 	if err := cloudService.DeleteCloudConfig(item); err != nil {
 		if errors.Is(err, services.ErrCloudConfigKeyReconciliationRequired) {
-			c.JSON(http.StatusConflict, gin.H{"error": "此配置键存在待处理的历史冲突"})
+			c.JSON(http.StatusConflict, gin.H{"error": cloudConfigPendingConflictMessage})
 			return
 		}
 		recordAdminOperation(c, adminOperationAuditInput{
