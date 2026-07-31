@@ -50,6 +50,8 @@ type RefundRetryService struct {
 	db *gorm.DB
 }
 
+const refundIDPredicate = "refund_id = ?"
+
 // NewRefundRetryService 创建退款重试服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
 	return &RefundRetryService{db: selectServiceDB(db...)}
@@ -217,7 +219,7 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 			return nil
 		}
 
-		return tx.Where("refund_id = ?", refundID).First(&claimed).Error
+		return tx.Where(refundIDPredicate, refundID).First(&claimed).Error
 	})
 	if err != nil {
 		return nil, err
@@ -296,7 +298,7 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 // handleRefundSuccess 处理退款成功
 func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *payment.RefundResponse) error {
 	var current models.Refund
-	if err := s.db.Where("refund_id = ?", refund.RefundID).First(&current).Error; err != nil {
+	if err := s.db.Where(refundIDPredicate, refund.RefundID).First(&current).Error; err != nil {
 		return err
 	}
 	if current.Status == models.RefundStatusSuccess {
@@ -570,7 +572,7 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 	var completed models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var refund models.Refund
-		if err := tx.Where("refund_id = ?", refundID).First(&refund).Error; err != nil {
+		if err := tx.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrRefundRecordRequired
 			}
@@ -684,7 +686,7 @@ func ManualRetryRefund(refundID string) error {
 // ManualRetryRefund 手动重试退款。
 func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	var refund models.Refund
-	if err := s.db.Where("refund_id = ?", refundID).First(&refund).Error; err != nil {
+	if err := s.db.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
 		return err
 	}
 
