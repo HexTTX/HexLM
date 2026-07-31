@@ -76,20 +76,8 @@ func NewPaymentLimitService(config PaymentLimitConfig, db ...*gorm.DB) *PaymentL
 // transaction. The order must be created in that same transaction so a failed
 // condition update rolls back stock, promotion, order, and buckets together.
 func (s *PaymentLimitService) ReserveCheckout(tx *gorm.DB, order *models.Order, channel *models.PaymentChannel, now time.Time) error {
-	if tx == nil {
-		return errors.New("payment limit reservation requires a transaction")
-	}
-	if order == nil || order.OrderID == "" || order.OrderNo == "" {
-		return errors.New("payment limit reservation requires a persisted order identity")
-	}
-	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
-		return ErrPaymentChannelMissing
-	}
-	if strings.TrimSpace(channel.ID) == "" {
-		return ErrPaymentChannelMissing
-	}
-	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != channel.ID {
-		return ErrPaymentChannelMissing
+	if err := validateCheckoutReservationInputs(tx, order, channel); err != nil {
+		return err
 	}
 	if order.PaymentChannelID == nil {
 		channelID := channel.ID
@@ -112,6 +100,29 @@ func (s *PaymentLimitService) ReserveCheckout(tx *gorm.DB, order *models.Order, 
 	if err != nil {
 		return err
 	}
+	return s.persistCheckoutReservation(tx, order, businessDate, scopes, amount, now)
+}
+
+func validateCheckoutReservationInputs(tx *gorm.DB, order *models.Order, channel *models.PaymentChannel) error {
+	if tx == nil {
+		return errors.New("payment limit reservation requires a transaction")
+	}
+	if order == nil || order.OrderID == "" || order.OrderNo == "" {
+		return errors.New("payment limit reservation requires a persisted order identity")
+	}
+	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
+		return ErrPaymentChannelMissing
+	}
+	if strings.TrimSpace(channel.ID) == "" {
+		return ErrPaymentChannelMissing
+	}
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != channel.ID {
+		return ErrPaymentChannelMissing
+	}
+	return nil
+}
+
+func (s *PaymentLimitService) persistCheckoutReservation(tx *gorm.DB, order *models.Order, businessDate string, scopes []paymentLimitScope, amount Amount, now time.Time) error {
 	for _, scope := range scopes {
 		if err := s.reserveScope(tx, businessDate, scope, amount, now); err != nil {
 			return err
