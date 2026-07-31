@@ -18,5 +18,7 @@ func configureCloudFunctionWorkerMemoryLimit(limitBytes int) error {
 }
 
 func limitCloudFunctionWorkerProcess(_ *os.Process, _ int) (func(), error) {
-	return func() {}, nil
+	return func() {
+		// RLIMIT_DATA is applied in the worker process; the parent owns no limiter resource to release.
+	}, nil
 }
