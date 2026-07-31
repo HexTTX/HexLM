@@ -181,7 +181,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
     <div class="flex flex-col h-full">
         <div data-testid="payment-channel-add-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 步骤1: 选择渠道类型 -->
-        <Card class="shadow-none border-muted">
+        <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center space-x-2">
@@ -208,7 +208,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
         </Card>
 
         <!-- 步骤2: 基本配置 -->
-        <Card v-if="selectedType" class="shadow-none border-muted animate-in slide-in-from-bottom-2 duration-300">
+        <Card v-if="selectedType" class="app-content-panel shadow-none border-muted animate-in slide-in-from-bottom-2 duration-300">
             <CardContent class="p-4">
                 <div class="flex items-center space-x-2 mb-4">
                     <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">2</div>
@@ -262,7 +262,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
         </Card>
 
         <!-- 步骤3: 渠道配置 -->
-        <Card v-if="selectedType" class="shadow-none border-muted animate-in slide-in-from-bottom-2 duration-300">
+        <Card v-if="selectedType" class="app-content-panel shadow-none border-muted animate-in slide-in-from-bottom-2 duration-300">
             <CardContent class="p-4">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center space-x-2">

@@ -1118,7 +1118,7 @@ const exportCards = async () => {
                 @retry="refreshCards"
             />
 
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-0">
                 <ListEmptyState v-if="cards.length === 0" :icon="CreditCard" message="未找到匹配的卡密" compact />
                 <div v-else ref="cardListRowsRef" data-testid="card-list-rows" class="divide-y">

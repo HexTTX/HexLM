@@ -523,7 +523,7 @@ const showHelp = () => {
                 @retry="refreshData"
             />
 
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-0">
                     <div ref="sessionDesktopGridContainerRef" data-testid="session-desktop-grid-container">
                     <div

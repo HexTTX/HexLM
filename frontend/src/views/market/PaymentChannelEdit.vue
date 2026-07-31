@@ -310,7 +310,7 @@ watch(() => route.params.id, (newId) => {
     <div class="flex flex-col h-full">
         <div data-testid="payment-channel-edit-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
             <!-- 渠道类型显示 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center space-x-3">
@@ -339,7 +339,7 @@ watch(() => route.params.id, (newId) => {
             </Card>
 
             <!-- 基本配置 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center space-x-2 mb-4">
                         <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</div>
@@ -433,7 +433,7 @@ watch(() => route.params.id, (newId) => {
             </Card>
 
             <!-- 渠道密钥配置 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">
@@ -484,7 +484,7 @@ watch(() => route.params.id, (newId) => {
             </Card>
 
             <!-- 平台证书状态（仅微信支付） -->
-            <Card v-if="form.code === 'wxpay' || form.code === 'wechat'" class="shadow-none border-muted">
+            <Card v-if="form.code === 'wxpay' || form.code === 'wechat'" class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center space-x-2">

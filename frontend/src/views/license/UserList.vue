@@ -858,7 +858,7 @@ const exportUsers = async () => {
                 @retry="refreshUsers"
             />
 
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-0">
                 <ListEmptyState v-if="users.length === 0" :icon="Users" message="未找到匹配的用户" compact />
                 <div v-else class="divide-y">

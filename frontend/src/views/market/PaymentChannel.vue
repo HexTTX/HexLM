@@ -439,7 +439,7 @@ const showHelp = () => {
                 @retry="refreshChannels"
             />
 
-            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="app-content-panel hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div v-for="channel in channels" :key="channel.id" data-testid="payment-channel-desktop-row" class="hidden items-center sm:grid sm:grid-cols-[minmax(0,1.5fr)_90px_120px_90px_76px_112px] sm:py-0">

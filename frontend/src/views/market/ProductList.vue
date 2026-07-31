@@ -520,7 +520,7 @@ const showHelp = () => {
                 @retry="refreshProducts"
             />
 
-            <Card v-if="isDesktopListViewport" class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" class="app-content-panel hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div

@@ -113,7 +113,7 @@
           <div v-if="expandedMobileOrderId === order.id" class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span class="truncate">来源 {{ getOrderSourceLabel(order.source) }}</span><span class="truncate text-right">{{ formatDateTime(order.created_at) }}</span><span v-if="(order.discount ?? order.discount_amount ?? 0) > 0" class="text-green-500">优惠 ¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</span></div>
         </div>
       </div>
-      <div v-if="isDesktopListViewport" class="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
+      <div v-if="isDesktopListViewport" class="app-content-panel hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
         <div ref="orderDesktopGridContainerRef" data-testid="order-desktop-grid-container" class="divide-y">
         <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" :style="orderDesktopGridStyle" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
           <div class="min-w-0 px-3 py-2"><p class="truncate font-mono text-sm font-semibold text-foreground">{{ order.order_no }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ getOrderSourceLabel(order.source) }}</p></div>
