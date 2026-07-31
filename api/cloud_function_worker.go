@@ -155,7 +155,9 @@ func acquireCloudFunctionTestWorker(ctx context.Context) (func(), error) {
 	}
 	base := strings.ToLower(filepath.Base(executable))
 	if !strings.HasSuffix(base, ".test") && !strings.HasSuffix(base, ".test.exe") {
-		return func() {}, nil
+		return func() {
+			// Production workers bypass the test-only gate, so this callback has no token to release.
+		}, nil
 	}
 	select {
 	case cloudFunctionTestWorkerGate <- struct{}{}:
