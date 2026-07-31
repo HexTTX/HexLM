@@ -124,6 +124,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsItemsTypePath = "items.type"
 const apiDocsItemsStatusPath = "items.status"
+const apiDocsItemsConfigPath = "items.config"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
@@ -1158,8 +1159,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", apiDocsRefundStatusPath: "success 表示人工对账已完成。"},
 	},
 	"/api/v1/payment/channels": {
-		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
-		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
+		responseDescriptions: map[string]string{"items": "支付渠道列表", apiDocsItemsConfigPath: "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
+		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", apiDocsItemsConfigPath: "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
 		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", apiDocsItemsOrderNoPath: "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", apiDocsItemsStatusPath: "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
@@ -1246,8 +1247,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"dry_run": "为 true 时不会写回任何密文，仅报告可解密性检查结果。", "total_apps": "本次范围内待检查的应用总数。", "checked_apps": "已完成检查的应用数量。", "reencrypted_apps": "真正写回新密文的应用数量；dry-run 时固定为 0。", "skipped_apps": "无需处理或不满足执行条件而跳过的应用数量。", "total_fields": "本次涉及的敏感字段总数。", "checked_fields": "已完成可解密性检查的字段数量。", "reencrypted_fields": "真正重加密写回的字段数量。", "failed_fields": "检查或重加密失败的字段数量。", "failures": "失败字段和原因列表，执行前应先清空或解决其中的问题。"},
 	},
 	"/api/v1/system/webhooks": {
-		responseDescriptions: map[string]string{"items": "网络钩子渠道列表", "items.provider": "通知提供商", "items.min_level": "最低通知级别", "items.event_types": "订阅事件类型", "items.config": "渠道配置", "items.sort_order": "展示排序"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的网络钩子渠道总数。", "items": "敏感配置已脱敏，读取后不应当作完整凭据回写。", "items.provider": "决定 config 的字段结构和实际投递协议。", "items.min_level": "低于该级别的事件不会投递至该渠道。", "items.event_types": "JSON 字符串的订阅事件列表，空或特定配置表示默认事件范围。", "items.config": "敏感字段会以脱敏占位返回；更新时传回占位可保留原始密钥。", "items.sort_order": "用于后台渠道展示顺序和投递排序。"},
+		responseDescriptions: map[string]string{"items": "网络钩子渠道列表", "items.provider": "通知提供商", "items.min_level": "最低通知级别", "items.event_types": "订阅事件类型", apiDocsItemsConfigPath: "渠道配置", "items.sort_order": "展示排序"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的网络钩子渠道总数。", "items": "敏感配置已脱敏，读取后不应当作完整凭据回写。", "items.provider": "决定 config 的字段结构和实际投递协议。", "items.min_level": "低于该级别的事件不会投递至该渠道。", "items.event_types": "JSON 字符串的订阅事件列表，空或特定配置表示默认事件范围。", apiDocsItemsConfigPath: "敏感字段会以脱敏占位返回；更新时传回占位可保留原始密钥。", "items.sort_order": "用于后台渠道展示顺序和投递排序。"},
 	},
 	"/api/v1/system/webhooks/:id/test": {
 		responseDescriptions: map[string]string{"status_code": "测试响应状态码", "request": "测试请求摘要", "response_body": "测试响应正文"},
