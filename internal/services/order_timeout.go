@@ -213,46 +213,81 @@ func CancelOrder(orderID string, reason string) error {
 
 // CancelOrder 取消订单。
 func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
-	var order models.Order
-	if err := s.db.Model(&models.Order{}).Select("order_id", "app_id", "product_id", "quantity", "source").Where("order_id = ?", orderID).First(&order).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
+	order, err := s.findOrderForCancellation(orderID)
+	if err != nil {
 		return err
 	}
-	changed := false
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
-			Updates(map[string]interface{}{
-				"status":       models.OrderStatusCancelled,
-				"cancelled_at": now,
-				"remark":       reason,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return nil
-		}
-		changed = true
-		if order.Source == "shop" {
-			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, &order, now); err != nil {
-				return err
-			}
-		}
-		return releaseReservedOrderProductStock(tx, &order)
-	}); err != nil {
+	if order == nil {
+		return nil
+	}
+
+	changed, err := s.cancelPendingOrder(order, orderID, reason)
+	if err != nil {
 		return err
 	}
-	if changed {
-		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
-		if hasReservedOrderProductStock(&order) {
-			invalidateScopedProductListCache()
-		}
+	if !changed {
+		return nil
 	}
+	s.clearCancellationCaches(order)
 	return nil
+}
+
+func (s *OrderTimeoutService) findOrderForCancellation(orderID string) (*models.Order, error) {
+	var order models.Order
+	err := s.db.Model(&models.Order{}).
+		Select("order_id", "app_id", "product_id", "quantity", "source").
+		Where("order_id = ?", orderID).
+		First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &order, nil
+}
+
+func (s *OrderTimeoutService) cancelPendingOrder(order *models.Order, orderID, reason string) (bool, error) {
+	changed := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		changed, err = s.cancelPendingOrderInTransaction(tx, order, orderID, reason)
+		return err
+	})
+	return changed, err
+}
+
+func (s *OrderTimeoutService) cancelPendingOrderInTransaction(tx *gorm.DB, order *models.Order, orderID, reason string) (bool, error) {
+	now := time.Now()
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
+		Updates(map[string]interface{}{
+			"status":       models.OrderStatusCancelled,
+			"cancelled_at": now,
+			"remark":       reason,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, nil
+	}
+	if order.Source == "shop" {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+			return false, err
+		}
+	}
+	if err := releaseReservedOrderProductStock(tx, order); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *OrderTimeoutService) clearCancellationCaches(order *models.Order) {
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	if hasReservedOrderProductStock(order) {
+		invalidateScopedProductListCache()
+	}
 }
 
 // CancelOrderByUser 用户取消订单
