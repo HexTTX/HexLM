@@ -98,16 +98,22 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 	}
 	defer releaseTestWorker()
 
-	timeoutMilliseconds := int64(0)
-	if deadline, ok := ctx.Deadline(); ok {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return nil, fmt.Errorf("执行错误: 执行超时")
-		}
-		timeoutMilliseconds = remaining.Milliseconds()
-		if timeoutMilliseconds < 1 {
-			timeoutMilliseconds = 1
-		}
+	payload, err := marshalCloudFunctionWorkerRequest(ctx, code, params)
+	if err != nil {
+		return nil, err
+	}
+
+	stdout, err := runCloudFunctionWorker(ctx, payload)
+	if err != nil {
+		return nil, err
+	}
+	return decodeCloudFunctionWorkerResponse(stdout)
+}
+
+func marshalCloudFunctionWorkerRequest(ctx context.Context, code string, params map[string]interface{}) ([]byte, error) {
+	timeoutMilliseconds, err := cloudFunctionWorkerTimeoutMilliseconds(ctx)
+	if err != nil {
+		return nil, err
 	}
 	payload, err := json.Marshal(cloudFunctionWorkerRequest{
 		Code:                code,
@@ -117,7 +123,26 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 	if err != nil {
 		return nil, fmt.Errorf("编码云函数运行器请求: %w", err)
 	}
+	return payload, nil
+}
 
+func cloudFunctionWorkerTimeoutMilliseconds(ctx context.Context) (int64, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 0, nil
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return 0, fmt.Errorf("执行错误: 执行超时")
+	}
+	timeoutMilliseconds := remaining.Milliseconds()
+	if timeoutMilliseconds < 1 {
+		return 1, nil
+	}
+	return timeoutMilliseconds, nil
+}
+
+func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunctionLimitedBuffer, error) {
 	command, err := newCloudFunctionWorkerCommand(ctx)
 	if err != nil {
 		return nil, err
@@ -133,30 +158,43 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 	}
 	cleanup, err := limitCloudFunctionWorkerProcess(command.Process, maxCloudFunctionMemoryBytes)
 	if err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
+		stopCloudFunctionWorker(command)
 		return nil, fmt.Errorf("启动受限云函数运行器: %w", err)
 	}
 	defer cleanup()
 	if _, err := stdinWriter.Write(payload); err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
+		stopCloudFunctionWorker(command)
 		return nil, fmt.Errorf("发送云函数运行器请求: %w", err)
 	}
 	if err := stdinWriter.Close(); err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
+		stopCloudFunctionWorker(command)
 		return nil, fmt.Errorf("结束云函数运行器请求: %w", err)
 	}
 
 	err = command.Wait()
-	if ctx.Err() != nil {
+	if cloudFunctionWorkerTimedOut(ctx) {
 		return nil, fmt.Errorf("执行错误: 执行超时")
 	}
 	if err != nil || stdout.exceeded {
 		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数内存超限")
 	}
+	return stdout, nil
+}
 
+func stopCloudFunctionWorker(command *exec.Cmd) {
+	_ = command.Process.Kill()
+	_ = command.Wait()
+}
+
+func cloudFunctionWorkerTimedOut(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline)
+}
+
+func decodeCloudFunctionWorkerResponse(stdout *cloudFunctionLimitedBuffer) (interface{}, error) {
 	var response cloudFunctionWorkerResponse
 	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
 		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数运行器未返回有效结果")
