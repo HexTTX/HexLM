@@ -149,7 +149,9 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 func acquireCloudFunctionTestWorker(ctx context.Context) (func(), error) {
 	executable, err := os.Executable()
 	if err != nil {
-		return func() {}, nil
+		return func() {
+			// Executable lookup failed before the test gate was acquired, so there is no token to release.
+		}, nil
 	}
 	base := strings.ToLower(filepath.Base(executable))
 	if !strings.HasSuffix(base, ".test") && !strings.HasSuffix(base, ".test.exe") {
