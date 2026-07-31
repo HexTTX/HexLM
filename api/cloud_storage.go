@@ -115,35 +115,17 @@ func DeleteCloudStorageFile(c *gin.Context) {
 		return
 	}
 
-	// 删除实际文件
-	if item.Path != "" {
-		storagePath, err := resolveCloudStoragePath(item.Path)
-		if err != nil {
-			if kit.Logger != nil {
-				kit.Logger.Warn("云存储文件路径越界，跳过磁盘删除",
-					zap.String("cloud_storage_id", item.ID),
-					zap.String("path_status", "unsafe"),
-				)
-			}
-		} else if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
-			if kit.Logger != nil {
-				kit.Logger.Error("删除云存储文件失败",
-					zap.String("cloud_storage_id", item.ID),
-					zap.String("path_status", "safe"),
-					zap.String("error_type", classifyFileOperationError(err)),
-				)
-			}
-			recordAdminOperation(c, adminOperationAuditInput{
-				AppID:    item.AppID,
-				Module:   "cloud_storage",
-				Action:   "delete",
-				TargetID: item.ID,
-				Detail:   "删除云存储失败: " + item.Name,
-				Error:    "file_remove_failed",
-			})
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件失败"})
-			return
-		}
+	if err := removeCloudStorageFileFromDisk(item); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			AppID:    item.AppID,
+			Module:   "cloud_storage",
+			Action:   "delete",
+			TargetID: item.ID,
+			Detail:   "删除云存储失败: " + item.Name,
+			Error:    "file_remove_failed",
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件失败"})
+		return
 	}
 
 	if err := cloudService.DeleteCloudStorageFile(item); err != nil {
@@ -172,6 +154,35 @@ func DeleteCloudStorageFile(c *gin.Context) {
 		Detail:   "删除云存储: " + item.Name,
 	})
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+}
+
+func removeCloudStorageFileFromDisk(item *models.CloudStorage) error {
+	if item.Path == "" {
+		return nil
+	}
+
+	storagePath, err := resolveCloudStoragePath(item.Path)
+	if err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Warn("云存储文件路径越界，跳过磁盘删除",
+				zap.String("cloud_storage_id", item.ID),
+				zap.String("path_status", "unsafe"),
+			)
+		}
+		return nil
+	}
+
+	if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
+		if kit.Logger != nil {
+			kit.Logger.Error("删除云存储文件失败",
+				zap.String("cloud_storage_id", item.ID),
+				zap.String("path_status", "safe"),
+				zap.String("error_type", classifyFileOperationError(err)),
+			)
+		}
+		return err
+	}
+	return nil
 }
 
 var errUnsafeCloudStoragePath = errors.New("unsafe cloud storage path")
