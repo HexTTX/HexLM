@@ -622,108 +622,184 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 	if externalReference == "" || reason == "" {
 		return nil, ErrRefundEvidenceRequired
 	}
-	var completed models.Refund
+	var completed *models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var refund models.Refund
-		if err := tx.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrRefundRecordRequired
-			}
+		refund, order, err := loadManualReconciliationContext(tx, orderID, refundID)
+		if err != nil {
 			return err
 		}
-		if orderID != "" && refund.OrderID != orderID {
-			return ErrRefundRecordRequired
-		}
-		var order models.Order
-		if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
+		settled, err := resolveSettledManualRefund(refund, externalReference)
+		if err != nil {
 			return err
 		}
-		if refund.Status == models.RefundStatusSuccess {
-			if refund.ThirdPartyNo == externalReference {
-				completed = refund
-				return nil
-			}
-			return ErrRefundAlreadySettled
+		if settled != nil {
+			completed = settled
+			return nil
 		}
-		if refund.Status == models.RefundStatusCancelled {
-			return ErrRefundNotEligible
-		}
-		if order.Status != models.OrderStatusRefunding && order.Status != models.OrderStatusRefunded && order.Status != models.OrderStatusRefundFailed {
-			return ErrRefundNotEligible
-		}
-
-		now := time.Now()
-		key := order.OrderID
-		updates := map[string]interface{}{
-			"status":             models.RefundStatusSuccess,
-			"third_party_no":     externalReference,
-			"third_party_status": "manual_reconciled",
-			"completed_at":       now,
-			"last_error":         "",
-			"next_retry_at":      nil,
-			"refund_order_key":   key,
-			"approver_id":        operatorID,
-			"approved_at":        now,
-			"approval_remark":    reason,
-		}
-		if result := tx.Model(&models.Refund{}).Where("refund_id = ? AND status <> ?", refundID, models.RefundStatusSuccess).Updates(updates); result.Error != nil {
-			return result.Error
-		} else if result.RowsAffected == 0 {
-			return ErrRefundAlreadySettled
-		}
-		beforeStatus := order.Status
-		if beforeStatus != models.OrderStatusRefunded {
-			if result := tx.Model(&models.Order{}).
-				Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).
-				Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now}); result.Error != nil {
-				return result.Error
-			} else if result.RowsAffected == 0 {
-				return ErrOrderStatusChanged
-			}
-		}
-		if err := models.CreateOrderAuditLogWithStatusChange(
-			tx,
-			&order,
-			models.OrderAuditRefundCompleted,
-			fmt.Sprintf("人工退款对账完成，外部参考: %s，原因: %s", externalReference, reason),
-			beforeStatus,
-			models.OrderStatusRefunded,
-			operatorID,
-			"",
-			"admin",
-			"manual_reconciliation",
-			"",
-		); err != nil {
+		if err := validateManualReconciliationEligibility(refund, order); err != nil {
 			return err
 		}
-		if err := tx.Model(&models.RefundReconciliationCase{}).
-			Where(refundOrderStatusPredicate, order.OrderID, models.RefundReconciliationStatusPending).
-			Updates(map[string]interface{}{
-				"status":             models.RefundReconciliationStatusResolved,
-				"refund_id":          refund.RefundID,
-				"external_reference": externalReference,
-				"resolution_reason":  reason,
-				"resolved_by":        operatorID,
-				"resolved_at":        now,
-			}).Error; err != nil {
-			return err
-		}
-		refund.Status = models.RefundStatusSuccess
-		refund.ThirdPartyNo = externalReference
-		refund.ThirdPartyStatus = "manual_reconciled"
-		refund.CompletedAt = &now
-		refund.ApproverID = operatorID
-		refund.ApprovedAt = &now
-		refund.ApprovalRemark = reason
-		refund.RefundOrderKey = &key
-		completed = refund
-		return nil
+		completed, err = settleManualRefund(tx, refund, order, externalReference, reason, operatorID)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	NewOrderService(s.db).ClearOrderStatsCache(completed.AppID)
+	return completed, nil
+}
+
+func loadManualReconciliationContext(tx *gorm.DB, orderID, refundID string) (*models.Refund, *models.Order, error) {
+	var refund models.Refund
+	if err := tx.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, ErrRefundRecordRequired
+		}
+		return nil, nil, err
+	}
+	if orderID != "" && refund.OrderID != orderID {
+		return nil, nil, ErrRefundRecordRequired
+	}
+	var order models.Order
+	if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
+		return nil, nil, err
+	}
+	return &refund, &order, nil
+}
+
+func resolveSettledManualRefund(refund *models.Refund, externalReference string) (*models.Refund, error) {
+	if refund.Status != models.RefundStatusSuccess {
+		return nil, nil
+	}
+	if refund.ThirdPartyNo != externalReference {
+		return nil, ErrRefundAlreadySettled
+	}
+	completed := *refund
 	return &completed, nil
+}
+
+func validateManualReconciliationEligibility(refund *models.Refund, order *models.Order) error {
+	if refund.Status == models.RefundStatusCancelled {
+		return ErrRefundNotEligible
+	}
+	if !isManualReconciliationOrderEligible(order.Status) {
+		return ErrRefundNotEligible
+	}
+	return nil
+}
+
+func isManualReconciliationOrderEligible(status string) bool {
+	switch status {
+	case models.OrderStatusRefunding, models.OrderStatusRefunded, models.OrderStatusRefundFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+func settleManualRefund(tx *gorm.DB, refund *models.Refund, order *models.Order, externalReference, reason, operatorID string) (*models.Refund, error) {
+	now := time.Now()
+	key := order.OrderID
+	updates := manualRefundSettlementUpdates(externalReference, reason, operatorID, key, now)
+	if err := markManualRefundSettled(tx, refund.RefundID, updates); err != nil {
+		return nil, err
+	}
+	if err := markManualReconciliationOrder(tx, order, now); err != nil {
+		return nil, err
+	}
+	if err := createManualRefundAudit(tx, order, externalReference, reason, operatorID); err != nil {
+		return nil, err
+	}
+	if err := resolveManualRefundCase(tx, order.OrderID, refund.RefundID, externalReference, reason, operatorID, now); err != nil {
+		return nil, err
+	}
+	return buildSettledManualRefund(refund, externalReference, reason, operatorID, key, now), nil
+}
+
+func manualRefundSettlementUpdates(externalReference, reason, operatorID, orderKey string, now time.Time) map[string]interface{} {
+	return map[string]interface{}{
+		"status":             models.RefundStatusSuccess,
+		"third_party_no":     externalReference,
+		"third_party_status": "manual_reconciled",
+		"completed_at":       now,
+		"last_error":         "",
+		"next_retry_at":      nil,
+		"refund_order_key":   orderKey,
+		"approver_id":        operatorID,
+		"approved_at":        now,
+		"approval_remark":    reason,
+	}
+}
+
+func markManualRefundSettled(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
+	result := tx.Model(&models.Refund{}).
+		Where("refund_id = ? AND status <> ?", refundID, models.RefundStatusSuccess).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrRefundAlreadySettled
+	}
+	return nil
+}
+
+func markManualReconciliationOrder(tx *gorm.DB, order *models.Order, now time.Time) error {
+	if order.Status == models.OrderStatusRefunded {
+		return nil
+	}
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).
+		Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrOrderStatusChanged
+	}
+	return nil
+}
+
+func createManualRefundAudit(tx *gorm.DB, order *models.Order, externalReference, reason, operatorID string) error {
+	return models.CreateOrderAuditLogWithStatusChange(
+		tx,
+		order,
+		models.OrderAuditRefundCompleted,
+		fmt.Sprintf("人工退款对账完成，外部参考: %s，原因: %s", externalReference, reason),
+		order.Status,
+		models.OrderStatusRefunded,
+		operatorID,
+		"",
+		"admin",
+		"manual_reconciliation",
+		"",
+	)
+}
+
+func resolveManualRefundCase(tx *gorm.DB, orderID, refundID, externalReference, reason, operatorID string, now time.Time) error {
+	return tx.Model(&models.RefundReconciliationCase{}).
+		Where(refundOrderStatusPredicate, orderID, models.RefundReconciliationStatusPending).
+		Updates(map[string]interface{}{
+			"status":             models.RefundReconciliationStatusResolved,
+			"refund_id":          refundID,
+			"external_reference": externalReference,
+			"resolution_reason":  reason,
+			"resolved_by":        operatorID,
+			"resolved_at":        now,
+		}).Error
+}
+
+func buildSettledManualRefund(refund *models.Refund, externalReference, reason, operatorID, orderKey string, now time.Time) *models.Refund {
+	completed := *refund
+	completed.Status = models.RefundStatusSuccess
+	completed.ThirdPartyNo = externalReference
+	completed.ThirdPartyStatus = "manual_reconciled"
+	completed.CompletedAt = &now
+	completed.ApproverID = operatorID
+	completed.ApprovedAt = &now
+	completed.ApprovalRemark = reason
+	completed.RefundOrderKey = &orderKey
+	return &completed
 }
 
 // generateRefundNo 生成退款单号
