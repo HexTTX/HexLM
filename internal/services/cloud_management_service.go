@@ -94,7 +94,7 @@ type CloudManagementService struct {
 	db *gorm.DB
 }
 
-const cloudConfigIDPredicate = "id = ?"
+const cloudIDPredicate = "id = ?"
 const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
 const cloudAppIDPredicate = "app_id = ?"
 const cloudIDSortOrder = "id ASC"
@@ -206,7 +206,7 @@ func (s *CloudManagementService) GetCloudConfigStats(userID, appID string) (*Clo
 // GetCloudConfigForUser 读取管理员名下云配置。
 func (s *CloudManagementService) GetCloudConfigForUser(id, userID string) (*models.CloudConfig, error) {
 	var item models.CloudConfig
-	if err := s.db.Where(cloudConfigIDPredicate+" AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(cloudIDPredicate+" AND user_id = ?", id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -313,7 +313,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 		return err
 	}
 	result := tx.Model(&models.CloudConfig{}).
-		Where(cloudConfigIDPredicate+" AND version = ?", item.ID, item.Version).
+		Where(cloudIDPredicate+" AND version = ?", item.ID, item.Version).
 		Updates(prepared.updates)
 	if result.Error != nil {
 		return normalizeCloudConfigKeyConflict(result.Error)
@@ -321,7 +321,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 	if result.RowsAffected != 1 {
 		return ErrCloudConfigVersionConflict
 	}
-	return tx.First(item, cloudConfigIDPredicate, item.ID).Error
+	return tx.First(item, cloudIDPredicate, item.ID).Error
 }
 
 // UpdateCloudConfig 更新云配置并重新读取。
@@ -348,7 +348,7 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
 		}
-		if err := tx.Model(&models.CloudConfig{}).Where(cloudConfigIDPredicate, item.ID).Update("client_visible_key", nil).Error; err != nil {
+		if err := tx.Model(&models.CloudConfig{}).Where(cloudIDPredicate, item.ID).Update("client_visible_key", nil).Error; err != nil {
 			return err
 		}
 		return tx.Delete(item).Error
@@ -383,7 +383,7 @@ func findPendingCloudConfigReconciliationCase(tx *gorm.DB, appID, key string) (*
 
 func findCloudConfigReconciliationCandidate(tx *gorm.DB, appID, key, configID, userID string) (*models.CloudConfig, error) {
 	var resolved models.CloudConfig
-	if err := tx.Where(cloudConfigIDPredicate+" AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
+	if err := tx.Where(cloudIDPredicate+" AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
 		First(&resolved).Error; err != nil {
 		return nil, err
 	}
@@ -446,7 +446,7 @@ func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key,
 		if err := markCloudConfigReconciliationResolved(tx, appID, key, resolved.ID, userID); err != nil {
 			return err
 		}
-		return tx.First(&resolved, cloudConfigIDPredicate, resolved.ID).Error
+		return tx.First(&resolved, cloudIDPredicate, resolved.ID).Error
 	}); err != nil {
 		return nil, err
 	}
@@ -678,7 +678,7 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 	if err := s.db.Model(item).Updates(updates).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
+	if err := s.db.First(item, cloudIDPredicate, item.ID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil
@@ -691,7 +691,7 @@ func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction)
 
 // RecordCloudFunctionRun 更新云函数运行统计。
 func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFunction, durationMs float64, now time.Time) error {
-	result := s.db.Model(&models.CloudFunction{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
+	result := s.db.Model(&models.CloudFunction{}).Where(cloudIDPredicate, item.ID).Updates(map[string]interface{}{
 		"invoke_count": gorm.Expr("invoke_count + ?", 1),
 		"avg_duration": gorm.Expr("(avg_duration * invoke_count + ?) / (invoke_count + 1)", durationMs),
 		"last_invoked_at": gorm.Expr(
@@ -880,7 +880,7 @@ func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorag
 			return nil, err
 		}
 	}
-	if err := s.db.First(item, "id = ?", item.ID).Error; err != nil {
+	if err := s.db.First(item, cloudIDPredicate, item.ID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil
