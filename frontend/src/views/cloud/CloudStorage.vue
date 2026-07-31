@@ -626,7 +626,7 @@ onUnmounted(() => {
                 </Card>
             </div>
 
-            <Card v-if="isDesktopListViewport" data-testid="cloud-storage-desktop-table" class="hidden border-muted shadow-none sm:block">
+            <Card v-if="isDesktopListViewport" data-testid="cloud-storage-desktop-table" class="app-content-panel hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
                 <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
                         <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[minmax(200px,1.4fr)_80px_minmax(160px,1fr)_64px_64px_90px_56px] xl:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">

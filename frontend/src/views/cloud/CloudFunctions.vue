@@ -921,7 +921,7 @@ onUnmounted(() => {
             </Card>
             </div>
 
-            <Card v-if="isDesktopListViewport" class="hidden shadow-none border-muted sm:block">
+            <Card v-if="isDesktopListViewport" class="app-content-panel hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
                     <div ref="cloudFunctionsDesktopGridContainerRef" data-testid="cloud-functions-desktop-grid-container" class="divide-y">
                         <div

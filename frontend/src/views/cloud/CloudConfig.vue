@@ -658,7 +658,7 @@ onUnmounted(() => {
             :message="loadError"
             @retry="refreshConfigs"
         />
-        <Card class="shadow-none border-muted">
+        <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-0">
                 <div ref="cloudConfigDesktopGridContainerRef" data-testid="cloud-config-desktop-grid-container" class="divide-y">
                     <div
