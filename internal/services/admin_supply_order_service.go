@@ -398,62 +398,80 @@ func IsDuplicateSupplyOrderNoError(err error) bool {
 // CancelSupplyOrder 取消供货订单并退还代理商余额。
 func (s *AdminSupplyOrderService) CancelSupplyOrder(order *models.SupplyOrder, userID string) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		claimQuery := tx.Model(&models.SupplyOrder{}).
-			Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, userID, models.SupplyOrderStatusPending)
-		if order.ID != 0 {
-			claimQuery = claimQuery.Where("supply_order_id = ?", order.ID)
-		}
-		claim := claimQuery.Update("status", models.SupplyOrderStatusFailed)
-		if claim.Error != nil {
-			return claim.Error
-		}
-		if claim.RowsAffected == 0 {
-			return ErrSupplyOrderNotPending
-		}
-
-		var agent models.Agent
-		if err := tx.Where("agent_id = ?", order.AgentID).First(&agent).Error; err != nil {
-			return err
-		}
-
-		result := tx.Model(&models.Agent{}).
-			Where("agent_id = ?", agent.AgentID).
-			Update("balance", gorm.Expr("balance + ?", order.TotalPrice))
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
-		}
-
-		var updatedAgent models.Agent
-		if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
-			return err
-		}
-		beforeBalance := updatedAgent.Balance - order.TotalPrice
-		afterBalance := updatedAgent.Balance
-
-		balanceLog := models.BalanceLog{
-			UserID:        userID,
-			AppID:         order.AppID,
-			LicenseUserID: updatedAgent.AgentID,
-			Username:      updatedAgent.Name,
-			Type:          models.BalanceLogTypeCompensate,
-			TimeChange:    0,
-			PointsChange:  0,
-			MoneyChange:   order.TotalPrice,
-			BeforeMoney:   beforeBalance,
-			AfterMoney:    afterBalance,
-			RelatedType:   "supply_order_cancel",
-			RelatedID:     order.OrderNo,
-			Remark:        fmt.Sprintf("取消供货订单退款: %s", order.Remark),
-		}
-		if err := tx.Create(&balanceLog).Error; err != nil {
-			return err
-		}
-
-		return nil
+		return cancelSupplyOrderInTransaction(tx, order, userID)
 	})
+}
+
+func cancelSupplyOrderInTransaction(tx *gorm.DB, order *models.SupplyOrder, userID string) error {
+	if err := claimSupplyOrderCancellation(tx, order, userID); err != nil {
+		return err
+	}
+
+	updatedAgent, err := refundSupplyOrderBalance(tx, order)
+	if err != nil {
+		return err
+	}
+
+	return writeSupplyOrderCancellationLog(tx, order, userID, updatedAgent)
+}
+
+func claimSupplyOrderCancellation(tx *gorm.DB, order *models.SupplyOrder, userID string) error {
+	claimQuery := tx.Model(&models.SupplyOrder{}).
+		Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, userID, models.SupplyOrderStatusPending)
+	if order.ID != 0 {
+		claimQuery = claimQuery.Where("supply_order_id = ?", order.ID)
+	}
+
+	claim := claimQuery.Update("status", models.SupplyOrderStatusFailed)
+	if claim.Error != nil {
+		return claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		return ErrSupplyOrderNotPending
+	}
+	return nil
+}
+
+func refundSupplyOrderBalance(tx *gorm.DB, order *models.SupplyOrder) (*models.Agent, error) {
+	var agent models.Agent
+	if err := tx.Where("agent_id = ?", order.AgentID).First(&agent).Error; err != nil {
+		return nil, err
+	}
+
+	result := tx.Model(&models.Agent{}).
+		Where("agent_id = ?", agent.AgentID).
+		Update("balance", gorm.Expr("balance + ?", order.TotalPrice))
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	var updatedAgent models.Agent
+	if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
+		return nil, err
+	}
+	return &updatedAgent, nil
+}
+
+func writeSupplyOrderCancellationLog(tx *gorm.DB, order *models.SupplyOrder, userID string, agent *models.Agent) error {
+	balanceLog := models.BalanceLog{
+		UserID:        userID,
+		AppID:         order.AppID,
+		LicenseUserID: agent.AgentID,
+		Username:      agent.Name,
+		Type:          models.BalanceLogTypeCompensate,
+		TimeChange:    0,
+		PointsChange:  0,
+		MoneyChange:   order.TotalPrice,
+		BeforeMoney:   agent.Balance - order.TotalPrice,
+		AfterMoney:    agent.Balance,
+		RelatedType:   "supply_order_cancel",
+		RelatedID:     order.OrderNo,
+		Remark:        fmt.Sprintf("取消供货订单退款: %s", order.Remark),
+	}
+	return tx.Create(&balanceLog).Error
 }
 
 // DeleteSupplyOrder 删除供货订单。
