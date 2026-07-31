@@ -123,6 +123,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 
 const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsReconciliationReasonPath = "items.reason"
+const apiDocsItemsTotalCountPath = "items.total_count"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -1122,8 +1123,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"success": "为 true 时 result 才代表函数正常返回；false 时优先查看 code 和 error。", "result": "保持函数返回的 JSON 结构，仅用于调试展示，不保证稳定契约。", "duration": "本次执行耗时字符串，可用于判断是否接近 timeout。", "timestamp": "服务端记录的执行时间。", "code": "失败时返回稳定错误码，例如并发限制；可据此决定是否重试。", "error": "失败时返回可读原因，不应直接暴露给终端用户。"},
 	},
 	"/api/v1/cloud/pushes": {
-		responseDescriptions: map[string]string{"items": "云推送任务列表", "items.data": "推送附加业务数据", "items.target_type": "推送目标类型", "items.target_value": "推送目标值", "items.failure_reason": "失败原因代码", "items.scheduled_at": "计划发送时间", "items.total_count": "目标总数", "items.success_count": "可拉取数", "items.fail_count": "投递失败数", "items.read_count": "已读数"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的推送任务总数。", "items": "用于后台任务列表；状态转换和投递统计以服务端记录为准。", "items.data": "通常为 JSON 字符串，客户端仅在对应推送类型需要时解析。", "items.target_type": "仅支持 all、user、device，决定 target_value 的解释方式。", "items.target_value": "多个目标通常使用逗号分隔；all 类型必须为空。", "items.failure_reason": "failed 状态的非敏感失败原因代码，例如 unsupported_target_type。", "items.scheduled_at": "非空表示定时发送时间；为空的 pending 任务可立即发送。", "items.sent_at": "任务实际开始或完成发送的服务端时间。", "items.total_count": "本次下发命中的目标数，用作成功率分母。", "items.success_count": "服务端已匹配、可供客户端拉取的目标数；不代表设备已收到。", "items.fail_count": "投递失败数，可作为重试决策参考。", "items.read_count": "客户端已读回执数，不等同于客户端接收确认。"},
+		responseDescriptions: map[string]string{"items": "云推送任务列表", "items.data": "推送附加业务数据", "items.target_type": "推送目标类型", "items.target_value": "推送目标值", "items.failure_reason": "失败原因代码", "items.scheduled_at": "计划发送时间", apiDocsItemsTotalCountPath: "目标总数", "items.success_count": "可拉取数", "items.fail_count": "投递失败数", "items.read_count": "已读数"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的推送任务总数。", "items": "用于后台任务列表；状态转换和投递统计以服务端记录为准。", "items.data": "通常为 JSON 字符串，客户端仅在对应推送类型需要时解析。", "items.target_type": "仅支持 all、user、device，决定 target_value 的解释方式。", "items.target_value": "多个目标通常使用逗号分隔；all 类型必须为空。", "items.failure_reason": "failed 状态的非敏感失败原因代码，例如 unsupported_target_type。", "items.scheduled_at": "非空表示定时发送时间；为空的 pending 任务可立即发送。", "items.sent_at": "任务实际开始或完成发送的服务端时间。", apiDocsItemsTotalCountPath: "本次下发命中的目标数，用作成功率分母。", "items.success_count": "服务端已匹配、可供客户端拉取的目标数；不代表设备已收到。", "items.fail_count": "投递失败数，可作为重试决策参考。", "items.read_count": "客户端已读回执数，不等同于客户端接收确认。"},
 	},
 	"/api/v1/cloud/pushes/:id/send": {
 		parameterHelp: map[string]string{"id": "填写待发送状态的云推送任务 ID；非待发送任务会被服务端拒绝。"},
@@ -1153,8 +1154,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", "refund.status": "success 表示人工对账已完成。"},
 	},
 	"/api/v1/payment/channels": {
-		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", "items.total_count": "渠道累计交易笔数"},
-		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", "items.total_count": "通过该渠道累计处理的订单笔数。"},
+		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
+		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
 		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", "items.order_no": "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
