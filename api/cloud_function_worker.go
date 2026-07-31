@@ -21,7 +21,7 @@ const (
 	cloudFunctionWorkerFlag          = "--cloud-function-worker"
 	cloudFunctionWorkerTestEnv       = "HEXML_CLOUD_FUNCTION_WORKER"
 	cloudFunctionWorkerCoverageEnv   = "HEXML_CLOUD_FUNCTION_WORKER_COVERAGE"
-	cloudFunctionWorkerTestBytes     = 32 * 1024 * 1024
+	cloudFunctionWorkerTestBytes     = 64 * 1024 * 1024
 	cloudFunctionWorkerCoverageBytes = 32 * 1024 * 1024
 )
 
