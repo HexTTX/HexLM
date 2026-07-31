@@ -40,13 +40,8 @@ type cloudFunctionWorkerResponse struct {
 
 // RunCloudFunctionWorker executes exactly one JavaScript invocation in an isolated process.
 func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
-	debug.SetMemoryLimit(maxCloudFunctionMemoryBytes)
-	memoryLimit := maxCloudFunctionMemoryBytes
-	if os.Getenv(cloudFunctionWorkerCoverageEnv) == "1" {
-		memoryLimit += cloudFunctionWorkerCoverageBytes
-	} else if os.Getenv(cloudFunctionWorkerTestEnv) == "1" {
-		memoryLimit += cloudFunctionWorkerTestBytes
-	}
+	memoryLimit := cloudFunctionWorkerMemoryLimit()
+	debug.SetMemoryLimit(int64(memoryLimit))
 	if err := configureCloudFunctionWorkerMemoryLimit(memoryLimit); err != nil {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器内存限制初始化失败"})
 	}
@@ -77,6 +72,16 @@ func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数结果体积超限"})
 	}
 	return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Result: encodedResult})
+}
+
+func cloudFunctionWorkerMemoryLimit() int {
+	memoryLimit := maxCloudFunctionMemoryBytes
+	if os.Getenv(cloudFunctionWorkerCoverageEnv) == "1" {
+		memoryLimit += cloudFunctionWorkerCoverageBytes
+	} else if os.Getenv(cloudFunctionWorkerTestEnv) == "1" {
+		memoryLimit += cloudFunctionWorkerTestBytes
+	}
+	return memoryLimit
 }
 
 func writeCloudFunctionWorkerResponse(output io.Writer, response cloudFunctionWorkerResponse) int {
