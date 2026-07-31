@@ -493,84 +493,115 @@ func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reaso
 	if reason == "" {
 		return nil, fmt.Errorf("refund reason is required")
 	}
-	var created models.Refund
+	var created *models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var order models.Order
-		if err := tx.Where(refundOrderIDPredicate, orderID).First(&order).Error; err != nil {
-			return err
-		}
-		var app models.App
-		if err := tx.Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
-			return err
-		}
-		if !app.MarketAllowRefund {
-			return ErrRefundNotAllowed
-		}
-		var existing models.Refund
-		result := tx.Where("order_id = ? AND status <> ?", order.OrderID, models.RefundStatusCancelled).
-			Order("created_at DESC").First(&existing)
-		if result.Error == nil {
-			return fmt.Errorf("%w: %s", ErrRefundAlreadyExists, existing.RefundID)
-		}
-		if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return result.Error
-		}
-		if order.Status != models.OrderStatusPaid && order.Status != models.OrderStatusDelivered && order.Status != models.OrderStatusCompleted {
-			return ErrRefundNotEligible
-		}
-		if amount <= 0 {
-			amount = order.TotalAmount
-		}
-		if amount <= 0 || amount > order.TotalAmount+0.0000001 {
-			return fmt.Errorf("%w: must be greater than zero and no more than order total", ErrRefundAmountInvalid)
-		}
-
-		key := order.OrderID
-		created = models.Refund{
-			OrderID:        order.OrderID,
-			OrderNo:        order.OrderNo,
-			AppID:          order.AppID,
-			RefundNo:       generateRefundNo(),
-			RefundAmount:   amount,
-			RefundReason:   reason,
-			RefundMethod:   order.PaymentMethod,
-			Status:         models.RefundStatusPending,
-			MaxRetry:       3,
-			ApplicantID:    applicantID,
-			RefundOrderKey: &key,
-		}
-		if err := tx.Create(&created).Error; err != nil {
-			return err
-		}
-		if result := tx.Model(&models.Order{}).
-			Where(refundOrderStatusPredicate, order.OrderID, order.Status).
-			Updates(map[string]interface{}{"status": models.OrderStatusRefunding}); result.Error != nil {
-			return result.Error
-		} else if result.RowsAffected == 0 {
-			return ErrOrderStatusChanged
-		}
-		if err := models.CreateOrderAuditLogWithStatusChange(
-			tx,
-			&order,
-			models.OrderAuditRefundRequested,
-			fmt.Sprintf("申请退款，金额: %.2f，原因: %s", amount, reason),
-			order.Status,
-			models.OrderStatusRefunding,
-			applicantID,
-			"",
-			"admin",
-			"api",
-			"",
-		); err != nil {
-			return err
-		}
-		return nil
+		var err error
+		created, err = s.createRefundRequestInTransaction(tx, orderID, amount, reason, applicantID)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	NewOrderService(s.db).ClearOrderStatsCache(created.AppID)
-	return &created, nil
+	return created, nil
+}
+
+func (s *RefundRetryService) createRefundRequestInTransaction(tx *gorm.DB, orderID string, amount float64, reason, applicantID string) (*models.Refund, error) {
+	order, err := loadRefundRequestOrder(tx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	amount, err = validateRefundRequest(tx, order, amount)
+	if err != nil {
+		return nil, err
+	}
+
+	key := order.OrderID
+	created := &models.Refund{
+		OrderID:        order.OrderID,
+		OrderNo:        order.OrderNo,
+		AppID:          order.AppID,
+		RefundNo:       generateRefundNo(),
+		RefundAmount:   amount,
+		RefundReason:   reason,
+		RefundMethod:   order.PaymentMethod,
+		Status:         models.RefundStatusPending,
+		MaxRetry:       3,
+		ApplicantID:    applicantID,
+		RefundOrderKey: &key,
+	}
+	if err := tx.Create(created).Error; err != nil {
+		return nil, err
+	}
+	if result := tx.Model(&models.Order{}).
+		Where(refundOrderStatusPredicate, order.OrderID, order.Status).
+		Updates(map[string]interface{}{"status": models.OrderStatusRefunding}); result.Error != nil {
+		return nil, result.Error
+	} else if result.RowsAffected == 0 {
+		return nil, ErrOrderStatusChanged
+	}
+	if err := models.CreateOrderAuditLogWithStatusChange(
+		tx,
+		order,
+		models.OrderAuditRefundRequested,
+		fmt.Sprintf("申请退款，金额: %.2f，原因: %s", amount, reason),
+		order.Status,
+		models.OrderStatusRefunding,
+		applicantID,
+		"",
+		"admin",
+		"api",
+		"",
+	); err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+func loadRefundRequestOrder(tx *gorm.DB, orderID string) (*models.Order, error) {
+	var order models.Order
+	if err := tx.Where(refundOrderIDPredicate, orderID).First(&order).Error; err != nil {
+		return nil, err
+	}
+	var app models.App
+	if err := tx.Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		return nil, err
+	}
+	if !app.MarketAllowRefund {
+		return nil, ErrRefundNotAllowed
+	}
+	return &order, nil
+}
+
+func validateRefundRequest(tx *gorm.DB, order *models.Order, amount float64) (float64, error) {
+	var existing models.Refund
+	result := tx.Where("order_id = ? AND status <> ?", order.OrderID, models.RefundStatusCancelled).
+		Order("created_at DESC").First(&existing)
+	if result.Error == nil {
+		return 0, fmt.Errorf("%w: %s", ErrRefundAlreadyExists, existing.RefundID)
+	}
+	if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return 0, result.Error
+	}
+	if !isRefundRequestEligible(order.Status) {
+		return 0, ErrRefundNotEligible
+	}
+	if amount <= 0 {
+		amount = order.TotalAmount
+	}
+	if amount <= 0 || amount > order.TotalAmount+0.0000001 {
+		return 0, fmt.Errorf("%w: must be greater than zero and no more than order total", ErrRefundAmountInvalid)
+	}
+	return amount, nil
+}
+
+func isRefundRequestEligible(status string) bool {
+	switch status {
+	case models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted:
+		return true
+	default:
+		return false
+	}
 }
 
 // ManualReconcileRefund closes a refund using explicit external settlement
