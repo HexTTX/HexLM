@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -97,6 +98,11 @@ func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, s
 	if channel.ID != "" {
 		channelID = &channel.ID
 	}
+	var paidAtUnixMS *int64
+	if paidAt != nil {
+		value := paidAt.UnixMilli()
+		paidAtUnixMS = &value
+	}
 
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:          orderID,
@@ -108,6 +114,7 @@ func seedPaymentLimitOrder(t *testing.T, db *gorm.DB, orderID, userID, method, s
 		Status:           status,
 		TotalAmount:      amount,
 		PaidAt:           paidAt,
+		PaidAtUnixMS:     paidAtUnixMS,
 	}).Error)
 }
 
@@ -118,6 +125,11 @@ func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, met
 	var channelID *string
 	if channel.ID != "" {
 		channelID = &channel.ID
+	}
+	var paidAtUnixMS *int64
+	if paidAt != nil {
+		value := paidAt.UnixMilli()
+		paidAtUnixMS = &value
 	}
 
 	require.NoError(t, db.Create(&models.Order{
@@ -130,6 +142,7 @@ func seedPaymentLimitShopOrder(t *testing.T, db *gorm.DB, orderID, username, met
 		Status:           status,
 		TotalAmount:      amount,
 		PaidAt:           paidAt,
+		PaidAtUnixMS:     paidAtUnixMS,
 		Source:           "shop",
 	}).Error)
 }
@@ -303,6 +316,66 @@ func TestPaymentLimitServicePendingReconciliationUsesBusinessDayForUTCTimestamp(
 	require.ErrorIs(t, service.ensureNoPendingChannelReconciliation(db, "owner-reconcile-utc", "alipay", checkedAt), ErrPaymentChannelReconciliationPending)
 }
 
+func TestPaymentLimitServiceUsesCanonicalUnixMillisecondsForBusinessDay(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	if !db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms") {
+		require.NoError(t, db.Exec("ALTER TABLE orders ADD COLUMN paid_at_unix_ms INTEGER").Error)
+	}
+
+	legacyPaidAt := time.Now().UTC()
+	start := biztime.GetBizDayStart(time.Now())
+	inside := start.Add(time.Hour).UnixMilli()
+	outside := start.Add(-time.Hour).UnixMilli()
+	for _, order := range []models.Order{
+		{OrderID: "order-canonical-inside", OrderNo: "order-canonical-inside", AppID: "app-payment-limit", UserID: "canonical-user", Status: models.OrderStatusPaid, TotalAmount: 10, PaidAt: &legacyPaidAt},
+		{OrderID: "order-canonical-outside", OrderNo: "order-canonical-outside", AppID: "app-payment-limit", UserID: "canonical-user", Status: models.OrderStatusPaid, TotalAmount: 20, PaidAt: &legacyPaidAt},
+	} {
+		require.NoError(t, db.Create(&order).Error)
+	}
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", "order-canonical-inside").Update("paid_at_unix_ms", inside).Error)
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", "order-canonical-outside").Update("paid_at_unix_ms", outside).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{}, db)
+	count, amount, err := service.GetUserDailyStats("canonical-user")
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Equal(t, 10.0, amount)
+}
+
+func TestPaymentLimitServiceBlocksUnresolvedPaidAtReconciliation(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	require.NoError(t, db.Exec(`CREATE TABLE order_paid_time_reconciliation_cases (
+		case_id TEXT PRIMARY KEY,
+		order_id TEXT NOT NULL,
+		order_no TEXT NOT NULL,
+		app_id TEXT NOT NULL,
+		original_paid_at TEXT NOT NULL,
+		reason TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending',
+		resolution_reason TEXT NOT NULL DEFAULT '',
+		resolved_by TEXT NOT NULL DEFAULT '',
+		resolved_at DATETIME,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+	require.NoError(t, db.Create(&models.App{
+		AppID: "app-paid-time-reconciliation", UserID: "owner-paid-time-reconciliation", Name: "Paid time reconciliation",
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "order-paid-time-reconciliation", OrderNo: "order-paid-time-reconciliation",
+		AppID: "app-paid-time-reconciliation", PaymentMethod: "alipay", Status: models.OrderStatusPaid,
+		TotalAmount: 10,
+	}).Error)
+	require.NoError(t, db.Exec(`INSERT INTO order_paid_time_reconciliation_cases (
+		case_id, order_id, order_no, app_id, original_paid_at, reason, status, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		"case-paid-time-reconciliation", "order-paid-time-reconciliation", "order-paid-time-reconciliation",
+		"app-paid-time-reconciliation", "2026-07-30 10:00:00", "timezone source is unknown", "pending").Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{}, db)
+	require.ErrorIs(t, service.ensureNoPendingChannelReconciliation(db, "owner-paid-time-reconciliation", "alipay", time.Now()), ErrPaymentChannelReconciliationPending)
+}
+
 func TestReviewFUL020PublicShopCheckoutsReserveBuyerChannelAndPlatformDailyLimits(t *testing.T) {
 	db := setupPaymentLimitTestDB(t)
 	seedPaymentLimitChannel(t, db, "ful020-public", 1, 100, `{"channel_daily_limit":100}`)
@@ -450,6 +523,39 @@ func TestPaymentLimitServiceQueryMethodLimitsUsesChannelConfig(t *testing.T) {
 	require.Equal(t, 10.0, limits["alipay"].Remaining)
 	require.Equal(t, 90.0, limits["wechat"].DailyLimit)
 	require.Equal(t, 10.0, limits["wechat"].Remaining)
+}
+
+func TestPaymentLimitServiceBatchAggregationsUseCanonicalPaymentTime(t *testing.T) {
+	db := setupPaymentLimitTestDB(t)
+	now := time.Now()
+	start := biztime.GetBizDayStart(now)
+	inside := start.Add(time.Hour)
+	outside := start.Add(-time.Hour)
+	insideMS := inside.UnixMilli()
+	outsideMS := outside.UnixMilli()
+	seedPaymentLimitChannel(t, db, "alipay", 0, 0, `{"channel_daily_limit":100}`)
+
+	// The display timestamp is inside the business day, but the canonical
+	// instant is outside it and must not be counted by either batch path.
+	legacyInside := inside
+	seedPaymentLimitOrder(t, db, "order-batch-legacy-time", "user-batch-legacy", "alipay", models.OrderStatusPaid, 20, &legacyInside)
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", "order-batch-legacy-time").Update("paid_at_unix_ms", outsideMS).Error)
+
+	// The display timestamp is outside the business day, but the canonical
+	// instant is inside it and must be counted by both batch paths.
+	canonicalInside := outside
+	seedPaymentLimitOrder(t, db, "order-batch-canonical-time", "user-batch-canonical", "alipay", models.OrderStatusPaid, 30, &canonicalInside)
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", "order-batch-canonical-time").Update("paid_at_unix_ms", insideMS).Error)
+
+	service := NewPaymentLimitService(PaymentLimitConfig{ChannelDailyLimit: 40, UserDailyLimit: 25}, db)
+	limits, err := service.QueryMethodLimits([]string{"alipay"})
+	require.NoError(t, err)
+	require.Equal(t, 30.0, limits["alipay"].Used)
+
+	allowed, err := service.BatchCheckLimits([]string{"user-batch-legacy", "user-batch-canonical"}, "alipay")
+	require.NoError(t, err)
+	require.True(t, allowed["user-batch-legacy"])
+	require.False(t, allowed["user-batch-canonical"])
 }
 
 func TestPaymentLimitServiceRejectsMissingDisabledAndInvalidChannels(t *testing.T) {

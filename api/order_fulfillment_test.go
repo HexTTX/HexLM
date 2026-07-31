@@ -126,6 +126,9 @@ func TestFUL023PendingManualOrderStillUsesControlledFulfillmentPath(t *testing.T
 	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
 	require.NotNil(t, storedOrder.PaidAt)
 	require.NotNil(t, storedOrder.DeliveredAt)
+	var paidAtUnixMS int64
+	require.NoError(t, db.Raw("SELECT paid_at_unix_ms FROM orders WHERE order_id = ?", order.OrderID).Scan(&paidAtUnixMS).Error)
+	require.Equal(t, storedOrder.PaidAt.UnixMilli(), paidAtUnixMS)
 
 	var storedUser models.LicenseUser
 	require.NoError(t, db.First(&storedUser, "user_id = ? AND app_id = ?", userID, appID).Error)

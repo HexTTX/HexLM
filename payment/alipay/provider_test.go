@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/payment"
 
@@ -91,6 +92,8 @@ func TestVerifyNotificationParsesSignedTradeStatus(t *testing.T) {
 	require.Equal(t, 12.34, notification.Amount)
 	require.Equal(t, payment.PaymentStatusPaid, notification.Status)
 	require.NotNil(t, notification.PaidAt)
+	require.Equal(t, "Asia/Shanghai", notification.PaidAt.Location().String())
+	require.Equal(t, time.Date(2026, 5, 15, 10, 11, 12, 0, time.FixedZone("CST", 8*60*60)).Unix(), notification.PaidAt.Unix())
 	require.Equal(t, "buyer-1", notification.BuyerID)
 	require.Equal(t, "buyer@example.com", notification.BuyerName)
 }

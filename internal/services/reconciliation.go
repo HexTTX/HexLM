@@ -372,9 +372,9 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var paidAt time.Time
 		if queryResp.PaidAt != nil {
-			paidAt = *queryResp.PaidAt
+			paidAt = models.NormalizePaymentTime(*queryResp.PaidAt)
 		} else {
-			paidAt = time.Now()
+			paidAt = time.Now().UTC()
 		}
 
 		if queryResp.TradeNo != "" {
@@ -399,11 +399,9 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 			}
 		}
 
-		updates := map[string]interface{}{
-			"status":     models.OrderStatusPaid,
-			"payment_no": queryResp.TradeNo,
-			"paid_at":    paidAt,
-		}
+		updates := models.PaymentTimeFields(paidAt)
+		updates["status"] = models.OrderStatusPaid
+		updates["payment_no"] = queryResp.TradeNo
 
 		result := tx.Model(&models.Order{}).
 			Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).

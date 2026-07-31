@@ -155,6 +155,9 @@ func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {
 	require.Equal(t, models.OrderStatusPaid, order.Status)
 	require.Equal(t, "TRADE-PAID", order.PaymentNo)
 	require.NotNil(t, order.PaidAt)
+	var paidAtUnixMS int64
+	require.NoError(t, db.Raw("SELECT paid_at_unix_ms FROM orders WHERE order_no = ?", "ORD-PAYMENT-PAID").Scan(&paidAtUnixMS).Error)
+	require.Equal(t, paidAt.UnixMilli(), paidAtUnixMS)
 	require.Nil(t, order.DeliveredAt)
 
 	var auditCount int64

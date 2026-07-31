@@ -384,6 +384,7 @@ func databaseSchemaModels() []interface{} {
 		&models.Card{},
 		&models.Product{},
 		&models.Order{},
+		&models.OrderPaidTimeReconciliationCase{},
 		&models.Agent{},
 		&models.SupplyOrder{},
 		&models.AgentAuditRecord{},

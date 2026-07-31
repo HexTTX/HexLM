@@ -232,6 +232,9 @@ func TestReconciliationServiceMarkOrderPaid(t *testing.T) {
 	require.Equal(t, models.OrderStatusPaid, stored.Status)
 	require.Equal(t, "trade-1", stored.PaymentNo)
 	require.NotNil(t, stored.PaidAt)
+	var paidAtUnixMS int64
+	require.NoError(t, db.Raw("SELECT paid_at_unix_ms FROM orders WHERE order_id = ?", order.OrderID).Scan(&paidAtUnixMS).Error)
+	require.Equal(t, paidAt.UnixMilli(), paidAtUnixMS)
 
 	var audit models.OrderAuditLog
 	require.NoError(t, db.Where("order_id = ? AND action = ?", order.OrderID, models.OrderAuditPaid).First(&audit).Error)

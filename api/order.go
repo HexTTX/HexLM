@@ -496,7 +496,9 @@ func buildOrderStatusUpdates(order *models.Order, status, adminRemark string, no
 	switch status {
 	case models.OrderStatusPaid:
 		if order.PaidAt == nil {
-			updates["paid_at"] = now
+			for key, value := range models.PaymentTimeFields(now) {
+				updates[key] = value
+			}
 		}
 	case models.OrderStatusDelivered:
 		if order.DeliveredAt == nil {

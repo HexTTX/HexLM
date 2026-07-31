@@ -222,13 +222,17 @@ func (s *PaymentCallbackService) shouldAutoDeliverPaymentOrder(order *models.Ord
 }
 
 func (s *PaymentCallbackService) markPaymentOrderPaid(tx *gorm.DB, order *models.Order, tradeNo string, paidAt *time.Time) (bool, error) {
+	if paidAt == nil {
+		now := time.Now().UTC()
+		paidAt = &now
+	}
+	paidAt = paymentTimePointer(*paidAt)
+	updates := models.PaymentTimeFields(*paidAt)
+	updates["status"] = models.OrderStatusPaid
+	updates["payment_no"] = tradeNo
 	result := tx.Model(&models.Order{}).
 		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
-		Updates(map[string]interface{}{
-			"status":     models.OrderStatusPaid,
-			"payment_no": tradeNo,
-			"paid_at":    paidAt,
-		})
+		Updates(updates)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -239,10 +243,17 @@ func (s *PaymentCallbackService) markPaymentOrderPaid(tx *gorm.DB, order *models
 	order.Status = models.OrderStatusPaid
 	order.PaymentNo = tradeNo
 	order.PaidAt = paidAt
+	paidAtUnixMS := paidAt.UTC().UnixMilli()
+	order.PaidAtUnixMS = &paidAtUnixMS
 	if err := consumePromotionUsageReservation(tx, order, *paidAt); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func paymentTimePointer(paidAt time.Time) *time.Time {
+	normalized := models.NormalizePaymentTime(paidAt)
+	return &normalized
 }
 
 func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models.Order, beforeStatus string, notification *payment.PaymentNotification) error {

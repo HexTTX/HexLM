@@ -423,7 +423,11 @@ func parseTime(s string) *time.Time {
 	if s == "" {
 		return nil
 	}
-	t, err := time.Parse("2006-01-02 15:04:05", s)
+	location, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		location = time.FixedZone("CST", 8*60*60)
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", s, location)
 	if err != nil {
 		return nil
 	}

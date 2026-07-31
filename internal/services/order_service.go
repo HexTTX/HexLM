@@ -112,7 +112,9 @@ func (s *OrderService) GetStatusTimestampUpdates(status string) map[string]inter
 
 	switch status {
 	case models.OrderStatusPaid:
-		updates["paid_at"] = now
+		for key, value := range models.PaymentTimeFields(now) {
+			updates[key] = value
+		}
 	case models.OrderStatusRecharging:
 		// 充值处理中不更新时间戳，但可以记录开始充值时间
 	case models.OrderStatusDelivered:

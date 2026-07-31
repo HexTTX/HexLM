@@ -581,6 +581,9 @@ func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername
 	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
 		return ErrPaymentChannelMissing
 	}
+	if err := s.ensureNoPendingChannelReconciliation(s.db, channel.UserID, channel.Code, time.Now()); err != nil {
+		return err
+	}
 
 	// 1. 检查单笔限额
 	minAmount := s.channelMinAmount(channel)
@@ -708,14 +711,12 @@ func (s *PaymentLimitService) getUserDailyAmount(userID string) (float64, error)
 
 func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (float64, error) {
 	var total float64
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
-	endTime := startTime.Add(24 * time.Hour)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(time.Now())
 
 	query := s.db.Model(&models.Order{}).
-		Where("status IN ? AND paid_at BETWEEN ? AND ?",
+		Where("status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime, endTime)
+			startMS, endMS)
 	if userID != "" && username != "" {
 		query = query.Where("(user_id = ? OR username = ?)", userID, username)
 	} else if userID != "" {
@@ -735,19 +736,18 @@ func (s *PaymentLimitService) getBuyerDailyAmount(userID, username string) (floa
 
 // getChannelDailyAmount 获取渠道当日已支付金额
 func (s *PaymentLimitService) getChannelDailyAmount(channelID, channelOwner, channelCode string) (float64, error) {
-	if err := s.ensureNoPendingChannelReconciliation(s.db, channelOwner, channelCode, time.Now()); err != nil {
+	now := time.Now()
+	if err := s.ensureNoPendingChannelReconciliation(s.db, channelOwner, channelCode, now); err != nil {
 		return 0, err
 	}
 	var total float64
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
-	endTime := startTime.Add(24 * time.Hour)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(now)
 
 	err := s.db.Model(&models.Order{}).
-		Where("payment_channel_id = ? AND status IN ? AND paid_at BETWEEN ? AND ?",
+		Where("payment_channel_id = ? AND status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			channelID,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime, endTime).
+			startMS, endMS).
 		Select("COALESCE(SUM(total_amount), 0)").
 		Scan(&total).Error
 
@@ -755,28 +755,48 @@ func (s *PaymentLimitService) getChannelDailyAmount(channelID, channelOwner, cha
 }
 
 func (s *PaymentLimitService) ensureNoPendingChannelReconciliation(db *gorm.DB, channelOwner, channelCode string, now time.Time) error {
-	if db == nil || channelOwner == "" || channelCode == "" || !db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+	if db == nil || channelOwner == "" || channelCode == "" {
 		return nil
 	}
-	startTime := biztime.GetBizDayStart(now).UTC()
-	endTime := biztime.GetBizDayEnd(now).UTC()
+	startMS, endMS := paymentLimitBusinessDayUnixRange(now)
 	var count int64
-	err := db.Model(&models.PaymentChannelReconciliationCase{}).
-		Joins("JOIN orders ON orders.order_id = payment_channel_reconciliation_cases.order_id").
-		Joins("JOIN apps ON apps.app_id = orders.app_id").
-		Where("payment_channel_reconciliation_cases.status = ? AND apps.user_id = ? AND orders.payment_method = ? AND orders.status IN ? AND orders.paid_at BETWEEN ? AND ?",
-			models.PaymentChannelReconciliationStatusPending,
-			channelOwner,
-			channelCode,
-			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime,
-			endTime).
-		Count(&count).Error
-	if err != nil {
-		return err
+	if db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+		query := db.Model(&models.PaymentChannelReconciliationCase{}).
+			Joins("JOIN orders ON orders.order_id = payment_channel_reconciliation_cases.order_id").
+			Joins("JOIN apps ON apps.app_id = orders.app_id").
+			Where("payment_channel_reconciliation_cases.status = ? AND apps.user_id = ? AND orders.payment_method = ? AND orders.status IN ?",
+				models.PaymentChannelReconciliationStatusPending,
+				channelOwner,
+				channelCode,
+				[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted})
+		if db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms") {
+			query = query.Where("(orders.paid_at_unix_ms IS NULL OR (orders.paid_at_unix_ms >= ? AND orders.paid_at_unix_ms < ?))", startMS, endMS)
+		}
+		if err := query.Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrPaymentChannelReconciliationPending
+		}
 	}
-	if count > 0 {
-		return ErrPaymentChannelReconciliationPending
+
+	if db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) {
+		count = 0
+		err := db.Model(&models.OrderPaidTimeReconciliationCase{}).
+			Joins("JOIN orders ON orders.order_id = order_paid_time_reconciliation_cases.order_id").
+			Joins("JOIN apps ON apps.app_id = orders.app_id").
+			Where("order_paid_time_reconciliation_cases.status = ? AND apps.user_id = ? AND orders.payment_method = ? AND orders.status IN ?",
+				models.OrderPaidTimeReconciliationStatusPending,
+				channelOwner,
+				channelCode,
+				[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted}).
+			Count(&count).Error
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return ErrPaymentChannelReconciliationPending
+		}
 	}
 	return nil
 }
@@ -784,14 +804,12 @@ func (s *PaymentLimitService) ensureNoPendingChannelReconciliation(db *gorm.DB, 
 // getPlatformDailyAmount 获取平台当日已支付金额
 func (s *PaymentLimitService) getPlatformDailyAmount() (float64, error) {
 	var total float64
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
-	endTime := startTime.Add(24 * time.Hour)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(time.Now())
 
 	err := s.db.Model(&models.Order{}).
-		Where("status IN ? AND paid_at BETWEEN ? AND ?",
+		Where("status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime, endTime).
+			startMS, endMS).
 		Select("COALESCE(SUM(total_amount), 0)").
 		Scan(&total).Error
 
@@ -800,9 +818,7 @@ func (s *PaymentLimitService) getPlatformDailyAmount() (float64, error) {
 
 // GetUserDailyStats 获取用户当日支付统计
 func (s *PaymentLimitService) GetUserDailyStats(userID string) (count int, amount float64, err error) {
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
-	endTime := startTime.Add(24 * time.Hour)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(time.Now())
 
 	var stats struct {
 		Count  int
@@ -810,14 +826,19 @@ func (s *PaymentLimitService) GetUserDailyStats(userID string) (count int, amoun
 	}
 
 	err = s.db.Model(&models.Order{}).
-		Where("user_id = ? AND status IN ? AND paid_at BETWEEN ? AND ?",
+		Where("user_id = ? AND status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			userID,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime, endTime).
+			startMS, endMS).
 		Select("COUNT(*) as count, COALESCE(SUM(total_amount), 0) as amount").
 		Scan(&stats).Error
 
 	return stats.Count, stats.Amount, err
+}
+
+func paymentLimitBusinessDayUnixRange(now time.Time) (int64, int64) {
+	start := biztime.GetBizDayStart(now)
+	return start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli()
 }
 
 // GetLimitInfo 获取限额信息（用于前端展示）
@@ -878,9 +899,7 @@ func (s *PaymentLimitService) QueryMethodLimits(paymentMethods []string) (map[st
 		return result, nil
 	}
 
-	// 获取当日开始时间
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(time.Now())
 
 	type methodAgg struct {
 		PaymentChannelID string
@@ -900,10 +919,11 @@ func (s *PaymentLimitService) QueryMethodLimits(paymentMethods []string) (map[st
 	var usageAggs []methodAgg
 	err := s.db.Model(&models.Order{}).
 		Select("payment_channel_id, SUM(total_amount) as total_amount").
-		Where("payment_channel_id IN ? AND status IN ? AND paid_at >= ?",
+		Where("payment_channel_id IN ? AND status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			channelIDs,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime).
+			startMS,
+			endMS).
 		Group("payment_channel_id").
 		Scan(&usageAggs).Error
 
@@ -963,9 +983,7 @@ func (s *PaymentLimitService) BatchCheckLimits(userIDs []string, channelCode str
 		return result, nil
 	}
 
-	// 获取当日开始时间
-	today := time.Now().Format("2006-01-02")
-	startTime, _ := time.Parse("2006-01-02", today)
+	startMS, endMS := paymentLimitBusinessDayUnixRange(time.Now())
 
 	// 单次 groupBy 查询所有用户统计
 	type userAgg struct {
@@ -976,10 +994,11 @@ func (s *PaymentLimitService) BatchCheckLimits(userIDs []string, channelCode str
 	var usageAggs []userAgg
 	err := s.db.Model(&models.Order{}).
 		Select("user_id, SUM(total_amount) as total_amount").
-		Where("user_id IN ? AND status IN ? AND paid_at >= ?",
+		Where("user_id IN ? AND status IN ? AND paid_at_unix_ms >= ? AND paid_at_unix_ms < ?",
 			userIDs,
 			[]string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusCompleted},
-			startTime).
+			startMS,
+			endMS).
 		Group("user_id").
 		Scan(&usageAggs).Error
 

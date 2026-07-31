@@ -46,11 +46,12 @@ type Order struct {
 	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_orders_status_created_at,priority:1;index:idx_orders_payment_channel_created_status,priority:3" json:"status"`
 
 	// 时间戳
-	PaidAt      *time.Time `gorm:"column:paid_at" json:"paid_at"`
-	DeliveredAt *time.Time `gorm:"column:delivered_at" json:"delivered_at"`
-	CompletedAt *time.Time `gorm:"column:completed_at" json:"completed_at"`
-	RefundedAt  *time.Time `gorm:"column:refunded_at" json:"refunded_at"`
-	CancelledAt *time.Time `gorm:"column:cancelled_at" json:"cancelled_at"`
+	PaidAt       *time.Time `gorm:"column:paid_at" json:"paid_at"`
+	PaidAtUnixMS *int64     `gorm:"column:paid_at_unix_ms" json:"-"`
+	DeliveredAt  *time.Time `gorm:"column:delivered_at" json:"delivered_at"`
+	CompletedAt  *time.Time `gorm:"column:completed_at" json:"completed_at"`
+	RefundedAt   *time.Time `gorm:"column:refunded_at" json:"refunded_at"`
+	CancelledAt  *time.Time `gorm:"column:cancelled_at" json:"cancelled_at"`
 
 	// 来源
 	Source string `gorm:"size:50;column:source" json:"source"`
@@ -62,6 +63,25 @@ type Order struct {
 
 	// 代理商（如有）
 	AgentID *string `gorm:"index;type:varchar(36);column:agent_id" json:"agent_id"`
+}
+
+// NormalizePaymentTime keeps the legacy display timestamp and the canonical
+// UTC Unix-millisecond instant aligned for every new paid transition.
+func NormalizePaymentTime(paidAt time.Time) time.Time {
+	if paidAt.IsZero() {
+		return time.Now().UTC()
+	}
+	return paidAt
+}
+
+// PaymentTimeFields returns the columns that must be written together when an
+// order becomes paid. The Unix value is independent of the database timezone.
+func PaymentTimeFields(paidAt time.Time) map[string]interface{} {
+	normalized := NormalizePaymentTime(paidAt)
+	return map[string]interface{}{
+		"paid_at":         normalized,
+		"paid_at_unix_ms": normalized.UTC().UnixMilli(),
+	}
 }
 
 // TableName 指定表名

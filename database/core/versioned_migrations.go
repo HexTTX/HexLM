@@ -385,6 +385,24 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		if strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_fulfillment_reconciliation_cases") {
 			return !db.Migrator().HasTable(&models.Order{}) || !db.Migrator().HasTable(&models.BalanceLog{})
 		}
+	case 27:
+		switch {
+		case strings.Contains(normalized, "add column paid_at_unix_ms"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms")
+		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
+			return db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+		case strings.Contains(normalized, "idx_order_paid_time_reconciliation_order"):
+			return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_order")
+		case strings.Contains(normalized, "idx_order_paid_time_reconciliation_status"):
+			return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_status")
+		case strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
+			return !db.Migrator().HasTable(&models.Order{}) ||
+				!db.Migrator().HasColumn(&models.Order{}, "order_id") ||
+				!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
+				!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
+				!db.Migrator().HasColumn(&models.Order{}, "paid_at") ||
+				!db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+		}
 	case 22:
 		if !db.Migrator().HasTable(&models.CloudFunction{}) {
 			return true
