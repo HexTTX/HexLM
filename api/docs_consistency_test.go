@@ -2384,20 +2384,34 @@ func routePathConstant(file *ast.File, name string) *ast.BasicLit {
 		if !ok || constGroup.Tok != token.CONST {
 			continue
 		}
-		for _, specification := range constGroup.Specs {
-			values, ok := specification.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for index, identifier := range values.Names {
-				if identifier.Name != name || index >= len(values.Values) {
-					continue
-				}
-				literal, ok := values.Values[index].(*ast.BasicLit)
-				if ok && literal.Kind == token.STRING {
-					return literal
-				}
-			}
+		if literal := routePathConstantFromSpecs(constGroup.Specs, name); literal != nil {
+			return literal
+		}
+	}
+	return nil
+}
+
+func routePathConstantFromSpecs(specs []ast.Spec, name string) *ast.BasicLit {
+	for _, specification := range specs {
+		values, ok := specification.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		if literal := routePathConstantFromValueSpec(values, name); literal != nil {
+			return literal
+		}
+	}
+	return nil
+}
+
+func routePathConstantFromValueSpec(values *ast.ValueSpec, name string) *ast.BasicLit {
+	for index, identifier := range values.Names {
+		if identifier.Name != name || index >= len(values.Values) {
+			continue
+		}
+		literal, ok := values.Values[index].(*ast.BasicLit)
+		if ok && literal.Kind == token.STRING {
+			return literal
 		}
 	}
 	return nil
