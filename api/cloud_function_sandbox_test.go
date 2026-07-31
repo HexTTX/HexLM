@@ -17,9 +17,8 @@ func TestCloudFunctionWorkerProcess(t *testing.T) {
 	os.Exit(RunCloudFunctionWorker(os.Stdin, os.Stdout))
 }
 
+// Worker processes share the CI job's memory budget, so these tests run serially.
 func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
-	t.Parallel()
-
 	result, err := executeCloudFunction(
 		`function main(params) { return { ok: true, value: params.value }; }`,
 		"javascript",
@@ -32,8 +31,6 @@ func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
 }
 
 func TestExecuteCloudFunctionInterruptsInfiniteLoopOnTimeout(t *testing.T) {
-	t.Parallel()
-
 	startedAt := time.Now()
 	result, err := executeCloudFunction(
 		`function main() { while (true) {} }`,
@@ -49,8 +46,6 @@ func TestExecuteCloudFunctionInterruptsInfiniteLoopOnTimeout(t *testing.T) {
 }
 
 func TestExecuteCloudFunctionDoesNotExposeHostCapabilities(t *testing.T) {
-	t.Parallel()
-
 	result, err := executeCloudFunction(
 		`function main() {
 			return {
