@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { useColorMode } from '@vueuse/core'
-import { TooltipButton } from '@/components/ui/button'
-import { Check, Moon, Palette, Sun, X } from 'lucide-vue-next'
+import { Button, TooltipButton } from '@/components/ui/button'
+import { Check, Moon, Palette, RotateCcw, Sun, X } from 'lucide-vue-next'
 import { onMounted, onUnmounted, ref } from 'vue'
+import ThemeAppearanceControls from '@/components/ThemeAppearanceControls.vue'
+import { useConfirm } from '@/composables/useConfirm'
+import { useAppearancePreferences } from '@/composables/useAppearancePreferences'
 import { type ThemeSurface, useThemePalette } from '@/composables/useThemePalette'
 
 interface Props {
@@ -17,6 +20,18 @@ const mode = useColorMode()
 const isOpen = ref(false)
 const selectedTargets = ref<ThemeSurface[]>([])
 const { activePalette, allowedSyncTargets, palettes, selectPalette } = useThemePalette(props.surface)
+const appearance = useAppearancePreferences(props.surface)
+const {
+  preferences: appearancePreferences,
+  backgroundPreviewUrl,
+  setFontFamily,
+  setBlurIntensity,
+  setPanelOpacity,
+  setBackgroundUrl,
+  setBackgroundFile,
+  clearBackground,
+} = appearance
+const { confirm } = useConfirm()
 
 selectedTargets.value = allowedSyncTargets.filter(t => !t.id.endsWith('-shop')).map(target => target.id)
 
@@ -46,6 +61,21 @@ const applyPalette = (paletteId: string) => {
   const targets = selectedTargets.value.length > 0 ? selectedTargets.value : [props.surface]
   selectPalette(paletteId as typeof activePalette.value.id, targets)
 }
+
+const resetAppearance = async () => {
+  if (appearance.preferences.value.background.kind !== 'none') {
+    const confirmed = await confirm({
+      title: '恢复默认外观',
+      message: '将清除背景图片并恢复字体、模糊和面板透明设置。',
+      confirmText: '恢复默认',
+      cancelText: '取消',
+      type: 'warning',
+    })
+    if (!confirmed) return
+  }
+  await appearance.reset()
+}
+
 const handleKeydown = (event: KeyboardEvent) => {
   if (event.key === 'Escape') isOpen.value = false
 }
@@ -75,7 +105,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
     <Transition name="drawer">
       <div v-if="isOpen" class="fixed inset-0 z-50">
         <button class="absolute inset-0 bg-black/30 backdrop-blur-[1px]" aria-label="关闭主题抽屉" @click="isOpen = false" />
-        <aside class="absolute right-0 top-0 flex h-full w-[460px] max-w-[calc(100vw-16px)] flex-col border-l border-border bg-background shadow-2xl">
+        <aside class="absolute right-0 top-0 flex h-[100dvh] min-h-0 w-[460px] max-w-[calc(100vw-16px)] flex-col border-l border-border bg-background shadow-2xl">
           <!-- Header -->
           <div class="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
             <div class="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -105,8 +135,20 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
             </div>
           </div>
 
+          <ThemeAppearanceControls
+            :surface="props.surface"
+            :preferences="appearancePreferences"
+            :background-preview-url="backgroundPreviewUrl"
+            @update:font-family="setFontFamily"
+            @update:blur-intensity="setBlurIntensity"
+            @update:panel-opacity="setPanelOpacity"
+            @set-background-url="setBackgroundUrl"
+            @set-background-file="setBackgroundFile"
+            @clear-background="clearBackground"
+          />
+
           <!-- Theme grid -->
-          <div class="flex-1 overflow-y-auto px-4 py-2.5">
+          <div data-theme-list class="min-h-0 flex-1 overflow-y-auto px-4 py-2.5">
             <div class="grid grid-cols-2 gap-2.5">
               <button
                 v-for="item in palettes"
@@ -163,8 +205,12 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
           </div>
 
           <!-- Footer -->
-          <div class="flex h-14 shrink-0 items-center border-t border-border px-4 text-xs text-muted-foreground">
-            当前主题：<span class="font-medium text-foreground">{{ activePalette.name }}</span>
+          <div class="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-border px-4 text-xs text-muted-foreground">
+            <span class="min-w-0 truncate">当前主题：<span class="font-medium text-foreground">{{ activePalette.name }}</span></span>
+            <Button variant="ghost" size="sm" data-testid="appearance-reset" class="h-8 shrink-0 px-2 text-xs text-muted-foreground" @click="resetAppearance">
+              <RotateCcw class="h-3.5 w-3.5" />
+              恢复默认
+            </Button>
           </div>
         </aside>
       </div>

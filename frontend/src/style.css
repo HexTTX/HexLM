@@ -98,6 +98,12 @@
     --shell-surface-color: hsl(var(--shell-surface));
     --shell-border-color: hsl(var(--shell-border));
     --shell-accent-color: hsl(var(--shell-accent));
+    --surface-card: hsl(var(--card));
+    --surface-opacity: 1;
+    --surface-blur: 0px;
+    --surface-border-opacity: 1;
+    --appearance-background-image: none;
+    --appearance-font-family: inherit;
   }
 
   .dark {
@@ -137,6 +143,12 @@
     --shell-surface-color: hsl(var(--shell-surface));
     --shell-border-color: hsl(var(--shell-border));
     --shell-accent-color: hsl(var(--shell-accent));
+    --surface-card: hsl(var(--card));
+    --surface-opacity: 1;
+    --surface-blur: 0px;
+    --surface-border-opacity: 1;
+    --appearance-background-image: none;
+    --appearance-font-family: inherit;
   }
 }
 
@@ -211,19 +223,35 @@
 
 @layer components {
   .app-shell {
-    background: hsl(var(--background));
+    background-color: hsl(var(--background));
+    background-image: var(--appearance-background-image, none);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
+    font-family: var(--appearance-font-family, inherit);
   }
 
   .dark .app-shell {
     background:
+      var(--appearance-background-image, none),
       radial-gradient(circle at 88% 4%, color-mix(in oklab, var(--shell-accent-color) 14%, transparent), transparent 24rem),
       radial-gradient(circle at 18% 92%, color-mix(in oklab, var(--shell-accent-color) 8%, transparent), transparent 22rem),
       linear-gradient(135deg, var(--shell-bg-start-color), var(--shell-bg-mid-color) 48%, var(--shell-bg-end-color));
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
   }
 
-  .dark .app-shell-panel {
-    background-color: color-mix(in oklab, var(--shell-surface-color) 72%, transparent);
-    border-color: color-mix(in oklab, var(--shell-border-color) 58%, transparent);
+  .app-shell .app-shell-panel {
+    background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
+    border-color: color-mix(in oklab, var(--shell-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
+    backdrop-filter: blur(var(--surface-blur));
+    -webkit-backdrop-filter: blur(var(--surface-blur));
+  }
+
+  .dark .app-shell .app-shell-panel {
+    background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
+    border-color: color-mix(in oklab, var(--shell-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
   }
 
   .app-shell-divider {
@@ -288,11 +316,12 @@ html.is-firefox .app-shell-panel {
   /* 卸掉常驻面板（侧边栏 / 顶栏 / 底栏）的背景模糊——滚动卡顿主因 */
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  background-color: var(--surface-card) !important;
 }
 
 html.is-firefox.dark .app-shell-panel {
-  /* 深色面板原为半透明依赖模糊融合，模糊移除后提高不透明度补偿，避免透出杂乱背景 */
-  background-color: color-mix(in oklab, var(--shell-surface-color) 88%, transparent);
+  /* 深色面板原为半透明依赖模糊融合，模糊移除后使用不透明面板，避免透出杂乱背景 */
+  background-color: var(--surface-card) !important;
 }
 
 html.is-firefox .layout-glow {

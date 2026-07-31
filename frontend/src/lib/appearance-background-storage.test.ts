@@ -1,0 +1,36 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  deleteBackgroundAsset,
+  readBackgroundAsset,
+  saveBackgroundAsset,
+} from './appearance-background-storage'
+
+describe('appearance background storage', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', undefined)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('saves and reads a local image when IndexedDB is unavailable', async () => {
+    const file = new File(['image-bytes'], 'wallpaper.png', { type: 'image/png' })
+
+    const saved = await saveBackgroundAsset(file)
+    const loaded = await readBackgroundAsset(saved.assetId)
+
+    expect(saved.name).toBe('wallpaper.png')
+    expect(loaded?.blob).toBeInstanceOf(Blob)
+    expect(loaded?.blob.size).toBe(11)
+    expect(loaded?.blob.type).toBe('image/png')
+  })
+
+  it('deletes a local image and returns null for a missing asset', async () => {
+    const saved = await saveBackgroundAsset(new File(['x'], 'wallpaper.jpg', { type: 'image/jpeg' }))
+
+    await deleteBackgroundAsset(saved.assetId)
+
+    await expect(readBackgroundAsset(saved.assetId)).resolves.toBeNull()
+  })
+})

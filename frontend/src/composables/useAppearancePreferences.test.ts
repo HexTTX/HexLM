@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  DEFAULT_APPEARANCE_PREFERENCES,
+  normalizeAppearancePreferences,
+  useAppearancePreferences,
+} from './useAppearancePreferences'
+
+describe('useAppearancePreferences', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.removeAttribute('style')
+  })
+
+  it('provides a stable no-background default', () => {
+    expect(DEFAULT_APPEARANCE_PREFERENCES).toEqual({
+      background: { kind: 'none' },
+      fontFamily: 'system',
+      panelOpacity: 1,
+      blurIntensity: 0,
+    })
+  })
+
+  it('normalizes unsafe opacity and blur values', () => {
+    expect(normalizeAppearancePreferences({
+      panelOpacity: 0.1,
+      blurIntensity: 100,
+    })).toMatchObject({
+      panelOpacity: 0.6,
+      blurIntensity: 24,
+    })
+  })
+
+  it('rejects malformed background sources without throwing', () => {
+    expect(normalizeAppearancePreferences({
+      background: { kind: 'url', url: 'javascript:alert(1)' },
+    }).background).toEqual({ kind: 'none' })
+  })
+
+  it('persists preferences independently for each surface', () => {
+    const admin = useAppearancePreferences('admin')
+    const agent = useAppearancePreferences('agent')
+
+    admin.setPanelOpacity(0.72)
+    agent.setPanelOpacity(0.84)
+
+    expect(useAppearancePreferences('admin').preferences.value.panelOpacity).toBe(0.72)
+    expect(useAppearancePreferences('agent').preferences.value.panelOpacity).toBe(0.84)
+  })
+
+  it('applies effect values to document variables immediately', () => {
+    const preferences = useAppearancePreferences('admin')
+
+    preferences.setPanelOpacity(0.7)
+    preferences.setBlurIntensity(12)
+    preferences.setFontFamily('inter')
+
+    expect(document.documentElement.style.getPropertyValue('--surface-opacity')).toBe('0.7')
+    expect(document.documentElement.style.getPropertyValue('--surface-blur')).toBe('12px')
+    expect(document.documentElement.style.getPropertyValue('--appearance-font-family')).toContain('Inter')
+  })
+
+  it('exposes the restored remote background as a preview URL', () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
+      background: { kind: 'url', url: 'https://example.com/wallpaper.jpg' },
+      fontFamily: 'system',
+      panelOpacity: 1,
+      blurIntensity: 0,
+    }))
+
+    const preferences = useAppearancePreferences('admin')
+
+    expect(preferences.backgroundPreviewUrl.value).toBe('https://example.com/wallpaper.jpg')
+  })
+
+  it('stores a selected local background as a local asset source', async () => {
+    const preferences = useAppearancePreferences('admin')
+
+    await preferences.setBackgroundFile(new File(['image'], 'wallpaper.png', { type: 'image/png' }))
+
+    expect(preferences.preferences.value.background).toMatchObject({
+      kind: 'local',
+      name: 'wallpaper.png',
+    })
+  })
+
+  it('clears a missing local background asset during restoration', async () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
+      background: { kind: 'local', assetId: 'missing-asset' },
+      fontFamily: 'system',
+      panelOpacity: 1,
+      blurIntensity: 0,
+    }))
+
+    const preferences = useAppearancePreferences('admin')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(preferences.preferences.value.background).toEqual({ kind: 'none' })
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin') || '{}').background).toEqual({ kind: 'none' })
+  })
+
+  it('keeps in-memory changes when localStorage writes fail', () => {
+    const preferences = useAppearancePreferences('admin')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded')
+    })
+
+    preferences.setPanelOpacity(0.8)
+
+    expect(preferences.preferences.value.panelOpacity).toBe(0.8)
+    setItem.mockRestore()
+  })
+})

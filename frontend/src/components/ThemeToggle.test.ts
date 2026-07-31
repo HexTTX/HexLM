@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import ThemeToggle from './ThemeToggle.vue'
 
 const mode = ref<'light' | 'dark'>('light')
+const confirm = vi.hoisted(() => vi.fn())
 const wrappers: VueWrapper[] = []
 const componentPath = resolve(process.cwd(), 'src/components/ThemeToggle.vue')
 
@@ -17,12 +18,23 @@ vi.mock('@vueuse/core', async () => {
   }
 })
 
+vi.mock('@/composables/useConfirm', () => ({
+  useConfirm: () => ({ confirm }),
+}))
+
 describe('ThemeToggle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     mode.value = 'light'
     localStorage.clear()
     document.documentElement.className = ''
+    confirm.mockReset()
+    confirm.mockResolvedValue(true)
   })
 
   afterEach(() => {
@@ -31,6 +43,7 @@ describe('ThemeToggle', () => {
     }
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.documentElement.className = ''
     document.body.innerHTML = ''
   })
@@ -130,6 +143,33 @@ describe('ThemeToggle', () => {
 
     const cards = document.body.querySelectorAll('[data-testid^="theme-card-"]')
     expect(cards.length).toBe(20)
+  })
+
+  it('keeps appearance controls above the scrollable theme list and resets only appearance state', async () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
+      background: { kind: 'url', url: 'https://example.com/wallpaper.jpg' },
+      fontFamily: 'inter',
+      panelOpacity: 0.72,
+      blurIntensity: 12,
+    }))
+
+    const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+
+    expect(document.body.querySelector('[data-appearance-controls]')).not.toBeNull()
+    expect(document.body.querySelector('[data-theme-list]')?.className).toContain('overflow-y-auto')
+    expect(document.body.textContent).toContain('背景图片')
+    expect(document.body.textContent).toContain('字体设置')
+    expect(document.body.textContent).toContain('背景模糊')
+    expect(document.body.textContent).toContain('面板透明')
+    expect(document.body.textContent).toContain('恢复默认')
+
+    await document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-reset"]')?.click()
+    await nextTick()
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('hexlm-appearance:admin')).toContain('"panelOpacity":1')
+    expect(localStorage.getItem('hexlm-theme-palette:admin')).toBeNull()
   })
 
   it('applies theme and shows active indicator', async () => {

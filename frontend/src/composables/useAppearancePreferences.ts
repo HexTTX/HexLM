@@ -1,0 +1,239 @@
+import { computed, getCurrentInstance, onUnmounted, readonly, ref, type MaybeRefOrGetter, toValue, type Ref } from 'vue'
+import type { AppearancePreferences, BackgroundSource } from '@/types/appearance'
+import {
+  APPEARANCE_FONT_OPTIONS,
+  DEFAULT_APPEARANCE_PREFERENCES,
+} from '@/types/appearance'
+import type { ThemeSurface } from './useThemePalette'
+import {
+  deleteBackgroundAsset,
+  readBackgroundAsset,
+  saveBackgroundAsset,
+} from '@/lib/appearance-background-storage'
+
+const STORAGE_PREFIX = 'hexlm-appearance'
+const MIN_PANEL_OPACITY = 0.6
+const MAX_PANEL_OPACITY = 1
+const MIN_BLUR_INTENSITY = 0
+const MAX_BLUR_INTENSITY = 24
+
+export { APPEARANCE_FONT_OPTIONS, DEFAULT_APPEARANCE_PREFERENCES }
+export type { AppearancePreferences, BackgroundSource }
+
+function storageKey(surface: ThemeSurface): string {
+  return `${STORAGE_PREFIX}:${surface}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return Math.min(max, Math.max(min, numeric))
+}
+
+function normalizeBackground(value: unknown): BackgroundSource {
+  if (!isRecord(value) || typeof value.kind !== 'string') {
+    return { kind: 'none' }
+  }
+
+  if (value.kind === 'url' && typeof value.url === 'string') {
+    try {
+      const parsed = new URL(value.url)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return { kind: 'url', url: parsed.toString() }
+      }
+    } catch {
+      return { kind: 'none' }
+    }
+  }
+
+  if (value.kind === 'local' && typeof value.assetId === 'string' && value.assetId.trim()) {
+    return {
+      kind: 'local',
+      assetId: value.assetId.trim(),
+      ...(typeof value.name === 'string' && value.name.trim() ? { name: value.name.trim() } : {}),
+    }
+  }
+
+  return { kind: 'none' }
+}
+
+function normalizeFontFamily(value: unknown): string {
+  return typeof value === 'string' && APPEARANCE_FONT_OPTIONS.some(option => option.id === value)
+    ? value
+    : DEFAULT_APPEARANCE_PREFERENCES.fontFamily
+}
+
+export function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
+  const source = isRecord(input) ? input : {}
+  return {
+    background: normalizeBackground(source.background),
+    fontFamily: normalizeFontFamily(source.fontFamily),
+    panelOpacity: clamp(source.panelOpacity, MIN_PANEL_OPACITY, MAX_PANEL_OPACITY, DEFAULT_APPEARANCE_PREFERENCES.panelOpacity),
+    blurIntensity: clamp(source.blurIntensity, MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY, DEFAULT_APPEARANCE_PREFERENCES.blurIntensity),
+  }
+}
+
+function readStoredPreferences(surface: ThemeSurface): AppearancePreferences {
+  if (typeof window === 'undefined') return { ...DEFAULT_APPEARANCE_PREFERENCES, background: { kind: 'none' } }
+
+  try {
+    const raw = window.localStorage.getItem(storageKey(surface))
+    return raw ? normalizeAppearancePreferences(JSON.parse(raw)) : normalizeAppearancePreferences(null)
+  } catch {
+    return normalizeAppearancePreferences(null)
+  }
+}
+
+function fontCssValue(fontFamily: string): string {
+  return APPEARANCE_FONT_OPTIONS.find(option => option.id === fontFamily)?.cssValue
+    ?? APPEARANCE_FONT_OPTIONS[0]!.cssValue
+}
+
+function applyPreferencesToDocument(preferences: AppearancePreferences): void {
+  if (typeof document === 'undefined') return
+
+  const style = document.documentElement.style
+  style.setProperty('--surface-opacity', String(preferences.panelOpacity))
+  style.setProperty('--surface-blur', `${preferences.blurIntensity}px`)
+  style.setProperty('--appearance-font-family', fontCssValue(preferences.fontFamily))
+}
+
+function setDocumentBackgroundImage(value: string | null): void {
+  if (typeof document === 'undefined') return
+  document.documentElement.style.setProperty('--appearance-background-image', value ?? 'none')
+}
+
+function revokeObjectUrl(value: string | null): void {
+  if (!value || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return
+  URL.revokeObjectURL(value)
+}
+
+function createObjectUrl(blob: Blob): string | null {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null
+  return URL.createObjectURL(blob)
+}
+
+function persistPreferences(surface: ThemeSurface, preferences: AppearancePreferences): void {
+  if (typeof window === 'undefined') return
+
+  try {
+    window.localStorage.setItem(storageKey(surface), JSON.stringify(preferences))
+  } catch {
+    // Private browsing and quota failures should not make the control unusable.
+  }
+}
+
+export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>): {
+  preferences: Readonly<Ref<AppearancePreferences>>
+  backgroundPreviewUrl: Readonly<Ref<string | null>>
+  setFontFamily(value: string): void
+  setPanelOpacity(value: number): void
+  setBlurIntensity(value: number): void
+  setBackgroundUrl(value: string): void
+  setBackgroundFile(file: File): Promise<void>
+  clearBackground(): Promise<void>
+  reset(): Promise<void>
+} {
+  const resolvedSurface = computed(() => toValue(surface))
+  const preferences = ref<AppearancePreferences>(readStoredPreferences(resolvedSurface.value))
+  const backgroundPreviewUrl = ref<string | null>(null)
+  let activeObjectUrl: string | null = null
+
+  const applyBackgroundSource = async (source: BackgroundSource): Promise<void> => {
+    revokeObjectUrl(activeObjectUrl)
+    activeObjectUrl = null
+    backgroundPreviewUrl.value = null
+
+    if (source.kind === 'none') {
+      setDocumentBackgroundImage(null)
+      return
+    }
+
+    if (source.kind === 'url') {
+      backgroundPreviewUrl.value = source.url
+      setDocumentBackgroundImage(`url(${JSON.stringify(source.url)})`)
+      return
+    }
+
+    const asset = await readBackgroundAsset(source.assetId)
+    if (!asset) {
+      if (preferences.value.background.kind === 'local' && preferences.value.background.assetId === source.assetId) {
+        preferences.value = normalizeAppearancePreferences({
+          ...preferences.value,
+          background: { kind: 'none' },
+        })
+        persistPreferences(resolvedSurface.value, preferences.value)
+        applyPreferencesToDocument(preferences.value)
+      }
+      setDocumentBackgroundImage(null)
+      return
+    }
+
+    activeObjectUrl = createObjectUrl(asset.blob)
+    backgroundPreviewUrl.value = activeObjectUrl
+    setDocumentBackgroundImage(activeObjectUrl ? `url(${JSON.stringify(activeObjectUrl)})` : null)
+  }
+
+  const update = (next: AppearancePreferences) => {
+    preferences.value = normalizeAppearancePreferences(next)
+    persistPreferences(resolvedSurface.value, preferences.value)
+    applyPreferencesToDocument(preferences.value)
+    void applyBackgroundSource(preferences.value.background)
+  }
+
+  applyPreferencesToDocument(preferences.value)
+  void applyBackgroundSource(preferences.value.background)
+
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      revokeObjectUrl(activeObjectUrl)
+      activeObjectUrl = null
+      backgroundPreviewUrl.value = null
+    })
+  }
+
+  return {
+    preferences: readonly(preferences),
+    backgroundPreviewUrl: readonly(backgroundPreviewUrl),
+    setFontFamily(value) {
+      update({ ...preferences.value, fontFamily: value })
+    },
+    setPanelOpacity(value) {
+      update({ ...preferences.value, panelOpacity: value })
+    },
+    setBlurIntensity(value) {
+      update({ ...preferences.value, blurIntensity: value })
+    },
+    setBackgroundUrl(value) {
+      const trimmed = value.trim()
+      update({
+        ...preferences.value,
+        background: trimmed ? { kind: 'url', url: trimmed } : { kind: 'none' },
+      })
+    },
+    async setBackgroundFile(file) {
+      const asset = await saveBackgroundAsset(file)
+      update({
+        ...preferences.value,
+        background: { kind: 'local', assetId: asset.assetId, name: asset.name },
+      })
+    },
+    async clearBackground() {
+      const current = preferences.value.background
+      update({ ...preferences.value, background: { kind: 'none' } })
+      if (current.kind === 'local') {
+        await deleteBackgroundAsset(current.assetId)
+      }
+    },
+    async reset() {
+      const current = preferences.value.background
+      update({ ...DEFAULT_APPEARANCE_PREFERENCES, background: { kind: 'none' } })
+      if (current.kind === 'local') {
+        await deleteBackgroundAsset(current.assetId)
+      }
+    },
+  }
+}

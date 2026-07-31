@@ -49,6 +49,13 @@ const expectedDarkTokens = {
   ring: '205 62% 42%',
 };
 
+const expectedSurfaceTokens = {
+  'surface-card': 'hsl(var(--card))',
+  'surface-opacity': '1',
+  'surface-blur': '0px',
+  'surface-border-opacity': '1',
+};
+
 const expectedBodyGradients = [
   'background: linear-gradient(180deg, hsl(var(--background)) 0%, color-mix(in oklab, hsl(var(--background)) 97%, black 3%) 100%);',
 ];
@@ -171,6 +178,17 @@ describe('theme color tokens', () => {
 
   it('uses the approved soft neutral dark theme', () => {
     expect(blockTokens('.dark')).toMatchObject(expectedDarkTokens);
+  });
+
+  it('defines neutral appearance effect defaults for light and dark roots', () => {
+    expect(blockTokens(':root')).toMatchObject(expectedSurfaceTokens);
+    expect(blockTokens('.dark')).toMatchObject(expectedSurfaceTokens);
+  });
+
+  it('keeps shell panel effect tokens ahead of utility background overrides', () => {
+    expect(styleSource).toContain('.app-shell .app-shell-panel');
+    expect(styleSource).toContain('background-color: color-mix(in oklab, var(--surface-card)');
+    expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
   });
 
   it('keeps body theme gradients stable', () => {
