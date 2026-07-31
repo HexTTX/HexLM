@@ -339,7 +339,7 @@
         </div>
       </div>
 
-      <div v-if="isWideDesktopViewport" class="hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card xl:flex">
+      <div v-if="isWideDesktopViewport" class="app-content-panel hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border xl:flex">
         <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
           <table aria-hidden="true" class="w-full table-fixed">
             <colgroup>

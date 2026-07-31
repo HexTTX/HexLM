@@ -385,7 +385,7 @@ const handleDelete = async () => {
     <div data-testid="system-changelog-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
         <!-- 统计 -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-total">
                     <p class="text-xl font-black text-primary md:text-2xl">{{ changelog.length }}</p>
                     <p class="text-[10px] text-muted-foreground">版本总数</p>
@@ -431,7 +431,7 @@ const handleDelete = async () => {
                 v-for="(log, index) in changelog"
                 :key="log.version"
                 :data-testid="`changelog-version-card-${log.version}`"
-                class="shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
+                class="app-content-panel shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
             >
                 <CardContent class="p-0">
                     <button

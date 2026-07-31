@@ -147,7 +147,7 @@ onMounted(() => {
             </Teleport>
 
             <!-- Logo & 基本信息 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent data-testid="system-about-hero-content" class="p-4 md:p-6">
                     <div data-testid="system-about-hero-layout" class="flex flex-col items-center gap-4 text-center md:flex-row md:items-center md:gap-6 md:text-left">
                         <div class="w-16 h-16 md:w-20 md:h-20 rounded-2xl bg-muted/50 flex items-center justify-center shrink-0">
@@ -205,7 +205,7 @@ onMounted(() => {
 
             <div class="grid gap-4 xl:grid-cols-2">
                 <!-- 技术栈 -->
-                <Card class="shadow-none border-muted">
+                <Card class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-4">
                         <h3 class="font-bold mb-4 flex items-center">
                             <Code2 class="w-4 h-4 mr-2 text-primary" /> 技术栈
@@ -225,7 +225,7 @@ onMounted(() => {
                 </Card>
 
                 <!-- 团队 -->
-                <Card class="shadow-none border-muted">
+                <Card class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-4">
                         <h3 class="font-bold mb-4 flex items-center">
                             <Users class="w-4 h-4 mr-2 text-primary" /> 团队
@@ -243,7 +243,7 @@ onMounted(() => {
             </div>
 
             <!-- 相关链接 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <h3 class="font-bold mb-4 flex items-center">
                         <ExternalLink class="w-4 h-4 mr-2 text-primary" /> 相关链接

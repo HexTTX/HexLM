@@ -40,7 +40,7 @@ const settingsTabs: SettingsTab[] = [
     <div class="flex min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 md:overflow-x-visible md:p-4" data-testid="system-settings-page">
         <div class="flex min-w-0 flex-1 flex-col items-stretch gap-4 xl:flex-row">
             <aside class="block w-full shrink-0 md:block xl:w-44 xl:self-stretch" data-testid="system-settings-nav">
-                <div class="flex flex-1 flex-col rounded-lg border border-border/70 bg-card text-card-foreground shadow-sm xl:h-full" data-testid="system-settings-nav-card">
+                <div class="app-content-panel flex flex-1 flex-col rounded-lg border border-border/70 text-card-foreground shadow-sm xl:h-full" data-testid="system-settings-nav-card">
                     <div class="grid grid-cols-3 gap-1 p-2 xl:flex xl:flex-col" data-testid="system-settings-nav-list">
                         <button
                             v-for="tab in settingsTabs"
@@ -60,7 +60,7 @@ const settingsTabs: SettingsTab[] = [
                     </div>
                 </div>
             </aside>
-            <section class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
+            <section class="app-content-panel flex min-w-0 flex-1 rounded-lg border border-border/70 p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
                 <SystemAccountManagement v-if="activeTab === 'account'" />
                 <SystemWebhooks v-else-if="activeTab === 'webhooks'" />
                 <SystemSecuritySettings v-else />

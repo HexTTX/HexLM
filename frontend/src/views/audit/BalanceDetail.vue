@@ -265,7 +265,7 @@ onMounted(() => {
             @retry="refreshRecords"
         />
 
-        <Card class="shadow-none border-muted">
+        <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table class="w-full">

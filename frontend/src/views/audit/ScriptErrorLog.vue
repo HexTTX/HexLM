@@ -486,7 +486,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <Card v-if="isWideDesktopViewport && (loading || loadError || logs.length > 0)" class="hidden shadow-none border-muted xl:block">
+    <Card v-if="isWideDesktopViewport && (loading || loadError || logs.length > 0)" class="app-content-panel hidden shadow-none border-muted xl:block">
       <CardContent class="p-0">
         <div class="overflow-x-auto">
         <table data-testid="script-error-desktop-table" class="w-full">

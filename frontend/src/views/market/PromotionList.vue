@@ -698,7 +698,7 @@ const showHelp = () => {
             <Card v-for="promotion in filteredPromotions" :key="promotion.channel_id"
                 data-testid="promotion-mobile-card"
                 :class="cn(
-                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer',
+                    'app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.005]',
                     promotion.status === 'ended' && 'opacity-50'
                 )"

@@ -45,6 +45,23 @@ const batchFourAppsDocsSurfaces = [
   'views/docs/components/DocsResponsePanel.vue',
 ]
 
+const batchFourSystemAuditSurfaces = [
+  'views/system/SystemAbout.vue',
+  'views/system/SystemChangelog.vue',
+  'views/system/SystemNotify.vue',
+  'views/system/SystemStatus.vue',
+  'views/system/SystemSettings.vue',
+  'views/system/SystemAccountManagement.vue',
+  'views/audit/BalanceDetail.vue',
+  'views/audit/ActivationLog.vue',
+  'views/audit/CompensationRecord.vue',
+  'views/audit/OperationLog.vue',
+  'views/audit/SalesFlow.vue',
+  'views/audit/ScriptErrorLog.vue',
+  'views/license/ResetList.vue',
+  'views/market/PromotionList.vue',
+]
+
 describe('content surface boundaries', () => {
   it.each(batchTwoSurfaces)('marks the approved surface in %s', (relativePath) => {
     const source = readFileSync(join(srcRoot, relativePath), 'utf8')
@@ -59,6 +76,12 @@ describe('content surface boundaries', () => {
   })
 
   it.each(batchFourAppsDocsSurfaces)('marks the approved surface in %s', (relativePath) => {
+    const source = readFileSync(join(srcRoot, relativePath), 'utf8')
+
+    expect(source).toContain('app-content-panel')
+  })
+
+  it.each(batchFourSystemAuditSurfaces)('marks the approved surface in %s', (relativePath) => {
     const source = readFileSync(join(srcRoot, relativePath), 'utf8')
 
     expect(source).toContain('app-content-panel')

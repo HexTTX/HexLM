@@ -360,7 +360,7 @@ onMounted(() => {
             @retry="refreshConfigs"
         />
         <!-- 邮箱配置 -->
-        <Card v-show="activeTab === 'email'" class="shadow-none border-muted">
+        <Card v-show="activeTab === 'email'" class="app-content-panel shadow-none border-muted">
             <CardHeader class="pb-3">
                 <div class="flex items-start justify-between gap-4">
                     <div>
@@ -472,7 +472,7 @@ onMounted(() => {
         </Card>
 
         <!-- 短信配置 -->
-        <Card v-show="activeTab === 'sms'" class="shadow-none border-muted">
+        <Card v-show="activeTab === 'sms'" class="app-content-panel shadow-none border-muted">
             <CardHeader class="pb-3">
                 <div class="flex items-start justify-between gap-4">
                     <div>

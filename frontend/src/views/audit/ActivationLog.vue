@@ -379,7 +379,7 @@ onMounted(() => {
             </div>
         </div>
         <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground xl:hidden">暂无数据</div>
-        <Card v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="hidden shadow-none border-muted xl:block">
+        <Card v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="app-content-panel hidden shadow-none border-muted xl:block">
             <CardContent class="p-0">
                 <div class="overflow-x-auto">
                 <table data-testid="activation-log-desktop-table" class="w-full">

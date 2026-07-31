@@ -519,7 +519,7 @@ onUnmounted(() => {
             @retry="refreshAll"
         />
 
-        <Card data-testid="mobile-status-account-card" class="overflow-hidden border-muted shadow-none md:hidden">
+        <Card data-testid="mobile-status-account-card" class="app-content-panel overflow-hidden border-muted shadow-none md:hidden">
             <CardContent class="p-0">
                 <button
                     data-testid="mobile-status-account-toggle"
@@ -555,7 +555,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 服务状态 -->
-        <Card data-testid="system-services-card" class="shadow-none border-muted overflow-hidden md:!mt-0">
+        <Card data-testid="system-services-card" class="app-content-panel shadow-none border-muted overflow-hidden md:!mt-0">
             <CardContent class="p-0">
                 <!-- 标题栏（可点击展开/折叠） -->
                 <div class="p-4 cursor-pointer hover:bg-background/70 transition-colors" @click="toggleServicesCollapse">
@@ -656,7 +656,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 系统指标 -->
-        <Card v-if="!isAgent" class="shadow-none border-muted">
+        <Card v-if="!isAgent" class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
                 <h3 class="font-bold mb-4 flex items-center">
                     <Cpu class="w-4 h-4 mr-2 text-primary" /> 系统指标
@@ -694,7 +694,7 @@ onUnmounted(() => {
         </Card>
 
         <!-- 最近事件 -->
-        <Card v-if="!isAgent" class="shadow-none border-muted">
+        <Card v-if="!isAgent" class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
                 <h3 class="font-bold mb-4 flex items-center">
                     <AlertTriangle class="w-4 h-4 mr-2 text-primary" /> 最近事件

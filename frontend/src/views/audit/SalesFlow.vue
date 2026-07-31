@@ -256,7 +256,7 @@
       </div>
     </div>
     <div v-else-if="!loading && !loadError" class="py-12 text-center text-sm text-muted-foreground xl:hidden">暂无销售记录<br /><span class="text-xs">当前筛选条件下没有销售记录</span></div>
-    <div v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="hidden bg-card border border-border rounded-xl overflow-hidden xl:block">
+    <div v-if="isWideDesktopViewport && (records.length > 0 || loading || loadError)" class="app-content-panel hidden border border-border rounded-xl overflow-hidden xl:block">
       <div class="overflow-x-auto">
         <table data-testid="sales-flow-desktop-table" class="w-full table-auto">
           <thead class="bg-muted/50">

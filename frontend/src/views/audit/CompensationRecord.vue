@@ -520,7 +520,7 @@ onUnmounted(() => {
         <ListEmptyState v-if="!appStore.currentAppId" :icon="Gift" message="暂无补偿记录，请先创建应用" compact />
 
         <template v-else>
-            <Card v-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="hidden overflow-hidden shadow-none border-muted sm:block">
+            <Card v-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="app-content-panel hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
                     <div ref="compensationDesktopGridContainerRef" data-testid="compensation-desktop-grid-container">
                     <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</div>

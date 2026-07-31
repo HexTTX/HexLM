@@ -1227,7 +1227,7 @@ onMounted(() => {
             class="flex flex-1 flex-col items-stretch gap-4 xl:flex-row"
         >
             <section
-                class="flex min-w-0 flex-1 rounded-lg border border-border/70 bg-card p-2 text-card-foreground shadow-sm"
+                class="flex min-w-0 flex-1 rounded-lg border border-border/70 p-2 text-card-foreground shadow-sm"
                 data-testid="system-settings-content-card"
             >
                 <div class="flex h-full w-full flex-col gap-3 xl:flex-row">
