@@ -78,33 +78,61 @@ func (s *PaymentCallbackService) resolveActivePaymentChannel(idOrCode string) (*
 
 // HandlePaymentSuccess 处理支付成功通知。
 func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.PaymentNotification) error {
-	var order models.Order
-	if err := s.db.Where("order_no = ?", notification.OrderNo).First(&order).Error; err != nil {
+	order, err := s.findPaymentOrder(notification.OrderNo)
+	if err != nil {
 		return err
 	}
 
-	shouldProcess, err := s.shouldProcessPaymentSuccess(notification, &order)
+	shouldProcess, err := s.shouldProcessPaymentSuccess(notification, order)
 	if err != nil || !shouldProcess {
-		if err == nil && order.Source == "shop" && order.Status != models.OrderStatusPending {
-			released, releasedErr := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).HasReleasedReservation(order.OrderID)
-			if releasedErr != nil {
-				return releasedErr
-			}
-			if released {
-				return s.writeRejectedPaymentCallbackAudit(&order, "支付成功回调已拒绝：订单不再持有有效的支付限额预占")
-			}
-		}
+		return s.handleRejectedPaymentSuccess(order, err)
+	}
+
+	paidAt := paymentCallbackPaidAt(notification)
+	autoDeliver := s.shouldAutoDeliverPaymentOrder(order)
+	processed, err := s.executePaymentSuccessTransaction(order, notification, paidAt, autoDeliver)
+	if err != nil {
 		return err
 	}
-
-	paidAt := notification.PaidAt
-	if paidAt == nil {
-		now := time.Now()
-		paidAt = &now
+	if !processed {
+		return nil
 	}
 
-	autoDeliver := s.shouldAutoDeliverPaymentOrder(&order)
+	s.finalizePaymentSuccess(order, notification, autoDeliver)
+	return nil
+}
 
+func (s *PaymentCallbackService) findPaymentOrder(orderNo string) (*models.Order, error) {
+	var order models.Order
+	if err := s.db.Where("order_no = ?", orderNo).First(&order).Error; err != nil {
+		return nil, err
+	}
+	return &order, nil
+}
+
+func (s *PaymentCallbackService) handleRejectedPaymentSuccess(order *models.Order, processingErr error) error {
+	if processingErr != nil || order.Source != "shop" || order.Status == models.OrderStatusPending {
+		return processingErr
+	}
+	released, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).HasReleasedReservation(order.OrderID)
+	if err != nil {
+		return err
+	}
+	if !released {
+		return nil
+	}
+	return s.writeRejectedPaymentCallbackAudit(order, "支付成功回调已拒绝：订单不再持有有效的支付限额预占")
+}
+
+func paymentCallbackPaidAt(notification *payment.PaymentNotification) *time.Time {
+	if notification.PaidAt != nil {
+		return notification.PaidAt
+	}
+	now := time.Now()
+	return &now
+}
+
+func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.Order, notification *payment.PaymentNotification, paidAt *time.Time, autoDeliver bool) (bool, error) {
 	tx := s.db.Begin()
 	defer func() {
 		if r := recover(); r != nil {
@@ -112,23 +140,25 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		}
 	}()
 
-	beforeStatus := order.Status
-	processed, err := s.processPaymentSuccessTransaction(tx, &order, notification, beforeStatus, paidAt, autoDeliver)
+	processed, err := s.processPaymentSuccessTransaction(tx, order, notification, order.Status, paidAt, autoDeliver)
 	if err != nil {
 		tx.Rollback()
 		if errors.Is(err, ErrPaymentLimitReservationUnavailable) && order.Source == "shop" {
-			return s.writeRejectedPaymentCallbackAudit(&order, "支付成功回调已拒绝：支付限额预占不存在或已失效")
+			return false, s.writeRejectedPaymentCallbackAudit(order, "支付成功回调已拒绝：支付限额预占不存在或已失效")
 		}
-		return err
+		return false, err
 	}
 	if !processed {
 		tx.Rollback()
-		return nil
+		return false, nil
 	}
-
 	if err := tx.Commit().Error; err != nil {
-		return err
+		return false, err
 	}
+	return true, nil
+}
+
+func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, notification *payment.PaymentNotification, autoDeliver bool) {
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 
 	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
@@ -137,8 +167,6 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 		SystemWebhookEventPaymentSucceeded, order.OrderID, "支付成功", "订单支付已确认",
 		map[string]string{"app_id": order.AppID, "order_id": order.OrderID, "order_no": order.OrderNo, "amount": fmt.Sprintf("%.2f", notification.Amount), "status": order.Status},
 	))
-
-	return nil
 }
 
 func (s *PaymentCallbackService) processPaymentSuccessTransaction(tx *gorm.DB, order *models.Order, notification *payment.PaymentNotification, beforeStatus string, paidAt *time.Time, autoDeliver bool) (bool, error) {
