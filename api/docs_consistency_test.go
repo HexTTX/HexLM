@@ -2315,12 +2315,10 @@ func collectRouteHandlersFromFile(t *testing.T, path string, routes map[string]s
 			return true
 		}
 
-		pathLiteral, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || pathLiteral.Kind != token.STRING {
+		routePath, err, ok := routePathFromExpr(file, call.Args[0])
+		if !ok {
 			return true
 		}
-
-		routePath, err := strconv.Unquote(pathLiteral.Value)
 		require.NoError(t, err)
 
 		routePath, _, include := normalizeClientRoute(receiver.Name, routePath)
@@ -2363,6 +2361,48 @@ func apiHandlerName(expr ast.Expr) (string, bool) {
 	return "", false
 }
 
+func routePathFromExpr(file *ast.File, expr ast.Expr) (string, error, bool) {
+	var pathLiteral *ast.BasicLit
+	switch value := expr.(type) {
+	case *ast.BasicLit:
+		pathLiteral = value
+	case *ast.Ident:
+		pathLiteral = routePathConstant(file, value.Name)
+	default:
+		return "", nil, false
+	}
+	if pathLiteral == nil || pathLiteral.Kind != token.STRING {
+		return "", nil, false
+	}
+	routePath, err := strconv.Unquote(pathLiteral.Value)
+	return routePath, err, true
+}
+
+func routePathConstant(file *ast.File, name string) *ast.BasicLit {
+	for _, declaration := range file.Decls {
+		constGroup, ok := declaration.(*ast.GenDecl)
+		if !ok || constGroup.Tok != token.CONST {
+			continue
+		}
+		for _, specification := range constGroup.Specs {
+			values, ok := specification.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for index, identifier := range values.Names {
+				if identifier.Name != name || index >= len(values.Values) {
+					continue
+				}
+				literal, ok := values.Values[index].(*ast.BasicLit)
+				if ok && literal.Kind == token.STRING {
+					return literal
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func collectRoutesFromFile(t *testing.T, path string, routes map[string]bool) {
 	t.Helper()
 
@@ -2395,12 +2435,10 @@ func collectRoutesFromFile(t *testing.T, path string, routes map[string]bool) {
 			return true
 		}
 
-		pathLiteral, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || pathLiteral.Kind != token.STRING {
+		routePath, err, ok := routePathFromExpr(file, call.Args[0])
+		if !ok {
 			return true
 		}
-
-		routePath, err := strconv.Unquote(pathLiteral.Value)
 		require.NoError(t, err)
 
 		routePath, auth, include := normalizeClientRoute(receiver.Name, routePath)

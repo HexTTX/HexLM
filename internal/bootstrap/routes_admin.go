@@ -8,6 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const adminReconciliationCasesPath = "/reconciliation-cases"
+
 // registerAdminRoutes 注册管理后台 /api/v1/* 路由（统一应用管理员认证中间件）
 func registerAdminRoutes(r *gin.Engine) {
 	adminAPI := r.Group("/api/v1")
@@ -241,7 +243,7 @@ func registerAdminRoutes(r *gin.Engine) {
 	paymentChannels := adminAPI.Group("/payment/channels")
 	{
 		paymentChannels.GET("", api.GetPaymentChannels)
-		paymentChannels.GET("/reconciliation-cases", api.GetPaymentChannelReconciliationCases)
+		paymentChannels.GET(adminReconciliationCasesPath, api.GetPaymentChannelReconciliationCases)
 		paymentChannels.POST("/reconciliation-cases/resolve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ResolvePaymentChannelReconciliationCase)
 		paymentChannels.GET("/:id", api.GetPaymentChannel)
 		paymentChannels.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreatePaymentChannel)
@@ -275,7 +277,7 @@ func registerAdminRoutes(r *gin.Engine) {
 	{
 		cloudConfigs.GET("", api.GetCloudConfigs)
 		cloudConfigs.GET("/stats", api.GetCloudConfigStats)
-		cloudConfigs.GET("/reconciliation-cases", api.GetCloudConfigKeyReconciliationCases)
+		cloudConfigs.GET(adminReconciliationCasesPath, api.GetCloudConfigKeyReconciliationCases)
 		cloudConfigs.POST("/reconciliation-cases/resolve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ResolveCloudConfigKeyReconciliationCase)
 		cloudConfigs.GET("/:id", api.GetCloudConfig)
 		cloudConfigs.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudConfig)
@@ -288,7 +290,7 @@ func registerAdminRoutes(r *gin.Engine) {
 	{
 		cloudFunctions.GET("", api.GetCloudFunctions)
 		cloudFunctions.GET("/stats", api.GetCloudFunctionStats)
-		cloudFunctions.GET("/reconciliation-cases", api.GetCloudFunctionTriggerReconciliationCases)
+		cloudFunctions.GET(adminReconciliationCasesPath, api.GetCloudFunctionTriggerReconciliationCases)
 		cloudFunctions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCloudFunction)
 		cloudFunctions.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunction)
 		cloudFunctions.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateCloudFunctionStatus)
