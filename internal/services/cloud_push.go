@@ -212,55 +212,83 @@ func (s *CloudPushDispatchService) DispatchCloudPushByID(id string) (int64, erro
 	var targetValidationErr error
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var push models.CloudPush
-		if err := tx.Where("id = ?", id).First(&push).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrCloudPushNotFound
-			}
-			return err
-		}
-
-		if push.Status != models.CloudPushStatusPending {
-			return ErrCloudPushStatusInvalid
-		}
-		if err := ValidateCloudPushTarget(&push); err != nil {
-			if err := markCloudPushTargetValidationFailure(tx, &push, err); err != nil {
-				return err
-			}
-			targetValidationErr = err
-			return nil
-		}
-
 		var err error
-		targetCount, err = calculateCloudPushTargetCount(tx, &push)
-		if err != nil {
-			return err
-		}
-		now := time.Now()
-
-		result := tx.Model(&models.CloudPush{}).
-			Where("id = ? AND status = ?", push.ID, models.CloudPushStatusPending).
-			Updates(map[string]interface{}{
-				"status":        models.CloudPushStatusSent,
-				"sent_at":       now,
-				"total_count":   targetCount,
-				"success_count": targetCount,
-				"fail_count":    0,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrCloudPushStatusInvalid
-		}
-
-		return nil
+		targetCount, targetValidationErr, err = s.dispatchCloudPushInTransaction(tx, id)
+		return err
 	})
 	if err != nil {
 		return targetCount, err
 	}
 
 	return targetCount, targetValidationErr
+}
+
+func (s *CloudPushDispatchService) dispatchCloudPushInTransaction(tx *gorm.DB, id string) (int64, error, error) {
+	push, err := loadPendingCloudPush(tx, id)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	targetValidationErr, err := validateAndMarkCloudPushTarget(tx, push)
+	if err != nil {
+		return 0, nil, err
+	}
+	if targetValidationErr != nil {
+		return 0, targetValidationErr, nil
+	}
+
+	targetCount, err := calculateCloudPushTargetCount(tx, push)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := markCloudPushSent(tx, push, targetCount); err != nil {
+		return targetCount, nil, err
+	}
+	return targetCount, nil, nil
+}
+
+func loadPendingCloudPush(tx *gorm.DB, id string) (*models.CloudPush, error) {
+	var push models.CloudPush
+	if err := tx.Where("id = ?", id).First(&push).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrCloudPushNotFound
+		}
+		return nil, err
+	}
+	if push.Status != models.CloudPushStatusPending {
+		return nil, ErrCloudPushStatusInvalid
+	}
+	return &push, nil
+}
+
+func validateAndMarkCloudPushTarget(tx *gorm.DB, push *models.CloudPush) (error, error) {
+	validationErr := ValidateCloudPushTarget(push)
+	if validationErr == nil {
+		return nil, nil
+	}
+	if err := markCloudPushTargetValidationFailure(tx, push, validationErr); err != nil {
+		return nil, err
+	}
+	return validationErr, nil
+}
+
+func markCloudPushSent(tx *gorm.DB, push *models.CloudPush, targetCount int64) error {
+	result := tx.Model(&models.CloudPush{}).
+		Where("id = ? AND status = ?", push.ID, models.CloudPushStatusPending).
+		Updates(map[string]interface{}{
+			"status":        models.CloudPushStatusSent,
+			"sent_at":       time.Now(),
+			"total_count":   targetCount,
+			"success_count": targetCount,
+			"fail_count":    0,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrCloudPushStatusInvalid
+	}
+	return nil
 }
 
 func markCloudPushTargetValidationFailure(tx *gorm.DB, push *models.CloudPush, validationErr error) error {
