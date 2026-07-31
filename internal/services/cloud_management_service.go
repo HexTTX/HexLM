@@ -369,49 +369,79 @@ func (s *CloudManagementService) ListCloudConfigKeyReconciliationCases(appID str
 	return cases, nil
 }
 
+func findPendingCloudConfigReconciliationCase(tx *gorm.DB, appID, key string) (*models.CloudConfigKeyReconciliationCase, error) {
+	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	if err := tx.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+		First(&reconciliationCase).Error; err != nil {
+		return nil, err
+	}
+	return &reconciliationCase, nil
+}
+
+func findCloudConfigReconciliationCandidate(tx *gorm.DB, appID, key, configID, userID string) (*models.CloudConfig, error) {
+	var resolved models.CloudConfig
+	if err := tx.Where(cloudConfigIDPredicate+" AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
+		First(&resolved).Error; err != nil {
+		return nil, err
+	}
+	return &resolved, nil
+}
+
+func activateCloudConfigReconciliationCandidate(tx *gorm.DB, appID string, resolved *models.CloudConfig, key string) error {
+	visibleKey := cloudConfigVisibleKey(key, models.CloudConfigStatusActive)
+	if err := ensureCloudConfigVisibleKeyAvailableWithoutReconciliationCheck(tx, appID, visibleKey, resolved.ID); err != nil {
+		return err
+	}
+	if err := tx.Model(resolved).Updates(map[string]interface{}{
+		"status":             models.CloudConfigStatusActive,
+		"client_visible_key": visibleKey,
+		"version":            resolved.Version + 1,
+	}).Error; err != nil {
+		return normalizeCloudConfigKeyConflict(err)
+	}
+	return nil
+}
+
+func markCloudConfigReconciliationResolved(tx *gorm.DB, appID, key, resolvedID, userID string) error {
+	result := tx.Model(&models.CloudConfigKeyReconciliationCase{}).
+		Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+		Updates(map[string]interface{}{
+			"status":              models.CloudConfigKeyReconciliationStatusResolved,
+			"resolved_config_id":  resolvedID,
+			"resolved_by_user_id": userID,
+			"resolved_at":         time.Now(),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrCloudConfigKeyReconciliationRequired
+	}
+	return nil
+}
+
 // ResolveCloudConfigKeyReconciliation explicitly enables one quarantined legacy candidate.
 func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key, configID, userID string) (*models.CloudConfig, error) {
 	var resolved models.CloudConfig
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		var reconciliationCase models.CloudConfigKeyReconciliationCase
-		if err := tx.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
-			First(&reconciliationCase).Error; err != nil {
+		reconciliationCase, err := findPendingCloudConfigReconciliationCase(tx, appID, key)
+		if err != nil {
 			return err
 		}
 		if !cloudConfigReconciliationCaseContains(reconciliationCase.ConfigIDs, configID) {
 			return ErrCloudConfigKeyReconciliationRequired
 		}
 
-		if err := tx.Where(cloudConfigIDPredicate+" AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
-			First(&resolved).Error; err != nil {
+		candidate, err := findCloudConfigReconciliationCandidate(tx, appID, key, configID, userID)
+		if err != nil {
 			return err
 		}
-		visibleKey := cloudConfigVisibleKey(key, models.CloudConfigStatusActive)
-		if err := ensureCloudConfigVisibleKeyAvailableWithoutReconciliationCheck(tx, appID, visibleKey, resolved.ID); err != nil {
+		resolved = *candidate
+		if err := activateCloudConfigReconciliationCandidate(tx, appID, &resolved, key); err != nil {
 			return err
 		}
-		if err := tx.Model(&resolved).Updates(map[string]interface{}{
-			"status":             models.CloudConfigStatusActive,
-			"client_visible_key": visibleKey,
-			"version":            resolved.Version + 1,
-		}).Error; err != nil {
-			return normalizeCloudConfigKeyConflict(err)
-		}
-
-		now := time.Now()
-		result := tx.Model(&models.CloudConfigKeyReconciliationCase{}).
-			Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
-			Updates(map[string]interface{}{
-				"status":              models.CloudConfigKeyReconciliationStatusResolved,
-				"resolved_config_id":  resolved.ID,
-				"resolved_by_user_id": userID,
-				"resolved_at":         now,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrCloudConfigKeyReconciliationRequired
+		if err := markCloudConfigReconciliationResolved(tx, appID, key, resolved.ID, userID); err != nil {
+			return err
 		}
 		return tx.First(&resolved, cloudConfigIDPredicate, resolved.ID).Error
 	}); err != nil {
