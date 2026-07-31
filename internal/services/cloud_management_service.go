@@ -974,37 +974,66 @@ func (s *CloudManagementService) ReconcileMissingCloudStorageFiles(userID, appID
 	cursor := ""
 
 	for {
-		var items []models.CloudStorage
-		query := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ?", userID, appID, scanStartedAt).Order(cloudIDSortOrder).Limit(cloudStorageReconciliationBatchSize)
-		if cursor != "" {
-			query = query.Where("id > ?", cursor)
-		}
-		if err := query.Find(&items).Error; err != nil {
+		items, err := s.loadCloudStorageReconciliationBatch(userID, appID, scanStartedAt, cursor)
+		if err != nil {
 			return removed, err
 		}
 		if len(items) == 0 {
 			return removed, nil
 		}
 
-		missingIDs := make([]string, 0, len(items))
-		for _, item := range items {
-			if _, found := foundPaths[item.Path]; !found {
-				missingIDs = append(missingIDs, item.ID)
-			}
+		missingIDs := collectMissingCloudStorageIDs(items, foundPaths)
+		deleted, err := s.deleteMissingCloudStorageFiles(userID, appID, scanStartedAt, missingIDs)
+		if err != nil {
+			return removed, err
 		}
-		if len(missingIDs) > 0 {
-			result := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ? AND id IN ?", userID, appID, scanStartedAt, missingIDs).Delete(&models.CloudStorage{})
-			if result.Error != nil {
-				return removed, result.Error
-			}
-			removed += result.RowsAffected
-		}
+		removed += deleted
 
 		cursor = items[len(items)-1].ID
 		if len(items) < cloudStorageReconciliationBatchSize {
 			return removed, nil
 		}
 	}
+}
+
+func (s *CloudManagementService) loadCloudStorageReconciliationBatch(userID, appID string, scanStartedAt time.Time, cursor string) ([]models.CloudStorage, error) {
+	query := s.db.
+		Where("user_id = ? AND app_id = ? AND updated_at <= ?", userID, appID, scanStartedAt).
+		Order(cloudIDSortOrder).
+		Limit(cloudStorageReconciliationBatchSize)
+	if cursor != "" {
+		query = query.Where("id > ?", cursor)
+	}
+
+	var items []models.CloudStorage
+	if err := query.Find(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func collectMissingCloudStorageIDs(items []models.CloudStorage, foundPaths map[string]struct{}) []string {
+	missingIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if _, found := foundPaths[item.Path]; !found {
+			missingIDs = append(missingIDs, item.ID)
+		}
+	}
+	return missingIDs
+}
+
+func (s *CloudManagementService) deleteMissingCloudStorageFiles(userID, appID string, scanStartedAt time.Time, missingIDs []string) (int64, error) {
+	if len(missingIDs) == 0 {
+		return 0, nil
+	}
+
+	result := s.db.
+		Where("user_id = ? AND app_id = ? AND updated_at <= ? AND id IN ?", userID, appID, scanStartedAt, missingIDs).
+		Delete(&models.CloudStorage{})
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
 }
 
 func normalizeCloudPage(page, pageSize int) (int, int) {
