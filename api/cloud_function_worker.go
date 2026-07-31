@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/dop251/goja"
 )
@@ -27,8 +28,9 @@ const (
 var cloudFunctionTestWorkerGate = make(chan struct{}, maxCloudFunctionConcurrency)
 
 type cloudFunctionWorkerRequest struct {
-	Code   string                 `json:"code"`
-	Params map[string]interface{} `json:"params"`
+	Code                string                 `json:"code"`
+	Params              map[string]interface{} `json:"params"`
+	TimeoutMilliseconds int64                  `json:"timeout_ms,omitempty"`
 }
 
 type cloudFunctionWorkerResponse struct {
@@ -55,7 +57,18 @@ func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器请求无效"})
 	}
 
-	result, err := executeJavaScriptInProcess(context.Background(), request.Code, request.Params)
+	workerContext := context.Background()
+	if request.TimeoutMilliseconds > 0 {
+		timeoutMilliseconds := request.TimeoutMilliseconds
+		maxTimeoutMilliseconds := int64(maxCloudFunctionTimeoutSeconds) * 1000
+		if timeoutMilliseconds > maxTimeoutMilliseconds {
+			timeoutMilliseconds = maxTimeoutMilliseconds
+		}
+		var cancel context.CancelFunc
+		workerContext, cancel = context.WithTimeout(workerContext, time.Duration(timeoutMilliseconds)*time.Millisecond)
+		defer cancel()
+	}
+	result, err := executeJavaScriptInProcess(workerContext, request.Code, request.Params)
 	if err != nil {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: err.Error()})
 	}
@@ -85,7 +98,22 @@ func executeJavaScript(ctx context.Context, code string, params map[string]inter
 	}
 	defer releaseTestWorker()
 
-	payload, err := json.Marshal(cloudFunctionWorkerRequest{Code: code, Params: params})
+	timeoutMilliseconds := int64(0)
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil, fmt.Errorf("执行错误: 执行超时")
+		}
+		timeoutMilliseconds = remaining.Milliseconds()
+		if timeoutMilliseconds < 1 {
+			timeoutMilliseconds = 1
+		}
+	}
+	payload, err := json.Marshal(cloudFunctionWorkerRequest{
+		Code:                code,
+		Params:              params,
+		TimeoutMilliseconds: timeoutMilliseconds,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("编码云函数运行器请求: %w", err)
 	}
