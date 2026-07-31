@@ -298,17 +298,14 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 
 // handleRefundSuccess 处理退款成功
 func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *payment.RefundResponse) error {
-	var current models.Refund
-	if err := s.db.Where(refundIDPredicate, refund.RefundID).First(&current).Error; err != nil {
+	current, err := s.loadRefundForSuccess(refund.RefundID)
+	if err != nil {
 		return err
 	}
-	if current.Status == models.RefundStatusSuccess {
+	if current == nil {
 		return nil
 	}
-	if current.Status != models.RefundStatusProcessing {
-		return fmt.Errorf("refund is not processing: %s", current.Status)
-	}
-	refund = &current
+	refund = current
 	now := time.Now()
 
 	updates := map[string]interface{}{
@@ -320,8 +317,39 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 		"refund_order_key": refund.OrderID,
 	}
 
+	order, err := s.completeRefundSuccess(refund, updates, now)
+	if err != nil {
+		return err
+	}
+
+	refund.Status = models.RefundStatusSuccess
+	refund.ThirdPartyNo = resp.RefundTradeNo
+	refund.CompletedAt = &now
+	refund.LastError = ""
+	refund.NextRetryAt = nil
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+
+	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)
+	return nil
+}
+
+func (s *RefundRetryService) loadRefundForSuccess(refundID string) (*models.Refund, error) {
+	var current models.Refund
+	if err := s.db.Where(refundIDPredicate, refundID).First(&current).Error; err != nil {
+		return nil, err
+	}
+	if current.Status == models.RefundStatusSuccess {
+		return nil, nil
+	}
+	if current.Status != models.RefundStatusProcessing {
+		return nil, fmt.Errorf("refund is not processing: %s", current.Status)
+	}
+	return &current, nil
+}
+
+func (s *RefundRetryService) completeRefundSuccess(refund *models.Refund, updates map[string]interface{}, now time.Time) (*models.Order, error) {
 	var order models.Order
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 			return err
 		}
@@ -350,19 +378,11 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 			"cron",
 			"",
 		)
-	}); err != nil {
-		return err
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	refund.Status = models.RefundStatusSuccess
-	refund.ThirdPartyNo = resp.RefundTradeNo
-	refund.CompletedAt = &now
-	refund.LastError = ""
-	refund.NextRetryAt = nil
-	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
-
-	kit.SugaredLogger.Info("refund completed: %s", refund.RefundNo)
-	return nil
+	return &order, nil
 }
 
 func markRefundSuccess(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
