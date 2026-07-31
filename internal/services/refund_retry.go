@@ -51,6 +51,7 @@ type RefundRetryService struct {
 }
 
 const refundIDPredicate = "refund_id = ?"
+const refundOrderIDPredicate = "order_id = ?"
 
 // NewRefundRetryService 创建退款重试服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
@@ -234,7 +235,7 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 	// 获取关联订单
 	var order models.Order
-	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+	if err := s.db.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 		return s.handleRefundFailure(refund, fmt.Errorf("order not found: %w", err))
 	}
 
@@ -321,7 +322,7 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 
 	var order models.Order
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+		if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 			return err
 		}
 
@@ -474,7 +475,7 @@ func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reaso
 	var created models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var order models.Order
-		if err := tx.Where("order_id = ?", orderID).First(&order).Error; err != nil {
+		if err := tx.Where(refundOrderIDPredicate, orderID).First(&order).Error; err != nil {
 			return err
 		}
 		var app models.App
@@ -582,7 +583,7 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 			return ErrRefundRecordRequired
 		}
 		var order models.Order
-		if err := tx.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+		if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 			return err
 		}
 		if refund.Status == models.RefundStatusSuccess {
