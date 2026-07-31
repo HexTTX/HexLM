@@ -209,97 +209,138 @@ func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Or
 	}
 	order.Username = strings.TrimSpace(order.Username)
 
-	var err error
-	for attempt := 0; attempt < promotionCheckoutTransactionAttempts; attempt++ {
-		err = s.db.Transaction(func(tx *gorm.DB) error {
-			selectedChannel := selectedPaymentChannel(paymentChannels)
-			if selectedChannel != nil {
-				validatedChannel, err := s.validateCheckoutPaymentChannel(tx, order, selectedChannel)
-				if err != nil {
-					return err
-				}
-				selectedChannel = validatedChannel
-			}
-			product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
-			if err != nil {
-				return err
-			}
-
-			quantity := normalizeOrderQuantity(order.Quantity)
-			if err := reserveProductStock(tx, &product, quantity); err != nil {
-				return err
-			}
-			if err := checkProductPurchaseLimit(tx, order, &product); err != nil {
-				return err
-			}
-
-			discountAmount := shopPromotionDiscountAmount(product.Price, promotion)
-			usageResult := tx.Model(&models.Promotion{}).
-				Where("channel_id = ? AND app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?) AND (max_usage_total = 0 OR usage_count < max_usage_total)",
-					promotion.ChannelID, order.AppID, models.PromotionStatusActive, now, now).
-				Updates(map[string]interface{}{
-					"usage_count":  gorm.Expr("usage_count + ?", 1),
-					"total_saving": gorm.Expr("total_saving + ?", discountAmount),
-				})
-			if usageResult.Error != nil {
-				return usageResult.Error
-			}
-			if usageResult.RowsAffected == 0 {
-				return ErrShopPromotionTotalUsageLimit
-			}
-			if promotion.MaxUsageUser > 0 {
-				var buyerUsageCount int64
-				if err := tx.Model(&models.PromotionUsage{}).
-					Where("promotion_id = ? AND buyer_key = ? AND status IN ?", promotion.ChannelID, order.Username,
-						[]string{models.PromotionUsageStatusReserved, models.PromotionUsageStatusConsumed}).
-					Count(&buyerUsageCount).Error; err != nil {
-					return err
-				}
-				if buyerUsageCount >= int64(promotion.MaxUsageUser) {
-					return ErrShopPromotionBuyerUsageLimit
-				}
-			}
-
-			order.ProductID = product.ProductID
-			order.ProductName = product.Name
-			order.ProductType = product.Type
-			order.Quantity = float64(quantity)
-			order.UnitPrice = product.Price
-			order.DiscountAmount = discountAmount
-			order.TotalAmount = math.Max(0, product.Price-discountAmount)
-			order.TimeValue = product.TimeValue + promotion.GiftTime
-			order.PointsValue = product.PointsValue + promotion.GiftPoints
-			if err := createOrderWithRetry(tx, order); err != nil {
-				return err
-			}
-			if selectedChannel != nil {
-				if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, now); err != nil {
-					return err
-				}
-			}
-
-			return tx.Create(&models.PromotionUsage{
-				PromotionID:    promotion.ChannelID,
-				AppID:          order.AppID,
-				OrderID:        order.OrderID,
-				BuyerKey:       order.Username,
-				DiscountAmount: discountAmount,
-				GiftTime:       promotion.GiftTime,
-				GiftPoints:     promotion.GiftPoints,
-				Status:         models.PromotionUsageStatusReserved,
-			}).Error
-		})
-		if err == nil || !isShopSQLiteLockError(err) || attempt == promotionCheckoutTransactionAttempts-1 {
-			break
-		}
-		time.Sleep(time.Duration(attempt+1) * time.Millisecond)
-	}
-	if err != nil {
+	if err := s.retryPromotionCheckout(order, promotionID, now, paymentChannels); err != nil {
 		return err
 	}
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 	invalidateScopedProductListCache()
 	return nil
+}
+
+func (s *ShopService) retryPromotionCheckout(order *models.Order, promotionID string, now time.Time, paymentChannels []*models.PaymentChannel) error {
+	var err error
+	for attempt := 0; attempt < promotionCheckoutTransactionAttempts; attempt++ {
+		err = s.reservePromotionCheckout(order, promotionID, now, paymentChannels)
+		if err == nil || !isShopSQLiteLockError(err) || attempt == promotionCheckoutTransactionAttempts-1 {
+			break
+		}
+		time.Sleep(time.Duration(attempt+1) * time.Millisecond)
+	}
+	return err
+}
+
+func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID string, now time.Time, paymentChannels []*models.PaymentChannel) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels)
+		if err != nil {
+			return err
+		}
+		product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
+		if err != nil {
+			return err
+		}
+		quantity := normalizeOrderQuantity(order.Quantity)
+		if err := reservePromotionProduct(tx, order, &product, quantity); err != nil {
+			return err
+		}
+		discountAmount, err := reservePromotionUsage(tx, order, product.Price, promotion, now)
+		if err != nil {
+			return err
+		}
+		populatePromotionOrder(order, product, promotion, quantity, discountAmount)
+		if err := s.createPromotionOrder(tx, order, selectedChannel, now); err != nil {
+			return err
+		}
+		return createPromotionUsage(tx, order, promotion, discountAmount)
+	})
+}
+
+func (s *ShopService) preparePromotionCheckoutChannel(tx *gorm.DB, order *models.Order, paymentChannels []*models.PaymentChannel) (*models.PaymentChannel, error) {
+	requested := selectedPaymentChannel(paymentChannels)
+	if requested == nil {
+		return nil, nil
+	}
+	return s.validateCheckoutPaymentChannel(tx, order, requested)
+}
+
+func reservePromotionProduct(tx *gorm.DB, order *models.Order, product *models.Product, quantity int) error {
+	if err := reserveProductStock(tx, product, quantity); err != nil {
+		return err
+	}
+	return checkProductPurchaseLimit(tx, order, product)
+}
+
+func reservePromotionUsage(tx *gorm.DB, order *models.Order, productPrice float64, promotion models.Promotion, now time.Time) (float64, error) {
+	discountAmount := shopPromotionDiscountAmount(productPrice, promotion)
+	usageResult := tx.Model(&models.Promotion{}).
+		Where("channel_id = ? AND app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?) AND (max_usage_total = 0 OR usage_count < max_usage_total)",
+			promotion.ChannelID, order.AppID, models.PromotionStatusActive, now, now).
+		Updates(map[string]interface{}{
+			"usage_count":  gorm.Expr("usage_count + ?", 1),
+			"total_saving": gorm.Expr("total_saving + ?", discountAmount),
+		})
+	if usageResult.Error != nil {
+		return 0, usageResult.Error
+	}
+	if usageResult.RowsAffected == 0 {
+		return 0, ErrShopPromotionTotalUsageLimit
+	}
+	if err := checkPromotionBuyerUsageLimit(tx, order, promotion); err != nil {
+		return 0, err
+	}
+	return discountAmount, nil
+}
+
+func checkPromotionBuyerUsageLimit(tx *gorm.DB, order *models.Order, promotion models.Promotion) error {
+	if promotion.MaxUsageUser <= 0 {
+		return nil
+	}
+	var buyerUsageCount int64
+	if err := tx.Model(&models.PromotionUsage{}).
+		Where("promotion_id = ? AND buyer_key = ? AND status IN ?", promotion.ChannelID, order.Username,
+			[]string{models.PromotionUsageStatusReserved, models.PromotionUsageStatusConsumed}).
+		Count(&buyerUsageCount).Error; err != nil {
+		return err
+	}
+	if buyerUsageCount >= int64(promotion.MaxUsageUser) {
+		return ErrShopPromotionBuyerUsageLimit
+	}
+	return nil
+}
+
+func populatePromotionOrder(order *models.Order, product models.Product, promotion models.Promotion, quantity int, discountAmount float64) {
+	order.ProductID = product.ProductID
+	order.ProductName = product.Name
+	order.ProductType = product.Type
+	order.Quantity = float64(quantity)
+	order.UnitPrice = product.Price
+	order.DiscountAmount = discountAmount
+	order.TotalAmount = math.Max(0, product.Price-discountAmount)
+	order.TimeValue = product.TimeValue + promotion.GiftTime
+	order.PointsValue = product.PointsValue + promotion.GiftPoints
+}
+
+func (s *ShopService) createPromotionOrder(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel, now time.Time) error {
+	if err := createOrderWithRetry(tx, order); err != nil {
+		return err
+	}
+	if selectedChannel == nil {
+		return nil
+	}
+	return NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, now)
+}
+
+func createPromotionUsage(tx *gorm.DB, order *models.Order, promotion models.Promotion, discountAmount float64) error {
+	return tx.Create(&models.PromotionUsage{
+		PromotionID:    promotion.ChannelID,
+		AppID:          order.AppID,
+		OrderID:        order.OrderID,
+		BuyerKey:       order.Username,
+		DiscountAmount: discountAmount,
+		GiftTime:       promotion.GiftTime,
+		GiftPoints:     promotion.GiftPoints,
+		Status:         models.PromotionUsageStatusReserved,
+	}).Error
 }
 
 // QuotePromotionCheckout returns the final amount after validating the
