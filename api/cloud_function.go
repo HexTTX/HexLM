@@ -305,34 +305,10 @@ func UpdateCloudFunction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
-	if err := validateCloudFunctionExecutionFields(req.Runtime, req.TriggerType, req.Status); err != nil {
+	code, timeout, err := prepareCloudFunctionUpdate(item, req)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
-	}
-	triggerType, triggerConfig := item.TriggerType, item.TriggerConfig
-	triggerChanged, configChanged := false, false
-	if req.TriggerType != nil {
-		triggerType = *req.TriggerType
-		triggerChanged = true
-	}
-	if req.TriggerConfig != nil {
-		triggerConfig = *req.TriggerConfig
-		configChanged = true
-	}
-	if triggerChanged || configChanged {
-		if err := validateCloudFunctionTriggerContract(triggerType, triggerConfig); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	code := item.Code
-	if req.Code != nil {
-		code = *req.Code
-	}
-	timeout := item.Timeout
-	if req.Timeout != nil {
-		timeout = normalizeCloudFunctionTimeout(*req.Timeout)
 	}
 	if err := validateCloudFunctionResources(code, nil, timeout); err != nil {
 		c.JSON(http.StatusBadRequest, cloudFunctionErrorPayload(err))
@@ -362,6 +338,36 @@ func UpdateCloudFunction(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, updated)
+}
+
+func prepareCloudFunctionUpdate(item *models.CloudFunction, req cloudFunctionUpdateRequest) (string, int, error) {
+	if err := validateCloudFunctionExecutionFields(req.Runtime, req.TriggerType, req.Status); err != nil {
+		return "", 0, err
+	}
+
+	triggerType, triggerConfig := item.TriggerType, item.TriggerConfig
+	triggerChanged, configChanged := req.TriggerType != nil, req.TriggerConfig != nil
+	if triggerChanged {
+		triggerType = *req.TriggerType
+	}
+	if configChanged {
+		triggerConfig = *req.TriggerConfig
+	}
+	if triggerChanged || configChanged {
+		if err := validateCloudFunctionTriggerContract(triggerType, triggerConfig); err != nil {
+			return "", 0, err
+		}
+	}
+
+	code := item.Code
+	if req.Code != nil {
+		code = *req.Code
+	}
+	timeout := item.Timeout
+	if req.Timeout != nil {
+		timeout = normalizeCloudFunctionTimeout(*req.Timeout)
+	}
+	return code, timeout, nil
 }
 
 // DeleteCloudFunction 删除云函数
