@@ -191,6 +191,15 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
   });
 
+  it('applies the same effect layer to approved content panels', () => {
+    expect(styleSource).toContain('.app-shell .app-content-panel');
+    expect(styleSource).toContain('.app-shell .app-content-panel,');
+    expect(styleSource).toContain('background-color: color-mix(in oklab, var(--surface-card)');
+    expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
+    expect(styleSource).toContain('html.is-firefox .app-content-panel');
+    expect(styleSource).not.toContain('.app-content-panel {\n    opacity:');
+  });
+
   it('keeps body theme gradients stable', () => {
     for (const gradient of expectedBodyGradients) {
       expect(styleSource).toContain(gradient);

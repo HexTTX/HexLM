@@ -368,6 +368,17 @@ describe('DashboardOverview', () => {
     expect(wrapper.get('[data-testid="dashboard-app-list-card"]').classes()).toContain('xl:col-span-3')
   })
 
+  it('marks every dashboard main surface for shared appearance effects', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    const panels = wrapper.findAll('.app-content-panel')
+    expect(panels).toHaveLength(4)
+    panels.forEach(panel => {
+      expect(panel.classes()).toContain('app-content-panel')
+    })
+  })
+
   it('wraps app management mode row changes in transitions', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()

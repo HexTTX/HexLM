@@ -1009,7 +1009,7 @@ const handleDeleteApp = async () => {
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
             <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
-                <Card data-testid="dashboard-region-card" class="shadow-none border-muted min-h-[420px] sm:min-h-[360px] xl:min-h-0 xl:flex-1 flex flex-col">
+                <Card data-testid="dashboard-region-card" class="app-content-panel shadow-none border-muted min-h-[420px] sm:min-h-[360px] xl:min-h-0 xl:flex-1 flex flex-col">
                     <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">
@@ -1080,7 +1080,7 @@ const handleDeleteApp = async () => {
                 <!-- 用户状态 + 请求趋势（1:2） -->
                 <div data-testid="dashboard-chart-grid" class="grid min-h-[460px] grid-cols-1 gap-3 sm:min-h-0 sm:h-[220px] sm:grid-cols-3 sm:gap-4">
                     <!-- 用户状态卡片 (1/3) -->
-                    <Card class="shadow-none border-muted min-h-[210px] sm:min-h-0 flex flex-col">
+                    <Card class="app-content-panel shadow-none border-muted min-h-[210px] sm:min-h-0 flex flex-col">
                         <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                             <div class="flex items-center justify-between mb-3">
                                 <div class="flex items-center gap-2">
@@ -1233,7 +1233,7 @@ const handleDeleteApp = async () => {
                     </Card>
 
                     <!-- 请求趋势卡片 (2/3) -->
-                    <Card class="shadow-none border-muted min-h-[230px] sm:col-span-2 sm:min-h-0 flex flex-col">
+                    <Card class="app-content-panel shadow-none border-muted min-h-[230px] sm:col-span-2 sm:min-h-0 flex flex-col">
                         <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-2">
@@ -1276,7 +1276,7 @@ const handleDeleteApp = async () => {
             </div>
 
             <!-- 右侧：应用列表 (30%) -->
-            <Card data-testid="dashboard-app-list-card" class="shadow-none border-muted min-h-[320px] xl:col-span-3 xl:h-full xl:overflow-hidden">
+            <Card data-testid="dashboard-app-list-card" class="app-content-panel shadow-none border-muted min-h-[320px] xl:col-span-3 xl:h-full xl:overflow-hidden">
                 <CardContent class="flex h-full flex-col p-3 md:p-4">
                     <div class="flex items-center justify-between mb-3">
                         <div class="flex items-center gap-2">
