@@ -423,30 +423,42 @@ func markCloudConfigReconciliationResolved(tx *gorm.DB, appID, key, resolvedID, 
 	return nil
 }
 
+func resolveCloudConfigKeyReconciliation(tx *gorm.DB, appID, key, configID, userID string) (models.CloudConfig, error) {
+	reconciliationCase, err := findPendingCloudConfigReconciliationCase(tx, appID, key)
+	if err != nil {
+		return models.CloudConfig{}, err
+	}
+	if !cloudConfigReconciliationCaseContains(reconciliationCase.ConfigIDs, configID) {
+		return models.CloudConfig{}, ErrCloudConfigKeyReconciliationRequired
+	}
+
+	candidate, err := findCloudConfigReconciliationCandidate(tx, appID, key, configID, userID)
+	if err != nil {
+		return models.CloudConfig{}, err
+	}
+	resolved := *candidate
+	if err := activateCloudConfigReconciliationCandidate(tx, appID, &resolved, key); err != nil {
+		return models.CloudConfig{}, err
+	}
+	if err := markCloudConfigReconciliationResolved(tx, appID, key, resolved.ID, userID); err != nil {
+		return models.CloudConfig{}, err
+	}
+	if err := tx.First(&resolved, cloudIDPredicate, resolved.ID).Error; err != nil {
+		return models.CloudConfig{}, err
+	}
+	return resolved, nil
+}
+
 // ResolveCloudConfigKeyReconciliation explicitly enables one quarantined legacy candidate.
 func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key, configID, userID string) (*models.CloudConfig, error) {
 	var resolved models.CloudConfig
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		reconciliationCase, err := findPendingCloudConfigReconciliationCase(tx, appID, key)
+		candidate, err := resolveCloudConfigKeyReconciliation(tx, appID, key, configID, userID)
 		if err != nil {
 			return err
 		}
-		if !cloudConfigReconciliationCaseContains(reconciliationCase.ConfigIDs, configID) {
-			return ErrCloudConfigKeyReconciliationRequired
-		}
-
-		candidate, err := findCloudConfigReconciliationCandidate(tx, appID, key, configID, userID)
-		if err != nil {
-			return err
-		}
-		resolved = *candidate
-		if err := activateCloudConfigReconciliationCandidate(tx, appID, &resolved, key); err != nil {
-			return err
-		}
-		if err := markCloudConfigReconciliationResolved(tx, appID, key, resolved.ID, userID); err != nil {
-			return err
-		}
-		return tx.First(&resolved, cloudIDPredicate, resolved.ID).Error
+		resolved = candidate
+		return nil
 	}); err != nil {
 		return nil, err
 	}
