@@ -52,6 +52,7 @@ type RefundRetryService struct {
 
 const refundIDPredicate = "refund_id = ?"
 const refundOrderIDPredicate = "order_id = ?"
+const refundOrderStatusPredicate = "order_id = ? AND status = ?"
 
 // NewRefundRetryService 创建退款重试服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
@@ -400,7 +401,7 @@ func markRefundSuccess(tx *gorm.DB, refundID string, updates map[string]interfac
 
 func markOrderRefunded(tx *gorm.DB, orderID string, now time.Time) error {
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", orderID, models.OrderStatusRefunding).
+		Where(refundOrderStatusPredicate, orderID, models.OrderStatusRefunding).
 		Updates(map[string]interface{}{
 			"status":      models.OrderStatusRefunded,
 			"refunded_at": now,
@@ -542,7 +543,7 @@ func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reaso
 			return err
 		}
 		if result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, order.Status).
+			Where(refundOrderStatusPredicate, order.OrderID, order.Status).
 			Updates(map[string]interface{}{"status": models.OrderStatusRefunding}); result.Error != nil {
 			return result.Error
 		} else if result.RowsAffected == 0 {
@@ -665,7 +666,7 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 			return err
 		}
 		if err := tx.Model(&models.RefundReconciliationCase{}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.RefundReconciliationStatusPending).
+			Where(refundOrderStatusPredicate, order.OrderID, models.RefundReconciliationStatusPending).
 			Updates(map[string]interface{}{
 				"status":             models.RefundReconciliationStatusResolved,
 				"refund_id":          refund.RefundID,
