@@ -122,6 +122,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 }
 
 const apiDocsCloudConfigItemsKeyPath = "items.key"
+const apiDocsReconciliationReasonPath = "items.reason"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -1112,7 +1113,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合应用和状态筛选的云函数总数。", "items": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。", "items.code": "函数入口为 main(params)；修改前应先验证兼容性。", "items.runtime": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。", "items.timeout": "单位为秒，超过后服务端会中止本次执行。", "items.trigger_type": "当前固定为 manual，仅由受认证的管理员手动运行。", "items.trigger_config": "当前必须为空；系统不提供 HTTP、事件或计划触发配置。", "items.invoke_count": "累计成功或尝试执行次数，用于运营统计。", "items.last_invoked_at": "最近一次执行的服务端时间，未执行时为空。", "items.avg_duration": "平均耗时，单位为毫秒，可用于观察性能回归。"},
 	},
 	"/api/v1/cloud/functions/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "历史自动触发配置停用后待管理员处理的对账项", "items.cloud_function_id": "对应云函数 ID", "items.original_trigger_type": "迁移前的触发类型", "items.original_trigger_config": "迁移前保留的触发配置快照", "items.reason": "停用原因", "items.status": "当前对账状态"},
+		responseDescriptions: map[string]string{"items": "历史自动触发配置停用后待管理员处理的对账项", "items.cloud_function_id": "对应云函数 ID", "items.original_trigger_type": "迁移前的触发类型", "items.original_trigger_config": "迁移前保留的触发配置快照", apiDocsReconciliationReasonPath: "停用原因", "items.status": "当前对账状态"},
 		responseHelp:         map[string]string{"items": "仅返回当前管理员和应用范围内 status=pending 的历史对账项；这些函数已被规范化为 inactive/manual，接口不会执行函数。", "items.original_trigger_config": "仅供管理员审查迁移前配置，不代表当前仍支持该触发能力。", "items.status": "pending 表示尚未明确恢复为手动运行；管理员确认后可通过云函数状态操作启用。"},
 	},
 	"/api/v1/cloud/functions/:id/run": {
@@ -1156,8 +1157,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", "items.total_count": "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", "items.order_no": "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", "items.reason": "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
-		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", "items.order_no": "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", "items.reason": "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
+		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", "items.order_no": "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", "items.order_no": "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", apiDocsReconciliationReasonPath: "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases/resolve": {
 		responseDescriptions: map[string]string{"message": "支付渠道对账结果"},
