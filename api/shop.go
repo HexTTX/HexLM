@@ -160,62 +160,11 @@ func GetShopProducts(c *gin.Context) {
 	// 获取优惠活动
 	now := time.Now()
 	promotions, _ := shopService.ListActivePromotions(app.AppID, now)
-
-	// 构建优惠映射
-	promotionMap := make(map[string]models.Promotion)
-	for _, p := range promotions {
-		if p.ApplyToProducts == "" || p.ApplyToProducts == "all" {
-			// 全局优惠
-			for _, prod := range products {
-				promotionMap[prod.ProductID] = p
-			}
-		} else {
-			// 指定商品
-			var productIDs []string
-			if err := json.Unmarshal([]byte(p.ApplyToProducts), &productIDs); err != nil {
-				kit.Logger.Warn("跳过格式错误的促销商品范围",
-					zap.String("promotion_id", p.ChannelID),
-					zap.Error(err),
-				)
-				continue
-			}
-			for _, pid := range productIDs {
-				promotionMap[pid] = p
-			}
-		}
-	}
-
-	// 转换响应
+	promotionMap := buildShopPromotionMap(products, promotions)
 	var response []ShopProductResponse
 	for _, p := range products {
-		item := ShopProductResponse{
-			ProductID:     p.ProductID,
-			Name:          p.Name,
-			Description:   p.Description,
-			Type:          p.Type,
-			Price:         p.Price,
-			OriginalPrice: p.OriginalPrice,
-			TimeValue:     p.TimeValue,
-			PointsValue:   p.PointsValue,
-			Stock:         p.Stock,
-			Sold:          p.Sold,
-			SortOrder:     p.SortOrder,
-			LimitPerUser:  p.LimitPerUser,
-		}
-
-		// 计算折扣
-		if promo, ok := promotionMap[p.ProductID]; ok {
-			discountAmount := promotionDiscountAmount(p.Price, promo)
-			if discountAmount > 0 {
-				item.HasDiscount = true
-				item.Price = p.Price - discountAmount
-				if p.Price > 0 {
-					item.DiscountRate = discountAmount / p.Price
-				}
-			}
-		}
-
-		response = append(response, item)
+		promo, hasPromo := promotionMap[p.ProductID]
+		response = append(response, buildShopProductResponse(p, promo, hasPromo))
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -223,6 +172,62 @@ func GetShopProducts(c *gin.Context) {
 		"app_name": app.Name,
 		"total":    len(response),
 	})
+}
+
+func buildShopPromotionMap(products []models.Product, promotions []models.Promotion) map[string]models.Promotion {
+	promotionMap := make(map[string]models.Promotion)
+	for _, promotion := range promotions {
+		if promotion.ApplyToProducts == "" || promotion.ApplyToProducts == "all" {
+			for _, product := range products {
+				promotionMap[product.ProductID] = promotion
+			}
+			continue
+		}
+
+		var productIDs []string
+		if err := json.Unmarshal([]byte(promotion.ApplyToProducts), &productIDs); err != nil {
+			kit.Logger.Warn("跳过格式错误的促销商品范围",
+				zap.String("promotion_id", promotion.ChannelID),
+				zap.Error(err),
+			)
+			continue
+		}
+		for _, productID := range productIDs {
+			promotionMap[productID] = promotion
+		}
+	}
+	return promotionMap
+}
+
+func buildShopProductResponse(product models.Product, promotion models.Promotion, hasPromotion bool) ShopProductResponse {
+	item := ShopProductResponse{
+		ProductID:     product.ProductID,
+		Name:          product.Name,
+		Description:   product.Description,
+		Type:          product.Type,
+		Price:         product.Price,
+		OriginalPrice: product.OriginalPrice,
+		TimeValue:     product.TimeValue,
+		PointsValue:   product.PointsValue,
+		Stock:         product.Stock,
+		Sold:          product.Sold,
+		SortOrder:     product.SortOrder,
+		LimitPerUser:  product.LimitPerUser,
+	}
+	if !hasPromotion {
+		return item
+	}
+
+	discountAmount := promotionDiscountAmount(product.Price, promotion)
+	if discountAmount <= 0 {
+		return item
+	}
+	item.HasDiscount = true
+	item.Price = product.Price - discountAmount
+	if product.Price > 0 {
+		item.DiscountRate = discountAmount / product.Price
+	}
+	return item
 }
 
 // GetShopChannels 获取销售页面支付渠道
