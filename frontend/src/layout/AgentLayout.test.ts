@@ -243,10 +243,56 @@ describe('AgentLayout', () => {
     const mobileMenu = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
     expect(mobileMenu.classes()).toContain('md:hidden')
     expect(mobileMenu.attributes('aria-label')).toBe('打开移动端导航')
+    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
 
     const footerBadge = wrapper.get('[data-testid="agent-layout-footer-badge"]')
     expect(footerBadge.classes()).toContain('hidden')
     expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
+  it('opens and closes the agent mobile navigation panel', async () => {
+    const wrapper = await mountAgentLayout()
+    const trigger = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
+
+    await trigger.trigger('click')
+    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(true)
+    expect(trigger.attributes('aria-label')).toBe('关闭移动端导航')
+
+    await trigger.trigger('click')
+    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
+    expect(trigger.attributes('aria-label')).toBe('打开移动端导航')
+  })
+
+  it('renders agent mobile navigation items from the shared agent menu definition', async () => {
+    const wrapper = await mountAgentLayout()
+
+    await wrapper.get('[data-testid="agent-mobile-menu-trigger"]').trigger('click')
+
+    const panel = wrapper.get('[data-testid="agent-mobile-menu-panel"]')
+    expect(panel.findAll('[data-testid="agent-mobile-menu-item"]')).toHaveLength(5)
+    expect(panel.text()).toContain('授权体系')
+    expect(panel.text()).toContain('营销商城')
+    expect(panel.text()).toContain('系统维护')
+  })
+
+  it('closes the agent mobile navigation after selecting a menu item', async () => {
+    const wrapper = await mountAgentLayout()
+
+    await wrapper.get('[data-testid="agent-mobile-menu-trigger"]').trigger('click')
+    const marketItem = wrapper.get('[data-testid="agent-mobile-menu-panel"]').findAll('[data-testid="agent-mobile-menu-item"]').find(item => item.text().includes('营销商城'))
+    if (!marketItem) throw new Error('Mobile menu item not found: 营销商城')
+
+    await marketItem.trigger('click')
+
+    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/products')
+    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
+  })
+
+  it('keeps the desktop agent sidebar hidden below md without changing its md layout', async () => {
+    const wrapper = await mountAgentLayout()
+    const sidebar = wrapper.get('aside')
+
+    expect(sidebar.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
   })
 
   it('navigates through agent sidebar parent items and child tabs', async () => {

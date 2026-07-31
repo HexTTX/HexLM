@@ -144,8 +144,8 @@
         </Select>
       </div>
 
-      <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 sm:contents">
-        <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 sm:min-w-[240px] sm:flex-1">
+      <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 max-sm:grid max-sm:grid-cols-2 sm:contents">
+        <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 max-sm:col-span-2 max-sm:w-full sm:min-w-[240px] sm:flex-1">
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
         </div>
@@ -329,10 +329,10 @@
         <div v-if="logs.length > 0" class="mt-2 flex items-center justify-between border-t pt-2">
           <p class="text-xs text-muted-foreground">第 {{ currentPage }} / {{ totalPages }} 页</p>
           <div class="flex gap-1.5">
-            <Button variant="outline" size="sm" class="h-7 px-2" :disabled="currentPage <= 1" @click="currentPage--">
+            <Button variant="outline" size="sm" class="h-7 px-2" aria-label="上一页" :disabled="currentPage <= 1" @click="currentPage--">
               <ChevronLeft class="h-4 w-4" />
             </Button>
-            <Button variant="outline" size="sm" class="h-7 px-2" :disabled="currentPage >= totalPages" @click="currentPage++">
+            <Button variant="outline" size="sm" class="h-7 px-2" aria-label="下一页" :disabled="currentPage >= totalPages" @click="currentPage++">
               <ChevronRight class="h-4 w-4" />
             </Button>
           </div>
@@ -493,6 +493,7 @@
               variant="outline"
               size="sm"
               class="h-7 px-2"
+              aria-label="上一页"
               :disabled="currentPage <= 1"
               @click="currentPage--"
             >
@@ -503,6 +504,7 @@
               variant="outline"
               size="sm"
               class="h-7 px-2"
+              aria-label="下一页"
               :disabled="currentPage >= totalPages"
               @click="currentPage++"
             >

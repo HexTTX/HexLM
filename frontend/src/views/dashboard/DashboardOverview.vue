@@ -1018,7 +1018,7 @@ const handleDeleteApp = async () => {
                                 <button v-if="selectedProvince" @click="selectedProvince = null"
                                     class="text-xs text-primary hover:underline">← 返回全国</button>
                             </div>
-                            <div class="flex items-center gap-1 rounded-md bg-muted p-0.5">
+                            <div data-testid="dashboard-region-scope" class="flex flex-wrap items-center gap-1 rounded-md bg-muted p-0.5">
                                 <button @click="regionScope = 'domestic'; selectedProvince = null"
                                     :class="cn(
                                         'px-2 py-0.5 text-[11px] font-medium rounded transition-all',
@@ -1078,7 +1078,7 @@ const handleDeleteApp = async () => {
                 </Card>
 
                 <!-- 用户状态 + 请求趋势（1:2） -->
-                <div data-testid="dashboard-chart-grid" class="grid grid-cols-1 gap-3 sm:h-[220px] sm:grid-cols-3 sm:gap-4">
+                <div data-testid="dashboard-chart-grid" class="grid min-h-[460px] grid-cols-1 gap-3 sm:min-h-0 sm:h-[220px] sm:grid-cols-3 sm:gap-4">
                     <!-- 用户状态卡片 (1/3) -->
                     <Card class="shadow-none border-muted min-h-[210px] sm:min-h-0 flex flex-col">
                         <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
@@ -1291,7 +1291,7 @@ const handleDeleteApp = async () => {
                     </div>
 
                     <div class="min-h-0 flex-1 space-y-2 overflow-y-auto">
-                        <div v-if="apps.length === 0" class="flex h-full min-h-[180px] items-center justify-center rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 text-center">
+                        <div v-if="apps.length === 0" data-testid="dashboard-app-empty-state" class="flex h-full min-h-[180px] items-center justify-center rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 text-center">
                             <div class="space-y-2">
                                 <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                                     <AppWindow class="h-5 w-5" />
@@ -1303,7 +1303,8 @@ const handleDeleteApp = async () => {
                             </div>
                         </div>
                         <div v-for="(app, index) in apps" :key="app.app_id"
-                            class="flex h-[50px] items-center gap-3 pr-2 rounded-lg transition-colors hover:bg-muted/50">
+                            :data-testid="`dashboard-app-row-${app.app_id}`"
+                            class="flex min-h-[50px] items-center gap-3 pr-2 rounded-lg transition-colors hover:bg-muted/50 sm:h-[50px]">
                             <!-- 50x50 图标卡片（管理模式下点击上传图标） -->
                             <div @click="manageMode && triggerIconUpload(app)"
                                 :class="cn(
@@ -1326,7 +1327,7 @@ const handleDeleteApp = async () => {
                             </div>
 
                             <!-- 右侧内容区 -->
-                            <div class="flex-1 min-w-0 flex items-center justify-between gap-2">
+                            <div class="flex min-w-0 flex-1 items-center justify-between gap-2 max-sm:flex-wrap">
                                 <div class="min-w-0">
                                     <ThemedTooltipText
                                         :text="app.name"
@@ -1345,7 +1346,7 @@ const handleDeleteApp = async () => {
                                     <Transition name="dashboard-app-actions-fade" mode="out-in">
                                         <div
                                             :key="manageMode ? 'manage-actions' : 'default-actions'"
-                                            class="dashboard-app-actions-transition dashboard-app-actions-fade flex shrink-0 items-center justify-end gap-1"
+                                            class="dashboard-app-actions-transition dashboard-app-actions-fade flex shrink-0 items-center justify-end gap-1 max-sm:w-full max-sm:flex-wrap"
                                             :data-testid="`dashboard-app-actions-transition-${app.app_id}`"
                                         >
                                             <TooltipProvider>
@@ -1458,7 +1459,7 @@ const handleDeleteApp = async () => {
                         class="hidden" @change="handleIconUpload" />
 
                     <!-- 添加应用按钮 -->
-                    <Button v-if="!isAgent" size="sm"
+                    <Button v-if="!isAgent" data-testid="dashboard-add-app-button" size="sm"
                         class="w-full mt-3 h-8 text-xs"
                         @click="isCreateDialogOpen = true">
                         <Plus class="w-3 h-3 mr-1" /> 添加应用

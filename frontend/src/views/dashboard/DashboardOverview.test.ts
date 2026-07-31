@@ -326,6 +326,48 @@ describe('DashboardOverview', () => {
     expect(mapPanel.classes()).not.toContain('md:min-h-[320px]')
   })
 
+  it('keeps the admin empty state and add action local to the application list', async () => {
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps') return Promise.resolve({ data: [] })
+      if (url.includes('/dashboard/trends')) return Promise.resolve({ data: trendData })
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    const appList = wrapper.get('[data-testid="dashboard-app-list-card"]')
+
+    expect(appList.find('[data-testid="dashboard-app-empty-state"]').text()).toContain('暂无应用')
+    expect(appList.find('[data-testid="dashboard-add-app-button"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'mt-3'
+    ]))
+    expect(wrapper.find('[data-testid="dashboard-global-empty-state"]').exists()).toBe(false)
+  })
+
+  it('allows dashboard controls and app actions to wrap on narrow layouts', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    expect(wrapper.get('[data-testid="dashboard-region-scope"]').classes()).toContain('flex-wrap')
+    expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toContain('min-h-[460px]')
+    expect(wrapper.get('[data-testid="dashboard-app-row-app-active"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-[50px]',
+      'sm:h-[50px]'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-app-actions-transition-app-active"]').classes()).toContain('max-sm:flex-wrap')
+  })
+
+  it('keeps all dashboard overview sections in the desktop xl grid', async () => {
+    setUser('admin')
+    const wrapper = await mountDashboard()
+
+    expect(wrapper.get('[data-testid="dashboard-overview-grid"]').classes()).toContain('xl:grid-cols-10')
+    expect(wrapper.find('[data-testid="dashboard-region-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dashboard-chart-grid"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="dashboard-app-list-card"]').classes()).toContain('xl:col-span-3')
+  })
+
   it('wraps app management mode row changes in transitions', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()

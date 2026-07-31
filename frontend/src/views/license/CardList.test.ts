@@ -424,6 +424,16 @@ describe('CardList', () => {
     ]))
   })
 
+  it('names card pagination controls for compact icon-only buttons', async () => {
+    setupStores('admin', 'app-1')
+    mockCardsResponse(cards, 40)
+
+    const wrapper = await mountCardList()
+
+    expect(wrapper.get('[data-testid="card-pagination-previous"]').attributes('aria-label')).toBe('上一页')
+    expect(wrapper.get('[data-testid="card-pagination-next"]').attributes('aria-label')).toBe('下一页')
+  })
+
   it('aligns desktop card dividers to the toolbar midpoint anchors', async () => {
     setupStores('admin', 'app-1')
     setListViewport(true)
@@ -497,6 +507,9 @@ describe('CardList', () => {
     expect(manageFooter?.classList.contains('justify-between')).toBe(true)
     expect(manageFooter?.classList.contains('sm:w-auto')).toBe(true)
     expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
+    const manageRail = manageActionRail()
+    expect(manageRail.classList.contains('max-h-[calc(100dvh-7rem)]')).toBe(true)
+    expect(manageRail.classList.contains('overflow-y-auto')).toBe(true)
     expect(wrapper.find('[data-testid="card-desktop-manage-actions"]').exists()).toBe(false)
 
     const firstRow = wrapper.findAll('[data-testid="license-card-row"]')[0]!

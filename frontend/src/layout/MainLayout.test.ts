@@ -382,12 +382,61 @@ describe('MainLayout', () => {
     expect(header.classes()).toContain('min-h-12')
     expect(header.classes()).toContain('h-auto')
 
-    expect(wrapper.find('[data-testid="admin-mobile-menu-trigger"]').exists()).toBe(false)
+    const mobileMenu = wrapper.get('[data-testid="admin-mobile-menu-trigger"]')
+    expect(mobileMenu.classes()).toContain('md:hidden')
+    expect(mobileMenu.attributes('aria-label')).toBe('打开移动端导航')
     expect(wrapper.find('button[aria-label="切换到授权体系"]').exists()).toBe(true)
+
+    expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(false)
 
     const footerBadge = wrapper.get('[data-testid="admin-layout-footer-badge"]')
     expect(footerBadge.classes()).toContain('hidden')
     expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
+  it('opens and closes the admin mobile navigation panel', async () => {
+    const wrapper = await mountMainLayout()
+    const trigger = wrapper.get('[data-testid="admin-mobile-menu-trigger"]')
+
+    await trigger.trigger('click')
+    expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(true)
+    expect(trigger.attributes('aria-label')).toBe('关闭移动端导航')
+
+    await trigger.trigger('click')
+    expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(false)
+    expect(trigger.attributes('aria-label')).toBe('打开移动端导航')
+  })
+
+  it('renders admin mobile navigation items from the shared menu definition', async () => {
+    const wrapper = await mountMainLayout()
+
+    await wrapper.get('[data-testid="admin-mobile-menu-trigger"]').trigger('click')
+
+    const panel = wrapper.get('[data-testid="admin-mobile-menu-panel"]')
+    expect(panel.findAll('[data-testid="admin-mobile-menu-item"]')).toHaveLength(8)
+    expect(panel.text()).toContain('授权体系')
+    expect(panel.text()).toContain('营销商城')
+    expect(panel.text()).toContain('系统维护')
+  })
+
+  it('closes the admin mobile navigation after selecting a menu item', async () => {
+    const wrapper = await mountMainLayout()
+
+    await wrapper.get('[data-testid="admin-mobile-menu-trigger"]').trigger('click')
+    const marketItem = wrapper.get('[data-testid="admin-mobile-menu-panel"]').findAll('[data-testid="admin-mobile-menu-item"]').find(item => item.text().includes('营销商城'))
+    if (!marketItem) throw new Error('Mobile menu item not found: 营销商城')
+
+    await marketItem.trigger('click')
+
+    expect(routerMocks.push).toHaveBeenCalledWith('/market/products')
+    expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(false)
+  })
+
+  it('keeps the desktop admin sidebar hidden below md without changing its md layout', async () => {
+    const wrapper = await mountMainLayout()
+    const sidebar = wrapper.get('aside')
+
+    expect(sidebar.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
   })
 
   it('uses a keyed route layer without caching child pages', async () => {

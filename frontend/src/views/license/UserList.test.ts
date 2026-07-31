@@ -268,6 +268,16 @@ describe('UserList', () => {
     ]))
   })
 
+  it('names user pagination controls for compact icon-only buttons', async () => {
+    setupStores('admin', 'app-1')
+    mockUsersResponse(users, 40)
+
+    const wrapper = await mountUserList()
+
+    expect(wrapper.get('[data-testid="user-pagination-previous"]').attributes('aria-label')).toBe('上一页')
+    expect(wrapper.get('[data-testid="user-pagination-next"]').attributes('aria-label')).toBe('下一页')
+  })
+
   it('keeps the newer app users when an earlier app request resolves late', async () => {
     setupStores('admin', 'app-1')
     const appBUsers = [{ ...users[0], id: 'user-b', app_id: 'app-2', username: 'bravo' }]
@@ -321,6 +331,9 @@ describe('UserList', () => {
     expect(manageFooter?.classList.contains('justify-between')).toBe(true)
     expect(manageFooter?.classList.contains('sm:w-auto')).toBe(true)
     expect(manageFooter?.classList.contains('sm:justify-start')).toBe(true)
+    const manageRail = document.querySelector<HTMLElement>('[data-testid="user-manage-action-rail"]')
+    expect(manageRail?.classList.contains('max-h-[calc(100dvh-7rem)]')).toBe(true)
+    expect(manageRail?.classList.contains('overflow-y-auto')).toBe(true)
 
     const firstRow = wrapper.findAll('[data-testid="license-user-row"]')[0]!
     expect(firstRow.find('[data-testid="user-row-select-transition-user-1"]').exists()).toBe(false)

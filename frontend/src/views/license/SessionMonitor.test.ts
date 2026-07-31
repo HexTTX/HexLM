@@ -452,6 +452,22 @@ describe('SessionMonitor', () => {
     })
   })
 
+  it('stacks the bind device warning controls on narrow screens', async () => {
+    setupCurrentApp('app-1')
+    mockSessionResponses(sessions, false)
+    const wrapper = await mountSessionMonitor()
+
+    expect(wrapper.get('[data-testid="session-bind-warning"]').classes()).toEqual(expect.arrayContaining([
+      'flex-col',
+      'sm:flex-row',
+      'sm:items-center'
+    ]))
+    expect(wrapper.get('[data-testid="session-bind-warning-actions"]').classes()).toEqual(expect.arrayContaining([
+      'w-full',
+      'sm:w-auto'
+    ]))
+  })
+
   it('opens detail and kicks a session', async () => {
     setupCurrentApp('app-1')
     const wrapper = await mountSessionMonitor()

@@ -937,7 +937,7 @@ const exportCards = async () => {
                     data-testid="card-manage-action-rail-transition"
                 >
                     <div
-                        class="manage-action-rail--peek flex w-24 flex-col gap-1.5"
+                        class="manage-action-rail--peek flex max-h-[calc(100dvh-7rem)] w-24 flex-col gap-1.5 overflow-y-auto overscroll-contain"
                         data-testid="card-manage-action-rail"
                     >
                         <div class="manage-action-button-shell--peek">
@@ -1249,11 +1249,11 @@ const exportCards = async () => {
         <div v-if="totalPages > 1" class="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span class="text-muted-foreground">共 {{ total }} 条记录</span>
             <div class="flex items-center space-x-2">
-                <Button variant="outline" size="sm" :disabled="page <= 1" @click="prevPage">
+                <Button data-testid="card-pagination-previous" variant="outline" size="sm" aria-label="上一页" :disabled="page <= 1" @click="prevPage">
                     <ChevronLeft class="w-4 h-4" />
                 </Button>
                 <span>{{ page }} / {{ totalPages }}</span>
-                <Button variant="outline" size="sm" :disabled="page >= totalPages" @click="nextPage">
+                <Button data-testid="card-pagination-next" variant="outline" size="sm" aria-label="下一页" :disabled="page >= totalPages" @click="nextPage">
                     <ChevronRight class="w-4 h-4" />
                 </Button>
             </div>

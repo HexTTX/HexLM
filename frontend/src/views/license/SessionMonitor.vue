@@ -446,15 +446,16 @@ const showHelp = () => {
 
         <!-- 设备绑定未启用提示横幅 -->
         <div v-if="bindDeviceDisabled && showBindWarning"
-            class="flex items-center justify-between p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 animate-in slide-in-from-top duration-300">
-            <div class="flex items-center space-x-3">
+            data-testid="session-bind-warning"
+            class="flex flex-col items-start gap-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 animate-in slide-in-from-top duration-300 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 items-start gap-3 sm:items-center">
                 <Info class="w-5 h-5 text-amber-500 flex-shrink-0" />
                 <div>
                     <p class="text-sm font-medium text-amber-700">设备绑定未启用</p>
                     <p class="text-xs text-amber-600/80">用户可在多设备同时登录，会话监控仅供参考</p>
                 </div>
             </div>
-            <div class="flex items-center space-x-2">
+            <div data-testid="session-bind-warning-actions" class="flex w-full items-center justify-end gap-2 sm:w-auto">
                 <Button variant="outline" size="sm" class="h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
                     <Settings class="w-3 h-3 mr-1" /> 前往配置
                 </Button>

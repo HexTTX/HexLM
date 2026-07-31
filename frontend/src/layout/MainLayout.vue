@@ -8,6 +8,8 @@ import {
   User as UserIcon,
   ChevronRight,
   ChevronDown,
+  Menu,
+  X,
   Package,
   ShieldCheck,
   Hexagon
@@ -75,6 +77,7 @@ watch(needsAppFilter, (needs) => {
 }, { immediate: true });
 
 const isCollapsed = ref(true);
+const mobileMenuOpen = ref(false);
 const profileDialogOpen = ref(false);
 const profileDialogKey = ref(0);
 const lastNonProfilePath = ref('/dashboard/overview');
@@ -206,6 +209,14 @@ const handleSidebarClick = async (item: MenuItem) => {
     }
   } catch (error) {
     console.error('Navigation error:', error);
+  }
+};
+
+const handleMobileMenuClick = async (item: MenuItem) => {
+  try {
+    await handleSidebarClick(item);
+  } finally {
+    mobileMenuOpen.value = false;
   }
 };
 
@@ -345,9 +356,21 @@ const breadcrumbChain = computed(() => {
 
       <!-- Main Content Container -->
       <main class="flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
-        <header data-testid="admin-layout-header" class="app-shell-panel min-h-12 h-auto bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
+        <header data-testid="admin-layout-header" class="app-shell-panel relative min-h-12 h-auto bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:space-x-2">
+                <button
+                  data-testid="admin-mobile-menu-trigger"
+                  type="button"
+                  class="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-muted/50 transition-colors outline-none"
+                  :aria-label="mobileMenuOpen ? '关闭移动端导航' : '打开移动端导航'"
+                  :aria-expanded="mobileMenuOpen"
+                  aria-controls="admin-mobile-menu-panel"
+                  @click="mobileMenuOpen = !mobileMenuOpen"
+                >
+                  <X v-if="mobileMenuOpen" class="h-5 w-5" />
+                  <Menu v-else class="h-5 w-5" />
+                </button>
                 <DropdownMenu>
                   <DropdownMenuTrigger as-child>
                     <button class="flex min-w-0 items-center text-base font-bold tracking-tight text-foreground hover:bg-muted/50 px-2 py-1 md:-ml-2 rounded-md transition-colors outline-none md:text-lg" :aria-label="`切换到${activeParentMenu?.title || '模块'}`">
@@ -375,6 +398,28 @@ const breadcrumbChain = computed(() => {
               <div id="app-header-actions" class="flex items-center gap-1.5"></div>
               <ThemeToggle surface="admin" />
             </div>
+          </div>
+
+          <div
+            v-if="mobileMenuOpen"
+            id="admin-mobile-menu-panel"
+            data-testid="admin-mobile-menu-panel"
+            role="menu"
+            class="absolute inset-x-0 top-full z-30 border-b border-border bg-card/95 p-2 shadow-lg backdrop-blur md:hidden"
+          >
+            <button
+              v-for="item in menuItems"
+              :key="`mobile-${item.path}`"
+              data-testid="admin-mobile-menu-item"
+              type="button"
+              role="menuitem"
+              :aria-current="activeParentMenu?.path === item.path ? 'page' : undefined"
+              :class="cn('flex min-h-10 w-full items-center justify-start gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')"
+              @click="handleMobileMenuClick(item)"
+            >
+              <component :is="item.icon" class="h-4 w-4 shrink-0" />
+              <span>{{ item.title }}</span>
+            </button>
           </div>
 
         </header>

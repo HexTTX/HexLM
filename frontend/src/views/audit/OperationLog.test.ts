@@ -292,6 +292,8 @@ describe('OperationLog', () => {
     expect(paginationBar.classes()).not.toContain('py-3')
     const paginationButtons = wrapper.findAll('[data-testid="operation-log-pagination-button"]')
     expect(paginationButtons).toHaveLength(2)
+    expect(paginationButtons[0]!.attributes('aria-label')).toBe('上一页')
+    expect(paginationButtons[1]!.attributes('aria-label')).toBe('下一页')
     paginationButtons.forEach((button) => {
       expect(button.classes()).toContain('h-7')
       expect(button.classes()).toContain('px-2')
@@ -311,6 +313,19 @@ describe('OperationLog', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeUndefined()
     expect(moduleDesktopTrigger(wrapper).attributes('disabled')).toBeUndefined()
     expect(scopeDesktopTrigger(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('gives narrow mobile operation filters a full-width search row', async () => {
+    setupCurrentApp()
+    setListViewport(false, 640, 320)
+
+    const wrapper = await mountOperationLog()
+
+    expect(wrapper.get('[data-testid="operation-log-search-row"]').classes()).toEqual(expect.arrayContaining([
+      'max-sm:grid',
+      'max-sm:grid-cols-2'
+    ]))
+    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).toContain('max-sm:col-span-2')
   })
 
   it('loads operation logs and renders rows', async () => {
