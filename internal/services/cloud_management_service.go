@@ -97,6 +97,7 @@ type CloudManagementService struct {
 const cloudConfigIDPredicate = "id = ?"
 const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
 const cloudAppIDPredicate = "app_id = ?"
+const cloudIDSortOrder = "id ASC"
 
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
@@ -477,7 +478,7 @@ func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key stri
 	var cfg models.CloudConfig
 	if err := s.db.Where(cloudAppIDPredicate, appID).
 		Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key}).
-		Order("id ASC").
+		Order(cloudIDSortOrder).
 		First(&cfg).Error; err != nil {
 		return nil, err
 	}
@@ -958,7 +959,7 @@ func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorag
 // ListCloudStorageByApp 查询指定所有者和应用的云存储记录，用于本地文件同步。
 func (s *CloudManagementService) ListCloudStorageByApp(userID, appID string) ([]models.CloudStorage, error) {
 	var items []models.CloudStorage
-	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).Order("id ASC").Find(&items).Error; err != nil {
+	if err := s.db.Where("user_id = ? AND app_id = ?", userID, appID).Order(cloudIDSortOrder).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil
@@ -974,7 +975,7 @@ func (s *CloudManagementService) ReconcileMissingCloudStorageFiles(userID, appID
 
 	for {
 		var items []models.CloudStorage
-		query := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ?", userID, appID, scanStartedAt).Order("id ASC").Limit(cloudStorageReconciliationBatchSize)
+		query := s.db.Where("user_id = ? AND app_id = ? AND updated_at <= ?", userID, appID, scanStartedAt).Order(cloudIDSortOrder).Limit(cloudStorageReconciliationBatchSize)
 		if cursor != "" {
 			query = query.Where("id > ?", cursor)
 		}
