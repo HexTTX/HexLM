@@ -174,13 +174,11 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 
 func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if selectedChannel != nil {
-			validatedChannel, err := s.validateCheckoutPaymentChannel(tx, order, selectedChannel)
-			if err != nil {
-				return err
-			}
-			selectedChannel = validatedChannel
+		validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel)
+		if err != nil {
+			return err
 		}
+		selectedChannel = validatedChannel
 		// The conditional stock update serializes checkout attempts for this product
 		// before the buyer-specific count and order creation are evaluated.
 		if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
@@ -192,13 +190,22 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 		if err := createOrderWithRetry(tx, order); err != nil {
 			return err
 		}
-		if selectedChannel != nil {
-			if err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, time.Now()); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.reserveCheckoutPaymentLimit(tx, order, selectedChannel)
 	})
+}
+
+func (s *ShopService) prepareCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel) (*models.PaymentChannel, error) {
+	if requested == nil {
+		return nil, nil
+	}
+	return s.validateCheckoutPaymentChannel(tx, order, requested)
+}
+
+func (s *ShopService) reserveCheckoutPaymentLimit(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel) error {
+	if selectedChannel == nil {
+		return nil
+	}
+	return NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReserveCheckout(tx, order, selectedChannel, time.Now())
 }
 
 // CreateOrderAndReserveProductWithPromotion validates the requested promotion
