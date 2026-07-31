@@ -121,6 +121,8 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 	return apiDocFieldConstraint{Minimum: &minimum, Maximum: &maximum}
 }
 
+const apiDocsCloudConfigItemsKeyPath = "items.key"
+
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
 		Next: []endpointWorkflowLink{
@@ -1091,12 +1093,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
-		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", "items.key": "配置键名", "items.value": "配置原始值", "items.type": "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
-		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", "items.key": "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", "items.type": "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", apiDocsCloudConfigItemsKeyPath: "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
 	},
 	"/api/v1/cloud/configs/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", "items.key": "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", "items.status": "对账状态"},
-		responseHelp:         map[string]string{"items": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。", "items.key": "同一应用内被隔离的历史重复键。", "items.config_ids": "仅可提交其中一个 ID 到结案接口。", "items.status": "pending 表示尚未选择恢复下发的配置。"},
+		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", apiDocsCloudConfigItemsKeyPath: "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", "items.status": "对账状态"},
+		responseHelp:         map[string]string{"items": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。", apiDocsCloudConfigItemsKeyPath: "同一应用内被隔离的历史重复键。", "items.config_ids": "仅可提交其中一个 ID 到结案接口。", "items.status": "pending 表示尚未选择恢复下发的配置。"},
 	},
 	"/api/v1/cloud/configs/reconciliation-cases/resolve": {
 		responseDescriptions: map[string]string{"id": "已启用的配置 ID", "key": "配置键名", "value": "已选配置原始值", "version": "处理后配置修订版本", "status": "启用状态"},
