@@ -50,7 +50,7 @@ describe('SonarQube new-code regressions', () => {
     expect(vitestConfig).toContain("'dist/',")
     expect(vitestConfig).toContain("'tmp/',")
     expect(workflow).toContain('npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism')
-    expect(workflow).toContain('go test -coverprofile=coverage.out ./...')
+    expect(workflow).toContain('go test -p 1 -coverprofile=coverage.out ./...')
     expect(workflow).toContain('test -s frontend/coverage/lcov.info')
     expect(workflow).toContain('test -s coverage.out')
     expect(workflow).toContain('-Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info')

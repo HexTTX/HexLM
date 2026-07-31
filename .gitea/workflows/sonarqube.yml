@@ -32,7 +32,7 @@ jobs:
             cd frontend
             npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
           )
-          HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 go test -coverprofile=coverage.out ./...
+          HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 go test -p 1 -coverprofile=coverage.out ./...
           test -s frontend/coverage/lcov.info
           test -s coverage.out
 
