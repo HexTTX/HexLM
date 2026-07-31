@@ -163,7 +163,17 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	reservedProduct := *product
 	selectedChannel := selectedPaymentChannel(paymentChannels)
 
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.reserveProductCheckout(order, product, &reservedProduct, quantity, selectedChannel); err != nil {
+		return err
+	}
+	product.Sold = reservedProduct.Sold
+	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	invalidateScopedProductListCache()
+	return nil
+}
+
+func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
 		if selectedChannel != nil {
 			validatedChannel, err := s.validateCheckoutPaymentChannel(tx, order, selectedChannel)
 			if err != nil {
@@ -173,7 +183,7 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		}
 		// The conditional stock update serializes checkout attempts for this product
 		// before the buyer-specific count and order creation are evaluated.
-		if err := reserveProductStock(tx, &reservedProduct, quantity); err != nil {
+		if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
 			return err
 		}
 		if err := checkProductPurchaseLimit(tx, order, product); err != nil {
@@ -189,13 +199,6 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	product.Sold = reservedProduct.Sold
-	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
-	invalidateScopedProductListCache()
-	return nil
 }
 
 // CreateOrderAndReserveProductWithPromotion validates the requested promotion
