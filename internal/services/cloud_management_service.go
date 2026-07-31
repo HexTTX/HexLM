@@ -94,6 +94,8 @@ type CloudManagementService struct {
 	db *gorm.DB
 }
 
+const cloudConfigIDPredicate = "id = ?"
+
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
 	ErrCloudConfigKeyReconciliationRequired = errors.New("cloud config key reconciliation required")
@@ -201,7 +203,7 @@ func (s *CloudManagementService) GetCloudConfigStats(userID, appID string) (*Clo
 // GetCloudConfigForUser 读取管理员名下云配置。
 func (s *CloudManagementService) GetCloudConfigForUser(id, userID string) (*models.CloudConfig, error) {
 	var item models.CloudConfig
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+	if err := s.db.Where(cloudConfigIDPredicate+" AND user_id = ?", id, userID).First(&item).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
@@ -308,7 +310,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 		return err
 	}
 	result := tx.Model(&models.CloudConfig{}).
-		Where("id = ? AND version = ?", item.ID, item.Version).
+		Where(cloudConfigIDPredicate+" AND version = ?", item.ID, item.Version).
 		Updates(prepared.updates)
 	if result.Error != nil {
 		return normalizeCloudConfigKeyConflict(result.Error)
@@ -316,7 +318,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 	if result.RowsAffected != 1 {
 		return ErrCloudConfigVersionConflict
 	}
-	return tx.First(item, "id = ?", item.ID).Error
+	return tx.First(item, cloudConfigIDPredicate, item.ID).Error
 }
 
 // UpdateCloudConfig 更新云配置并重新读取。
@@ -343,7 +345,7 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
 		}
-		if err := tx.Model(&models.CloudConfig{}).Where("id = ?", item.ID).Update("client_visible_key", nil).Error; err != nil {
+		if err := tx.Model(&models.CloudConfig{}).Where(cloudConfigIDPredicate, item.ID).Update("client_visible_key", nil).Error; err != nil {
 			return err
 		}
 		return tx.Delete(item).Error
@@ -380,7 +382,7 @@ func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key,
 			return ErrCloudConfigKeyReconciliationRequired
 		}
 
-		if err := tx.Where("id = ? AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
+		if err := tx.Where(cloudConfigIDPredicate+" AND app_id = ? AND user_id = ? AND key = ? AND status = ?", configID, appID, userID, key, models.CloudConfigStatusInactive).
 			First(&resolved).Error; err != nil {
 			return err
 		}
@@ -411,7 +413,7 @@ func (s *CloudManagementService) ResolveCloudConfigKeyReconciliation(appID, key,
 		if result.RowsAffected != 1 {
 			return ErrCloudConfigKeyReconciliationRequired
 		}
-		return tx.First(&resolved, "id = ?", resolved.ID).Error
+		return tx.First(&resolved, cloudConfigIDPredicate, resolved.ID).Error
 	}); err != nil {
 		return nil, err
 	}
