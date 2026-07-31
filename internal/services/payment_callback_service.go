@@ -13,6 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const paymentCallbackLoopbackHost = "127.0.0.1"
+
 // PaymentCallbackService 管理支付回调相关 DB 访问。
 type PaymentCallbackService struct {
 	db *gorm.DB
@@ -212,7 +214,7 @@ func (s *PaymentCallbackService) writeRejectedPaymentCallbackAudit(order *models
 		OperatorName: "支付回调",
 		OperatorType: "callback",
 		Source:       "payment_callback",
-		IP:           "127.0.0.1",
+		IP:           paymentCallbackLoopbackHost,
 		AppID:        order.AppID,
 	}).Error
 }
@@ -296,7 +298,7 @@ func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models
 		OperatorName: "支付回调",
 		OperatorType: "callback",
 		Source:       "payment_callback",
-		IP:           "127.0.0.1",
+		IP:           paymentCallbackLoopbackHost,
 		AppID:        order.AppID,
 	}
 	return tx.Create(auditLog).Error
@@ -335,7 +337,7 @@ func (s *PaymentCallbackService) autoDeliverPaymentOrder(tx *gorm.DB, order *mod
 		OperatorName: "自动发货",
 		OperatorType: "system",
 		Source:       "auto_deliver",
-		IP:           "127.0.0.1",
+		IP:           paymentCallbackLoopbackHost,
 		AppID:        order.AppID,
 	}
 	if err := tx.Create(deliverLog).Error; err != nil {
