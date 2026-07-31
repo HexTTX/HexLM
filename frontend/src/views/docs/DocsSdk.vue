@@ -248,7 +248,7 @@ onMounted(() => {
                     v-for="sdk in displayedSdkList"
                     :key="sdk.id"
                     :class="cn(
-                        'shadow-none transition-all',
+                        'app-content-panel shadow-none transition-all',
                         selectedSdkId === sdk.id ? 'border-primary ring-1 ring-primary/20' : 'border-muted hover:border-primary/30'
                     )">
                     <CardContent class="p-4">
@@ -294,7 +294,7 @@ onMounted(() => {
             </div>
 
             <!-- 安装说明 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <h3 class="font-bold mb-4">快速安装</h3>
                     <ListEmptyState v-if="installCommands.length === 0" :icon="Copy" message="暂无安装命令" compact />
@@ -313,7 +313,7 @@ onMounted(() => {
             </Card>
 
             <!-- 版本历史 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
                     <h3 class="font-bold mb-4">最近更新</h3>
                     <ListEmptyState v-if="changelog.length === 0" :icon="RefreshCw" message="暂无更新记录" compact />

@@ -92,7 +92,7 @@ const getCategoryLabel = (category: string) => {
 </script>
 
 <template>
-    <Card class="shadow-none border-muted/50 bg-card/40 backdrop-blur-sm">
+    <Card class="app-content-panel shadow-none border-muted/50">
         <CardHeader class="pb-2">
             <div data-testid="announcement-queue-header" class="flex items-center justify-between gap-2">
                 <CardTitle data-testid="announcement-queue-title" class="min-w-0 truncate text-base font-bold flex items-center">

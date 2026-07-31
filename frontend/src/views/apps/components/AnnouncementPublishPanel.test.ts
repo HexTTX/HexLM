@@ -192,8 +192,9 @@ describe('AnnouncementPublishPanel', () => {
       expect(Array.from(card.classList)).toEqual(expect.arrayContaining([
         'min-w-0',
         'overflow-hidden',
-        'bg-card/60'
+        'app-content-panel'
       ]))
+      expect(Array.from(card.classList)).not.toContain('bg-card/60')
       expect(Array.from(card.classList)).not.toContain('backdrop-blur-sm')
     }
     expect(wrapper.get('[data-testid="announcement-target-grid"]').classes()).toEqual(expect.arrayContaining([

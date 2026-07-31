@@ -154,7 +154,7 @@ const handleVersionFileSelect = (event: Event) => {
 </script>
 
 <template>
-    <Card class="shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+    <Card class="app-content-panel shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200">
         <CardHeader class="pb-2">
             <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <CardTitle class="text-lg font-bold flex items-center">

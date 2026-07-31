@@ -39,7 +39,7 @@ const methodColors: Record<string, { text: string; bg: string }> = {
 </script>
 
 <template>
-    <div data-testid="docs-history-panel" class="flex w-full flex-col border-t md:w-72 md:border-t-0">
+    <div data-testid="docs-history-panel" class="app-content-panel flex w-full flex-col border-t md:w-72 md:border-t-0">
         <div class="p-4 border-b flex items-center justify-between">
             <div class="flex items-center space-x-2">
                 <History class="w-4 h-4 text-muted-foreground" />

@@ -78,7 +78,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
 
 <template>
     <div class="space-y-4">
-        <Card class="shadow-none border-muted">
+        <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-3">
                 <div class="flex items-center justify-between gap-3 mb-2">
                     <p class="text-xs font-bold text-muted-foreground">快速选择接口</p>
@@ -140,7 +140,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
             </CardContent>
         </Card>
 
-        <Card class="shadow-none border-muted">
+        <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4 space-y-4">
                 <div data-testid="docs-request-path-row" class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 md:flex md:items-center md:gap-0 md:space-x-3">
                     <Label id="docs-request-method-label" for="docs-request-method" class="sr-only">请求方法</Label>

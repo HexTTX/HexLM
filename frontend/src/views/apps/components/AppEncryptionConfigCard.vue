@@ -57,7 +57,7 @@ const emit = defineEmits<Emits>();
 </script>
 
 <template>
-    <Card class="min-w-0 h-full flex flex-col shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200 bg-card/40 backdrop-blur-sm">
+    <Card class="app-content-panel min-w-0 h-full flex flex-col shadow-none border-muted/50 hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 transition-all duration-200">
         <CardHeader class="pb-2">
             <CardTitle class="text-lg font-bold flex items-center justify-between">
                 <span class="flex items-center">

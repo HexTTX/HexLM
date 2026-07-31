@@ -136,7 +136,7 @@ onMounted(() => {
             />
 
             <!-- 接入步骤 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-6">
                     <h3 class="text-lg font-bold mb-6">接入步骤</h3>
                     <ListEmptyState v-if="steps.length === 0" :icon="BookOpen" message="暂无接入步骤" compact />
@@ -158,7 +158,7 @@ onMounted(() => {
             </Card>
 
             <!-- 代码示例 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-6">
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="text-lg font-bold">代码示例</h3>
@@ -192,7 +192,7 @@ onMounted(() => {
             </Card>
 
             <!-- 常见问题 -->
-            <Card class="shadow-none border-muted">
+            <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-6">
                     <h3 class="text-lg font-bold mb-4">常见问题</h3>
                     <ListEmptyState v-if="faqs.length === 0" :icon="HelpCircle" message="暂无常见问题" compact />

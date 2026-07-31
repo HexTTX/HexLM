@@ -72,7 +72,7 @@ const getTargetLabel = (target: string) => {
 </script>
 
 <template>
-    <Card class="shadow-none border-muted/50 bg-card/40 backdrop-blur-sm">
+    <Card class="app-content-panel shadow-none border-muted/50">
         <CardHeader class="pb-2">
             <CardTitle class="text-base font-bold flex items-center justify-between">
                 <span class="flex items-center">

@@ -825,7 +825,7 @@ onMounted(() => {
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="flex w-full flex-col rounded-xl border bg-card md:w-[21rem] md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r-0 md:bg-transparent"
+                class="app-content-panel flex w-full flex-col rounded-xl border md:w-[21rem] md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r-0"
             >
                 <div data-testid="docs-api-search-toolbar" class="border-b p-3 md:border-b-0 md:py-4 md:pl-4 md:pr-0">
                     <div class="flex items-center gap-2">
@@ -918,7 +918,7 @@ onMounted(() => {
 
                 <!-- 接口详情 -->
                 <div v-if="activeTab === 'endpoints' && selectedEndpoint" data-testid="docs-api-unified-detail" class="space-y-4">
-                    <Card class="shadow-none border-muted">
+                    <Card class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
                             <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
                                 <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap md:justify-between">
@@ -982,7 +982,7 @@ onMounted(() => {
                         </CardContent>
                     </Card>
 
-                    <Card v-if="endpointErrorGuidance.length" data-testid="docs-api-endpoint-error-guidance" class="shadow-none border-muted">
+                    <Card v-if="endpointErrorGuidance.length" data-testid="docs-api-endpoint-error-guidance" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
                             <h4 class="mb-3 flex items-center font-bold">
                                 <AlertTriangle class="mr-2 h-4 w-4 text-amber-600" /> 常见失败
@@ -1008,7 +1008,7 @@ onMounted(() => {
                         </CardContent>
                     </Card>
 
-                    <Card v-if="endpointExampleTabs.length" data-testid="docs-api-endpoint-examples" class="shadow-none border-muted">
+                    <Card v-if="endpointExampleTabs.length" data-testid="docs-api-endpoint-examples" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
                             <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                                 <div class="flex items-center gap-2">
@@ -1047,7 +1047,7 @@ onMounted(() => {
                     </Card>
 
                     <!-- 请求参数 -->
-                    <Card v-if="selectedEndpoint.params && selectedEndpoint.params.length > 0" class="shadow-none border-muted">
+                    <Card v-if="selectedEndpoint.params && selectedEndpoint.params.length > 0" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
                             <h4 class="font-bold mb-3 flex items-center">
                                 <ArrowRight class="w-4 h-4 mr-2 text-primary" /> 请求字段
@@ -1105,7 +1105,7 @@ onMounted(() => {
                             </div>
                         </CardContent>
                     </Card>
-                    <Card v-else data-testid="docs-api-no-request-fields" class="shadow-none border-muted">
+                    <Card v-else data-testid="docs-api-no-request-fields" class="app-content-panel shadow-none border-muted">
                         <CardContent class="p-4">
                             <div class="flex items-center justify-between gap-3">
                                 <h4 class="flex items-center font-bold">
@@ -1131,7 +1131,7 @@ onMounted(() => {
                 <!-- 返值解读 -->
                 <div v-else-if="activeTab === 'auth'" class="space-y-4">
                     <div v-if="selectedEndpoint" data-testid="docs-api-return-overview">
-                        <Card class="shadow-none border-muted">
+                        <Card class="app-content-panel shadow-none border-muted">
                             <CardContent class="p-4">
                                 <div class="mb-3 flex min-w-0 items-start justify-between gap-3">
                                     <div data-testid="docs-api-endpoint-header" class="flex min-w-0 flex-wrap items-center gap-2">
@@ -1158,7 +1158,7 @@ onMounted(() => {
                             </CardContent>
                         </Card>
 
-                        <Card v-if="selectedEndpoint.response_schema?.length" class="mt-4 shadow-none border-muted">
+                        <Card v-if="selectedEndpoint.response_schema?.length" class="app-content-panel mt-4 shadow-none border-muted">
                             <CardContent class="p-4">
                                 <h4 class="mb-3 flex items-center font-bold">
                                     <CheckCircle class="mr-2 h-4 w-4 text-green-500" /> 返回值
@@ -1238,7 +1238,7 @@ onMounted(() => {
                                 </div>
                             </CardContent>
                         </Card>
-                        <Card v-else-if="selectedEndpoint.response" data-testid="docs-api-return-example" class="mt-4 shadow-none border-muted">
+                        <Card v-else-if="selectedEndpoint.response" data-testid="docs-api-return-example" class="app-content-panel mt-4 shadow-none border-muted">
                             <CardContent class="p-4">
                                 <div class="mb-3 flex items-center justify-between gap-3">
                                     <h4 class="flex items-center font-bold">
@@ -1256,7 +1256,7 @@ onMounted(() => {
 
                  <!-- 状态码 -->
                  <div v-else-if="activeTab === 'errors'" class="space-y-4">
-                     <Card class="shadow-none border-muted">
+                     <Card class="app-content-panel shadow-none border-muted">
                          <CardContent class="p-4">
                              <!-- 标题栏和应用选择 -->
                              <div data-testid="docs-api-error-header" class="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-0">
