@@ -119,33 +119,81 @@ const statusOptions: Array<{ value: ConfigStatusFilter; label: string }> = [
     { value: 'inactive', label: '停用' },
 ];
 
+const normalizeCloudConfig = (config: RawConfigItem): ConfigItem => ({
+    id: String(config.id ?? ''),
+    key: config.key || '',
+    value: config.value || '',
+    type: config.type || 'string',
+    status: config.status === 'inactive' ? 'inactive' : 'active',
+    description: config.description || '',
+    updated_at: config.updated_at || '',
+    version: config.version ?? 1
+});
+
+const mapCloudConfigReconciliationCases = (items: CloudConfigKeyReconciliationCase[] = []) => items
+    .filter(item => item.status === 'pending' && item.key && item.config_ids)
+    .map(item => ({ key: item.key!, config_ids: item.config_ids! }));
+
+const buildCloudConfigParams = (page: number, appId: string): CloudConfigParams => {
+    const params: CloudConfigParams = { page, page_size: 100, app_id: appId };
+    if (statusFilter.value !== 'all') params.status = statusFilter.value;
+    const keyword = searchQuery.value.trim();
+    if (keyword) params.keyword = keyword;
+    return params;
+};
+
+const loadReconciliationCases = async (appId: string, isCurrent: () => boolean) => {
+    try {
+        const response = await api.get<CloudConfigKeyReconciliationResponse>('cloud/configs/reconciliation-cases', {
+            params: { app_id: appId }
+        });
+        if (!isCurrent()) return false;
+        reconciliationCases.value = mapCloudConfigReconciliationCases(response.data.items);
+        reconciliationLoadError.value = '';
+    } catch (err: unknown) {
+        if (!isCurrent()) return false;
+        reconciliationCases.value = [];
+        reconciliationLoadError.value = getErrorMessage(err, '加载历史冲突失败');
+    }
+    return true;
+};
+
+const fetchCloudConfigPages = async (appId: string, isCurrent: () => boolean): Promise<ConfigItem[] | null> => {
+    const loadedConfigs: ConfigItem[] = [];
+    let page = 1;
+    let total = 0;
+    let fetched = 0;
+
+    do {
+        const params = buildCloudConfigParams(page, appId);
+        const response = await api.get<CloudConfigResponse>('cloud/configs', { params });
+        if (!isCurrent()) return null;
+        const items = response.data.items || [];
+        total = response.data.total ?? items.length;
+        fetched += items.length;
+        if (items.length === 0 && fetched < total) {
+            throw new Error('cloud config page returned no items');
+        }
+        loadedConfigs.push(...items.map(normalizeCloudConfig));
+        page += 1;
+    } while (fetched < total && fetched > 0);
+
+    return loadedConfigs;
+};
+
 // 加载配置
 const loadConfigs = async (refresh = false) => {
     const request = latestAppRequest.start();
     if (!request.appId) {
         configs.value = [];
-		reconciliationCases.value = [];
-		reconciliationLoadError.value = '';
+        reconciliationCases.value = [];
+        reconciliationLoadError.value = '';
         loadError.value = '';
         loading.value = false;
         isRefreshing.value = false;
         return false;
     }
-
-	try {
-		const response = await api.get<CloudConfigKeyReconciliationResponse>('cloud/configs/reconciliation-cases', {
-			params: { app_id: request.appId }
-		});
-		if (!request.isCurrent()) return false;
-		reconciliationCases.value = (response.data.items || [])
-			.filter(item => item.status === 'pending' && item.key && item.config_ids)
-			.map(item => ({ key: item.key!, config_ids: item.config_ids! }));
-		reconciliationLoadError.value = '';
-	} catch (err: unknown) {
-		if (!request.isCurrent()) return false;
-		reconciliationCases.value = [];
-		reconciliationLoadError.value = getErrorMessage(err, '加载历史冲突失败');
-	}
+    if (!await loadReconciliationCases(request.appId, request.isCurrent)) return false;
 
     const hadCachedItems = configs.value.length > 0;
     if (refresh && hadCachedItems) {
@@ -155,41 +203,8 @@ const loadConfigs = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const loadedConfigs: ConfigItem[] = [];
-        let page = 1;
-        let total = 0;
-        let fetched = 0;
-
-        do {
-            const params: CloudConfigParams = {
-                page,
-                page_size: 100,
-                app_id: request.appId,
-            };
-            if (statusFilter.value !== 'all') params.status = statusFilter.value;
-            if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
-
-            const res = await api.get<CloudConfigResponse>('cloud/configs', { params });
-            if (!request.isCurrent()) return false;
-            const items = res.data.items || [];
-            total = res.data.total ?? items.length;
-            fetched += items.length;
-            if (items.length === 0 && fetched < total) {
-                throw new Error('cloud config page returned no items');
-            }
-            loadedConfigs.push(...items.map((c): ConfigItem => ({
-                id: String(c.id ?? ''),
-                key: c.key || '',
-                value: c.value || '',
-                type: c.type || 'string',
-                status: c.status === 'inactive' ? 'inactive' : 'active',
-                description: c.description || '',
-                updated_at: c.updated_at || '',
-                version: c.version ?? 1
-            })));
-            page += 1;
-        } while (fetched < total && fetched > 0);
-
+        const loadedConfigs = await fetchCloudConfigPages(request.appId, request.isCurrent);
+        if (!request.isCurrent() || !loadedConfigs) return false;
         configs.value = loadedConfigs;
         return true;
     } catch (err: unknown) {
