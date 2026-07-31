@@ -124,6 +124,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
+const apiDocsRefundStatusPath = "refund.status"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -1146,12 +1147,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", "items.status": "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
 	},
 	"/api/v1/market/orders/:id/refund": {
-		responseDescriptions: map[string]string{"message": "退款申请结果", "refund": "新建的退款记录", "refund.status": "退款记录状态"},
-		responseHelp:         map[string]string{"message": "表示退款申请已进入受控流程，不代表渠道已经完成退款。", "refund": "与订单关联的唯一退款记录。", "refund.status": "pending 表示等待渠道处理。"},
+		responseDescriptions: map[string]string{"message": "退款申请结果", "refund": "新建的退款记录", apiDocsRefundStatusPath: "退款记录状态"},
+		responseHelp:         map[string]string{"message": "表示退款申请已进入受控流程，不代表渠道已经完成退款。", "refund": "与订单关联的唯一退款记录。", apiDocsRefundStatusPath: "pending 表示等待渠道处理。"},
 	},
 	"/api/v1/market/orders/:id/refund/reconcile": {
-		responseDescriptions: map[string]string{"message": "退款对账结果", "refund": "完成对账的退款记录", "refund.status": "退款记录状态"},
-		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", "refund.status": "success 表示人工对账已完成。"},
+		responseDescriptions: map[string]string{"message": "退款对账结果", "refund": "完成对账的退款记录", apiDocsRefundStatusPath: "退款记录状态"},
+		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", apiDocsRefundStatusPath: "success 表示人工对账已完成。"},
 	},
 	"/api/v1/payment/channels": {
 		responseDescriptions: map[string]string{"items": "支付渠道列表", "items.config": "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
