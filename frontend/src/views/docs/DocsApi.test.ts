@@ -371,10 +371,11 @@ describe('DocsApi', () => {
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'rounded-xl',
+      'min-h-0',
       'md:w-[21rem]',
-      'md:rounded-none'
+      'md:shrink-0'
     ]))
+    expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).not.toContain('app-content-panel')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'p-3',
       'md:border-b-0',
@@ -385,22 +386,21 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('md:p-4')
     expect(wrapper.get('[data-testid="docs-api-nav-tabs"]').classes()).toEqual(expect.arrayContaining([
       'border-b',
-      'md:ml-4',
-      'md:border-x',
-      'md:border-t',
-      'md:border-border',
       'md:rounded-t-md',
       'md:overflow-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-nav-card"]').classes()).toEqual(expect.arrayContaining([
+      'app-content-panel',
+      'min-h-0',
+      'md:ml-4',
+      'md:rounded-md'
     ]))
     expect(wrapper.get('[data-testid="docs-api-list-scroll"]').classes()).toEqual(expect.arrayContaining([
       'max-h-[32vh]',
       'md:max-h-none',
-      'md:ml-4',
-      'md:border-x',
-      'md:border-border',
+      'md:flex-1',
       'md:pl-2'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toContain('md:border-r-0')
     expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'px-0',

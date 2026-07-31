@@ -825,7 +825,7 @@ onMounted(() => {
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="app-content-panel flex w-full flex-col rounded-xl border md:w-[21rem] md:shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r-0"
+                class="flex min-h-0 w-full flex-col md:w-[21rem] md:shrink-0"
             >
                 <div data-testid="docs-api-search-toolbar" class="border-b p-3 md:border-b-0 md:py-4 md:pl-4 md:pr-0">
                     <div class="flex items-center gap-2">
@@ -853,21 +853,22 @@ onMounted(() => {
                     </div>
                 </div>
 
-                <!-- 快捷导航 -->
-                <div data-testid="docs-api-nav-tabs" class="flex border-b md:ml-4 md:border-x md:border-t md:border-border md:rounded-t-md md:overflow-hidden">
-                    <button @click="activeTab = 'endpoints'"
-                        :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
-                            activeTab === 'endpoints' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
-                        接口列表
-                    </button>
-                    <button @click="activeTab = 'auth'"
-                        :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
-                            activeTab === 'auth' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
-                        返值解读
-                    </button>
-                </div>
+                <div data-testid="docs-api-nav-card" class="app-content-panel flex min-h-0 flex-1 flex-col rounded-xl border border-border/70 md:ml-4 md:rounded-md">
+                    <!-- 快捷导航 -->
+                    <div data-testid="docs-api-nav-tabs" class="flex border-b md:rounded-t-md md:overflow-hidden">
+                        <button @click="activeTab = 'endpoints'"
+                            :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
+                                activeTab === 'endpoints' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
+                            接口列表
+                        </button>
+                        <button @click="activeTab = 'auth'"
+                            :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
+                                activeTab === 'auth' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
+                            返值解读
+                        </button>
+                    </div>
 
-                <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:ml-4 md:max-h-none md:flex-1 md:border-x md:border-border md:pl-2">
+                    <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1 md:pl-2">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
                         <p class="text-sm">没有找到匹配的接口</p>
                     </div>
@@ -902,6 +903,7 @@ onMounted(() => {
                             </button>
                         </div>
                         </Transition>
+                    </div>
                     </div>
                 </div>
             </div>
