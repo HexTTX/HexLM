@@ -125,6 +125,7 @@ const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
+const apiDocsItemsOrderNoPath = "items.order_no"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -1159,8 +1160,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", "items.order_no": "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
-		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", "items.order_no": "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", apiDocsReconciliationReasonPath: "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
+		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", apiDocsItemsOrderNoPath: "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", apiDocsItemsOrderNoPath: "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", apiDocsReconciliationReasonPath: "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases/resolve": {
 		responseDescriptions: map[string]string{"message": "支付渠道对账结果"},
@@ -1190,8 +1191,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:  map[string]string{"old_balance": "充值写入前的代理余额。", "amount": "本次成功入账金额。", "new_balance": "充值后的代理余额，应等于 old_balance 加 amount。"},
 	},
 	"/api/v1/agents/supply": {
-		responseDescriptions: map[string]string{"items": "代理供货订单列表", "items.order_no": "供货订单号", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", "items.order_no": "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", "items.status": "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
+		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", "items.status": "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
 	},
 	"/api/v1/agents/audit": {
 		responseDescriptions: map[string]string{"items": "代理提卡审计记录", "items.card_id": "卡密记录标识", "items.card_code": "卡密值", "items.supply_order_id": "关联供货订单标识", "items.supply_order": "关联供货订单号", "items.fetch_time": "提卡时间", "items.use_time": "使用时间", "items.use_user": "使用卡密的用户"},
