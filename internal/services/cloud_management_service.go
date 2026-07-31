@@ -95,6 +95,7 @@ type CloudManagementService struct {
 }
 
 const cloudConfigIDPredicate = "id = ?"
+const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
 
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
@@ -371,7 +372,7 @@ func (s *CloudManagementService) ListCloudConfigKeyReconciliationCases(appID str
 
 func findPendingCloudConfigReconciliationCase(tx *gorm.DB, appID, key string) (*models.CloudConfigKeyReconciliationCase, error) {
 	var reconciliationCase models.CloudConfigKeyReconciliationCase
-	if err := tx.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+	if err := tx.Where(cloudConfigReconciliationPredicate, appID, key, models.CloudConfigKeyReconciliationStatusPending).
 		First(&reconciliationCase).Error; err != nil {
 		return nil, err
 	}
@@ -404,7 +405,7 @@ func activateCloudConfigReconciliationCandidate(tx *gorm.DB, appID string, resol
 
 func markCloudConfigReconciliationResolved(tx *gorm.DB, appID, key, resolvedID, userID string) error {
 	result := tx.Model(&models.CloudConfigKeyReconciliationCase{}).
-		Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+		Where(cloudConfigReconciliationPredicate, appID, key, models.CloudConfigKeyReconciliationStatusPending).
 		Updates(map[string]interface{}{
 			"status":              models.CloudConfigKeyReconciliationStatusResolved,
 			"resolved_config_id":  resolvedID,
@@ -527,7 +528,7 @@ func ensureCloudConfigKeyHasNoPendingReconciliation(db *gorm.DB, appID, key stri
 		return nil
 	}
 	var reconciliationCase models.CloudConfigKeyReconciliationCase
-	err := db.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+	err := db.Where(cloudConfigReconciliationPredicate, appID, key, models.CloudConfigKeyReconciliationStatusPending).
 		First(&reconciliationCase).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
@@ -543,7 +544,7 @@ func ensureCloudConfigIsNotPendingReconciliationCandidate(db *gorm.DB, appID, ke
 		return nil
 	}
 	var reconciliationCase models.CloudConfigKeyReconciliationCase
-	err := db.Where("app_id = ? AND config_key = ? AND status = ?", appID, key, models.CloudConfigKeyReconciliationStatusPending).
+	err := db.Where(cloudConfigReconciliationPredicate, appID, key, models.CloudConfigKeyReconciliationStatusPending).
 		First(&reconciliationCase).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
