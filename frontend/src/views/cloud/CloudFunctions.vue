@@ -154,6 +154,77 @@ const toggleDesktopFunction = (functionId: string) => {
     expandedDesktopFunctionId.value = expandedDesktopFunctionId.value === functionId ? null : functionId;
 };
 
+const normalizeCloudFunction = (func: RawCloudFunction): CloudFunction => ({
+    id: String(func.id ?? ''),
+    name: func.name || '',
+    description: func.description || '',
+    runtime: func.runtime === 'javascript' || func.runtime === 'js' ? 'javascript' : 'unsupported',
+    trigger: 'manual',
+    status: func.status === 'active' ? 'active' : 'inactive',
+    code: func.code || '',
+    timeout: func.timeout || 30,
+    stats: {
+        total_calls: func.invoke_count ?? 0,
+        avg_duration: func.avg_duration ?? 0,
+    },
+    last_run: func.last_invoked_at || null,
+    created_at: func.created_at || ''
+});
+
+const mapCloudFunctionReconciliationCases = (items: CloudFunctionTriggerReconciliationCase[] = []) => items
+    .filter(item => item.status === 'pending' && item.cloud_function_id)
+    .map(item => ({
+        cloud_function_id: item.cloud_function_id!,
+        original_trigger_type: item.original_trigger_type || '（空）',
+        original_trigger_config: item.original_trigger_config || '',
+        reason: item.reason || 'legacy_trigger'
+    }));
+
+const buildCloudFunctionParams = (page: number, appId: string): CloudFunctionParams => {
+    const params: CloudFunctionParams = { page, page_size: 100, app_id: appId };
+    if (statusFilter.value !== 'all') params.status = statusFilter.value;
+    return params;
+};
+
+const loadFunctionReconciliationCases = async (appId: string, isCurrent: () => boolean) => {
+    try {
+        const response = await api.get<CloudFunctionTriggerReconciliationResponse>('cloud/functions/reconciliation-cases', {
+            params: { app_id: appId }
+        });
+        if (!isCurrent()) return false;
+        reconciliationCases.value = mapCloudFunctionReconciliationCases(response.data.items);
+        reconciliationLoadError.value = '';
+    } catch (err: unknown) {
+        if (!isCurrent()) return false;
+        reconciliationCases.value = [];
+        reconciliationLoadError.value = getErrorMessage(err, '加载云函数待对账项失败');
+    }
+    return true;
+};
+
+const fetchCloudFunctionPages = async (appId: string, isCurrent: () => boolean): Promise<CloudFunction[] | null> => {
+    const loadedFunctions: CloudFunction[] = [];
+    let page = 1;
+    let total = 0;
+    let fetched = 0;
+
+    do {
+        const params = buildCloudFunctionParams(page, appId);
+        const response = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
+        if (!isCurrent()) return null;
+        const items = response.data.items || [];
+        total = response.data.total ?? items.length;
+        fetched += items.length;
+        if (items.length === 0 && fetched < total) {
+            throw new Error('cloud function page returned no items');
+        }
+        loadedFunctions.push(...items.map(normalizeCloudFunction));
+        page += 1;
+    } while (fetched < total && fetched > 0);
+
+    return loadedFunctions;
+};
+
 // 加载函数列表
 const loadFunctions = async (refresh = false) => {
     const request = latestAppRequest.start();
@@ -166,26 +237,7 @@ const loadFunctions = async (refresh = false) => {
         isRefreshing.value = false;
         return false;
     }
-
-    try {
-        const res = await api.get<CloudFunctionTriggerReconciliationResponse>('cloud/functions/reconciliation-cases', {
-            params: { app_id: request.appId }
-        });
-        if (!request.isCurrent()) return false;
-        reconciliationCases.value = (res.data.items || [])
-            .filter(item => item.status === 'pending' && item.cloud_function_id)
-            .map(item => ({
-                cloud_function_id: item.cloud_function_id!,
-                original_trigger_type: item.original_trigger_type || '（空）',
-                original_trigger_config: item.original_trigger_config || '',
-                reason: item.reason || 'legacy_trigger'
-            }));
-        reconciliationLoadError.value = '';
-    } catch (err: unknown) {
-        if (!request.isCurrent()) return false;
-        reconciliationCases.value = [];
-        reconciliationLoadError.value = getErrorMessage(err, '加载云函数待对账项失败');
-    }
+    if (!await loadFunctionReconciliationCases(request.appId, request.isCurrent)) return false;
 
     const hadCachedItems = functions.value.length > 0;
     if (refresh && hadCachedItems) {
@@ -196,46 +248,8 @@ const loadFunctions = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const loadedFunctions: CloudFunction[] = [];
-        let page = 1;
-        let total = 0;
-        let fetched = 0;
-
-        do {
-            const params: CloudFunctionParams = {
-                page,
-                page_size: 100,
-                app_id: request.appId,
-            };
-            if (statusFilter.value !== 'all') params.status = statusFilter.value;
-
-            const res = await api.get<CloudFunctionsResponse>('cloud/functions', { params });
-            if (!request.isCurrent()) return false;
-            const items = res.data.items || [];
-            total = res.data.total ?? items.length;
-            fetched += items.length;
-            if (items.length === 0 && fetched < total) {
-                throw new Error('cloud function page returned no items');
-            }
-            loadedFunctions.push(...items.map((f): CloudFunction => ({
-                id: String(f.id ?? ''),
-                name: f.name || '',
-                description: f.description || '',
-                runtime: f.runtime === 'javascript' || f.runtime === 'js' ? 'javascript' : 'unsupported',
-                trigger: 'manual',
-                status: f.status === 'active' ? 'active' : 'inactive',
-                code: f.code || '',
-                timeout: f.timeout || 30,
-                stats: {
-                    total_calls: f.invoke_count ?? 0,
-                    avg_duration: f.avg_duration ?? 0,
-                },
-                last_run: f.last_invoked_at || null,
-                created_at: f.created_at || ''
-            })));
-            page += 1;
-        } while (fetched < total && fetched > 0);
-
+        const loadedFunctions = await fetchCloudFunctionPages(request.appId, request.isCurrent);
+        if (!request.isCurrent() || !loadedFunctions) return false;
         functions.value = loadedFunctions;
         return true;
     } catch (err: unknown) {
