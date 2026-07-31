@@ -100,7 +100,7 @@ var (
 	ErrCloudConfigTypeUnsupported           = errors.New("cloud config type unsupported")
 	ErrCloudConfigStatusUnsupported         = errors.New("cloud config status unsupported")
 	ErrCloudConfigValueInvalid              = errors.New("cloud config value invalid")
-	ErrCloudConfigVersionConflict            = errors.New("cloud config version conflict")
+	ErrCloudConfigVersionConflict           = errors.New("cloud config version conflict")
 	ErrCloudFunctionTriggerUnsupported      = errors.New("cloud function trigger unsupported")
 )
 
@@ -242,15 +242,18 @@ func (s *CloudManagementService) CreateCloudConfig(item *models.CloudConfig) err
 	return nil
 }
 
-// UpdateCloudConfig 更新云配置并重新读取。
-func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, updates map[string]interface{}) (*models.CloudConfig, error) {
-	if item == nil {
-		return nil, fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
-	}
-	updates, err := allowUpdateFields(updates, "key", "value", "type", "description", "status")
+type cloudConfigUpdatePreparation struct {
+	key        string
+	visibleKey *string
+	updates    map[string]interface{}
+}
+
+func prepareCloudConfigUpdate(item *models.CloudConfig, rawUpdates map[string]interface{}) (*cloudConfigUpdatePreparation, error) {
+	updates, err := allowUpdateFields(rawUpdates, "key", "value", "type", "description", "status")
 	if err != nil {
 		return nil, err
 	}
+
 	key := item.Key
 	if updatedKey, ok := updates["key"].(string); ok {
 		key = updatedKey
@@ -288,28 +291,45 @@ func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, upd
 	} else if _, hasType := updates["type"]; hasType {
 		updates["value"] = normalizedValue
 	}
+
 	visibleKey := cloudConfigVisibleKey(key, status)
 	updates["client_visible_key"] = visibleKey
 	updates["version"] = item.Version + 1
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if key != item.Key {
-			if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
-				return err
-			}
-		}
-		if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, visibleKey, item.ID); err != nil {
+	return &cloudConfigUpdatePreparation{key: key, visibleKey: visibleKey, updates: updates}, nil
+}
+
+func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepared *cloudConfigUpdatePreparation) error {
+	if prepared.key != item.Key {
+		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
 		}
-		result := tx.Model(&models.CloudConfig{}).
-			Where("id = ? AND version = ?", item.ID, item.Version).
-			Updates(updates)
-		if result.Error != nil {
-			return normalizeCloudConfigKeyConflict(result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return ErrCloudConfigVersionConflict
-		}
-		return tx.First(item, "id = ?", item.ID).Error
+	}
+	if err := ensureCloudConfigVisibleKeyAvailable(tx, item.AppID, prepared.visibleKey, item.ID); err != nil {
+		return err
+	}
+	result := tx.Model(&models.CloudConfig{}).
+		Where("id = ? AND version = ?", item.ID, item.Version).
+		Updates(prepared.updates)
+	if result.Error != nil {
+		return normalizeCloudConfigKeyConflict(result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return ErrCloudConfigVersionConflict
+	}
+	return tx.First(item, "id = ?", item.ID).Error
+}
+
+// UpdateCloudConfig 更新云配置并重新读取。
+func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, updates map[string]interface{}) (*models.CloudConfig, error) {
+	if item == nil {
+		return nil, fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
+	}
+	prepared, err := prepareCloudConfigUpdate(item, updates)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return updateCloudConfigInTransaction(tx, item, prepared)
 	}); err != nil {
 		return nil, err
 	}
