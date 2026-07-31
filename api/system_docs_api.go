@@ -123,6 +123,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 
 const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsItemsTypePath = "items.type"
+const apiDocsItemsStatusPath = "items.status"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
@@ -1098,12 +1099,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
-		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", apiDocsItemsTypePath: "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
-		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", apiDocsCloudConfigItemsKeyPath: "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", apiDocsItemsTypePath: "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", apiDocsItemsTypePath: "配置值类型", "items.version": "配置修订版本", apiDocsItemsStatusPath: "配置启用状态"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", apiDocsCloudConfigItemsKeyPath: "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", apiDocsItemsTypePath: "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", apiDocsItemsStatusPath: "inactive 配置不会通过客户端配置接口下发。"},
 	},
 	"/api/v1/cloud/configs/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", apiDocsCloudConfigItemsKeyPath: "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", "items.status": "对账状态"},
-		responseHelp:         map[string]string{"items": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。", apiDocsCloudConfigItemsKeyPath: "同一应用内被隔离的历史重复键。", "items.config_ids": "仅可提交其中一个 ID 到结案接口。", "items.status": "pending 表示尚未选择恢复下发的配置。"},
+		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", apiDocsCloudConfigItemsKeyPath: "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", apiDocsItemsStatusPath: "对账状态"},
+		responseHelp:         map[string]string{"items": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。", apiDocsCloudConfigItemsKeyPath: "同一应用内被隔离的历史重复键。", "items.config_ids": "仅可提交其中一个 ID 到结案接口。", apiDocsItemsStatusPath: "pending 表示尚未选择恢复下发的配置。"},
 	},
 	"/api/v1/cloud/configs/reconciliation-cases/resolve": {
 		responseDescriptions: map[string]string{"id": "已启用的配置 ID", "key": "配置键名", "value": "已选配置原始值", "version": "处理后配置修订版本", "status": "启用状态"},
@@ -1117,8 +1118,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合应用和状态筛选的云函数总数。", "items": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。", "items.code": "函数入口为 main(params)；修改前应先验证兼容性。", "items.runtime": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。", "items.timeout": "单位为秒，超过后服务端会中止本次执行。", "items.trigger_type": "当前固定为 manual，仅由受认证的管理员手动运行。", "items.trigger_config": "当前必须为空；系统不提供 HTTP、事件或计划触发配置。", "items.invoke_count": "累计成功或尝试执行次数，用于运营统计。", "items.last_invoked_at": "最近一次执行的服务端时间，未执行时为空。", "items.avg_duration": "平均耗时，单位为毫秒，可用于观察性能回归。"},
 	},
 	"/api/v1/cloud/functions/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "历史自动触发配置停用后待管理员处理的对账项", "items.cloud_function_id": "对应云函数 ID", "items.original_trigger_type": "迁移前的触发类型", "items.original_trigger_config": "迁移前保留的触发配置快照", apiDocsReconciliationReasonPath: "停用原因", "items.status": "当前对账状态"},
-		responseHelp:         map[string]string{"items": "仅返回当前管理员和应用范围内 status=pending 的历史对账项；这些函数已被规范化为 inactive/manual，接口不会执行函数。", "items.original_trigger_config": "仅供管理员审查迁移前配置，不代表当前仍支持该触发能力。", "items.status": "pending 表示尚未明确恢复为手动运行；管理员确认后可通过云函数状态操作启用。"},
+		responseDescriptions: map[string]string{"items": "历史自动触发配置停用后待管理员处理的对账项", "items.cloud_function_id": "对应云函数 ID", "items.original_trigger_type": "迁移前的触发类型", "items.original_trigger_config": "迁移前保留的触发配置快照", apiDocsReconciliationReasonPath: "停用原因", apiDocsItemsStatusPath: "当前对账状态"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员和应用范围内 status=pending 的历史对账项；这些函数已被规范化为 inactive/manual，接口不会执行函数。", "items.original_trigger_config": "仅供管理员审查迁移前配置，不代表当前仍支持该触发能力。", apiDocsItemsStatusPath: "pending 表示尚未明确恢复为手动运行；管理员确认后可通过云函数状态操作启用。"},
 	},
 	"/api/v1/cloud/functions/:id/run": {
 		parameterHelp:        map[string]string{"id": "填写要调试执行的云函数 ID；服务端会校验该函数属于当前管理范围。", "params": "传入 main(params) 的 JSON 对象；序列化后最大 32768 bytes。"},
@@ -1146,7 +1147,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/market/orders": {
 		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", "items.status": "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", apiDocsItemsStatusPath: "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
 	},
 	"/api/v1/market/orders/:id/refund": {
 		responseDescriptions: map[string]string{"message": "退款申请结果", "refund": "新建的退款记录", apiDocsRefundStatusPath: "退款记录状态"},
@@ -1161,8 +1162,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", "items.config": "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
-		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", apiDocsItemsOrderNoPath: "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", "items.status": "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
-		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", apiDocsItemsOrderNoPath: "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", apiDocsReconciliationReasonPath: "说明无法安全自动确定渠道归属的原因。", "items.status": "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
+		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", apiDocsItemsOrderNoPath: "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", apiDocsItemsStatusPath: "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
+		responseHelp:         map[string]string{"items": "仅返回当前管理员可管理范围内仍处于 pending 状态的历史订单。", "items.id": "用于后续定位该条历史对账记录。", "items.order_id": "解析接口使用的订单主键。", apiDocsItemsOrderNoPath: "面向后台展示和人工核对的订单号。", "items.app_id": "用于确认订单所属应用及管理员权限范围。", "items.payment_method": "历史订单保存的渠道代码，可能对应多个候选渠道。", apiDocsReconciliationReasonPath: "说明无法安全自动确定渠道归属的原因。", apiDocsItemsStatusPath: "pending 表示尚未完成渠道归属确认。", "items.created_at": "服务端创建待对账记录的时间。", "items.updated_at": "服务端最后更新待对账记录的时间。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases/resolve": {
 		responseDescriptions: map[string]string{"message": "支付渠道对账结果"},
@@ -1193,15 +1194,15 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/agents/supply": {
 		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", "items.status": "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", apiDocsItemsStatusPath: "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
 	},
 	"/api/v1/agents/audit": {
 		responseDescriptions: map[string]string{"items": "代理提卡审计记录", "items.card_id": "卡密记录标识", "items.card_code": "卡密值", "items.supply_order_id": "关联供货订单标识", "items.supply_order": "关联供货订单号", "items.fetch_time": "提卡时间", "items.use_time": "使用时间", "items.use_user": "使用卡密的用户"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的代理审计记录总数。", "items": "一条记录表示代理取得的一张卡密及后续实际使用状态。", "items.card_id": "卡密内部主键，用于审计关联。", "items.card_code": "原始卡密值，属于敏感信息，界面展示和导出均应遵循权限控制。", "items.supply_order_id": "关联供货订单的内部 ID。", "items.supply_order": "关联供货订单号，便于运营人员查找。", "items.fetch_time": "卡密被提取或交付给代理的服务端时间。", "items.use_time": "卡密实际完成使用的服务端时间；未使用时为空。", "items.use_user": "实际消耗该卡密的终端用户名；未使用时为空。", "items.status": "unused、used 或 expired，反映卡密当前审计状态。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的代理审计记录总数。", "items": "一条记录表示代理取得的一张卡密及后续实际使用状态。", "items.card_id": "卡密内部主键，用于审计关联。", "items.card_code": "原始卡密值，属于敏感信息，界面展示和导出均应遵循权限控制。", "items.supply_order_id": "关联供货订单的内部 ID。", "items.supply_order": "关联供货订单号，便于运营人员查找。", "items.fetch_time": "卡密被提取或交付给代理的服务端时间。", "items.use_time": "卡密实际完成使用的服务端时间；未使用时为空。", "items.use_user": "实际消耗该卡密的终端用户名；未使用时为空。", apiDocsItemsStatusPath: "unused、used 或 expired，反映卡密当前审计状态。"},
 	},
 	"/api/v1/sessions": {
-		responseDescriptions: map[string]string{"items": "客户端会话列表", "items.last_heartbeat_at": "最近心跳时间", "items.status": "会话在线状态"},
-		responseHelp:         map[string]string{"total": "符合应用、在线状态和关键字筛选的会话总数。", "items": "用于会话监控；强制下线时使用 items.id 调用踢出接口。", "items.device_id": "当前会话绑定的设备标识。", "items.device_info": "客户端上报的设备环境描述。", "items.ip": "会话最近请求来源 IP，用于排查异常登录。", "items.user_agent": "会话最近请求的客户端标识。", "items.last_heartbeat_at": "最后一次有效心跳时间，可据此判断会话是否已经失活。", "items.status": "online 表示当前在线；离线历史会话可能仍保留供审计。"},
+		responseDescriptions: map[string]string{"items": "客户端会话列表", "items.last_heartbeat_at": "最近心跳时间", apiDocsItemsStatusPath: "会话在线状态"},
+		responseHelp:         map[string]string{"total": "符合应用、在线状态和关键字筛选的会话总数。", "items": "用于会话监控；强制下线时使用 items.id 调用踢出接口。", "items.device_id": "当前会话绑定的设备标识。", "items.device_info": "客户端上报的设备环境描述。", "items.ip": "会话最近请求来源 IP，用于排查异常登录。", "items.user_agent": "会话最近请求的客户端标识。", "items.last_heartbeat_at": "最后一次有效心跳时间，可据此判断会话是否已经失活。", apiDocsItemsStatusPath: "online 表示当前在线；离线历史会话可能仍保留供审计。"},
 	},
 	"/api/v1/logs/operation": {
 		responseDescriptions: map[string]string{"items": "后台操作审计日志", "items.log_id": "操作日志标识", "items.module": "业务模块", "items.action": "操作动作", "items.target_id": "操作对象标识", "items.detail": "操作详情", "items.success": "操作是否成功", "items.error": "失败原因"},
@@ -1221,11 +1222,11 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/logs/unbind": {
 		responseDescriptions: map[string]string{"items": "设备解绑记录", "items.unbind_log_id": "解绑记录标识", "items.old_device_id": "原绑定设备", "items.new_device_id": "申请绑定的新设备", "items.method": "解绑方式", "items.processed_at": "处理时间", "items.processed_by": "处理人", "items.cost": "解绑成本"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的解绑记录总数。", "items": "用于审批与追溯换机行为；批准后会影响用户当前绑定设备。", "items.old_device_id": "申请前绑定的设备标识。", "items.new_device_id": "申请更换后希望绑定的新设备标识。", "items.method": "admin、user、card 或 balance 等解绑方式，决定成本和审批路径。", "items.status": "pending 时可审批或拒绝；已处理记录不应再次审批。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.processed_by": "实际处理该申请的管理人员标识或名称。", "items.cost": "本次解绑实际消耗的余额或卡密成本。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的解绑记录总数。", "items": "用于审批与追溯换机行为；批准后会影响用户当前绑定设备。", "items.old_device_id": "申请前绑定的设备标识。", "items.new_device_id": "申请更换后希望绑定的新设备标识。", "items.method": "admin、user、card 或 balance 等解绑方式，决定成本和审批路径。", apiDocsItemsStatusPath: "pending 时可审批或拒绝；已处理记录不应再次审批。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.processed_by": "实际处理该申请的管理人员标识或名称。", "items.cost": "本次解绑实际消耗的余额或卡密成本。"},
 	},
 	"/api/v1/announcements": {
 		responseDescriptions: map[string]string{"items": "公告管理列表", "items.priority": "展示优先级", "items.pinned": "是否置顶", "items.target_users": "投放用户范围", "items.target_version": "投放版本范围", "items.view_count": "累计阅读数", "items.trigger_type": "展示触发方式", "items.trigger_value": "触发条件值", "items.idle_minutes": "空闲触发分钟数"},
-		responseHelp:         map[string]string{"total": "符合应用、状态和类型筛选的公告总数。", "items": "用于后台管理；客户端接口会进一步按有效期和投放规则过滤。", "items.priority": "数值越大展示优先级越高。", "items.status": "draft 不对客户端可见，published 可投放，archived 不再投放。", "items.pinned": "为 true 时客户端应在同类公告中优先展示。", "items.target_users": "all、online、vip 或其他策略范围，决定可投放用户集合。", "items.target_version": "非空时仅向匹配的客户端版本投放。", "items.view_count": "客户端已读回执累计值，仅供运营统计。", "items.trigger_type": "login、idle、days 等展示时机。", "items.trigger_value": "与 trigger_type 搭配的阈值或延迟值。", "items.idle_minutes": "仅 idle 触发模式使用，达到该空闲分钟数后才可展示。"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和类型筛选的公告总数。", "items": "用于后台管理；客户端接口会进一步按有效期和投放规则过滤。", "items.priority": "数值越大展示优先级越高。", apiDocsItemsStatusPath: "draft 不对客户端可见，published 可投放，archived 不再投放。", "items.pinned": "为 true 时客户端应在同类公告中优先展示。", "items.target_users": "all、online、vip 或其他策略范围，决定可投放用户集合。", "items.target_version": "非空时仅向匹配的客户端版本投放。", "items.view_count": "客户端已读回执累计值，仅供运营统计。", "items.trigger_type": "login、idle、days 等展示时机。", "items.trigger_value": "与 trigger_type 搭配的阈值或延迟值。", "items.idle_minutes": "仅 idle 触发模式使用，达到该空闲分钟数后才可展示。"},
 	},
 	"/api/v1/announcements/tasks": {
 		responseDescriptions: map[string]string{"scheduled_at": "计划发送时间", "progress": "发送进度", "sent_count": "已发送数量", "read_count": "已读数量", "fail_reason": "失败原因"},
@@ -1266,11 +1267,11 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/compensations": {
 		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", "items.time_value": "补偿时长", "items.points_value": "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", "items.status": "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", apiDocsItemsStatusPath: "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
 	},
 	"/api/v1/sales": {
 		responseDescriptions: map[string]string{"items": "销售流水", "items.order_type": "订单类型", "items.amount": "销售金额", "items.cost": "成本金额", "items.profit": "利润金额", "items.commission_rate": "佣金率", "items.commission": "佣金金额", "items.payment_channel": "支付渠道", "items.buyer_type": "购买方类型", "items.buyer_id": "购买方标识", "items.buyer_name": "购买方名称"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的销售流水总数。", "items": "用于收入与佣金分析；金额均为订单完成时的历史快照。", "items.order_type": "product、card、agent 等类型，决定商品和购买方的解释方式。", "items.amount": "本笔销售实际金额。", "items.cost": "本笔销售关联的成本金额。", "items.profit": "服务端计算的利润金额，通常为 amount 减 cost 及其他结算项。", "items.commission_rate": "按百分比表达的佣金率。", "items.commission": "本笔订单产生的佣金金额。", "items.payment_channel": "实际使用的支付渠道代码。", "items.buyer_type": "user、agent 或其他购买方类型。", "items.buyer_id": "购买方内部标识，用于关联用户或代理资料。", "items.buyer_name": "购买方展示名称。", "items.status": "销售流水当前结算状态，完成状态才应计入正式收入统计。"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的销售流水总数。", "items": "用于收入与佣金分析；金额均为订单完成时的历史快照。", "items.order_type": "product、card、agent 等类型，决定商品和购买方的解释方式。", "items.amount": "本笔销售实际金额。", "items.cost": "本笔销售关联的成本金额。", "items.profit": "服务端计算的利润金额，通常为 amount 减 cost 及其他结算项。", "items.commission_rate": "按百分比表达的佣金率。", "items.commission": "本笔订单产生的佣金金额。", "items.payment_channel": "实际使用的支付渠道代码。", "items.buyer_type": "user、agent 或其他购买方类型。", "items.buyer_id": "购买方内部标识，用于关联用户或代理资料。", "items.buyer_name": "购买方展示名称。", apiDocsItemsStatusPath: "销售流水当前结算状态，完成状态才应计入正式收入统计。"},
 	},
 }
 
