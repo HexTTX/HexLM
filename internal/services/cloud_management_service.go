@@ -96,6 +96,7 @@ type CloudManagementService struct {
 
 const cloudConfigIDPredicate = "id = ?"
 const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
+const cloudAppIDPredicate = "app_id = ?"
 
 var (
 	ErrCloudConfigKeyConflict               = errors.New("cloud config key conflict")
@@ -474,7 +475,7 @@ func (s *CloudManagementService) ListActiveClientCloudConfigs(appID, key string)
 // GetActiveClientCloudConfigByKey 查询客户端可用单个云配置。
 func (s *CloudManagementService) GetActiveClientCloudConfigByKey(appID, key string) (*models.CloudConfig, error) {
 	var cfg models.CloudConfig
-	if err := s.db.Where("app_id = ?", appID).
+	if err := s.db.Where(cloudAppIDPredicate, appID).
 		Where(clause.Eq{Column: clause.Column{Name: "client_visible_key"}, Value: key}).
 		Order("id ASC").
 		First(&cfg).Error; err != nil {
@@ -609,7 +610,7 @@ func (s *CloudManagementService) ListCloudFunctionTriggerReconciliationCases(use
 
 	query := s.db.Where("user_id = ? AND status = ?", userID, models.CloudFunctionTriggerReconciliationStatusPending)
 	if appID != "" {
-		query = query.Where("app_id = ?", appID)
+		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	var cases []models.CloudFunctionTriggerReconciliationCase
@@ -752,7 +753,7 @@ func (s *CloudManagementService) ListCloudPushes(userID string, filters CloudPus
 func (s *CloudManagementService) GetCloudPushStats(userID, appID string) (*CloudPushStats, error) {
 	query := s.db.Model(&models.CloudPush{}).Where("user_id = ?", userID)
 	if appID != "" {
-		query = query.Where("app_id = ?", appID)
+		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	stats := &CloudPushStats{}
@@ -844,7 +845,7 @@ func (s *CloudManagementService) ListCloudStorageFiles(userID string, filters Cl
 func (s *CloudManagementService) GetCloudStorageStats(userID, appID string) (*CloudStorageStats, error) {
 	query := s.db.Model(&models.CloudStorage{}).Where("user_id = ?", userID)
 	if appID != "" {
-		query = query.Where("app_id = ?", appID)
+		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	stats := &CloudStorageStats{}
@@ -1018,7 +1019,7 @@ func normalizeCloudPage(page, pageSize int) (int, int) {
 func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, appID string) (*CloudStatusStats, error) {
 	query = query.Where("user_id = ?", userID)
 	if appID != "" {
-		query = query.Where("app_id = ?", appID)
+		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	stats := &CloudStatusStats{}
@@ -1036,7 +1037,7 @@ func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, a
 
 func (s *CloudManagementService) applyCloudConfigFilters(query *gorm.DB, filters CloudConfigFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where("status = ?", filters.Status)
@@ -1052,7 +1053,7 @@ func (s *CloudManagementService) applyCloudConfigFilters(query *gorm.DB, filters
 
 func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filters CloudFunctionFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where("status = ?", filters.Status)
@@ -1062,7 +1063,7 @@ func (s *CloudManagementService) applyCloudFunctionFilters(query *gorm.DB, filte
 
 func (s *CloudManagementService) applyCloudPushFilters(query *gorm.DB, filters CloudPushFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where("status = ?", filters.Status)
@@ -1072,7 +1073,7 @@ func (s *CloudManagementService) applyCloudPushFilters(query *gorm.DB, filters C
 
 func (s *CloudManagementService) applyCloudStorageFilters(query *gorm.DB, filters CloudStorageFilters) *gorm.DB {
 	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
+		query = query.Where(cloudAppIDPredicate, filters.AppID)
 	}
 	if filters.Category != "" && filters.Category != "all" {
 		query = query.Where("category = ?", filters.Category)
