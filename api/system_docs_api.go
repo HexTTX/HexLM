@@ -122,6 +122,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 }
 
 const apiDocsCloudConfigItemsKeyPath = "items.key"
+const apiDocsItemsTypePath = "items.type"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
@@ -1097,8 +1098,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
-		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", "items.type": "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
-		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", apiDocsCloudConfigItemsKeyPath: "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", "items.type": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
+		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", apiDocsItemsTypePath: "配置值类型", "items.version": "配置修订版本", "items.status": "配置启用状态"},
+		responseHelp:         map[string]string{"total": "符合应用、状态和关键字筛选的配置总数。", "items": "用于配置管理列表；客户端实际读取时只会获得启用项。", apiDocsCloudConfigItemsKeyPath: "同一应用内的启用配置键唯一，客户端按此键获取配置。", "items.value": "后台保存的原始文本，客户端接口会依 type 转换类型。", apiDocsItemsTypePath: "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。", "items.version": "每次更新递增，可用于审计配置变更和缓存失效。", "items.status": "inactive 配置不会通过客户端配置接口下发。"},
 	},
 	"/api/v1/cloud/configs/reconciliation-cases": {
 		responseDescriptions: map[string]string{"items": "待处理的历史重复配置键", apiDocsCloudConfigItemsKeyPath: "冲突配置键", "items.config_ids": "可选配置 ID，逗号分隔", "items.status": "对账状态"},
@@ -1141,7 +1142,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/v1/market/products": {
 		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
-		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", "items.type": "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；具体单位由应用计费规则定义。", "items.points_value": "点数权益数值。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
+		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；具体单位由应用计费规则定义。", "items.points_value": "点数权益数值。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
 	},
 	"/api/v1/market/orders": {
 		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
