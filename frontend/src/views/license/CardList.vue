@@ -37,6 +37,7 @@ import { cardStatusConfig, cardTypes } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import api from '@/lib/axios';
 import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 
@@ -45,6 +46,7 @@ const { copy } = useClipboard();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const licenseCardScrollbarAlignment = useScrollbarContentAlignment();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -868,7 +870,8 @@ const exportCards = async () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="licenseCardScrollbarAlignment.setScrollContainer" data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="licenseCardScrollbarAlignment.setContentContainer" data-testid="license-card-content" class="space-y-3 md:space-y-4">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -1257,6 +1260,7 @@ const exportCards = async () => {
                     <ChevronRight class="w-4 h-4" />
                 </Button>
             </div>
+        </div>
         </div>
     </div>
 

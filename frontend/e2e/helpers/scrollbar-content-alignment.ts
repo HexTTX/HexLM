@@ -35,9 +35,11 @@ export async function mockScrollbarContentAlignmentApi(page: Page, role: 'admin'
       await route.fulfill({
         json: {
           agent_enabled: true,
+          auth_methods: 'device,card,manual',
           app_id: 'app-scrollbar',
           cloud_enabled: true,
           market_enabled: true,
+          login_mode: 'account,card',
           status: 'active',
         },
       })
