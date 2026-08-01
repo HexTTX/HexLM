@@ -82,6 +82,9 @@ const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
 
 enableAutoUnmount(afterEach)
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const flushAsyncComponents = async () => {
   await vi.dynamicImportSettled()
@@ -727,6 +730,16 @@ describe('SystemWebhooks', () => {
   })
 
   it('opens webhook delivery details in a dialog and clears current channel logs', async () => {
+    const resizeObserverCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
     let deliveryRequestCount = 0
     mockedApiGet.mockImplementation((url: string) => {
       if (url === 'system/webhook-deliveries') {
@@ -753,6 +766,8 @@ describe('SystemWebhooks', () => {
 
     await wrapper.get('[data-testid="webhook-delivery-item-del_001"]').trigger('click')
     await flushAsyncComponents()
+    resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
 
     const deliveryDialogText = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').text()
     expect(deliveryDialogText).toContain('管理员登录失败过多')
@@ -763,6 +778,9 @@ describe('SystemWebhooks', () => {
     expect(deliveryDialogText).toContain('POST https://api.day.app/****')
     expect(deliveryDialogText).not.toContain('test-key')
     expect(wrapper.get('[data-testid="webhook-delivery-detail-dialog"]').find('label').exists()).toBe(false)
+    const detailTabs = wrapper.get('[data-testid="webhook-delivery-detail-tabs"]')
+    expect(detailTabs.findAll('[role="tab"]')).toHaveLength(2)
+    expect(detailTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
 
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
     const responseDialog = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]')

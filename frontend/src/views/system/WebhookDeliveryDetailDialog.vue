@@ -8,8 +8,8 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, RotateCcw } from "lucide-vue-next";
-import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/utils/formatters";
 import { formatWebhookEventType } from "./webhookEventLabels";
 
@@ -114,38 +114,29 @@ const formatDeliveryTime = (value?: string) => {
                     }}</span>
                 </div>
                 <div
-                    class="grid h-8 grid-cols-2 rounded-md border border-primary/20 bg-primary/5 p-0.5"
+                    data-testid="webhook-delivery-detail-tabs"
+                    class="h-8 rounded-md border border-primary/20 bg-primary/5"
                 >
-                    <button
-                        type="button"
-                        :class="
-                            cn(
-                                'rounded text-[11px] font-medium leading-6 transition-colors',
-                                detailTab === 'request'
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'text-muted-foreground hover:bg-primary/10 hover:text-primary',
-                            )
-                        "
-                        data-testid="webhook-delivery-detail-request-tab"
-                        @click="detailTab = 'request'"
-                    >
-                        请求
-                    </button>
-                    <button
-                        type="button"
-                        :class="
-                            cn(
-                                'rounded text-[11px] font-medium leading-6 transition-colors',
-                                detailTab === 'response'
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'text-muted-foreground hover:bg-primary/10 hover:text-primary',
-                            )
-                        "
-                        data-testid="webhook-delivery-detail-response-tab"
-                        @click="detailTab = 'response'"
-                    >
-                        响应
-                    </button>
+                    <Tabs v-model="detailTab" class="h-full w-full">
+                        <TabsList class="grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
+                            <TabsTrigger
+                                value="request"
+                                data-testid="webhook-delivery-detail-request-tab"
+                                class="rounded text-[11px] leading-6"
+                                @click="detailTab = 'request'"
+                            >
+                                请求
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="response"
+                                data-testid="webhook-delivery-detail-response-tab"
+                                class="rounded text-[11px] leading-6"
+                                @click="detailTab = 'response'"
+                            >
+                                响应
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
                 </div>
                 <div v-if="detailTab === 'request'" class="space-y-2">
                     <div class="text-xs text-muted-foreground">请求摘要</div>
