@@ -405,9 +405,7 @@ describe('DocsApi', () => {
       'min-w-0',
       'px-0',
       'py-3',
-      'md:py-4',
-      'md:pl-4',
-      'md:pr-0'
+      'md:p-4'
     ]))
 
     await buttonByText(wrapper, '客户端登录').trigger('click')

@@ -27,15 +27,15 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/docs/api', route => route.fulfill({ json: docsApiFixture }))
 })
 
-test('aligns API documentation detail cards with the page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns API documentation detail cards with the desktop toolbar boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/api')
 
-  const docsPage = page.getByTestId('docs-api-page')
+  const headerActions = page.locator('#page-header-actions')
   const scrollPane = page.getByTestId('docs-api-detail-pane')
   const contentCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
-  await expect(docsPage).toBeVisible()
+  await expect(headerActions).toBeVisible()
   await expect(scrollPane).toBeVisible()
   await expect(contentCard).toBeVisible()
 
@@ -46,14 +46,14 @@ test('aligns API documentation detail cards with the page boundary when the scro
 
   await expect.poll(() => scrollPane.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
   await expect.poll(async () => {
-    const [pageBox, cardBox] = await Promise.all([
-      docsPage.boundingBox(),
+    const [headerBox, cardBox] = await Promise.all([
+      headerActions.boundingBox(),
       contentCard.boundingBox(),
     ])
 
-    expect(pageBox).not.toBeNull()
+    expect(headerBox).not.toBeNull()
     expect(cardBox).not.toBeNull()
-    const expectedContentRight = (pageBox?.x ?? 0) + (pageBox?.width ?? 0)
+    const expectedContentRight = (headerBox?.x ?? 0) + (headerBox?.width ?? 0)
     const contentRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
     return Math.abs(expectedContentRight - contentRight)
   }).toBeLessThanOrEqual(0.5)
