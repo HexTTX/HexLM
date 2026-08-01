@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 
 const router = useRouter();
@@ -49,6 +50,7 @@ const route = useRoute();
 const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
+const sessionMonitorScrollbarAlignment = useScrollbarContentAlignment();
 
 // 设备绑定状态提示
 const bindDeviceDisabled = ref(false);
@@ -419,7 +421,8 @@ const showHelp = () => {
 </script>
 
 <template>
-    <div data-testid="session-monitor-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="sessionMonitorScrollbarAlignment.setScrollContainer" data-testid="session-monitor-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="sessionMonitorScrollbarAlignment.setContentContainer" data-testid="session-monitor-content" class="space-y-3 md:space-y-4">
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -655,6 +658,7 @@ const showHelp = () => {
 
         <!-- 空状态 -->
         <ListEmptyState v-else :icon="MonitorPlay" :message="`暂无${sessionListLabel}`" />
+        </div>
     </div>
 
     <!-- 详情弹窗 -->
