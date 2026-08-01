@@ -23,6 +23,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getLicenseUserStatusLabel } from '@/utils/displayLabels';
@@ -34,6 +35,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
+const compensationScrollbarAlignment = useScrollbarContentAlignment();
 
 // 接口（匹配后端 Compensation 模型）
 interface CompensationRecord {
@@ -419,7 +421,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="compensationScrollbarAlignment.setScrollContainer" data-testid="compensation-record-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="compensationScrollbarAlignment.setContentContainer" data-testid="compensation-record-content" class="space-y-3 md:space-y-4">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -810,4 +813,5 @@ onUnmounted(() => {
             </div>
         </DialogContent>
     </Dialog>
+        </div>
 </template>
