@@ -710,7 +710,7 @@ onUnmounted(() => {
             <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
             <Card v-for="msg in filteredMessages" :key="msg.id"
                 data-testid="cloud-push-card"
-                :class="cn('overflow-hidden shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
+                :class="cn('app-content-panel overflow-hidden shadow-none border-muted hover:border-primary/30 transition-all cursor-pointer', msg.status === 'failed' && 'border-red-500/30')"
                 :aria-expanded="isMobileMessageExpanded(msg.id)"
                 @click="handleMessageCardClick(msg)">
                 <CardContent class="relative min-w-0 overflow-hidden p-4">

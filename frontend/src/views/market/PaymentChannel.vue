@@ -459,9 +459,9 @@ const showHelp = () => {
                 data-testid="payment-channel-mobile-card"
                 @click="toggleChannel(channel, index)"
                 :class="cn(
-                    'overflow-hidden shadow-none border-muted transition-all duration-200 border-l-[3px] cursor-pointer',
+                    'app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 border-l-[3px] cursor-pointer',
                     channel.enabled ? 'border-l-green-500' : 'border-l-muted-foreground/30',
-                    !channel.enabled && 'opacity-50 bg-muted/20',
+                    !channel.enabled && 'opacity-50',
                     channel.enabled && 'hover:border-primary/30 hover:border-l-green-500 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]'
                 )">
                 <CardContent class="min-w-0 overflow-hidden p-4">

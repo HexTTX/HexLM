@@ -522,7 +522,7 @@ const showHelp = () => {
             <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
             <Card v-for="agent in filteredAgents" :key="agent.id"
                 data-testid="agent-mobile-card"
-                :class="cn('shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer sm:hidden', agent.status === 'inactive' && 'opacity-60')"
+                :class="cn('app-content-panel shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01] transition-all duration-200 cursor-pointer sm:hidden', agent.status === 'inactive' && 'opacity-60')"
                 @click="viewDetail(agent)">
                 <CardContent class="p-4">
                     <div class="flex items-start justify-between mb-3">

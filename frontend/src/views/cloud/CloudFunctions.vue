@@ -791,7 +791,7 @@ onUnmounted(() => {
             <Card v-for="func in filteredFunctions" :key="func.id"
                 data-testid="cloud-function-card"
                 :class="cn(
-                    'overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer group',
+                    'app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer group',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     func.status === 'inactive' && 'opacity-60'
                 )"

@@ -62,6 +62,18 @@ const batchFourSystemAuditSurfaces = [
   'views/market/PromotionList.vue',
 ]
 
+const mobileListCardSurfaces = [
+  ['views/agent/AgentAudit.vue', 'agent-audit-mobile-card'],
+  ['views/agent/AgentSupply.vue', 'agent-supply-mobile-card'],
+  ['views/agent/AgentList.vue', 'agent-mobile-card'],
+  ['views/cloud/CloudStorage.vue', 'cloud-storage-mobile-card'],
+  ['views/market/PaymentChannel.vue', 'payment-channel-mobile-card'],
+  ['views/market/ProductList.vue', 'product-mobile-card'],
+  ['views/audit/CompensationRecord.vue', 'compensation-mobile-card'],
+  ['views/cloud/CloudPush.vue', 'cloud-push-card'],
+  ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
+]
+
 describe('content surface boundaries', () => {
   it.each(batchTwoSurfaces)('marks the approved surface in %s', (relativePath) => {
     const source = readFileSync(join(srcRoot, relativePath), 'utf8')
@@ -85,5 +97,12 @@ describe('content surface boundaries', () => {
     const source = readFileSync(join(srcRoot, relativePath), 'utf8')
 
     expect(source).toContain('app-content-panel')
+  })
+
+  it.each(mobileListCardSurfaces)('marks the mobile list card in %s', (relativePath, testId) => {
+    const source = readFileSync(join(srcRoot, relativePath), 'utf8')
+    const cardSurfacePattern = new RegExp(`data-testid="${testId}"(?:(?!<Card)[\\s\\S])*?app-content-panel`)
+
+    expect(source).toMatch(cardSurfacePattern)
   })
 })

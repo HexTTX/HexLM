@@ -635,7 +635,7 @@ onUnmounted(() => {
                     v-for="record in records"
                     :key="`mobile-${record.record_id}`"
                     data-testid="compensation-mobile-card"
-                    class="shadow-none border-muted"
+                    class="app-content-panel shadow-none border-muted"
                     :aria-expanded="isMobileRecordExpanded(record.record_id)"
                     @click="toggleMobileRecord(record.record_id)"
                 >

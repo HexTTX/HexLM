@@ -562,7 +562,7 @@ onUnmounted(() => {
                     :key="file.id"
                     data-testid="cloud-storage-mobile-card"
                     :aria-expanded="isMobileFileExpanded(file.id)"
-                    class="cursor-pointer border-muted shadow-none transition-all hover:border-primary/30"
+                    class="app-content-panel cursor-pointer border-muted shadow-none transition-all hover:border-primary/30"
                     @click="toggleMobileFile(file.id)"
                 >
                     <CardContent class="p-3">

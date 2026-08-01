@@ -606,7 +606,7 @@ const showHelp = () => {
             <Card v-for="product in filteredProducts" :key="product.id"
                 data-testid="product-mobile-card"
                 :class="cn(
-                    'group overflow-hidden border-muted shadow-none transition-all duration-200 cursor-pointer sm:hidden',
+                    'app-content-panel group overflow-hidden border-muted shadow-none transition-all duration-200 cursor-pointer sm:hidden',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
                     product.status === 'inactive' && 'opacity-60'
                 )">
