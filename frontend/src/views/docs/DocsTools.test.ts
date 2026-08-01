@@ -983,6 +983,16 @@ describe('DocsTools', () => {
   })
 
   it('opens removes and clears request history', async () => {
+    const resizeObserverCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
     localStorage.setItem('hexlm_api_tools_history', JSON.stringify([
       {
         id: 1,
@@ -1047,6 +1057,8 @@ describe('DocsTools', () => {
 
     await wrapper.get('[data-testid="docs-history-item-trigger"]').trigger('click')
     await flushPromises()
+    resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
     expect(document.body.textContent).toContain('请求历史详情')
     expect(document.body.textContent).toContain('"username": "Saved"')
     expect(document.body.textContent).toContain('"X-App-ID": "app-1"')
@@ -1056,6 +1068,10 @@ describe('DocsTools', () => {
     expect(detailMetaText.indexOf('18:00:00')).toBeLessThan(detailMetaText.indexOf('原始客户端'))
     expect(document.body.querySelector('[data-testid="docs-history-detail-meta"] button[aria-label="上一条"]')).not.toBeNull()
     expect(document.body.querySelector('[data-testid="docs-history-detail-footer"]')).toBeNull()
+    const detailTabs = document.body.querySelector('[data-testid="docs-history-detail-tabs"]')
+    expect(detailTabs).not.toBeNull()
+    expect(detailTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(detailTabs?.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
     const requestDialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(requestDialogText).toContain('请求路径')
     expect(requestDialogText).not.toContain('实发路径')

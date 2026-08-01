@@ -4,6 +4,7 @@ import { CheckCircle, ChevronDown, ChevronLeft, ChevronRight, History, XCircle }
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
@@ -167,31 +168,27 @@ watch(() => props.open, (open) => {
                         <p class="text-[10px] text-muted-foreground">耗时</p>
                         <p class="shrink-0 text-xs font-medium leading-4">{{ selectedHistorySnapshot.time }}ms</p>
                     </div>
-                    <div class="grid h-8 grid-cols-2 rounded-md border border-primary/20 bg-primary/5 p-0.5">
-                        <button
-                            type="button"
-                            :class="cn(
-                                'rounded text-[11px] font-medium leading-6 transition-colors',
-                                historyDetailTabModel === 'request'
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'text-muted-foreground hover:bg-primary/10 hover:text-primary'
-                            )"
-                            @click="historyDetailTabModel = 'request'"
-                        >
-                            请求
-                        </button>
-                        <button
-                            type="button"
-                            :class="cn(
-                                'rounded text-[11px] font-medium leading-6 transition-colors',
-                                historyDetailTabModel === 'response'
-                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                    : 'text-muted-foreground hover:bg-primary/10 hover:text-primary'
-                            )"
-                            @click="historyDetailTabModel = 'response'"
-                        >
-                            响应
-                        </button>
+                    <div data-testid="docs-history-detail-tabs" class="h-8 rounded-md border border-primary/20 bg-primary/5">
+                        <Tabs v-model="historyDetailTabModel" class="h-full w-full">
+                            <TabsList class="grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
+                                <TabsTrigger
+                                    value="request"
+                                    data-testid="docs-history-request-tab"
+                                    class="rounded text-[11px] leading-6"
+                                    @click="historyDetailTabModel = 'request'"
+                                >
+                                    请求
+                                </TabsTrigger>
+                                <TabsTrigger
+                                    value="response"
+                                    data-testid="docs-history-response-tab"
+                                    class="rounded text-[11px] leading-6"
+                                    @click="historyDetailTabModel = 'response'"
+                                >
+                                    响应
+                                </TabsTrigger>
+                            </TabsList>
+                        </Tabs>
                     </div>
                 </div>
 
