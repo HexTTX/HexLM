@@ -462,7 +462,7 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-testid="admin-route-layer"]').classes()).toEqual(expect.arrayContaining([
       'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
     ]))
-    expect(source).toContain(':key="routeRecord.fullPath"')
+    expect(source).toContain(':key="routeRecord.meta?.preserveQueryState ? routeRecord.path : routeRecord.fullPath"')
     expect(source).not.toContain('<KeepAlive')
   })
 

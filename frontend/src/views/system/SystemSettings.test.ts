@@ -178,6 +178,15 @@ describe('SystemSettings', () => {
     expect(tabs[2]?.text()).toContain('安全配置')
   })
 
+  it('uses vertical tab semantics for the wide desktop settings sidebar', async () => {
+    setListViewport(true, 1280, 1440)
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+    await flushTabMeasurements()
+
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').attributes('aria-orientation')).toBe('vertical')
+  })
+
   it('defaults to account management tab and renders account workspace', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()

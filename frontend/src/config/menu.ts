@@ -40,6 +40,7 @@ export interface MenuChildItem {
   title: string;
   path: string;
   icon: Component;
+  preserveQueryState?: boolean;
 }
 
 export interface MenuItem {
@@ -130,7 +131,7 @@ export const menuItems: MenuItem[] = [
     path: '/system',
     children: [
       { title: '系统状态', path: '/system/status', icon: Server },
-      { title: '系统设置', path: '/system/settings', icon: Settings },
+      { title: '系统设置', path: '/system/settings', icon: Settings, preserveQueryState: true },
       { title: '更新日志', path: '/system/changelog', icon: History },
       { title: '关于系统', path: '/system/about', icon: Info }
     ]

@@ -136,7 +136,7 @@ menuItems.forEach(item => {
       rootRoute.children?.push({
         path: sub.path,
         component: lazyLoader ? lazyLoader : PlaceholderComponent,
-        meta: { title: sub.title }
+        meta: { title: sub.title, preserveQueryState: sub.preserveQueryState }
       });
     });
   }
@@ -163,7 +163,8 @@ rootRoute.children?.push({
   component: () => import('@/views/apps/AppInfo.vue'),
   meta: {
     title: '应用配置',
-    parent: { title: '数据概况', path: '/dashboard/overview' }
+    parent: { title: '数据概况', path: '/dashboard/overview' },
+    preserveQueryState: true
   }
 });
 

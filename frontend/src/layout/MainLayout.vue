@@ -517,7 +517,7 @@ const breadcrumbChain = computed(() => {
                 :name="adminRouteTransition"
                 :mode="adminRouteTransition === 'page-fade' ? 'out-in' : undefined"
               >
-                <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
+                <div :key="routeRecord.meta?.preserveQueryState ? routeRecord.path : routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
                   <component :is="Component" />
                 </div>
               </Transition>

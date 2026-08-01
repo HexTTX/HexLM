@@ -79,7 +79,86 @@ test('aligns the system settings shell with the shared page boundary across tabs
 
   for (const tab of ['account', 'webhooks', 'security'] as const) {
     await page.getByTestId(`system-settings-tab-${tab}`).click()
-    await expect(page.getByTestId(`system-settings-tab-${tab}`)).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId(`system-settings-tab-${tab}`)).toHaveAttribute('aria-selected', 'true')
     await expectSettingsBoundary(page)
   }
+})
+
+test('keeps the vertical settings indicator aligned with the active sidebar tab', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto('/system/settings')
+
+  const navList = page.getByTestId('system-settings-nav-list')
+  const indicator = navList.locator('.hexlm-tabs-indicator')
+  await expect(navList).toHaveAttribute('aria-orientation', 'vertical')
+  await expect(indicator).toBeVisible()
+  await expect.poll(() => navList.evaluate(element => {
+    const indicator = element.querySelector<HTMLElement>('.hexlm-tabs-indicator')
+    const active = element.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+    if (!indicator || !active) return Number.POSITIVE_INFINITY
+
+    const indicatorBox = indicator.getBoundingClientRect()
+    const activeBox = active.getBoundingClientRect()
+    return Math.max(
+      Math.abs(indicatorBox.left - activeBox.left),
+      Math.abs(indicatorBox.top - activeBox.top),
+      Math.abs(indicatorBox.width - activeBox.width),
+      Math.abs(indicatorBox.height - activeBox.height),
+    )
+  })).toBeLessThanOrEqual(1)
+
+  for (const tab of ['account', 'webhooks', 'security'] as const) {
+    const trigger = page.getByTestId(`system-settings-tab-${tab}`)
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => navList.evaluate(element => {
+      const indicator = element.querySelector<HTMLElement>('.hexlm-tabs-indicator')
+      const active = element.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+      if (!indicator || !active) return Number.POSITIVE_INFINITY
+
+      const indicatorBox = indicator.getBoundingClientRect()
+      const activeBox = active.getBoundingClientRect()
+      return Math.max(
+        Math.abs(indicatorBox.left - activeBox.left),
+        Math.abs(indicatorBox.top - activeBox.top),
+        Math.abs(indicatorBox.width - activeBox.width),
+        Math.abs(indicatorBox.height - activeBox.height),
+      )
+    })).toBeLessThanOrEqual(1)
+  }
+})
+
+test('keeps the settings shell mounted while switching its query-backed tabs', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto('/system/settings')
+  await expect(page.getByTestId('system-settings-page')).toBeVisible()
+
+  await page.evaluate(() => {
+    const state = window as Window & { __settingsRouteLayerStates?: boolean[] }
+    state.__settingsRouteLayerStates = []
+
+    const sample = () => {
+      state.__settingsRouteLayerStates?.push(Boolean(document.querySelector('[data-testid="admin-route-layer"]')))
+      if ((state.__settingsRouteLayerStates?.length ?? 0) < 30) {
+        window.requestAnimationFrame(sample)
+      }
+    }
+
+    window.requestAnimationFrame(sample)
+  })
+
+  await page.getByTestId('system-settings-tab-webhooks').click()
+  await expect.poll(() => page.evaluate(() => {
+    const state = window as Window & { __settingsRouteLayerStates?: boolean[] }
+    return state.__settingsRouteLayerStates?.length ?? 0
+  })).toBeGreaterThanOrEqual(30)
+
+  const routeLayerStates = await page.evaluate(() => {
+    const state = window as Window & { __settingsRouteLayerStates?: boolean[] }
+    return state.__settingsRouteLayerStates ?? []
+  })
+
+  expect(routeLayerStates).not.toContain(false)
 })
