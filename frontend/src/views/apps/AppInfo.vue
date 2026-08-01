@@ -28,6 +28,7 @@ import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from 
 import { useToast } from '@/composables/useToast';
 import { useConfirm } from '@/composables/useConfirm';
 import { useLongPressSort } from '@/composables/useLongPressSort';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 import { secureRandomBase64 } from '@/utils/clientCrypto';
 import { useAppStore } from '@/stores/app';
@@ -38,6 +39,7 @@ const appStore = useAppStore();
 const { copy } = useClipboard();
 const toast = useToast();
 const { confirm } = useConfirm();
+const appInfoScrollbarAlignment = useScrollbarContentAlignment();
 
 // Types & State
 interface AppConfig {
@@ -1351,8 +1353,8 @@ onUnmounted(() => {
         <ListLoadingState v-if="loading" class="flex-1 py-20" message="正在加载应用配置..." />
 
         <!-- 1. 独立滚动的内容区 -->
-        <div v-else-if="app" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 space-y-3 animate-in fade-in duration-300">
-
+        <div v-else-if="app" :ref="appInfoScrollbarAlignment.setScrollContainer" data-testid="app-config-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 animate-in fade-in duration-300">
+            <div :ref="appInfoScrollbarAlignment.setContentContainer" data-testid="app-config-content" class="space-y-3">
             <Tabs :modelValue="currentTab" class="w-full">
                 <div data-testid="app-config-heading-group" class="xl:inline-grid xl:grid-cols-1">
                     <!-- 终端标识 -->
@@ -1594,6 +1596,7 @@ onUnmounted(() => {
                     />
                 </TabsContent>
             </Tabs>
+            </div>
         </div>
 
         <AppInfoFooterBar
