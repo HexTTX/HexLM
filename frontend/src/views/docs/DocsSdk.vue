@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { docsApi } from '@/lib/axios';
 import type { Component } from 'vue';
 
@@ -22,6 +23,7 @@ const toast = useToast();
 const route = useRoute();
 const router = useRouter();
 const { isCompactDesktopViewport } = useAdminViewport();
+const docsSdkScrollbarAlignment = useScrollbarContentAlignment();
 
 interface SdkItem {
     id: string;
@@ -164,7 +166,8 @@ onMounted(() => {
 </script>
 
 <template>
-    <div data-testid="docs-sdk-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="docsSdkScrollbarAlignment.setScrollContainer" data-testid="docs-sdk-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="docsSdkScrollbarAlignment.setContentContainer" data-testid="docs-sdk-content" class="space-y-3 md:space-y-4">
         <CompactDesktopRefreshButton
             data-testid="docs-sdk-header-refresh"
             label="刷新 SDK 文档"
@@ -339,5 +342,6 @@ onMounted(() => {
                 </CardContent>
             </Card>
         </template>
+        </div>
     </div>
 </template>

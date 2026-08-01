@@ -169,7 +169,9 @@ describe('DocsSdk', () => {
 
     expect(wrapper.get('[data-testid="docs-sdk-page"]').classes()).toEqual(expect.arrayContaining([
       'p-3',
-      'md:p-4',
+      'md:p-4'
+    ]))
+    expect(wrapper.get('[data-testid="docs-sdk-content"]').classes()).toEqual(expect.arrayContaining([
       'space-y-3',
       'md:space-y-4'
     ]))
