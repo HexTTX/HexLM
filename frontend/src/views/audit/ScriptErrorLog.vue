@@ -31,6 +31,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import api from '@/lib/axios';
@@ -75,6 +76,7 @@ const PAGE_SIZE = 20;
 const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
+const scriptErrorScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -298,7 +300,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+  <div :ref="scriptErrorScrollbarAlignment.setScrollContainer" data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+    <div :ref="scriptErrorScrollbarAlignment.setContentContainer" data-testid="script-error-content" class="space-y-3 md:space-y-4">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
@@ -765,5 +768,6 @@ onMounted(async () => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </div>
   </div>
 </template>
