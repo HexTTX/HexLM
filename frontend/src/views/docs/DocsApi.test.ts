@@ -280,6 +280,7 @@ describe('DocsApi', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('loads api docs, normalizes client groups and renders selected endpoint detail', async () => {
@@ -431,6 +432,42 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('overflow-x-auto')
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"]').classes()).toContain('md:overflow-visible')
     expect(wrapper.get('[data-testid="docs-api-params-table-wrap"] table').classes()).toContain('md:min-w-0')
+  })
+
+  it('uses shared animated tabs for scope, navigation, and endpoint examples', async () => {
+    const resizeObserverCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
+    const wrapper = await mountDocsApi()
+    resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    const mobileScopeTabs = wrapper.get('[data-testid="docs-api-mobile-scope-tabs"]')
+    expect(mobileScopeTabs.findAll('[role="tab"]')).toHaveLength(2)
+    expect(mobileScopeTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
+
+    const desktopScopeTabs = document.querySelector('[data-testid="docs-api-desktop-scope-tabs"]')
+    expect(desktopScopeTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(desktopScopeTabs?.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
+
+    const navigationTabs = wrapper.get('[data-testid="docs-api-nav-tab-list"]')
+    expect(navigationTabs.findAll('[role="tab"]')).toHaveLength(2)
+    expect(navigationTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
+
+    await buttonByText(wrapper, '客户端登录').trigger('click')
+    resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+    const examples = wrapper.get('[data-testid="docs-api-endpoint-examples"]')
+    expect(examples.get('[data-testid="docs-api-example-tab-request"]').attributes('role')).toBe('tab')
+    expect(examples.get('[data-testid="docs-api-example-tab-success"]').attributes('role')).toBe('tab')
+    expect(examples.find('.hexlm-tabs-indicator').exists()).toBe(true)
   })
 
   it('searches endpoints and switches selected endpoint', async () => {

@@ -6,6 +6,8 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import FilterTabs from '@/components/FilterTabs.vue';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -191,6 +193,10 @@ const scopeOptions: Array<{ value: ApiScope; label: string }> = [
     { value: 'client', label: '应用接口' },
     { value: 'admin', label: '管理接口' },
 ];
+const scopeTabOptions = scopeOptions.map(option => ({
+    value: option.value,
+    label: option.label.replace('接口', ''),
+}));
 const methodOrder: Record<ApiEndpoint['method'], number> = {
     GET: 0,
     POST: 1,
@@ -787,41 +793,33 @@ onMounted(() => {
             <Teleport to="#page-header-actions" defer>
                 <div
                     data-testid="docs-api-desktop-scope-switch"
-                    class="mr-2 hidden w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 pr-0 md:mr-0 md:w-full md:grid xl:w-36"
+                    class="mr-2 hidden w-36 shrink-0 md:mr-0 md:w-full md:grid xl:w-36"
                 >
-                    <button
-                        v-for="option in scopeOptions"
-                        :key="option.value"
-                        @click="activeScope = option.value"
-                        :class="cn(
-                            'rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                            activeScope === option.value
-                                ? 'bg-primary text-primary-foreground'
-                                : 'text-muted-foreground hover:bg-background/90 hover:text-foreground'
-                        )"
-                    >
-                        {{ option.label.replace('接口', '') }}
-                    </button>
+                    <FilterTabs
+                        v-model="activeScope"
+                        :options="scopeTabOptions"
+                        ariaLabel="筛选接口范围"
+                        test-id="docs-api-desktop-scope-tabs"
+                        class="w-full"
+                        list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                        trigger-class="px-2 py-1.5 text-xs"
+                    />
                 </div>
             </Teleport>
 
             <div
                 data-testid="docs-api-mobile-scope-switch"
-                class="grid w-full shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 md:hidden"
+                class="grid w-full shrink-0 md:hidden"
             >
-                <button
-                    v-for="option in scopeOptions"
-                    :key="option.value"
-                    @click="activeScope = option.value"
-                    :class="cn(
-                        'rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                        activeScope === option.value
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-background/90 hover:text-foreground'
-                    )"
-                >
-                    {{ option.label.replace('接口', '') }}
-                </button>
+                <FilterTabs
+                    v-model="activeScope"
+                    :options="scopeTabOptions"
+                    ariaLabel="筛选接口范围"
+                    test-id="docs-api-mobile-scope-tabs"
+                    class="w-full"
+                    list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                    trigger-class="px-2 py-1.5 text-xs"
+                />
             </div>
 
             <!-- 左侧接口列表 -->
@@ -857,18 +855,21 @@ onMounted(() => {
 
                 <div data-testid="docs-api-nav-card" class="app-content-panel flex min-h-0 flex-1 flex-col rounded-xl border border-border/70 md:ml-4 md:rounded-md">
                     <!-- 快捷导航 -->
-                    <div data-testid="docs-api-nav-tabs" class="flex border-b md:rounded-t-md md:overflow-hidden">
-                        <button @click="activeTab = 'endpoints'"
-                            :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
-                                activeTab === 'endpoints' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
-                            接口列表
-                        </button>
-                        <button @click="activeTab = 'auth'"
-                            :class="cn('flex-1 py-2 text-xs font-medium transition-colors',
-                                activeTab === 'auth' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground')">
-                            返值解读
-                        </button>
-                    </div>
+                <div data-testid="docs-api-nav-tabs" class="flex border-b md:rounded-t-md md:overflow-hidden">
+                    <Tabs v-model="activeTab" class="w-full">
+                        <TabsList
+                            data-testid="docs-api-nav-tab-list"
+                            class="grid w-full grid-cols-2 rounded-none border-0 bg-transparent p-1"
+                        >
+                            <TabsTrigger value="endpoints" class="py-2 text-xs" @click="activeTab = 'endpoints'">
+                                接口列表
+                            </TabsTrigger>
+                            <TabsTrigger value="auth" class="py-2 text-xs" @click="activeTab = 'auth'">
+                                返值解读
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
+                </div>
 
                     <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1 md:pl-2">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
@@ -1031,18 +1032,24 @@ onMounted(() => {
                                     <Copy class="mr-1 h-3 w-3" /> 复制
                                 </Button>
                             </div>
-                            <div class="mb-3 flex flex-wrap gap-1 border-b border-border/50 pb-3">
-                                <Button
-                                    v-for="tab in endpointExampleTabs"
-                                    :key="tab.key"
-                                    :data-testid="`docs-api-example-tab-${tab.key}`"
-                                    :variant="activeEndpointExample === tab.key ? 'secondary' : 'ghost'"
-                                    size="sm"
-                                    class="h-7 text-xs"
-                                    @click="activeEndpointExample = tab.key"
-                                >
-                                    {{ tab.label }}
-                                </Button>
+                            <div class="mb-3 border-b border-border/50 pb-3">
+                                <Tabs v-model="activeEndpointExample" class="w-full">
+                                    <TabsList
+                                        data-testid="docs-api-example-tabs"
+                                        class="flex flex-wrap gap-1 rounded-none border-0 bg-transparent p-0"
+                                    >
+                                        <TabsTrigger
+                                            v-for="tab in endpointExampleTabs"
+                                            :key="tab.key"
+                                            :value="tab.key"
+                                            :data-testid="`docs-api-example-tab-${tab.key}`"
+                                            class="h-7 px-3 text-xs"
+                                            @click="activeEndpointExample = tab.key"
+                                        >
+                                            {{ tab.label }}
+                                        </TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
                             </div>
                             <pre class="min-w-0 overflow-x-auto rounded-lg bg-zinc-950 p-4 font-mono text-sm text-zinc-100"><code>{{ formatJson(activeEndpointExampleContent) }}</code></pre>
                             <p v-if="selectedEndpoint.request_payload_mode === 'encrypted'" class="mt-2 text-xs leading-5 text-muted-foreground">
