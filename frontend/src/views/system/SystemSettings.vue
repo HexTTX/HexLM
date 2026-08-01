@@ -6,6 +6,7 @@ import { ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
 import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
 type SettingsTabKey = 'account' | 'webhooks' | 'security';
 
@@ -17,6 +18,7 @@ interface SettingsTab {
 
 const route = useRoute();
 const router = useRouter();
+const systemSettingsScrollbarAlignment = useScrollbarContentAlignment();
 
 const isSettingsTabKey = (value: unknown): value is SettingsTabKey =>
     value === 'account' || value === 'webhooks' || value === 'security';
@@ -37,8 +39,8 @@ const settingsTabs: SettingsTab[] = [
 </script>
 
 <template>
-    <div class="flex min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 md:overflow-x-visible md:p-4" data-testid="system-settings-page">
-        <div class="flex min-w-0 flex-1 flex-col items-stretch gap-4 xl:flex-row">
+    <div :ref="systemSettingsScrollbarAlignment.setScrollContainer" class="flex min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3 md:overflow-x-visible md:p-4" data-testid="system-settings-page">
+        <div :ref="systemSettingsScrollbarAlignment.setContentContainer" class="flex min-w-0 flex-1 flex-col items-stretch gap-4 xl:flex-row" data-testid="system-settings-scroll-content">
             <aside class="block w-full shrink-0 md:block xl:w-44 xl:self-stretch" data-testid="system-settings-nav">
                 <div class="app-content-panel flex flex-1 flex-col rounded-lg border border-border/70 text-card-foreground shadow-sm xl:h-full" data-testid="system-settings-nav-card">
                     <div class="grid grid-cols-3 gap-1 p-2 xl:flex xl:flex-col" data-testid="system-settings-nav-list">
