@@ -58,3 +58,25 @@ test('aligns API documentation detail cards with the desktop toolbar boundary wh
     return Math.abs(expectedContentRight - contentRight)
   }).toBeLessThanOrEqual(0.5)
 })
+
+test('aligns the desktop scope switch with the API detail card', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 1566, height: 708 })
+  await page.goto('/docs/api')
+
+  const scopeSwitch = page.locator('#page-header-actions > div.grid-cols-2')
+  const detailCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
+  await expect(scopeSwitch).toBeVisible()
+  await expect(detailCard).toBeVisible()
+
+  await expect.poll(async () => {
+    const [scopeBox, cardBox] = await Promise.all([
+      scopeSwitch.boundingBox(),
+      detailCard.boundingBox(),
+    ])
+
+    expect(scopeBox).not.toBeNull()
+    expect(cardBox).not.toBeNull()
+    return Math.abs((scopeBox?.x ?? 0) + (scopeBox?.width ?? 0) - ((cardBox?.x ?? 0) + (cardBox?.width ?? 0)))
+  }).toBeLessThanOrEqual(0.5)
+})
