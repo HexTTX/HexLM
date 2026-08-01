@@ -1,5 +1,6 @@
 <template>
-  <div data-testid="sales-flow-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+  <div :ref="salesFlowScrollbarAlignment.setScrollContainer" data-testid="sales-flow-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+    <div :ref="salesFlowScrollbarAlignment.setContentContainer" data-testid="sales-flow-content" class="space-y-3 md:space-y-4">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportData" :disabled="records.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -606,6 +607,7 @@
         </div>
       </DialogContent>
     </Dialog>
+    </div>
   </div>
 </template>
 
@@ -623,6 +625,7 @@ import TableStatusRow from '@/components/TableStatusRow.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
@@ -712,6 +715,7 @@ interface OrderTypeStyle {
 const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
+const salesFlowScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
