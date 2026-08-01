@@ -26,6 +26,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { formatTime } from '@/utils/formatters';
 import type { Product, ProductType } from '@/types';
@@ -38,6 +39,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const productListScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -415,7 +417,8 @@ const showHelp = () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else data-testid="product-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="productListScrollbarAlignment.setScrollContainer" data-testid="product-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="productListScrollbarAlignment.setContentContainer" data-testid="product-list-content" class="space-y-3 md:space-y-4">
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
@@ -682,6 +685,7 @@ const showHelp = () => {
                 <Plus class="w-4 h-4 mr-2" /> 添加商品
             </Button>
         </ListEmptyState>
+        </div>
     </div>
 
     <!-- 编辑商品弹窗 -->
