@@ -22,6 +22,7 @@ import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -38,6 +39,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
+const cloudStorageScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -457,7 +459,8 @@ onUnmounted(() => {
         @configure="goToAppConfig"
     />
 
-    <div v-else data-testid="cloud-storage-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="cloudStorageScrollbarAlignment.setScrollContainer" data-testid="cloud-storage-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="cloudStorageScrollbarAlignment.setContentContainer" data-testid="cloud-storage-content" class="space-y-3 md:space-y-4">
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
                 <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
@@ -831,4 +834,5 @@ onUnmounted(() => {
             </div>
         </DialogContent>
     </Dialog>
+        </div>
 </template>
