@@ -254,16 +254,31 @@ describe('DocsTools', () => {
     expect(wrapper.find('[data-testid="docs-request-warning-mobile-body"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="docs-request-warning-desktop"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="docs-client-protocol-badges"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="docs-history-panel"]').classes()).toEqual(expect.arrayContaining([
+    const historyPanel = wrapper.get('[data-testid="docs-history-panel"]')
+    expect(historyPanel.classes()).toEqual(expect.arrayContaining([
       'w-full',
       'border-t',
       'md:w-72',
       'md:border-t-0'
     ]))
+    expect(historyPanel.classes()).not.toContain('app-content-panel')
+    const historyCard = wrapper.get('[data-testid="docs-history-card"]')
+    expect(historyCard.classes()).toEqual(expect.arrayContaining([
+      'app-content-panel',
+      'ml-3',
+      'mr-5',
+      'mb-3',
+      'md:ml-4',
+      'md:mr-6',
+      'md:mt-4',
+      'md:mb-4'
+    ]))
+    expect(wrapper.get('[data-testid="docs-history-header"]').classes()).toContain('border-b')
     expect(wrapper.get('[data-testid="docs-history-list"]').classes()).toEqual(expect.arrayContaining([
       'max-h-72',
       'md:max-h-none'
     ]))
+    expect(wrapper.get('[data-testid="docs-history-list"]').classes()).not.toContain('app-content-panel')
 
     expect(mockedDocsGet).toHaveBeenCalledWith('/api')
     expect(wrapper.findComponent(DocsRequestEditorPanel).exists()).toBe(true)
