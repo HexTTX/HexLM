@@ -18,11 +18,13 @@ import {
 import { cn } from '@/lib/utils';
 import { dialogInputClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
+const paymentChannelEditScrollbarAlignment = useScrollbarContentAlignment();
 
 type PaymentConfig = Record<string, unknown>;
 
@@ -308,7 +310,8 @@ watch(() => route.params.id, (newId) => {
 
 <template>
     <div class="flex flex-col h-full">
-        <div data-testid="payment-channel-edit-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+        <div :ref="paymentChannelEditScrollbarAlignment.setScrollContainer" data-testid="payment-channel-edit-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+            <div :ref="paymentChannelEditScrollbarAlignment.setContentContainer" data-testid="payment-channel-edit-content" class="space-y-3 md:space-y-4">
             <!-- 渠道类型显示 -->
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-4">
@@ -572,6 +575,7 @@ watch(() => route.params.id, (newId) => {
                     </div>
                 </CardContent>
             </Card>
+            </div>
         </div>
 
         <!-- 底栏 -->
