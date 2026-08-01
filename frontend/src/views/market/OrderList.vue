@@ -9,7 +9,8 @@
     />
 
     <!-- 正常内容 -->
-  <div v-else data-testid="order-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+  <div v-else :ref="orderListScrollbarAlignment.setScrollContainer" data-testid="order-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+    <div :ref="orderListScrollbarAlignment.setContentContainer" data-testid="order-list-content" class="space-y-3 md:space-y-4">
 
     <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
     <Teleport to="#page-header-actions">
@@ -164,6 +165,7 @@
       </div>
     </div>
     </div>
+    </div>
 
     <!-- 订单详情弹窗 -->
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
@@ -241,6 +243,7 @@ import {
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
@@ -263,6 +266,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
+const orderListScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
