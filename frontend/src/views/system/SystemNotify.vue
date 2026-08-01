@@ -22,13 +22,13 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/composables/useToast';
 import { useUserStore } from '@/stores/user';
-import { cn } from '@/lib/utils';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Mail, MessageSquare, Send, Save, Loader2, Eye, EyeOff, TestTube, RefreshCw } from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
+import SystemNotifyChannelTabs from './SystemNotifyChannelTabs.vue';
 
 const toast = useToast();
 const userStore = useUserStore();
@@ -375,20 +375,7 @@ onMounted(() => {
                             配置 SMTP 服务器用于发送验证码邮件
                         </CardDescription>
                     </div>
-                    <div class="flex items-center space-x-1 rounded-lg border border-border/50 bg-background/70 p-1 shrink-0">
-                        <button @click="activeTab = 'email'"
-                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
-                                activeTab === 'email' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            <Mail class="w-3.5 h-3.5" />
-                            邮箱
-                        </button>
-                        <button @click="activeTab = 'sms'"
-                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
-                                activeTab === 'sms' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            <MessageSquare class="w-3.5 h-3.5" />
-                            短信
-                        </button>
-                    </div>
+                    <SystemNotifyChannelTabs v-model="activeTab" />
                 </div>
             </CardHeader>
             <CardContent class="space-y-4">
@@ -487,20 +474,7 @@ onMounted(() => {
                             配置短信服务商 API 用于发送验证码短信
                         </CardDescription>
                     </div>
-                    <div class="flex items-center space-x-1 rounded-lg border border-border/50 bg-background/70 p-1 shrink-0">
-                        <button @click="activeTab = 'email'"
-                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
-                                activeTab === 'email' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            <Mail class="w-3.5 h-3.5" />
-                            邮箱
-                        </button>
-                        <button @click="activeTab = 'sms'"
-                            :class="cn('flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors',
-                                activeTab === 'sms' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            <MessageSquare class="w-3.5 h-3.5" />
-                            短信
-                        </button>
-                    </div>
+                    <SystemNotifyChannelTabs v-model="activeTab" />
                 </div>
             </CardHeader>
             <CardContent class="space-y-4">

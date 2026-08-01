@@ -56,6 +56,12 @@ vi.mock('@/components/ui/switch', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiPost = vi.mocked(api.post)
+const resizeObserverCallbacks: ResizeObserverCallback[] = []
+
+const flushTabMeasurements = async () => {
+  resizeObserverCallbacks.splice(0).forEach(callback => callback([], {} as ResizeObserver))
+  await flushPromises()
+}
 
 const configPayload = {
   email_smtp_host: { value: 'smtp.example.com' },
@@ -134,6 +140,15 @@ function inputByPlaceholder(wrapper: ReturnType<typeof mount>, placeholder: stri
 
 describe('SystemNotify', () => {
   beforeEach(() => {
+    resizeObserverCallbacks.length = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     setActivePinia(createPinia())
     localStorage.clear()
     document.body.innerHTML = '<div id="page-footer-actions"></div>'
@@ -143,14 +158,22 @@ describe('SystemNotify', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
   it('loads notification configs and renders email settings for admin', async () => {
     setupUser('admin')
     const wrapper = await mountSystemNotify()
+    await flushTabMeasurements()
 
     expect(wrapper.get('[data-testid="system-notify-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    const channelTabs = wrapper.findAll('[data-testid="system-notify-channel-tabs"]')
+    expect(channelTabs).toHaveLength(2)
+    for (const tabs of channelTabs) {
+      expect(tabs.findAll('[role="tab"]')).toHaveLength(2)
+      expect(tabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
+    }
     expect(mockedApiGet).toHaveBeenCalledWith('system/configs')
     expect(wrapper.text()).toContain('SMTP 邮箱配置')
     expect(inputByPlaceholder(wrapper, 'smtp.example.com').element.value).toBe('smtp.example.com')
@@ -278,6 +301,9 @@ describe('SystemNotify', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('短信服务配置')
+    for (const tabs of wrapper.findAll('[data-testid="system-notify-channel-tabs"]')) {
+      expect(tabs.get('[data-testid="system-notify-channel-sms-tab"]').attributes('data-state')).toBe('active')
+    }
     const options = wrapper.findAll('option')
     expect(options.find(option => option.text().includes('腾讯云'))?.text()).toContain('腾讯云')
     expect(options.find(option => option.text().includes('聚合数据'))?.text()).toContain('聚合数据')
