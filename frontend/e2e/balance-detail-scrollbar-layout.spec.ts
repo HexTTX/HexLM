@@ -1,0 +1,19 @@
+import { test } from '@playwright/test'
+import {
+  expectScrollbarContentAlignment,
+  mockScrollbarContentAlignmentApi,
+} from './helpers/scrollbar-content-alignment'
+
+test.beforeEach(async ({ page }) => {
+  await mockScrollbarContentAlignmentApi(page, 'agent')
+})
+
+test('aligns balance detail panels with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+
+  await expectScrollbarContentAlignment(page, {
+    contentTestId: 'balance-detail-content',
+    pageTestId: 'balance-detail-page',
+    path: '/agent-portal/balance',
+  })
+})

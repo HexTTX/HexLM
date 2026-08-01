@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
@@ -24,6 +25,7 @@ import api from '@/lib/axios';
 const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
+const balanceDetailScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 // 判断是否为代理商
@@ -225,7 +227,8 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="balanceDetailScrollbarAlignment.setScrollContainer" data-testid="balance-detail-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="balanceDetailScrollbarAlignment.setContentContainer" data-testid="balance-detail-content" class="space-y-3 md:space-y-4">
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
@@ -384,7 +387,8 @@ onMounted(() => {
                         </Button>
                     </div>
                 </div>
-            </DialogContent>
+        </DialogContent>
         </Dialog>
+        </div>
     </div>
 </template>

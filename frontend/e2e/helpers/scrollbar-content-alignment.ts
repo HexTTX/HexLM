@@ -7,8 +7,17 @@ interface ScrollbarContentAlignmentTarget {
   path: string
 }
 
-export async function mockScrollbarContentAlignmentApi(page: Page) {
-  await mockAuthenticatedAdminSession(page)
+export async function mockScrollbarContentAlignmentApi(page: Page, role: 'admin' | 'agent' = 'admin') {
+  if (role === 'admin') {
+    await mockAuthenticatedAdminSession(page)
+  } else {
+    await page.route('**/auth/refresh', route => route.fulfill({
+      json: { access_token: 'e2e-agent-token', expires_in: 3600 },
+    }))
+    await page.route('**/auth/me', route => route.fulfill({
+      json: { id: 'e2e-agent', username: 'E2E Agent', role: 'agent' },
+    }))
+  }
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname
 
