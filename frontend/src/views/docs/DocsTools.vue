@@ -1537,7 +1537,7 @@ onUnmounted(() => {
             <div v-else-if="appStore.loading" class="mr-2 flex h-8 w-36 shrink-0 items-center justify-center text-xs text-muted-foreground sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none">
                 加载中...
             </div>
-            <div class="mr-2 grid w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:mr-0 xl:mr-2">
+            <div class="mr-2 grid w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:mr-0">
                 <button
                     v-for="option in scopeOptions"
                     :key="option.value"
