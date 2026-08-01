@@ -28,9 +28,11 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { Mail, MessageSquare, Send, Save, Loader2, Eye, EyeOff, TestTube, RefreshCw } from 'lucide-vue-next';
 import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
 const toast = useToast();
 const userStore = useUserStore();
+const systemNotifyScrollbarAlignment = useScrollbarContentAlignment();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -344,7 +346,8 @@ onMounted(() => {
         <p class="text-sm mt-2">请联系管理员获取相关权限</p>
     </div>
 
-    <div v-else data-testid="system-notify-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+    <div v-else :ref="systemNotifyScrollbarAlignment.setScrollContainer" data-testid="system-notify-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="systemNotifyScrollbarAlignment.setContentContainer" data-testid="system-notify-content" class="min-w-0 space-y-3 md:space-y-4">
         <ListErrorState
             v-if="loadError && !hasLoadedConfig"
             title="通知配置暂时不可用"
@@ -636,6 +639,7 @@ onMounted(() => {
             </CardContent>
         </Card>
         </template>
+        </div>
     </div>
 
     <!-- 测试发送弹窗 -->
