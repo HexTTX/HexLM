@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import api from '@/lib/axios';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -31,6 +32,7 @@ const router = useRouter();
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const paymentChannelScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -372,7 +374,8 @@ const showHelp = () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else data-testid="payment-channel-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="paymentChannelScrollbarAlignment.setScrollContainer" data-testid="payment-channel-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="paymentChannelScrollbarAlignment.setContentContainer" data-testid="payment-channel-content" class="space-y-3 md:space-y-4">
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
@@ -585,6 +588,7 @@ const showHelp = () => {
                 </div>
             </CardContent>
         </Card>
+        </div>
     </div>
 
     <!-- 帮助弹窗 -->
