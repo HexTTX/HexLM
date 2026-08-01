@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onBeforeUnmount, onMounted, computed, nextTick } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -28,6 +28,17 @@ import type { Component } from 'vue';
 
 const toast = useToast();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const changelogScrollContainer = ref<HTMLElement | null>(null);
+const changelogScrollbarWidth = ref(0);
+
+const changelogContentStyle = computed(() =>
+    changelogScrollbarWidth.value > 0 ? { marginRight: `-${changelogScrollbarWidth.value}px` } : undefined
+);
+
+function syncChangelogScrollbarWidth() {
+    const container = changelogScrollContainer.value;
+    changelogScrollbarWidth.value = container ? Math.max(0, container.offsetWidth - container.clientWidth) : 0;
+}
 
 const isRefreshing = ref(false);
 const refreshChangelog = async () => {
@@ -97,6 +108,8 @@ const loadChangelog = async (loadMore = false): Promise<boolean> => {
         return false;
     } finally {
         loading.value = false;
+        await nextTick();
+        syncChangelogScrollbarWidth();
     }
 };
 
@@ -300,7 +313,12 @@ const handlePublish = async () => {
 };
 
 onMounted(() => {
+    window.addEventListener('resize', syncChangelogScrollbarWidth);
     loadChangelog();
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener('resize', syncChangelogScrollbarWidth);
 });
 
 const deleteDialogOpen = ref(false);
@@ -382,8 +400,10 @@ const handleDelete = async () => {
         </div>
     </Teleport>
 
-    <div data-testid="system-changelog-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
-        <!-- 统计 -->
+    <div ref="changelogScrollContainer" data-testid="system-changelog-page" class="flex-1 overflow-x-hidden overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <!-- 让内容面板覆盖非叠加滚动条预留的宽度，与头部操作区保持同一右边界。 -->
+        <div data-testid="system-changelog-content" :style="changelogContentStyle" class="space-y-3 md:space-y-4">
+            <!-- 统计 -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-total">
@@ -529,7 +549,8 @@ const handleDelete = async () => {
         </div>
 
         <!-- 暂无数据 -->
-        <ListEmptyState v-else-if="!loading && changelog.length === 0" :icon="History" message="暂无更新日志" compact />
+            <ListEmptyState v-else-if="!loading && changelog.length === 0" :icon="History" message="暂无更新日志" compact />
+        </div>
     </div>
 
     <Dialog :open="deleteDialogOpen" @update:open="v => !v && closeDeleteDialog()">
