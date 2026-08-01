@@ -9,6 +9,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
 import { useToast } from '@/composables/useToast';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { useRouter } from 'vue-router';
@@ -189,6 +190,7 @@ const toast = useToast();
 const userStore = useUserStore();
 const appStore = useAppStore();
 const router = useRouter();
+const systemStatusScrollbarAlignment = useScrollbarContentAlignment();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -445,7 +447,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div data-testid="system-status-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="systemStatusScrollbarAlignment.setScrollContainer" data-testid="system-status-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="systemStatusScrollbarAlignment.setContentContainer" data-testid="system-status-content" class="space-y-3 md:space-y-4">
         <!-- 工具栏 Teleport 到 Tabs 右侧 -->
         <Teleport to="#page-header-actions" defer>
             <div data-testid="system-status-header-actions" class="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex md:w-full md:items-center xl:w-auto">
@@ -723,5 +726,6 @@ onUnmounted(() => {
                 </div>
             </CardContent>
         </Card>
+        </div>
     </div>
 </template>
