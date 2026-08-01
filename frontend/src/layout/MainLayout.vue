@@ -130,6 +130,10 @@ const activeParentMenu = computed(() => {
   return getActiveParentMenu(menuItems, route.path);
 });
 
+const activeSidebarIndex = computed(() => {
+  return menuItems.findIndex(item => item.path === activeParentMenu.value?.path);
+});
+
 const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
 });
@@ -321,17 +325,26 @@ const breadcrumbChain = computed(() => {
         </div>
 
         <div class="flex-1 overflow-y-auto overflow-x-hidden py-3 custom-scrollbar">
-          <nav class="space-y-1 px-2">
-            <div v-for="item in menuItems" :key="item.path">
+          <nav class="hexlm-sidebar-nav relative isolate">
+            <div
+              v-if="activeSidebarIndex >= 0"
+              data-testid="admin-sidebar-indicator"
+              aria-hidden="true"
+              class="hexlm-sidebar-indicator rounded-md shadow-sm"
+              :style="{ '--hexlm-sidebar-active-index': activeSidebarIndex }"
+            />
+            <div class="space-y-1 px-2">
+              <div v-for="item in menuItems" :key="item.path" class="relative z-10">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" @pointerenter="handleSidebarIntent(item, 'immediate')" @focus="handleSidebarIntent(item, 'immediate')" @pointerdown="handleSidebarIntent(item, 'immediate')" @pointerleave="handleSidebarIntentLeave(item)" :aria-label="item.title" :class="cn('hexlm-sidebar-trigger relative z-10 w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right" :side-offset="10">{{ item.title }}</TooltipContent>
               </Tooltip>
+              </div>
             </div>
           </nav>
         </div>

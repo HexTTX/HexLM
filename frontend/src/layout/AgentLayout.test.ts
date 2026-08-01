@@ -310,6 +310,19 @@ describe('AgentLayout', () => {
     expect(sidebar.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
   })
 
+  it('uses a shared sliding indicator for the active desktop agent sidebar item', async () => {
+    const wrapper = await mountAgentLayout()
+    const indicator = wrapper.get('[data-testid="agent-sidebar-indicator"]')
+    const activeItem = wrapper.get('button[aria-label="授权体系"]')
+
+    expect(indicator.classes()).toEqual(expect.arrayContaining(['hexlm-sidebar-indicator', 'rounded-md', 'shadow-sm']))
+    expect(indicator.attributes('style')).toMatch(/--hexlm-sidebar-active-index:\s*1/)
+    expect(activeItem.classes()).toContain('hexlm-sidebar-trigger')
+    expect(activeItem.classes()).toContain('text-primary-foreground')
+    expect(activeItem.classes()).not.toContain('bg-primary')
+    expect(wrapper.get('nav.hexlm-sidebar-nav').get('[aria-hidden="true"]').element).toBe(indicator.element)
+  })
+
   it('uses the shared route transition with a desktop fade on first entry', async () => {
     const wrapper = await mountAgentLayout()
     const transition = wrapper.get('[data-testid="agent-route-transition"]')

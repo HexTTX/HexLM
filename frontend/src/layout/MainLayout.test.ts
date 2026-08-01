@@ -439,6 +439,19 @@ describe('MainLayout', () => {
     expect(sidebar.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
   })
 
+  it('uses a shared sliding indicator for the active desktop sidebar item', async () => {
+    const wrapper = await mountMainLayout()
+    const indicator = wrapper.get('[data-testid="admin-sidebar-indicator"]')
+    const activeItem = wrapper.get('button[aria-label="授权体系"]')
+
+    expect(indicator.classes()).toEqual(expect.arrayContaining(['hexlm-sidebar-indicator', 'rounded-md', 'shadow-sm']))
+    expect(indicator.attributes('style')).toMatch(/--hexlm-sidebar-active-index:\s*1/)
+    expect(activeItem.classes()).toContain('hexlm-sidebar-trigger')
+    expect(activeItem.classes()).toContain('text-primary-foreground')
+    expect(activeItem.classes()).not.toContain('bg-primary')
+    expect(wrapper.get('nav.hexlm-sidebar-nav').get('[aria-hidden="true"]').element).toBe(indicator.element)
+  })
+
   it('uses a keyed route layer without caching child pages', async () => {
     const wrapper = await mountMainLayout()
     const source = readFileSync('src/layout/MainLayout.vue', 'utf8')

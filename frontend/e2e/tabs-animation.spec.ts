@@ -155,6 +155,46 @@ test('moves the shared indicator to the active desktop tab', async ({ page }) =>
   expect(browserErrors).toEqual([])
 })
 
+test('moves the shared indicator to the active desktop sidebar item', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/license/users')
+
+  const indicator = page.getByTestId('admin-sidebar-indicator')
+  const licenseItem = page.getByRole('button', { name: '授权体系', exact: true })
+  const marketItem = page.getByRole('button', { name: '营销商城', exact: true })
+  await expect(indicator).toBeVisible()
+  await expect(licenseItem).toBeVisible()
+
+  await marketItem.click()
+  await expect(page).toHaveURL(/\/market\/products$/)
+  await waitForRouteTransitionToFinish(page)
+  await expect(page.getByTestId('admin-sidebar-indicator')).toBeVisible()
+
+  await page.waitForFunction(() => {
+    const indicator = document.querySelector<HTMLElement>('[data-testid="admin-sidebar-indicator"]')
+    const active = document.querySelector<HTMLElement>('aside button[aria-label="营销商城"]')
+    if (!indicator || !active) return false
+    const indicatorBox = indicator.getBoundingClientRect()
+    const activeBox = active.getBoundingClientRect()
+    return Math.abs(indicatorBox.left - activeBox.left) <= 1 &&
+      Math.abs(indicatorBox.top - activeBox.top) <= 1 &&
+      Math.abs(indicatorBox.width - activeBox.width) <= 1 &&
+      Math.abs(indicatorBox.height - activeBox.height) <= 1
+  })
+
+  const indicatorBox = await indicator.boundingBox()
+  const marketItemBox = await marketItem.boundingBox()
+  expect(indicatorBox).not.toBeNull()
+  expect(marketItemBox).not.toBeNull()
+  expect(Math.abs(indicatorBox!.x - marketItemBox!.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(indicatorBox!.y - marketItemBox!.y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(indicatorBox!.width - marketItemBox!.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(indicatorBox!.height - marketItemBox!.height)).toBeLessThanOrEqual(1)
+  expect(await indicator.evaluate(element => getComputedStyle(element).transitionProperty)).toContain('transform')
+  expect(browserErrors).toEqual([])
+})
+
 test('slides same-parent route layers in opposite directions on mobile', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -241,5 +281,7 @@ test('uses a desktop opacity transition and disables it for reduced motion', asy
   })
   expect(reducedStyle.transitionDuration).toBe('0s')
   expect(reducedStyle.transform).toBe('none')
+  const reducedSidebarTransition = await page.getByTestId('admin-sidebar-indicator').evaluate(element => getComputedStyle(element).transitionDuration)
+  expect(reducedSidebarTransition).toBe('0s')
   expect(browserErrors).toEqual([])
 })
