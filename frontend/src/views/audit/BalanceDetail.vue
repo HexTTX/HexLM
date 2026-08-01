@@ -21,6 +21,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
+import FilterTabs from '@/components/FilterTabs.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -75,17 +76,17 @@ const isRefreshing = ref(false);
 const searchQuery = ref('');
 const typeFilter = ref('all');
 const adminTypeOptions = [
-    { v: 'all', l: '全部' },
-    { v: 'recharge', l: '充值' },
-    { v: 'consume', l: '消费' },
-    { v: 'deduct', l: '扣除' },
-    { v: 'compensate', l: '补偿' },
-    { v: 'expire', l: '过期' },
-    { v: 'admin', l: '调整' },
+    { value: 'all', label: '全部' },
+    { value: 'recharge', label: '充值' },
+    { value: 'consume', label: '消费' },
+    { value: 'deduct', label: '扣除' },
+    { value: 'compensate', label: '补偿' },
+    { value: 'expire', label: '过期' },
+    { value: 'admin', label: '调整' },
 ];
 const agentTypeOptions = [
-    { v: 'all', l: '全部' },
-    { v: 'expense', l: '支出' },
+    { value: 'all', label: '全部' },
+    { value: 'expense', label: '支出' },
 ];
 const typeOptions = computed(() => isAgent.value ? agentTypeOptions : adminTypeOptions);
 
@@ -252,13 +253,15 @@ onMounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" :placeholder="isAgent ? '搜索订单号或商品...' : '搜索描述或单号...'" class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex items-center gap-2 border rounded-lg p-1">
-                <button v-for="opt in typeOptions"
-                    :key="opt.v" @click="typeFilter = opt.v"
-                    :class="cn('px-3 py-1 text-xs font-medium rounded transition-colors', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
-            </div>
+            <FilterTabs
+                :model-value="typeFilter"
+                :options="typeOptions"
+                ariaLabel="筛选余额类型"
+                test-id="balance-type-filter-tabs"
+                option-test-id-prefix="balance-type-filter-chip"
+                :disabled="!appStore.currentAppId"
+                @update:model-value="value => typeFilter = value"
+            />
         </div>
 
         <StaleDataAlert

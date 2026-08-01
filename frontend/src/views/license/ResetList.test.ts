@@ -196,6 +196,7 @@ describe('ResetList', () => {
     ]))
     expect(wrapper.get('label[for="reset-status-filter"]').text()).toBe('筛选换机状态')
     expect(wrapper.get('[data-testid="reset-status-filter-select"]').attributes('aria-labelledby')).toBe('reset-status-filter-label')
+    expect(wrapper.get('[data-testid="reset-status-filter-tabs"]').classes()).toContain('hexlm-filter-tabs-list')
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Old PC')
     expect(wrapper.text()).toContain('New Laptop')
@@ -221,7 +222,7 @@ describe('ResetList', () => {
       }
     })
 
-    await buttonByText(wrapper, '已拒绝').trigger('click')
+    await wrapper.get('[data-testid="reset-status-filter-chip-rejected"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/unbind', {

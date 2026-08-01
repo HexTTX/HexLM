@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -89,13 +90,13 @@ interface CardListQueryParams {
 }
 
 const statusFilter = ref<CardStatusFilter>('all');
-const statusOptions: Array<{ v: CardStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'unused', l: '未使用' },
-    { v: 'bound', l: '已绑定' },
-    { v: 'recharged', l: '已充值' },
-    { v: 'expired', l: '已过期' },
-    { v: 'disabled', l: '已禁用' }
+const statusOptions: Array<{ value: CardStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'unused', label: '未使用' },
+    { value: 'bound', label: '已绑定' },
+    { value: 'recharged', label: '已充值' },
+    { value: 'expired', label: '已过期' },
+    { value: 'disabled', label: '已禁用' }
 ];
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
@@ -132,7 +133,7 @@ const syncCardDesktopGrid = () => {
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     const manageRect = manageButton.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2 && Math.abs(filterRect.top - manageRect.top) < 2;
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2 && Math.abs(filterRect.top - manageRect.top) <= 2;
     if (!controlsShareARow || listRect.width === 0) {
         cardDesktopGridStyle.value = {};
         return;
@@ -145,7 +146,7 @@ const syncCardDesktopGrid = () => {
         const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
         const actionsWidth = listRect.width - actionDivider;
         const lifecycleWidth = actionDivider - toolbarMidpoint - benefitWidth - statusWidth;
-        if (toolbarMidpoint < 190 || lifecycleWidth < 150 || actionsWidth < cardActionRailWidth) {
+        if (toolbarMidpoint < 190 || lifecycleWidth < 140 || actionsWidth < cardActionRailWidth) {
             cardDesktopGridStyle.value = {};
             return;
         }
@@ -1043,7 +1044,7 @@ const exportCards = async () => {
             search-label="搜索卡密"
             search-placeholder="搜索卡密、类型或使用者..."
             :disabled="!appStore.currentAppId"
-            filter-variant="chips"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -1060,16 +1061,21 @@ const exportCards = async () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`card-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选卡密状态"
+                    test-id="card-status-filter-tabs"
+                    option-test-id-prefix="card-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as CardStatusFilter"
+                />
                 <Button
                     data-testid="card-mobile-manage-button"
                     variant="outline"

@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -65,11 +66,11 @@ interface AgentListParams {
     status?: AgentStatus;
     keyword?: string;
 }
-const statusOptions: Array<{ v: AgentStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'active', l: '正常' },
-    { v: 'pending', l: '待审核' },
-    { v: 'inactive', l: '停用' },
+const statusOptions: Array<{ value: AgentStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '正常' },
+    { value: 'pending', label: '待审核' },
+    { value: 'inactive', label: '停用' },
 ];
 const statusFilter = ref<AgentStatusFilter>('all');
 
@@ -453,6 +454,7 @@ const showHelp = () => {
             search-label="搜索代理商"
             search-placeholder="搜索代理商名称或联系人..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -479,16 +481,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`agent-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选代理状态"
+                    test-id="agent-status-filter-tabs"
+                    option-test-id-prefix="agent-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as AgentStatusFilter"
+                />
             </template>
             <template #actions>
                 <Button

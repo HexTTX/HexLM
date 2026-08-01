@@ -183,12 +183,6 @@ function scopeDesktopOptions(wrapper: ReturnType<typeof mount>) {
   return wrapper.get('[data-testid="operation-log-scope-filter-content-desktop"]')
 }
 
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
-}
-
 function teleportedButtonByText(text: string) {
   const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
   if (!button) throw new Error(`Teleported button not found: ${text}`)
@@ -472,8 +466,12 @@ describe('OperationLog', () => {
     expect(moduleDesktopTrigger(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'xl:w-auto']))
     expect(wrapper.get('[data-testid="operation-log-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="operation-log-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
-    expect(wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
-    expect(wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="operation-log-level-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="operation-log-level-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="operation-log-date-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="operation-log-date-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
   })
 
   it('expands the mobile export action when no application exists', async () => {
@@ -577,7 +575,7 @@ describe('OperationLog', () => {
       })
     })
 
-    await buttonByText(wrapper, '异常').trigger('click')
+    await wrapper.get('[data-testid="operation-log-level-filter-chip-error"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {
@@ -589,7 +587,7 @@ describe('OperationLog', () => {
       })
     })
 
-    await buttonByText(wrapper, '本周').trigger('click')
+    await wrapper.get('[data-testid="operation-log-date-filter-chip-week"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/operation', {

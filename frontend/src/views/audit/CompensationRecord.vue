@@ -30,6 +30,7 @@ import { getLicenseUserStatusLabel } from '@/utils/displayLabels';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import type { LicenseUser } from '@/types';
 import api from '@/lib/axios';
+import FilterTabs from '@/components/FilterTabs.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -77,11 +78,11 @@ type CompType = 'time' | 'points' | 'card' | 'refund';
 type StatusType = 'pending' | 'approved' | 'rejected' | 'processed';
 type StatusFilter = StatusType | 'all';
 
-const statusOptions: Array<{ v: StatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'pending', l: '待审核' },
-    { v: 'approved', l: '已通过' },
-    { v: 'rejected', l: '已拒绝' }
+const statusOptions: Array<{ value: StatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'pending', label: '待审核' },
+    { value: 'approved', label: '已通过' },
+    { value: 'rejected', label: '已拒绝' }
 ];
 
 const typeConfig: Record<CompType, { label: string; unit: string; color: string; bg: string }> = {
@@ -487,7 +488,7 @@ onUnmounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:rounded-lg sm:border sm:p-1 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
                 <label id="compensation-status-filter-label" for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger
@@ -500,16 +501,21 @@ onUnmounted(() => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`compensation-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选补偿状态"
+                    test-id="compensation-status-filter-tabs"
+                    option-test-id-prefix="compensation-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as StatusFilter"
+                />
             </div>
         </div>
 

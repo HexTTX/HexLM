@@ -349,7 +349,9 @@ describe('ScriptErrorLog', () => {
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
     expect(wrapper.get('[data-testid="script-error-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
-    expect(wrapper.get('[data-testid="script-error-level-filter-chip-fatal"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="script-error-level-filter-chip-fatal"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="script-error-level-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="script-error-level-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(moduleInput(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-36']))
   })
 
@@ -383,7 +385,7 @@ describe('ScriptErrorLog', () => {
       }
     })
 
-    await buttonByText(wrapper, '致命').trigger('click')
+    await wrapper.get('[data-testid="script-error-level-filter-chip-fatal"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/script-errors', {

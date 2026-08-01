@@ -228,19 +228,12 @@ describe('SessionMonitor', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
-    expect(wrapper.get('[data-testid="session-status-filter-chip-online"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
-    expect(wrapper.get('[data-testid="session-status-filter-chip-online"]').classes()).not.toContain('rounded-full')
+    expect(wrapper.get('[data-testid="session-status-filter-chip-online"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="session-status-filter-tabs"]').classes()).toContain('hexlm-filter-tabs-list')
     const firstSessionCard = wrapper.findAll('[data-testid="session-card"]')[0]!
     expect(firstSessionCard.classes()).toEqual(expect.arrayContaining([
       'p-3',
@@ -360,7 +353,7 @@ describe('SessionMonitor', () => {
       }
     })
 
-    await buttonByText(wrapper, '离线').trigger('click')
+    await wrapper.get('[data-testid="session-status-filter-chip-offline"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', {

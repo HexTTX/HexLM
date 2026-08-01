@@ -35,6 +35,7 @@ import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentA
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import api from '@/lib/axios';
+import FilterTabs from '@/components/FilterTabs.vue';
 
 interface ScriptErrorLog {
   id: number;
@@ -95,10 +96,10 @@ const viewingLog = ref<ScriptErrorLog | null>(null);
 const detailContextExpanded = ref(false);
 const expandedErrorId = ref<number | null>(null);
 const levelOptions = [
-  { v: 'all', l: '全部' },
-  { v: 'warn', l: '警告' },
-  { v: 'error', l: '异常' },
-  { v: 'fatal', l: '致命' },
+  { value: 'all', label: '全部' },
+  { value: 'warn', label: '警告' },
+  { value: 'error', label: '异常' },
+  { value: 'fatal', label: '致命' },
 ];
 
 const infoDialog = ref({
@@ -344,7 +345,7 @@ onMounted(async () => {
       </div>
       <label for="script-error-module" class="sr-only">按模块筛选</label>
       <Input id="script-error-module" v-model="moduleFilter" aria-label="按模块筛选" placeholder="模块名" class="h-9 w-24 shrink-0 sm:w-36" :disabled="!hasActiveApp" />
-      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
         <label id="script-error-level-filter-label" for="script-error-level-filter" class="sr-only">筛选错误级别</label>
         <Select :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
           <SelectTrigger
@@ -357,20 +358,21 @@ onMounted(async () => {
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-            <SelectItem v-for="opt in levelOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in levelOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
-        <button
-          v-for="opt in levelOptions"
-          :key="opt.v"
-          :data-testid="`script-error-level-filter-chip-${opt.v}`"
-          @click="levelFilter = opt.v"
-          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-        >
-          {{ opt.l }}
-        </button>
+        <FilterTabs
+          :model-value="levelFilter"
+          :options="levelOptions"
+          ariaLabel="筛选错误级别"
+          test-id="script-error-level-filter-tabs"
+          option-test-id-prefix="script-error-level-filter-chip"
+          class="hidden sm:inline-flex"
+          :disabled="!hasActiveApp"
+          @update:model-value="value => levelFilter = value"
+        />
       </div>
     </div>
 

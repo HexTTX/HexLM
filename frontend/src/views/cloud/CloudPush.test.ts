@@ -402,21 +402,17 @@ describe('CloudPush', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="cloud-push-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
       'shrink-0',
       'sm:hidden'
     ]))
-    expect(wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="cloud-push-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="cloud-push-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/pushes', {
       params: {
         page: 1,
@@ -623,7 +619,7 @@ describe('CloudPush', () => {
     expect(wrapper.text()).toContain('失败推送')
     expect(wrapper.text()).not.toContain('版本更新')
 
-    await wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').trigger('click')
+    await wrapper.get('[data-testid="cloud-push-status-filter-chip-sent"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无推送记录')

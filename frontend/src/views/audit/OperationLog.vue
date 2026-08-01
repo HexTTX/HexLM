@@ -10,8 +10,8 @@
           <SelectValue />
         </SelectTrigger>
         <SelectContent data-testid="operation-log-compact-scope-filter-content">
-          <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
-            {{ opt.l }}
+          <SelectItem v-for="opt in scopeOptions" :key="opt.value" :value="opt.value" :disabled="opt.value === 'app' && !appStore.currentAppId">
+            {{ opt.label }}
           </SelectItem>
         </SelectContent>
       </Select>
@@ -24,8 +24,8 @@
           <SelectValue />
         </SelectTrigger>
         <SelectContent data-testid="operation-log-compact-module-filter-content">
-          <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
-            {{ opt.l }}
+          <SelectItem v-for="opt in moduleOptions" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
           </SelectItem>
         </SelectContent>
       </Select>
@@ -78,8 +78,8 @@
             align="end"
             class="min-w-0 max-w-[--reka-select-trigger-width]"
           >
-            <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
-              {{ opt.l }}
+            <SelectItem v-for="opt in scopeOptions" :key="opt.value" :value="opt.value" :disabled="opt.value === 'app' && !appStore.currentAppId">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -97,8 +97,8 @@
             data-testid="operation-log-scope-filter-content-desktop"
             class="hidden xl:block"
           >
-            <SelectItem v-for="opt in scopeOptions" :key="opt.v" :value="opt.v" :disabled="opt.v === 'app' && !appStore.currentAppId">
-              {{ opt.l }}
+            <SelectItem v-for="opt in scopeOptions" :key="opt.value" :value="opt.value" :disabled="opt.value === 'app' && !appStore.currentAppId">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -118,8 +118,8 @@
             align="end"
             class="min-w-0 max-w-[--reka-select-trigger-width]"
           >
-            <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in moduleOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -137,8 +137,8 @@
             data-testid="operation-log-module-filter-content-desktop"
             class="hidden xl:block"
           >
-            <SelectItem v-for="opt in moduleOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in moduleOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
@@ -149,7 +149,7 @@
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
         </div>
-        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
           <Label id="operation-level-filter-label" for="operation-level-filter" class="sr-only">筛选操作结果</Label>
           <Select id="operation-level-filter" :model-value="levelFilter" @update:model-value="value => levelFilter = value as string">
             <SelectTrigger
@@ -161,22 +161,22 @@
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-              <SelectItem v-for="opt in levelOptions" :key="opt.v" :value="opt.v">
-                {{ opt.l }}
+              <SelectItem v-for="opt in levelOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
               </SelectItem>
             </SelectContent>
           </Select>
-          <button
-            v-for="opt in levelOptions"
-            :key="opt.v"
-            :data-testid="`operation-log-level-filter-chip-${opt.v}`"
-            @click="levelFilter = opt.v"
-            :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', levelFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-          >
-            {{ opt.l }}
-          </button>
+          <FilterTabs
+            :model-value="levelFilter"
+            :options="levelOptions"
+            ariaLabel="筛选操作结果"
+            test-id="operation-log-level-filter-tabs"
+            option-test-id-prefix="operation-log-level-filter-chip"
+            class="hidden sm:inline-flex"
+            @update:model-value="value => levelFilter = value"
+          />
         </div>
-        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+        <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
           <Label id="operation-date-filter-label" for="operation-date-filter" class="sr-only">筛选操作时间</Label>
           <Select id="operation-date-filter" :model-value="dateRange" @update:model-value="value => dateRange = value as string">
             <SelectTrigger
@@ -188,20 +188,20 @@
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-              <SelectItem v-for="opt in dateOptions" :key="opt.v" :value="opt.v">
-                {{ opt.l }}
+              <SelectItem v-for="opt in dateOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
               </SelectItem>
             </SelectContent>
           </Select>
-          <button
-            v-for="opt in dateOptions"
-            :key="opt.v"
-            :data-testid="`operation-log-date-filter-chip-${opt.v}`"
-            @click="dateRange = opt.v"
-            :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-          >
-            {{ opt.l }}
-          </button>
+          <FilterTabs
+            :model-value="dateRange"
+            :options="dateOptions"
+            ariaLabel="筛选操作时间"
+            test-id="operation-log-date-filter-tabs"
+            option-test-id-prefix="operation-log-date-filter-chip"
+            class="hidden sm:inline-flex"
+            @update:model-value="value => dateRange = value"
+          />
         </div>
       </div>
     </div>
@@ -673,6 +673,7 @@ import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
@@ -764,51 +765,51 @@ const showDetailDialog = ref(false);
 const selectedLog = ref<OperationLog | null>(null);
 const expandedLogId = ref<string | null>(null);
 
-const scopeOptions: Array<{ v: OperationLogScope; l: string }> = [
-  { v: 'all', l: '全部日志' },
-  { v: 'app', l: '当前应用' },
-  { v: 'global', l: '全局操作' },
+const scopeOptions: Array<{ value: OperationLogScope; label: string }> = [
+  { value: 'all', label: '全部日志' },
+  { value: 'app', label: '当前应用' },
+  { value: 'global', label: '全局操作' },
 ];
 const moduleOptions = [
-  { v: 'all', l: '全部模块' },
-  { v: 'account', l: '账户管理' },
-  { v: 'app', l: '应用管理' },
-  { v: 'app_version', l: '应用版本' },
-  { v: 'agent', l: '代理管理' },
-  { v: 'agent_audit', l: '提卡审计' },
-  { v: 'announcement', l: '公告管理' },
-  { v: 'announcement_task', l: '公告任务' },
-  { v: 'card', l: '卡密管理' },
-  { v: 'cloud_config', l: '云配置' },
-  { v: 'cloud_function', l: '云函数' },
-  { v: 'cloud_push', l: '云推送' },
-  { v: 'cloud_storage', l: '云存储' },
-  { v: 'compensation', l: '补偿记录' },
-  { v: 'error_code_mapping', l: '错误码映射' },
-  { v: 'license_user', l: '授权用户' },
-  { v: 'order', l: '订单管理' },
-  { v: 'payment_channel', l: '支付渠道' },
-  { v: 'product', l: '商品管理' },
-  { v: 'promotion', l: '促销管理' },
-  { v: 'security_center', l: '安全中心' },
-  { v: 'session', l: '会话管理' },
-  { v: 'supply_order', l: '供货订单' },
-  { v: 'system_changelog', l: '更新日志' },
-  { v: 'system_config', l: '系统配置' },
-  { v: 'unbind_log', l: '解绑审核' },
-  { v: 'webhook', l: '网络钩子' },
+  { value: 'all', label: '全部模块' },
+  { value: 'account', label: '账户管理' },
+  { value: 'app', label: '应用管理' },
+  { value: 'app_version', label: '应用版本' },
+  { value: 'agent', label: '代理管理' },
+  { value: 'agent_audit', label: '提卡审计' },
+  { value: 'announcement', label: '公告管理' },
+  { value: 'announcement_task', label: '公告任务' },
+  { value: 'card', label: '卡密管理' },
+  { value: 'cloud_config', label: '云配置' },
+  { value: 'cloud_function', label: '云函数' },
+  { value: 'cloud_push', label: '云推送' },
+  { value: 'cloud_storage', label: '云存储' },
+  { value: 'compensation', label: '补偿记录' },
+  { value: 'error_code_mapping', label: '错误码映射' },
+  { value: 'license_user', label: '授权用户' },
+  { value: 'order', label: '订单管理' },
+  { value: 'payment_channel', label: '支付渠道' },
+  { value: 'product', label: '商品管理' },
+  { value: 'promotion', label: '促销管理' },
+  { value: 'security_center', label: '安全中心' },
+  { value: 'session', label: '会话管理' },
+  { value: 'supply_order', label: '供货订单' },
+  { value: 'system_changelog', label: '更新日志' },
+  { value: 'system_config', label: '系统配置' },
+  { value: 'unbind_log', label: '解绑审核' },
+  { value: 'webhook', label: '网络钩子' },
 ];
 const levelOptions = [
-  { v: 'all', l: '全部' },
-  { v: 'info', l: '正常' },
-  { v: 'warning', l: '警告' },
-  { v: 'error', l: '异常' },
+  { value: 'all', label: '全部' },
+  { value: 'info', label: '正常' },
+  { value: 'warning', label: '警告' },
+  { value: 'error', label: '异常' },
 ];
 const dateOptions = [
-  { v: 'today', l: '今日' },
-  { v: 'week', l: '本周' },
-  { v: 'month', l: '本月' },
-  { v: 'all', l: '全部' },
+  { value: 'today', label: '今日' },
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'all', label: '全部' },
 ];
 
 const getDateRangeParams = (range: string) => {

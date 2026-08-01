@@ -384,11 +384,8 @@ describe('CardList', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('w-full')
     const desktopExportButton = headerButtonByText('导出')
@@ -407,12 +404,8 @@ describe('CardList', () => {
     ]))
     expect(wrapper.get('label[for="card-status-filter"]').text()).toBe('筛选卡密状态')
     expect(wrapper.get('[data-testid="card-status-filter-select"]').attributes('aria-labelledby')).toBe('card-status-filter-label')
-    expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
-    expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').classes()).not.toContain('rounded-full')
+    expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="card-status-filter-tabs"]').classes()).toContain('hexlm-filter-tabs-list')
     expect(wrapper.get('[data-testid="card-mobile-manage-button"]').classes()).toEqual(expect.arrayContaining([
       'h-9',
       'w-9',
@@ -545,7 +538,7 @@ describe('CardList', () => {
       }
     })
 
-    await wrapper.get('[data-testid="card-status-filter-chip-disabled"]').trigger('click')
+    await wrapper.get('[data-testid="card-status-filter-chip-disabled"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/license/cards', {

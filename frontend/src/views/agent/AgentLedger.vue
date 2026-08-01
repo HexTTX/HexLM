@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vu
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -85,12 +86,12 @@ const loadError = ref('');
 const searchQuery = ref('');
 const typeFilter = ref<LedgerTypeFilter>('all');
 
-const typeOptions: Array<{ v: LedgerTypeFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'recharge', l: '充值' },
-    { v: 'consume', l: '扣款' },
-    { v: 'compensate', l: '退款' },
-    { v: 'admin', l: '调整' },
+const typeOptions: Array<{ value: LedgerTypeFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'recharge', label: '充值' },
+    { value: 'consume', label: '扣款' },
+    { value: 'compensate', label: '退款' },
+    { value: 'admin', label: '调整' },
 ];
 
 const typeConfig: Record<string, { label: string; icon: Component; color: string; bg: string }> = {
@@ -370,6 +371,7 @@ onUnmounted(() => {
             search-label="搜索代理流水"
             search-placeholder="搜索代理商、流水号、备注..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -386,19 +388,21 @@ onUnmounted(() => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in typeOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button
-                    v-for="opt in typeOptions"
-                    :key="opt.v"
-                    :data-testid="`agent-ledger-type-filter-chip-${opt.v}`"
-                    @click="typeFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="typeFilter"
+                    :options="typeOptions"
+                    ariaLabel="筛选流水类型"
+                    test-id="agent-ledger-type-filter-tabs"
+                    option-test-id-prefix="agent-ledger-type-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => typeFilter = value as LedgerTypeFilter"
+                />
             </template>
         </ListSearchToolbar>
 

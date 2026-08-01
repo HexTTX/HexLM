@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -118,10 +119,10 @@ const normalizeStatusFilter = (value: unknown): SessionStatusFilter => {
 
 const searchQuery = ref('');
 const statusFilter = ref<SessionStatusFilter>(normalizeStatusFilter(route.query.status));
-const statusOptions: Array<{ v: SessionStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'online', l: '在线' },
-    { v: 'offline', l: '离线' }
+const statusOptions: Array<{ value: SessionStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'online', label: '在线' },
+    { value: 'offline', label: '离线' }
 ];
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const isRefreshing = ref(false);
@@ -476,7 +477,7 @@ const showHelp = () => {
             search-placeholder="搜索用户名、设备、IP地址..."
             mobile-search-placeholder="搜索会话..."
             :disabled="!appStore.currentAppId"
-            filter-variant="chips"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -493,16 +494,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`session-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选会话状态"
+                    test-id="session-status-filter-tabs"
+                    option-test-id-prefix="session-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as SessionStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

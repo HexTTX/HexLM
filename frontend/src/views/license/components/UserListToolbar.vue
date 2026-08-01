@@ -20,6 +20,7 @@ import {
 } from 'lucide-vue-next';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -365,21 +366,16 @@ function toggleManageMode() {
                 <Settings v-else class="w-3.5 h-3.5" />
             </Button>
         </div>
-        <div data-testid="user-status-segmented-filters" class="hidden items-center gap-2 rounded-lg border p-1 sm:flex">
-            <button
-                v-for="option in statusOptions"
-                :key="option.value"
-                :class="cn(
-                    'px-3 py-1 text-xs font-medium rounded transition-colors',
-                    statusFilter === option.value
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:bg-muted'
-                )"
-                @click="emit('update:statusFilter', option.value)"
-            >
-                {{ option.label }}
-            </button>
-        </div>
+        <FilterTabs
+            :model-value="statusFilter"
+            :options="statusOptions"
+            ariaLabel="筛选用户状态"
+            test-id="user-status-segmented-filters"
+            option-test-id-prefix="user-status-filter-chip"
+            class="hidden sm:inline-flex"
+            :disabled="!currentAppId"
+            @update:model-value="value => emit('update:statusFilter', value as UserStatusFilter)"
+        />
         <Button
             data-testid="user-desktop-manage-button"
             variant="outline"

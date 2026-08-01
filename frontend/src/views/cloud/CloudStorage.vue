@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -509,6 +510,7 @@ onUnmounted(() => {
             search-label="搜索文件"
             search-placeholder="搜索文件名、路径或哈希..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -530,13 +532,16 @@ onUnmounted(() => {
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="option in categoryOptions"
-                    :key="option.value"
-                    :data-testid="`cloud-storage-category-filter-chip-${option.value}`"
-                    @click="categoryFilter = option.value"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', categoryFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ option.label }}
-                </button>
+                <FilterTabs
+                    :model-value="categoryFilter"
+                    :options="categoryOptions"
+                    ariaLabel="筛选文件分类"
+                    test-id="cloud-storage-category-filter-tabs"
+                    option-test-id-prefix="cloud-storage-category-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => categoryFilter = value as FileCategoryFilter"
+                />
             </template>
         </ListSearchToolbar>
 

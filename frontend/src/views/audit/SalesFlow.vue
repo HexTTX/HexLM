@@ -47,7 +47,7 @@
           :disabled="!appStore.currentAppId"
         />
       </div>
-      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
         <label id="sales-flow-type-filter-label" for="sales-flow-type-filter" class="sr-only">筛选销售类型</label>
         <Select :model-value="typeFilter" @update:model-value="value => typeFilter = value as string">
           <SelectTrigger
@@ -60,22 +60,23 @@
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-            <SelectItem v-for="opt in filterOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in filterOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
-        <button
-          v-for="opt in filterOptions"
-          :key="opt.v"
-          :data-testid="`sales-flow-type-filter-chip-${opt.v}`"
-          @click="typeFilter = opt.v"
-          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', typeFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-        >
-          {{ opt.l }}
-        </button>
+        <FilterTabs
+          :model-value="typeFilter"
+          :options="filterOptions"
+          ariaLabel="筛选销售类型"
+          test-id="sales-flow-type-filter-tabs"
+          option-test-id-prefix="sales-flow-type-filter-chip"
+          class="hidden sm:inline-flex"
+          :disabled="!appStore.currentAppId"
+          @update:model-value="value => typeFilter = value"
+        />
       </div>
-      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:rounded-lg sm:border sm:p-1">
+      <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
         <label id="sales-flow-date-filter-label" for="sales-flow-date-filter" class="sr-only">筛选销售时间</label>
         <Select :model-value="dateRange" @update:model-value="value => dateRange = value as string">
           <SelectTrigger
@@ -88,20 +89,21 @@
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-            <SelectItem v-for="opt in dateOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in dateOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
-        <button
-          v-for="opt in dateOptions"
-          :key="opt.v"
-          :data-testid="`sales-flow-date-filter-chip-${opt.v}`"
-          @click="dateRange = opt.v"
-          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', dateRange === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-        >
-          {{ opt.l }}
-        </button>
+        <FilterTabs
+          :model-value="dateRange"
+          :options="dateOptions"
+          ariaLabel="筛选销售时间"
+          test-id="sales-flow-date-filter-tabs"
+          option-test-id-prefix="sales-flow-date-filter-chip"
+          class="hidden sm:inline-flex"
+          :disabled="!appStore.currentAppId"
+          @update:model-value="value => dateRange = value"
+        />
       </div>
     </div>
 
@@ -622,7 +624,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import TableStatusRow from '@/components/TableStatusRow.vue';
-import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -631,6 +632,7 @@ import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
+import FilterTabs from '@/components/FilterTabs.vue';
 import {
   Dialog,
   DialogContent,
@@ -738,24 +740,24 @@ const selectedRecord = ref<SalesRecord | null>(null);
 const expandedRecordKey = ref<string | null>(null);
 
 const adminFilterOptions = [
-  { v: 'all', l: '全部' },
-  { v: 'product', l: '商品' },
-  { v: 'card', l: '卡密' },
-  { v: 'agent', l: '代理' },
+  { value: 'all', label: '全部' },
+  { value: 'product', label: '商品' },
+  { value: 'card', label: '卡密' },
+  { value: 'agent', label: '代理' },
 ];
 const agentFilterOptions = [
-  { v: 'all', l: '全部' },
-  { v: 'pending', l: '待处理' },
-  { v: 'processing', l: '处理中' },
-  { v: 'completed', l: '已完成' },
-  { v: 'failed', l: '失败' },
+  { value: 'all', label: '全部' },
+  { value: 'pending', label: '待处理' },
+  { value: 'processing', label: '处理中' },
+  { value: 'completed', label: '已完成' },
+  { value: 'failed', label: '失败' },
 ];
 const filterOptions = computed(() => (isAgent.value ? agentFilterOptions : adminFilterOptions));
 const dateOptions = [
-  { v: 'today', l: '今日' },
-  { v: 'week', l: '本周' },
-  { v: 'month', l: '本月' },
-  { v: 'all', l: '全部' },
+  { value: 'today', label: '今日' },
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'all', label: '全部' },
 ];
 
 const getDateRangeParams = (range: string) => {

@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -126,13 +127,13 @@ let cloudPushDesktopGridObserver: ResizeObserver | null = null;
 let cloudPushDesktopGridObservedTargets: HTMLElement[] = [];
 let cloudPushDesktopGridFrame: number | null = null;
 
-const statusOptions: Array<{ v: PushStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'sent', l: '已发送' },
-    { v: 'pending', l: '待发送' },
-    { v: 'scheduled', l: '已计划' },
-    { v: 'failed', l: '失败' },
-    { v: 'cancelled', l: '已取消' }
+const statusOptions: Array<{ value: PushStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'sent', label: '已发送' },
+    { value: 'pending', label: '待发送' },
+    { value: 'scheduled', label: '已计划' },
+    { value: 'failed', label: '失败' },
+    { value: 'cancelled', label: '已取消' }
 ];
 
 const isFutureSchedule = (value?: string | null) => {
@@ -643,6 +644,7 @@ onUnmounted(() => {
             search-label="搜索推送"
             search-placeholder="搜索推送标题或内容..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -669,16 +671,21 @@ onUnmounted(() => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`cloud-push-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选推送状态"
+                    test-id="cloud-push-status-filter-tabs"
+                    option-test-id-prefix="cloud-push-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as PushStatusFilter"
+                />
             </template>
             <template #actions>
                 <Button data-testid="cloud-push-config-button" variant="outline" size="sm" class="h-8 text-xs" @click="goNotifyConfig"><Settings2 class="w-3.5 h-3.5 mr-1.5" /> 配置

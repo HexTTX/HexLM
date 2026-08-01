@@ -241,14 +241,14 @@ describe('AgentList', () => {
       expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
     )
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
-      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+      expect.arrayContaining(['w-auto', 'shrink-0', 'sm:w-auto', 'sm:overflow-visible'])
     )
     expect(wrapper.get('[data-testid="agent-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
     )
-    expect(wrapper.get('[data-testid="agent-status-filter-chip-pending"]').classes()).toEqual(
-      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
-    )
+    expect(wrapper.get('[data-testid="agent-status-filter-chip-pending"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="agent-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="agent-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     const desktopRows = wrapper.findAll('[data-testid="agent-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
@@ -346,7 +346,7 @@ describe('AgentList', () => {
       }
     })
 
-    await wrapper.get('[data-testid="agent-status-filter-chip-pending"]').trigger('click')
+    await wrapper.get('[data-testid="agent-status-filter-chip-pending"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents', {

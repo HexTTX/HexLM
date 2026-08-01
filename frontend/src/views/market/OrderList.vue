@@ -55,6 +55,7 @@
       search-label="搜索订单"
       search-placeholder="搜索订单号、用户名..."
       :disabled="!appStore.currentAppId"
+      filter-variant="tabs"
       mobile-inline-controls
     >
       <template #filters>
@@ -71,16 +72,21 @@
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-            <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-              {{ opt.l }}
+            <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
             </SelectItem>
           </SelectContent>
         </Select>
-        <button v-for="opt in statusOptions"
-          :key="opt.v" :data-testid="`order-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-          :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-          {{ opt.l }}
-        </button>
+        <FilterTabs
+          :model-value="statusFilter"
+          :options="statusOptions"
+          ariaLabel="筛选订单状态"
+          test-id="order-status-filter-tabs"
+          option-test-id-prefix="order-status-filter-chip"
+          class="hidden sm:inline-flex"
+          :disabled="!appStore.currentAppId"
+          @update:model-value="value => statusFilter = value as OrderStatusFilter"
+        />
       </template>
     </ListSearchToolbar>
 
@@ -250,6 +256,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import { useToast } from '@/composables/useToast';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -296,12 +303,12 @@ type QueryParams = Record<string, QueryParamValue>;
 
 // 筛选
 type OrderStatusFilter = 'all' | 'pending' | 'paid' | 'delivered' | 'refunding';
-const statusOptions: Array<{ v: OrderStatusFilter; l: string }> = [
-  { v: 'all', l: '全部' },
-  { v: 'pending', l: '待支付' },
-  { v: 'paid', l: '待发货' },
-  { v: 'delivered', l: '已发货' },
-  { v: 'refunding', l: '退款中' },
+const statusOptions: Array<{ value: OrderStatusFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'pending', label: '待支付' },
+  { value: 'paid', label: '待发货' },
+  { value: 'delivered', label: '已发货' },
+  { value: 'refunding', label: '退款中' },
 ];
 const searchQuery = ref('');
 const statusFilter = ref<OrderStatusFilter>('all');

@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -75,11 +76,11 @@ interface AgentAuditExportResponse {
     truncated: boolean;
     records: AgentAuditExportRecord[];
 }
-const statusOptions: Array<{ v: AuditStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'unused', l: '未使用' },
-    { v: 'used', l: '已使用' },
-    { v: 'expired', l: '已过期' },
+const statusOptions: Array<{ value: AuditStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'unused', label: '未使用' },
+    { value: 'used', label: '已使用' },
+    { value: 'expired', label: '已过期' },
 ];
 const statusFilter = ref<AuditStatusFilter>('all');
 
@@ -390,6 +391,7 @@ const showHelp = () => {
             search-label="搜索审计记录"
             search-placeholder="搜索卡密、代理商或订单号..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -406,16 +408,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`agent-audit-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选提卡状态"
+                    test-id="agent-audit-status-filter-tabs"
+                    option-test-id-prefix="agent-audit-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as AuditStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

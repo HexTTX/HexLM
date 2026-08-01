@@ -265,10 +265,8 @@ describe('PromotionList', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="promotion-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
@@ -278,11 +276,9 @@ describe('PromotionList', () => {
     expect(wrapper.get('label[for="promotion-status-filter"]').text()).toContain('筛选活动状态')
     expect(wrapper.get('[data-testid="promotion-status-filter-select"]').attributes('id')).toBe('promotion-status-filter-trigger')
     expect(wrapper.get('[data-testid="promotion-status-filter-select"]').attributes('aria-labelledby')).toBe('promotion-status-filter-label')
-    expect(wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="promotion-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="promotion-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
       params: { app_id: 'app-1' }
     })
@@ -384,7 +380,7 @@ describe('PromotionList', () => {
     })
 
     mockedApiGet.mockClear()
-    await wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').trigger('click')
+    await wrapper.get('[data-testid="promotion-status-filter-chip-draft"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('promotions', {
@@ -590,7 +586,7 @@ describe('PromotionList', () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
 
-    await buttonByText(wrapper, '进行中').trigger('click')
+    await wrapper.get('[data-testid="promotion-status-filter-chip-active"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('春季限时折扣')

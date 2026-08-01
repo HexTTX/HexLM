@@ -143,11 +143,8 @@ describe('UserListToolbar', () => {
     const mobileStatusContent = wrapper.getComponent(SelectContent)
     expect(mobileStatusContent.props('class')).toContain('min-w-0')
     expect(mobileStatusContent.props('class')).toContain('sm:min-w-32')
-    expect(wrapper.get('[data-testid="user-status-segmented-filters"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'sm:flex',
-      'border'
-    ]))
+    expect(wrapper.get('[data-testid="user-status-segmented-filters"]').classes()).toContain('hexlm-filter-tabs-list')
+    expect(wrapper.get('[data-testid="user-status-filter-chip-banned"]').attributes('role')).toBe('tab')
     expect(wrapper.find('[data-testid="list-search-filters"]').exists()).toBe(false)
     await mobileManageButton.trigger('click')
     appHeaderButtonByText('授权体系说明').click()

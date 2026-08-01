@@ -320,7 +320,7 @@ describe('AgentSupply', () => {
       expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
     )
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
-      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+      expect.arrayContaining(['w-auto', 'shrink-0', 'sm:w-auto', 'sm:overflow-visible'])
     )
     expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
@@ -328,9 +328,9 @@ describe('AgentSupply', () => {
     expect(wrapper.get('#agent-supply-status-filter-label').attributes('for')).toBe('agent-supply-status-filter')
     expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').attributes('id')).toBe('agent-supply-status-filter-trigger')
     expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').attributes('aria-labelledby')).toBe('agent-supply-status-filter-label')
-    expect(wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').classes()).toEqual(
-      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
-    )
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="agent-supply-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
   })
 
   it('uses compact expandable rows for desktop supply management', async () => {
@@ -400,7 +400,7 @@ describe('AgentSupply', () => {
       }
     })
 
-    await wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').trigger('click')
+    await wrapper.get('[data-testid="agent-supply-status-filter-chip-failed"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents/supply', {

@@ -308,21 +308,17 @@ describe('CloudConfig', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="cloud-config-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
       'shrink-0',
       'sm:hidden'
     ]))
-    expect(wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="cloud-config-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="cloud-config-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(searchInput(wrapper).attributes('placeholder')).toBe('搜索配置...')
     const rows = wrapper.findAll('[data-testid="cloud-config-row"]')
     expect(rows).toHaveLength(2)
@@ -480,11 +476,12 @@ describe('CloudConfig', () => {
     const wrapper = await mountCloudConfig()
 
     expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toBeUndefined()
-    expect(observers).toHaveLength(1)
-    expect(observers[0]!.observedElements).toHaveLength(3)
+    const gridObservers = observers.filter(observer => observer.observedElements.length === 3)
+    expect(gridObservers).toHaveLength(1)
+    const gridObserver = gridObservers[0]!
 
     controlsShareARow = true
-    observers[0]!.callback([], {} as ResizeObserver)
+    gridObserver.callback([], {} as ResizeObserver)
     await flushPromises()
 
     expect(wrapper.get('[data-testid="cloud-config-row"]').attributes('style')).toContain(
@@ -621,7 +618,7 @@ describe('CloudConfig', () => {
     expect(wrapper.text()).toContain('welcome.text')
     expect(wrapper.text()).not.toContain('feature.flag')
 
-    await wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').trigger('click')
+    await wrapper.get('[data-testid="cloud-config-status-filter-chip-active"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无配置项')

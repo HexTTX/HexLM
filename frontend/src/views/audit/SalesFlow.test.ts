@@ -193,10 +193,6 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
-function buttonsByText(wrapper: ReturnType<typeof mount>, text: string) {
-  return wrapper.findAll('button').filter(item => item.text().includes(text))
-}
-
 function teleportedButtonByText(text: string) {
   const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
   if (!button) throw new Error(`Teleported button not found: ${text}`)
@@ -397,8 +393,12 @@ describe('SalesFlow', () => {
 
     expect(wrapper.get('[data-testid="sales-flow-type-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
     expect(wrapper.get('[data-testid="sales-flow-date-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
-    expect(wrapper.get('[data-testid="sales-flow-type-filter-chip-card"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
-    expect(wrapper.get('[data-testid="sales-flow-date-filter-chip-week"]').classes()).toEqual(expect.arrayContaining(['hidden', 'sm:inline-flex']))
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-chip-card"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="sales-flow-type-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-chip-week"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="sales-flow-date-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
   })
 
   it('reloads admin records with keyword type date and page filters', async () => {
@@ -421,7 +421,7 @@ describe('SalesFlow', () => {
       }
     })
 
-    await buttonByText(wrapper, '卡密').trigger('click')
+    await wrapper.get('[data-testid="sales-flow-type-filter-chip-card"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/sales', {
@@ -432,7 +432,7 @@ describe('SalesFlow', () => {
       })
     })
 
-    await requireWrapper(buttonsByText(wrapper, '全部')[1], 'Date all button not found').trigger('click')
+    await wrapper.get('[data-testid="sales-flow-date-filter-chip-all"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/sales', {
@@ -481,7 +481,7 @@ describe('SalesFlow', () => {
     expect(wrapper.text()).toContain('代理采购')
 
     mockedApiGet.mockClear()
-    await buttonByText(wrapper, '已完成').trigger('click')
+    await wrapper.get('[data-testid="sales-flow-type-filter-chip-completed"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/agent/sales/records', {

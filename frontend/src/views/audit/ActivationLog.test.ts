@@ -140,12 +140,6 @@ function searchInput(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLInputElement>('#activation-search')
 }
 
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
-}
-
 function teleportedButtonByText(text: string) {
   const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
   if (!button) throw new Error(`Teleported button not found: ${text}`)
@@ -292,7 +286,10 @@ describe('ActivationLog', () => {
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toEqual(expect.arrayContaining(['xl:hidden', 'w-24', 'sm:w-20']))
-    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toEqual(expect.arrayContaining(['hidden', 'xl:inline-flex']))
+    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="activation-source-filter-chip-all"]').attributes('data-state')).toBe('active')
+    expect(wrapper.get('[data-testid="activation-source-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="activation-source-filter-tabs"]').element.parentElement?.classList.contains('xl:inline-flex')).toBe(true)
     expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
     expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')
   })
@@ -305,7 +302,7 @@ describe('ActivationLog', () => {
     const toolbar = wrapper.get('#activation-search').element.parentElement?.parentElement
     expect(toolbar?.classList.contains('sm:flex-nowrap')).toBe(true)
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('xl:hidden')
-    expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').classes()).toContain('xl:inline-flex')
+    expect(wrapper.get('[data-testid="activation-source-filter-tabs"]').element.parentElement?.classList.contains('xl:inline-flex')).toBe(true)
   })
 
   it('uses aligned activation cards on compact desktop while retaining the wide table', async () => {
@@ -343,7 +340,7 @@ describe('ActivationLog', () => {
       }
     })
 
-    await buttonByText(wrapper, '客户端').trigger('click')
+    await wrapper.get('[data-testid="activation-source-filter-chip-client"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('logs/activation', {

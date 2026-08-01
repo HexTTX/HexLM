@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { formatDateTime } from '@/utils/formatters';
 import { Calendar, Eye, History, RefreshCw, Search, Trash2, Users } from 'lucide-vue-next';
 
@@ -53,6 +53,12 @@ interface Emits {
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
+const historyFilterOptions = [
+    { value: 'all', label: '全部' },
+    { value: 'sent', label: '已发送' },
+    { value: 'scheduled', label: '待发送' },
+] as const satisfies readonly { value: HistoryFilter; label: string }[];
+
 const getCategoryLabel = (category: string) => {
     if (category === 'system') return '系统公告';
     if (category === 'user') return '用户公告';
@@ -97,23 +103,15 @@ const getTargetLabel = (target: string) => {
                     />
                 </div>
                 <div data-testid="announcement-history-filter-row" class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center">
-                    <div class="grid grid-cols-3 gap-1 border rounded-lg p-1 sm:flex sm:items-center sm:space-x-1">
-                        <button
-                            @click="emit('update:filter', 'all')"
-                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            全部
-                        </button>
-                        <button
-                            @click="emit('update:filter', 'sent')"
-                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'sent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            已发送
-                        </button>
-                        <button
-                            @click="emit('update:filter', 'scheduled')"
-                            :class="cn('px-2 py-1 text-xs font-medium rounded transition-colors sm:px-3', props.filter === 'scheduled' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                            待发送
-                        </button>
-                    </div>
+                    <FilterTabs
+                        :model-value="props.filter"
+                        :options="historyFilterOptions"
+                        ariaLabel="筛选公告历史"
+                        test-id="announcement-history-filter-tabs"
+                        option-test-id-prefix="announcement-history-filter-chip"
+                        list-class="grid w-full grid-cols-3 gap-1 sm:inline-flex sm:w-auto sm:gap-1"
+                        @update:model-value="value => emit('update:filter', value as HistoryFilter)"
+                    />
                     <Button variant="outline" size="sm" class="h-9 text-xs" :disabled="props.loading" @click="emit('refresh')">
                         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': props.loading }" />
                         刷新历史

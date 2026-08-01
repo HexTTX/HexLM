@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -132,10 +133,10 @@ const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
-const statusOptions: Array<{ v: StatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'active', l: '运行中' },
-    { v: 'inactive', l: '已停用' },
+const statusOptions: Array<{ value: StatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '运行中' },
+    { value: 'inactive', label: '已停用' },
 ];
 const statusFilter = ref<StatusFilter>('all');
 const expandedMobileFunctionId = ref<string | null>(null);
@@ -696,6 +697,7 @@ onUnmounted(() => {
             search-label="搜索函数"
             search-placeholder="搜索函数名称..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -722,16 +724,21 @@ onUnmounted(() => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`cloud-functions-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选函数状态"
+                    test-id="cloud-functions-status-filter-tabs"
+                    option-test-id-prefix="cloud-functions-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as StatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

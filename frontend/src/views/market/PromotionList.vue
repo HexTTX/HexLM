@@ -28,6 +28,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -97,12 +98,12 @@ const toggleMobilePromotion = (promotionId: string) => {
 };
 
 const isMobilePromotionExpanded = (promotionId: string) => expandedMobilePromotionId.value === promotionId;
-const statusOptions: Array<{ v: PromotionStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'active', l: '进行中' },
-    { v: 'draft', l: '草稿' },
-    { v: 'paused', l: '已暂停' },
-    { v: 'ended', l: '已结束' },
+const statusOptions: Array<{ value: PromotionStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '进行中' },
+    { value: 'draft', label: '草稿' },
+    { value: 'paused', label: '已暂停' },
+    { value: 'ended', label: '已结束' },
 ];
 
 const typeConfig: Record<PromotionType, { label: string; icon: Component; color: string; bg: string }> = {
@@ -644,6 +645,7 @@ const showHelp = () => {
             search-label="搜索促销活动"
             search-placeholder="搜索活动名称、描述或活动ID..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -660,16 +662,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`promotion-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选活动状态"
+                    test-id="promotion-status-filter-tabs"
+                    option-test-id-prefix="promotion-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as PromotionStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

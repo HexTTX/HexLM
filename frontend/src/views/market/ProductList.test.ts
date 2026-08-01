@@ -263,10 +263,8 @@ describe('ProductList', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="product-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
@@ -276,11 +274,9 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="product-status-filter"]').text()).toContain('筛选商品状态')
     expect(wrapper.get('[data-testid="product-status-filter-select"]').attributes('id')).toBe('product-status-filter-trigger')
     expect(wrapper.get('[data-testid="product-status-filter-select"]').attributes('aria-labelledby')).toBe('product-status-filter-label')
-    expect(wrapper.get('[data-testid="product-status-filter-chip-inactive"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="product-status-filter-chip-inactive"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="product-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="product-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
       params: { app_id: 'app-1' }
     })
@@ -361,7 +357,7 @@ describe('ProductList', () => {
     })
 
     mockedApiGet.mockClear()
-    await wrapper.get('[data-testid="product-status-filter-chip-inactive"]').trigger('click')
+    await wrapper.get('[data-testid="product-status-filter-chip-inactive"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
@@ -698,7 +694,7 @@ describe('ProductList', () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
-    await buttonByText(wrapper, '在售').trigger('click')
+    await wrapper.get('[data-testid="product-status-filter-chip-active"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('月卡套餐')

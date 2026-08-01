@@ -32,6 +32,7 @@ import { formatTime } from '@/utils/formatters';
 import type { Product, ProductType } from '@/types';
 import { productTypeConfig, productStatusConfig } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
 import api from '@/lib/axios';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
@@ -69,11 +70,11 @@ type QueryParams = Record<string, QueryParamValue>;
 
 const searchQuery = ref('');
 const statusFilter = ref<ProductStatusFilter>('all');
-const statusOptions: Array<{ v: ProductStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'active', l: '在售' },
-    { v: 'inactive', l: '下架' },
-    { v: 'soldout', l: '售罄' },
+const statusOptions: Array<{ value: ProductStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'active', label: '在售' },
+    { value: 'inactive', label: '下架' },
+    { value: 'soldout', label: '售罄' },
 ];
 const editDialogOpen = ref(false);
 const editingProduct = ref<Partial<Product>>({});
@@ -469,6 +470,7 @@ const showHelp = () => {
             search-label="搜索商品"
             search-placeholder="搜索商品名称..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -485,16 +487,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`product-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选商品状态"
+                    test-id="product-status-filter-tabs"
+                    option-test-id-prefix="product-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as ProductStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

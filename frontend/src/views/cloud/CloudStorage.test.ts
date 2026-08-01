@@ -322,10 +322,8 @@ describe('CloudStorage', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="cloud-storage-category-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
@@ -334,11 +332,9 @@ describe('CloudStorage', () => {
     ]))
     expect(wrapper.get('label[for="cloud-storage-category-filter"]').text()).toBe('筛选文件分类')
     expect(wrapper.get('[data-testid="cloud-storage-category-filter-select"]').attributes('aria-labelledby')).toBe('cloud-storage-category-filter-label')
-    expect(wrapper.get('[data-testid="cloud-storage-category-filter-chip-image"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="cloud-storage-category-filter-chip-image"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="cloud-storage-category-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="cloud-storage-category-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/storage', {
       params: {
         page: 1,
@@ -399,7 +395,7 @@ describe('CloudStorage', () => {
     expect(wrapper.text()).toContain('manual.pdf')
     expect(wrapper.text()).not.toContain('logo.png')
 
-    await wrapper.get('[data-testid="cloud-storage-category-filter-chip-image"]').trigger('click')
+    await wrapper.get('[data-testid="cloud-storage-category-filter-chip-image"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无云文件记录')
@@ -427,7 +423,7 @@ describe('CloudStorage', () => {
     ])
     const wrapper = await mountCloudStorage()
 
-    await wrapper.get('[data-testid="cloud-storage-category-filter-chip-other"]').trigger('click')
+    await wrapper.get('[data-testid="cloud-storage-category-filter-chip-other"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('legacy.log')

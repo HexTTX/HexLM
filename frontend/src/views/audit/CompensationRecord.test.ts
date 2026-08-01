@@ -391,9 +391,6 @@ describe('CompensationRecord', () => {
       'shrink-0',
       'gap-2',
       'sm:gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1',
       'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).not.toContain('w-full')
@@ -413,12 +410,9 @@ describe('CompensationRecord', () => {
       'shrink-0',
       'sm:hidden'
     ]))
-    expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
-    expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').classes()).not.toContain('rounded-full')
+    expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(wrapper.get('[data-testid="compensation-status-filters"]').classes()).toContain('[&::-webkit-scrollbar]:hidden')
     expect(wrapper.get('[data-testid="compensation-desktop-list"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
@@ -492,7 +486,7 @@ describe('CompensationRecord', () => {
       }
     })
 
-    await buttonByText(wrapper, '已通过').trigger('click')
+    await wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('compensations', {

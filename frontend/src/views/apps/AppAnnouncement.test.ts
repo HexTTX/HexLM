@@ -54,7 +54,7 @@ vi.mock('@/components/ui/dialog', () => ({
 vi.mock('@/components/ui/tabs', () => ({
   Tabs: { template: '<div v-bind="$attrs"><slot /></div>' },
   TabsContent: { template: '<section v-bind="$attrs"><slot /></section>' },
-  TabsList: { template: '<div v-bind="$attrs"><slot /></div>' },
+  TabsList: { template: '<div v-bind="$attrs"><span class="hexlm-tabs-indicator" /><slot /></div>' },
   TabsTrigger: { template: '<button type="button" v-bind="$attrs"><slot /></button>' }
 }))
 
@@ -440,13 +440,13 @@ describe('AppAnnouncement', () => {
   it('filters announcement history by sent and scheduled status', async () => {
     const wrapper = await mountAppAnnouncement()
 
-    await exactButtonByText(wrapper, '待发送').trigger('click')
+    await wrapper.get('[data-testid="announcement-history-filter-chip-scheduled"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('版本预告')
     expect(wrapper.text()).not.toContain('维护通知')
 
-    await exactButtonByText(wrapper, '已发送').trigger('click')
+    await wrapper.get('[data-testid="announcement-history-filter-chip-sent"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('维护通知')
@@ -659,6 +659,16 @@ describe('AppAnnouncement', () => {
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]'
     ]))
+    const historyFilterTabs = wrapper.get('[data-testid="announcement-history-filter-tabs"]')
+    expect(historyFilterTabs.classes()).toEqual(expect.arrayContaining([
+      'hexlm-filter-tabs-list',
+      'grid',
+      'w-full',
+      'grid-cols-3',
+      'sm:inline-flex',
+      'sm:w-auto'
+    ]))
+    expect(historyFilterTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
     expect(wrapper.get('[data-testid="announcement-history-card-layout"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:flex-row'
@@ -677,7 +687,7 @@ describe('AppAnnouncement', () => {
     expect(wrapper.get('[data-testid="announcement-history-time"]').classes()).toEqual(expect.arrayContaining(['order-3', 'col-span-2', 'sm:order-1', 'justify-center']))
 
     await inputByPlaceholder(wrapper, '搜索公告标题或内容...')!.setValue('历史')
-    await exactButtonByText(wrapper, '待发送').trigger('click')
+    await wrapper.get('[data-testid="announcement-history-filter-chip-scheduled"]').trigger('click')
     await wrapper.findAll('button').filter(item => item.text().trim() === '')[0]!.trigger('click')
 
     expect(wrapper.emitted('update:search')?.[0]).toEqual(['历史'])

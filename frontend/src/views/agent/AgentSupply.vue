@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -62,12 +63,12 @@ interface SupplyOrderParams {
     status?: SupplyOrderStatus;
     keyword?: string;
 }
-const statusOptions: Array<{ v: SupplyStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'pending', l: '待处理' },
-    { v: 'processing', l: '处理中' },
-    { v: 'completed', l: '已完成' },
-    { v: 'failed', l: '失败' },
+const statusOptions: Array<{ value: SupplyStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'pending', label: '待处理' },
+    { value: 'processing', label: '处理中' },
+    { value: 'completed', label: '已完成' },
+    { value: 'failed', label: '失败' },
 ];
 const statusFilter = ref<SupplyStatusFilter>('all');
 
@@ -488,6 +489,7 @@ const showHelp = () => {
             search-label="搜索供货订单"
             search-placeholder="搜索订单号、代理商或商品..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -504,16 +506,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" :data-testid="`agent-supply-status-filter-chip-${opt.v}`" @click="statusFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选供货状态"
+                    test-id="agent-supply-status-filter-tabs"
+                    option-test-id-prefix="agent-supply-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as SupplyStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

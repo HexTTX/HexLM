@@ -6,6 +6,7 @@ import { formatDateTime } from '@/utils/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import {
@@ -69,11 +70,11 @@ const loadError = ref('');
 
 const searchQuery = ref('');
 const statusFilter = ref<ResetStatusFilter>('all');
-const statusOptions: Array<{ v: ResetStatusFilter; l: string }> = [
-    { v: 'all', l: '全部' },
-    { v: 'pending', l: '待审核' },
-    { v: 'approved', l: '已通过' },
-    { v: 'rejected', l: '已拒绝' }
+const statusOptions: Array<{ value: ResetStatusFilter; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'pending', label: '待审核' },
+    { value: 'approved', label: '已通过' },
+    { value: 'rejected', label: '已拒绝' }
 ];
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const isRefreshing = ref(false);
@@ -281,6 +282,7 @@ const showHelp = () => {
             search-label="搜索重置申请"
             search-placeholder="搜索用户名、设备名称..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
         >
             <template #filters>
                 <Label id="reset-status-filter-label" for="reset-status-filter" class="sr-only">筛选换机状态</Label>
@@ -296,16 +298,21 @@ const showHelp = () => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" :class="['min-w-0', 'sm:min-w-32']">
-                        <SelectItem v-for="opt in statusOptions" :key="opt.v" :value="opt.v">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in statusOptions"
-                    :key="opt.v" @click="statusFilter = opt.v"
-                    :class="cn('hidden rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选换机状态"
+                    test-id="reset-status-filter-tabs"
+                    option-test-id-prefix="reset-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as ResetStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 

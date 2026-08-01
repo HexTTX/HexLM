@@ -317,10 +317,8 @@ describe('OrderList', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="order-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
@@ -330,11 +328,9 @@ describe('OrderList', () => {
     expect(wrapper.get('label[for="order-status-filter"]').text()).toContain('筛选订单状态')
     expect(wrapper.get('[data-testid="order-status-filter-select"]').attributes('id')).toBe('order-status-filter-trigger')
     expect(wrapper.get('[data-testid="order-status-filter-select"]').attributes('aria-labelledby')).toBe('order-status-filter-label')
-    expect(wrapper.get('[data-testid="order-status-filter-chip-paid"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="order-status-filter-chip-paid"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="order-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="order-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     const desktopRows = wrapper.findAll('[data-testid="order-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
@@ -407,7 +403,7 @@ describe('OrderList', () => {
     })
 
     mockedApiGet.mockClear()
-    await wrapper.get('[data-testid="order-status-filter-chip-paid"]').trigger('click')
+    await wrapper.get('[data-testid="order-status-filter-chip-paid"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/orders', {

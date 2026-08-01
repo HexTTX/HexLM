@@ -198,7 +198,7 @@ describe('AgentLedger', () => {
       expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
     )
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
-      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+      expect.arrayContaining(['w-auto', 'shrink-0', 'sm:w-auto', 'sm:overflow-visible'])
     )
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
@@ -206,9 +206,9 @@ describe('AgentLedger', () => {
     expect(wrapper.get('#agent-ledger-type-filter-label').attributes('for')).toBe('agent-ledger-type-filter')
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').attributes('id')).toBe('agent-ledger-type-filter-trigger')
     expect(wrapper.get('[data-testid="agent-ledger-type-filter-select"]').attributes('aria-labelledby')).toBe('agent-ledger-type-filter-label')
-    expect(wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').classes()).toEqual(
-      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
-    )
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="agent-ledger-type-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
 
     await wrapper.get('[data-testid="agent-ledger-desktop-row"]').trigger('click')
     expect(wrapper.get('[data-testid="agent-ledger-desktop-details"]').text()).toContain('后台充值')
@@ -287,7 +287,7 @@ describe('AgentLedger', () => {
       },
     })
 
-    await wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').trigger('click')
+    await wrapper.get('[data-testid="agent-ledger-type-filter-chip-consume"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/agents/ledger', {

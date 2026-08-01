@@ -159,6 +159,34 @@ describe('ListSearchToolbar', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).not.toContain('py-0.5')
   })
 
+  it('keeps mobile inline tabs filters separated without restoring the border shell', () => {
+    const wrapper = mount(ListSearchToolbar, {
+      props: {
+        modelValue: '',
+        searchId: 'inline-tabs-search',
+        searchLabel: '同排标签搜索',
+        searchPlaceholder: '输入关键词',
+        filterVariant: 'tabs',
+        mobileInlineControls: true
+      },
+      slots: {
+        filters: '<button>全部</button><button>正常</button>',
+        actions: '<button data-testid="mobile-manage">管理</button>'
+      }
+    })
+
+    const filters = wrapper.get('[data-testid="list-search-filters"]')
+    expect(filters.classes()).toEqual(expect.arrayContaining([
+      'w-auto',
+      'shrink-0',
+      'gap-2',
+      'sm:overflow-visible'
+    ]))
+    expect(filters.classes()).not.toContain('border')
+    expect(filters.classes()).not.toContain('rounded-lg')
+    expect(wrapper.find('[data-testid="mobile-manage"]').exists()).toBe(true)
+  })
+
   it('keeps desktop actions as direct toolbar items instead of table-grid children', () => {
     const wrapper = mount(ListSearchToolbar, {
       props: {

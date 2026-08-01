@@ -249,7 +249,7 @@ describe('AgentAudit', () => {
       expect.arrayContaining(['flex-1', 'sm:min-w-[220px]'])
     )
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
-      expect.arrayContaining(['w-auto', 'shrink-0', 'gap-2', 'sm:rounded-lg', 'sm:border', 'sm:p-1'])
+      expect.arrayContaining(['w-auto', 'shrink-0', 'sm:w-auto', 'sm:overflow-visible'])
     )
     expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
@@ -257,9 +257,9 @@ describe('AgentAudit', () => {
     expect(wrapper.get('#agent-audit-status-filter-label').attributes('for')).toBe('agent-audit-status-filter')
     expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').attributes('id')).toBe('agent-audit-status-filter-trigger')
     expect(wrapper.get('[data-testid="agent-audit-status-filter-select"]').attributes('aria-labelledby')).toBe('agent-audit-status-filter-label')
-    expect(wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').classes()).toEqual(
-      expect.arrayContaining(['hidden', 'rounded', 'sm:inline-flex'])
-    )
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="agent-audit-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
   })
 
   it('reloads audit records with keyword and status filters', async () => {
@@ -277,7 +277,7 @@ describe('AgentAudit', () => {
       }
     })
 
-    await wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').trigger('click')
+    await wrapper.get('[data-testid="agent-audit-status-filter-chip-expired"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('agents/audit', {
@@ -376,7 +376,7 @@ describe('AgentAudit', () => {
     setupAppStore()
     const wrapper = await mountAgentAudit()
 
-    await wrapper.get('[data-testid="agent-audit-status-filter-chip-used"]').trigger('click')
+    await wrapper.get('[data-testid="agent-audit-status-filter-chip-used"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
     mockedApiGet.mockClear()
 

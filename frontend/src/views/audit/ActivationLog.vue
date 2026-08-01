@@ -18,7 +18,6 @@ import {
     CreditCard, MapPin, Lightbulb, HelpCircle,
     ChevronDown, ChevronLeft, ChevronRight, RefreshCw, XCircle
 } from 'lucide-vue-next';
-import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
@@ -28,6 +27,7 @@ import { getErrorMessage } from '@/utils/errors';
 import { getActivationSourceLabel, getCardTypeLabel } from '@/utils/displayLabels';
 import { collectPagedCsvRows, downloadCsv } from '@/utils/pagedCsvExport';
 import api from '@/lib/axios';
+import FilterTabs from '@/components/FilterTabs.vue';
 
 const toast = useToast();
 const appStore = useAppStore();
@@ -75,14 +75,14 @@ const total = ref(0);
 const searchQuery = ref('');
 const sourceFilter = ref('all');
 const sourceOptions = [
-    { v: 'all', l: '全部' },
-    { v: 'admin', l: '后台' },
-    { v: 'shop', l: '商城' },
-    { v: 'client', l: '客户端' },
-    { v: 'payment_callback', l: '支付回调' },
-    { v: 'auto_deliver', l: '自动发货' },
-    { v: 'manual', l: '手动激活' },
-    { v: 'card', l: '卡密激活' },
+    { value: 'all', label: '全部' },
+    { value: 'admin', label: '后台' },
+    { value: 'shop', label: '商城' },
+    { value: 'client', label: '客户端' },
+    { value: 'payment_callback', label: '支付回调' },
+    { value: 'auto_deliver', label: '自动发货' },
+    { value: 'manual', label: '手动激活' },
+    { value: 'card', label: '卡密激活' },
 ];
 
 
@@ -268,7 +268,7 @@ onMounted(() => {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto xl:rounded-lg xl:border xl:p-1">
+            <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto">
                 <label id="activation-source-filter-label" for="activation-source-filter" class="sr-only">筛选激活来源</label>
                 <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
@@ -281,16 +281,21 @@ onMounted(() => {
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" class="min-w-32" data-testid="activation-source-filter-content">
-                        <SelectItem v-for="opt in sourceOptions" :key="opt.v" :value="opt.v" class="whitespace-nowrap" :data-testid="`activation-source-filter-option-${opt.v}`">
-                            {{ opt.l }}
+                        <SelectItem v-for="opt in sourceOptions" :key="opt.value" :value="opt.value" class="whitespace-nowrap" :data-testid="`activation-source-filter-option-${opt.value}`">
+                            {{ opt.label }}
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button v-for="opt in sourceOptions"
-                    :key="opt.v" :data-testid="`activation-source-filter-chip-${opt.v}`" @click="sourceFilter = opt.v"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors xl:inline-flex xl:items-center', sourceFilter === opt.v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')">
-                    {{ opt.l }}
-                </button>
+                <FilterTabs
+                    :model-value="sourceFilter"
+                    :options="sourceOptions"
+                    ariaLabel="筛选激活来源"
+                    test-id="activation-source-filter-tabs"
+                    option-test-id-prefix="activation-source-filter-chip"
+                    class="hidden xl:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => sourceFilter = value"
+                />
             </div>
         </div>
 

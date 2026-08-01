@@ -284,21 +284,17 @@ describe('CloudFunctions', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(expect.arrayContaining([
       'w-auto',
       'shrink-0',
-      'gap-2',
-      'sm:rounded-lg',
-      'sm:border',
-      'sm:p-1'
+      'sm:w-auto',
+      'sm:overflow-visible'
     ]))
     expect(wrapper.get('[data-testid="cloud-functions-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
       'shrink-0',
       'sm:hidden'
     ]))
-    expect(wrapper.get('[data-testid="cloud-functions-status-filter-chip-active"]').classes()).toEqual(expect.arrayContaining([
-      'hidden',
-      'rounded',
-      'sm:inline-flex'
-    ]))
+    expect(wrapper.get('[data-testid="cloud-functions-status-filter-chip-active"]').attributes('role')).toBe('tab')
+    expect(wrapper.get('[data-testid="cloud-functions-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
+    expect(wrapper.get('[data-testid="cloud-functions-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/functions', {
       params: {
         page: 1,
@@ -525,7 +521,7 @@ describe('CloudFunctions', () => {
     expect(wrapper.text()).toContain('nightlyJob')
     expect(wrapper.text()).not.toContain('syncUser')
 
-    await wrapper.get('[data-testid="cloud-functions-status-filter-chip-active"]').trigger('click')
+    await wrapper.get('[data-testid="cloud-functions-status-filter-chip-active"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(wrapper.text()).toContain('暂无云函数')

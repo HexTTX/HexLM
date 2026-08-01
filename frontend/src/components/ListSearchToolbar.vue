@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
     searchPlaceholder: string;
     mobileSearchPlaceholder?: string;
     disabled?: boolean;
-    filterVariant?: 'segmented' | 'chips';
+    filterVariant?: 'segmented' | 'chips' | 'tabs';
     mobileInlineControls?: boolean;
 }>(), {
     disabled: false,
@@ -57,6 +57,15 @@ const searchFieldClasses = computed(() => [
 ]);
 
 const filterClasses = computed(() => {
+    if (props.filterVariant === 'tabs') {
+        return [
+            'flex items-center gap-2',
+            props.mobileInlineControls
+                ? 'w-auto shrink-0 sm:w-auto sm:overflow-visible'
+                : 'w-full sm:w-auto',
+        ];
+    }
+
     if (props.filterVariant === 'chips') {
         return [
             'flex items-center',

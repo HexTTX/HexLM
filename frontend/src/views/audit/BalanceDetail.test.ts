@@ -159,12 +159,6 @@ function searchInput(wrapper: ReturnType<typeof mount>) {
   return wrapper.get<HTMLInputElement>('#balance-search')
 }
 
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) throw new Error(`Button not found: ${text}`)
-  return button
-}
-
 function teleportedButtonByText(text: string) {
   const button = Array.from(document.body.querySelectorAll('button')).find(item => item.textContent?.includes(text))
   if (!button) throw new Error(`Teleported button not found: ${text}`)
@@ -256,7 +250,7 @@ describe('BalanceDetail', () => {
       }
     })
 
-    await buttonByText(wrapper, '扣除').trigger('click')
+    await wrapper.get('[data-testid="balance-type-filter-chip-deduct"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/logs/balance', {
@@ -284,7 +278,7 @@ describe('BalanceDetail', () => {
     expect(wrapper.text()).toContain('购买月卡套餐')
 
     mockedApiGet.mockClear()
-    await buttonByText(wrapper, '支出').trigger('click')
+    await wrapper.get('[data-testid="balance-type-filter-chip-expense"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenLastCalledWith('/agent/balance/records', {

@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -293,7 +294,7 @@ const syncCloudConfigDesktopGrid = () => {
         const statusWidth = 72;
         const informationWidth = toolbarMidpoint - typeWidth;
         const actionsWidth = listRect.width - toolbarMidpoint - statusWidth;
-        if (informationWidth < 420 || actionsWidth < 96) {
+        if (informationWidth < 420 || actionsWidth < 88) {
             return;
         }
 
@@ -583,6 +584,7 @@ onUnmounted(() => {
             search-placeholder="搜索配置键名或描述..."
             mobile-search-placeholder="搜索配置..."
             :disabled="!appStore.currentAppId"
+            filter-variant="tabs"
             mobile-inline-controls
         >
             <template #filters>
@@ -614,15 +616,16 @@ onUnmounted(() => {
                         </SelectItem>
                     </SelectContent>
                 </Select>
-                <button
-                    v-for="option in statusOptions"
-                    :key="option.value"
-                    :data-testid="`cloud-config-status-filter-chip-${option.value}`"
-                    @click="statusFilter = option.value"
-                    :class="cn('hidden shrink-0 rounded px-3 py-1 text-xs font-medium transition-colors sm:inline-flex sm:items-center', statusFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')"
-                >
-                    {{ option.label }}
-                </button>
+                <FilterTabs
+                    :model-value="statusFilter"
+                    :options="statusOptions"
+                    ariaLabel="筛选配置状态"
+                    test-id="cloud-config-status-filter-tabs"
+                    option-test-id-prefix="cloud-config-status-filter-chip"
+                    class="hidden sm:inline-flex"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="value => statusFilter = value as ConfigStatusFilter"
+                />
             </template>
         </ListSearchToolbar>
 
