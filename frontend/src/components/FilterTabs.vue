@@ -15,6 +15,7 @@ const props = withDefaults(defineProps<{
     testId?: string;
     optionTestIdPrefix?: string;
     listClass?: HTMLAttributes['class'];
+    triggerClass?: HTMLAttributes['class'];
     disabled?: boolean;
     class?: HTMLAttributes['class'];
 }>(), {
@@ -48,6 +49,7 @@ const handleTriggerClick = (event: MouseEvent, value: string) => {
                 :key="option.value"
                 :value="option.value"
                 :disabled="props.disabled"
+                :class="props.triggerClass"
                 :data-testid="props.optionTestIdPrefix ? `${props.optionTestIdPrefix}-${option.value}` : undefined"
                 @click="handleTriggerClick($event, option.value)"
             >

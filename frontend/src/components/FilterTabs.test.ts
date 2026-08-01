@@ -97,4 +97,27 @@ describe('FilterTabs', () => {
 
     expect(wrapper.get('[role="tab"]').attributes('disabled')).toBeDefined()
   })
+
+  it('forwards compact trigger classes to every option', () => {
+    const wrapper = mount(FilterTabs, {
+      props: {
+        modelValue: 'all',
+        options: [
+          { value: 'all', label: '全部' },
+          { value: 'active', label: '正常' },
+        ],
+        ariaLabel: '筛选状态',
+        triggerClass: 'px-2 py-0.5 text-[11px]',
+      },
+    })
+
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2)
+    for (const trigger of wrapper.findAll('[role="tab"]')) {
+      expect(trigger.classes()).toEqual(expect.arrayContaining([
+        'px-2',
+        'py-0.5',
+        'text-[11px]',
+      ]))
+    }
+  })
 })

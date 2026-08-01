@@ -21,6 +21,7 @@ import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTime
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { getErrorMessage } from '@/utils/errors';
 
 const DashboardEChart = defineAsyncComponent(() => import('./components/DashboardEChart.vue'));
@@ -136,6 +137,11 @@ const periods = [
     { value: '24h', label: '24H' },
     { value: '7d', label: '7D' },
     { value: '30d', label: '30D' }
+] as const;
+
+const regionScopeOptions = [
+    { value: 'domestic', label: '国内' },
+    { value: 'international', label: '海外' },
 ] as const;
 
 const PERIOD_STORAGE_KEY = 'dashboard_selected_period';
@@ -1018,22 +1024,16 @@ const handleDeleteApp = async () => {
                                 <button v-if="selectedProvince" @click="selectedProvince = null"
                                     class="text-xs text-primary hover:underline">← 返回全国</button>
                             </div>
-                            <div data-testid="dashboard-region-scope" class="flex flex-wrap items-center gap-1 rounded-md bg-muted p-0.5">
-                                <button @click="regionScope = 'domestic'; selectedProvince = null"
-                                    :class="cn(
-                                        'px-2 py-0.5 text-[11px] font-medium rounded transition-all',
-                                        regionScope === 'domestic'
-                                            ? 'bg-primary text-primary-foreground shadow-sm'
-                                            : 'text-muted-foreground hover:text-foreground'
-                                    )">国内</button>
-                                <button @click="regionScope = 'international'; selectedProvince = null"
-                                    :class="cn(
-                                        'px-2 py-0.5 text-[11px] font-medium rounded transition-all',
-                                        regionScope === 'international'
-                                            ? 'bg-primary text-primary-foreground shadow-sm'
-                                            : 'text-muted-foreground hover:text-foreground'
-                                    )">海外</button>
-                            </div>
+                            <FilterTabs
+                                :model-value="regionScope"
+                                :options="regionScopeOptions"
+                                ariaLabel="筛选地区范围"
+                                test-id="dashboard-region-scope"
+                                option-test-id-prefix="dashboard-region-scope-tab"
+                                list-class="flex-wrap gap-1 rounded-md"
+                                trigger-class="px-2 py-0.5 text-[11px]"
+                                @update:model-value="value => { regionScope = value as 'domestic' | 'international'; selectedProvince = null }"
+                            />
                         </div>
                         <div v-if="regionLoading" class="flex items-center justify-center py-6 text-muted-foreground">
                             <Loader2 class="w-4 h-4 animate-spin" />
@@ -1240,18 +1240,16 @@ const handleDeleteApp = async () => {
                                     <TrendingUp class="w-4 h-4 text-muted-foreground" />
                                     <span class="text-sm font-bold">请求趋势</span>
                                 </div>
-                                <div class="flex items-center gap-1 rounded-lg bg-muted p-0.5">
-                                    <button v-for="p in periods" :key="p.value"
-                                        @click="selectedPeriod = p.value"
-                                        :class="cn(
-                                            'px-2 py-0.5 text-xs font-medium rounded-md transition-all',
-                                            selectedPeriod === p.value
-                                                ? 'bg-primary text-primary-foreground shadow-sm'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        )">
-                                        {{ p.label }}
-                                    </button>
-                                </div>
+                                <FilterTabs
+                                    :model-value="selectedPeriod"
+                                    :options="periods"
+                                    ariaLabel="筛选请求趋势时间范围"
+                                    test-id="dashboard-period-tabs"
+                                    option-test-id-prefix="dashboard-period-tab"
+                                    list-class="gap-1 rounded-lg"
+                                    trigger-class="px-2 py-0.5 text-xs"
+                                    @update:model-value="value => selectedPeriod = value"
+                                />
                             </div>
 
                             <div v-if="checkedAppIdsArray.length === 0"

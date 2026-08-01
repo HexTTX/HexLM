@@ -358,6 +358,44 @@ describe('DashboardOverview', () => {
     expect(wrapper.get('[data-testid="dashboard-app-actions-transition-app-active"]').classes()).toContain('max-sm:flex-wrap')
   })
 
+  it('uses shared filter tabs for region and period controls', async () => {
+    setUser('admin')
+    const observerCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
+    const wrapper = await mountDashboard()
+    observerCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    const regionTabs = wrapper.get('[data-testid="dashboard-region-scope"]')
+    const periodTabs = wrapper.get('[data-testid="dashboard-period-tabs"]')
+    expect(regionTabs.classes()).toContain('hexlm-filter-tabs-list')
+    expect(periodTabs.classes()).toContain('hexlm-filter-tabs-list')
+    expect(regionTabs.findAll('.hexlm-tabs-indicator')).toHaveLength(1)
+    expect(periodTabs.findAll('.hexlm-tabs-indicator')).toHaveLength(1)
+    expect(regionTabs.findAll('[role="tab"]')).toHaveLength(2)
+    expect(periodTabs.findAll('[role="tab"]')).toHaveLength(5)
+    expect(regionTabs.get('[data-testid="dashboard-region-scope-tab-domestic"]').attributes('data-state')).toBe('active')
+    expect(periodTabs.get('[data-testid="dashboard-period-tab-24h"]').attributes('data-state')).toBe('active')
+
+    await regionTabs.get('[data-testid="dashboard-region-scope-tab-international"]').trigger('click')
+    await flushPromises()
+
+    const regionCalls = mockedApiGet.mock.calls.filter(
+      ([url]) => typeof url === 'string' && url.includes('/dashboard/region-distribution')
+    )
+    expect(regionCalls[regionCalls.length - 1]?.[1]).toEqual(expect.objectContaining({
+      params: expect.objectContaining({ scope: 'international' })
+    }))
+  })
+
   it('keeps all dashboard overview sections in the desktop xl grid', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
