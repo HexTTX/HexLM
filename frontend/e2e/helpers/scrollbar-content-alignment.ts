@@ -40,6 +40,7 @@ export async function mockScrollbarContentAlignmentApi(page: Page, role: 'admin'
           cloud_enabled: true,
           market_enabled: true,
           login_mode: 'account,card',
+          promotion_enabled: true,
           status: 'active',
         },
       })
