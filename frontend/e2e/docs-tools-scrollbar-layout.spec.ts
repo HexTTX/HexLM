@@ -44,15 +44,13 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('aligns API debugging request cards with the request section boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns API debugging request cards with their scroll pane boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
 
-  const requestSection = page.getByTestId('docs-tools-request-section')
   const scrollPane = page.getByTestId('docs-tools-content-scroll')
   const contentCard = scrollPane.locator('.app-content-panel').first()
-  await expect(requestSection).toBeVisible()
   await expect(scrollPane).toBeVisible()
   await expect(contentCard).toBeVisible()
 
@@ -63,16 +61,40 @@ test('aligns API debugging request cards with the request section boundary when 
 
   await expect.poll(() => scrollPane.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
   await expect.poll(async () => {
-    const [sectionBox, cardBox, borderRight] = await Promise.all([
-      requestSection.boundingBox(),
+    const [paneBox, cardBox, paddingRight] = await Promise.all([
+      scrollPane.boundingBox(),
       contentCard.boundingBox(),
-      requestSection.evaluate(element => Number.parseFloat(getComputedStyle(element).borderRightWidth)),
+      scrollPane.evaluate(element => Number.parseFloat(getComputedStyle(element).paddingRight)),
     ])
 
-    expect(sectionBox).not.toBeNull()
+    expect(paneBox).not.toBeNull()
     expect(cardBox).not.toBeNull()
-    const expectedContentRight = (sectionBox?.x ?? 0) + (sectionBox?.width ?? 0) - borderRight
+    const expectedContentRight = (paneBox?.x ?? 0) + (paneBox?.width ?? 0) - paddingRight
     const contentRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
     return Math.abs(expectedContentRight - contentRight)
+  }).toBeLessThanOrEqual(0.5)
+})
+
+test('aligns the request history card with the desktop toolbar boundary', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 1566, height: 708 })
+  await page.goto('/docs/tools')
+
+  const headerActions = page.locator('#page-header-actions')
+  const historyCard = page.getByTestId('docs-history-card')
+  await expect(headerActions).toBeVisible()
+  await expect(historyCard).toBeVisible()
+
+  await expect.poll(async () => {
+    const [headerBox, cardBox] = await Promise.all([
+      headerActions.boundingBox(),
+      historyCard.boundingBox(),
+    ])
+
+    expect(headerBox).not.toBeNull()
+    expect(cardBox).not.toBeNull()
+    const headerRight = (headerBox?.x ?? 0) + (headerBox?.width ?? 0)
+    const cardRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
+    return Math.abs(headerRight - cardRight)
   }).toBeLessThanOrEqual(0.5)
 })

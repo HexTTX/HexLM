@@ -1556,7 +1556,7 @@ onUnmounted(() => {
 
         <!-- 左侧请求区 -->
         <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
-            <div :ref="docsToolsScrollbarAlignment.setScrollContainer" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible p-3 md:overflow-y-auto md:py-4 md:pl-4 md:pr-0">
+            <div :ref="docsToolsScrollbarAlignment.setScrollContainer" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible p-3 md:overflow-y-auto md:p-4">
                 <div :ref="docsToolsScrollbarAlignment.setContentContainer" data-testid="docs-tools-content" class="min-w-0 space-y-4">
                 <DocsRequestEditorPanel
                     v-model:selected-method="selectedMethod"

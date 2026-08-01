@@ -231,9 +231,7 @@ describe('DocsTools', () => {
     ]))
     expect(wrapper.get('[data-testid="docs-tools-content-scroll"]').classes()).toEqual(expect.arrayContaining([
       'p-3',
-      'md:py-4',
-      'md:pl-4',
-      'md:pr-0'
+      'md:p-4'
     ]))
     expect(wrapper.get('[data-testid="docs-request-path-row"]').classes()).toEqual(expect.arrayContaining([
       'grid',
@@ -271,7 +269,7 @@ describe('DocsTools', () => {
       'mr-5',
       'mb-3',
       'md:ml-4',
-      'md:mr-6',
+      'md:mr-4',
       'md:mt-4',
       'md:mb-4'
     ]))
