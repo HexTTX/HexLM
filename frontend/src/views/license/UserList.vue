@@ -29,6 +29,7 @@ import UserListToolbar from './components/UserListToolbar.vue';
 import UserResetPasswordDialog from './components/UserResetPasswordDialog.vue';
 import { useAppStore } from '@/stores/app';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
@@ -40,6 +41,7 @@ import { takeAdminRoutePrefetch } from '@/lib/adminRoutePrefetch';
 
 const toast = useToast();
 const appStore = useAppStore();
+const licenseUserScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
 
@@ -811,7 +813,8 @@ const exportUsers = async () => {
 </script>
 
 <template>
-    <div data-testid="license-user-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="licenseUserScrollbarAlignment.setScrollContainer" data-testid="license-user-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="licenseUserScrollbarAlignment.setContentContainer" data-testid="license-user-content" class="space-y-3 md:space-y-4">
 
         <UserListToolbar
             v-model:search-query="searchQuery"
@@ -893,6 +896,7 @@ const exportUsers = async () => {
                     <ChevronRight class="w-4 h-4" />
                 </Button>
             </div>
+        </div>
         </div>
     </div>
 
