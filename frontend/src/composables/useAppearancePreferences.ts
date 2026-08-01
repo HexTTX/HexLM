@@ -106,6 +106,56 @@ function setDocumentBackgroundImage(value: string | null): void {
   document.documentElement.style.setProperty('--appearance-background-image', value ?? 'none')
 }
 
+function setDocumentBackgroundState(value: 'pending' | 'ready' | null): void {
+  if (typeof document === 'undefined') return
+  if (value) {
+    document.documentElement.dataset.appearanceBackground = value
+  } else {
+    delete document.documentElement.dataset.appearanceBackground
+  }
+}
+
+function setDocumentBackgroundPending(): void {
+  setDocumentBackgroundState('pending')
+}
+
+function clearDocumentBackground(): void {
+  setDocumentBackgroundImage(null)
+  setDocumentBackgroundState(null)
+}
+
+function waitForBackgroundImage(value: string): Promise<boolean> {
+  if (typeof Image === 'undefined') return Promise.resolve(true)
+
+  return new Promise(resolve => {
+    const image = new Image()
+    let settled = false
+    const finish = (loaded: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(loaded)
+    }
+    const reveal = () => {
+      if (typeof image.decode === 'function') {
+        void image.decode().then(() => finish(true), () => finish(true))
+      } else {
+        finish(true)
+      }
+    }
+
+    image.onload = reveal
+    image.onerror = () => finish(false)
+    image.src = value
+    if (image.complete) {
+      if (image.naturalWidth > 0) {
+        reveal()
+      } else {
+        finish(false)
+      }
+    }
+  })
+}
+
 function revokeObjectUrl(value: string | null): void {
   if (!value || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return
   URL.revokeObjectURL(value)
@@ -141,24 +191,38 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
   const preferences = ref<AppearancePreferences>(readStoredPreferences(resolvedSurface.value))
   const backgroundPreviewUrl = ref<string | null>(null)
   let activeObjectUrl: string | null = null
+  let backgroundRequest = 0
 
   const applyBackgroundSource = async (source: BackgroundSource): Promise<void> => {
+    const request = ++backgroundRequest
     revokeObjectUrl(activeObjectUrl)
     activeObjectUrl = null
     backgroundPreviewUrl.value = null
 
     if (source.kind === 'none') {
-      setDocumentBackgroundImage(null)
+      clearDocumentBackground()
       return
     }
 
     if (source.kind === 'url') {
       backgroundPreviewUrl.value = source.url
       setDocumentBackgroundImage(`url(${JSON.stringify(source.url)})`)
+      setDocumentBackgroundPending()
+      const loaded = await waitForBackgroundImage(source.url)
+      if (request !== backgroundRequest) return
+
+      if (loaded) {
+        setDocumentBackgroundState('ready')
+      } else {
+        clearDocumentBackground()
+      }
       return
     }
 
+    setDocumentBackgroundPending()
     const asset = await readBackgroundAsset(source.assetId)
+    if (request !== backgroundRequest) return
+
     if (!asset) {
       if (preferences.value.background.kind === 'local' && preferences.value.background.assetId === source.assetId) {
         preferences.value = normalizeAppearancePreferences({
@@ -168,13 +232,26 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
         persistPreferences(resolvedSurface.value, preferences.value)
         applyPreferencesToDocument(preferences.value)
       }
-      setDocumentBackgroundImage(null)
+      clearDocumentBackground()
       return
     }
 
     activeObjectUrl = createObjectUrl(asset.blob)
     backgroundPreviewUrl.value = activeObjectUrl
-    setDocumentBackgroundImage(activeObjectUrl ? `url(${JSON.stringify(activeObjectUrl)})` : null)
+    if (!activeObjectUrl) {
+      clearDocumentBackground()
+      return
+    }
+
+    setDocumentBackgroundImage(`url(${JSON.stringify(activeObjectUrl)})`)
+    const loaded = await waitForBackgroundImage(activeObjectUrl)
+    if (request !== backgroundRequest) return
+
+    if (loaded) {
+      setDocumentBackgroundState('ready')
+    } else {
+      clearDocumentBackground()
+    }
   }
 
   const update = (next: AppearancePreferences) => {

@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const indexPath = resolve(process.cwd(), 'index.html')
+
+class DeferredImage {
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  private value = ''
+
+  set src(value: string) {
+    this.value = value
+  }
+
+  get src(): string {
+    return this.value
+  }
+}
+
+let images: DeferredImage[] = []
+
+function runFirstPaintBootstrap(path: string): boolean {
+  window.history.replaceState(null, '', path)
+
+  const source = readFileSync(indexPath, 'utf8')
+  const script = source.match(/<script data-appearance-bootstrap>([\s\S]*?)<\/script>/)?.[1]
+  if (!script) return false
+
+  new Function(script)()
+  return true
+}
+
+describe('appearance first-paint bootstrap', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-appearance-background')
+    document.documentElement.style.removeProperty('--appearance-background-image')
+    images = []
+    vi.stubGlobal('Image', class extends DeferredImage {
+      constructor() {
+        super()
+        images.push(this)
+      }
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['/dashboard/overview', 'admin', 'https://example.com/admin-wallpaper.jpg'],
+    ['/agent-portal/dashboard', 'agent', 'https://example.com/agent-wallpaper.jpg'],
+  ])('waits for the %s background image before revealing the application shell', (path, surface, url) => {
+    localStorage.setItem(`hexlm-appearance:${surface}`, JSON.stringify({
+      background: { kind: 'url', url },
+    }))
+
+    expect(runFirstPaintBootstrap(path)).toBe(true)
+    expect(document.documentElement.dataset.appearanceBackground).toBe('pending')
+    expect(document.documentElement.style.getPropertyValue('--appearance-background-image')).toBe(`url(${JSON.stringify(url)})`)
+    expect(images).toHaveLength(1)
+
+    images[0]!.onload?.()
+
+    expect(document.documentElement.dataset.appearanceBackground).toBe('ready')
+  })
+
+  it('marks a local background as pending before the application mounts', () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
+      background: { kind: 'local', assetId: 'wallpaper-asset' },
+    }))
+
+    expect(runFirstPaintBootstrap('/dashboard/overview')).toBe(true)
+    expect(document.documentElement.dataset.appearanceBackground).toBe('pending')
+  })
+})

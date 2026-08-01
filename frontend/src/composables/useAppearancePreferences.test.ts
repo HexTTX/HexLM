@@ -1,14 +1,42 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_APPEARANCE_PREFERENCES,
   normalizeAppearancePreferences,
   useAppearancePreferences,
 } from './useAppearancePreferences'
 
+class DeferredImage {
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  private value = ''
+
+  set src(value: string) {
+    this.value = value
+  }
+
+  get src(): string {
+    return this.value
+  }
+}
+
+let images: DeferredImage[] = []
+
 describe('useAppearancePreferences', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.removeAttribute('style')
+    document.documentElement.removeAttribute('data-appearance-background')
+    images = []
+    vi.stubGlobal('Image', class extends DeferredImage {
+      constructor() {
+        super()
+        images.push(this)
+      }
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('provides a stable no-background default', () => {
@@ -59,7 +87,7 @@ describe('useAppearancePreferences', () => {
     expect(document.documentElement.style.getPropertyValue('--appearance-font-family')).toContain('Inter')
   })
 
-  it('exposes the restored remote background as a preview URL', () => {
+  it('reveals a restored remote background only after its image loads', async () => {
     localStorage.setItem('hexlm-appearance:admin', JSON.stringify({
       background: { kind: 'url', url: 'https://example.com/wallpaper.jpg' },
       fontFamily: 'system',
@@ -70,6 +98,13 @@ describe('useAppearancePreferences', () => {
     const preferences = useAppearancePreferences('admin')
 
     expect(preferences.backgroundPreviewUrl.value).toBe('https://example.com/wallpaper.jpg')
+    expect(document.documentElement.dataset.appearanceBackground).toBe('pending')
+    expect(images).toHaveLength(1)
+
+    images[0]!.onload?.()
+    await Promise.resolve()
+
+    expect(document.documentElement.dataset.appearanceBackground).toBe('ready')
   })
 
   it('stores a selected local background as a local asset source', async () => {
@@ -96,6 +131,7 @@ describe('useAppearancePreferences', () => {
 
     expect(preferences.preferences.value.background).toEqual({ kind: 'none' })
     expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin') || '{}').background).toEqual({ kind: 'none' })
+    expect(document.documentElement.dataset.appearanceBackground).toBeUndefined()
   })
 
   it('keeps in-memory changes when localStorage writes fail', () => {

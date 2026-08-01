@@ -7,6 +7,66 @@
     <title>HexLM - 管理后台</title>
     <!-- Firefox 渲染优化标记：先于 CSS 执行，避免首屏闪烁。Firefox 下 backdrop-filter/大 blur 开销远高于 Chrome，据此在 style.css 中降级。 -->
     <script>if(/firefox/i.test(navigator.userAgent))document.documentElement.classList.add('is-firefox')</script>
+    <style data-appearance-first-paint>
+      html[data-appearance-background='pending'],
+      html[data-appearance-background='pending'] body {
+        background-color: transparent;
+        background-image: var(--appearance-background-image, none);
+        background-position: center;
+        background-repeat: no-repeat;
+        background-size: cover;
+      }
+    </style>
+    <script data-appearance-bootstrap>
+      (() => {
+        const root = document.documentElement
+        const surface = window.location.pathname.startsWith('/agent-portal') ? 'agent' : 'admin'
+
+        try {
+          const raw = window.localStorage.getItem(`hexlm-appearance:${surface}`)
+          const background = raw ? JSON.parse(raw)?.background : null
+          if (!background || typeof background !== 'object') return
+
+          if (background.kind === 'url' && typeof background.url === 'string') {
+            const url = new URL(background.url)
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+
+            root.style.setProperty('--appearance-background-image', `url(${JSON.stringify(url.toString())})`)
+            root.dataset.appearanceBackground = 'pending'
+            const image = new Image()
+            const revealBackground = () => {
+              root.dataset.appearanceBackground = 'ready'
+            }
+            image.onload = () => {
+              if (typeof image.decode === 'function') {
+                void image.decode().then(revealBackground, revealBackground)
+              } else {
+                revealBackground()
+              }
+            }
+            image.onerror = () => {
+              root.style.setProperty('--appearance-background-image', 'none')
+              delete root.dataset.appearanceBackground
+            }
+            image.src = url.toString()
+            if (image.complete) {
+              if (image.naturalWidth > 0) {
+                image.onload()
+              } else {
+                image.onerror()
+              }
+            }
+            return
+          }
+
+          if (background.kind === 'local' && typeof background.assetId === 'string' && background.assetId) {
+            root.dataset.appearanceBackground = 'pending'
+          }
+        } catch {
+          // Invalid or unavailable browser storage falls back to the theme defaults.
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

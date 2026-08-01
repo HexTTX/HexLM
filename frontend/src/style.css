@@ -242,6 +242,17 @@
     background-size: cover;
   }
 
+  html[data-appearance-background='ready'] .app-shell {
+    background: var(--appearance-background-image);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
+  }
+
+  html[data-appearance-background='pending'] .app-shell {
+    visibility: hidden;
+  }
+
   .app-shell .app-content-panel,
   .app-shell .app-shell-panel {
     background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
