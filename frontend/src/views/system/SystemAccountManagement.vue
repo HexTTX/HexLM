@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -394,6 +395,18 @@ const setActiveDetailTab = async (tab: DetailTab) => {
         await loadAccountSessions();
     }
 };
+
+const selectDetailTab = (tab: DetailTab) => {
+    if (activeDetailTab.value === tab) return;
+    void setActiveDetailTab(tab);
+};
+
+const detailTabModel = computed({
+    get: () => activeDetailTab.value,
+    set: (tab: DetailTab) => {
+        void setActiveDetailTab(tab);
+    },
+});
 
 const refreshSelectedAccount = async () => {
     if (!selectedAccount.value) return;
@@ -1019,20 +1032,25 @@ onMounted(loadAccounts);
                 </div>
 
                             <div v-else-if="selectedAccount" class="flex min-h-full flex-col">
-                    <div class="grid grid-cols-3 gap-1 border-b border-border/70 px-4 py-2" data-testid="account-detail-tabs">
-                        <button
-                            v-for="tab in detailTabs"
-                            :key="tab.key"
-                            type="button"
-                            :data-testid="`account-detail-tab-${tab.key}`"
-                            class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors"
-                            :class="activeDetailTab === tab.key ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
-                            @click.prevent="setActiveDetailTab(tab.key)"
+                    <Tabs v-model="detailTabModel" class="w-full border-b border-border/70">
+                        <TabsList
+                            data-testid="account-detail-tabs"
+                            aria-label="账户详情导航"
+                            class="grid w-full grid-cols-3 rounded-none border-0 bg-transparent px-4 py-2"
                         >
-                            <component :is="tab.icon" class="h-3.5 w-3.5" />
-                            {{ tab.label }}
-                        </button>
-                    </div>
+                            <TabsTrigger
+                                v-for="tab in detailTabs"
+                                :key="tab.key"
+                                :value="tab.key"
+                                :data-testid="`account-detail-tab-${tab.key}`"
+                                class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors"
+                                @click.prevent="selectDetailTab(tab.key)"
+                            >
+                                <component :is="tab.icon" class="h-3.5 w-3.5" />
+                                {{ tab.label }}
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
 
                     <div class="flex-1 overflow-y-auto p-5">
                         <div v-if="activeDetailTab === 'profile'" class="space-y-4" data-testid="account-detail-profile">

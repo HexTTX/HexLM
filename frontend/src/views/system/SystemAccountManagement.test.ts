@@ -53,6 +53,13 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiDelete = vi.mocked(api.delete)
+const resizeObserverCallbacks: ResizeObserverCallback[] = []
+
+const flushTabMeasurements = async () => {
+  resizeObserverCallbacks.splice(0).forEach(callback => callback([], {} as ResizeObserver))
+  await flushPromises()
+}
+
 const componentPath = resolve(process.cwd(), 'src/views/system/SystemAccountManagement.vue')
 const sessionAdminLastHeartbeatAt = '2026-07-05T01:48:00Z'
 
@@ -213,6 +220,15 @@ const mockDefaultAccountApi = () => {
 
 describe('SystemAccountManagement', () => {
   beforeEach(() => {
+    resizeObserverCallbacks.length = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     setListViewport(true, 768)
     setActivePinia(createPinia())
     localStorage.clear()
@@ -242,6 +258,7 @@ describe('SystemAccountManagement', () => {
     document.body.innerHTML = ''
     localStorage.clear()
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -513,6 +530,7 @@ describe('SystemAccountManagement', () => {
 
     await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
     await flushPromises()
+    await flushTabMeasurements()
 
     expect(getBodyElement('[data-testid="account-management-drawer"]').textContent).toContain('账户详情')
     expect(getBodyElement('[data-testid="account-detail-profile"]').textContent).toContain('admin')
@@ -554,6 +572,8 @@ describe('SystemAccountManagement', () => {
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
     expect(detailTabs.className).toContain('grid-cols-3')
+    expect(detailTabs.querySelectorAll('[role="tab"]')).toHaveLength(3)
+    expect(detailTabs.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').className).toContain('w-full')
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').textContent).toContain('信息')
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').className).toContain('w-full')
