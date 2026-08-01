@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import { getErrorMessage } from '@/utils/errors';
 import { getActivationSourceLabel, getCardTypeLabel } from '@/utils/displayLabels';
@@ -31,6 +32,7 @@ import api from '@/lib/axios';
 const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
+const activationLogScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 
@@ -223,7 +225,8 @@ onMounted(() => {
 </script>
 
 <template>
-    <div data-testid="activation-log-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="activationLogScrollbarAlignment.setScrollContainer" data-testid="activation-log-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="activationLogScrollbarAlignment.setContentContainer" data-testid="activation-log-content" class="space-y-3 md:space-y-4">
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
@@ -523,4 +526,5 @@ onMounted(() => {
             </div>
         </DialogContent>
     </Dialog>
+        </div>
 </template>
