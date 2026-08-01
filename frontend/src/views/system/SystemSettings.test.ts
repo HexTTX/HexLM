@@ -1,13 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
 import SystemSettings from './SystemSettings.vue'
 import api from '@/lib/axios'
 
+const mockedRouterReplace = vi.hoisted(() => vi.fn())
+
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: mockedRouterReplace }),
 }))
 
 const toast = {
@@ -77,6 +79,12 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiDelete = vi.mocked(api.delete)
+const resizeObserverCallbacks: ResizeObserverCallback[] = []
+
+const flushTabMeasurements = async () => {
+  resizeObserverCallbacks.splice(0).forEach(callback => callback([], {} as ResizeObserver))
+  await flushPromises()
+}
 
 const securityPayload = {
   jwt: {
@@ -115,8 +123,22 @@ const accountsPayload = {
 }
 
 describe('SystemSettings', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
+    mockedRouterReplace.mockClear()
+    resizeObserverCallbacks.length = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     setListViewport(true, 768)
     setActivePinia(createPinia())
     document.body.innerHTML = '<div id="page-header-actions"></div>'
@@ -135,6 +157,7 @@ describe('SystemSettings', () => {
   it('renders tab navigation with account management webhooks and security', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
+    await flushTabMeasurements()
 
     expect(wrapper.find('[data-testid="system-settings-page"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="system-settings-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
@@ -147,6 +170,9 @@ describe('SystemSettings', () => {
 
     const tabs = wrapper.findAll('[data-testid^="system-settings-tab-"]')
     expect(tabs).toHaveLength(3)
+    const navList = wrapper.get('[data-testid="system-settings-nav-list"]')
+    expect(navList.findAll('[role="tab"]')).toHaveLength(3)
+    expect(navList.find('.hexlm-tabs-indicator').exists()).toBe(true)
     expect(tabs[0]?.text()).toContain('账户管理')
     expect(tabs[1]?.text()).toContain('网络钩子')
     expect(tabs[2]?.text()).toContain('安全配置')
@@ -155,10 +181,11 @@ describe('SystemSettings', () => {
   it('defaults to account management tab and renders account workspace', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
+    await flushTabMeasurements()
 
-    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
@@ -167,12 +194,13 @@ describe('SystemSettings', () => {
   it('switches to account management tab and renders account workspace', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
+    await flushTabMeasurements()
 
     await wrapper.get('[data-testid="system-settings-tab-account"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-tab-account"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-management-page"]').text()).toContain('账户管理')
@@ -182,13 +210,15 @@ describe('SystemSettings', () => {
   it('switches to security tab and renders security content', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
+    await flushTabMeasurements()
     mockedApiGet.mockClear()
 
     await wrapper.get('[data-testid="system-settings-tab-security"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="system-settings-tab-webhooks"]').attributes('aria-selected')).toBe('false')
+    expect(wrapper.get('[data-testid="system-settings-tab-security"]').attributes('aria-selected')).toBe('true')
+    expect(mockedRouterReplace).toHaveBeenLastCalledWith({ query: { tab: 'security' } })
     expect(wrapper.find('[data-testid="webhook-channel-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="system-security-settings"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('jwt-secret-preview')

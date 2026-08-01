@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Component } from 'vue';
 import { ShieldCheck, UserCog, Webhook } from 'lucide-vue-next';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import SystemAccountManagement from './SystemAccountManagement.vue';
 import SystemWebhooks from './SystemWebhooks.vue';
 import SystemSecuritySettings from './SystemSecuritySettings.vue';
@@ -43,23 +44,25 @@ const settingsTabs: SettingsTab[] = [
         <div :ref="systemSettingsScrollbarAlignment.setContentContainer" class="flex min-w-0 flex-1 flex-col items-stretch gap-4 xl:flex-row" data-testid="system-settings-scroll-content">
             <aside class="block w-full shrink-0 md:block xl:w-44 xl:self-stretch" data-testid="system-settings-nav">
                 <div class="app-content-panel flex flex-1 flex-col rounded-lg border border-border/70 text-card-foreground shadow-sm xl:h-full" data-testid="system-settings-nav-card">
-                    <div class="grid grid-cols-3 gap-1 p-2 xl:flex xl:flex-col" data-testid="system-settings-nav-list">
-                        <button
-                            v-for="tab in settingsTabs"
-                            :key="tab.key"
-                            type="button"
-                            :data-testid="`system-settings-tab-${tab.key}`"
-                            :aria-pressed="activeTab === tab.key"
-                            class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs font-medium transition-colors sm:gap-2 sm:text-sm"
-                            :class="activeTab === tab.key
-                                ? 'bg-primary/10 text-primary'
-                                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
-                            @click="activeTab = tab.key"
+                    <Tabs v-model="activeTab" class="w-full">
+                        <TabsList
+                            data-testid="system-settings-nav-list"
+                            aria-label="系统设置导航"
+                            class="grid w-full grid-cols-3 gap-1 rounded-lg border-0 bg-transparent p-2 xl:flex xl:flex-col xl:items-stretch"
                         >
-                            <component :is="tab.icon" class="h-4 w-4 shrink-0" />
-                            <span class="truncate">{{ tab.label }}</span>
-                        </button>
-                    </div>
+                            <TabsTrigger
+                                v-for="tab in settingsTabs"
+                                :key="tab.key"
+                                :value="tab.key"
+                                :data-testid="`system-settings-tab-${tab.key}`"
+                                class="flex h-9 w-full items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs font-medium transition-colors sm:gap-2 sm:text-sm"
+                                @click="activeTab = tab.key"
+                            >
+                                <component :is="tab.icon" class="h-4 w-4 shrink-0" />
+                                <span class="truncate">{{ tab.label }}</span>
+                            </TabsTrigger>
+                        </TabsList>
+                    </Tabs>
                 </div>
             </aside>
             <section class="app-content-panel flex min-w-0 flex-1 rounded-lg border border-border/70 p-2 text-card-foreground shadow-sm" data-testid="system-settings-content">
