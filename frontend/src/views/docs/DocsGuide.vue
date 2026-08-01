@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onBeforeUnmount, onMounted, computed, nextTick } from 'vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -41,10 +41,20 @@ const steps = ref<Step[]>([]);
 const codeExamples = ref<CodeExample[]>([]);
 const faqs = ref<FAQ[]>([]);
 const activeTab = ref('csharp');
+const guideScrollContainer = ref<HTMLElement | null>(null);
+const guideScrollbarWidth = ref(0);
 
 const hasGuideContent = computed(() =>
     steps.value.length > 0 || codeExamples.value.length > 0 || faqs.value.length > 0
 );
+const guideContentStyle = computed(() =>
+    guideScrollbarWidth.value > 0 ? { marginRight: `-${guideScrollbarWidth.value}px` } : undefined
+);
+
+function syncGuideScrollbarWidth() {
+    const container = guideScrollContainer.value;
+    guideScrollbarWidth.value = container ? Math.max(0, container.offsetWidth - container.clientWidth) : 0;
+}
 
 // 获取使用指南
 async function fetchGuideDocs(refresh = false) {
@@ -81,6 +91,8 @@ async function fetchGuideDocs(refresh = false) {
     } finally {
         loading.value = false;
         isRefreshing.value = false;
+        await nextTick();
+        syncGuideScrollbarWidth();
     }
 }
 
@@ -97,12 +109,17 @@ const copyCode = (code: string) => {
 };
 
 onMounted(() => {
+    window.addEventListener('resize', syncGuideScrollbarWidth);
     fetchGuideDocs();
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener('resize', syncGuideScrollbarWidth);
 });
 </script>
 
 <template>
-    <div class="flex-1 overflow-y-auto p-4 space-y-4 animate-in fade-in duration-300">
+    <div ref="guideScrollContainer" data-testid="docs-guide-page" class="flex-1 overflow-x-hidden overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
         <CompactDesktopRefreshButton
             data-testid="docs-guide-header-refresh"
             label="刷新接入指南"
@@ -114,99 +131,102 @@ onMounted(() => {
             </Button>
         </CompactDesktopRefreshButton>
 
-        <!-- 加载状态 -->
-        <div v-if="loading" class="flex-1 flex items-center justify-center py-20">
-            <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
-        </div>
+        <!-- 让内容面板覆盖非叠加滚动条预留的宽度，与头部操作区保持同一右边界。 -->
+        <div data-testid="docs-guide-content" :style="guideContentStyle" class="space-y-4">
+            <!-- 加载状态 -->
+            <div v-if="loading" class="flex-1 flex items-center justify-center py-20">
+                <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
+            </div>
 
-        <div v-else-if="loadError && !hasGuideContent" class="py-12">
-            <ListErrorState
-                title="使用指南暂时不可用"
-                :message="loadError"
-                @retry="fetchGuideDocs"
-            />
-        </div>
+            <div v-else-if="loadError && !hasGuideContent" class="py-12">
+                <ListErrorState
+                    title="使用指南暂时不可用"
+                    :message="loadError"
+                    @retry="fetchGuideDocs"
+                />
+            </div>
 
-        <template v-else>
-            <StaleDataAlert
-                v-if="loadError && hasGuideContent"
-                title="当前显示的是上次成功加载的使用指南"
-                :message="loadError"
-                @retry="refreshGuideDocs"
-            />
+            <template v-else>
+                <StaleDataAlert
+                    v-if="loadError && hasGuideContent"
+                    title="当前显示的是上次成功加载的使用指南"
+                    :message="loadError"
+                    @retry="refreshGuideDocs"
+                />
 
-            <!-- 接入步骤 -->
-            <Card class="app-content-panel shadow-none border-muted">
-                <CardContent class="p-6">
-                    <h3 class="text-lg font-bold mb-6">接入步骤</h3>
-                    <ListEmptyState v-if="steps.length === 0" :icon="BookOpen" message="暂无接入步骤" compact />
-                    <div v-else class="grid md:grid-cols-3 gap-4">
-                        <div
-                            v-for="step in steps"
-                            :key="step.id"
-                            class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-4">
-                            <div class="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-bold text-sm shrink-0">
-                                {{ step.id }}
-                            </div>
-                            <div>
-                                <h4 class="font-medium mb-1">{{ step.title }}</h4>
-                                <p class="text-xs text-muted-foreground">{{ step.desc }}</p>
+                <!-- 接入步骤 -->
+                <Card class="app-content-panel shadow-none border-muted">
+                    <CardContent class="p-6">
+                        <h3 class="text-lg font-bold mb-6">接入步骤</h3>
+                        <ListEmptyState v-if="steps.length === 0" :icon="BookOpen" message="暂无接入步骤" compact />
+                        <div v-else class="grid md:grid-cols-3 gap-4">
+                            <div
+                                v-for="step in steps"
+                                :key="step.id"
+                                class="flex items-start space-x-3 rounded-lg border border-border/50 bg-background/70 p-4">
+                                <div class="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-bold text-sm shrink-0">
+                                    {{ step.id }}
+                                </div>
+                                <div>
+                                    <h4 class="font-medium mb-1">{{ step.title }}</h4>
+                                    <p class="text-xs text-muted-foreground">{{ step.desc }}</p>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
+                    </CardContent>
+                </Card>
 
-            <!-- 代码示例 -->
-            <Card class="app-content-panel shadow-none border-muted">
-                <CardContent class="p-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h3 class="text-lg font-bold">代码示例</h3>
-                    </div>
+                <!-- 代码示例 -->
+                <Card class="app-content-panel shadow-none border-muted">
+                    <CardContent class="p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-lg font-bold">代码示例</h3>
+                        </div>
 
-                    <ListEmptyState v-if="codeExamples.length === 0" :icon="FileCode" message="暂无代码示例" compact />
-                    <Tabs v-else v-model="activeTab" class="w-full">
-                        <TabsList class="mb-4">
-                            <TabsTrigger v-for="example in codeExamples" :key="example.language"
+                        <ListEmptyState v-if="codeExamples.length === 0" :icon="FileCode" message="暂无代码示例" compact />
+                        <Tabs v-else v-model="activeTab" class="w-full">
+                            <TabsList class="mb-4">
+                                <TabsTrigger v-for="example in codeExamples" :key="example.language"
+                                    :value="example.language.toLowerCase()">
+                                    {{ example.language }}
+                                </TabsTrigger>
+                            </TabsList>
+
+                            <TabsContent v-for="example in codeExamples" :key="example.language"
                                 :value="example.language.toLowerCase()">
-                                {{ example.language }}
-                            </TabsTrigger>
-                        </TabsList>
+                                <div class="space-y-2">
+                                    <div class="flex items-center justify-between">
+                                        <p class="text-sm font-medium text-muted-foreground">{{ example.title }}</p>
+                                        <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyCode(example.code)">
+                                            <Copy class="w-3 h-3 mr-1.5" /> 复制代码
+                                        </Button>
+                                    </div>
+                                    <div class="rounded-lg overflow-hidden">
+                                        <pre class="p-4 bg-zinc-950 text-zinc-100 text-sm font-mono overflow-x-auto"><code>{{ example.code }}</code></pre>
+                                    </div>
+                                </div>
+                            </TabsContent>
+                        </Tabs>
+                    </CardContent>
+                </Card>
 
-                        <TabsContent v-for="example in codeExamples" :key="example.language"
-                            :value="example.language.toLowerCase()">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between">
-                                    <p class="text-sm font-medium text-muted-foreground">{{ example.title }}</p>
-                                    <Button variant="outline" size="sm" class="h-7 text-xs" @click="copyCode(example.code)">
-                                        <Copy class="w-3 h-3 mr-1.5" /> 复制代码
-                                    </Button>
-                                </div>
-                                <div class="rounded-lg overflow-hidden">
-                                    <pre class="p-4 bg-zinc-950 text-zinc-100 text-sm font-mono overflow-x-auto"><code>{{ example.code }}</code></pre>
-                                </div>
+                <!-- 常见问题 -->
+                <Card class="app-content-panel shadow-none border-muted">
+                    <CardContent class="p-6">
+                        <h3 class="text-lg font-bold mb-4">常见问题</h3>
+                        <ListEmptyState v-if="faqs.length === 0" :icon="HelpCircle" message="暂无常见问题" compact />
+                        <div v-else class="space-y-4">
+                            <div
+                                v-for="(faq, idx) in faqs"
+                                :key="idx"
+                                class="rounded-lg border border-border/50 bg-background/70 p-4">
+                                <h4 class="font-medium mb-2">Q: {{ faq.question }}</h4>
+                                <p class="text-sm text-muted-foreground">A: {{ faq.answer }}</p>
                             </div>
-                        </TabsContent>
-                    </Tabs>
-                </CardContent>
-            </Card>
-
-            <!-- 常见问题 -->
-            <Card class="app-content-panel shadow-none border-muted">
-                <CardContent class="p-6">
-                    <h3 class="text-lg font-bold mb-4">常见问题</h3>
-                    <ListEmptyState v-if="faqs.length === 0" :icon="HelpCircle" message="暂无常见问题" compact />
-                    <div v-else class="space-y-4">
-                        <div
-                            v-for="(faq, idx) in faqs"
-                            :key="idx"
-                            class="rounded-lg border border-border/50 bg-background/70 p-4">
-                            <h4 class="font-medium mb-2">Q: {{ faq.question }}</h4>
-                            <p class="text-sm text-muted-foreground">A: {{ faq.answer }}</p>
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
-        </template>
+                    </CardContent>
+                </Card>
+            </template>
+        </div>
     </div>
 </template>

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import DocsGuide from './DocsGuide.vue'
 import { docsApi } from '@/lib/axios'
 
@@ -100,6 +101,20 @@ describe('DocsGuide', () => {
     expect(wrapper.text()).toContain('常见问题')
     expect(wrapper.text()).toContain('Q: 如何处理验签失败？')
     expect(wrapper.text()).toContain('A: 请检查时间戳、nonce 和签名密钥。')
+  })
+
+  it('compensates the guide content for a non-overlay scrollbar', async () => {
+    const wrapper = await mountDocsGuide()
+    const page = wrapper.get('[data-testid="docs-guide-page"]').element
+
+    Object.defineProperties(page, {
+      offsetWidth: { configurable: true, value: 1200 },
+      clientWidth: { configurable: true, value: 1194 }
+    })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="docs-guide-content"]').attributes('style')).toContain('margin-right: -6px')
   })
 
   it('copies code example and shows success toast', async () => {
