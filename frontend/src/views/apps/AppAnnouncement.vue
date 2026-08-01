@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeIntervalHandle } from '@/composables/useSafeTimers';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 import type { App } from '@/types';
 import AnnouncementHelpDialog from './components/AnnouncementHelpDialog.vue';
@@ -24,6 +25,7 @@ const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const { setSafeTimeout, setSafeInterval, clearSafeInterval } = useSafeTimers();
+const announcementScrollbarAlignment = useScrollbarContentAlignment();
 
 // State
 const loading = ref(true);
@@ -572,7 +574,8 @@ onUnmounted(() => {
             <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
 
-        <div v-else-if="app" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+        <div v-else-if="app" :ref="announcementScrollbarAlignment.setScrollContainer" data-testid="announcement-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+            <div :ref="announcementScrollbarAlignment.setContentContainer" data-testid="announcement-content" class="space-y-3 md:space-y-4">
             <Tabs v-model="announcementTab" class="w-full">
                 <div data-testid="announcement-heading-group" class="sm:inline-grid sm:grid-cols-1">
                     <!-- 终端标识 -->
@@ -657,6 +660,7 @@ onUnmounted(() => {
                     />
                 </TabsContent>
             </Tabs>
+            </div>
         </div>
 
         <!-- 底栏 -->
