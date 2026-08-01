@@ -18,10 +18,12 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import SensitiveTextarea from '@/components/SensitiveTextarea.vue';
 import { useToast } from '@/composables/useToast';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage } from '@/utils/errors';
 
 const router = useRouter();
 const toast = useToast();
+const paymentChannelAddScrollbarAlignment = useScrollbarContentAlignment();
 
 type PaymentConfigValue = string | number | boolean;
 
@@ -179,7 +181,8 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
 
 <template>
     <div class="flex flex-col h-full">
-        <div data-testid="payment-channel-add-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+        <div :ref="paymentChannelAddScrollbarAlignment.setScrollContainer" data-testid="payment-channel-add-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+            <div :ref="paymentChannelAddScrollbarAlignment.setContentContainer" data-testid="payment-channel-add-content" class="space-y-3 md:space-y-4">
         <!-- 步骤1: 选择渠道类型 -->
         <Card class="app-content-panel shadow-none border-muted">
             <CardContent class="p-4">
@@ -485,6 +488,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 </div>
             </CardContent>
         </Card>
+            </div>
         </div>
 
         <!-- 底栏 -->
