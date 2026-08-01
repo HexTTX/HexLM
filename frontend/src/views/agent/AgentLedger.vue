@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useModuleGate } from '@/composables/useModuleGate';
 import { useToast } from '@/composables/useToast';
 import { formatDateTime } from '@/utils/formatters';
@@ -40,6 +41,7 @@ const appStore = useAppStore();
 const toast = useToast();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
+const ledgerScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -327,7 +329,8 @@ onUnmounted(() => {
         @configure="goToAppConfig"
     />
 
-    <div v-else class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="ledgerScrollbarAlignment.setScrollContainer" data-testid="agent-ledger-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="ledgerScrollbarAlignment.setContentContainer" data-testid="agent-ledger-content" class="space-y-3 md:space-y-4">
         <Teleport to="#page-header-actions" defer>
             <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -467,5 +470,6 @@ onUnmounted(() => {
                 </div>
             </DialogContent>
         </Dialog>
+        </div>
     </div>
 </template>
