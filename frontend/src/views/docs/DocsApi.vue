@@ -911,7 +911,7 @@ onMounted(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:p-4">
+            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:py-4 md:pl-4 md:pr-0">
                 <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
