@@ -30,10 +30,12 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import api, { docsApi } from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
+const docsApiScrollbarAlignment = useScrollbarContentAlignment();
 
 interface ApiParam {
     name: string;
@@ -909,7 +911,8 @@ onMounted(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:p-4">
+            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:p-4">
+                <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
                     class="mb-4"
@@ -1386,6 +1389,7 @@ onMounted(() => {
                         <Code2 class="w-12 h-12 mx-auto mb-4 opacity-30" />
                         <p>选择左侧接口查看详情</p>
                     </div>
+                </div>
                 </div>
             </div>
         </template>
