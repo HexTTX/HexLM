@@ -230,6 +230,20 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('强化认证链路')
   })
 
+  it('uses the theme content surface for every changelog statistic card', async () => {
+    const wrapper = await mountSystemChangelog()
+    const statisticLabels = ['版本总数', '新功能', '问题修复', '性能优化']
+
+    for (const label of statisticLabels) {
+      const labelElement = wrapper.findAll('p').find(element => element.text() === label)
+      expect(labelElement).toBeDefined()
+
+      const statisticCard = labelElement?.element.parentElement?.parentElement
+      expect(statisticCard).not.toBeNull()
+      expect(statisticCard?.classList).toContain('app-content-panel')
+    }
+  })
+
   it('keeps compact desktop publishing in the footer and moves refresh before the theme controls', async () => {
     setListViewport(true, 640, 990)
 

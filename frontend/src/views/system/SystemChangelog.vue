@@ -411,7 +411,7 @@ const handleDelete = async () => {
                     <p class="text-[10px] text-muted-foreground">版本总数</p>
                 </CardContent>
             </Card>
-            <Card class="shadow-none border-muted border-green-500/20 bg-green-500/5">
+            <Card class="app-content-panel shadow-none border-muted border-green-500/20">
                 <CardContent class="p-2.5 text-center md:p-3">
                     <p class="text-xl font-black text-green-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'feature').length, 0) }}
@@ -419,7 +419,7 @@ const handleDelete = async () => {
                     <p class="text-[10px] text-muted-foreground">新功能</p>
                 </CardContent>
             </Card>
-            <Card class="shadow-none border-muted border-blue-500/20 bg-blue-500/5">
+            <Card class="app-content-panel shadow-none border-muted border-blue-500/20">
                 <CardContent class="p-2.5 text-center md:p-3">
                     <p class="text-xl font-black text-blue-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'fix').length, 0) }}
@@ -427,7 +427,7 @@ const handleDelete = async () => {
                     <p class="text-[10px] text-muted-foreground">问题修复</p>
                 </CardContent>
             </Card>
-            <Card class="shadow-none border-muted border-purple-500/20 bg-purple-500/5">
+            <Card class="app-content-panel shadow-none border-muted border-purple-500/20">
                 <CardContent class="p-2.5 text-center md:p-3">
                     <p class="text-xl font-black text-purple-600 md:text-2xl">
                         {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'improve').length, 0) }}
