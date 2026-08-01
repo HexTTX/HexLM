@@ -44,13 +44,15 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('aligns API debugging request cards with their scroll pane boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns API debugging request cards with the request section boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
-  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
 
+  const requestSection = page.getByTestId('docs-tools-request-section')
   const scrollPane = page.getByTestId('docs-tools-content-scroll')
   const contentCard = scrollPane.locator('.app-content-panel').first()
+  await expect(requestSection).toBeVisible()
   await expect(scrollPane).toBeVisible()
   await expect(contentCard).toBeVisible()
 
@@ -61,15 +63,15 @@ test('aligns API debugging request cards with their scroll pane boundary when th
 
   await expect.poll(() => scrollPane.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
   await expect.poll(async () => {
-    const [paneBox, cardBox, paddingRight] = await Promise.all([
-      scrollPane.boundingBox(),
+    const [sectionBox, cardBox, borderRight] = await Promise.all([
+      requestSection.boundingBox(),
       contentCard.boundingBox(),
-      scrollPane.evaluate(element => Number.parseFloat(getComputedStyle(element).paddingRight)),
+      requestSection.evaluate(element => Number.parseFloat(getComputedStyle(element).borderRightWidth)),
     ])
 
-    expect(paneBox).not.toBeNull()
+    expect(sectionBox).not.toBeNull()
     expect(cardBox).not.toBeNull()
-    const expectedContentRight = (paneBox?.x ?? 0) + (paneBox?.width ?? 0) - paddingRight
+    const expectedContentRight = (sectionBox?.x ?? 0) + (sectionBox?.width ?? 0) - borderRight
     const contentRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
     return Math.abs(expectedContentRight - contentRight)
   }).toBeLessThanOrEqual(0.5)
