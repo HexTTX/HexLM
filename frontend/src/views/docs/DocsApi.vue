@@ -787,7 +787,7 @@ onMounted(() => {
             <Teleport to="#page-header-actions" defer>
                 <div
                     data-testid="docs-api-desktop-scope-switch"
-                    class="mr-2 hidden w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 md:mr-0 md:w-full md:grid xl:w-36"
+                    class="mr-2 hidden w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 pr-0 md:mr-0 md:w-full md:grid xl:w-36"
                 >
                     <button
                         v-for="option in scopeOptions"
