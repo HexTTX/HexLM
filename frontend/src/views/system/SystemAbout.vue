@@ -14,11 +14,13 @@ import {
 import api from '@/lib/axios';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import type { Component } from 'vue';
 
 const router = useRouter();
 const toast = useToast();
 const { isCompactDesktopViewport } = useAdminViewport();
+const systemAboutScrollbarAlignment = useScrollbarContentAlignment();
 
 // 图标映射
 const iconMap: Record<string, Component> = {
@@ -118,7 +120,8 @@ onMounted(() => {
 </script>
 
 <template>
-    <div data-testid="system-about-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div :ref="systemAboutScrollbarAlignment.setScrollContainer" data-testid="system-about-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="systemAboutScrollbarAlignment.setContentContainer" data-testid="system-about-content" class="space-y-3 md:space-y-4">
         <!-- 加载状态 -->
         <div v-if="loading" class="flex items-center justify-center h-64">
             <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
@@ -262,5 +265,6 @@ onMounted(() => {
                 </CardContent>
             </Card>
         </template>
+        </div>
     </div>
 </template>
