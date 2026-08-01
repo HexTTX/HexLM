@@ -23,6 +23,7 @@ import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
@@ -39,6 +40,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const cloudFunctionsScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -635,7 +637,8 @@ onUnmounted(() => {
     />
 
     <!-- 正常内容 -->
-    <div v-else data-testid="cloud-functions-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="cloudFunctionsScrollbarAlignment.setScrollContainer" data-testid="cloud-functions-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="cloudFunctionsScrollbarAlignment.setContentContainer" data-testid="cloud-functions-content" class="space-y-3 md:space-y-4">
 
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
@@ -1152,4 +1155,5 @@ onUnmounted(() => {
             </div>
         </DialogContent>
     </Dialog>
+        </div>
 </template>
