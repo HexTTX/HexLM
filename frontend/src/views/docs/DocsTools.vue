@@ -2,6 +2,7 @@
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Label } from '@/components/ui/label';
+import FilterTabs from '@/components/FilterTabs.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Clock, CheckCircle, XCircle,
@@ -112,6 +113,10 @@ const scopeOptions: Array<{ value: ApiScope; label: string }> = [
     { value: 'client', label: '应用接口' },
     { value: 'admin', label: '管理接口' },
 ];
+const scopeTabOptions = scopeOptions.map(option => ({
+    value: option.value,
+    label: option.label.replace('接口', ''),
+}));
 const requestBody = ref(`{
     "page": 1,
     "page_size": 10
@@ -1537,20 +1542,16 @@ onUnmounted(() => {
             <div v-else-if="appStore.loading" class="mr-2 flex h-8 w-36 shrink-0 items-center justify-center text-xs text-muted-foreground sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none">
                 加载中...
             </div>
-            <div class="mr-2 grid w-36 shrink-0 grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:mr-0">
-                <button
-                    v-for="option in scopeOptions"
-                    :key="option.value"
-                    @click="activeScope = option.value"
-                    :class="cn(
-                        'rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                        activeScope === option.value
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-background/90 hover:text-foreground'
-                    )"
-                >
-                    {{ option.label.replace('接口', '') }}
-                </button>
+            <div class="mr-2 w-36 shrink-0 sm:mr-0">
+                <FilterTabs
+                    v-model="activeScope"
+                    :options="scopeTabOptions"
+                    ariaLabel="筛选接口范围"
+                    test-id="docs-tools-scope-tabs"
+                    class="w-full"
+                    list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                    trigger-class="px-2 py-1.5 text-xs"
+                />
             </div>
         </Teleport>
 

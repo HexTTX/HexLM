@@ -213,6 +213,7 @@ describe('DocsTools', () => {
     document.body.innerHTML = ''
     localStorage.clear()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('loads real api paths and renders client quick selectors', async () => {
@@ -300,6 +301,27 @@ describe('DocsTools', () => {
     expect(wrapper.text()).not.toContain('X-Version-ID')
     expect(wrapper.text()).not.toContain('加密模式')
     expect(wrapper.text()).not.toContain('内部接口')
+  })
+
+  it('uses shared animated tabs for the api scope switch', async () => {
+    const resizeObserverCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
+    await mountDocsTools()
+    resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+    await flushPromises()
+
+    const scopeTabs = document.querySelector('[data-testid="docs-tools-scope-tabs"]')
+    expect(scopeTabs).not.toBeNull()
+    expect(scopeTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(scopeTabs?.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
   })
 
   it('keeps quick api order from api docs', async () => {
