@@ -9,6 +9,7 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
 import {
@@ -38,6 +39,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const historyStore = useDocsToolsHistoryStore();
+const docsToolsScrollbarAlignment = useScrollbarContentAlignment();
 
 type ApiScope = 'client' | 'admin';
 type ClientEncryptionMode = 'plain' | 'stone' | 'lightweight' | 'static' | 'dynamic';
@@ -1554,7 +1556,8 @@ onUnmounted(() => {
 
         <!-- 左侧请求区 -->
         <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
-            <div data-testid="docs-tools-content-scroll" class="flex-1 space-y-4 overflow-visible p-3 md:overflow-y-auto md:p-4">
+            <div :ref="docsToolsScrollbarAlignment.setScrollContainer" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible p-3 md:overflow-y-auto md:p-4">
+                <div :ref="docsToolsScrollbarAlignment.setContentContainer" data-testid="docs-tools-content" class="min-w-0 space-y-4">
                 <DocsRequestEditorPanel
                     v-model:selected-method="selectedMethod"
                     v-model:selected-path="selectedPath"
@@ -1584,6 +1587,7 @@ onUnmounted(() => {
                     :is-loading="isLoading"
                     @copy-response="copyResponse"
                 />
+                </div>
             </div>
         </div>
 

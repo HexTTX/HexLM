@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test'
+import { mockAuthenticatedAdminSession } from './helpers/auth'
+
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedAdminSession(page)
+
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+
+    if (path === '/api/install/status') {
+      await route.fulfill({ json: { installed: true } })
+      return
+    }
+
+    if (path === '/api/v1/apps') {
+      await route.fulfill({ json: [{ app_id: 'e2e-app', name: 'E2E App', status: 'active' }] })
+      return
+    }
+
+    if (path === '/api/v1/apps/e2e-app') {
+      await route.fulfill({ json: { encryption_mode: 'plain' } })
+      return
+    }
+
+    if (path === '/api/v1/apps/e2e-app/versions') {
+      await route.fulfill({ json: { items: [] } })
+      return
+    }
+
+    if (path === '/api/docs/api') {
+      await route.fulfill({
+        json: {
+          groups: [{
+            id: 'public',
+            scope: 'client',
+            endpoints: [{ method: 'GET', path: '/public/client/config', name: '客户端配置', auth: false }],
+          }],
+        },
+      })
+      return
+    }
+
+    await route.fulfill({ json: {} })
+  })
+})
+
+test('aligns API debugging request cards with their scroll pane boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto('/docs/tools')
+
+  const scrollPane = page.getByTestId('docs-tools-content-scroll')
+  const contentCard = scrollPane.locator('.app-content-panel').first()
+  await expect(scrollPane).toBeVisible()
+  await expect(contentCard).toBeVisible()
+
+  await scrollPane.evaluate(element => {
+    element.style.scrollbarGutter = 'stable'
+    window.dispatchEvent(new Event('resize'))
+  })
+
+  await expect.poll(() => scrollPane.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
+  await expect.poll(async () => {
+    const [paneBox, cardBox, paddingRight] = await Promise.all([
+      scrollPane.boundingBox(),
+      contentCard.boundingBox(),
+      scrollPane.evaluate(element => Number.parseFloat(getComputedStyle(element).paddingRight)),
+    ])
+
+    expect(paneBox).not.toBeNull()
+    expect(cardBox).not.toBeNull()
+    const expectedContentRight = (paneBox?.x ?? 0) + (paneBox?.width ?? 0) - paddingRight
+    const contentRight = (cardBox?.x ?? 0) + (cardBox?.width ?? 0)
+    return Math.abs(expectedContentRight - contentRight)
+  }).toBeLessThanOrEqual(0.5)
+})
