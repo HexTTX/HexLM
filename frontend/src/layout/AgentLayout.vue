@@ -39,6 +39,7 @@ import { requestServerLogout } from '@/lib/session';
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useMobileTabSwipeNavigation } from '@/composables/useMobileTabSwipeNavigation';
+import { useAdminRouteTransition } from '@/composables/useAdminRouteTransition';
 
 const router = useRouter();
 const route = useRoute();
@@ -120,6 +121,13 @@ const activeChildMenuPath = computed(() => {
   const matchedChild = children?.find(child => route.path === child.path || route.path.startsWith(`${child.path}/`))
   return matchedChild?.path ?? route.path
 })
+
+const adminRouteTransition = useAdminRouteTransition({
+  getCurrentPath: () => activeChildMenuPath.value,
+  getSiblingPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
+  isMobileViewport: () => typeof window !== 'undefined' &&
+    window.matchMedia('(max-width: 639px)').matches,
+});
 
 const handleSidebarClick = async (item: MenuItem) => {
   try {
@@ -380,12 +388,21 @@ onErrorCaptured((error, _instance, info) => {
           </div>
           <div
             data-testid="agent-route-stage"
-            class="flex-1 overflow-hidden flex flex-col"
+            class="relative flex-1 min-h-0 overflow-hidden flex flex-col"
             @touchstart.passive="mobileTabSwipeNavigation.onTouchStart"
             @touchend.passive="mobileTabSwipeNavigation.onTouchEnd"
             @touchcancel.passive="mobileTabSwipeNavigation.onTouchCancel"
           >
-            <router-view></router-view>
+            <RouterView v-slot="{ Component, route: routeRecord }">
+              <Transition
+                :name="adminRouteTransition"
+                :mode="adminRouteTransition === 'page-fade' ? 'out-in' : undefined"
+              >
+                <div :key="routeRecord.fullPath" data-testid="agent-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
+                  <component :is="Component" />
+                </div>
+              </Transition>
+            </RouterView>
           </div>
         </div>
 

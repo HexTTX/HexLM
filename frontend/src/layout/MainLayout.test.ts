@@ -126,8 +126,8 @@ async function mountMainLayout() {
           template: '<main data-router-view><slot v-bind="{ Component: routeComponent, route }" /></main>'
         },
         transition: {
-          props: ['mode'],
-          template: '<div data-testid="admin-route-transition" :data-mode="mode"><slot /></div>'
+          props: ['name', 'mode'],
+          template: '<div data-testid="admin-route-transition" :data-name="name" :data-mode="mode"><slot /></div>'
         }
       }
     }
@@ -451,6 +451,17 @@ describe('MainLayout', () => {
     ]))
     expect(source).toContain(':key="routeRecord.fullPath"')
     expect(source).not.toContain('<KeepAlive')
+  })
+
+  it('uses the shared route transition with a desktop fade on first entry', async () => {
+    const wrapper = await mountMainLayout()
+    const transition = wrapper.get('[data-testid="admin-route-transition"]')
+    const source = readFileSync('src/layout/MainLayout.vue', 'utf8')
+
+    expect(transition.attributes('data-name')).toBe('page-fade')
+    expect(transition.attributes('data-mode')).toBe('out-in')
+    expect(source).toContain('<Transition')
+    expect(source).toContain(':name="adminRouteTransition"')
   })
 
   it('navigates to the adjacent child tab after a phone content-area left swipe', async () => {

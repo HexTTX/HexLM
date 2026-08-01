@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { markRaw } from 'vue'
 import AgentLayout from './AgentLayout.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
@@ -94,13 +96,26 @@ vi.mock('@/components/ui/tooltip', () => ({
 }))
 
 const mockedApiGet = vi.mocked(api.get)
+const TestRouteComponent = {
+  template: '<section data-agent-route-content>agent page content</section>'
+}
 
 async function mountAgentLayout() {
   const wrapper = mount(AgentLayout, {
     attachTo: document.body,
     global: {
       stubs: {
-        RouterView: { template: '<main data-router-view>agent page content</main>' }
+        RouterView: {
+          data: () => ({
+            route: { fullPath: '/agent-portal/users' },
+            routeComponent: markRaw(TestRouteComponent)
+          }),
+          template: '<main data-router-view><slot v-bind="{ Component: routeComponent, route }" /></main>'
+        },
+        transition: {
+          props: ['name', 'mode'],
+          template: '<div data-testid="agent-route-transition" :data-name="name" :data-mode="mode"><slot /></div>'
+        }
       }
     }
   })
@@ -293,6 +308,20 @@ describe('AgentLayout', () => {
     const sidebar = wrapper.get('aside')
 
     expect(sidebar.classes()).toEqual(expect.arrayContaining(['hidden', 'md:flex']))
+  })
+
+  it('uses the shared route transition with a desktop fade on first entry', async () => {
+    const wrapper = await mountAgentLayout()
+    const transition = wrapper.get('[data-testid="agent-route-transition"]')
+    const routeLayer = wrapper.get('[data-testid="agent-route-layer"]')
+    const source = readFileSync('src/layout/AgentLayout.vue', 'utf8')
+
+    expect(transition.attributes('data-name')).toBe('page-fade')
+    expect(transition.attributes('data-mode')).toBe('out-in')
+    expect(routeLayer.classes()).toEqual(expect.arrayContaining([
+      'absolute', 'inset-0', 'flex', 'min-h-0', 'flex-col'
+    ]))
+    expect(source).toContain(':key="routeRecord.fullPath"')
   })
 
   it('navigates through agent sidebar parent items and child tabs', async () => {

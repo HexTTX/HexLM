@@ -47,6 +47,7 @@ import { getActiveChildMenuPath, getActiveParentMenu, getMobileEmptyAppToolbarMo
 import { pageHeaderActionsClass, pageHeaderControlsClass, pageTabsListClass, pageTabsTriggerClass } from '@/layout/pageActions';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useMobileTabSwipeNavigation } from '@/composables/useMobileTabSwipeNavigation';
+import { useAdminRouteTransition } from '@/composables/useAdminRouteTransition';
 
 const router = useRouter();
 const route = useRoute();
@@ -131,6 +132,13 @@ const activeParentMenu = computed(() => {
 
 const activeChildMenuPath = computed(() => {
   return getActiveChildMenuPath(activeParentMenu.value?.children, route.path);
+});
+
+const adminRouteTransition = useAdminRouteTransition({
+  getCurrentPath: () => activeChildMenuPath.value,
+  getSiblingPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
+  isMobileViewport: () => typeof window !== 'undefined' &&
+    window.matchMedia('(max-width: 639px)').matches,
 });
 
 type IdleCallbackHost = Window & {
@@ -492,9 +500,14 @@ const breadcrumbChain = computed(() => {
             @touchcancel.passive="mobileTabSwipeNavigation.onTouchCancel"
           >
             <RouterView v-slot="{ Component, route: routeRecord }">
-              <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
-                <component :is="Component" />
-              </div>
+              <Transition
+                :name="adminRouteTransition"
+                :mode="adminRouteTransition === 'page-fade' ? 'out-in' : undefined"
+              >
+                <div :key="routeRecord.fullPath" data-testid="admin-route-layer" class="absolute inset-0 flex min-h-0 flex-col">
+                  <component :is="Component" />
+                </div>
+              </Transition>
             </RouterView>
           </div>
         </div>
