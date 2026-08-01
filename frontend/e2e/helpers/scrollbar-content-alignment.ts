@@ -1,0 +1,71 @@
+import { expect, type Page } from '@playwright/test'
+import { mockAuthenticatedAdminSession } from './auth'
+
+interface ScrollbarContentAlignmentTarget {
+  contentTestId: string
+  pageTestId: string
+  path: string
+}
+
+export async function mockScrollbarContentAlignmentApi(page: Page) {
+  await mockAuthenticatedAdminSession(page)
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+
+    if (path === '/api/install/status') {
+      await route.fulfill({ json: { installed: true } })
+      return
+    }
+
+    if (path === '/api/v1/apps') {
+      await route.fulfill({ json: [{ app_id: 'app-scrollbar', name: 'Scrollbar App', status: 'active' }] })
+      return
+    }
+
+    if (path === '/api/v1/apps/app-scrollbar') {
+      await route.fulfill({
+        json: {
+          agent_enabled: true,
+          app_id: 'app-scrollbar',
+          cloud_enabled: true,
+          market_enabled: true,
+          status: 'active',
+        },
+      })
+      return
+    }
+
+    await route.fulfill({ json: {} })
+  })
+}
+
+export async function expectScrollbarContentAlignment(page: Page, target: ScrollbarContentAlignmentTarget) {
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto(target.path)
+
+  const scrollPage = page.getByTestId(target.pageTestId)
+  const content = page.getByTestId(target.contentTestId)
+  const refreshButton = page.locator('#page-header-actions button').last()
+  await expect(scrollPage).toBeVisible()
+  await expect(content).toBeVisible()
+  await expect(refreshButton).toBeVisible()
+
+  await scrollPage.evaluate(element => {
+    element.style.scrollbarGutter = 'stable'
+    window.dispatchEvent(new Event('resize'))
+  })
+
+  await expect.poll(() => scrollPage.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
+  await expect.poll(async () => {
+    const [refreshBox, contentBox] = await Promise.all([
+      refreshButton.boundingBox(),
+      content.boundingBox(),
+    ])
+
+    expect(refreshBox).not.toBeNull()
+    expect(contentBox).not.toBeNull()
+    const refreshRight = (refreshBox?.x ?? 0) + (refreshBox?.width ?? 0)
+    const contentRight = (contentBox?.x ?? 0) + (contentBox?.width ?? 0)
+    return Math.abs(refreshRight - contentRight)
+  }).toBeLessThanOrEqual(0.5)
+}

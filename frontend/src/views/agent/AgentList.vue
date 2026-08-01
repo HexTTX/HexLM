@@ -22,6 +22,7 @@ import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatMoneyShort, formatDateTime } from '@/utils/formatters';
 import type { Agent, AgentStatus } from '@/types';
 import { agentLevelConfig, agentStatusConfig } from '@/types';
@@ -41,6 +42,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const agentListScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
@@ -404,7 +406,8 @@ const showHelp = () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div v-else :ref="agentListScrollbarAlignment.setScrollContainer" data-testid="agent-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+        <div :ref="agentListScrollbarAlignment.setContentContainer" data-testid="agent-list-content" class="space-y-3 md:space-y-4">
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport v-if="!isCompactDesktopViewport" to="#page-header-actions">
@@ -892,7 +895,7 @@ const showHelp = () => {
     </Dialog>
 
     <!-- 帮助弹窗 -->
-    <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
+        <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
         <DialogContent class="max-w-[620px]">
             <DialogHeader>
                 <DialogTitle class="flex items-center">
@@ -925,4 +928,5 @@ const showHelp = () => {
             </div>
         </DialogContent>
     </Dialog>
+        </div>
 </template>
