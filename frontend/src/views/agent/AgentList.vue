@@ -650,11 +650,7 @@ const showHelp = () => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="Users" message="代理商是管理级，无需创建应用" compact>
-            <Button @click="openEditDialog()">
-                <Plus class="w-4 h-4 mr-2" /> 添加代理
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="Users" message="代理商是管理级，无需创建应用" compact />
     </div>
 
     <!-- 编辑代理商弹窗 -->

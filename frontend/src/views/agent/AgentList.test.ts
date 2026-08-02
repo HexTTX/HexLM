@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentList from './AgentList.vue'
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { Agent } from '@/types'
@@ -378,9 +379,9 @@ describe('AgentList', () => {
     const wrapper = await mountAgentList()
 
     expect(wrapper.text()).toContain('代理商是管理级，无需创建应用')
-    expect(wrapper.text()).toContain('添加代理')
     expect(document.querySelector('#page-header-actions [data-testid="agent-list-desktop-add-button"]')).not.toBeNull()
     expect(document.querySelector('#page-header-actions [data-testid="agent-list-mobile-add-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('shows error state and toast when agent list fails', async () => {
@@ -406,7 +407,7 @@ describe('AgentList', () => {
     mockAgentResponses([])
     const wrapper = await mountAgentList()
 
-    await buttonByText(wrapper, '添加代理').trigger('click')
+    headerButtonByText('添加代理').click()
     await flushPromises()
 
     await exactButtonByText(wrapper, '保存').trigger('click')
@@ -435,7 +436,7 @@ describe('AgentList', () => {
     mockAgentResponses([])
     const wrapper = await mountAgentList()
 
-    await buttonByText(wrapper, '添加代理').trigger('click')
+    headerButtonByText('添加代理').click()
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
