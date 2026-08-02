@@ -535,6 +535,7 @@ describe('ScriptErrorLog', () => {
 
     expect(wrapper.text()).toContain('脚本错误日志加载失败')
     expect(wrapper.text()).toContain('脚本日志失败')
+    expect(wrapper.findAll('button').filter(button => button.text().includes('重新加载'))).toHaveLength(0)
     expect(toast.error).toHaveBeenCalledWith('脚本日志失败')
     wrapper.unmount()
     document.body.innerHTML = '<div id="page-header-actions"></div>'
@@ -557,6 +558,25 @@ describe('ScriptErrorLog', () => {
     expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的脚本错误日志')
     expect(cachedWrapper.text()).toContain('刷新失败')
     expect(cachedWrapper.text()).toContain('支付脚本异常')
+  })
+
+  it('keeps mobile initial load errors free of inline retry actions', async () => {
+    setListViewport(false)
+    setupCurrentApp()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'logs/script-errors') {
+        return Promise.reject({ response: { data: { message: '移动端脚本日志失败' } } })
+      }
+      if (url === 'logs/script-errors/stats') {
+        return Promise.resolve({ data: { ...stats } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountScriptErrorLog()
+
+    expect(wrapper.findAll('button').filter(button => button.text().includes('重新加载'))).toHaveLength(0)
+    expect(teleportedButtonByText('刷新')).toBeTruthy()
   })
 
   it('reloads script error logs when current app changes', async () => {

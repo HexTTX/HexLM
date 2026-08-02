@@ -390,12 +390,7 @@ onMounted(async () => {
     </div>
 
     <div v-else-if="loadError && logs.length === 0" class="py-12 xl:hidden">
-      <ListEmptyState :icon="AlertTriangle" :message="loadError" compact>
-        <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
-          <RefreshCw class="mr-1.5 h-3.5 w-3.5" />
-          重新加载
-        </Button>
-      </ListEmptyState>
+      <ListEmptyState :icon="AlertTriangle" :message="loadError" compact />
     </div>
 
     <ListEmptyState v-else-if="logs.length === 0" :icon="AlertTriangle" message="暂无脚本错误日志" compact class="xl:hidden" />
@@ -514,12 +509,7 @@ onMounted(async () => {
               :icon="AlertTriangle"
               title="脚本错误日志加载失败"
               :message="loadError"
-            >
-              <Button variant="outline" size="sm" class="h-8 text-xs" @click="refreshLogs">
-                <RefreshCw class="w-3.5 h-3.5 mr-1.5" />
-                重新加载
-              </Button>
-            </TableStatusRow>
+            />
             <TableStatusRow v-else-if="logs.length === 0" :col-span="7" message="暂无脚本错误日志" />
             <tr
               v-else
