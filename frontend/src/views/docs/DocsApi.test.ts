@@ -475,6 +475,7 @@ describe('DocsApi', () => {
 
     expect(wrapper.find('label[for="docs-api-search"]').text()).toBe('搜索接口')
     expect(wrapper.find('#docs-api-search').exists()).toBe(true)
+    expect(wrapper.get('#docs-api-search').classes()).toContain('app-control-panel')
     await inputByPlaceholder(wrapper, '搜索接口...').setValue('登录')
 
     expect(wrapper.text()).toContain('1 / 3')

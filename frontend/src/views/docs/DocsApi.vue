@@ -832,7 +832,7 @@ onMounted(() => {
                         <div class="relative flex-1">
                             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                             <Label for="docs-api-search" class="sr-only">搜索接口</Label>
-                            <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="h-9 pl-9 pr-16" />
+                            <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-9 pl-9 pr-16" />
                             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
                                 {{ endpointCountLabel }}
                             </span>
