@@ -480,7 +480,7 @@ const showHelp = () => {
                         id="product-status-filter-trigger"
                         aria-labelledby="product-status-filter-label"
                         data-testid="product-status-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选商品状态"
                         :disabled="!appStore.currentAppId"
                     >
