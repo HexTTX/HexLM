@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import OrderList from './OrderList.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -348,6 +349,18 @@ describe('OrderList', () => {
       expect(button.classes()).toContain('h-7')
       expect(button.classes()).toContain('px-2')
     })
+  })
+
+  it('renders the desktop empty state without an empty list panel', async () => {
+    setupCurrentApp()
+    mockOrderResponses([], 0)
+    const wrapper = await mountOrderList()
+
+    const emptyState = wrapper.findComponent(ListEmptyState)
+    expect(emptyState.exists()).toBe(true)
+    expect(emptyState.text()).toContain('暂无订单数据')
+    expect(emptyState.element.closest('.app-content-panel')).toBeNull()
+    expect(wrapper.find('[data-testid="order-desktop-grid-container"]').exists()).toBe(false)
   })
 
   it('aligns the desktop order status divider to the search and filter midpoint', async () => {

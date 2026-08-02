@@ -102,6 +102,8 @@
       @retry="loadOrders"
     />
 
+    <ListEmptyState v-else-if="orders.length === 0" :icon="ShoppingCart" message="暂无订单数据" compact />
+
     <!-- 订单列表 -->
     <div v-else class="space-y-4">
       <StaleDataAlert
@@ -134,9 +136,6 @@
           <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /><div aria-hidden="true" /></div>
         </div>
       </div>
-
-      <!-- 空状态 -->
-      <ListEmptyState v-if="orders.length === 0" :icon="ShoppingCart" message="暂无订单数据" />
 
       <!-- 分页 -->
       <div
