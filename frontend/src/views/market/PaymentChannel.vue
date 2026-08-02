@@ -420,11 +420,7 @@ const showHelp = () => {
 
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="CreditCard" message="暂无支付渠道，请先创建应用" compact>
-            <Button @click="router.push('/market/payment/add')" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 添加渠道
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="CreditCard" message="暂无支付渠道，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && channels.length === 0"
@@ -566,11 +562,7 @@ const showHelp = () => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="CreditCard" message="暂无支付渠道" compact>
-            <Button @click="router.push('/market/payment/add')">
-                <Plus class="w-4 h-4 mr-2" /> 添加渠道
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="CreditCard" message="暂无支付渠道" compact />
 
         <!-- 安全提示 -->
         <Card v-if="channels.length > 0 && !loading" class="shadow-none border-amber-500/30 bg-amber-500/5">

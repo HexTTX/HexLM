@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import PaymentChannel from './PaymentChannel.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -264,10 +265,11 @@ describe('PaymentChannel', () => {
   it('keeps channel add actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockChannelResponses([])
-    await mountPaymentChannel()
+    const wrapper = await mountPaymentChannel()
 
     expect(document.querySelector('#page-header-actions [data-testid="payment-channel-desktop-add-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="payment-channel-mobile-add-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('refreshes channels from header action', async () => {
