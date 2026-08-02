@@ -328,6 +328,7 @@ describe('SystemAccountManagement', () => {
     const wrapper = mount(SystemAccountManagement)
     await flushPromises()
 
+    expect(wrapper.get('[data-testid="account-mobile-card-admin"]').classes()).toContain('app-content-panel')
     await wrapper.get('[data-testid="account-mobile-card-header-admin"]').trigger('click')
     expect(wrapper.get('[data-testid="account-mobile-card-details-admin"]').text()).toContain('角色')
     expect(wrapper.get('[data-testid="account-mobile-card-details-admin"]').text()).toContain('最后登录')

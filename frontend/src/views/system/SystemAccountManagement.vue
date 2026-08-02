@@ -733,7 +733,7 @@ onMounted(loadAccounts);
                 v-for="account in filteredAccounts"
                 :key="`mobile-${account.id}`"
                 :data-testid="`account-mobile-card-${account.id}`"
-                class="w-full min-w-0 rounded-lg border border-border/70 bg-background/60 p-3 shadow-sm"
+                class="app-content-panel w-full min-w-0 rounded-lg border border-border/70 p-3 shadow-sm"
             >
                 <button
                     type="button"
