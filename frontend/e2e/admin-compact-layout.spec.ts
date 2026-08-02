@@ -566,6 +566,31 @@ test('keeps compact desktop page commands beside the app selector when space per
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns the compact app selector with the page toolbar when no page command is rendered', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/cloud/functions*', route => route.fulfill({ json: { items: [] } }));
+  await page.goto('/cloud/functions');
+
+  await expect(page.getByTestId('cloud-functions-page')).toBeVisible();
+  await expect(page.getByText('暂无云函数', { exact: true })).toBeVisible();
+
+  const appSelector = page.locator('[data-app-select-shell] button').first();
+  const searchToolbar = page.getByTestId('list-search-field').locator('..');
+  const [appSelectorBox, searchToolbarBox] = await Promise.all([
+    appSelector.boundingBox(),
+    searchToolbar.boundingBox(),
+  ]);
+
+  expect(appSelectorBox).not.toBeNull();
+  expect(searchToolbarBox).not.toBeNull();
+  expect(appSelectorBox!.x).toBeCloseTo(searchToolbarBox!.x, 0);
+  expect(appSelectorBox!.x + appSelectorBox!.width).toBeCloseTo(
+    searchToolbarBox!.x + searchToolbarBox!.width,
+    0,
+  );
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('aligns the compact function status divider to the search and filter midpoint', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.goto('/cloud/functions');

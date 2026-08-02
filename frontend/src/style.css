@@ -3,6 +3,12 @@
 @tailwind utilities;
 
 @layer components {
+  @media (min-width: 640px) {
+    #page-header-actions:not(:has(> :not(:empty))) {
+      display: none;
+    }
+  }
+
   .collapse-panel-fade-enter-active,
   .collapse-panel-fade-leave-active {
     transition:
