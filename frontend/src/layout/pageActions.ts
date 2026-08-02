@@ -12,7 +12,7 @@ export const pageTabsTriggerClass = 'justify-center shrink-0 text-xs sm:text-sm 
 export function pageTabsListClass(itemCount: number): string {
   const columnCount = Math.min(Math.max(itemCount, 2), 4);
   return [
-    'grid h-10 w-full border xl:inline-flex xl:w-auto xl:min-w-max',
+    'grid h-10 w-full border sm:inline-flex sm:w-auto sm:min-w-max',
     pageTabsColumnClass[columnCount] || 'grid-cols-4',
   ].join(' ');
 }

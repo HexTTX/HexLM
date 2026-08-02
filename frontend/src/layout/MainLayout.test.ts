@@ -255,9 +255,9 @@ describe('MainLayout', () => {
       'grid',
       'w-full',
       'grid-cols-4',
-      'xl:inline-flex',
-      'xl:w-auto',
-      'xl:min-w-max'
+      'sm:inline-flex',
+      'sm:w-auto',
+      'sm:min-w-max'
     ]))
     expect(appStore.currentAppId).toBe('app-1')
 
@@ -333,9 +333,9 @@ describe('MainLayout', () => {
     ]))
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'xl:inline-flex',
-      'xl:w-auto',
-      'xl:min-w-max',
+      'sm:inline-flex',
+      'sm:w-auto',
+      'sm:min-w-max',
     ]))
     expect(wrapper.get('[data-app-filter-row]').classes()).toEqual(expect.arrayContaining([
       'w-full',

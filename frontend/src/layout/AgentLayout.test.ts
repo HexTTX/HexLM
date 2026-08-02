@@ -235,9 +235,9 @@ describe('AgentLayout', () => {
       'grid',
       'w-full',
       'grid-cols-2',
-      'xl:inline-flex',
-      'xl:w-auto',
-      'xl:min-w-max'
+      'sm:inline-flex',
+      'sm:w-auto',
+      'sm:min-w-max'
     ]))
     expect(wrapper.text()).toContain('theme:agent')
     expect(appStore.currentAppId).toBe('app-1')
