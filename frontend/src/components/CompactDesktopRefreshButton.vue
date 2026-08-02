@@ -59,7 +59,6 @@ onMounted(() => {
       :label="label"
       variant="ghost"
       size="icon"
-      class="app-control-panel"
       :disabled="loading || disabled"
       @click="emit('refresh')"
     >
