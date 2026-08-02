@@ -426,7 +426,7 @@ const breadcrumbChain = computed(() => {
             id="admin-mobile-menu-panel"
             data-testid="admin-mobile-menu-panel"
             role="menu"
-            class="absolute inset-x-0 top-full z-30 border-b border-border bg-card/95 p-2 shadow-lg backdrop-blur md:hidden"
+            class="app-control-panel absolute inset-x-0 top-full z-30 border-b border-border bg-card/95 p-2 shadow-lg backdrop-blur md:hidden"
           >
             <button
               v-for="item in menuItems"
@@ -451,7 +451,7 @@ const breadcrumbChain = computed(() => {
           <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
             <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" class="flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start">
               <Tabs :model-value="activeChildMenuPath" class="w-full min-w-0 max-w-full xl:w-auto">
-                <TabsList data-page-tabs-list :class="pageTabsListClass(activeParentMenu.children.length)">
+                <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu.children.length))">
                   <TabsTrigger
                     v-for="sub in activeParentMenu.children"
                     :key="sub.path"

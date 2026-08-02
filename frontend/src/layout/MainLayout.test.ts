@@ -251,6 +251,7 @@ describe('MainLayout', () => {
       'sm:hidden'
     ]))
     expect(wrapper.get('[data-page-tabs-list]').classes()).toEqual(expect.arrayContaining([
+      'app-control-panel',
       'grid',
       'w-full',
       'grid-cols-4',
@@ -400,6 +401,8 @@ describe('MainLayout', () => {
 
     await trigger.trigger('click')
     expect(wrapper.find('[data-testid="admin-mobile-menu-panel"]').exists()).toBe(true)
+    const panel = wrapper.get('[data-testid="admin-mobile-menu-panel"]')
+    expect(panel.classes()).toContain('app-control-panel')
     expect(trigger.attributes('aria-label')).toBe('关闭移动端导航')
 
     await trigger.trigger('click')
