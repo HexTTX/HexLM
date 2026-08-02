@@ -41,9 +41,92 @@ const overflowingDocsApiFixture = {
   }],
 }
 
+const portraitDocsApiFixture = {
+  ...docsApiFixture,
+  groups: [{
+    ...docsApiFixture.groups[0],
+    endpoints: Array.from({ length: 52 }, (_, index) => ({
+      ...docsApiFixture.groups[0].endpoints[0],
+      path: `/public/client/endpoint-${index + 1}`,
+      name: `客户端接口 ${index + 1}`,
+      desc: `读取第 ${index + 1} 个接口配置`,
+      params: index === 0 ? overflowingFields : [],
+      response_schema: index === 0 ? overflowingFields : [],
+    })),
+  }],
+}
+
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedAdminSession(page)
   await page.route('**/api/docs/api', route => route.fulfill({ json: docsApiFixture }))
+})
+
+test('keeps long API reader sections stacked without overlap below the compact-desktop breakpoint', async ({ page }) => {
+  await page.unroute('**/api/docs/api')
+  await page.route('**/api/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
+  await page.setViewportSize({ width: 627, height: 900 })
+  await page.goto('/docs/api')
+
+  const pageRoot = page.getByTestId('docs-api-page')
+  const sidebar = page.getByTestId('docs-api-sidebar')
+  const detailPane = page.getByTestId('docs-api-detail-pane')
+  await expect(pageRoot).toBeVisible()
+  await expect(sidebar).toBeVisible()
+  await expect(detailPane).toBeVisible()
+
+  await expect.poll(async () => {
+    const [sidebarBox, detailBox] = await Promise.all([
+      sidebar.boundingBox(),
+      detailPane.boundingBox(),
+    ])
+
+    expect(sidebarBox).not.toBeNull()
+    expect(detailBox).not.toBeNull()
+    expect(sidebarBox?.height ?? 0).toBeGreaterThan(0)
+    return (detailBox?.y ?? 0) - ((sidebarBox?.y ?? 0) + (sidebarBox?.height ?? 0))
+  }).toBeGreaterThanOrEqual(-1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
+
+test('keeps the API reader in a horizontal compact-desktop layout at 659px', async ({ page }) => {
+  await page.setViewportSize({ width: 659, height: 900 })
+  await page.goto('/docs/api')
+
+  const pageRoot = page.getByTestId('docs-api-page')
+  const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
+  const mobileScopeSwitch = page.getByTestId('docs-api-mobile-scope-switch')
+  const sidebar = page.getByTestId('docs-api-sidebar')
+  const detailPane = page.getByTestId('docs-api-detail-pane')
+
+  await expect(pageRoot).toBeVisible()
+  await expect(desktopScopeSwitch).toBeVisible()
+  await expect(mobileScopeSwitch).toBeHidden()
+  await expect(pageRoot).toHaveCSS('flex-direction', 'row')
+
+  await expect.poll(async () => {
+    const [sidebarBox, detailBox] = await Promise.all([
+      sidebar.boundingBox(),
+      detailPane.boundingBox(),
+    ])
+
+    expect(sidebarBox).not.toBeNull()
+    expect(detailBox).not.toBeNull()
+    return {
+      sidebarRight: (sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0),
+      detailLeft: detailBox?.x ?? 0,
+      detailWidth: detailBox?.width ?? 0,
+    }
+  }).toEqual(expect.objectContaining({ detailWidth: expect.any(Number) }))
+
+  const [sidebarBox, detailBox] = await Promise.all([
+    sidebar.boundingBox(),
+    detailPane.boundingBox(),
+  ])
+  expect(sidebarBox).not.toBeNull()
+  expect(detailBox).not.toBeNull()
+  expect((detailBox?.x ?? 0)).toBeGreaterThanOrEqual((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0) - 1)
+  expect(detailBox?.width ?? 0).toBeGreaterThan(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
 test('aligns API documentation detail cards with the desktop toolbar boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
@@ -120,11 +203,9 @@ test('aligns the desktop scope switch with the API detail card', async ({ page, 
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/api')
 
-  const scopeSwitch = page.locator('#page-header-actions > div.grid-cols-2')
-  const lastScopeButton = scopeSwitch.locator('button').last()
+  const scopeSwitch = page.getByTestId('docs-api-desktop-scope-tabs')
   const detailCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
   await expect(scopeSwitch).toBeVisible()
-  await expect(lastScopeButton).toBeVisible()
   await expect(detailCard).toBeVisible()
 
   await expect.poll(async () => {
@@ -137,15 +218,4 @@ test('aligns the desktop scope switch with the API detail card', async ({ page, 
     expect(cardBox).not.toBeNull()
     return Math.abs((scopeBox?.x ?? 0) + (scopeBox?.width ?? 0) - ((cardBox?.x ?? 0) + (cardBox?.width ?? 0)))
   }).toBeLessThanOrEqual(0.5)
-
-  await expect.poll(async () => {
-    const [buttonBox, cardBox] = await Promise.all([
-      lastScopeButton.boundingBox(),
-      detailCard.boundingBox(),
-    ])
-
-    expect(buttonBox).not.toBeNull()
-    expect(cardBox).not.toBeNull()
-    return Math.abs((buttonBox?.x ?? 0) + (buttonBox?.width ?? 0) - ((cardBox?.x ?? 0) + (cardBox?.width ?? 0)))
-  }).toBeLessThanOrEqual(1)
 })

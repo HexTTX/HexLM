@@ -352,61 +352,62 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-no-request-fields-toggle"]').attributes('aria-label')).toBe('收起请求字段说明')
   })
 
-  it('adapts api docs reader layout for mobile without changing desktop split view', async () => {
+  it('keeps api docs reader single-column on mobile and split on compact desktop', async () => {
     const wrapper = await mountDocsApi()
 
     expect(wrapper.get('[data-testid="docs-api-page"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
-      'md:flex-row',
+      'sm:flex-row',
       'overflow-y-auto',
-      'md:overflow-hidden'
+      'sm:overflow-hidden'
     ]))
     expect(wrapper.get('[data-testid="docs-api-mobile-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'md:hidden'
+      'sm:hidden'
     ]))
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
     expect(Array.from(desktopScopeSwitch?.classList ?? [])).toEqual(expect.arrayContaining([
       'hidden',
-      'md:grid'
+      'sm:grid'
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'min-h-0',
-      'md:w-[21rem]',
-      'md:shrink-0'
+      'shrink-0',
+      'sm:w-[21rem]',
+      'sm:shrink-0'
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).not.toContain('app-content-panel')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'p-3',
-      'md:border-b-0',
-      'md:py-4',
-      'md:pl-4',
-      'md:pr-0'
+      'sm:border-b-0',
+      'sm:py-4',
+      'sm:pl-4',
+      'sm:pr-0'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('md:p-4')
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('sm:p-4')
     expect(wrapper.get('[data-testid="docs-api-nav-tabs"]').classes()).toEqual(expect.arrayContaining([
       'border-b',
-      'md:rounded-t-md',
-      'md:overflow-hidden'
+      'sm:rounded-t-md',
+      'sm:overflow-hidden'
     ]))
     expect(wrapper.get('[data-testid="docs-api-nav-card"]').classes()).toEqual(expect.arrayContaining([
       'app-content-panel',
       'min-h-0',
-      'md:ml-4',
-      'md:rounded-md'
+      'sm:ml-4',
+      'sm:rounded-md'
     ]))
     expect(wrapper.get('[data-testid="docs-api-list-scroll"]').classes()).toEqual(expect.arrayContaining([
       'max-h-[32vh]',
-      'md:max-h-none',
-      'md:flex-1',
-      'md:pl-2'
+      'sm:max-h-none',
+      'sm:flex-1',
+      'sm:pl-2'
     ]))
     expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'px-0',
       'py-3',
-      'md:p-4'
+      'sm:p-4'
     ]))
 
     await buttonByText(wrapper, '客户端登录').trigger('click')

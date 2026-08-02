@@ -774,7 +774,7 @@ onMounted(() => {
 <template>
     <div
         data-testid="docs-api-page"
-        class="flex flex-1 flex-col gap-3 overflow-y-auto p-3 animate-in fade-in duration-300 md:flex-row md:gap-0 md:overflow-hidden md:p-0"
+        class="flex flex-1 flex-col gap-3 overflow-y-auto p-3 animate-in fade-in duration-300 sm:flex-row sm:gap-0 sm:overflow-hidden sm:p-0"
     >
         <!-- 加载状态 -->
         <div v-if="loading" class="flex-1 flex items-center justify-center">
@@ -793,7 +793,7 @@ onMounted(() => {
             <Teleport to="#page-header-actions" defer>
                 <div
                     data-testid="docs-api-desktop-scope-switch"
-                    class="mr-2 hidden w-36 shrink-0 md:mr-0 md:w-full md:grid xl:w-36"
+                    class="mr-2 hidden w-36 shrink-0 sm:mr-0 sm:w-full sm:grid xl:w-36"
                 >
                     <FilterTabs
                         v-model="activeScope"
@@ -809,7 +809,7 @@ onMounted(() => {
 
             <div
                 data-testid="docs-api-mobile-scope-switch"
-                class="grid w-full shrink-0 md:hidden"
+                class="grid w-full shrink-0 sm:hidden"
             >
                 <FilterTabs
                     v-model="activeScope"
@@ -825,9 +825,9 @@ onMounted(() => {
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="flex min-h-0 w-full flex-col md:w-[21rem] md:shrink-0"
+                class="flex min-h-0 w-full shrink-0 flex-col sm:w-[21rem] sm:shrink-0"
             >
-                <div data-testid="docs-api-search-toolbar" class="border-b p-3 md:border-b-0 md:py-4 md:pl-4 md:pr-0">
+                <div data-testid="docs-api-search-toolbar" class="border-b p-3 sm:border-b-0 sm:py-4 sm:pl-4 sm:pr-0">
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1">
                             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -853,9 +853,9 @@ onMounted(() => {
                     </div>
                 </div>
 
-                <div data-testid="docs-api-nav-card" class="app-content-panel flex min-h-0 flex-1 flex-col rounded-xl border border-border/70 md:ml-4 md:rounded-md">
+                <div data-testid="docs-api-nav-card" class="app-content-panel flex min-h-0 flex-1 flex-col rounded-xl border border-border/70 sm:ml-4 sm:rounded-md">
                     <!-- 快捷导航 -->
-                <div data-testid="docs-api-nav-tabs" class="flex border-b md:rounded-t-md md:overflow-hidden">
+                <div data-testid="docs-api-nav-tabs" class="flex border-b sm:rounded-t-md sm:overflow-hidden">
                     <Tabs v-model="activeTab" class="w-full">
                         <TabsList
                             data-testid="docs-api-nav-tab-list"
@@ -871,7 +871,7 @@ onMounted(() => {
                     </Tabs>
                 </div>
 
-                    <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1 md:pl-2">
+                    <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 sm:max-h-none sm:flex-1 sm:pl-2">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
                         <p class="text-sm">没有找到匹配的接口</p>
                     </div>
@@ -912,7 +912,7 @@ onMounted(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:overflow-y-auto md:p-4">
+            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 sm:overflow-y-auto sm:p-4">
                 <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
