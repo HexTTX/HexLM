@@ -129,6 +129,45 @@ test('keeps the vertical settings indicator aligned with the active sidebar tab'
   }
 })
 
+test('keeps a stacked shell with horizontal settings tabs at compact desktop portrait width', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  await page.setViewportSize({ width: 990, height: 1560 })
+  await page.goto('/system/settings')
+
+  const content = page.getByTestId('system-settings-scroll-content')
+  const nav = page.getByTestId('system-settings-nav')
+  const navList = page.getByTestId('system-settings-nav-list')
+
+  await expect(content).toBeVisible()
+  await expect(nav).toBeVisible()
+  await expect(navList).toHaveAttribute('aria-orientation', 'horizontal')
+  await expect.poll(() => content.evaluate(element => getComputedStyle(element).flexDirection)).toBe('column')
+  await expect.poll(() => navList.evaluate(element => getComputedStyle(element).display)).toBe('grid')
+  const expectHorizontalIndicatorAlignment = async () => {
+    await expect.poll(() => navList.evaluate(element => {
+      const indicator = element.querySelector<HTMLElement>('.hexlm-tabs-indicator')
+      const active = element.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+      if (!indicator || !active) return Number.POSITIVE_INFINITY
+
+      const indicatorBox = indicator.getBoundingClientRect()
+      const activeBox = active.getBoundingClientRect()
+      return Math.max(
+        Math.abs(indicatorBox.left - activeBox.left),
+        Math.abs(indicatorBox.top - activeBox.top),
+        Math.abs(indicatorBox.width - activeBox.width),
+        Math.abs(indicatorBox.height - activeBox.height),
+      )
+    })).toBeLessThanOrEqual(1)
+  }
+
+  for (const tab of ['account', 'webhooks', 'security'] as const) {
+    const trigger = page.getByTestId(`system-settings-tab-${tab}`)
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-selected', 'true')
+    await expectHorizontalIndicatorAlignment()
+  }
+})
+
 test('keeps the settings shell mounted while switching its query-backed tabs', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })

@@ -187,6 +187,15 @@ describe('SystemSettings', () => {
     expect(wrapper.get('[data-testid="system-settings-nav-list"]').attributes('aria-orientation')).toBe('vertical')
   })
 
+  it('keeps a stacked shell with horizontal tabs for the compact desktop settings navigation', async () => {
+    setListViewport(true, 640, 990)
+    const wrapper = mount(SystemSettings)
+    await flushPromises()
+    await flushTabMeasurements()
+
+    expect(wrapper.get('[data-testid="system-settings-nav-list"]').attributes('aria-orientation')).toBe('horizontal')
+  })
+
   it('defaults to account management tab and renders account workspace', async () => {
     const wrapper = mount(SystemSettings)
     await flushPromises()
