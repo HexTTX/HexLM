@@ -74,6 +74,23 @@ const mobileListCardSurfaces = [
   ['views/cloud/CloudFunctions.vue', 'cloud-function-card'],
 ]
 
+const toolbarSurfaceControls = [
+  ['views/license/CardList.vue', 'card-status-filter-select'],
+  ['views/license/SessionMonitor.vue', 'session-status-filter-select'],
+  ['views/audit/CompensationRecord.vue', 'compensation-status-filter-select'],
+  ['views/cloud/CloudFunctions.vue', 'cloud-functions-status-filter-select'],
+  ['views/cloud/CloudConfig.vue', 'cloud-config-status-filter-select'],
+  ['views/cloud/CloudPush.vue', 'cloud-push-status-filter-select'],
+  ['views/cloud/CloudStorage.vue', 'cloud-storage-category-filter-select'],
+  ['views/market/ProductList.vue', 'product-status-filter-select'],
+  ['views/market/PromotionList.vue', 'promotion-status-filter-select'],
+  ['views/market/OrderList.vue', 'order-status-filter-select'],
+  ['views/agent/AgentList.vue', 'agent-status-filter-select'],
+  ['views/agent/AgentSupply.vue', 'agent-supply-status-filter-select'],
+  ['views/agent/AgentAudit.vue', 'agent-audit-status-filter-select'],
+  ['views/agent/AgentLedger.vue', 'agent-ledger-type-filter-select'],
+] as const
+
 describe('content surface boundaries', () => {
   it.each(batchTwoSurfaces)('marks the approved surface in %s', (relativePath) => {
     const source = readFileSync(join(srcRoot, relativePath), 'utf8')
@@ -104,5 +121,14 @@ describe('content surface boundaries', () => {
     const cardSurfacePattern = new RegExp(`data-testid="${testId}"(?:(?!<Card)[\\s\\S])*?app-content-panel`)
 
     expect(source).toMatch(cardSurfacePattern)
+  })
+
+  it.each(toolbarSurfaceControls)('marks the mobile toolbar control surface in %s', (relativePath, testId) => {
+    const source = readFileSync(join(srcRoot, relativePath), 'utf8')
+    const controlPattern = new RegExp(`data-testid="${testId}"[\\s\\S]{0,420}?class="([^"]+)"`)
+    const match = source.match(controlPattern)
+
+    expect(match?.[1]).toContain('app-control-panel')
+    expect(match?.[1]).not.toContain('bg-muted/30')
   })
 })
