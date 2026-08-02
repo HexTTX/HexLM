@@ -255,6 +255,8 @@ describe('AgentLayout', () => {
     const header = wrapper.get('[data-testid="agent-layout-header"]')
     expect(header.classes()).toContain('min-h-12')
     expect(header.classes()).toContain('h-auto')
+    expect(header.get(':scope > div > div:first-child').classes()).toContain('md:gap-2')
+    expect(header.get(':scope > div > div:first-child').classes()).not.toContain('md:space-x-2')
 
     const mobileMenu = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
     expect(mobileMenu.classes()).toContain('md:hidden')
