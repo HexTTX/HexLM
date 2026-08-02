@@ -255,6 +255,7 @@ describe('MainLayout', () => {
       'grid',
       'w-full',
       'grid-cols-4',
+      'p-[3px]',
       'sm:inline-flex',
       'sm:w-auto',
       'sm:min-w-max'

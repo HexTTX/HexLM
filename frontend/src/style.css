@@ -37,6 +37,10 @@
     box-shadow: none !important;
   }
 
+  .hexlm-tabs-list[data-page-tabs-list] .hexlm-tabs-indicator {
+    inset-block-start: calc(0.25rem - 1px);
+  }
+
   .hexlm-tabs-list.system-settings-nav-tabs-list[aria-orientation="horizontal"] .hexlm-tabs-indicator {
     inset-block-start: 0.5rem;
   }

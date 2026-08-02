@@ -149,10 +149,38 @@ test('moves the shared indicator to the active desktop tab', async ({ page }) =>
   expect(indicatorBox).not.toBeNull()
   expect(cardsTabBox).not.toBeNull()
   expect(Math.abs(indicatorBox!.x - cardsTabBox!.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(indicatorBox!.y - cardsTabBox!.y)).toBeLessThanOrEqual(1)
   expect(Math.abs(indicatorBox!.width - cardsTabBox!.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(indicatorBox!.height - cardsTabBox!.height)).toBeLessThanOrEqual(1)
   expect(await indicator.evaluate(element => getComputedStyle(element).transitionProperty)).toContain('transform')
   expect(await indicator.evaluate(element => getComputedStyle(element).transitionProperty)).toContain('width')
   expect(browserErrors).toEqual([])
+})
+
+test('keeps the active indicator vertically centered in the phone tab grid', async ({ page }) => {
+  await page.setViewportSize({ width: 550, height: 900 })
+  await page.goto('/license/users')
+
+  const tabs = page.locator('[data-page-tabs-list]')
+  const indicator = tabs.locator('.hexlm-tabs-indicator')
+  const activeTab = tabs.getByRole('tab', { name: '用户档案' })
+  await expect(activeTab).toBeVisible()
+  await expect(indicator).toBeVisible()
+
+  const tabsBox = await tabs.boundingBox()
+  const indicatorBox = await indicator.boundingBox()
+  const activeTabBox = await activeTab.boundingBox()
+  expect(tabsBox).not.toBeNull()
+  expect(indicatorBox).not.toBeNull()
+  expect(activeTabBox).not.toBeNull()
+  const topInset = indicatorBox!.y - tabsBox!.y
+  const bottomInset = tabsBox!.y + tabsBox!.height - indicatorBox!.y - indicatorBox!.height
+  const activeTopInset = activeTabBox!.y - tabsBox!.y
+  const activeBottomInset = tabsBox!.y + tabsBox!.height - activeTabBox!.y - activeTabBox!.height
+  expect(Math.abs(topInset - bottomInset)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(activeTopInset - activeBottomInset)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(indicatorBox!.y - activeTabBox!.y)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(indicatorBox!.height - activeTabBox!.height)).toBeLessThanOrEqual(0.5)
 })
 
 test('moves the shared indicator to the active desktop sidebar item', async ({ page }) => {

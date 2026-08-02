@@ -235,6 +235,7 @@ describe('AgentLayout', () => {
       'grid',
       'w-full',
       'grid-cols-2',
+      'p-[3px]',
       'sm:inline-flex',
       'sm:w-auto',
       'sm:min-w-max'
