@@ -355,6 +355,7 @@ describe('SalesFlow', () => {
     const cards = wrapper.findAll('[data-testid="sales-flow-mobile-card"]')
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
+    expect(firstCard.classes()).toContain('app-content-panel')
     expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('商品')
     expect(firstCard.text()).toContain('月卡套餐')

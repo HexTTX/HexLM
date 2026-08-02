@@ -123,7 +123,7 @@
         data-testid="sales-flow-mobile-card"
         role="button"
         tabindex="0"
-        class="overflow-hidden rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
+        class="app-content-panel overflow-hidden rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
         @click="toggleRecordDetail(record)"
         @keydown.enter.prevent="toggleRecordDetail(record)"
         @keydown.space.prevent="toggleRecordDetail(record)"
