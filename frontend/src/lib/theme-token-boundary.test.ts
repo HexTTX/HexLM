@@ -200,6 +200,12 @@ describe('theme color tokens', () => {
     expect(styleSource).not.toContain('.app-content-panel {\n    opacity:');
   });
 
+  it('applies theme-controlled effects to shared control panels', () => {
+    expect(styleSource).toContain('.app-shell .app-control-panel');
+    expect(styleSource).toContain('html.is-firefox .app-control-panel');
+    expect(styleSource).toContain('html.is-firefox.dark .app-control-panel');
+  });
+
   it('keeps body theme gradients stable', () => {
     for (const gradient of expectedBodyGradients) {
       expect(styleSource).toContain(gradient);
