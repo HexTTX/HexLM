@@ -71,6 +71,12 @@ const loadError = ref('');
 const isRefreshing = ref(false);
 const searchQuery = ref('');
 const statusFilter = ref<StatusFilter>('all');
+const isDesktopEmptyState = computed(() => (
+    isDesktopListViewport.value &&
+    !loading.value &&
+    !loadError.value &&
+    records.value.length === 0
+));
 const compensationDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const compensationDesktopGridStyle = ref<Record<string, string>>({});
 
@@ -529,7 +535,19 @@ onUnmounted(() => {
         <ListEmptyState v-if="!appStore.currentAppId" :icon="Gift" message="暂无补偿记录，请先创建应用" compact />
 
         <template v-else>
-            <Card v-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="app-content-panel hidden overflow-hidden shadow-none border-muted sm:block">
+            <ListEmptyState
+                v-if="isDesktopEmptyState"
+                :icon="Gift"
+                title="暂无补偿记录"
+                message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
+                compact
+            >
+                <Button @click="openCreateDialog">
+                    <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
+                </Button>
+            </ListEmptyState>
+
+            <Card v-else-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="app-content-panel hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
                     <div ref="compensationDesktopGridContainerRef" data-testid="compensation-desktop-grid-container">
                     <div v-if="loading" class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</div>
@@ -541,17 +559,6 @@ onUnmounted(() => {
                             <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
                         </Button>
                     </div>
-                    <ListEmptyState
-                        v-else-if="records.length === 0"
-                        :icon="Gift"
-                        title="暂无补偿记录"
-                        message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
-                        compact
-                    >
-                        <Button @click="openCreateDialog">
-                            <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-                        </Button>
-                    </ListEmptyState>
                     <div
                         v-else
                         v-for="record in records"

@@ -3,6 +3,7 @@ import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CompensationRecord from './CompensationRecord.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -448,6 +449,18 @@ describe('CompensationRecord', () => {
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('通过')
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').text()).toContain('拒绝')
     expect(desktopCards[1]!.get('[data-testid="compensation-desktop-audit"]').text()).toContain('处理人 Admin')
+  })
+
+  it('renders the desktop empty state outside the list panel', async () => {
+    setupCurrentApp()
+    mockCompensationResponses([])
+    const wrapper = await mountCompensationRecord()
+
+    const emptyState = wrapper.findComponent(ListEmptyState)
+    expect(emptyState.exists()).toBe(true)
+    expect(emptyState.text()).toContain('还没有创建任何补偿记录')
+    expect(emptyState.element.closest('.app-content-panel')).toBeNull()
+    expect(wrapper.find('[data-testid="compensation-desktop-list"]').exists()).toBe(false)
   })
 
   it('renders compensation cards only below the desktop breakpoint', async () => {
