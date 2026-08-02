@@ -407,10 +407,12 @@ describe('CompensationRecord', () => {
     expect(appFilterActionButton('compensation-mobile-export-button').classList.contains('sm:hidden')).toBe(true)
     expect(appFilterActionButton('compensation-mobile-create-button').classList.contains('sm:hidden')).toBe(true)
     expect(wrapper.get('[data-testid="compensation-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
+      'app-control-panel',
       'w-24',
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('#compensation-search').classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
     expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
