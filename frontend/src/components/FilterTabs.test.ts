@@ -69,6 +69,8 @@ describe('FilterTabs', () => {
     expect(wrapper.findAll('.hexlm-tabs-indicator')).toHaveLength(1)
     expect(wrapper.get('[role="tab"][data-state="active"]').text()).toBe('全部')
     expect(wrapper.get('[role="tab"][data-state="active"]').classes()).toContain('hexlm-tabs-trigger')
+    expect(wrapper.get('[role="tab"][data-state="active"]').classes()).toContain('text-xs')
+    expect(wrapper.get('[role="tab"][data-state="active"]').classes()).not.toContain('text-sm')
 
     await wrapper.get('[data-testid="user-status-filter-chip-active"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await nextTick()

@@ -49,7 +49,7 @@ const handleTriggerClick = (event: MouseEvent, value: string) => {
                 :key="option.value"
                 :value="option.value"
                 :disabled="props.disabled"
-                :class="props.triggerClass"
+                :class="cn('text-xs', props.triggerClass)"
                 :data-testid="props.optionTestIdPrefix ? `${props.optionTestIdPrefix}-${option.value}` : undefined"
                 @click="handleTriggerClick($event, option.value)"
             >
