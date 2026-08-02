@@ -398,6 +398,23 @@ describe('MainLayout', () => {
     expect(footerBadge.classes()).toContain('sm:flex')
   })
 
+  it('hides the mobile navigation trigger on compact desktop viewports', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(min-width: 640px) and (max-width: 1279px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })))
+
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.find('[data-testid="admin-mobile-menu-trigger"]').exists()).toBe(false)
+  })
+
   it('opens and closes the admin mobile navigation panel', async () => {
     const wrapper = await mountMainLayout()
     const trigger = wrapper.get('[data-testid="admin-mobile-menu-trigger"]')

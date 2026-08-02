@@ -381,6 +381,7 @@ const breadcrumbChain = computed(() => {
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:gap-2">
                 <button
+                  v-if="!isCompactDesktopViewport"
                   data-testid="admin-mobile-menu-trigger"
                   type="button"
                   class="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-muted/50 transition-colors outline-none"

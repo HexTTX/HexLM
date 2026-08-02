@@ -152,6 +152,19 @@ function stubPhoneViewport() {
   })))
 }
 
+function stubCompactDesktopViewport() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+    matches: query === '(min-width: 640px) and (max-width: 1279px)',
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })))
+}
+
 function dispatchTouchEvent(target: HTMLElement, type: 'touchstart' | 'touchend', touches: { clientX: number, clientY: number }[]) {
   const event = new Event(type, { bubbles: true, cancelable: true })
   Object.defineProperties(event, {
@@ -267,6 +280,13 @@ describe('AgentLayout', () => {
     const footerBadge = wrapper.get('[data-testid="agent-layout-footer-badge"]')
     expect(footerBadge.classes()).toContain('hidden')
     expect(footerBadge.classes()).toContain('sm:flex')
+  })
+
+  it('hides the mobile navigation trigger on compact desktop viewports', async () => {
+    stubCompactDesktopViewport()
+    const wrapper = await mountAgentLayout()
+
+    expect(wrapper.find('[data-testid="agent-mobile-menu-trigger"]').exists()).toBe(false)
   })
 
   it('opens and closes the agent mobile navigation panel', async () => {
