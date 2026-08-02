@@ -664,7 +664,7 @@ onUnmounted(() => {
                         id="cloud-push-status-filter-trigger"
                         aria-labelledby="cloud-push-status-filter-label"
                         data-testid="cloud-push-status-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-label="筛选推送状态"
                         :disabled="!appStore.currentAppId"
                     >
