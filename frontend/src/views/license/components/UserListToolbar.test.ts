@@ -206,6 +206,7 @@ describe('UserListToolbar', () => {
     expect(rail.querySelectorAll('.manage-action-button-shell--peek')).toHaveLength(10)
     expect(rail.querySelectorAll('.manage-action-button-label')).toHaveLength(10)
     expect(rail.querySelectorAll('[data-testid="user-manage-action-separator"]')).toHaveLength(3)
+    expect(rail.classList.contains('overflow-x-hidden')).toBe(true)
 
     manageActionButtonByText('全选').click()
     manageActionButtonByText('新建').click()

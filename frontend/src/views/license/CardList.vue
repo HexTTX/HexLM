@@ -941,7 +941,7 @@ const exportCards = async () => {
                     data-testid="card-manage-action-rail-transition"
                 >
                     <div
-                        class="manage-action-rail--peek flex max-h-[calc(100dvh-7rem)] w-24 flex-col gap-1.5 overflow-y-auto overscroll-contain"
+                        class="manage-action-rail--peek flex max-h-[calc(100dvh-7rem)] w-24 flex-col gap-1.5 overflow-x-hidden overflow-y-auto overscroll-contain"
                         data-testid="card-manage-action-rail"
                     >
                         <div class="manage-action-button-shell--peek">

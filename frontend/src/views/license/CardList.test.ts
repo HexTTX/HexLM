@@ -507,6 +507,7 @@ describe('CardList', () => {
     const manageRail = manageActionRail()
     expect(manageRail.classList.contains('max-h-[calc(100dvh-7rem)]')).toBe(true)
     expect(manageRail.classList.contains('overflow-y-auto')).toBe(true)
+    expect(manageRail.classList.contains('overflow-x-hidden')).toBe(true)
     expect(wrapper.find('[data-testid="card-desktop-manage-actions"]').exists()).toBe(false)
 
     const firstRow = wrapper.findAll('[data-testid="license-card-row"]')[0]!

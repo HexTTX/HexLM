@@ -291,6 +291,56 @@ test('uses the remaining compact desktop width for admin page tabs', async ({ pa
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('does not create page horizontal overflow when entering license management mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.goto('/license/users');
+  await expect(page.getByTestId('user-desktop-manage-button')).toBeVisible();
+  await page.getByTestId('user-desktop-manage-button').click();
+  const userRail = page.getByTestId('user-manage-action-rail');
+  await expect(userRail).toBeVisible();
+  await expect.poll(() => userRail.evaluate(element => ({
+    clientWidth: element.clientWidth,
+    overflowX: getComputedStyle(element).overflowX,
+    overflowY: getComputedStyle(element).overflowY,
+  }))).toEqual({ clientWidth: 96, overflowX: 'hidden', overflowY: 'auto' });
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
+    json: { login_mode: 'card', cloud_enabled: true },
+  }));
+  await page.route('**/api/v1/license/cards*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-card-manage',
+        app_id: 'e2e-app',
+        code: 'E2E-CARD-MANAGE',
+        type: 'time',
+        usage_type: 'login',
+        status: 'unused',
+        time_value: 3600,
+        points_value: 0,
+        created_at: '2026-07-24T00:00:00Z',
+        updated_at: '2026-07-24T00:00:00Z',
+        expires_at: '2027-07-24T00:00:00Z',
+      }],
+      total: 1,
+    },
+  }));
+
+  await page.goto('/license/cards');
+  await expect(page.getByTestId('card-desktop-manage-button')).toBeVisible();
+  await page.getByTestId('card-desktop-manage-button').click();
+  const cardRail = page.getByTestId('card-manage-action-rail');
+  await expect(cardRail).toBeVisible();
+  await expect.poll(() => cardRail.evaluate(element => ({
+    clientWidth: element.clientWidth,
+    overflowX: getComputedStyle(element).overflowX,
+    overflowY: getComputedStyle(element).overflowY,
+  }))).toEqual({ clientWidth: 96, overflowX: 'hidden', overflowY: 'auto' });
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses desktop portrait width for the dashboard overview without changing other viewport tiers', async ({ page }) => {
   const dashboardPage = page.getByTestId('dashboard-overview-page');
   const dashboardGrid = page.getByTestId('dashboard-overview-grid');
