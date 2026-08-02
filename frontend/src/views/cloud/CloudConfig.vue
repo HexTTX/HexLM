@@ -643,11 +643,7 @@ onUnmounted(() => {
 
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="FileJson" message="暂无配置项，请先创建应用" compact>
-            <Button @click="openEditDialog()" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 添加配置
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="FileJson" message="暂无配置项，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && filteredConfigs.length === 0"
@@ -751,11 +747,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="FileJson" message="暂无配置项" compact>
-            <Button @click="openEditDialog()">
-                <Plus class="w-4 h-4 mr-2" /> 添加配置
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="FileJson" message="暂无配置项" compact />
     </div>
 
     <!-- 编辑配置弹窗 -->

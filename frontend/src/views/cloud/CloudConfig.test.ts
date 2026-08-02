@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { setListViewport } from '@/test/listViewport'
 import CloudConfig from './CloudConfig.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -219,10 +220,11 @@ describe('CloudConfig', () => {
   it('keeps add config actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockConfigResponses([])
-    await mountCloudConfig()
+    const wrapper = await mountCloudConfig()
 
     expect(document.querySelector('#page-header-actions [data-testid="cloud-config-desktop-add-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="cloud-config-mobile-add-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('loads every config page so configurations beyond the first 100 remain searchable', async () => {
