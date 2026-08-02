@@ -74,7 +74,7 @@ function expectManagementButtonStyle(button: { classes: () => string[] } | HTMLB
     'w-full',
     'sm:w-20',
     'border-primary/30',
-    'bg-primary/5',
+    'app-control-panel',
     'text-primary',
     'hover:bg-primary/10'
   ]))
@@ -95,6 +95,21 @@ describe('UserListToolbar', () => {
     expect(wrapper.get('[data-testid="user-list-toolbar"]').classes()).toContain('app-control-panel')
     expect(wrapper.get('label[for="user-search"]').text()).toContain('搜索用户')
     expect(wrapper.get('#user-search').attributes('aria-label')).toBe('搜索用户')
+  })
+
+  it('applies theme-controlled surfaces to search and management controls', () => {
+    const wrapper = mountToolbar()
+
+    expect(wrapper.get('#user-search').classes()).toContain('app-control-panel')
+    const statusFilter = wrapper.get('[data-testid="user-status-filter-select"]')
+    const mobileManageButton = wrapper.get('[data-testid="user-mobile-manage-button"]')
+    const desktopManageButton = wrapper.get('[data-testid="user-desktop-manage-button"]')
+    expect(statusFilter.classes()).toContain('app-control-panel')
+    expect(mobileManageButton.classes()).toContain('app-control-panel')
+    expect(desktopManageButton.classes()).toContain('app-control-panel')
+    expect(statusFilter.classes()).not.toContain('bg-muted/30')
+    expect(mobileManageButton.classes()).not.toContain('bg-primary/5')
+    expect(desktopManageButton.classes()).not.toContain('bg-primary/5')
   })
 
   it('emits search filter and header actions in normal mode', async () => {
