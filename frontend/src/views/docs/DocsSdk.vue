@@ -190,7 +190,7 @@ onMounted(() => {
 
         <template v-else>
             <!-- 说明 -->
-            <Card class="shadow-none border-muted border-primary/20 bg-primary/5">
+            <Card class="app-content-panel shadow-none border-primary/20">
                 <CardContent class="p-4">
                     <div data-testid="docs-sdk-summary-row" class="flex items-start gap-3 sm:items-start">
                         <FileCode class="w-5 h-5 text-primary mt-0.5 shrink-0" />

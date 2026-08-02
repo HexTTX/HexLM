@@ -183,6 +183,7 @@ describe('DocsSdk', () => {
       'flex-wrap',
       'min-w-0'
     ]))
+    expect(wrapper.get('[data-testid="docs-sdk-summary-row"]').element.closest('.app-content-panel')).not.toBeNull()
     expect(wrapper.get('[data-testid="docs-sdk-refresh-button"]').classes()).toEqual(expect.arrayContaining([
       'w-8',
       'px-0',
