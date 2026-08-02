@@ -682,11 +682,7 @@ const showHelp = () => {
 
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Tag" message="暂无优惠活动，请先创建应用" compact>
-            <Button @click="openEditDialog()" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 创建活动
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Tag" message="暂无优惠活动，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && filteredPromotions.length === 0"
@@ -818,11 +814,7 @@ const showHelp = () => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="Tag" message="暂无优惠活动" compact>
-            <Button @click="openEditDialog()">
-                <Plus class="w-4 h-4 mr-2" /> 创建活动
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="Tag" message="暂无优惠活动" compact />
         </div>
     </div>
 

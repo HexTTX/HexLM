@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { setListViewport } from '@/test/listViewport'
 import PromotionList from './PromotionList.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -367,10 +368,11 @@ describe('PromotionList', () => {
   it('keeps promotion create actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockPromotionResponses([])
-    await mountPromotionList()
+    const wrapper = await mountPromotionList()
 
     expect(document.querySelector('#page-header-actions [data-testid="promotion-desktop-create-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="promotion-mobile-create-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('filters by keyword and status', async () => {
