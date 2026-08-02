@@ -527,11 +527,7 @@ const showHelp = () => {
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Truck" message="暂无供货订单，请先创建应用" compact>
-            <Button @click="openCreateDialog" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 新建供货
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Truck" message="暂无供货订单，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && filteredOrders.length === 0"
@@ -605,11 +601,7 @@ const showHelp = () => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else-if="filteredOrders.length === 0" :icon="Truck" message="暂无供货订单" compact>
-            <Button @click="openCreateDialog">
-                <Plus class="w-4 h-4 mr-2" /> 新建供货
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="filteredOrders.length === 0" :icon="Truck" message="暂无供货订单" compact />
     </div>
 
     <!-- 订单详情弹窗 -->

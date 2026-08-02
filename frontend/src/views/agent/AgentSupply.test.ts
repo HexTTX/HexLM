@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import AgentSupply from './AgentSupply.vue'
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import type { Agent, Product, SupplyOrder } from '@/types'
@@ -432,9 +433,9 @@ describe('AgentSupply', () => {
     const wrapper = await mountAgentSupply()
 
     expect(wrapper.text()).toContain('暂无供货订单')
-    expect(wrapper.text()).toContain('新建供货')
     expect(document.querySelector('#page-header-actions [data-testid="agent-supply-desktop-create-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="agent-supply-mobile-create-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('shows error state and toast when supply list fails', async () => {
@@ -457,7 +458,7 @@ describe('AgentSupply', () => {
     mockSupplyResponses([])
     const wrapper = await mountAgentSupply()
 
-    await buttonByText(wrapper, '新建供货').trigger('click')
+    headerButtonByText('新建供货').click()
     await flushPromises()
 
     expect(wrapper.get('label[for="agent-supply-order-agent"]').text()).toBe('选择代理商')
@@ -537,7 +538,7 @@ describe('AgentSupply', () => {
     })
 
     const wrapper = await mountAgentSupply()
-    await buttonByText(wrapper, '新建供货').trigger('click')
+    headerButtonByText('新建供货').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Agent 101')
