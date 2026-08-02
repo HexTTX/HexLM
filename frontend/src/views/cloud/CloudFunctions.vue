@@ -775,11 +775,7 @@ onUnmounted(() => {
 
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Code2" message="暂无云函数，请先创建应用" compact>
-            <Button @click="openEditDialog()" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 创建函数
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Code2" message="暂无云函数，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && filteredFunctions.length === 0"
@@ -1021,11 +1017,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="Code2" message="暂无云函数" compact>
-            <Button @click="openEditDialog()">
-                <Plus class="w-4 h-4 mr-2" /> 创建函数
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="Code2" message="暂无云函数" compact />
     </div>
 
     <!-- 配置弹窗 -->

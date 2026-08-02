@@ -4,6 +4,7 @@ import { nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CloudFunctions from './CloudFunctions.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -227,10 +228,11 @@ describe('CloudFunctions', () => {
   it('keeps create function actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockFunctionResponses([])
-    await mountCloudFunctions()
+    const wrapper = await mountCloudFunctions()
 
     expect(document.querySelector('#page-header-actions [data-testid="cloud-functions-desktop-create-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="cloud-functions-mobile-create-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('loads every function page so functions beyond the first 100 remain searchable', async () => {
