@@ -408,14 +408,17 @@ describe('CardList', () => {
     expect(wrapper.get('[data-testid="card-status-filter-chip-disabled"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="card-status-filter-tabs"]').classes()).toContain('hexlm-filter-tabs-list')
     expect(wrapper.get('[data-testid="card-mobile-manage-button"]').classes()).toEqual(expect.arrayContaining([
+      'app-control-panel',
       'h-9',
       'w-9',
       'sm:hidden'
     ]))
     expect(wrapper.get('[data-testid="card-desktop-manage-button"]').classes()).toEqual(expect.arrayContaining([
+      'app-control-panel',
       'hidden',
       'sm:inline-flex'
     ]))
+    expect(wrapper.get('[data-testid="card-desktop-manage-button"]').classes()).not.toContain('bg-primary/5')
   })
 
   it('names card pagination controls for compact icon-only buttons', async () => {

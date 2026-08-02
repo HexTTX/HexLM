@@ -101,7 +101,7 @@ const statusOptions: Array<{ value: CardStatusFilter; label: string }> = [
 
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
-const managementButtonClass = 'h-8 w-full sm:w-20 shrink-0 border-primary/30 bg-primary/5 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
+const managementButtonClass = 'app-control-panel h-8 w-full sm:w-20 shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
 const cardActionRailWidth = 64;
@@ -1053,7 +1053,7 @@ const exportCards = async () => {
                     <SelectTrigger
                         id="card-status-filter-trigger"
                         data-testid="card-status-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-labelledby="card-status-filter-label"
                         aria-label="筛选卡密状态"
                         :disabled="!appStore.currentAppId"
@@ -1080,7 +1080,7 @@ const exportCards = async () => {
                     data-testid="card-mobile-manage-button"
                     variant="outline"
                     size="icon"
-                    class="h-9 w-9 shrink-0 border-primary/30 bg-primary/5 text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:hidden"
+                    class="app-control-panel h-9 w-9 shrink-0 border-primary/30 text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:hidden"
                     :aria-label="isManageMode ? '退出管理模式' : '进入管理模式'"
                     :disabled="!appStore.currentAppId"
                     @click="toggleManageMode"
