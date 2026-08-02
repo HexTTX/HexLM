@@ -269,11 +269,14 @@ describe('ScriptErrorLog', () => {
     })
     expect(wrapper.find('#script-error-search').exists()).toBe(true)
     expect(wrapper.get('label[for="script-error-search"]').text()).toBe('搜索脚本错误日志')
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.find('#script-error-module').exists()).toBe(true)
     expect(wrapper.get('label[for="script-error-module"]').text()).toBe('按模块筛选')
+    expect(moduleInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.find('#script-error-level-filter').exists()).toBe(true)
     expect(wrapper.get('label[for="script-error-level-filter"]').text()).toBe('筛选错误级别')
     expect(wrapper.get('[data-testid="script-error-level-filter-select"]').attributes('aria-labelledby')).toBe('script-error-level-filter-label')
+    expect(wrapper.get('[data-testid="script-error-level-filter-select"]').classes()).toContain('app-control-panel')
     expect(wrapper.find('[title="payment"]').exists()).toBe(false)
     expect(wrapper.find('[title="支付脚本异常"]').exists()).toBe(false)
     expect(wrapper.find('[title="1.0.0"]').exists()).toBe(false)
@@ -350,10 +353,13 @@ describe('ScriptErrorLog', () => {
     expect(mobileExportButton.textContent?.trim()).toBe('')
 
     expect(wrapper.get('[data-testid="script-error-level-filter-select"]').classes()).toEqual(expect.arrayContaining(['sm:hidden', 'w-24']))
+    expect(wrapper.get('[data-testid="script-error-level-filter-select"]').classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="script-error-level-filter-chip-fatal"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="script-error-level-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
     expect(wrapper.get('[data-testid="script-error-level-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
     expect(moduleInput(wrapper).classes()).toEqual(expect.arrayContaining(['w-24', 'shrink-0', 'sm:w-36']))
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
+    expect(moduleInput(wrapper).classes()).toContain('app-control-panel')
   })
 
   it('reloads logs with keyword module level and page filters', async () => {
