@@ -98,6 +98,8 @@ describe('SystemAbout', () => {
     expect(document.querySelector('#app-header-actions')?.childElementCount).toBe(0)
     expect(wrapper.get('[data-testid="system-about-meta-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:flex']))
     expect(wrapper.get('[data-testid="system-about-feature-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-2', 'md:grid-cols-4']))
+    const featureCards = wrapper.get('[data-testid="system-about-feature-grid"]').findAll('.app-content-panel')
+    expect(featureCards).toHaveLength(aboutPayload.features.length)
     expect(wrapper.get('[data-testid="system-about-tech-grid"]').element.parentElement?.parentElement?.parentElement?.classList).toContain('xl:grid-cols-2')
     expect(wrapper.get('[data-testid="system-about-tech-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
     expect(wrapper.get('[data-testid="system-about-links-grid"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'md:grid-cols-4']))

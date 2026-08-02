@@ -195,7 +195,7 @@ onMounted(() => {
             <!-- 核心特性 -->
             <ListEmptyState v-if="features.length === 0" :icon="Info" message="暂无核心特性说明" />
             <div v-else data-testid="system-about-feature-grid" class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Card v-for="feature in features" :key="feature.title" class="shadow-none border-muted">
+                <Card v-for="feature in features" :key="feature.title" class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-3 text-center md:p-4">
                         <div class="w-10 h-10 md:w-12 md:h-12 mx-auto rounded-xl bg-primary/10 flex items-center justify-center mb-2 md:mb-3">
                             <component :is="iconMap[feature.icon] || Info" class="w-5 h-5 md:w-6 md:h-6 text-primary" />
