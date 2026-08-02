@@ -40,7 +40,7 @@ describe('ListSearchToolbar', () => {
       }
     })
 
-    expect(wrapper.classes()).toContain('app-control-panel')
+    expect(wrapper.classes()).not.toContain('app-control-panel')
     expect(wrapper.classes()).toContain('opacity-50')
     expect(wrapper.classes()).toContain('pointer-events-none')
     expect(wrapper.get('input').attributes('disabled')).toBeDefined()

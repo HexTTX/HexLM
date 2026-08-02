@@ -88,7 +88,7 @@ const filterClasses = computed(() => {
 </script>
 
 <template>
-    <div class="app-control-panel flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': disabled }">
+    <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': disabled }">
         <div data-testid="list-search-field" :class="searchFieldClasses">
             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
