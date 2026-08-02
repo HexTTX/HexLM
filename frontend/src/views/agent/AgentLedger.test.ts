@@ -150,6 +150,7 @@ describe('AgentLedger', () => {
     setActivePinia(createPinia())
     moduleDisabled.value = false
     moduleLoading.value = false
+    isDesktopListViewport.value = true
     checkModuleStatus.mockResolvedValue(undefined)
     document.body.innerHTML = '<div id="page-header-actions"></div><div id="app-filter-actions"></div>'
     vi.clearAllMocks()
@@ -222,6 +223,14 @@ describe('AgentLedger', () => {
     expect(fields[2]!.text()).toContain('20.00')
     expect(fields[3]!.text()).toContain('+100.00')
     expect(fields[4]!.text()).toContain('120.00')
+  })
+
+  it('uses the theme content surface for mobile ledger cards', async () => {
+    isDesktopListViewport.value = false
+    const wrapper = await mountAgentLedger()
+
+    const cards = wrapper.findAll('.app-content-panel.rounded-lg.border.border-border.p-3')
+    expect(cards).toHaveLength(2)
   })
 
   it('shows the ledger type immediately before time in desktop ledger rows', async () => {
