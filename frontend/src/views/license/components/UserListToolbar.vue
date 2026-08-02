@@ -320,7 +320,7 @@ function toggleManageMode() {
         </Transition>
     </Teleport>
 
-    <div data-testid="user-list-toolbar" class="app-control-panel flex flex-col gap-2 sm:flex-row sm:items-center" :class="{ 'opacity-50 pointer-events-none': !currentAppId }">
+    <div data-testid="user-list-toolbar" class="flex flex-col gap-2 sm:flex-row sm:items-center" :class="{ 'opacity-50 pointer-events-none': !currentAppId }">
         <div data-testid="user-search-filter-row" class="flex w-full min-w-0 items-center gap-2 sm:min-w-[220px] sm:flex-1">
             <div class="relative min-w-0 flex-1">
                 <Label for="user-search" class="sr-only">搜索用户</Label>

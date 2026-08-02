@@ -92,7 +92,7 @@ describe('UserListToolbar', () => {
   it('associates the user search input with a programmatic label', () => {
     const wrapper = mountToolbar()
 
-    expect(wrapper.get('[data-testid="user-list-toolbar"]').classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="user-list-toolbar"]').classes()).not.toContain('app-control-panel')
     expect(wrapper.get('label[for="user-search"]').text()).toContain('搜索用户')
     expect(wrapper.get('#user-search').attributes('aria-label')).toBe('搜索用户')
   })
