@@ -96,7 +96,7 @@ const filterClasses = computed(() => {
                 v-model="searchValue"
                 :aria-label="searchLabel"
                 :placeholder="searchPlaceholderText"
-                class="h-9 pl-9"
+                class="app-control-panel h-9 pl-9"
                 :disabled="disabled"
             />
         </div>

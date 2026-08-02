@@ -18,6 +18,7 @@ describe('ListSearchToolbar', () => {
     expect(input.attributes('aria-label')).toBe('搜索用户')
     expect(input.attributes('placeholder')).toBe('输入用户名')
     expect((input.element as HTMLInputElement).value).toBe('初始关键词')
+    expect(input.classes()).toContain('app-control-panel')
 
     await input.setValue('新关键词')
 
