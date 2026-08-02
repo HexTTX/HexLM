@@ -259,6 +259,38 @@ test('keeps dashboard and system status responsive across all admin viewport tie
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('uses the remaining compact desktop width for admin page tabs', async ({ page }) => {
+  const tabs = page.locator('[data-page-tabs-list]');
+  const tabsParent = tabs.locator('..');
+  const toolbar = page.getByTestId('admin-page-toolbar');
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/license/users');
+  await expect(tabs).toBeVisible();
+
+  const [compactTabsBox, compactParentBox, compactDisplay] = await Promise.all([
+    tabs.boundingBox(),
+    tabsParent.boundingBox(),
+    tabs.evaluate(element => getComputedStyle(element).display),
+  ]);
+  expect(compactTabsBox).not.toBeNull();
+  expect(compactParentBox).not.toBeNull();
+  expect(compactDisplay).toBe('grid');
+  expect(compactTabsBox!.width).toBeCloseTo(compactParentBox!.width, 0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideTabsBox, wideToolbarBox, wideDisplay] = await Promise.all([
+    tabs.boundingBox(),
+    toolbar.boundingBox(),
+    tabs.evaluate(element => getComputedStyle(element).display),
+  ]);
+  expect(wideTabsBox).not.toBeNull();
+  expect(wideToolbarBox).not.toBeNull();
+  expect(wideDisplay).toBe('inline-flex');
+  expect(wideTabsBox!.width).toBeLessThan(wideToolbarBox!.width);
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('uses desktop portrait width for the dashboard overview without changing other viewport tiers', async ({ page }) => {
   const dashboardPage = page.getByTestId('dashboard-overview-page');
   const dashboardGrid = page.getByTestId('dashboard-overview-grid');

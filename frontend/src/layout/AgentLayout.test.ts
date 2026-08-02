@@ -249,9 +249,11 @@ describe('AgentLayout', () => {
       'w-full',
       'grid-cols-2',
       'p-[3px]',
-      'sm:inline-flex',
-      'sm:w-auto',
-      'sm:min-w-max'
+      'sm:max-xl:grid',
+      'sm:max-xl:w-full',
+      'xl:inline-flex',
+      'xl:w-auto',
+      'xl:min-w-max'
     ]))
     expect(wrapper.text()).toContain('theme:agent')
     expect(appStore.currentAppId).toBe('app-1')
@@ -287,6 +289,23 @@ describe('AgentLayout', () => {
     const wrapper = await mountAgentLayout()
 
     expect(wrapper.find('[data-testid="agent-mobile-menu-trigger"]').exists()).toBe(false)
+  })
+
+  it('fills the remaining compact desktop width with agent page tabs', async () => {
+    stubCompactDesktopViewport()
+    const wrapper = await mountAgentLayout()
+    const tabs = wrapper.get('[data-page-tabs-list]')
+
+    expect(tabs.classes()).toEqual(expect.arrayContaining([
+      'sm:max-xl:grid',
+      'sm:max-xl:w-full',
+      'xl:inline-flex',
+      'xl:w-auto',
+      'xl:min-w-max'
+    ]))
+    expect(tabs.classes()).not.toContain('sm:inline-flex')
+    expect(tabs.classes()).not.toContain('sm:w-auto')
+    expect(tabs.classes()).not.toContain('sm:min-w-max')
   })
 
   it('opens and closes the agent mobile navigation panel', async () => {
