@@ -633,7 +633,7 @@ const showHelp = () => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="promotion-list-header-refresh" label="刷新优惠活动" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshPromotions">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshPromotions">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshPromotions">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

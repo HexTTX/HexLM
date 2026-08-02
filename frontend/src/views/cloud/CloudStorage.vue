@@ -464,7 +464,7 @@ onUnmounted(() => {
         <div :ref="cloudStorageScrollbarAlignment.setContentContainer" data-testid="cloud-storage-content" class="space-y-3 md:space-y-4">
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
+                <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
                     <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
                 </Button>
             </div>
@@ -475,7 +475,7 @@ onUnmounted(() => {
                 data-testid="cloud-storage-mobile-sync-button"
                 variant="outline"
                 size="icon"
-                class="h-8 w-8 !flex-none sm:hidden"
+                class="app-control-panel h-8 w-8 !flex-none sm:hidden"
                 aria-label="同步云端存档"
                 :disabled="!appStore.currentAppId || syncing"
                 @click="refreshAll"
@@ -498,7 +498,7 @@ onUnmounted(() => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="cloud-storage-header-refresh" label="刷新云端存档" :loading="isRefreshing" :disabled="!appStore.currentAppId || syncing" @refresh="refreshFiles">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshFiles" :disabled="!appStore.currentAppId || isRefreshing || syncing">
                 <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

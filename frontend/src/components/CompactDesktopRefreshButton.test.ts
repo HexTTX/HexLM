@@ -39,6 +39,7 @@ describe('CompactDesktopRefreshButton', () => {
     expect(button?.getAttribute('aria-label')).toBe('刷新页面数据')
     expect(button?.classList.contains('h-9')).toBe(true)
     expect(button?.classList.contains('w-9')).toBe(true)
+    expect(button?.classList.contains('app-control-panel')).toBe(true)
     expect(button?.classList.contains('hover:bg-accent')).toBe(true)
     expect(button?.classList.contains('border')).toBe(false)
 

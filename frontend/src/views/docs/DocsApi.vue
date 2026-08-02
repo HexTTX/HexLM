@@ -1294,7 +1294,7 @@ onMounted(() => {
                                          data-testid="docs-api-refresh-status-button"
                                          variant="outline"
                                          size="sm"
-                                         class="order-2 h-8 w-8 shrink-0 justify-center px-0 md:order-3 md:w-auto md:px-3"
+                                         class="app-control-panel order-2 h-8 w-8 shrink-0 justify-center px-0 md:order-3 md:w-auto md:px-3"
                                          @click="selectedAppId === '__global__' ? refreshApps() : refreshMappings()"
                                          :disabled="loadingMappings"
                                      >

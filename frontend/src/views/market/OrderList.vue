@@ -15,7 +15,7 @@
     <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
     <Teleport to="#page-header-actions">
       <div class="flex items-center gap-2">
-        <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportOrders" :disabled="orders.length === 0">
+        <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportOrders" :disabled="orders.length === 0">
           <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
         </Button>
       </div>
@@ -26,7 +26,7 @@
         data-testid="order-mobile-export-button"
         variant="outline"
         size="icon"
-        class="h-8 w-8 !flex-none sm:hidden"
+        class="app-control-panel h-8 w-8 !flex-none sm:hidden"
         aria-label="导出交易订单"
         :disabled="orders.length === 0"
         @click="exportOrders"
@@ -43,7 +43,7 @@
     </Teleport>
 
     <CompactDesktopRefreshButton data-testid="order-list-header-refresh" label="刷新交易订单" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshOrders">
-      <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
+      <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshOrders" :disabled="isRefreshing || !appStore.currentAppId">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
     </CompactDesktopRefreshButton>

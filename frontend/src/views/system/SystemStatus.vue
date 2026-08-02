@@ -486,7 +486,7 @@ onUnmounted(() => {
             :loading="isRefreshing"
             @refresh="refreshAll"
         >
-            <Button data-testid="system-status-refresh-button" size="sm" variant="outline" class="hidden h-8 text-xs md:inline-flex md:w-auto" :disabled="isRefreshing" @click="refreshAll">
+            <Button data-testid="system-status-refresh-button" size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs md:inline-flex md:w-auto" :disabled="isRefreshing" @click="refreshAll">
                 <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', isRefreshing && 'animate-spin')" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

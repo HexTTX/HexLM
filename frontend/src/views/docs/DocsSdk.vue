@@ -208,7 +208,7 @@ onMounted(() => {
                                     data-testid="docs-sdk-refresh-button"
                                     variant="outline"
                                     size="sm"
-                                    class="h-8 w-8 shrink-0 px-0 text-xs sm:w-auto sm:px-3"
+                                    class="app-control-panel h-8 w-8 shrink-0 px-0 text-xs sm:w-auto sm:px-3"
                                     :disabled="isRefreshing"
                                     @click="refreshSdkDocs"
                                 >

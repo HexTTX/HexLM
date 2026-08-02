@@ -29,7 +29,7 @@
           </SelectItem>
         </SelectContent>
       </Select>
-      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="logs.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
       </Button>
     </Teleport>
@@ -39,7 +39,7 @@
         data-testid="operation-log-mobile-export-button"
         variant="outline"
         size="icon"
-        :class="['h-8 !flex-none sm:hidden', appStore.currentAppId ? 'w-8' : 'w-full']"
+        :class="['app-control-panel h-8 !flex-none sm:hidden', appStore.currentAppId ? 'w-8' : 'w-full']"
         aria-label="导出操作日志"
         :disabled="logs.length === 0"
         @click="exportLogs"
@@ -56,7 +56,7 @@
     </Teleport>
 
     <CompactDesktopRefreshButton data-testid="operation-log-header-refresh" label="刷新操作日志" :loading="isRefreshing" @refresh="refreshLogs">
-      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="isRefreshing">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
     </CompactDesktopRefreshButton>

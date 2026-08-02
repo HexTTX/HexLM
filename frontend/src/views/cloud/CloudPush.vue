@@ -631,7 +631,7 @@ onUnmounted(() => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="cloud-push-header-refresh" label="刷新消息推送" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshMessages">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshMessages">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshMessages">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

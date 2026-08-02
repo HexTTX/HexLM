@@ -1381,7 +1381,7 @@ const handleDeleteApp = async () => {
                                                     <!-- 配置 -->
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
-                                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                            <Button variant="ghost" size="sm" class="app-control-panel h-7 px-1.5 gap-1 text-[11px]"
                                                                 aria-label="应用配置"
                                                                 @click="router.push('/apps/info?id=' + app.app_id)"
                                                                 :disabled="app.status !== 'active'">

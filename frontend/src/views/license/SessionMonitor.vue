@@ -443,7 +443,7 @@ const showHelp = () => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="session-monitor-header-refresh" label="刷新会话监控" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshData">
-            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
+            <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshData" :disabled="!appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
@@ -460,7 +460,7 @@ const showHelp = () => {
                 </div>
             </div>
             <div data-testid="session-bind-warning-actions" class="flex w-full items-center justify-end gap-2 sm:w-auto">
-                <Button variant="outline" size="sm" class="h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
+                <Button variant="outline" size="sm" class="app-control-panel h-7 text-xs border-amber-500/30 text-amber-700 hover:bg-amber-500/10" @click="goToAppConfig">
                     <Settings class="w-3 h-3 mr-1" /> 前往配置
                 </Button>
                 <TooltipButton label="关闭提示" variant="ghost" size="icon" class="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-500/10" @click="dismissWarning">

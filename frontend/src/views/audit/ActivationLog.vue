@@ -230,7 +230,7 @@ onMounted(() => {
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
         </Teleport>
@@ -240,7 +240,7 @@ onMounted(() => {
                 data-testid="activation-mobile-export-button"
                 variant="outline"
                 size="icon"
-                class="h-8 w-8 !flex-none sm:hidden"
+                class="app-control-panel h-8 w-8 !flex-none sm:hidden"
                 aria-label="导出激活日志"
                 :disabled="records.length === 0"
                 @click="exportRecords"
@@ -257,7 +257,7 @@ onMounted(() => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="activation-log-header-refresh" label="刷新激活日志" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshRecords">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

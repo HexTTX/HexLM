@@ -352,7 +352,7 @@ const showHelp = () => {
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
-                <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="exporting || filteredRecords.length === 0">
+                <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="exporting || filteredRecords.length === 0">
                     <Download class="w-3.5 h-3.5 mr-1.5" /> {{ exporting ? '导出中' : '导出' }}
                 </Button>
             </div>
@@ -363,7 +363,7 @@ const showHelp = () => {
                 data-testid="agent-audit-mobile-export-button"
                 variant="outline"
                 size="icon"
-                class="h-8 w-8 !flex-none sm:hidden"
+                class="app-control-panel h-8 w-8 !flex-none sm:hidden"
                 aria-label="导出提卡审计"
                 :disabled="exporting || filteredRecords.length === 0"
                 @click="exportRecords"
@@ -380,7 +380,7 @@ const showHelp = () => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="agent-audit-header-refresh" label="刷新提卡审计" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshRecords">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

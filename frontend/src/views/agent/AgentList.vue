@@ -442,7 +442,7 @@ const showHelp = () => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="agent-list-header-refresh" label="刷新代理商列表" :loading="isRefreshing" @refresh="refreshAgents">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshAgents" :disabled="isRefreshing">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

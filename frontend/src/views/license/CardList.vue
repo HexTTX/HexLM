@@ -876,7 +876,7 @@ const exportCards = async () => {
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
-            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportCards" :disabled="cards.length === 0">
+            <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportCards" :disabled="cards.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
         </Teleport>
@@ -886,7 +886,7 @@ const exportCards = async () => {
                 data-testid="card-mobile-export-button"
                 variant="outline"
                 size="icon"
-                class="h-8 w-8 !flex-none sm:hidden"
+                class="app-control-panel h-8 w-8 !flex-none sm:hidden"
                 aria-label="导出卡密"
                 :disabled="cards.length === 0"
                 @click="exportCards"
@@ -909,7 +909,7 @@ const exportCards = async () => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="card-list-header-refresh" label="刷新卡密列表" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshCards">
-            <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshCards" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

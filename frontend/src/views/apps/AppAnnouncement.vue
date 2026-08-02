@@ -671,7 +671,7 @@ onUnmounted(() => {
             <div data-testid="announcement-footer-status" class="absolute left-1/2 -translate-x-1/2 hidden items-center text-[10px] text-muted-foreground uppercase tracking-widest font-black sm:flex">
                 <ShieldCheck class="w-4 h-4 mr-2 text-green-600 animate-pulse" /> Security Sync Active
             </div>
-            <Button variant="ghost" size="sm" @click="router.push('/apps/info?id=' + app?.app_id)" class="h-9 text-xs font-bold text-muted-foreground hover:text-primary px-3">
+            <Button variant="ghost" size="sm" @click="router.push('/apps/info?id=' + app?.app_id)" class="app-control-panel h-9 text-xs font-bold text-muted-foreground hover:text-primary px-3">
                 <Settings2 class="w-3.5 h-3.5 mr-1.5" />进入配置
             </Button>
         </div>

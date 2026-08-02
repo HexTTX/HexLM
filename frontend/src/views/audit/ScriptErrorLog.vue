@@ -304,7 +304,7 @@ onMounted(async () => {
   <div :ref="scriptErrorScrollbarAlignment.setScrollContainer" data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
     <div :ref="scriptErrorScrollbarAlignment.setContentContainer" data-testid="script-error-content" class="space-y-3 md:space-y-4">
     <Teleport to="#page-header-actions" defer>
-      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
         {{ exporting ? '导出中' : '导出' }}
       </Button>
@@ -315,7 +315,7 @@ onMounted(async () => {
         data-testid="script-error-mobile-export-button"
         variant="outline"
         size="icon"
-        class="h-8 w-8 !flex-none sm:hidden"
+        class="app-control-panel h-8 w-8 !flex-none sm:hidden"
         aria-label="导出脚本错误"
         :disabled="!hasActiveApp || logs.length === 0 || exporting"
         @click="exportLogs"
@@ -332,7 +332,7 @@ onMounted(async () => {
     </Teleport>
 
     <CompactDesktopRefreshButton data-testid="script-error-header-refresh" label="刷新脚本错误日志" :loading="isRefreshing" :disabled="!hasActiveApp" @refresh="refreshLogs">
-      <Button variant="outline" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
+      <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshLogs" :disabled="!hasActiveApp || isRefreshing">
         <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
       </Button>
     </CompactDesktopRefreshButton>

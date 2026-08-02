@@ -379,7 +379,7 @@ const handleDelete = async () => {
             v-if="isWideDesktopViewport"
             size="sm"
             variant="outline"
-            class="hidden h-8 text-xs xl:inline-flex"
+            class="app-control-panel hidden h-8 text-xs xl:inline-flex"
             data-testid="system-changelog-refresh"
             :disabled="isRefreshing"
             @click="refreshChangelog"

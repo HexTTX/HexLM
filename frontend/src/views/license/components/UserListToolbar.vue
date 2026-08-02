@@ -86,7 +86,7 @@ function toggleManageMode() {
         <Button
             variant="outline"
             size="sm"
-            class="hidden h-8 text-xs sm:inline-flex"
+            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
             :disabled="userCount === 0 || !currentAppId"
             @click="emit('export-users')"
         >
@@ -99,7 +99,7 @@ function toggleManageMode() {
             data-testid="user-mobile-export-button"
             variant="outline"
             size="icon"
-            class="h-8 w-8 !flex-none sm:hidden"
+            class="app-control-panel h-8 w-8 !flex-none sm:hidden"
             aria-label="导出用户"
             :disabled="userCount === 0 || !currentAppId"
             @click="emit('export-users')"
@@ -125,7 +125,7 @@ function toggleManageMode() {
         <Button
             variant="outline"
             size="sm"
-            class="hidden h-8 text-xs sm:inline-flex"
+            class="app-control-panel hidden h-8 text-xs sm:inline-flex"
             :disabled="isRefreshing || !currentAppId"
             @click="emit('refresh-users')"
         >

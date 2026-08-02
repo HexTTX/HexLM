@@ -333,7 +333,7 @@ onUnmounted(() => {
     <div v-else :ref="ledgerScrollbarAlignment.setScrollContainer" data-testid="agent-ledger-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
         <div :ref="ledgerScrollbarAlignment.setContentContainer" data-testid="agent-ledger-content" class="space-y-3 md:space-y-4">
         <Teleport to="#page-header-actions" defer>
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
         </Teleport>
@@ -343,7 +343,7 @@ onUnmounted(() => {
                 data-testid="agent-ledger-mobile-export-button"
                 variant="outline"
                 size="icon"
-                class="h-8 w-8 !flex-none sm:hidden"
+                class="app-control-panel h-8 w-8 !flex-none sm:hidden"
                 aria-label="导出代理流水"
                 :disabled="records.length === 0"
                 @click="exportRecords"
@@ -360,7 +360,7 @@ onUnmounted(() => {
         </Teleport>
 
         <CompactDesktopRefreshButton data-testid="agent-ledger-header-refresh" label="刷新代理流水" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshRecords">
-            <Button size="sm" variant="outline" class="hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
+            <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshRecords" :disabled="isRefreshing || !appStore.currentAppId">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>

@@ -142,6 +142,7 @@ onMounted(() => {
                     label="刷新系统信息"
                     variant="ghost"
                     size="icon"
+                    class="app-control-panel"
                     :disabled="isRefreshing"
                     @click="refreshAboutInfo"
                 >
@@ -169,7 +170,7 @@ onMounted(() => {
                                     </div>
                                     <p class="text-sm text-muted-foreground md:text-base">专业的软件授权管理平台，为您的软件产品提供安全、高效的授权验证解决方案。</p>
                                 </div>
-                                <Button v-if="!isCompactDesktopViewport" data-testid="system-about-refresh" variant="outline" size="sm" class="hidden h-8 text-xs shrink-0 md:inline-flex" :disabled="isRefreshing" @click="refreshAboutInfo">
+                                <Button v-if="!isCompactDesktopViewport" data-testid="system-about-refresh" variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs shrink-0 md:inline-flex" :disabled="isRefreshing" @click="refreshAboutInfo">
                                     <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" />
                                     刷新
                                 </Button>
