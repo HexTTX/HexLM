@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import ProductList from './ProductList.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -331,10 +332,11 @@ describe('ProductList', () => {
   it('keeps product add actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockProductResponses([])
-    await mountProductList()
+    const wrapper = await mountProductList()
 
     expect(document.querySelector('#page-header-actions [data-testid="product-desktop-add-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="product-mobile-add-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('uses agent endpoints and hides admin product actions for agent user', async () => {
