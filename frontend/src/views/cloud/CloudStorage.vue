@@ -687,11 +687,7 @@ onUnmounted(() => {
         </Card>
         </div>
 
-        <ListEmptyState v-else :icon="Database" message="暂无云文件记录" compact>
-            <Button size="sm" variant="outline" class="h-8 text-xs" @click="refreshAll" :disabled="syncing">
-                <RefreshCw :class="cn('w-3.5 h-3.5 mr-1.5', syncing && 'animate-spin')" /> 同步
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="Database" message="暂无云文件记录" compact />
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">

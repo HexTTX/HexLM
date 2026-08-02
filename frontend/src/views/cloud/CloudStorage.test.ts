@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CloudStorage from './CloudStorage.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -277,13 +278,15 @@ describe('CloudStorage', () => {
     setupCurrentApp()
     mockStorageResponses([])
     const wrapper = await mountCloudStorage()
-    const syncButton = exactButtonByText(wrapper, '同步')
+    const syncButton = teleportedButtonByText('同步')
     const appStore = useAppStore()
+
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
 
     appStore.setCurrentApp(null)
     mockedApiPost.mockClear()
 
-    await syncButton.trigger('click')
+    syncButton.click()
     await flushPromises()
 
     expect(mockedApiPost).not.toHaveBeenCalled()
