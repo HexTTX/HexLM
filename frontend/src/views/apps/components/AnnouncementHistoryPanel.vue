@@ -98,7 +98,7 @@ const getTargetLabel = (target: string) => {
                         aria-label="搜索公告标题或内容"
                         :model-value="props.search"
                         placeholder="搜索公告标题或内容..."
-                        class="h-9 pl-9"
+                        class="app-control-panel h-9 pl-9"
                         @update:model-value="emit('update:search', String($event))"
                     />
                 </div>

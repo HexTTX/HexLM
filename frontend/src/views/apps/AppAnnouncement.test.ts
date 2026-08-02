@@ -655,6 +655,7 @@ describe('AppAnnouncement', () => {
       'sm:flex-row'
     ]))
     expect(wrapper.get('#announcement-history-search').attributes('aria-label')).toBe('搜索公告标题或内容')
+    expect(wrapper.get('#announcement-history-search').classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="announcement-history-filter-row"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'grid-cols-[minmax(0,1fr)_auto]'
