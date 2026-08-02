@@ -647,13 +647,13 @@ onMounted(loadAccounts);
                 id="account-management-search"
                 v-model="searchKeyword"
                 placeholder="搜索用户名、邮箱"
-                class="col-span-2 h-8 md:col-span-1"
+                class="app-control-panel col-span-2 h-8 md:col-span-1"
                 data-testid="account-management-search"
             />
             <Label for="account-management-status-filter-desktop" class="sr-only">筛选账户状态</Label>
             <Select id="account-management-status-filter-desktop" v-model="statusFilter">
                 <SelectTrigger
-                    class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
+                    class="app-control-panel hidden h-8 border-input px-3 text-sm md:flex"
                     data-testid="account-management-status-filter-desktop"
                 >
                     <span>{{ statusFilter === 'all' ? '全部状态' : statusMeta[statusFilter].label }}</span>
@@ -672,7 +672,7 @@ onMounted(loadAccounts);
             <Label for="account-management-status-filter-mobile" class="sr-only">筛选账户状态</Label>
             <Select id="account-management-status-filter-mobile" v-model="statusFilter">
                 <SelectTrigger
-                    class="h-8 border-input bg-background px-3 text-sm md:hidden"
+                    class="app-control-panel h-8 border-input px-3 text-sm md:hidden"
                     data-testid="account-management-status-filter-mobile"
                 >
                     <span>{{ statusFilter === 'all' ? '全部状态' : statusMeta[statusFilter].label }}</span>
@@ -688,7 +688,7 @@ onMounted(loadAccounts);
             <Label for="account-management-role-filter-desktop" class="sr-only">筛选账户角色</Label>
             <Select id="account-management-role-filter-desktop" v-model="roleFilter">
                 <SelectTrigger
-                    class="hidden h-8 border-input bg-background px-3 text-sm md:flex"
+                    class="app-control-panel hidden h-8 border-input px-3 text-sm md:flex"
                     data-testid="account-management-role-filter-desktop"
                 >
                     <span>{{ roleFilter === 'all' ? '全部角色' : roleMeta[roleFilter].label }}</span>
@@ -707,7 +707,7 @@ onMounted(loadAccounts);
             <Label for="account-management-role-filter-mobile" class="sr-only">筛选账户角色</Label>
             <Select id="account-management-role-filter-mobile" v-model="roleFilter">
                 <SelectTrigger
-                    class="h-8 border-input bg-background px-3 text-sm md:hidden"
+                    class="app-control-panel h-8 border-input px-3 text-sm md:hidden"
                     data-testid="account-management-role-filter-mobile"
                 >
                     <span>{{ roleFilter === 'all' ? '全部角色' : roleMeta[roleFilter].label }}</span>
