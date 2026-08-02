@@ -206,6 +206,14 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('html.is-firefox.dark .app-control-panel');
   });
 
+  it('keeps surface overrides after Tailwind utility backgrounds', () => {
+    const utilityLayerIndex = styleSource.indexOf('@tailwind utilities');
+    const surfaceUtilityOverrideIndex = styleSource.indexOf('@layer utilities {\n  .app-shell .app-content-panel');
+
+    expect(utilityLayerIndex).toBeGreaterThanOrEqual(0);
+    expect(surfaceUtilityOverrideIndex).toBeGreaterThan(utilityLayerIndex);
+  });
+
   it('keeps body theme gradients stable', () => {
     for (const gradient of expectedBodyGradients) {
       expect(styleSource).toContain(gradient);
