@@ -189,11 +189,13 @@ describe('ResetList', () => {
     const refreshButton = buttonByText(wrapper, '刷新').element
     expect(refreshButton.classList.contains('hidden')).toBe(true)
     expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="reset-status-filter-select"]').classes()).toEqual(expect.arrayContaining([
       'w-24',
       'shrink-0',
       'sm:hidden'
     ]))
+    expect(wrapper.get('[data-testid="reset-status-filter-select"]').classes()).toContain('app-control-panel')
     expect(wrapper.get('label[for="reset-status-filter"]').text()).toBe('筛选换机状态')
     expect(wrapper.get('[data-testid="reset-status-filter-select"]').attributes('aria-labelledby')).toBe('reset-status-filter-label')
     expect(wrapper.get('[data-testid="reset-status-filter-tabs"]').classes()).toContain('hexlm-filter-tabs-list')
