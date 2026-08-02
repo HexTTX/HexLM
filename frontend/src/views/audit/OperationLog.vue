@@ -4,7 +4,7 @@
       <Select v-if="isCompactDesktopViewport" v-model="scopeFilter" aria-label="筛选日志范围">
         <SelectTrigger
           data-testid="operation-log-compact-scope-filter-select"
-          class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
+          class="app-control-panel hidden h-8 w-24 shrink-0 border-input px-3 text-xs shadow-none sm:flex xl:hidden"
           aria-label="筛选日志范围"
         >
           <SelectValue />
@@ -18,7 +18,7 @@
       <Select v-if="isCompactDesktopViewport" v-model="moduleFilter" aria-label="筛选模块">
         <SelectTrigger
           data-testid="operation-log-compact-module-filter-select"
-          class="hidden h-8 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none sm:flex xl:hidden"
+          class="app-control-panel hidden h-8 w-24 shrink-0 border-input px-3 text-xs shadow-none sm:flex xl:hidden"
           aria-label="筛选模块"
         >
           <SelectValue />
@@ -68,7 +68,7 @@
           <SelectTrigger
             id="operation-scope-filter-mobile-trigger"
             data-testid="operation-log-scope-filter-select"
-            class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            class="app-control-panel h-9 w-full shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-labelledby="operation-scope-filter-mobile-label"
           >
             <SelectValue />
@@ -88,7 +88,7 @@
           <SelectTrigger
             id="operation-scope-filter-desktop-trigger"
             data-testid="operation-log-scope-filter-select-desktop"
-            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
+            class="app-control-panel hidden h-9 w-24 shrink-0 border-input px-3 text-xs shadow-none xl:flex xl:w-auto"
             aria-labelledby="operation-scope-filter-desktop-label"
           >
             <SelectValue />
@@ -108,7 +108,7 @@
           <SelectTrigger
             id="operation-module-filter-mobile-trigger"
             data-testid="operation-log-module-filter-select"
-            class="h-9 w-full shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            class="app-control-panel h-9 w-full shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-labelledby="operation-module-filter-mobile-label"
           >
             <SelectValue />
@@ -128,7 +128,7 @@
           <SelectTrigger
             id="operation-module-filter-desktop-trigger"
             data-testid="operation-log-module-filter-select-desktop"
-            class="hidden h-9 w-24 shrink-0 border-input bg-background px-3 text-xs shadow-none xl:flex xl:w-auto"
+            class="app-control-panel hidden h-9 w-24 shrink-0 border-input px-3 text-xs shadow-none xl:flex xl:w-auto"
             aria-labelledby="operation-module-filter-desktop-label"
           >
             <SelectValue />
@@ -147,7 +147,7 @@
       <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 max-sm:grid max-sm:grid-cols-2 sm:contents">
         <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 max-sm:col-span-2 max-sm:w-full sm:min-w-[240px] sm:flex-1">
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="h-9 pl-9" />
+          <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="app-control-panel h-9 pl-9" />
         </div>
         <div class="flex w-auto shrink-0 items-center gap-2 sm:w-auto">
           <Label id="operation-level-filter-label" for="operation-level-filter" class="sr-only">筛选操作结果</Label>
@@ -155,7 +155,7 @@
             <SelectTrigger
               id="operation-level-filter-trigger"
               data-testid="operation-log-level-filter-select"
-              class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+              class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
               aria-labelledby="operation-level-filter-label"
             >
               <SelectValue />
@@ -182,7 +182,7 @@
             <SelectTrigger
               id="operation-date-filter-trigger"
               data-testid="operation-log-date-filter-select"
-              class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+              class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
               aria-labelledby="operation-date-filter-label"
             >
               <SelectValue />

@@ -360,7 +360,9 @@ describe('OperationLog', () => {
       expect(wrapper.get(`#${selectId}`).attributes('id')).toBe(selectId)
       expect(wrapper.get(`label[for="${selectId}"]`).attributes('for')).toBe(selectId)
       expect(wrapper.get(`[data-testid="${triggerTestId}"]`).attributes('aria-labelledby')).toBe(labelId)
+      expect(wrapper.get(`[data-testid="${triggerTestId}"]`).classes()).toContain('app-control-panel')
     }
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.find('p[title="重置账户密码"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="operation-log-detail-tooltip"]').exists()).toBe(true)
   })
@@ -509,6 +511,8 @@ describe('OperationLog', () => {
     expect(compactModuleFilter).not.toBeNull()
     expect(compactScopeFilter?.classList.contains('xl:hidden')).toBe(true)
     expect(compactModuleFilter?.classList.contains('xl:hidden')).toBe(true)
+    expect(compactScopeFilter?.classList.contains('app-control-panel')).toBe(true)
+    expect(compactModuleFilter?.classList.contains('app-control-panel')).toBe(true)
     expect(compactScopeFilter!.compareDocumentPosition(compactModuleFilter!) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(compactModuleFilter!.compareDocumentPosition(exportButton) & Node.DOCUMENT_POSITION_FOLLOWING)
