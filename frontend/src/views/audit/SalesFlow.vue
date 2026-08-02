@@ -43,7 +43,7 @@
           aria-label="搜索销售记录"
           v-model="searchQuery"
           :placeholder="isAgent ? '搜索订单号或商品名...' : '搜索订单号、买家或商品名...'"
-          class="h-9 pl-9"
+          class="app-control-panel h-9 pl-9"
           :disabled="!appStore.currentAppId"
         />
       </div>
@@ -53,7 +53,7 @@
           <SelectTrigger
             id="sales-flow-type-filter"
             data-testid="sales-flow-type-filter-select"
-            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-labelledby="sales-flow-type-filter-label"
             :disabled="!appStore.currentAppId"
           >
@@ -82,7 +82,7 @@
           <SelectTrigger
             id="sales-flow-date-filter"
             data-testid="sales-flow-date-filter-select"
-            class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+            class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
             aria-labelledby="sales-flow-date-filter-label"
             :disabled="!appStore.currentAppId"
           >
