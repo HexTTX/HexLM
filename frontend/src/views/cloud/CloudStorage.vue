@@ -519,7 +519,7 @@ onUnmounted(() => {
                     <SelectTrigger
                         id="cloud-storage-category-filter-trigger"
                         data-testid="cloud-storage-category-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
+                        class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:hidden"
                         aria-labelledby="cloud-storage-category-filter-label"
                         aria-label="筛选文件分类"
                         :disabled="!appStore.currentAppId"
