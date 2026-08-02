@@ -390,6 +390,7 @@ describe('OperationLog', () => {
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
     const secondCard = cards[1]!
+    expect(firstCard.classes()).toContain('app-content-panel')
     expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('重置账户密码')
     expect(firstCard.text()).toContain('超级管理')

@@ -236,7 +236,7 @@
             v-else
             :key="log.log_id"
             data-testid="operation-log-mobile-card"
-            class="relative overflow-hidden rounded-lg border bg-card p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
+            class="app-content-panel relative overflow-hidden rounded-lg border p-3 text-left transition-colors hover:bg-muted/30 xl:hidden"
             :class="{ 'border-red-500/30 bg-red-500/5': !log.success }"
           >
             <button
