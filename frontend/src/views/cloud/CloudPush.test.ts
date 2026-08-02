@@ -4,6 +4,7 @@ import { defineComponent, h, inject, provide, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CloudPush from './CloudPush.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 
@@ -327,10 +328,11 @@ describe('CloudPush', () => {
   it('keeps create push actions when the filtered result is empty', async () => {
     setupCurrentApp()
     mockPushResponses([])
-    await mountCloudPush()
+    const wrapper = await mountCloudPush()
 
     expect(document.querySelector('#page-header-actions [data-testid="cloud-push-desktop-create-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="cloud-push-mobile-create-button"]')).not.toBeNull()
+    expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
   it('loads every push page so pushes beyond the first 100 remain searchable', async () => {

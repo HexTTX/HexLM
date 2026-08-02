@@ -695,11 +695,7 @@ onUnmounted(() => {
 
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Bell" message="暂无推送记录，请先创建应用" compact>
-            <Button @click="openCreateDialog" disabled>
-                <Plus class="w-4 h-4 mr-2" /> 新建推送
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Bell" message="暂无推送记录，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && filteredMessages.length === 0"
@@ -954,11 +950,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="Bell" message="暂无推送记录" compact>
-            <Button @click="openCreateDialog">
-                <Plus class="w-4 h-4 mr-2" /> 新建推送
-            </Button>
-        </ListEmptyState>
+        <ListEmptyState v-else :icon="Bell" message="暂无推送记录" compact />
     </div>
 
     <!-- 新建推送弹窗 -->
