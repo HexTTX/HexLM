@@ -484,6 +484,30 @@ describe('CompensationRecord', () => {
     expect(mobileCards[1]!.get('[data-testid="compensation-mobile-processed-meta"]').text()).toContain('处理人 Admin')
   })
 
+  it('uses the shared panel surface while mobile records are loading', async () => {
+    setListViewport(false)
+    setupCurrentApp()
+    let resolveRecords: ((value: { data: { items: unknown[] } }) => void) | undefined
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'compensations') {
+        return new Promise(resolve => {
+          resolveRecords = resolve
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = mount(CompensationRecord, { attachTo: document.body })
+    await flushPromises()
+
+    const loadingCard = wrapper.get('[data-testid="compensation-mobile-list"]').find('.shadow-none.border-muted')
+    expect(loadingCard.exists()).toBe(true)
+    expect(loadingCard.classes()).toContain('app-content-panel')
+
+    resolveRecords?.({ data: { items: [] } })
+    await flushPromises()
+  })
+
   it('reloads records with keyword and status filters', async () => {
     setupCurrentApp()
     const wrapper = await mountCompensationRecord()

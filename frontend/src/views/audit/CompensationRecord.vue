@@ -621,7 +621,7 @@ onUnmounted(() => {
             </Card>
 
             <div v-if="!isDesktopListViewport" data-testid="compensation-mobile-list" class="space-y-3 sm:hidden">
-                <Card v-if="loading" class="shadow-none border-muted">
+                <Card v-if="loading" class="app-content-panel shadow-none border-muted">
                     <CardContent class="p-6 text-center text-sm text-muted-foreground">正在加载补偿记录...</CardContent>
                 </Card>
                 <ListEmptyState
