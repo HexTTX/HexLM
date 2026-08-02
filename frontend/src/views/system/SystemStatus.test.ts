@@ -41,7 +41,7 @@ vi.mock('@/components/ui/select', () => ({
   Select: { props: ['modelValue'], emits: ['update:modelValue'], template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>' },
   SelectContent: { inheritAttrs: false, template: '<slot />' },
   SelectItem: { props: ['value'], template: '<option :value="value"><slot /></option>' },
-  SelectTrigger: { template: '<div><slot /></div>' },
+  SelectTrigger: { template: '<div v-bind="$attrs"><slot /></div>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
@@ -194,6 +194,9 @@ describe('SystemStatus', () => {
       'md:flex-1',
       'xl:flex-none',
     ]))
+    const modeTrigger = modeSelector?.querySelector('.app-control-panel')
+    expect(modeTrigger).not.toBeNull()
+    expect(modeTrigger?.classList.contains('bg-background/50')).toBe(false)
     const refreshButton = document.querySelector('[data-testid="system-status-refresh-button"]')
     expect(Array.from(refreshButton?.classList ?? [])).toEqual(expect.arrayContaining([
       'hidden',

@@ -455,7 +455,7 @@ onUnmounted(() => {
             <!-- 刷新模式选择 -->
             <div v-if="!isAgent" data-testid="system-status-mode-select" class="min-w-0 md:flex-1 xl:flex-none">
                 <Select v-model="selectedMode" aria-label="刷新模式">
-                    <SelectTrigger class="h-8 w-full text-xs bg-background/50 border-muted hover:border-primary/50 hover:bg-background/80 transition-all xl:w-32">
+                    <SelectTrigger class="app-control-panel h-8 w-full text-xs border-muted hover:border-primary/50 hover:bg-muted/40 transition-all xl:w-32">
                         <div class="flex items-center">
                             <span :class="cn('w-2 h-2 rounded-full mr-2', currentMode.dotClass)"></span>
                             <SelectValue placeholder="选择模式" />
