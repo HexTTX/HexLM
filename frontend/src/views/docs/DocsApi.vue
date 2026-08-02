@@ -793,7 +793,7 @@ onMounted(() => {
             <Teleport to="#page-header-actions" defer>
                 <div
                     data-testid="docs-api-desktop-scope-switch"
-                    class="mr-2 hidden w-36 shrink-0 sm:mr-0 sm:w-full sm:grid xl:w-36"
+                    class="mr-2 hidden w-36 shrink-0 xl:mr-0 xl:grid xl:w-36"
                 >
                     <FilterTabs
                         v-model="activeScope"
@@ -807,35 +807,31 @@ onMounted(() => {
                 </div>
             </Teleport>
 
-            <div
-                data-testid="docs-api-mobile-scope-switch"
-                class="grid w-full shrink-0 sm:hidden"
-            >
-                <FilterTabs
-                    v-model="activeScope"
-                    :options="scopeTabOptions"
-                    ariaLabel="筛选接口范围"
-                    test-id="docs-api-mobile-scope-tabs"
-                    class="w-full"
-                    list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
-                    trigger-class="px-2 py-1.5 text-xs"
-                />
-            </div>
-
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
                 class="flex min-h-0 w-full shrink-0 flex-col sm:w-[21rem] sm:shrink-0"
             >
-                <div data-testid="docs-api-search-toolbar" class="border-b p-3 sm:border-b-0 sm:py-4 sm:pl-4 sm:pr-0">
-                    <div class="flex items-center gap-2">
-                        <div class="relative flex-1">
+                <div data-testid="docs-api-search-toolbar" class="border-b p-3 pt-0 sm:border-b-0 sm:pt-3 sm:pb-4 sm:pl-4 sm:pr-0 md:py-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <div class="relative min-w-[10rem] flex-1">
                             <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                             <Label for="docs-api-search" class="sr-only">搜索接口</Label>
                             <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-9 pl-9 pr-16" />
                             <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
                                 {{ endpointCountLabel }}
                             </span>
+                        </div>
+                        <div data-testid="docs-api-inline-scope-switch" class="grid w-36 shrink-0 xl:hidden">
+                            <FilterTabs
+                                v-model="activeScope"
+                                :options="scopeTabOptions"
+                                ariaLabel="筛选接口范围"
+                                test-id="docs-api-inline-scope-tabs"
+                                class="w-full"
+                                list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                                trigger-class="px-2 py-1.5 text-xs"
+                            />
                         </div>
                         <TooltipButton
                             variant="outline"

@@ -361,14 +361,15 @@ describe('DocsApi', () => {
       'overflow-y-auto',
       'sm:overflow-hidden'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-mobile-scope-switch"]').classes()).toEqual(expect.arrayContaining([
+    expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'sm:hidden'
+      'w-36',
+      'xl:hidden'
     ]))
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
     expect(Array.from(desktopScopeSwitch?.classList ?? [])).toEqual(expect.arrayContaining([
       'hidden',
-      'sm:grid'
+      'xl:grid'
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
@@ -380,10 +381,13 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).not.toContain('app-content-panel')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'p-3',
+      'pt-0',
       'sm:border-b-0',
-      'sm:py-4',
+      'sm:pt-3',
+      'sm:pb-4',
       'sm:pl-4',
-      'sm:pr-0'
+      'sm:pr-0',
+      'md:py-4'
     ]))
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('sm:p-4')
     expect(wrapper.get('[data-testid="docs-api-nav-tabs"]').classes()).toEqual(expect.arrayContaining([
@@ -450,9 +454,9 @@ describe('DocsApi', () => {
     resizeObserverCallbacks.forEach(callback => callback([], {} as ResizeObserver))
     await flushPromises()
 
-    const mobileScopeTabs = wrapper.get('[data-testid="docs-api-mobile-scope-tabs"]')
-    expect(mobileScopeTabs.findAll('[role="tab"]')).toHaveLength(2)
-    expect(mobileScopeTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
+    const inlineScopeTabs = wrapper.get('[data-testid="docs-api-inline-scope-tabs"]')
+    expect(inlineScopeTabs.findAll('[role="tab"]')).toHaveLength(2)
+    expect(inlineScopeTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
 
     const desktopScopeTabs = document.querySelector('[data-testid="docs-api-desktop-scope-tabs"]')
     expect(desktopScopeTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)

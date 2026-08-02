@@ -61,6 +61,102 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/docs/api', route => route.fulfill({ json: docsApiFixture }))
 })
 
+test('matches the guide top spacing in the compact desktop reader', async ({ page }) => {
+  await page.route('**/api/docs/guide', route => route.fulfill({
+    json: {
+      steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
+      code_examples: [],
+      faqs: [],
+    },
+  }))
+  await page.setViewportSize({ width: 659, height: 900 })
+
+  await page.goto('/docs/api')
+  const apiStage = page.getByTestId('admin-route-stage')
+  const apiSearch = page.locator('#docs-api-search')
+  await expect(apiSearch).toBeVisible()
+  const [apiStageBox, apiSearchBox] = await Promise.all([
+    apiStage.boundingBox(),
+    apiSearch.boundingBox(),
+  ])
+  expect(apiStageBox).not.toBeNull()
+  expect(apiSearchBox).not.toBeNull()
+
+  await page.goto('/docs/guide')
+  const guideStage = page.getByTestId('admin-route-stage')
+  const guideCard = page.getByTestId('docs-guide-content').locator('.app-content-panel').first()
+  await expect(guideCard).toBeVisible()
+  const [guideStageBox, guideCardBox] = await Promise.all([
+    guideStage.boundingBox(),
+    guideCard.boundingBox(),
+  ])
+  expect(guideStageBox).not.toBeNull()
+  expect(guideCardBox).not.toBeNull()
+
+  const apiTopSpacing = (apiSearchBox?.y ?? 0) - (apiStageBox?.y ?? 0)
+  const guideTopSpacing = (guideCardBox?.y ?? 0) - (guideStageBox?.y ?? 0)
+  expect(Math.abs(apiTopSpacing - guideTopSpacing)).toBeLessThanOrEqual(1)
+})
+
+test('matches the guide top spacing in the narrow reader', async ({ page }) => {
+  await page.route('**/api/docs/guide', route => route.fulfill({
+    json: {
+      steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
+      code_examples: [],
+      faqs: [],
+    },
+  }))
+  await page.setViewportSize({ width: 627, height: 437 })
+
+  await page.goto('/docs/api')
+  const apiStage = page.getByTestId('admin-route-stage')
+  const apiSearch = page.locator('#docs-api-search')
+  await expect(apiSearch).toBeVisible()
+  const [apiStageBox, apiSearchBox] = await Promise.all([
+    apiStage.boundingBox(),
+    apiSearch.boundingBox(),
+  ])
+  expect(apiStageBox).not.toBeNull()
+  expect(apiSearchBox).not.toBeNull()
+
+  await page.goto('/docs/guide')
+  const guideStage = page.getByTestId('admin-route-stage')
+  const guideCard = page.getByTestId('docs-guide-content').locator('.app-content-panel').first()
+  await expect(guideCard).toBeVisible()
+  const [guideStageBox, guideCardBox] = await Promise.all([
+    guideStage.boundingBox(),
+    guideCard.boundingBox(),
+  ])
+  expect(guideStageBox).not.toBeNull()
+  expect(guideCardBox).not.toBeNull()
+
+  const apiTopSpacing = (apiSearchBox?.y ?? 0) - (apiStageBox?.y ?? 0)
+  const guideTopSpacing = (guideCardBox?.y ?? 0) - (guideStageBox?.y ?? 0)
+  expect(Math.abs(apiTopSpacing - guideTopSpacing)).toBeLessThanOrEqual(1)
+})
+
+test('places scope tabs after the API search field in the narrow reader toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 627, height: 900 })
+  await page.goto('/docs/api')
+
+  const searchInput = page.locator('#docs-api-search')
+  const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
+  await expect(searchInput).toBeVisible()
+  await expect(inlineScopeSwitch).toBeVisible()
+  await expect(desktopScopeSwitch).toBeHidden()
+
+  const [searchBox, inlineBox] = await Promise.all([
+    searchInput.boundingBox(),
+    inlineScopeSwitch.boundingBox(),
+  ])
+  expect(searchBox).not.toBeNull()
+  expect(inlineBox).not.toBeNull()
+  expect(inlineBox?.x ?? 0).toBeGreaterThanOrEqual((searchBox?.x ?? 0) + (searchBox?.width ?? 0) - 1)
+  expect(Math.abs((inlineBox?.y ?? 0) - (searchBox?.y ?? 0))).toBeLessThanOrEqual(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
+
 test('keeps long API reader sections stacked without overlap below the compact-desktop breakpoint', async ({ page }) => {
   await page.unroute('**/api/docs/api')
   await page.route('**/api/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
@@ -94,13 +190,13 @@ test('keeps the API reader in a horizontal compact-desktop layout at 659px', asy
 
   const pageRoot = page.getByTestId('docs-api-page')
   const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
-  const mobileScopeSwitch = page.getByTestId('docs-api-mobile-scope-switch')
+  const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
   const sidebar = page.getByTestId('docs-api-sidebar')
   const detailPane = page.getByTestId('docs-api-detail-pane')
 
   await expect(pageRoot).toBeVisible()
-  await expect(desktopScopeSwitch).toBeVisible()
-  await expect(mobileScopeSwitch).toBeHidden()
+  await expect(desktopScopeSwitch).toBeHidden()
+  await expect(inlineScopeSwitch).toBeVisible()
   await expect(pageRoot).toHaveCSS('flex-direction', 'row')
 
   await expect.poll(async () => {
