@@ -540,11 +540,7 @@ onUnmounted(() => {
                 title="暂无补偿记录"
                 message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
                 compact
-            >
-                <Button @click="openCreateDialog">
-                    <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-                </Button>
-            </ListEmptyState>
+            />
 
             <Card v-else-if="isDesktopListViewport" data-testid="compensation-desktop-list" class="app-content-panel hidden overflow-hidden shadow-none border-muted sm:block">
                 <CardContent class="p-0">
@@ -554,9 +550,6 @@ onUnmounted(() => {
                         <Gift class="w-10 h-10 mx-auto mb-3 text-muted-foreground/30" />
                         <p class="text-sm font-medium">补偿记录加载失败</p>
                         <p class="mt-1 text-sm text-muted-foreground">{{ loadError }}</p>
-                        <Button variant="outline" class="mt-4" @click="refreshRecords">
-                            <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
-                        </Button>
                     </div>
                     <div
                         v-else
@@ -629,22 +622,14 @@ onUnmounted(() => {
                     title="补偿记录加载失败"
                     :message="loadError"
                     compact
-                >
-                    <Button variant="outline" @click="refreshRecords">
-                        <RefreshCw class="w-4 h-4 mr-2" /> 重新加载
-                    </Button>
-                </ListEmptyState>
+                />
                 <ListEmptyState
                     v-else-if="records.length === 0"
                     :icon="Gift"
                     title="暂无补偿记录"
                     message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
                     compact
-                >
-                    <Button @click="openCreateDialog">
-                        <Plus class="w-4 h-4 mr-2" /> 创建第一条补偿记录
-                    </Button>
-                </ListEmptyState>
+                />
                 <Card
                     v-else
                     v-for="record in records"
