@@ -266,7 +266,7 @@ onMounted(() => {
             <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
                 <label for="activation-search" class="sr-only">搜索激活记录</label>
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+                <Input id="activation-search" aria-label="搜索激活记录" v-model="searchQuery" placeholder="搜索卡密、用户名或用户ID..." class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto">
                 <label id="activation-source-filter-label" for="activation-source-filter" class="sr-only">筛选激活来源</label>
@@ -274,7 +274,7 @@ onMounted(() => {
                     <SelectTrigger
                         id="activation-source-filter"
                         data-testid="activation-source-filter-select"
-                        class="h-9 w-24 shrink-0 border-muted/70 bg-muted/30 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-20 xl:hidden"
+                        class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-20 xl:hidden"
                         aria-labelledby="activation-source-filter-label"
                         :disabled="!appStore.currentAppId"
                     >
