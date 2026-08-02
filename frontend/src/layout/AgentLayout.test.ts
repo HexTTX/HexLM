@@ -262,7 +262,7 @@ describe('AgentLayout', () => {
     expect(appStore.currentAppId).toBe('app-2')
   })
 
-  it('exposes a phone portrait navigation entry without desktop sidebar dependency', async () => {
+  it('exposes a phone portrait module dropdown without a hamburger', async () => {
     const wrapper = await mountAgentLayout()
 
     const shell = wrapper.get('[data-testid="agent-layout-shell"]')
@@ -274,21 +274,13 @@ describe('AgentLayout', () => {
     expect(header.get(':scope > div > div:first-child').classes()).toContain('md:gap-2')
     expect(header.get(':scope > div > div:first-child').classes()).not.toContain('md:space-x-2')
 
-    const mobileMenu = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
-    expect(mobileMenu.classes()).toContain('md:hidden')
-    expect(mobileMenu.attributes('aria-label')).toBe('打开移动端导航')
+    expect(wrapper.find('button[aria-label="切换到授权体系"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-mobile-menu-trigger"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
 
     const footerBadge = wrapper.get('[data-testid="agent-layout-footer-badge"]')
     expect(footerBadge.classes()).toContain('hidden')
     expect(footerBadge.classes()).toContain('sm:flex')
-  })
-
-  it('hides the mobile navigation trigger on compact desktop viewports', async () => {
-    stubCompactDesktopViewport()
-    const wrapper = await mountAgentLayout()
-
-    expect(wrapper.find('[data-testid="agent-mobile-menu-trigger"]').exists()).toBe(false)
   })
 
   it('fills the remaining compact desktop width with agent page tabs', async () => {
@@ -306,45 +298,6 @@ describe('AgentLayout', () => {
     expect(tabs.classes()).not.toContain('sm:inline-flex')
     expect(tabs.classes()).not.toContain('sm:w-auto')
     expect(tabs.classes()).not.toContain('sm:min-w-max')
-  })
-
-  it('opens and closes the agent mobile navigation panel', async () => {
-    const wrapper = await mountAgentLayout()
-    const trigger = wrapper.get('[data-testid="agent-mobile-menu-trigger"]')
-
-    await trigger.trigger('click')
-    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="agent-mobile-menu-panel"]').classes()).toContain('app-control-panel')
-    expect(trigger.attributes('aria-label')).toBe('关闭移动端导航')
-
-    await trigger.trigger('click')
-    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
-    expect(trigger.attributes('aria-label')).toBe('打开移动端导航')
-  })
-
-  it('renders agent mobile navigation items from the shared agent menu definition', async () => {
-    const wrapper = await mountAgentLayout()
-
-    await wrapper.get('[data-testid="agent-mobile-menu-trigger"]').trigger('click')
-
-    const panel = wrapper.get('[data-testid="agent-mobile-menu-panel"]')
-    expect(panel.findAll('[data-testid="agent-mobile-menu-item"]')).toHaveLength(5)
-    expect(panel.text()).toContain('授权体系')
-    expect(panel.text()).toContain('营销商城')
-    expect(panel.text()).toContain('系统维护')
-  })
-
-  it('closes the agent mobile navigation after selecting a menu item', async () => {
-    const wrapper = await mountAgentLayout()
-
-    await wrapper.get('[data-testid="agent-mobile-menu-trigger"]').trigger('click')
-    const marketItem = wrapper.get('[data-testid="agent-mobile-menu-panel"]').findAll('[data-testid="agent-mobile-menu-item"]').find(item => item.text().includes('营销商城'))
-    if (!marketItem) throw new Error('Mobile menu item not found: 营销商城')
-
-    await marketItem.trigger('click')
-
-    expect(routerMocks.push).toHaveBeenCalledWith('/agent-portal/products')
-    expect(wrapper.find('[data-testid="agent-mobile-menu-panel"]').exists()).toBe(false)
   })
 
   it('keeps the desktop agent sidebar hidden below md without changing its md layout', async () => {
