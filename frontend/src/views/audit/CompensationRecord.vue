@@ -489,12 +489,12 @@ onUnmounted(() => {
             class="flex flex-wrap items-center gap-2 sm:flex-row"
             :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }"
         >
-            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:max-xl:w-full sm:max-xl:flex-none sm:flex-1">
+            <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:flex-1">
                 <label for="compensation-search" class="sr-only">搜索补偿记录</label>
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
-            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:max-xl:w-full sm:max-xl:justify-between sm:w-auto sm:gap-2 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:gap-2 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
                 <label id="compensation-status-filter-label" for="compensation-status-filter" class="sr-only">筛选补偿状态</label>
                 <Select :model-value="statusFilter" @update:model-value="value => statusFilter = value as StatusFilter">
                     <SelectTrigger

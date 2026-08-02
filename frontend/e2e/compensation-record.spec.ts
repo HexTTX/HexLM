@@ -96,8 +96,23 @@ test('keeps compensation records on the desktop tree at compact widths', async (
   await page.goto('/license/compensations');
 
   const compactCards = page.getByTestId('compensation-desktop-card');
+  const compactSearch = page.getByTestId('compensation-search-field');
+  const compactFilters = page.getByTestId('compensation-status-filters');
   const compactGrid = compactCards.nth(1).getByTestId('compensation-desktop-main');
   await expect(compactCards).toHaveCount(2);
+  const compactToolbarGeometry = await Promise.all([
+    compactSearch.boundingBox(),
+    compactFilters.boundingBox(),
+  ]);
+  expect(compactToolbarGeometry[0]).not.toBeNull();
+  expect(compactToolbarGeometry[1]).not.toBeNull();
+  expect(compactToolbarGeometry[1]!.x).toBeGreaterThan(compactToolbarGeometry[0]!.x);
+  expect(compactToolbarGeometry[1]!.y).toBeLessThan(
+    compactToolbarGeometry[0]!.y + compactToolbarGeometry[0]!.height,
+  );
+  expect(compactToolbarGeometry[1]!.y + compactToolbarGeometry[1]!.height).toBeGreaterThan(
+    compactToolbarGeometry[0]!.y,
+  );
   await expect(compactCards.nth(0).getByTestId('compensation-desktop-actions')).toContainText('通过');
   const compactGridColumns = await compactGrid.evaluate(element =>
     getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat),
