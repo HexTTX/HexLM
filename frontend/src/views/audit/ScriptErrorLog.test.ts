@@ -292,6 +292,7 @@ describe('ScriptErrorLog', () => {
     expect(cards).toHaveLength(2)
     const firstCard = cards[0]!
     const secondCard = cards[1]!
+    expect(firstCard.classes()).toContain('app-content-panel')
     expect(firstCard.classes()).toContain('xl:hidden')
     expect(firstCard.text()).toContain('支付脚本异常')
     expect(firstCard.text()).toContain('异常')
