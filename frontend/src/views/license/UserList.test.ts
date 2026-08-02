@@ -8,6 +8,7 @@ import UserDetailDialog from './components/UserDetailDialog.vue'
 import UserHelpDialog from './components/UserHelpDialog.vue'
 import UserListRowItem from './components/UserListRowItem.vue'
 import UserIdentity from '@/components/UserIdentity.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -413,6 +414,9 @@ describe('UserList', () => {
     const wrapper = await mountUserList()
 
     expect(wrapper.text()).toContain('未找到匹配的用户')
+    const emptyState = wrapper.findComponent(ListEmptyState)
+    expect(emptyState.exists()).toBe(true)
+    expect(emptyState.element.closest('.app-content-panel')).toBeNull()
   })
 
   it('creates account user and shows one-time password result', async () => {

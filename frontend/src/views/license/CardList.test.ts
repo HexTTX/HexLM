@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { setListViewport } from '@/test/listViewport'
 import CardList from './CardList.vue'
+import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -609,6 +610,9 @@ describe('CardList', () => {
     const wrapper = await mountCardList()
 
     expect(wrapper.text()).toContain('未找到匹配的卡密')
+    const emptyState = wrapper.findComponent(ListEmptyState)
+    expect(emptyState.exists()).toBe(true)
+    expect(emptyState.element.closest('.app-content-panel')).toBeNull()
   })
 
   it('creates a single card and shows one-time code result', async () => {
