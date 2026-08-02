@@ -34,7 +34,7 @@
       </Button>
     </Teleport>
 
-    <Teleport v-if="hasAppFilterActions && logs.length > 0" to="#app-filter-actions" defer>
+    <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
       <Button
         data-testid="operation-log-mobile-export-button"
         variant="outline"

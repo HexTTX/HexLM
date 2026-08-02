@@ -489,13 +489,14 @@ describe('OperationLog', () => {
     expect(mobileExportButton.classList.contains('w-8')).toBe(false)
   })
 
-  it('hides the mobile export action when the current log result is empty', async () => {
+  it('keeps the mobile export action disabled when the current log result is empty', async () => {
     setupCurrentApp(null)
     mockLogResponses([], 0)
 
     await mountOperationLog()
 
-    expect(document.querySelector('#app-filter-actions button[aria-label="导出操作日志"]')).toBeNull()
+    const mobileExportButton = filterActionButtonByLabel('导出操作日志')
+    expect(mobileExportButton.disabled).toBe(true)
   })
 
   it('moves scope and module filters before export on compact desktop', async () => {

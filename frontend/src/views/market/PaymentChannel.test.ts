@@ -261,6 +261,15 @@ describe('PaymentChannel', () => {
     expect(push).toHaveBeenCalledWith('/market/payment/add')
   })
 
+  it('keeps channel add actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockChannelResponses([])
+    await mountPaymentChannel()
+
+    expect(document.querySelector('#page-header-actions [data-testid="payment-channel-desktop-add-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="payment-channel-mobile-add-button"]')).not.toBeNull()
+  })
+
   it('refreshes channels from header action', async () => {
     setupCurrentApp()
     await mountPaymentChannel()

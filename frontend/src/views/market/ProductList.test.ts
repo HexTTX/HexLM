@@ -328,6 +328,15 @@ describe('ProductList', () => {
     expect(Array.from(header?.classList ?? [])).toContain('max-sm:space-y-0')
   })
 
+  it('keeps product add actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockProductResponses([])
+    await mountProductList()
+
+    expect(document.querySelector('#page-header-actions [data-testid="product-desktop-add-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="product-mobile-add-button"]')).not.toBeNull()
+  })
+
   it('uses agent endpoints and hides admin product actions for agent user', async () => {
     setupUser('agent')
     setupCurrentApp()

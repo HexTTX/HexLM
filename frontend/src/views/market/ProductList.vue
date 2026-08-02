@@ -425,7 +425,7 @@ const showHelp = () => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="!isAgent && filteredProducts.length > 0"
+                    v-if="!isAgent && appStore.currentAppId"
                     data-testid="product-desktop-add-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -438,7 +438,7 @@ const showHelp = () => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="!isAgent && filteredProducts.length > 0"
+                v-if="!isAgent && appStore.currentAppId"
                 data-testid="product-mobile-add-button"
                 label="添加商品"
                 variant="default"

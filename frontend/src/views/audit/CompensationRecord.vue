@@ -436,7 +436,7 @@ onUnmounted(() => {
             <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button v-if="records.length > 0" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
+            <Button v-if="appStore.currentAppId" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
                 <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
             </Button>
         </Teleport>
@@ -454,7 +454,6 @@ onUnmounted(() => {
                 <Download class="w-3.5 h-3.5" />
             </Button>
             <Button
-                v-if="records.length > 0"
                 data-testid="compensation-mobile-create-button"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"

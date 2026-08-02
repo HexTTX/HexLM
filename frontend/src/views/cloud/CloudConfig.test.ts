@@ -216,6 +216,15 @@ describe('CloudConfig', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('keeps add config actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockConfigResponses([])
+    await mountCloudConfig()
+
+    expect(document.querySelector('#page-header-actions [data-testid="cloud-config-desktop-add-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="cloud-config-mobile-add-button"]')).not.toBeNull()
+  })
+
   it('loads every config page so configurations beyond the first 100 remain searchable', async () => {
     const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
       ...configs[0],

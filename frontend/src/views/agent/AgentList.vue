@@ -414,7 +414,7 @@ const showHelp = () => {
         <Teleport v-if="!isCompactDesktopViewport" to="#page-header-actions">
             <div class="flex w-full items-center gap-2 sm:w-auto">
                 <Button
-                    v-if="filteredAgents.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="agent-list-desktop-add-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -423,7 +423,7 @@ const showHelp = () => {
                     <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
                 </Button>
                 <Button
-                    v-if="filteredAgents.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="agent-list-mobile-add-button"
                     size="sm"
                     class="h-8 w-full sm:hidden"
@@ -499,7 +499,7 @@ const showHelp = () => {
             </template>
             <template #actions>
                 <Button
-                    v-if="isCompactDesktopViewport && filteredAgents.length > 0"
+                    v-if="isCompactDesktopViewport && appStore.currentAppId"
                     data-testid="agent-list-compact-add-button"
                     size="sm"
                     class="hidden h-9 text-xs sm:inline-flex xl:hidden"

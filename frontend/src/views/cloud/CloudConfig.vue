@@ -532,7 +532,7 @@ onUnmounted(() => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="filteredConfigs.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="cloud-config-desktop-add-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -545,7 +545,7 @@ onUnmounted(() => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="filteredConfigs.length > 0"
+                v-if="appStore.currentAppId"
                 data-testid="cloud-config-mobile-add-button"
                 label="添加配置"
                 variant="default"

@@ -600,7 +600,7 @@ const showHelp = () => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="filteredPromotions.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="promotion-desktop-create-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -613,7 +613,7 @@ const showHelp = () => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="filteredPromotions.length > 0"
+                v-if="appStore.currentAppId"
                 data-testid="promotion-mobile-create-button"
                 label="创建活动"
                 variant="default"

@@ -224,6 +224,15 @@ describe('CloudFunctions', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('keeps create function actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockFunctionResponses([])
+    await mountCloudFunctions()
+
+    expect(document.querySelector('#page-header-actions [data-testid="cloud-functions-desktop-create-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="cloud-functions-mobile-create-button"]')).not.toBeNull()
+  })
+
   it('loads every function page so functions beyond the first 100 remain searchable', async () => {
     const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
       ...functions[0],

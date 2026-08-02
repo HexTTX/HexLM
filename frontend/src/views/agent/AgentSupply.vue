@@ -444,7 +444,7 @@ const showHelp = () => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="filteredOrders.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="agent-supply-desktop-create-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -457,7 +457,7 @@ const showHelp = () => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="filteredOrders.length > 0"
+                v-if="appStore.currentAppId"
                 data-testid="agent-supply-mobile-create-button"
                 label="新建供货"
                 variant="default"

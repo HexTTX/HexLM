@@ -645,7 +645,7 @@ onUnmounted(() => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="filteredFunctions.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="cloud-functions-desktop-create-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -658,7 +658,7 @@ onUnmounted(() => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="filteredFunctions.length > 0"
+                v-if="appStore.currentAppId"
                 data-testid="cloud-functions-mobile-create-button"
                 label="创建函数"
                 variant="default"

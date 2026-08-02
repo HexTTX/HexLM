@@ -379,6 +379,8 @@ describe('AgentList', () => {
 
     expect(wrapper.text()).toContain('代理商是管理级，无需创建应用')
     expect(wrapper.text()).toContain('添加代理')
+    expect(document.querySelector('#page-header-actions [data-testid="agent-list-desktop-add-button"]')).not.toBeNull()
+    expect(document.querySelector('#page-header-actions [data-testid="agent-list-mobile-add-button"]')).not.toBeNull()
   })
 
   it('shows error state and toast when agent list fails', async () => {

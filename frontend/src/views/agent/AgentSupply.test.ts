@@ -433,6 +433,8 @@ describe('AgentSupply', () => {
 
     expect(wrapper.text()).toContain('暂无供货订单')
     expect(wrapper.text()).toContain('新建供货')
+    expect(document.querySelector('#page-header-actions [data-testid="agent-supply-desktop-create-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="agent-supply-mobile-create-button"]')).not.toBeNull()
   })
 
   it('shows error state and toast when supply list fails', async () => {

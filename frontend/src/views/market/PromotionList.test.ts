@@ -364,6 +364,15 @@ describe('PromotionList', () => {
     expect(wrapper.text()).not.toContain('配置优惠活动的基本信息和优惠规则')
   })
 
+  it('keeps promotion create actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockPromotionResponses([])
+    await mountPromotionList()
+
+    expect(document.querySelector('#page-header-actions [data-testid="promotion-desktop-create-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="promotion-mobile-create-button"]')).not.toBeNull()
+  })
+
   it('filters by keyword and status', async () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()

@@ -459,6 +459,8 @@ describe('CompensationRecord', () => {
     expect(emptyState.text()).toContain('还没有创建任何补偿记录')
     expect(emptyState.element.closest('.app-content-panel')).toBeNull()
     expect(wrapper.find('[data-testid="compensation-desktop-list"]').exists()).toBe(false)
+    expect(Array.from(document.querySelectorAll('#page-header-actions button')).some(button => button.textContent?.includes('新建补偿'))).toBe(true)
+    expect(document.querySelector('#app-filter-actions [data-testid="compensation-mobile-create-button"]')).not.toBeNull()
   })
 
   it('renders compensation cards only below the desktop breakpoint', async () => {

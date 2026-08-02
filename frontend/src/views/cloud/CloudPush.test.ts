@@ -324,6 +324,15 @@ describe('CloudPush', () => {
     expect(searchInput(wrapper).attributes('disabled')).toBeDefined()
   })
 
+  it('keeps create push actions when the filtered result is empty', async () => {
+    setupCurrentApp()
+    mockPushResponses([])
+    await mountCloudPush()
+
+    expect(document.querySelector('#page-header-actions [data-testid="cloud-push-desktop-create-button"]')).not.toBeNull()
+    expect(document.querySelector('#app-filter-actions [data-testid="cloud-push-mobile-create-button"]')).not.toBeNull()
+  })
+
   it('loads every push page so pushes beyond the first 100 remain searchable', async () => {
     const firstPageItems = Array.from({ length: 100 }, (_, index) => ({
       ...messages[0],

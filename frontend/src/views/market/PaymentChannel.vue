@@ -380,7 +380,7 @@ const showHelp = () => {
         <Teleport to="#page-header-actions">
             <div class="flex items-center gap-2">
                 <Button
-                    v-if="channels.length > 0"
+                    v-if="appStore.currentAppId"
                     data-testid="payment-channel-desktop-add-button"
                     size="sm"
                     class="hidden h-8 text-xs sm:inline-flex"
@@ -393,7 +393,7 @@ const showHelp = () => {
 
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
-                v-if="channels.length > 0"
+                v-if="appStore.currentAppId"
                 data-testid="payment-channel-mobile-add-button"
                 label="添加渠道"
                 variant="default"
