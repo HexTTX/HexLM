@@ -363,6 +363,14 @@ describe('OrderList', () => {
     expect(wrapper.find('[data-testid="order-desktop-grid-container"]').exists()).toBe(false)
   })
 
+  it('uses the theme content surface for mobile order cards', async () => {
+    setupCurrentApp()
+    setListViewport(false)
+    const wrapper = await mountOrderList()
+
+    expect(wrapper.findAll('.app-content-panel.rounded-xl.border.border-border.p-3')).toHaveLength(2)
+  })
+
   it('aligns the desktop order status divider to the search and filter midpoint', async () => {
     setupCurrentApp()
     setListViewport(true)

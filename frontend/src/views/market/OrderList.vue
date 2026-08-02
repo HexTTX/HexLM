@@ -114,7 +114,7 @@
       />
 
       <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
-        <div v-for="order in orders" :key="order.id" class="overflow-hidden rounded-xl border border-border bg-card p-3" :aria-expanded="expandedMobileOrderId === order.id" @click="toggleMobileOrder(order.id)">
+        <div v-for="order in orders" :key="order.id" class="app-content-panel overflow-hidden rounded-xl border border-border p-3" :aria-expanded="expandedMobileOrderId === order.id" @click="toggleMobileOrder(order.id)">
           <div class="flex min-w-0 items-start gap-3">
             <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="getOrderTypeStyle(order.product_type).bg"><component :is="getOrderTypeStyle(order.product_type).icon" class="h-4 w-4" :class="getOrderTypeStyle(order.product_type).text" /></div>
             <div class="min-w-0 flex-1"><div class="flex min-w-0 items-center justify-between gap-2"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><Badge class="shrink-0" :class="getStatusStyle(order.status)">{{ getStatusLabel(order.status) }}</Badge></div><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.username }} · {{ order.product_name }} x{{ order.quantity }}</p><div class="mt-2 flex items-center justify-between text-xs"><span class="truncate text-muted-foreground">{{ getPaymentLabel(order.payment_method) }}</span><b>¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</b></div></div>
