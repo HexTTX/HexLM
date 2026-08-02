@@ -90,7 +90,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                         id="docs-request-api-filter"
                         v-model="apiPathKeywordModel"
                         placeholder="按名称、路径或方法筛选"
-                        class="h-8 text-xs"
+                        class="app-control-panel h-8 text-xs"
                     />
                     <div aria-hidden="true" class="h-2"></div>
                     <div v-if="loadingApiPaths" class="flex items-center justify-center py-6">

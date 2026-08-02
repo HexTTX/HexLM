@@ -242,6 +242,7 @@ describe('DocsTools', () => {
     expect(wrapper.get('[data-testid="docs-request-method-content"]').classes()).toContain('min-w-[--reka-select-trigger-width]')
     expect(wrapper.find('label[for="docs-request-api-filter"]').text()).toBe('快速筛选接口')
     expect(wrapper.find('#docs-request-api-filter').exists()).toBe(true)
+    expect(wrapper.find('#docs-request-api-filter').classes()).toContain('app-control-panel')
     expect(wrapper.find('label[for="docs-request-method"]').text()).toBe('请求方法')
     expect(wrapper.find('#docs-request-method').exists()).toBe(true)
     expect(document.querySelector('label[for="docs-tools-app-selector"]')?.textContent).toBe('选择应用')
