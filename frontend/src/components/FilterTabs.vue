@@ -40,7 +40,7 @@ const handleTriggerClick = (event: MouseEvent, value: string) => {
 <template>
     <Tabs v-model="model" :class="props.class">
         <TabsList
-            :class="cn('hexlm-filter-tabs-list', props.listClass)"
+            :class="cn('hexlm-filter-tabs-list app-control-panel', props.listClass)"
             :aria-label="props.ariaLabel"
             :data-testid="props.testId"
         >

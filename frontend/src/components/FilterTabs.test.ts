@@ -64,6 +64,7 @@ describe('FilterTabs', () => {
     await nextTick()
 
     expect(wrapper.get('[data-testid="user-status-filter-tabs"]').attributes('aria-label')).toBe('筛选用户状态')
+    expect(wrapper.get('[data-testid="user-status-filter-tabs"]').classes()).toContain('app-control-panel')
     expect(wrapper.findAll('[data-testid^="user-status-filter-chip-"]')).toHaveLength(2)
     expect(wrapper.findAll('.hexlm-tabs-indicator')).toHaveLength(1)
     expect(wrapper.get('[role="tab"][data-state="active"]').text()).toBe('全部')
