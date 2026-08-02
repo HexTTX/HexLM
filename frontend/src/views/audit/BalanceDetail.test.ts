@@ -231,6 +231,8 @@ describe('BalanceDetail', () => {
     expect(wrapper.text()).toContain('-15 分钟')
     expect(wrapper.text()).toContain('-3')
     expect(wrapper.text()).toContain('违规扣除')
+    expect(searchInput(wrapper).classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="balance-type-filter-tabs"]').classes()).toContain('app-control-panel')
     expect(wrapper.findAll('th').every(header => header.attributes('scope') === 'col')).toBe(true)
   })
 

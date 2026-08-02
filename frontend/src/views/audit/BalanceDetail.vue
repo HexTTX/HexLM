@@ -251,7 +251,7 @@ onMounted(() => {
         <div class="flex items-center gap-2" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
             <div class="relative flex-1">
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" :placeholder="isAgent ? '搜索订单号或商品...' : '搜索描述或单号...'" class="h-9 pl-9" :disabled="!appStore.currentAppId" />
+                <Input id="balance-search" aria-label="搜索余额明细" v-model="searchQuery" :placeholder="isAgent ? '搜索订单号或商品...' : '搜索描述或单号...'" class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <FilterTabs
                 :model-value="typeFilter"
