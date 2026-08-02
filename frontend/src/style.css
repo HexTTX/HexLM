@@ -312,9 +312,9 @@
     background-color: hsl(222 12% 22% / 0.46);
   }
 
-  .dark input,
-  .dark textarea,
-  .dark select {
+  .dark input:not(.app-control-panel),
+  .dark textarea:not(.app-control-panel),
+  .dark select:not(.app-control-panel) {
     background-color: hsl(222 13% 17%) !important;
     color: hsl(215 16% 82%) !important;
     border-color: hsl(222 10% 28%) !important;

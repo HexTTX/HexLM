@@ -206,6 +206,12 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('html.is-firefox.dark .app-control-panel');
   });
 
+  it('keeps themed form controls out of the dark opaque input fallback', () => {
+    expect(styleSource).toContain('.dark input:not(.app-control-panel),');
+    expect(styleSource).toContain('.dark textarea:not(.app-control-panel),');
+    expect(styleSource).toContain('.dark select:not(.app-control-panel) {');
+  });
+
   it('keeps surface overrides after Tailwind utility backgrounds', () => {
     const utilityLayerIndex = styleSource.indexOf('@tailwind utilities');
     const surfaceUtilityOverrideIndex = styleSource.indexOf('@layer utilities {\n  .app-shell .app-content-panel');
