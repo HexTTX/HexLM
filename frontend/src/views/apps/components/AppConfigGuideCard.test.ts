@@ -16,6 +16,7 @@ describe('AppConfigGuideCard', () => {
     expect(source).toContain('.tip-slide-leave-active')
     expect(source).toContain('@keyframes tip-in')
     expect(source).toContain('@keyframes tip-out')
+    expect(source).toContain('app-content-panel')
     expect(parentSource).not.toContain('.tip-slide-enter-active')
   })
 })
