@@ -3,15 +3,16 @@ import { nextTick, onBeforeUnmount, onMounted, ref, type ComponentPublicInstance
 export function useScrollbarContentAlignment() {
   const scrollContainer = ref<HTMLElement | null>(null)
   const contentContainer = ref<HTMLElement | null>(null)
+  const scrollbarWidth = ref(0)
   let resizeObserver: ResizeObserver | null = null
 
   function syncScrollbarWidth() {
     const container = scrollContainer.value
     const content = contentContainer.value
+    scrollbarWidth.value = container ? Math.max(0, container.offsetWidth - container.clientWidth) : 0
     if (!container || !content) return
 
-    const scrollbarWidth = Math.max(0, container.offsetWidth - container.clientWidth)
-    content.style.marginRight = scrollbarWidth > 0 ? `-${scrollbarWidth}px` : ''
+    content.style.marginRight = scrollbarWidth.value > 0 ? `-${scrollbarWidth.value}px` : ''
   }
 
   function observeContainers() {
@@ -57,6 +58,7 @@ export function useScrollbarContentAlignment() {
   return {
     contentContainer,
     scrollContainer,
+    scrollbarWidth,
     setContentContainer,
     setScrollContainer,
   }

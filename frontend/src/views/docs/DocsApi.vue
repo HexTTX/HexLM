@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -38,6 +38,15 @@ import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const docsApiScrollbarAlignment = useScrollbarContentAlignment();
+const isCompactDocsViewport = ref(false);
+const compactScrollbarCompensationStyle = computed(() => {
+    if (!isCompactDocsViewport.value || docsApiScrollbarAlignment.scrollbarWidth.value === 0) return undefined;
+    return { marginRight: `-${docsApiScrollbarAlignment.scrollbarWidth.value}px` };
+});
+
+function syncCompactDocsViewport() {
+    isCompactDocsViewport.value = window.innerWidth < 640;
+}
 
 interface ApiParam {
     name: string;
@@ -767,21 +776,28 @@ const formatJson = (jsonStr: string) => {
 };
 
 onMounted(() => {
+    syncCompactDocsViewport();
+    window.addEventListener('resize', syncCompactDocsViewport);
     fetchApiDocs();
+});
+
+onBeforeUnmount(() => {
+    window.removeEventListener('resize', syncCompactDocsViewport);
 });
 </script>
 
 <template>
     <div
+        :ref="docsApiScrollbarAlignment.setScrollContainer"
         data-testid="docs-api-page"
-        class="flex flex-1 flex-col gap-3 overflow-y-auto p-3 animate-in fade-in duration-300 sm:flex-row sm:gap-0 sm:overflow-hidden sm:p-0"
+        class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-x-hidden overflow-y-auto p-3 animate-in fade-in duration-300 sm:grid-cols-[21rem_minmax(0,1fr)] sm:grid-rows-[auto_minmax(0,1fr)] sm:gap-0 sm:p-0"
     >
         <!-- 加载状态 -->
-        <div v-if="loading" class="flex-1 flex items-center justify-center">
+        <div v-if="loading" class="col-span-full row-span-full flex items-center justify-center">
             <Loader2 class="w-8 h-8 animate-spin text-muted-foreground" />
         </div>
 
-        <div v-else-if="loadError && !hasApiDocsContent" class="flex-1 p-4">
+        <div v-else-if="loadError && !hasApiDocsContent" class="col-span-full row-span-full p-4">
             <ListErrorState
                 title="接口文档暂时不可用"
                 :message="loadError"
@@ -807,49 +823,50 @@ onMounted(() => {
                 </div>
             </Teleport>
 
+            <div data-testid="docs-api-search-toolbar" :style="compactScrollbarCompensationStyle" class="border-b px-0 pb-3 pt-0 sm:col-start-1 sm:row-start-1 sm:border-b-0 sm:pt-3 sm:pb-4 sm:pl-4 sm:pr-0 md:py-4">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="relative min-w-[10rem] flex-1">
+                        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                        <Label for="docs-api-search" class="sr-only">搜索接口</Label>
+                        <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-9 pl-9 pr-16" />
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
+                            {{ endpointCountLabel }}
+                        </span>
+                    </div>
+                    <div data-testid="docs-api-inline-scope-switch" class="order-last grid w-36 shrink-0 xl:hidden">
+                        <FilterTabs
+                            v-model="activeScope"
+                            :options="scopeTabOptions"
+                            ariaLabel="筛选接口范围"
+                            test-id="docs-api-inline-scope-tabs"
+                            class="w-full"
+                            list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
+                            trigger-class="px-2 py-1.5 text-xs"
+                        />
+                    </div>
+                    <TooltipButton
+                        variant="outline"
+                        size="sm"
+                        class="h-9 w-9 shrink-0 px-0"
+                        :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
+                        @click="toggleErrorCodesTab"
+                        label="状态码"
+                    >
+                        <AlertCircle class="w-3.5 h-3.5" />
+                    </TooltipButton>
+                    <Button variant="outline" size="sm" class="h-9 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
+                        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
+                    </Button>
+                </div>
+            </div>
+
+            <div data-testid="docs-api-content-scroll" class="flex min-h-0 min-w-0 flex-col overflow-visible sm:contents">
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="flex min-h-0 w-full shrink-0 flex-col sm:w-[21rem] sm:shrink-0"
+                class="flex min-h-0 w-full shrink-0 flex-col sm:col-start-1 sm:row-start-2 sm:w-[21rem] sm:shrink-0"
             >
-                <div data-testid="docs-api-search-toolbar" class="border-b p-3 pt-0 sm:border-b-0 sm:pt-3 sm:pb-4 sm:pl-4 sm:pr-0 md:py-4">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <div class="relative min-w-[10rem] flex-1">
-                            <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                            <Label for="docs-api-search" class="sr-only">搜索接口</Label>
-                            <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-9 pl-9 pr-16" />
-                            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
-                                {{ endpointCountLabel }}
-                            </span>
-                        </div>
-                        <div data-testid="docs-api-inline-scope-switch" class="grid w-36 shrink-0 xl:hidden">
-                            <FilterTabs
-                                v-model="activeScope"
-                                :options="scopeTabOptions"
-                                ariaLabel="筛选接口范围"
-                                test-id="docs-api-inline-scope-tabs"
-                                class="w-full"
-                                list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
-                                trigger-class="px-2 py-1.5 text-xs"
-                            />
-                        </div>
-                        <TooltipButton
-                            variant="outline"
-                            size="sm"
-                            class="h-9 w-9 shrink-0 px-0"
-                            :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
-                            @click="toggleErrorCodesTab"
-                            label="状态码"
-                        >
-                            <AlertCircle class="w-3.5 h-3.5" />
-                        </TooltipButton>
-                        <Button variant="outline" size="sm" class="h-9 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
-                            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
-                        </Button>
-                    </div>
-                </div>
-
-                <div data-testid="docs-api-nav-card" class="app-content-panel flex min-h-0 flex-1 flex-col rounded-xl border border-border/70 sm:ml-4 sm:rounded-md">
+                <div data-testid="docs-api-nav-card" :style="compactScrollbarCompensationStyle" class="app-content-panel flex min-h-0 flex-none flex-col rounded-xl border border-border/70 sm:ml-4 sm:flex-1 sm:rounded-md">
                     <!-- 快捷导航 -->
                 <div data-testid="docs-api-nav-tabs" class="flex border-b sm:rounded-t-md sm:overflow-hidden">
                     <Tabs v-model="activeTab" class="w-full">
@@ -908,8 +925,8 @@ onMounted(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div :ref="docsApiScrollbarAlignment.setScrollContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 sm:overflow-y-auto sm:p-4">
-                <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
+            <div :ref="docsApiScrollbarAlignment.setContentContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 sm:col-start-2 sm:row-start-2 sm:min-h-0 sm:p-4">
+                <div class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
                     class="mb-4"
@@ -1394,6 +1411,7 @@ onMounted(() => {
                     </div>
                 </div>
                 </div>
+            </div>
             </div>
         </template>
     </div>

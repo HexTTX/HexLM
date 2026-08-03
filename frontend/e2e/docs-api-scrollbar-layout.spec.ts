@@ -140,20 +140,30 @@ test('places scope tabs after the API search field in the narrow reader toolbar'
   await page.goto('/docs/api')
 
   const searchInput = page.locator('#docs-api-search')
+  const searchToolbar = page.getByTestId('docs-api-search-toolbar')
   const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const navCard = page.getByTestId('docs-api-nav-card')
   const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
   await expect(searchInput).toBeVisible()
   await expect(inlineScopeSwitch).toBeVisible()
+  await expect(navCard).toBeVisible()
   await expect(desktopScopeSwitch).toBeHidden()
 
-  const [searchBox, inlineBox] = await Promise.all([
+  const [searchBox, inlineBox, toolbarBox, navCardBox] = await Promise.all([
     searchInput.boundingBox(),
     inlineScopeSwitch.boundingBox(),
+    searchToolbar.boundingBox(),
+    navCard.boundingBox(),
   ])
   expect(searchBox).not.toBeNull()
   expect(inlineBox).not.toBeNull()
+  expect(toolbarBox).not.toBeNull()
+  expect(navCardBox).not.toBeNull()
+  expect(Math.abs((searchBox?.x ?? 0) - (toolbarBox?.x ?? 0))).toBeLessThanOrEqual(1)
   expect(inlineBox?.x ?? 0).toBeGreaterThanOrEqual((searchBox?.x ?? 0) + (searchBox?.width ?? 0) - 1)
   expect(Math.abs((inlineBox?.y ?? 0) - (searchBox?.y ?? 0))).toBeLessThanOrEqual(1)
+  expect(Math.abs(((inlineBox?.x ?? 0) + (inlineBox?.width ?? 0)) - ((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0)))).toBeLessThanOrEqual(1)
+  expect(Math.abs(((navCardBox?.x ?? 0) + (navCardBox?.width ?? 0)) - ((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0)))).toBeLessThanOrEqual(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
@@ -184,6 +194,35 @@ test('keeps long API reader sections stacked without overlap below the compact-d
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
+test('uses the page scrollbar for the narrow API reader like the guide', async ({ page }) => {
+  await page.unroute('**/api/docs/api')
+  await page.route('**/api/docs/api', route => route.fulfill({ json: overflowingDocsApiFixture }))
+  await page.setViewportSize({ width: 627, height: 437 })
+  await page.goto('/docs/api')
+
+  const pageRoot = page.getByTestId('docs-api-page')
+  const searchToolbar = page.getByTestId('docs-api-search-toolbar')
+  const content = page.getByTestId('docs-api-content-scroll')
+  await expect(pageRoot).toBeVisible()
+  await expect(searchToolbar).toBeVisible()
+  await expect(content).toBeVisible()
+
+  const [toolbarBox, contentBox] = await Promise.all([
+    searchToolbar.boundingBox(),
+    content.boundingBox(),
+  ])
+  expect(toolbarBox).not.toBeNull()
+  expect(contentBox).not.toBeNull()
+  expect(contentBox?.y ?? 0).toBeGreaterThanOrEqual((toolbarBox?.y ?? 0) + (toolbarBox?.height ?? 0) - 1)
+  expect(await pageRoot.evaluate(element => getComputedStyle(element).overflowY)).toBe('auto')
+  expect(await content.evaluate(element => getComputedStyle(element).overflowY)).toBe('visible')
+  await expect.poll(() => pageRoot.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+
+  const toolbarTop = toolbarBox?.y ?? 0
+  await pageRoot.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await expect.poll(async () => (await searchToolbar.boundingBox())?.y ?? 0).toBeLessThan(toolbarTop)
+})
+
 test('keeps the API reader in a horizontal compact-desktop layout at 659px', async ({ page }) => {
   await page.setViewportSize({ width: 659, height: 900 })
   await page.goto('/docs/api')
@@ -197,7 +236,7 @@ test('keeps the API reader in a horizontal compact-desktop layout at 659px', asy
   await expect(pageRoot).toBeVisible()
   await expect(desktopScopeSwitch).toBeHidden()
   await expect(inlineScopeSwitch).toBeVisible()
-  await expect(pageRoot).toHaveCSS('flex-direction', 'row')
+  await expect(pageRoot).toHaveCSS('display', 'grid')
 
   await expect.poll(async () => {
     const [sidebarBox, detailBox] = await Promise.all([
@@ -225,13 +264,13 @@ test('keeps the API reader in a horizontal compact-desktop layout at 659px', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
 
-test('aligns API documentation detail cards with the desktop toolbar boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+test('aligns API documentation detail cards with the desktop page scrollbar gutter like the guide', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/api')
 
   const headerActions = page.locator('#page-header-actions')
-  const scrollPane = page.getByTestId('docs-api-detail-pane')
+  const scrollPane = page.getByTestId('docs-api-page')
   const contentCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
   await expect(headerActions).toBeVisible()
   await expect(scrollPane).toBeVisible()
@@ -257,7 +296,7 @@ test('aligns API documentation detail cards with the desktop toolbar boundary wh
   }).toBeLessThanOrEqual(0.5)
 })
 
-test('aligns detail cards after asynchronous content creates the scrollbar', async ({ page, browserName }) => {
+test('aligns detail cards after asynchronous content creates the page scrollbar', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.unroute('**/api/docs/api')
   await page.route('**/api/docs/api', async route => {
@@ -268,7 +307,7 @@ test('aligns detail cards after asynchronous content creates the scrollbar', asy
   await page.goto('/docs/api')
 
   const headerActions = page.locator('#page-header-actions')
-  const scrollPane = page.getByTestId('docs-api-detail-pane')
+  const scrollPane = page.getByTestId('docs-api-page')
   const contentCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
   await expect(headerActions).toBeVisible()
   await expect(scrollPane).toBeVisible()

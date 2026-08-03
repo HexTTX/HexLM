@@ -356,14 +356,26 @@ describe('DocsApi', () => {
     const wrapper = await mountDocsApi()
 
     expect(wrapper.get('[data-testid="docs-api-page"]').classes()).toEqual(expect.arrayContaining([
-      'flex-col',
-      'sm:flex-row',
+      'grid',
+      'min-h-0',
+      'grid-rows-[auto_minmax(0,1fr)]',
+      'overflow-x-hidden',
       'overflow-y-auto',
-      'sm:overflow-hidden'
+      'sm:grid-cols-[21rem_minmax(0,1fr)]',
+      'sm:grid-rows-[auto_minmax(0,1fr)]'
+    ]))
+    expect(wrapper.get('[data-testid="docs-api-content-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'min-h-0',
+      'min-w-0',
+      'flex-col',
+      'overflow-visible',
+      'sm:contents'
     ]))
     expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'w-36',
+      'order-last',
       'xl:hidden'
     ]))
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
@@ -380,7 +392,8 @@ describe('DocsApi', () => {
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).not.toContain('app-content-panel')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
-      'p-3',
+      'px-0',
+      'pb-3',
       'pt-0',
       'sm:border-b-0',
       'sm:pt-3',
@@ -411,8 +424,11 @@ describe('DocsApi', () => {
       'min-w-0',
       'px-0',
       'py-3',
+      'sm:min-h-0',
       'sm:p-4'
     ]))
+    expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).not.toContain('sm:overflow-y-auto')
+    expect(wrapper.get('[data-testid="docs-api-content-scroll"]').classes()).not.toContain('overflow-y-auto')
 
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
