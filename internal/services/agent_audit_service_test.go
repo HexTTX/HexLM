@@ -226,7 +226,7 @@ func TestAgentAuditServiceSyncStatusesReturnsQueryError(t *testing.T) {
 	service := NewAgentAuditService(db)
 	forcedErr := errors.New("forced audit status sync query failure")
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail_agent_audit_status_sync_query", func(tx *gorm.DB) {
-		tx.AddError(forcedErr)
+		_ = tx.AddError(forcedErr)
 	}))
 
 	updated, err := service.SyncStatuses("owner-1", time.Now())

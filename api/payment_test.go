@@ -353,11 +353,11 @@ func TestCheckChannelHealthRejectsUnpersistedResult(t *testing.T) {
 		Type:   "card",
 		Status: models.PaymentChannelStatusActive,
 	}).Error)
-	db.Callback().Update().Before("gorm:update").Register("fail_api_health_status_write", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail_api_health_status_write", func(tx *gorm.DB) {
 		if tx.Statement.Table == "payment_channels" {
-			tx.AddError(errors.New("health status write failed"))
+			_ = tx.AddError(errors.New("health status write failed"))
 		}
-	})
+	}))
 
 	response := invokeJSONHandler(t, CheckChannelHealth, http.MethodPost, "/api/v1/payment/channels/channel-health-write-failure/health", nil,
 		withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-health-write-failure"}))

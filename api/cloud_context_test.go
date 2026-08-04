@@ -36,7 +36,7 @@ func TestReviewAPI024CloudListHonorsCanceledRequest(t *testing.T) {
 		enteredOnce.Do(func() { entered <- struct{}{} })
 		select {
 		case <-tx.Statement.Context.Done():
-			tx.AddError(tx.Statement.Context.Err())
+			_ = tx.AddError(tx.Statement.Context.Err())
 		case <-release:
 		}
 	}))
@@ -87,7 +87,7 @@ func TestReviewAPI030CloudStorageListHonorsCanceledRequest(t *testing.T) {
 		enteredOnce.Do(func() { entered <- struct{}{} })
 		select {
 		case <-tx.Statement.Context.Done():
-			tx.AddError(tx.Statement.Context.Err())
+			_ = tx.AddError(tx.Statement.Context.Err())
 		case <-release:
 		}
 	}))
@@ -140,7 +140,7 @@ func TestReviewAPI024CloudConfigWriteHonorsCanceledRequest(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-tx.Statement.Context.Done():
-			tx.AddError(tx.Statement.Context.Err())
+			_ = tx.AddError(tx.Statement.Context.Err())
 		case <-release:
 		}
 	}))
@@ -187,7 +187,7 @@ func TestReviewAPI024CloudPushDispatchHonorsCanceledRequest(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-tx.Statement.Context.Done():
-			tx.AddError(tx.Statement.Context.Err())
+			_ = tx.AddError(tx.Statement.Context.Err())
 		case <-release:
 		}
 	}))
@@ -235,7 +235,7 @@ func TestReviewAPI024ClientCloudPushReceiptHonorsCanceledRequest(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-tx.Statement.Context.Done():
-			tx.AddError(tx.Statement.Context.Err())
+			_ = tx.AddError(tx.Statement.Context.Err())
 		case <-release:
 		}
 	}))

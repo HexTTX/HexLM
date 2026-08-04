@@ -345,7 +345,7 @@ func withSQLiteSchemaInitializationLock(db *gorm.DB, run func(*gorm.DB) error) e
 	if err != nil {
 		return fmt.Errorf("get SQLite schema initialization connection: %w", err)
 	}
-	defer sqlDB.Close()
+	defer func() { _ = sqlDB.Close() }()
 
 	deadline := time.Now().Add(migrationLockTimeout)
 	for {

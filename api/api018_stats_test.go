@@ -31,7 +31,7 @@ func TestAPI018StatsRejectDatabaseFailures(t *testing.T) {
 			env := setupAgentPortalCardsTestEnv(t)
 			require.NoError(t, env.db.Callback().Query().Before("gorm:query").Register("api018_stats_failure", func(tx *gorm.DB) {
 				if tx.Statement.Schema != nil && tx.Statement.Schema.Table == test.table {
-					tx.AddError(errors.New("forced statistics query failure"))
+					_ = tx.AddError(errors.New("forced statistics query failure"))
 				}
 			}))
 

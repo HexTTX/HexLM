@@ -57,7 +57,7 @@ func TestCloudPushSendReturnsErrorWithoutSuccessAuditWhenTargetCountQueryFails(t
 	callbackName := "test:cloud-push-send-target-count-failure"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table == (&models.LicenseUser{}).TableName() {
-			tx.AddError(injectedErr)
+			_ = tx.AddError(injectedErr)
 		}
 	}))
 

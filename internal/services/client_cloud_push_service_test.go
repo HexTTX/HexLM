@@ -165,7 +165,7 @@ func TestClientCloudPushServiceListReturnsReceiptLookupFailures(t *testing.T) {
 	callbackName := "test:client-cloud-push-receipt-query-failure"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table == (&models.CloudPushReceipt{}).TableName() {
-			tx.AddError(injectedErr)
+			_ = tx.AddError(injectedErr)
 		}
 	}))
 

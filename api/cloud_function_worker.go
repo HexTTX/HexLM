@@ -153,7 +153,7 @@ func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunction
 		return nil, err
 	}
 	stdinReader, stdinWriter := io.Pipe()
-	defer stdinWriter.Close()
+	defer func() { _ = stdinWriter.Close() }()
 	command.Stdin = stdinReader
 	stdout := &cloudFunctionLimitedBuffer{limit: maxCloudFunctionResultBytes + 1024}
 	command.Stdout = stdout
@@ -245,11 +245,11 @@ func newCloudFunctionWorkerCommand(ctx context.Context) (*exec.Cmd, error) {
 	}
 	base := strings.ToLower(filepath.Base(executable))
 	if strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe") {
-		command := exec.CommandContext(ctx, executable, "-test.run=^TestCloudFunctionWorkerProcess$")
+		command := exec.CommandContext(ctx, executable, "-test.run=^TestCloudFunctionWorkerProcess$") // #nosec G204 -- executable is the current test process from os.Executable, never user input.
 		command.Env = append(os.Environ(), cloudFunctionWorkerTestEnv+"=1")
 		return command, nil
 	}
-	return exec.CommandContext(ctx, executable, cloudFunctionWorkerFlag), nil
+	return exec.CommandContext(ctx, executable, cloudFunctionWorkerFlag), nil // #nosec G204 -- executable is the current service process from os.Executable, never user input.
 }
 
 type cloudFunctionLimitedBuffer struct {

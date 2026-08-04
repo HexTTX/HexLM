@@ -33,7 +33,7 @@ type ClientLoginRequest struct {
 
 const (
 	clientLoginUserAgentHeader    = "User-Agent"
-	clientLoginInvalidCredentials = "用户名或密码错误"
+	clientLoginInvalidCredentials = "用户名或密码错误" // #nosec G101 -- user-facing authentication error text, not a credential.
 	clientLoginDeviceCheckFailed  = "设备检查失败"
 	clientLoginDeviceBanned       = "设备已被封禁"
 	clientLoginAccountDisabled    = "账号已被禁用"

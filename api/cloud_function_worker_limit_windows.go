@@ -39,7 +39,7 @@ func limitCloudFunctionWorkerProcess(process *os.Process, limitBytes int) (func(
 		_ = windows.CloseHandle(job)
 		return nil, err
 	}
-	defer windows.CloseHandle(processHandle)
+	defer func() { _ = windows.CloseHandle(processHandle) }()
 	if err := windows.AssignProcessToJobObject(job, processHandle); err != nil {
 		_ = windows.CloseHandle(job)
 		return nil, err

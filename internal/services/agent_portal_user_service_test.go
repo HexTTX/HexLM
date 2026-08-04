@@ -142,11 +142,11 @@ func TestAgentPortalUserServiceStopsBatchWriteWhenCacheTargetLookupFails(t *test
 	}).Error)
 
 	var userQueryCount atomic.Int32
-	db.Callback().Query().Before("gorm:query").Register("fail_cache_target_lookup", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail_cache_target_lookup", func(tx *gorm.DB) {
 		if tx.Statement.Table == "license_users" && userQueryCount.Add(1) == 2 {
-			tx.AddError(errors.New("cache target lookup failed"))
+			_ = tx.AddError(errors.New("cache target lookup failed"))
 		}
-	})
+	}))
 
 	err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{
 		Action: "ban", UserIDs: []string{"user-cache-target-failure"},

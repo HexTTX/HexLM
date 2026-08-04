@@ -355,7 +355,7 @@ func TestLicenseUserManagementServiceStopsBatchWriteWhenCacheTargetLookupFails(t
 	const callbackName = "fail_admin_cache_target_lookup"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table == "license_users" {
-			tx.AddError(errors.New("cache target lookup failed"))
+			_ = tx.AddError(errors.New("cache target lookup failed"))
 		}
 	}))
 

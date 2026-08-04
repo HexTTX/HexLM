@@ -645,11 +645,11 @@ func TestPaymentCallbackServiceRollsBackWhenPaymentAuditWriteFails(t *testing.T)
 		Status:      models.OrderStatusPending,
 		TotalAmount: 100,
 	}).Error)
-	db.Callback().Create().Before("gorm:create").Register("fail_payment_audit", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail_payment_audit", func(tx *gorm.DB) {
 		if auditLog, ok := tx.Statement.Dest.(*models.OrderAuditLog); ok && auditLog.Action == models.OrderAuditPaid {
-			tx.AddError(errors.New("payment audit insert failed"))
+			_ = tx.AddError(errors.New("payment audit insert failed"))
 		}
-	})
+	}))
 
 	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
 		OrderNo: "ORD-PAYMENT-AUDIT-FAILURE",
@@ -694,11 +694,11 @@ func TestPaymentCallbackServiceRollsBackWhenDeliveryAuditWriteFails(t *testing.T
 		TimeValue:   30,
 		PointsValue: 40,
 	}).Error)
-	db.Callback().Create().Before("gorm:create").Register("fail_delivery_audit", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail_delivery_audit", func(tx *gorm.DB) {
 		if auditLog, ok := tx.Statement.Dest.(*models.OrderAuditLog); ok && auditLog.Action == models.OrderAuditDelivered {
-			tx.AddError(errors.New("delivery audit insert failed"))
+			_ = tx.AddError(errors.New("delivery audit insert failed"))
 		}
-	})
+	}))
 
 	err := service.HandlePaymentSuccess(&payment.PaymentNotification{
 		OrderNo: "ORD-DELIVERY-AUDIT-FAILURE",

@@ -134,11 +134,11 @@ func TestChannelHealthServiceReturnsErrorWhenStatusWriteFails(t *testing.T) {
 		Status: models.PaymentChannelStatusActive,
 	}
 	require.NoError(t, db.Create(&channel).Error)
-	db.Callback().Update().Before("gorm:update").Register("fail_health_status_write", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail_health_status_write", func(tx *gorm.DB) {
 		if tx.Statement.Table == "payment_channels" {
-			tx.AddError(errors.New("health status write failed"))
+			_ = tx.AddError(errors.New("health status write failed"))
 		}
-	})
+	}))
 
 	_, err := service.CheckChannelHealth(&channel)
 	require.EqualError(t, err, "health status write failed")

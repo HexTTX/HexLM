@@ -32,3 +32,5 @@ ff695b852f08b9f4c835f015f56ae05097186bd1:config/config_test.go:generic-api-key:7
 ad84643d2de0a05a2f669fd28fb1f4fa9f46a301:internal/kit/jwt_test.go:generic-api-key:388
 33b1822e77cdb39f6be5f595e8b45b03f7056fe3:internal/services/client_auth_service_test.go:generic-api-key:1702
 33b1822e77cdb39f6be5f595e8b45b03f7056fe3:internal/services/client_auth_service_test.go:generic-api-key:1760
+# Synthetic buyer key used only by the shop-service test fixture.
+80879aff05116aee9ee71d960fc6dd1657a33ee5:internal/services/shop_service_test.go:generic-api-key:227

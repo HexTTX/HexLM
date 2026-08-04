@@ -199,7 +199,7 @@ func TestDeleteCloudStorageFileDoesNotReportSuccessWhenIndexDeleteFails(t *testi
 	require.NoError(t, env.db.Callback().Delete().Before("gorm:delete").Register("test:fail-first-cloud-storage-index-delete", func(tx *gorm.DB) {
 		if failNextDelete {
 			failNextDelete = false
-			tx.AddError(errors.New("forced cloud storage index deletion failure"))
+			_ = tx.AddError(errors.New("forced cloud storage index deletion failure"))
 		}
 	}))
 

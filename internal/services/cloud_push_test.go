@@ -118,7 +118,7 @@ func TestCloudPushDispatchServiceKeepsPendingWhenTargetCountQueryFails(t *testin
 			callbackName := "test:cloud-push-target-count-" + test.targetType
 			require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
 				if tx.Statement.Table == test.table {
-					tx.AddError(injectedErr)
+					_ = tx.AddError(injectedErr)
 				}
 			}))
 
