@@ -151,6 +151,7 @@ describe('AppVersionManagementPanel', () => {
     expect(readyWrapper.get('#new-version-number').attributes('id')).toBe('new-version-number')
     expect(readyWrapper.get('label[for="new-version-number"]').attributes('for')).toBe('new-version-number')
     expect(readyWrapper.get('#new-version-description').attributes('id')).toBe('new-version-description')
+    expect(readyWrapper.get('#new-version-description').classes()).toContain('rounded-md')
     expect(readyWrapper.get('label[for="new-version-description"]').attributes('for')).toBe('new-version-description')
     expect(readyWrapper.get('#new-version-file').attributes('aria-label')).toBe('上传安装包')
   })

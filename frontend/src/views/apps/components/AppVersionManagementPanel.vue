@@ -374,7 +374,7 @@ const handleVersionFileSelect = (event: Event) => {
                                     id="new-version-description"
                                     :value="props.newVersion.description"
                                     rows="3"
-                                    :class="[props.dialogTextareaClass, 'block w-full min-h-[84px] resize-y text-sm']"
+                                    :class="[props.dialogTextareaClass, 'block w-full min-h-[84px] resize-y rounded-md text-sm']"
                                     placeholder="修复了若干问题..."
                                     @input="emit('update:new-version-field', 'description', ($event.target as HTMLTextAreaElement).value)"
                                 />
