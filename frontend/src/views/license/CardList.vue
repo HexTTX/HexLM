@@ -871,8 +871,7 @@ const exportCards = async () => {
     />
 
     <!-- 正常内容 -->
-    <div v-else :ref="licenseCardScrollbarAlignment.setScrollContainer" data-testid="license-card-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="licenseCardScrollbarAlignment.setContentContainer" data-testid="license-card-content" class="space-y-3 md:space-y-4">
+    <div v-else data-testid="license-card-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -1105,6 +1104,12 @@ const exportCards = async () => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="licenseCardScrollbarAlignment.setScrollContainer"
+            data-testid="license-card-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="licenseCardScrollbarAlignment.setContentContainer" data-testid="license-card-content" class="space-y-3 md:space-y-4">
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
 
@@ -1267,6 +1272,7 @@ const exportCards = async () => {
                     <ChevronRight class="w-4 h-4" />
                 </Button>
             </div>
+        </div>
         </div>
         </div>
     </div>
