@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, onMounted, onUnmounted } from 'vue';
+import { ref, watch, computed, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Label } from '@/components/ui/label';
 import FilterTabs from '@/components/FilterTabs.vue';
@@ -41,6 +41,40 @@ const appStore = useAppStore();
 const userStore = useUserStore();
 const historyStore = useDocsToolsHistoryStore();
 const docsToolsScrollbarAlignment = useScrollbarContentAlignment();
+const docsToolsMobileScroll = ref<HTMLElement | null>(null);
+const docsToolsContentScroll = ref<HTMLElement | null>(null);
+const isCompactDocsToolsViewport = ref(false);
+
+function syncDocsToolsScrollContainer() {
+    docsToolsScrollbarAlignment.setScrollContainer(
+        isCompactDocsToolsViewport.value ? docsToolsMobileScroll.value : docsToolsContentScroll.value
+    );
+}
+
+function syncCompactDocsToolsViewport() {
+    isCompactDocsToolsViewport.value = window.innerWidth < 768;
+    syncDocsToolsScrollContainer();
+}
+
+function setDocsToolsMobileScroll(element: Element | ComponentPublicInstance | null) {
+    docsToolsMobileScroll.value = element instanceof HTMLElement ? element : null;
+    syncDocsToolsScrollContainer();
+}
+
+function setDocsToolsContentScroll(element: Element | ComponentPublicInstance | null) {
+    docsToolsContentScroll.value = element instanceof HTMLElement ? element : null;
+    syncDocsToolsScrollContainer();
+}
+
+const docsToolsHistoryCardStyle = computed<Record<string, string> | undefined>(() => {
+    if (!isCompactDocsToolsViewport.value) {
+        return undefined;
+    }
+
+    return {
+        marginRight: `calc(0.75rem - ${docsToolsScrollbarAlignment.scrollbarWidth.value}px)`,
+    };
+});
 
 type ApiScope = 'client' | 'admin';
 type ClientEncryptionMode = 'plain' | 'stone' | 'lightweight' | 'static' | 'dynamic';
@@ -1417,6 +1451,8 @@ const formatBody = () => {
 };
 
 onMounted(() => {
+    syncCompactDocsToolsViewport();
+    window.addEventListener('resize', syncCompactDocsToolsViewport);
     if (appStore.apps.length === 0) {
         appStore.refreshApps();
     }
@@ -1424,12 +1460,13 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener('resize', syncCompactDocsToolsViewport);
     clearToolProgressTimer();
 });
 </script>
 
 <template>
-    <div data-testid="docs-tools-page" class="flex flex-1 flex-col overflow-y-auto animate-in fade-in duration-300 md:flex-row md:overflow-hidden">
+    <div data-testid="docs-tools-page" class="flex min-h-0 flex-1 flex-col overflow-hidden animate-in fade-in duration-300 md:flex-row">
         <Teleport to="body">
             <Transition name="tool-progress">
                 <div
@@ -1542,7 +1579,7 @@ onUnmounted(() => {
             <div v-else-if="appStore.loading" class="mr-2 flex h-8 w-36 shrink-0 items-center justify-center text-xs text-muted-foreground sm:mr-0 sm:min-w-0 sm:flex-1 xl:mr-2 xl:w-36 xl:flex-none">
                 加载中...
             </div>
-            <div class="mr-2 w-36 shrink-0 sm:mr-0">
+            <div class="mr-2 w-36 shrink-0 sm:mr-0 max-sm:translate-x-2">
                 <FilterTabs
                     v-model="activeScope"
                     :options="scopeTabOptions"
@@ -1555,49 +1592,58 @@ onUnmounted(() => {
             </div>
         </Teleport>
 
-        <!-- 左侧请求区 -->
-        <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
-            <div :ref="docsToolsScrollbarAlignment.setScrollContainer" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible p-3 md:overflow-y-auto md:p-4">
-                <div :ref="docsToolsScrollbarAlignment.setContentContainer" data-testid="docs-tools-content" class="min-w-0 space-y-4">
-                <DocsRequestEditorPanel
-                    v-model:selected-method="selectedMethod"
-                    v-model:selected-path="selectedPath"
-                    v-model:request-body="requestBody"
-                    v-model:api-path-keyword="apiPathKeyword"
-                    :methods="methods"
-                    :filtered-api-paths="filteredApiPaths"
-                    :quick-api-count-label="quickApiCountLabel"
-                    :loading-api-paths="loadingApiPaths"
-                    :can-send-request="canSendRequest"
-                    :is-loading="isLoading"
-                    :path-validation-message="pathValidationMessage"
-                    :request-hint-message="requestHintMessage"
-                    :show-request-body="canEditBody(selectedMethod)"
-                    @select-api="selectApi"
-                    @send-request="sendRequest"
-                    @format-body="formatBody"
-                />
+        <div aria-hidden="true" class="h-3 shrink-0 md:hidden"></div>
 
-                <DocsResponsePanel
-                    :response-data="responseData"
-                    :response-status="responseStatus"
-                    :response-status-code="responseStatusCode"
-                    :response-time="responseTime"
-                    :request-payload-encoding="requestPayloadEncoding"
-                    :response-payload-encoding="responsePayloadEncoding"
-                    :is-loading="isLoading"
-                    @copy-response="copyResponse"
-                />
+        <div
+            :ref="setDocsToolsMobileScroll"
+            data-testid="docs-tools-mobile-scroll"
+            class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto md:contents"
+        >
+            <!-- 左侧请求区 -->
+            <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
+                <div :ref="setDocsToolsContentScroll" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible px-3 pb-3 pt-0 md:overflow-y-auto md:p-4">
+                    <div :ref="docsToolsScrollbarAlignment.setContentContainer" data-testid="docs-tools-content" class="min-w-0 space-y-4">
+                        <DocsRequestEditorPanel
+                            v-model:selected-method="selectedMethod"
+                            v-model:selected-path="selectedPath"
+                            v-model:request-body="requestBody"
+                            v-model:api-path-keyword="apiPathKeyword"
+                            :methods="methods"
+                            :filtered-api-paths="filteredApiPaths"
+                            :quick-api-count-label="quickApiCountLabel"
+                            :loading-api-paths="loadingApiPaths"
+                            :can-send-request="canSendRequest"
+                            :is-loading="isLoading"
+                            :path-validation-message="pathValidationMessage"
+                            :request-hint-message="requestHintMessage"
+                            :show-request-body="canEditBody(selectedMethod)"
+                            @select-api="selectApi"
+                            @send-request="sendRequest"
+                            @format-body="formatBody"
+                        />
+
+                        <DocsResponsePanel
+                            :response-data="responseData"
+                            :response-status="responseStatus"
+                            :response-status-code="responseStatusCode"
+                            :response-time="responseTime"
+                            :request-payload-encoding="requestPayloadEncoding"
+                            :response-payload-encoding="responsePayloadEncoding"
+                            :is-loading="isLoading"
+                            @copy-response="copyResponse"
+                        />
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <DocsHistoryPanel
-            :request-history="requestHistory"
-            @clear-history="clearHistory"
-            @remove-history-item="removeHistoryItem"
-            @open-history-detail="openHistoryDetail"
-        />
+            <DocsHistoryPanel
+                :request-history="requestHistory"
+                :history-card-style="docsToolsHistoryCardStyle"
+                @clear-history="clearHistory"
+                @remove-history-item="removeHistoryItem"
+                @open-history-detail="openHistoryDetail"
+            />
+        </div>
 
         <DocsHistoryDetailDialog
             v-model:open="historyDetailOpen"

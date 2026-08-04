@@ -22,7 +22,7 @@ const emit = defineEmits<{
 
 <template>
     <Card class="app-content-panel shadow-none border-muted">
-        <CardContent class="p-4">
+        <CardContent class="p-3 md:p-4">
             <div data-testid="docs-response-header" class="mb-3 flex h-7 items-center justify-between gap-3">
                 <div class="flex min-w-0 items-center space-x-2">
                     <ArrowRight class="h-4 w-4 shrink-0 text-primary" />

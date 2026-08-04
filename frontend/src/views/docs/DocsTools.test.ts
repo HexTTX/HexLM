@@ -222,8 +222,14 @@ describe('DocsTools', () => {
     expect(wrapper.get('[data-testid="docs-tools-page"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'md:flex-row',
+      'overflow-hidden'
+    ]))
+    expect(wrapper.get('[data-testid="docs-tools-mobile-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-0',
+      'flex-1',
+      'overflow-x-hidden',
       'overflow-y-auto',
-      'md:overflow-hidden'
+      'md:contents'
     ]))
     expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
@@ -231,7 +237,9 @@ describe('DocsTools', () => {
       'md:border-r'
     ]))
     expect(wrapper.get('[data-testid="docs-tools-content-scroll"]').classes()).toEqual(expect.arrayContaining([
-      'p-3',
+      'px-3',
+      'pb-3',
+      'pt-0',
       'md:p-4'
     ]))
     expect(wrapper.get('[data-testid="docs-request-path-row"]').classes()).toEqual(expect.arrayContaining([
@@ -243,6 +251,11 @@ describe('DocsTools', () => {
     expect(wrapper.find('label[for="docs-request-api-filter"]').text()).toBe('快速筛选接口')
     expect(wrapper.find('#docs-request-api-filter').exists()).toBe(true)
     expect(wrapper.find('#docs-request-api-filter').classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="docs-request-api-list"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-y-auto',
+      'pr-[3px]',
+      'max-md:w-[calc(100%+0.8125rem)]'
+    ]))
     expect(wrapper.find('label[for="docs-request-method"]').text()).toBe('请求方法')
     expect(wrapper.find('#docs-request-method').exists()).toBe(true)
     expect(document.querySelector('label[for="docs-tools-app-selector"]')?.textContent).toBe('选择应用')
@@ -278,9 +291,15 @@ describe('DocsTools', () => {
     expect(wrapper.get('[data-testid="docs-history-header"]').classes()).toContain('border-b')
     expect(wrapper.get('[data-testid="docs-history-list"]').classes()).toEqual(expect.arrayContaining([
       'max-h-72',
+      'overflow-x-hidden',
+      'overflow-y-auto',
       'md:max-h-none'
     ]))
     expect(wrapper.get('[data-testid="docs-history-list"]').classes()).not.toContain('app-content-panel')
+    expect(wrapper.get('[data-testid="docs-history-list-content"]').classes()).toEqual(expect.arrayContaining([
+      'min-w-0',
+      'flex-1'
+    ]))
 
     expect(mockedDocsGet).toHaveBeenCalledWith('/api')
     expect(wrapper.findComponent(DocsRequestEditorPanel).exists()).toBe(true)

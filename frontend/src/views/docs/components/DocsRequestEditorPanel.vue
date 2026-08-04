@@ -99,7 +99,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
                     <div v-else-if="filteredApiPaths.length === 0" class="flex items-center justify-center rounded-lg border border-dashed border-muted py-6 text-xs text-muted-foreground">
                         没有匹配的接口
                     </div>
-                    <div v-else class="max-h-56 space-y-2 overflow-y-auto pr-2 [scrollbar-gutter:stable]">
+                    <div v-else data-testid="docs-request-api-list" class="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto pr-[3px] [scrollbar-gutter:stable] max-md:w-[calc(100%+0.8125rem)]">
                         <button
                             v-for="apiItem in filteredApiPaths"
                             :key="`${apiItem.method}:${apiItem.path}`"
@@ -141,7 +141,7 @@ const isApiItemActive = (apiItem: ApiPathItem) =>
         </Card>
 
         <Card class="app-content-panel shadow-none border-muted">
-            <CardContent class="p-4 space-y-4">
+            <CardContent class="p-3 space-y-4 md:p-4">
                 <div data-testid="docs-request-path-row" class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 md:flex md:items-center md:gap-0 md:space-x-3">
                     <Label id="docs-request-method-label" for="docs-request-method" class="sr-only">请求方法</Label>
                     <Select id="docs-request-method" v-model="selectedMethodModel">
