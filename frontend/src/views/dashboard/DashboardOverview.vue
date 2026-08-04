@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
@@ -43,6 +44,7 @@ const toast = useToast();
 const userStore = useUserStore();
 const appStore = useAppStore();
 const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
+const dashboardOverviewScrollbarAlignment = useScrollbarContentAlignment();
 
 const isAgent = computed(() => userStore.user?.role === 'agent');
 const apiBase = computed(() => isAgent.value ? '/agent' : '');
@@ -1004,14 +1006,24 @@ const handleDeleteApp = async () => {
 </script>
 
 <template>
-    <div data-testid="dashboard-overview-page" class="flex flex-1 min-h-0 flex-col overflow-y-auto p-3 md:p-4 xl:overflow-hidden animate-in fade-in duration-300">
-        <!-- 加载状态 -->
-        <div v-if="loading" class="flex items-center justify-center py-24">
-            <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
-        </div>
+    <div data-testid="dashboard-overview-page" class="flex flex-1 min-h-0 flex-col overflow-hidden p-3 md:p-4 animate-in fade-in duration-300">
+        <div
+            :ref="dashboardOverviewScrollbarAlignment.setScrollContainer"
+            data-testid="dashboard-overview-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+            <div
+                :ref="dashboardOverviewScrollbarAlignment.setContentContainer"
+                data-testid="dashboard-overview-content"
+                class="flex min-h-full min-w-0 flex-col"
+            >
+                <!-- 加载状态 -->
+                <div v-if="loading" class="flex items-center justify-center py-24">
+                    <Loader2 class="w-6 h-6 animate-spin text-muted-foreground" />
+                </div>
 
-        <!-- 两面板布局 -->
-        <div v-else data-testid="dashboard-overview-grid" class="grid grid-cols-1 gap-3 sm:gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-10">
+                <!-- 两面板布局 -->
+                <div v-else data-testid="dashboard-overview-grid" class="grid grid-cols-1 gap-3 sm:gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-10">
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
             <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
@@ -1464,6 +1476,8 @@ const handleDeleteApp = async () => {
                     </Button>
                 </CardContent>
             </Card>
+                </div>
+            </div>
         </div>
     </div>
 

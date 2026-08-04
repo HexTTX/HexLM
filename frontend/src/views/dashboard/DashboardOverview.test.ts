@@ -276,10 +276,21 @@ describe('DashboardOverview', () => {
     const wrapper = await mountDashboard()
 
     expect(wrapper.get('[data-testid="dashboard-overview-page"]').classes()).toEqual(expect.arrayContaining([
-      'overflow-y-auto',
-      'xl:overflow-hidden',
+      'overflow-hidden',
       'p-3',
       'md:p-4'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-overview-scroll"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-x-hidden',
+      'overflow-y-auto',
+      'px-3',
+      'md:px-4'
+    ]))
+    expect(wrapper.get('[data-testid="dashboard-overview-content"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'min-h-full',
+      'min-w-0',
+      'flex-col'
     ]))
     expect(wrapper.get('[data-testid="dashboard-overview-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
