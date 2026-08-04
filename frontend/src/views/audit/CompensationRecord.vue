@@ -428,8 +428,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div :ref="compensationScrollbarAlignment.setScrollContainer" data-testid="compensation-record-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="compensationScrollbarAlignment.setContentContainer" data-testid="compensation-record-content" class="space-y-3 md:space-y-4">
+    <div data-testid="compensation-record-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -524,6 +523,8 @@ onUnmounted(() => {
             </div>
         </div>
 
+        <div :ref="compensationScrollbarAlignment.setScrollContainer" data-testid="compensation-record-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+        <div :ref="compensationScrollbarAlignment.setContentContainer" data-testid="compensation-record-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && records.length > 0"
             title="当前显示的是上次成功加载的补偿记录"
@@ -689,6 +690,7 @@ onUnmounted(() => {
                 </Card>
             </div>
         </template>
+    </div>
     </div>
 
     <Dialog :open="createDialogOpen" @update:open="v => createDialogOpen = v">

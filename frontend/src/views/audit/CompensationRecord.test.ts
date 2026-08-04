@@ -409,6 +409,11 @@ describe('CompensationRecord', () => {
       'sm:hidden'
     ]))
     expect(wrapper.get('#compensation-search').classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="compensation-record-page"]').classes()).toContain('overflow-hidden')
+    expect(wrapper.get('[data-testid="compensation-record-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="compensation-record-content"]').classes()).toContain('space-y-3')
     expect(wrapper.get('[data-testid="compensation-status-filter-chip-approved"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
     expect(wrapper.get('[data-testid="compensation-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
