@@ -1,5 +1,5 @@
 <template>
-  <div data-testid="operation-log-page" class="flex-1 min-h-0 overflow-hidden p-3 md:p-4 flex flex-col gap-3 md:gap-4 animate-in fade-in duration-300">
+  <div data-testid="operation-log-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Select v-if="isCompactDesktopViewport" v-model="scopeFilter" aria-label="筛选日志范围">
         <SelectTrigger
@@ -213,9 +213,18 @@
       @retry="refreshLogs"
     />
 
-    <div data-testid="operation-log-list-shell" class="min-h-0 flex-1 -mr-4 pr-4">
-      <div v-if="!isWideDesktopViewport" class="flex h-full min-h-0 flex-col xl:hidden">
-        <div class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+    <div
+      :ref="operationLogListScrollbarAlignment.setScrollContainer"
+      data-testid="operation-log-list-shell"
+      class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+    >
+      <div
+        :ref="operationLogListScrollbarAlignment.setContentContainer"
+        data-testid="operation-log-list-content"
+        class="space-y-2"
+      >
+      <div v-if="!isWideDesktopViewport" class="xl:hidden">
+        <div class="space-y-2">
           <div v-if="loading" class="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
             正在加载操作日志
           </div>
@@ -339,8 +348,8 @@
         </div>
       </div>
 
-      <div v-if="isWideDesktopViewport" class="app-content-panel hidden h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border xl:flex">
-        <div data-testid="operation-log-table-header" class="overflow-x-auto pr-[6px] bg-muted/50">
+      <div v-if="isWideDesktopViewport" class="app-content-panel hidden overflow-hidden rounded-xl border border-border xl:block">
+        <div data-testid="operation-log-table-header" class="overflow-x-auto bg-muted/50">
           <table aria-hidden="true" class="w-full table-fixed">
             <colgroup>
               <col class="w-[15%]" />
@@ -367,7 +376,7 @@
           </table>
         </div>
 
-        <div data-testid="operation-log-table-body-scroll" class="min-h-0 flex-1 overflow-y-auto">
+        <div data-testid="operation-log-table-body-scroll" class="min-w-0">
           <div class="overflow-x-auto">
             <table class="w-full table-fixed">
               <caption class="sr-only">操作日志</caption>
@@ -512,6 +521,7 @@
             </Button>
           </div>
         </div>
+      </div>
       </div>
     </div>
 
@@ -671,6 +681,7 @@ import ThemedTooltipText from '@/components/ThemedTooltipText.vue';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/stores/app';
 import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useToast } from '@/composables/useToast';
 import api from '@/lib/axios';
 import FilterTabs from '@/components/FilterTabs.vue';
@@ -744,6 +755,7 @@ type OperationLogScope = 'all' | 'app' | 'global';
 const appStore = useAppStore();
 const toast = useToast();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const operationLogListScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
 

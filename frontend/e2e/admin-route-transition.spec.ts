@@ -483,6 +483,15 @@ test('mounts only the mobile operation-log list at a narrow viewport', async ({ 
   await expect(page.getByTestId('operation-log-desktop-row')).toHaveCount(0);
   await expect(page.getByTestId('operation-log-scope-filter-select')).toBeVisible();
   await expect(page.getByTestId('operation-log-module-filter-select')).toBeVisible();
+  const pageBox = await page.getByTestId('operation-log-page').boundingBox();
+  const searchBox = await page.getByTestId('operation-log-search-row').boundingBox();
+  const listBox = await page.getByTestId('operation-log-list-shell').boundingBox();
+  expect(pageBox).not.toBeNull();
+  expect(searchBox).not.toBeNull();
+  expect(listBox).not.toBeNull();
+  expect(listBox!.y).toBeGreaterThanOrEqual(searchBox!.y + searchBox!.height);
+  expect(listBox!.x).toBeCloseTo(pageBox!.x, 0);
+  expect(listBox!.x + listBox!.width).toBeCloseTo(pageBox!.x + pageBox!.width, 0);
   const mobilePagination = page.getByText('第 1 / 3 页').locator('..');
   await expect(mobilePagination.getByRole('button')).toHaveCount(2);
 
