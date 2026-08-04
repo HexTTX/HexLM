@@ -1600,7 +1600,7 @@ onUnmounted(() => {
             class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto md:contents"
         >
             <!-- 左侧请求区 -->
-            <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1 md:border-r">
+            <div data-testid="docs-tools-request-section" class="flex min-w-0 w-full flex-col border-r-0 md:flex-1">
                 <div :ref="setDocsToolsContentScroll" data-testid="docs-tools-content-scroll" class="flex-1 overflow-visible px-3 pb-3 pt-0 md:overflow-y-auto md:p-4">
                     <div :ref="docsToolsScrollbarAlignment.setContentContainer" data-testid="docs-tools-content" class="min-w-0 space-y-4">
                         <DocsRequestEditorPanel

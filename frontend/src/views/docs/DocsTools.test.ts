@@ -238,9 +238,9 @@ describe('DocsTools', () => {
     ]))
     expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'border-r-0',
-      'md:border-r'
+      'border-r-0'
     ]))
+    expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).not.toContain('md:border-r')
     expect(wrapper.get('[data-testid="docs-tools-content-scroll"]').classes()).toEqual(expect.arrayContaining([
       'px-3',
       'pb-3',
@@ -286,7 +286,7 @@ describe('DocsTools', () => {
       'ml-3',
       'mr-5',
       'mb-3',
-      'md:ml-4',
+      'md:ml-0',
       'md:mr-4',
       'md:mt-4',
       'md:mb-4'
