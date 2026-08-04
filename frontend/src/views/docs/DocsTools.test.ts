@@ -272,9 +272,7 @@ describe('DocsTools', () => {
     const historyPanel = wrapper.get('[data-testid="docs-history-panel"]')
     expect(historyPanel.classes()).toEqual(expect.arrayContaining([
       'w-full',
-      'border-t',
-      'md:w-72',
-      'md:border-t-0'
+      'md:w-72'
     ]))
     expect(historyPanel.classes()).not.toContain('app-content-panel')
     const historyCard = wrapper.get('[data-testid="docs-history-card"]')
