@@ -487,7 +487,7 @@ const handleDelete = async () => {
                 v-for="(log, index) in changelog"
                 :key="log.version"
                 :data-testid="`changelog-version-card-${log.version}`"
-                class="app-content-panel shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
+                class="app-content-panel overflow-hidden shadow-none border-muted transition-all duration-200 cursor-pointer hover:border-primary/30 hover:shadow-lg hover:shadow-primary/10 md:hover:scale-[1.01]"
             >
                 <CardContent class="p-0">
                     <button

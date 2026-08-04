@@ -230,6 +230,7 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('优化构建输出')
     expect(wrapper.text()).not.toContain('强化认证链路')
     expect(wrapper.get('[data-testid="changelog-stat-total"]').classes()).toEqual(expect.arrayContaining(['p-2.5', 'md:p-3']))
+    expect(wrapper.get('[data-testid="changelog-version-card-3.3.0"]').classes()).toContain('overflow-hidden')
     expect(wrapper.get('[data-testid="changelog-version-card-3.3.0"]').classes()).toContain('md:hover:scale-[1.01]')
     expect(wrapper.get('[data-testid="changelog-version-toggle-3.3.0"]').classes()).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']))
     expect(wrapper.get('[data-testid="changelog-version-primary-3.3.0"]').classes()).toEqual(expect.arrayContaining(['w-full', 'md:w-auto']))
