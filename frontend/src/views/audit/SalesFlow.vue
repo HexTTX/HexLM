@@ -1,6 +1,5 @@
 <template>
-  <div :ref="salesFlowScrollbarAlignment.setScrollContainer" data-testid="sales-flow-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-    <div :ref="salesFlowScrollbarAlignment.setContentContainer" data-testid="sales-flow-content" class="space-y-3 md:space-y-4">
+  <div data-testid="sales-flow-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportData" :disabled="records.length === 0">
         <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -107,6 +106,8 @@
       </div>
     </div>
 
+    <div :ref="salesFlowScrollbarAlignment.setScrollContainer" data-testid="sales-flow-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+    <div :ref="salesFlowScrollbarAlignment.setContentContainer" data-testid="sales-flow-content" class="space-y-3 md:space-y-4">
     <StaleDataAlert
       v-if="loadError && records.length > 0"
       title="当前显示的是上次成功加载的销售记录"
@@ -454,6 +455,8 @@
         </div>
       </div>
     </div>
+    </div>
+    </div>
 
     <Dialog :open="showDetailDialog" @update:open="showDetailDialog = $event">
       <DialogContent class="max-w-[620px] sm:max-w-[760px] sm:gap-3 sm:px-7 sm:py-4">
@@ -609,7 +612,6 @@
         </div>
       </DialogContent>
     </Dialog>
-    </div>
   </div>
 </template>
 

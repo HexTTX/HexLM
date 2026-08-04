@@ -308,7 +308,11 @@ describe('SalesFlow', () => {
     expect(wrapper.get('label[for="sales-flow-date-filter"]').text()).toBe('筛选销售时间')
     expect(wrapper.get('[data-testid="sales-flow-date-filter-select"]').attributes('aria-labelledby')).toBe('sales-flow-date-filter-label')
     expect(wrapper.get('[data-testid="sales-flow-date-filter-select"]').classes()).toContain('app-control-panel')
-    expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="sales-flow-page"]').classes()).toEqual(expect.arrayContaining(['overflow-hidden', 'p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="sales-flow-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="sales-flow-content"]').classes()).toContain('space-y-3')
   })
 
   it('places payment before amount in the desktop admin sales table', async () => {
