@@ -18,11 +18,13 @@ import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { docsApi } from '@/lib/axios';
 import type { Component } from 'vue';
+import { useMediaQuery } from '@vueuse/core';
 
 const toast = useToast();
 const route = useRoute();
 const router = useRouter();
 const { isCompactDesktopViewport } = useAdminViewport();
+const isMobileViewport = useMediaQuery('(max-width: 639px)');
 const docsSdkScrollbarAlignment = useScrollbarContentAlignment();
 
 interface SdkItem {
@@ -173,7 +175,19 @@ onMounted(() => {
             label="刷新 SDK 文档"
             :loading="isRefreshing"
             @refresh="refreshSdkDocs"
-        />
+        >
+            <Button
+                v-if="isMobileViewport"
+                data-testid="docs-sdk-mobile-refresh-button"
+                variant="outline"
+                size="sm"
+                class="h-8 text-xs"
+                :disabled="isRefreshing"
+                @click="refreshSdkDocs"
+            >
+                <RefreshCw class="mr-1.5 h-3.5 w-3.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
+            </Button>
+        </CompactDesktopRefreshButton>
 
         <!-- 加载状态 -->
         <div v-if="loading" class="flex-1 flex items-center justify-center py-20">
@@ -204,7 +218,7 @@ onMounted(() => {
                                     </Badge>
                                 </div>
                                 <Button
-                                    v-if="!isCompactDesktopViewport"
+                                    v-if="!isCompactDesktopViewport && !isMobileViewport"
                                     data-testid="docs-sdk-refresh-button"
                                     variant="outline"
                                     size="sm"

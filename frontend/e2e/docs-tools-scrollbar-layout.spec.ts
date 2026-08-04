@@ -40,8 +40,93 @@ test.beforeEach(async ({ page }) => {
       return
     }
 
+    if (path === '/api/docs/guide') {
+      await route.fulfill({
+        json: {
+          steps: [{ id: 1, title: '创建应用', desc: '复制应用标识', icon: 'app' }],
+          code_examples: [],
+          faqs: [],
+        },
+      })
+      return
+    }
+
+    if (path === '/api/docs/sdk') {
+      await route.fulfill({
+        json: {
+          sdk_list: [{
+            id: 'csharp',
+            name: 'C# SDK',
+            language: 'CSharp',
+            icon: 'Hash',
+            version: '1.0.0',
+            size: '128KB',
+            updated: '2026-05-18',
+            features: ['授权验证'],
+            download_url: 'https://example.test/csharp.zip',
+            github_url: '',
+            doc_url: '/docs/sdk/csharp',
+            color: 'text-blue-500',
+            bg: 'bg-blue-500/10',
+          }],
+          install_commands: [],
+          changelog: [],
+        },
+      })
+      return
+    }
+
     await route.fulfill({ json: {} })
   })
+})
+
+test('matches guide top spacing for SDK downloads and tools below the small-screen breakpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 625, height: 900 })
+
+  await page.goto('/docs/guide')
+  const guideTabs = page.locator('[data-page-tabs-list]')
+  const guideRefresh = page.locator('#page-header-actions button')
+  const guideCard = page.getByTestId('docs-guide-content').locator('.app-content-panel').first()
+  await expect(guideRefresh).toBeVisible()
+  await expect(guideCard).toBeVisible()
+
+  const [guideTabsBox, guideRefreshBox, guideCardBox] = await Promise.all([
+    guideTabs.boundingBox(),
+    guideRefresh.boundingBox(),
+    guideCard.boundingBox(),
+  ])
+
+  await page.goto('/docs/sdk')
+  const sdkRefresh = page.getByTestId('docs-sdk-mobile-refresh-button')
+  const sdkCard = page.getByTestId('docs-sdk-content').locator('.app-content-panel').first()
+  await expect(sdkRefresh).toBeVisible()
+  await expect(sdkCard).toBeVisible()
+  const [sdkRefreshBox, sdkCardBox] = await Promise.all([
+    sdkRefresh.boundingBox(),
+    sdkCard.boundingBox(),
+  ])
+
+  await page.goto('/docs/tools')
+  const toolsCard = page.getByTestId('docs-tools-content').locator('.app-content-panel').first()
+  await expect(toolsCard).toBeVisible()
+  const toolsCardBox = await toolsCard.boundingBox()
+
+  expect(guideTabsBox).not.toBeNull()
+  expect(guideRefreshBox).not.toBeNull()
+  expect(guideCardBox).not.toBeNull()
+  expect(sdkRefreshBox).not.toBeNull()
+  expect(sdkCardBox).not.toBeNull()
+  expect(toolsCardBox).not.toBeNull()
+
+  const guideGap = (guideCardBox?.y ?? 0) - ((guideTabsBox?.y ?? 0) + (guideTabsBox?.height ?? 0))
+  const sdkGap = (sdkCardBox?.y ?? 0) - ((guideTabsBox?.y ?? 0) + (guideTabsBox?.height ?? 0))
+  const toolsGap = (toolsCardBox?.y ?? 0) - ((guideTabsBox?.y ?? 0) + (guideTabsBox?.height ?? 0))
+  const guideActionGap = (guideCardBox?.y ?? 0) - ((guideRefreshBox?.y ?? 0) + (guideRefreshBox?.height ?? 0))
+  const sdkActionGap = (sdkCardBox?.y ?? 0) - ((sdkRefreshBox?.y ?? 0) + (sdkRefreshBox?.height ?? 0))
+
+  expect(Math.abs(sdkGap - guideGap)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(toolsGap - guideGap)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(sdkActionGap - guideActionGap)).toBeLessThanOrEqual(0.5)
 })
 
 test('keeps stacked request card controls aligned at compact width', async ({ page }) => {

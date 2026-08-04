@@ -67,7 +67,6 @@ describe('layout navigation state', () => {
       '/audit/sales',
       '/audit/activations',
       '/audit/script-errors',
-      '/docs/sdk',
       '/docs/api',
       '/system/settings',
       '/system/changelog',
@@ -75,6 +74,10 @@ describe('layout navigation state', () => {
     ].forEach(routePath => {
       expect(getMobileEmptyAppToolbarMode(routePath, null)).toBe('collapse');
     });
+  });
+
+  it('keeps the SDK refresh action row visible below the small-screen breakpoint', () => {
+    expect(getMobileEmptyAppToolbarMode('/docs/sdk', null)).toBe('default');
   });
 
   it('keeps the operation-log mobile toolbar for a global action without an application', () => {

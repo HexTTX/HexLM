@@ -171,6 +171,7 @@ describe('DocsSdk', () => {
       'p-3',
       'md:p-4'
     ]))
+    expect(wrapper.get('[data-testid="docs-sdk-page"]').classes()).not.toContain('max-sm:pt-14')
     expect(wrapper.get('[data-testid="docs-sdk-content"]').classes()).toEqual(expect.arrayContaining([
       'space-y-3',
       'md:space-y-4'

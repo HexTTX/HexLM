@@ -231,6 +231,11 @@ describe('DocsTools', () => {
       'overflow-y-auto',
       'md:contents'
     ]))
+    expect(wrapper.get('[data-testid="docs-tools-compact-top-spacer"]').classes()).toEqual(expect.arrayContaining([
+      'h-3',
+      'max-sm:h-1.5',
+      'md:hidden'
+    ]))
     expect(wrapper.get('[data-testid="docs-tools-request-section"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'border-r-0',

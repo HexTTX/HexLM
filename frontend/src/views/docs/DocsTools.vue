@@ -1592,7 +1592,7 @@ onUnmounted(() => {
             </div>
         </Teleport>
 
-        <div aria-hidden="true" class="h-3 shrink-0 md:hidden"></div>
+        <div data-testid="docs-tools-compact-top-spacer" aria-hidden="true" class="h-3 shrink-0 max-sm:h-1.5 md:hidden"></div>
 
         <div
             :ref="setDocsToolsMobileScroll"
