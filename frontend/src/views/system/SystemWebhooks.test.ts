@@ -1239,6 +1239,11 @@ describe('SystemWebhooks', () => {
     expect(wrapper.get('[data-testid="webhook-config-actions-label"]').text()).toBe('快捷操作')
     expect(wrapper.get('[data-testid="webhook-config-actions"]').text()).toContain('测试渠道')
     expect(wrapper.get('[data-testid="webhook-config-actions"]').text()).toContain('保存渠道')
+    expect(wrapper.get('[data-testid="webhook-status-actions-field"] > div > div[aria-hidden="true"]').classes()).toContain('xl:leading-none')
+    expect(wrapper.get('[data-testid="webhook-config-actions-label"]').classes()).toContain('xl:leading-none')
+    expect(wrapper.get('[data-testid="webhook-config-actions"]').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="webhook-channel-name-advanced-row"] div[aria-hidden="true"]').classes()).toContain('xl:leading-none')
+    expect(wrapper.get('[data-testid="webhook-status-actions-stack"]').classes()).toEqual(expect.arrayContaining(['xl:flex', 'xl:h-full', 'xl:flex-col', 'xl:justify-end']))
     expect(configCard.find('input[type="password"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="webhook-channel-option-discord"]').trigger('click')

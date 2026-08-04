@@ -1511,7 +1511,8 @@ onMounted(() => {
                                     >
                                         <div
                                             v-if="field.kind === 'switch'"
-                                            class="space-y-1.5"
+                                            class="space-y-1.5 xl:flex xl:h-full xl:flex-col xl:justify-end"
+                                            data-testid="webhook-status-actions-stack"
                                         >
                                             <div
                                                 class="flex min-w-0 items-end gap-2"
@@ -1522,7 +1523,7 @@ onMounted(() => {
                                                 >
                                                     <div
                                                         aria-hidden="true"
-                                                        class="invisible text-xs text-muted-foreground"
+                                                        class="invisible text-xs xl:leading-none text-muted-foreground"
                                                     >
                                                         {{ field.label }}
                                                     </div>
@@ -1558,7 +1559,7 @@ onMounted(() => {
                                                         <div class="shrink-0 space-y-1.5">
                                                             <div
                                                                 aria-hidden="true"
-                                                                class="invisible text-xs text-muted-foreground"
+                                                                class="invisible text-xs xl:leading-none text-muted-foreground"
                                                                 data-testid="webhook-config-actions-label"
                                                             >
                                                                 快捷操作
@@ -1733,7 +1734,7 @@ onMounted(() => {
                                                 >
                                                     <div
                                                         aria-hidden="true"
-                                                        class="invisible text-xs text-muted-foreground"
+                                                        class="invisible text-xs xl:leading-none text-muted-foreground"
                                                     >
                                                         更多配置
                                                     </div>
