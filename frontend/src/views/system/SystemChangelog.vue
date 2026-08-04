@@ -63,7 +63,15 @@ interface VersionLog {
     changes: ChangeItem[];
 }
 
+interface ChangelogStatistics {
+    total: number;
+    feature: number;
+    fix: number;
+    improve: number;
+}
+
 const changelog = ref<VersionLog[]>([]);
+const changelogStats = ref<ChangelogStatistics>({ total: 0, feature: 0, fix: 0, improve: 0 });
 const loading = ref(false);
 const hasMore = ref(true);
 const page = ref(1);
@@ -73,6 +81,33 @@ const expandedVersions = ref<string[]>([]);
 const expandLatestVersion = () => {
     const latestVersion = changelog.value[0]?.version;
     expandedVersions.value = latestVersion ? [latestVersion] : [];
+};
+
+const summarizeChangelogItems = (items: VersionLog[]): ChangelogStatistics => {
+    const stats: ChangelogStatistics = { total: items.length, feature: 0, fix: 0, improve: 0 };
+    for (const item of items) {
+        for (const change of item.changes) {
+            if (change.type === 'feature') stats.feature++;
+            if (change.type === 'fix') stats.fix++;
+            if (change.type === 'improve') stats.improve++;
+        }
+    }
+    return stats;
+};
+
+const applyChangelogStats = (items: VersionLog[], responseStats?: Partial<ChangelogStatistics>) => {
+    const fallbackStats = summarizeChangelogItems(items);
+    if (responseStats && typeof responseStats.total === 'number') {
+        changelogStats.value = {
+            total: responseStats.total,
+            feature: typeof responseStats.feature === 'number' ? responseStats.feature : fallbackStats.feature,
+            fix: typeof responseStats.fix === 'number' ? responseStats.fix : fallbackStats.fix,
+            improve: typeof responseStats.improve === 'number' ? responseStats.improve : fallbackStats.improve
+        };
+        return;
+    }
+
+    changelogStats.value = fallbackStats;
 };
 
 // 更新日志编辑仅在前端开发环境中开放。
@@ -94,6 +129,7 @@ const loadChangelog = async (loadMore = false): Promise<boolean> => {
             changelog.value = items;
             expandLatestVersion();
         }
+        applyChangelogStats(changelog.value, res.data.stats);
         page.value = targetPage;
         hasMore.value = items.length >= 10;
         return true;
@@ -407,30 +443,30 @@ const handleDelete = async () => {
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card class="app-content-panel shadow-none border-muted">
                 <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-total">
-                    <p class="text-xl font-black text-primary md:text-2xl">{{ changelog.length }}</p>
+                    <p class="text-xl font-black text-primary md:text-2xl">{{ changelogStats.total }}</p>
                     <p class="text-[10px] text-muted-foreground">版本总数</p>
                 </CardContent>
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-green-500/20">
-                <CardContent class="p-2.5 text-center md:p-3">
+                <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-feature">
                     <p class="text-xl font-black text-green-600 md:text-2xl">
-                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'feature').length, 0) }}
+                        {{ changelogStats.feature }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">新功能</p>
                 </CardContent>
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-blue-500/20">
-                <CardContent class="p-2.5 text-center md:p-3">
+                <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-fix">
                     <p class="text-xl font-black text-blue-600 md:text-2xl">
-                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'fix').length, 0) }}
+                        {{ changelogStats.fix }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">问题修复</p>
                 </CardContent>
             </Card>
             <Card class="app-content-panel shadow-none border-muted border-purple-500/20">
-                <CardContent class="p-2.5 text-center md:p-3">
+                <CardContent class="p-2.5 text-center md:p-3" data-testid="changelog-stat-improve">
                     <p class="text-xl font-black text-purple-600 md:text-2xl">
-                        {{ changelog.reduce((acc, v) => acc + v.changes.filter(c => c.type === 'improve').length, 0) }}
+                        {{ changelogStats.improve }}
                     </p>
                     <p class="text-[10px] text-muted-foreground">性能优化</p>
                 </CardContent>

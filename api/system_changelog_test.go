@@ -25,6 +25,25 @@ func TestNormalizeChangelogLatestTagKeepsOnlyFirstLatest(t *testing.T) {
 	require.Equal(t, "beta", items[2].Tag)
 }
 
+func TestSummarizeChangelogItems(t *testing.T) {
+	items := []changelogFileItem{
+		{Changes: []models.ChangeItem{
+			{Type: "feature"},
+			{Type: "fix"},
+			{Type: "improve"},
+			{Type: "security"},
+		}},
+		{Changes: []models.ChangeItem{
+			{Type: "feature"},
+			{Type: "feature"},
+			{Type: "fix"},
+		}},
+	}
+
+	require.Equal(t, changelogStatistics{Total: 2, Feature: 3, Fix: 2, Improve: 1}, summarizeChangelogItems(items))
+	require.Equal(t, changelogStatistics{}, summarizeChangelogItems(nil))
+}
+
 func setupChangelogFileTestEnv(t *testing.T) {
 	t.Helper()
 

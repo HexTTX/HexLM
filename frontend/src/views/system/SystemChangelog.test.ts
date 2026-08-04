@@ -111,11 +111,24 @@ const pageOneWithMore = [
   }))
 ]
 
+const fullChangelogStats = {
+  total: 12,
+  feature: 11,
+  fix: 1,
+  improve: 1
+}
+
 function mockChangelogResponses(debug = false) {
   mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
     if (url === 'system/changelog') {
       const page = config?.params?.page ?? 1
-      return Promise.resolve({ data: { items: page === 1 ? structuredClone(pageOneLogs) : structuredClone(olderLogs) } })
+      return Promise.resolve({
+        data: {
+          items: page === 1 ? structuredClone(pageOneLogs) : structuredClone(olderLogs),
+          total: fullChangelogStats.total,
+          stats: structuredClone(fullChangelogStats)
+        }
+      })
     }
     if (url === 'system/debug-mode') {
       return Promise.resolve({ data: { debug } })
@@ -204,6 +217,10 @@ describe('SystemChangelog', () => {
     expect(wrapper.text()).toContain('新功能')
     expect(wrapper.text()).toContain('问题修复')
     expect(wrapper.text()).toContain('性能优化')
+    expect(wrapper.get('[data-testid="changelog-stat-total"] p').text()).toBe('12')
+    expect(wrapper.get('[data-testid="changelog-stat-feature"] p').text()).toBe('11')
+    expect(wrapper.get('[data-testid="changelog-stat-fix"] p').text()).toBe('1')
+    expect(wrapper.get('[data-testid="changelog-stat-improve"] p').text()).toBe('1')
     expect(wrapper.text()).toContain('v3.3.0')
     expect(wrapper.text()).toContain('最新')
     expect(wrapper.text()).toContain('v3.2.0')
@@ -282,17 +299,30 @@ describe('SystemChangelog', () => {
   })
 
   it('refreshes and loads older versions', async () => {
+    const allLoadedStats = {
+      total: 20,
+      feature: 19,
+      fix: 1,
+      improve: 1
+    }
     mockedApiGet.mockImplementation((url: string, config?: { params?: { page?: number } }) => {
       if (url === 'system/changelog') {
         const page = config?.params?.page ?? 1
-        return Promise.resolve({ data: { items: page === 1 ? structuredClone(pageOneWithMore) : structuredClone(olderLogs) } })
+        return Promise.resolve({
+          data: {
+            items: page === 1 ? structuredClone(pageOneWithMore) : structuredClone(olderLogs),
+            stats: structuredClone(allLoadedStats)
+          }
+        })
       }
       if (url === 'system/debug-mode') {
         return Promise.resolve({ data: { debug: false } })
       }
       return Promise.resolve({ data: {} })
     })
-    await mountSystemChangelog()
+    const wrapper = await mountSystemChangelog()
+    expect(wrapper.get('[data-testid="changelog-stat-total"] p').text()).toBe('20')
+    expect(wrapper.get('[data-testid="changelog-stat-feature"] p').text()).toBe('19')
     mockedApiGet.mockClear()
 
     buttonByText('刷新').click()
@@ -307,6 +337,8 @@ describe('SystemChangelog', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('system/changelog', { params: { page: 2 } })
     expect(document.body.textContent).toContain('v3.1.0')
     expect(document.body.textContent).toContain('v3.1.9')
+    expect(wrapper.get('[data-testid="changelog-stat-total"] p').text()).toBe('20')
+    expect(wrapper.get('[data-testid="changelog-stat-feature"] p').text()).toBe('19')
   })
 
   it('shows full error state and stale data on refresh failure', async () => {

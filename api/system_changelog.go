@@ -24,6 +24,13 @@ type changelogFileItem struct {
 	Changes []models.ChangeItem `json:"changes"`
 }
 
+type changelogStatistics struct {
+	Total   int `json:"total"`
+	Feature int `json:"feature"`
+	Fix     int `json:"fix"`
+	Improve int `json:"improve"`
+}
+
 var (
 	changelogFileMu           sync.Mutex
 	errChangelogVersionExists = errors.New("changelog version already exists")
@@ -200,6 +207,23 @@ func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []cha
 	return items[start:end]
 }
 
+func summarizeChangelogItems(items []changelogFileItem) changelogStatistics {
+	stats := changelogStatistics{Total: len(items)}
+	for _, item := range items {
+		for _, change := range item.Changes {
+			switch change.Type {
+			case "feature":
+				stats.Feature++
+			case "fix":
+				stats.Fix++
+			case "improve":
+				stats.Improve++
+			}
+		}
+	}
+	return stats
+}
+
 // GetSystemChangelog 获取系统更新日志
 func GetSystemChangelog(c *gin.Context) {
 	items, err := readChangelogFileItems()
@@ -213,12 +237,14 @@ func GetSystemChangelog(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
 	pagedItems := paginateChangelogItems(items, page, pageSize)
+	stats := summarizeChangelogItems(items)
 
 	c.JSON(http.StatusOK, gin.H{
 		"items":     pagedItems,
-		"total":     len(items),
+		"total":     stats.Total,
 		"page":      page,
 		"page_size": pageSize,
+		"stats":     stats,
 	})
 }
 
