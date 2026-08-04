@@ -43,6 +43,10 @@
     box-shadow: none !important;
   }
 
+  .hexlm-filter-tabs-list--compact .hexlm-tabs-indicator {
+    inset-block-start: 0.0625rem;
+  }
+
   .hexlm-tabs-list[data-page-tabs-list] .hexlm-tabs-indicator {
     inset-block-start: calc(0.25rem - 1px);
   }

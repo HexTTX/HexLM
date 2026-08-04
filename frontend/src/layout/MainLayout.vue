@@ -404,7 +404,7 @@ const breadcrumbChain = computed(() => {
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏（始终渲染容器，确保 Teleport 目标存在） -->
           <div v-if="!hideBuiltInTabs && activeParentMenu?.children?.length" class="px-3 pt-3 pb-0 flex-shrink-0 md:px-4 md:pt-4">
-            <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" class="flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start">
+            <div data-testid="admin-page-toolbar" :data-compact-desktop="isCompactDesktopViewport || undefined" :class="cn('flex flex-col items-stretch justify-between gap-3 xl:flex-row xl:items-start', (route.path === '/docs/api' || mobileEmptyAppToolbarMode === 'collapse') && 'max-xl:gap-0')">
               <Tabs :model-value="activeChildMenuPath" class="w-full min-w-0 max-w-full xl:w-auto">
                 <TabsList data-page-tabs-list :class="cn('app-control-panel', pageTabsListClass(activeParentMenu.children.length))">
                   <TabsTrigger

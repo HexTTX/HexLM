@@ -359,18 +359,20 @@ describe('DocsApi', () => {
       'grid',
       'min-h-0',
       'grid-rows-[auto_minmax(0,1fr)]',
-      'overflow-x-hidden',
-      'overflow-y-auto',
-      'sm:grid-cols-[21rem_minmax(0,1fr)]',
-      'sm:grid-rows-[auto_minmax(0,1fr)]'
+      'overflow-hidden',
+      'md:grid-cols-[21rem_minmax(0,1fr)]',
+      'md:grid-rows-[auto_minmax(0,1fr)]'
     ]))
     expect(wrapper.get('[data-testid="docs-api-content-scroll"]').classes()).toEqual(expect.arrayContaining([
       'flex',
       'min-h-0',
       'min-w-0',
       'flex-col',
-      'overflow-visible',
-      'sm:contents'
+      '-mx-3',
+      'overflow-x-hidden',
+      'overflow-y-auto',
+      'px-3',
+      'md:contents'
     ]))
     expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
@@ -379,56 +381,58 @@ describe('DocsApi', () => {
       'xl:hidden'
     ]))
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
-    expect(Array.from(desktopScopeSwitch?.classList ?? [])).toEqual(expect.arrayContaining([
-      'hidden',
-      'xl:grid'
-    ]))
+    expect(desktopScopeSwitch).toBeNull()
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
       'w-full',
       'min-h-0',
       'shrink-0',
-      'sm:w-[21rem]',
-      'sm:shrink-0'
+      'md:w-[21rem]',
+      'md:shrink-0'
     ]))
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).not.toContain('app-content-panel')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).toEqual(expect.arrayContaining([
       'px-0',
-      'pb-3',
       'pt-0',
-      'sm:border-b-0',
-      'sm:pt-3',
-      'sm:pb-4',
-      'sm:pl-4',
-      'sm:pr-0',
+      'md:pt-3',
+      'md:pb-4',
+      'md:pl-4',
+      'md:pr-0',
       'md:py-4'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('sm:p-4')
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('pb-3')
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('md:p-4')
+    expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('border-b')
+    expect(wrapper.get('#docs-api-search').classes()).toContain('h-8')
+    expect(wrapper.get('[data-testid="docs-api-inline-scope-tabs"]').classes()).toEqual(expect.arrayContaining([
+      'h-8',
+      'px-0.5',
+      'py-px'
+    ]))
     expect(wrapper.get('[data-testid="docs-api-nav-tabs"]').classes()).toEqual(expect.arrayContaining([
       'border-b',
-      'sm:rounded-t-md',
-      'sm:overflow-hidden'
+      'md:rounded-t-md',
+      'md:overflow-hidden'
     ]))
     expect(wrapper.get('[data-testid="docs-api-nav-card"]').classes()).toEqual(expect.arrayContaining([
       'app-content-panel',
       'min-h-0',
-      'sm:ml-4',
-      'sm:rounded-md'
+      'md:ml-4',
+      'md:rounded-md'
     ]))
     expect(wrapper.get('[data-testid="docs-api-list-scroll"]').classes()).toEqual(expect.arrayContaining([
       'max-h-[32vh]',
-      'sm:max-h-none',
-      'sm:flex-1',
-      'sm:pl-2'
+      'md:max-h-none',
+      'md:flex-1',
+      'md:pl-2'
     ]))
     expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).toEqual(expect.arrayContaining([
       'min-w-0',
       'px-0',
       'py-3',
-      'sm:min-h-0',
-      'sm:p-4'
+      'md:min-h-0',
+      'md:overflow-y-auto',
+      'md:p-4'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-detail-pane"]').classes()).not.toContain('sm:overflow-y-auto')
-    expect(wrapper.get('[data-testid="docs-api-content-scroll"]').classes()).not.toContain('overflow-y-auto')
 
     await buttonByText(wrapper, '客户端登录').trigger('click')
 
@@ -475,8 +479,7 @@ describe('DocsApi', () => {
     expect(inlineScopeTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
 
     const desktopScopeTabs = document.querySelector('[data-testid="docs-api-desktop-scope-tabs"]')
-    expect(desktopScopeTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)
-    expect(desktopScopeTabs?.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
+    expect(desktopScopeTabs).toBeNull()
 
     const navigationTabs = wrapper.get('[data-testid="docs-api-nav-tab-list"]')
     expect(navigationTabs.findAll('[role="tab"]')).toHaveLength(2)

@@ -366,6 +366,27 @@ describe('MainLayout', () => {
     ]))
   })
 
+  it('removes compact empty-toolbar spacing for the API docs page', async () => {
+    routerMocks.route.path = '/docs/api'
+    routerMocks.route.meta = { title: '接口文档' }
+
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.get('[data-testid="admin-page-toolbar"]').classes()).toContain('max-xl:gap-0')
+  })
+
+  it('keeps the API docs compact spacing collapsed when an app is selected', async () => {
+    routerMocks.route.path = '/docs/api'
+    routerMocks.route.meta = { title: '接口文档' }
+    mockedApiGet.mockResolvedValue({ data: [{ app_id: 'app-1', name: '主应用', status: 'active' }] })
+
+    const appStore = useAppStore()
+    appStore.setCurrentApp('app-1')
+    const wrapper = await mountMainLayout()
+
+    expect(wrapper.get('[data-testid="admin-page-toolbar"]').classes()).toContain('max-xl:gap-0')
+  })
+
   it('lets a no-app-filter page action slot fill compact desktop toolbar space', async () => {
     routerMocks.route.path = '/system/status'
     routerMocks.route.meta = { title: '系统状态' }

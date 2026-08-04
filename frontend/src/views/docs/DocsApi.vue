@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { ref, computed, onBeforeUnmount, onMounted, watch, type ComponentPublicInstance } from 'vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
@@ -32,12 +32,16 @@ import {
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/composables/useToast';
+import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import api, { docsApi } from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
+const { isWideDesktopViewport } = useAdminViewport();
 const docsApiScrollbarAlignment = useScrollbarContentAlignment();
+const docsApiContentScroll = ref<HTMLElement | null>(null);
+const docsApiDetailPane = ref<HTMLElement | null>(null);
 const isCompactDocsViewport = ref(false);
 const compactScrollbarCompensationStyle = computed(() => {
     if (!isCompactDocsViewport.value || docsApiScrollbarAlignment.scrollbarWidth.value === 0) return undefined;
@@ -45,7 +49,24 @@ const compactScrollbarCompensationStyle = computed(() => {
 });
 
 function syncCompactDocsViewport() {
-    isCompactDocsViewport.value = window.innerWidth < 640;
+    isCompactDocsViewport.value = window.innerWidth < 768;
+    syncDocsApiScrollContainer();
+}
+
+function syncDocsApiScrollContainer() {
+    docsApiScrollbarAlignment.setScrollContainer(
+        isCompactDocsViewport.value ? docsApiContentScroll.value : docsApiDetailPane.value
+    );
+}
+
+function setDocsApiContentScroll(element: Element | ComponentPublicInstance | null) {
+    docsApiContentScroll.value = element instanceof HTMLElement ? element : null;
+    syncDocsApiScrollContainer();
+}
+
+function setDocsApiDetailPane(element: Element | ComponentPublicInstance | null) {
+    docsApiDetailPane.value = element instanceof HTMLElement ? element : null;
+    syncDocsApiScrollContainer();
 }
 
 interface ApiParam {
@@ -788,9 +809,8 @@ onBeforeUnmount(() => {
 
 <template>
     <div
-        :ref="docsApiScrollbarAlignment.setScrollContainer"
         data-testid="docs-api-page"
-        class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-x-hidden overflow-y-auto p-3 animate-in fade-in duration-300 sm:grid-cols-[21rem_minmax(0,1fr)] sm:grid-rows-[auto_minmax(0,1fr)] sm:gap-0 sm:p-0"
+        class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden p-3 animate-in fade-in duration-300 md:grid-cols-[21rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] md:gap-0 md:p-0"
     >
         <!-- 加载状态 -->
         <div v-if="loading" class="col-span-full row-span-full flex items-center justify-center">
@@ -806,10 +826,10 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else>
-            <Teleport to="#page-header-actions" defer>
+            <Teleport v-if="isWideDesktopViewport" to="#page-header-actions" defer>
                 <div
                     data-testid="docs-api-desktop-scope-switch"
-                    class="mr-2 hidden w-36 shrink-0 xl:mr-0 xl:grid xl:w-36"
+                    class="w-36 shrink-0"
                 >
                     <FilterTabs
                         v-model="activeScope"
@@ -823,12 +843,12 @@ onBeforeUnmount(() => {
                 </div>
             </Teleport>
 
-            <div data-testid="docs-api-search-toolbar" :style="compactScrollbarCompensationStyle" class="border-b px-0 pb-3 pt-0 sm:col-start-1 sm:row-start-1 sm:border-b-0 sm:pt-3 sm:pb-4 sm:pl-4 sm:pr-0 md:py-4">
+            <div data-testid="docs-api-search-toolbar" class="px-0 pt-0 md:col-start-1 md:row-start-1 md:pt-3 md:pb-4 md:pl-4 md:pr-0 md:py-4">
                 <div class="flex flex-wrap items-center gap-2">
                     <div class="relative min-w-[10rem] flex-1">
                         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                         <Label for="docs-api-search" class="sr-only">搜索接口</Label>
-                        <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-9 pl-9 pr-16" />
+                        <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-8 pl-9 pr-16" />
                         <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
                             {{ endpointCountLabel }}
                         </span>
@@ -840,35 +860,35 @@ onBeforeUnmount(() => {
                             ariaLabel="筛选接口范围"
                             test-id="docs-api-inline-scope-tabs"
                             class="w-full"
-                            list-class="grid w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 p-1"
-                            trigger-class="px-2 py-1.5 text-xs"
+                            list-class="hexlm-filter-tabs-list--compact grid h-8 w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 px-0.5 py-px"
+                            trigger-class="h-7 px-2 py-0 text-xs"
                         />
                     </div>
                     <TooltipButton
                         variant="outline"
                         size="sm"
-                        class="h-9 w-9 shrink-0 px-0"
+                        class="h-8 w-8 shrink-0 px-0"
                         :class="activeTab === 'errors' ? 'border-primary bg-primary/10 text-primary' : ''"
                         @click="toggleErrorCodesTab"
                         label="状态码"
                     >
                         <AlertCircle class="w-3.5 h-3.5" />
                     </TooltipButton>
-                    <Button variant="outline" size="sm" class="h-9 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
+                    <Button variant="outline" size="sm" class="h-8 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
                         <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
                     </Button>
                 </div>
             </div>
 
-            <div data-testid="docs-api-content-scroll" class="flex min-h-0 min-w-0 flex-col overflow-visible sm:contents">
+            <div :ref="setDocsApiContentScroll" data-testid="docs-api-content-scroll" class="-mx-3 flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto px-3 md:contents">
             <!-- 左侧接口列表 -->
             <div
                 data-testid="docs-api-sidebar"
-                class="flex min-h-0 w-full shrink-0 flex-col sm:col-start-1 sm:row-start-2 sm:w-[21rem] sm:shrink-0"
+                class="flex min-h-0 w-full shrink-0 flex-col md:col-start-1 md:row-start-2 md:w-[21rem] md:shrink-0"
             >
-                <div data-testid="docs-api-nav-card" :style="compactScrollbarCompensationStyle" class="app-content-panel flex min-h-0 flex-none flex-col rounded-xl border border-border/70 sm:ml-4 sm:flex-1 sm:rounded-md">
+                <div data-testid="docs-api-nav-card" :style="compactScrollbarCompensationStyle" class="app-content-panel flex min-h-0 flex-none flex-col rounded-xl border border-border/70 md:ml-4 md:flex-1 md:rounded-md">
                     <!-- 快捷导航 -->
-                <div data-testid="docs-api-nav-tabs" class="flex border-b sm:rounded-t-md sm:overflow-hidden">
+                <div data-testid="docs-api-nav-tabs" class="flex border-b md:rounded-t-md md:overflow-hidden">
                     <Tabs v-model="activeTab" class="w-full">
                         <TabsList
                             data-testid="docs-api-nav-tab-list"
@@ -884,7 +904,7 @@ onBeforeUnmount(() => {
                     </Tabs>
                 </div>
 
-                    <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 sm:max-h-none sm:flex-1 sm:pl-2">
+                    <div data-testid="docs-api-list-scroll" class="max-h-[32vh] overflow-y-auto p-2 md:max-h-none md:flex-1 md:pl-2">
                     <div v-if="activeTab === 'endpoints' && filteredGroups.length === 0" class="h-full flex items-center justify-center px-4 text-center text-muted-foreground">
                         <p class="text-sm">没有找到匹配的接口</p>
                     </div>
@@ -925,8 +945,8 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div :ref="docsApiScrollbarAlignment.setContentContainer" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 sm:col-start-2 sm:row-start-2 sm:min-h-0 sm:p-4">
-                <div class="min-w-0">
+            <div :ref="setDocsApiDetailPane" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:col-start-2 md:row-start-2 md:min-h-0 md:overflow-y-auto md:p-4">
+                <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
                     class="mb-4"
