@@ -490,7 +490,7 @@ const breadcrumbChain = computed(() => {
           <div id="page-footer-actions" class="flex-1 flex items-center"></div>
           <div data-testid="admin-layout-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
             <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
-            <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
+            <span class="text-base font-black tracking-tight">Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
           </div>
         </div>
       </main>

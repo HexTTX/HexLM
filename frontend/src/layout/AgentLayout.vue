@@ -102,7 +102,7 @@ const activeParentMenu = computed(() => {
   // 首先检查路径是否以 item.path 开头
   let found = agentMenuItems.find(item => route.path.startsWith(item.path));
   if (found) return found;
-  
+
   // 如果没找到，检查路径是否在某个菜单的 children 中
   for (const item of agentMenuItems) {
     if (item.children) {
@@ -196,7 +196,7 @@ onErrorCaptured((error, _instance, info) => {
           <Hexagon class="w-full h-full" />
         </div>
       </div>
-      
+
       <!-- Desktop Sidebar -->
       <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
         <div class="app-shell-divider h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
@@ -298,7 +298,7 @@ onErrorCaptured((error, _instance, info) => {
           </div>
 
         </header>
-        
+
         <!-- Content Area -->
         <div class="flex-1 overflow-hidden bg-transparent flex flex-col">
           <!-- 子页面导航栏 -->
@@ -384,7 +384,7 @@ onErrorCaptured((error, _instance, info) => {
           <div id="page-footer-actions" class="flex-1 flex items-center"></div>
           <div data-testid="agent-layout-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
             <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
-            <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
+            <span class="text-base font-black tracking-tight">Hex<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
           </div>
         </div>
       </main>
