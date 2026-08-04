@@ -422,8 +422,7 @@ const showHelp = () => {
 </script>
 
 <template>
-    <div :ref="sessionMonitorScrollbarAlignment.setScrollContainer" data-testid="session-monitor-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="sessionMonitorScrollbarAlignment.setContentContainer" data-testid="session-monitor-content" class="space-y-3 md:space-y-4">
+    <div data-testid="session-monitor-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -512,6 +511,12 @@ const showHelp = () => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="sessionMonitorScrollbarAlignment.setScrollContainer"
+            data-testid="session-monitor-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="sessionMonitorScrollbarAlignment.setContentContainer" data-testid="session-monitor-content" class="space-y-3 md:space-y-4">
         <ListLoadingState v-if="loading" />
 
         <ListEmptyState v-else-if="!appStore.currentAppId" :icon="MonitorPlay" message="暂无会话，请先创建应用" />
@@ -664,6 +669,7 @@ const showHelp = () => {
 
         <!-- 空状态 -->
         <ListEmptyState v-else :icon="MonitorPlay" :message="`暂无${sessionListLabel}`" />
+        </div>
         </div>
     </div>
 

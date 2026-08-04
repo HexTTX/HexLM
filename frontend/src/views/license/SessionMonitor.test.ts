@@ -202,9 +202,18 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('1.0.0')
     expect(wrapper.text()).toContain('在线')
     expect(wrapper.get('[data-testid="session-monitor-page"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-hidden',
       'p-3',
       'md:p-4'
     ]))
+    expect(wrapper.get('[data-testid="session-monitor-list-scroll"]').classes()).toEqual(expect.arrayContaining([
+      '-mx-3',
+      'overflow-y-auto',
+      'px-3',
+      'md:-mx-4',
+      'md:px-4'
+    ]))
+    expect(wrapper.get('[data-testid="session-monitor-content"]').classes()).toContain('space-y-3')
     expect(wrapper.get('[data-testid="session-card-list"]').classes()).toEqual(expect.arrayContaining([
       'space-y-3',
       'sm:space-y-4'
