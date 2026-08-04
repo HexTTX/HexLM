@@ -128,7 +128,7 @@ describe('resource lifecycle boundary', () => {
   });
 
   it('keeps webhook advanced dialogs behind async open-state boundaries', () => {
-    const source = readFileSync(join(srcRoot, 'views/system/SystemWebhooks.vue'), 'utf8');
+    const source = readFileSync(join(srcRoot, 'views/system/SystemWebhooks.vue'), 'utf8').replace(/\r\n/g, '\n');
     const advancedDialogs = [
       ['WebhookBarkAdvancedDialog', 'barkAdvancedDialogOpen'],
       ['WebhookDingtalkAdvancedDialog', 'dingtalkAdvancedDialogOpen'],

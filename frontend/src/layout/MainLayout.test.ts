@@ -224,7 +224,7 @@ describe('MainLayout', () => {
     expect(wrapper.find('#page-footer-actions').exists()).toBe(true)
     expect(wrapper.get('#page-footer-actions').classes()).not.toContain('peer')
     const mobileFooterBrand = wrapper.get('[data-testid="admin-layout-mobile-footer-brand"]')
-    expect(mobileFooterBrand.text()).toContain('HEXLM')
+    expect(mobileFooterBrand.text()).toContain('HexLM')
     expect(mobileFooterBrand.classes()).toContain('sm:hidden')
     expect(mobileFooterBrand.classes()).not.toContain('peer-[&:not(:empty)]:hidden')
     expect(mobileFooterBrand.find('svg').classes()).toEqual(expect.arrayContaining(['w-7', 'h-7', 'animate-heartbeat']))
