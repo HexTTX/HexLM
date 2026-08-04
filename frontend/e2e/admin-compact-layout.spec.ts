@@ -1284,3 +1284,29 @@ test('moves operation log scope and module filters before export on compact desk
   await expect(page.getByTestId('operation-log-module-filter-select')).toBeVisible();
   await expectNoPageHorizontalOverflow(page);
 });
+
+test('keeps operation log result and date filters after the search field at narrow width', async ({ page }) => {
+  await page.setViewportSize({ width: 625, height: 1230 });
+  await page.goto('/audit/logs');
+
+  const searchField = page.getByTestId('operation-log-search-field');
+  const resultFilter = page.getByTestId('operation-log-level-filter-select');
+  const dateFilter = page.getByTestId('operation-log-date-filter-select');
+  await expect(searchField).toBeVisible();
+  await expect(resultFilter).toBeVisible();
+  await expect(dateFilter).toBeVisible();
+
+  const [searchBox, resultBox, dateBox] = await Promise.all([
+    searchField.boundingBox(),
+    resultFilter.boundingBox(),
+    dateFilter.boundingBox(),
+  ]);
+  expect(searchBox).not.toBeNull();
+  expect(resultBox).not.toBeNull();
+  expect(dateBox).not.toBeNull();
+  expect(Math.abs(searchBox!.y + searchBox!.height / 2 - (resultBox!.y + resultBox!.height / 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(resultBox!.y + resultBox!.height / 2 - (dateBox!.y + dateBox!.height / 2))).toBeLessThanOrEqual(1);
+  expect(resultBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
+  expect(dateBox!.x).toBeGreaterThanOrEqual(resultBox!.x + resultBox!.width);
+  await expectNoPageHorizontalOverflow(page);
+});

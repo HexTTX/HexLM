@@ -309,17 +309,17 @@ describe('OperationLog', () => {
     expect(scopeDesktopTrigger(wrapper).attributes('disabled')).toBeUndefined()
   })
 
-  it('gives narrow mobile operation filters a full-width search row', async () => {
+  it('keeps narrow operation filters beside the search field', async () => {
     setupCurrentApp()
     setListViewport(false, 640, 320)
 
     const wrapper = await mountOperationLog()
 
     expect(wrapper.get('[data-testid="operation-log-search-row"]').classes()).toEqual(expect.arrayContaining([
-      'max-sm:grid',
-      'max-sm:grid-cols-2'
+      'grid',
+      'max-sm:grid-cols-[minmax(0,1fr)_6rem_6rem]'
     ]))
-    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).toContain('max-sm:col-span-2')
+    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).not.toContain('max-sm:col-span-2')
   })
 
   it('loads operation logs and renders rows', async () => {
@@ -522,7 +522,7 @@ describe('OperationLog', () => {
     expect(moduleDesktopTrigger(wrapper).classes()).toContain('xl:flex')
   })
 
-  it('stacks operation log mobile filters into scope and search rows', async () => {
+  it('keeps operation log mobile result and date filters beside the search field', async () => {
     setupCurrentApp()
     const wrapper = await mountOperationLog()
 
@@ -537,9 +537,11 @@ describe('OperationLog', () => {
       'sm:contents'
     ]))
     expect(wrapper.get('[data-testid="operation-log-search-row"]').classes()).toEqual(expect.arrayContaining([
-      'flex',
+      'grid',
+      'max-sm:grid-cols-[minmax(0,1fr)_6rem_6rem]',
       'sm:contents'
     ]))
+    expect(wrapper.get('[data-testid="operation-log-search-field"]').classes()).not.toContain('max-sm:col-span-2')
 
     expect(wrapper.get('[data-testid="operation-log-scope-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))
     expect(wrapper.get('[data-testid="operation-log-module-filter-select"]').classes()).toEqual(expect.arrayContaining(['w-full', 'sm:hidden']))

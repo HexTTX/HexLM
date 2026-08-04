@@ -144,8 +144,8 @@
         </Select>
       </div>
 
-      <div data-testid="operation-log-search-row" class="flex items-stretch gap-2 max-sm:grid max-sm:grid-cols-2 sm:contents">
-        <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 max-sm:col-span-2 max-sm:w-full sm:min-w-[240px] sm:flex-1">
+      <div data-testid="operation-log-search-row" class="grid items-stretch gap-2 max-sm:grid-cols-[minmax(0,1fr)_6rem_6rem] sm:contents">
+        <div data-testid="operation-log-search-field" class="relative min-w-0 flex-1 max-sm:w-full sm:min-w-[240px] sm:flex-1">
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input id="operation-search" aria-label="搜索操作日志" v-model="searchQuery" placeholder="搜索详情、目标 ID、IP..." class="app-control-panel h-9 pl-9" />
         </div>
