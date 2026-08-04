@@ -1095,6 +1095,9 @@ describe('DocsTools', () => {
     expect(detailTabs).not.toBeNull()
     expect(detailTabs?.querySelectorAll('[role="tab"]')).toHaveLength(2)
     expect(detailTabs?.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
+    expect(detailTabs?.querySelector('.docs-history-detail-tabs-list')).not.toBeNull()
+    expect(Array.from(detailTabs?.querySelector('[data-testid="docs-history-request-tab"]')?.classList || [])).toEqual(expect.arrayContaining(['h-full', 'py-0', 'leading-none']))
+    expect(Array.from(detailTabs?.querySelector('[data-testid="docs-history-response-tab"]')?.classList || [])).toEqual(expect.arrayContaining(['h-full', 'py-0', 'leading-none']))
     const requestDialogText = document.body.querySelector('[role="dialog"]')?.textContent || ''
     expect(requestDialogText).toContain('请求路径')
     expect(requestDialogText).not.toContain('实发路径')

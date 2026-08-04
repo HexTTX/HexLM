@@ -170,11 +170,11 @@ watch(() => props.open, (open) => {
                     </div>
                     <div data-testid="docs-history-detail-tabs" class="h-8 rounded-md border border-primary/20 bg-primary/5">
                         <Tabs v-model="historyDetailTabModel" class="h-full w-full">
-                            <TabsList class="grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
+                            <TabsList class="docs-history-detail-tabs-list grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
                                 <TabsTrigger
                                     value="request"
                                     data-testid="docs-history-request-tab"
-                                    class="rounded text-[11px] leading-6"
+                                    class="h-full rounded py-0 text-[11px] leading-none"
                                     @click="historyDetailTabModel = 'request'"
                                 >
                                     请求
@@ -182,7 +182,7 @@ watch(() => props.open, (open) => {
                                 <TabsTrigger
                                     value="response"
                                     data-testid="docs-history-response-tab"
-                                    class="rounded text-[11px] leading-6"
+                                    class="h-full rounded py-0 text-[11px] leading-none"
                                     @click="historyDetailTabModel = 'response'"
                                 >
                                     响应
@@ -272,3 +272,9 @@ watch(() => props.open, (open) => {
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.docs-history-detail-tabs-list :deep(.hexlm-tabs-indicator) {
+    inset-block-start: 0.125rem;
+}
+</style>

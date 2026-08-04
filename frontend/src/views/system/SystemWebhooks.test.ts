@@ -781,6 +781,9 @@ describe('SystemWebhooks', () => {
     const detailTabs = wrapper.get('[data-testid="webhook-delivery-detail-tabs"]')
     expect(detailTabs.findAll('[role="tab"]')).toHaveLength(2)
     expect(detailTabs.find('.hexlm-tabs-indicator').exists()).toBe(true)
+    expect(detailTabs.find('.webhook-delivery-detail-tabs-list').exists()).toBe(true)
+    expect(detailTabs.get('[data-testid="webhook-delivery-detail-request-tab"]').classes()).toEqual(expect.arrayContaining(['h-full', 'py-0', 'leading-none']))
+    expect(detailTabs.get('[data-testid="webhook-delivery-detail-response-tab"]').classes()).toEqual(expect.arrayContaining(['h-full', 'py-0', 'leading-none']))
 
     await wrapper.get('[data-testid="webhook-delivery-detail-response-tab"]').trigger('click')
     const responseDialog = wrapper.get('[data-testid="webhook-delivery-detail-dialog"]')

@@ -118,11 +118,11 @@ const formatDeliveryTime = (value?: string) => {
                     class="h-8 rounded-md border border-primary/20 bg-primary/5"
                 >
                     <Tabs v-model="detailTab" class="h-full w-full">
-                        <TabsList class="grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
+                        <TabsList class="webhook-delivery-detail-tabs-list grid h-full w-full grid-cols-2 rounded-md border-0 bg-transparent p-0.5">
                             <TabsTrigger
                                 value="request"
                                 data-testid="webhook-delivery-detail-request-tab"
-                                class="rounded text-[11px] leading-6"
+                                class="h-full rounded py-0 text-[11px] leading-none"
                                 @click="detailTab = 'request'"
                             >
                                 请求
@@ -130,7 +130,7 @@ const formatDeliveryTime = (value?: string) => {
                             <TabsTrigger
                                 value="response"
                                 data-testid="webhook-delivery-detail-response-tab"
-                                class="rounded text-[11px] leading-6"
+                                class="h-full rounded py-0 text-[11px] leading-none"
                                 @click="detailTab = 'response'"
                             >
                                 响应
@@ -184,3 +184,9 @@ const formatDeliveryTime = (value?: string) => {
         </DialogContent>
     </Dialog>
 </template>
+
+<style scoped>
+.webhook-delivery-detail-tabs-list :deep(.hexlm-tabs-indicator) {
+    inset-block-start: 0.125rem;
+}
+</style>
