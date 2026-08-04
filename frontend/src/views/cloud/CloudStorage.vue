@@ -460,8 +460,7 @@ onUnmounted(() => {
         @configure="goToAppConfig"
     />
 
-    <div v-else :ref="cloudStorageScrollbarAlignment.setScrollContainer" data-testid="cloud-storage-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="cloudStorageScrollbarAlignment.setContentContainer" data-testid="cloud-storage-content" class="space-y-3 md:space-y-4">
+    <div v-else data-testid="cloud-storage-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
                 <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="refreshAll" :disabled="!appStore.currentAppId || syncing">
@@ -545,6 +544,12 @@ onUnmounted(() => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="cloudStorageScrollbarAlignment.setScrollContainer"
+            data-testid="cloud-storage-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="cloudStorageScrollbarAlignment.setContentContainer" data-testid="cloud-storage-content" class="space-y-3 md:space-y-4">
         <ListLoadingState v-if="loading" />
 
         <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Database" message="暂无云文件，请先创建应用" compact />
@@ -688,6 +693,7 @@ onUnmounted(() => {
         </div>
 
         <ListEmptyState v-else :icon="Database" message="暂无云文件记录" compact />
+        </div>
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">

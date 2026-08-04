@@ -309,7 +309,15 @@ describe('CloudStorage', () => {
     setupCurrentApp()
     const wrapper = await mountCloudStorage()
 
-    expect(wrapper.get('[data-testid="cloud-storage-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="cloud-storage-page"]').classes()).toEqual(expect.arrayContaining(['overflow-hidden', 'p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="cloud-storage-list-scroll"]').classes()).toEqual(expect.arrayContaining([
+      '-mx-3',
+      'overflow-y-auto',
+      'px-3',
+      'md:-mx-4',
+      'md:px-4'
+    ]))
+    expect(wrapper.get('[data-testid="cloud-storage-content"]').classes()).toContain('space-y-3')
     const syncButton = teleportedButtonByText('同步')
     expect(syncButton.classList.contains('hidden')).toBe(true)
     expect(syncButton.classList.contains('sm:inline-flex')).toBe(true)
