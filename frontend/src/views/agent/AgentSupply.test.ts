@@ -323,6 +323,11 @@ describe('AgentSupply', () => {
     expect(wrapper.get('[data-testid="list-search-filters"]').classes()).toEqual(
       expect.arrayContaining(['w-auto', 'shrink-0', 'sm:w-auto', 'sm:overflow-visible'])
     )
+    expect(wrapper.get('[data-testid="agent-supply-page"]').classes()).toContain('overflow-hidden')
+    expect(wrapper.get('[data-testid="agent-supply-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="agent-supply-content"]').classes()).toContain('space-y-3')
     expect(wrapper.get('[data-testid="agent-supply-status-filter-select"]').classes()).toEqual(
       expect.arrayContaining(['w-24', 'shrink-0', 'sm:hidden'])
     )
