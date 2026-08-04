@@ -21,6 +21,9 @@ const FONT_STYLESHEET_ATTRIBUTE = 'data-appearance-font-stylesheet'
 export { APPEARANCE_FONT_OPTIONS, DEFAULT_APPEARANCE_PREFERENCES }
 export type { AppearancePreferences, BackgroundSource }
 
+type LocalBackgroundSource = Extract<BackgroundSource, { kind: 'local' }>
+type RemoteBackgroundSource = Extract<BackgroundSource, { kind: 'url' }>
+
 function storageKey(surface: ThemeSurface): string {
   return `${STORAGE_PREFIX}:${surface}`
 }
@@ -211,6 +214,56 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
   let activeObjectUrl: string | null = null
   let backgroundRequest = 0
 
+  const completeBackgroundLoad = (request: number, loaded: boolean): void => {
+    if (request !== backgroundRequest) return
+    if (loaded) {
+      setDocumentBackgroundState('ready')
+      return
+    }
+    clearDocumentBackground()
+  }
+
+  const clearMissingLocalBackground = (source: LocalBackgroundSource): void => {
+    const current = preferences.value.background
+    if (current.kind !== 'local' || current.assetId !== source.assetId) return
+
+    preferences.value = normalizeAppearancePreferences({
+      ...preferences.value,
+      background: { kind: 'none' },
+    })
+    persistPreferences(resolvedSurface.value, preferences.value)
+    applyPreferencesToDocument(preferences.value)
+  }
+
+  const applyRemoteBackground = async (source: RemoteBackgroundSource, request: number): Promise<void> => {
+    backgroundPreviewUrl.value = source.url
+    setDocumentBackgroundImage(`url(${JSON.stringify(source.url)})`)
+    setDocumentBackgroundPending()
+    completeBackgroundLoad(request, await waitForBackgroundImage(source.url))
+  }
+
+  const applyLocalBackground = async (source: LocalBackgroundSource, request: number): Promise<void> => {
+    setDocumentBackgroundPending()
+    const asset = await readBackgroundAsset(source.assetId)
+    if (request !== backgroundRequest) return
+    if (!asset) {
+      clearMissingLocalBackground(source)
+      clearDocumentBackground()
+      return
+    }
+
+    const objectUrl = createObjectUrl(asset.blob)
+    if (!objectUrl) {
+      clearDocumentBackground()
+      return
+    }
+
+    activeObjectUrl = objectUrl
+    backgroundPreviewUrl.value = objectUrl
+    setDocumentBackgroundImage(`url(${JSON.stringify(objectUrl)})`)
+    completeBackgroundLoad(request, await waitForBackgroundImage(objectUrl))
+  }
+
   const applyBackgroundSource = async (source: BackgroundSource): Promise<void> => {
     const request = ++backgroundRequest
     revokeObjectUrl(activeObjectUrl)
@@ -223,53 +276,11 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
     }
 
     if (source.kind === 'url') {
-      backgroundPreviewUrl.value = source.url
-      setDocumentBackgroundImage(`url(${JSON.stringify(source.url)})`)
-      setDocumentBackgroundPending()
-      const loaded = await waitForBackgroundImage(source.url)
-      if (request !== backgroundRequest) return
-
-      if (loaded) {
-        setDocumentBackgroundState('ready')
-      } else {
-        clearDocumentBackground()
-      }
+      await applyRemoteBackground(source, request)
       return
     }
 
-    setDocumentBackgroundPending()
-    const asset = await readBackgroundAsset(source.assetId)
-    if (request !== backgroundRequest) return
-
-    if (!asset) {
-      if (preferences.value.background.kind === 'local' && preferences.value.background.assetId === source.assetId) {
-        preferences.value = normalizeAppearancePreferences({
-          ...preferences.value,
-          background: { kind: 'none' },
-        })
-        persistPreferences(resolvedSurface.value, preferences.value)
-        applyPreferencesToDocument(preferences.value)
-      }
-      clearDocumentBackground()
-      return
-    }
-
-    activeObjectUrl = createObjectUrl(asset.blob)
-    backgroundPreviewUrl.value = activeObjectUrl
-    if (!activeObjectUrl) {
-      clearDocumentBackground()
-      return
-    }
-
-    setDocumentBackgroundImage(`url(${JSON.stringify(activeObjectUrl)})`)
-    const loaded = await waitForBackgroundImage(activeObjectUrl)
-    if (request !== backgroundRequest) return
-
-    if (loaded) {
-      setDocumentBackgroundState('ready')
-    } else {
-      clearDocumentBackground()
-    }
+    await applyLocalBackground(source, request)
   }
 
   const update = (next: AppearancePreferences) => {

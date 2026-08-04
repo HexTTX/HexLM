@@ -45,7 +45,7 @@ describe('ThemeAppearanceControls', () => {
     expect(wrapper.get('[data-testid="appearance-font-select"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="appearance-blur-slider"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="appearance-opacity-slider"]').isVisible()).toBe(true)
-    expect(wrapper.findAll('[data-appearance-collapsible]').length).toBe(1)
+    expect(wrapper.findAll('[data-appearance-collapsible]')).toHaveLength(1)
   })
 
   it('expands only the background editor and keeps the file input visually hidden', async () => {
@@ -57,6 +57,20 @@ describe('ThemeAppearanceControls', () => {
     expect(wrapper.find('[data-testid="background-editor"]').exists()).toBe(true)
     expect(wrapper.get('input[type="file"]').isVisible()).toBe(false)
     expect(wrapper.find('[data-testid="background-url"]').exists()).toBe(true)
+  })
+
+  it('associates background inputs with accessible labels', async () => {
+    const wrapper = mountControls()
+
+    await wrapper.get('[data-testid="background-toggle"]').trigger('click')
+
+    const urlInput = wrapper.get('[data-testid="background-url"]')
+    const fileInput = wrapper.get('[data-testid="background-file"]')
+
+    expect(urlInput.attributes('id')).toBe('appearance-background-url')
+    expect(wrapper.get(`label[for="${urlInput.attributes('id')}"]`).text()).toBe('图片地址')
+    expect(fileInput.attributes('id')).toBe('appearance-background-file')
+    expect(wrapper.get(`label[for="${fileInput.attributes('id')}"]`).text()).toBe('选择背景图片')
   })
 
   it('places the image picker before the background URL controls', async () => {

@@ -18,53 +18,72 @@
       }
     </style>
     <script data-appearance-bootstrap>
+      function readStoredAppearanceBackground(surface) {
+        try {
+          const raw = window.localStorage.getItem(`hexlm-appearance:${surface}`)
+          return raw ? JSON.parse(raw)?.background : null
+        } catch {
+          return null
+        }
+      }
+
+      function clearAppearanceBackground(root) {
+        root.style.setProperty('--appearance-background-image', 'none')
+        delete root.dataset.appearanceBackground
+      }
+
+      function preloadAppearanceBackground(root, url) {
+        root.style.setProperty('--appearance-background-image', `url(${JSON.stringify(url.toString())})`)
+        root.dataset.appearanceBackground = 'pending'
+        const image = new Image()
+        const revealBackground = () => {
+          root.dataset.appearanceBackground = 'ready'
+        }
+        const handleLoad = () => {
+          if (typeof image.decode !== 'function') {
+            revealBackground()
+            return
+          }
+          image.decode().then(revealBackground, revealBackground)
+        }
+        const handleError = () => {
+          clearAppearanceBackground(root)
+        }
+
+        image.onload = handleLoad
+        image.onerror = handleError
+        image.src = url.toString()
+        if (!image.complete) return
+        if (image.naturalWidth > 0) {
+          handleLoad()
+          return
+        }
+        handleError()
+      }
+
+      function applyStoredAppearanceBackground(root, background) {
+        if (!background || typeof background !== 'object') return
+        if (background.kind === 'local' && typeof background.assetId === 'string' && background.assetId) {
+          root.dataset.appearanceBackground = 'pending'
+          return
+        }
+        if (background.kind !== 'url' || typeof background.url !== 'string') return
+
+        let url
+        try {
+          url = new URL(background.url)
+        } catch {
+          return
+        }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+        preloadAppearanceBackground(root, url)
+      }
+
       (() => {
         const root = document.documentElement
         const surface = window.location.pathname.startsWith('/agent-portal') ? 'agent' : 'admin'
-
-        try {
-          const raw = window.localStorage.getItem(`hexlm-appearance:${surface}`)
-          const background = raw ? JSON.parse(raw)?.background : null
-          if (!background || typeof background !== 'object') return
-
-          if (background.kind === 'url' && typeof background.url === 'string') {
-            const url = new URL(background.url)
-            if (url.protocol !== 'http:' && url.protocol !== 'https:') return
-
-            root.style.setProperty('--appearance-background-image', `url(${JSON.stringify(url.toString())})`)
-            root.dataset.appearanceBackground = 'pending'
-            const image = new Image()
-            const revealBackground = () => {
-              root.dataset.appearanceBackground = 'ready'
-            }
-            image.onload = () => {
-              if (typeof image.decode === 'function') {
-                void image.decode().then(revealBackground, revealBackground)
-              } else {
-                revealBackground()
-              }
-            }
-            image.onerror = () => {
-              root.style.setProperty('--appearance-background-image', 'none')
-              delete root.dataset.appearanceBackground
-            }
-            image.src = url.toString()
-            if (image.complete) {
-              if (image.naturalWidth > 0) {
-                image.onload()
-              } else {
-                image.onerror()
-              }
-            }
-            return
-          }
-
-          if (background.kind === 'local' && typeof background.assetId === 'string' && background.assetId) {
-            root.dataset.appearanceBackground = 'pending'
-          }
-        } catch {
-          // Invalid or unavailable browser storage falls back to the theme defaults.
-        }
+        const background = readStoredAppearanceBackground(surface)
+        applyStoredAppearanceBackground(root, background)
       })()
     </script>
   </head>

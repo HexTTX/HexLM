@@ -33,4 +33,17 @@ describe('appearance background storage', () => {
 
     await expect(readBackgroundAsset(saved.assetId)).resolves.toBeNull()
   })
+
+  it('keeps generating unique asset IDs when UUID support is unavailable', async () => {
+    vi.stubGlobal('crypto', { randomUUID: undefined, getRandomValues: undefined })
+    const random = vi.spyOn(Math, 'random').mockImplementation(() => {
+      throw new Error('Math.random must not be used for asset IDs')
+    })
+
+    const first = await saveBackgroundAsset(new File(['a'], 'first.png', { type: 'image/png' }))
+    const second = await saveBackgroundAsset(new File(['b'], 'second.png', { type: 'image/png' }))
+
+    expect(first.assetId).not.toBe(second.assetId)
+    random.mockRestore()
+  })
 })

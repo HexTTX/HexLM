@@ -96,8 +96,10 @@ function handleFileChange(event: Event): void {
                   选择图片
                 </Button>
                 <div class="relative min-w-0 flex-1">
+                  <label for="appearance-background-url" class="sr-only">图片地址</label>
                   <Link2 class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
+                    id="appearance-background-url"
                     v-model="backgroundUrl"
                     data-testid="background-url"
                     type="url"
@@ -126,7 +128,7 @@ function handleFileChange(event: Event): void {
                 class="h-20 w-full rounded border border-border/70 object-cover"
               >
               <input
-                :id="`appearance-background-file-${surface}`"
+                id="appearance-background-file"
                 ref="fileInput"
                 type="file"
                 accept="image/*"
@@ -134,6 +136,7 @@ function handleFileChange(event: Event): void {
                 data-testid="background-file"
                 @change="handleFileChange"
               >
+              <label for="appearance-background-file" class="sr-only">选择背景图片</label>
             </div>
           </CollapsibleContent>
         </div>

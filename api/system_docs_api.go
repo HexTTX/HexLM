@@ -129,6 +129,7 @@ const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
 const apiDocsItemsOrderNoPath = "items.order_no"
+const apiDocsSystemChangelogPath = "/api/v1/system/changelog"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -1246,7 +1247,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"dry_run": "是否为预检查", "total_apps": "应用总数", "checked_apps": "已检查应用数", "reencrypted_apps": "已重加密应用数", "skipped_apps": "跳过应用数", "total_fields": "待处理字段总数", "checked_fields": "已检查字段数", "reencrypted_fields": "已重加密字段数", "failed_fields": "失败字段数", "failures": "失败项"},
 		responseHelp:         map[string]string{"dry_run": "为 true 时不会写回任何密文，仅报告可解密性检查结果。", "total_apps": "本次范围内待检查的应用总数。", "checked_apps": "已完成检查的应用数量。", "reencrypted_apps": "真正写回新密文的应用数量；dry-run 时固定为 0。", "skipped_apps": "无需处理或不满足执行条件而跳过的应用数量。", "total_fields": "本次涉及的敏感字段总数。", "checked_fields": "已完成可解密性检查的字段数量。", "reencrypted_fields": "真正重加密写回的字段数量。", "failed_fields": "检查或重加密失败的字段数量。", "failures": "失败字段和原因列表，执行前应先清空或解决其中的问题。"},
 	},
-	"/api/v1/system/changelog": {
+	apiDocsSystemChangelogPath: {
 		responseDescriptions: map[string]string{"stats": "全部更新日志统计", "stats.total": "更新日志版本总数", "stats.feature": "新功能变更总数", "stats.fix": "问题修复变更总数", "stats.improve": "性能优化变更总数"},
 		responseHelp:         map[string]string{"stats": "基于全部更新日志计算，不受当前分页范围影响。", "stats.total": "等于所有历史更新日志的版本数量。", "stats.feature": "统计所有版本中 type 为 feature 的变更项。", "stats.fix": "统计所有版本中 type 为 fix 的变更项。", "stats.improve": "统计所有版本中 type 为 improve 的变更项。"},
 	},
@@ -2975,8 +2976,8 @@ func BuildApiDocs() gin.H {
 				endpoint("DELETE", "/api/v1/system/webhook-deliveries", "删除网络钩子投递日志", "按渠道清空系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "channel_id", "type": "query", "required": true, "desc": "渠道 ID"},
 				}), `{"message":"删除成功","deleted":1}`),
-				endpoint("GET", "/api/v1/system/changelog", "获取系统更新日志", "分页获取系统更新日志列表及全量统计", true, mergeParams(adminAuthHeader, pagingQueryParams), `{"items":[{"id":"chg_001","version":"3.2.0","date":"2026-04-21","tag":"stable","changes":[{"type":"added","content":"补充接口文档"}]}],"total":12,"page":1,"page_size":10,"stats":{"total":12,"feature":20,"fix":31,"improve":15}}`),
-				endpoint("POST", "/api/v1/system/changelog", "创建系统更新日志", "在启用 changelog.manage 时创建一条更新日志", true, mergeParams(adminAuthHeader, []gin.H{
+				endpoint("GET", apiDocsSystemChangelogPath, "获取系统更新日志", "分页获取系统更新日志列表及全量统计", true, mergeParams(adminAuthHeader, pagingQueryParams), `{"items":[{"id":"chg_001","version":"3.2.0","date":"2026-04-21","tag":"stable","changes":[{"type":"added","content":"补充接口文档"}]}],"total":12,"page":1,"page_size":10,"stats":{"total":12,"feature":20,"fix":31,"improve":15}}`),
+				endpoint("POST", apiDocsSystemChangelogPath, "创建系统更新日志", "在启用 changelog.manage 时创建一条更新日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "version", "type": "string", "required": true, "desc": "版本号"},
 					{"name": "date", "type": "string", "required": true, "desc": "发布日期"},
 					{"name": "tag", "type": "string", "required": false, "desc": "标签，如 stable/beta"},

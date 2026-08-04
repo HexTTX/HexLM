@@ -49,6 +49,12 @@ describe('appearance first-paint bootstrap', () => {
     vi.unstubAllGlobals()
   })
 
+  it('does not use the void operator for image decoding', () => {
+    const source = readFileSync(indexPath, 'utf8')
+
+    expect(source).not.toContain('void image.decode')
+  })
+
   it.each([
     ['/dashboard/overview', 'admin', 'https://example.com/admin-wallpaper.jpg'],
     ['/agent-portal/dashboard', 'agent', 'https://example.com/agent-wallpaper.jpg'],

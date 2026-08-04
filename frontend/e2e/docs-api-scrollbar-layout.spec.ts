@@ -318,6 +318,7 @@ test('does not reserve a header action row after returning to the compact API re
 })
 
 test('aligns API documentation detail cards with the desktop detail scrollbar gutter', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/api')
@@ -350,6 +351,7 @@ test('aligns API documentation detail cards with the desktop detail scrollbar gu
 })
 
 test('aligns detail cards after asynchronous content creates the detail scrollbar', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.unroute('**/api/docs/api')
   await page.route('**/api/docs/api', async route => {
@@ -387,6 +389,7 @@ test('aligns detail cards after asynchronous content creates the detail scrollba
 })
 
 test('aligns the desktop scope switch with the API detail card', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/api')

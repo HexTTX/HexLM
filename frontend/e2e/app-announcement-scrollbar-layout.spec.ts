@@ -15,6 +15,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('aligns announcement panels with the shared page boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/apps/announcement?id=app-scrollbar')

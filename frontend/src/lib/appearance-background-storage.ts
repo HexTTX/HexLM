@@ -9,12 +9,15 @@ const DATABASE_NAME = 'hexlm-appearance'
 const STORE_NAME = 'background-assets'
 const DATABASE_VERSION = 1
 const memoryStore = new Map<string, BackgroundAsset>()
+let fallbackAssetSequence = 0
 
 function createAssetId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
   }
-  return `background-${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+  fallbackAssetSequence += 1
+  return `background-${Date.now()}-${fallbackAssetSequence}`
 }
 
 function cloneAsset(asset: BackgroundAsset): BackgroundAsset {

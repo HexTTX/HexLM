@@ -64,6 +64,7 @@ async function expectSettingsBoundary(page: Page) {
 }
 
 test('aligns the system settings shell with the shared page boundary across tabs when the scrollbar consumes layout width', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/system/settings')
@@ -85,6 +86,7 @@ test('aligns the system settings shell with the shared page boundary across tabs
 })
 
 test('keeps the vertical settings indicator aligned with the active sidebar tab', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/system/settings')
@@ -130,6 +132,7 @@ test('keeps the vertical settings indicator aligned with the active sidebar tab'
 })
 
 test('keeps a stacked shell with horizontal settings tabs at compact desktop portrait width', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 990, height: 1560 })
   await page.goto('/system/settings')
@@ -169,6 +172,7 @@ test('keeps a stacked shell with horizontal settings tabs at compact desktop por
 })
 
 test('keeps the settings shell mounted while switching its query-backed tabs', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/system/settings')

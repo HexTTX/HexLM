@@ -234,6 +234,7 @@ test('aligns the mobile request history card with the main tabs boundary', async
 })
 
 test('aligns API debugging request cards with their scroll pane boundary when the scrollbar consumes layout width', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
@@ -265,6 +266,7 @@ test('aligns API debugging request cards with their scroll pane boundary when th
 })
 
 test('aligns request history content with the right scrollbar boundary', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.addInitScript(() => {
     const history = Array.from({ length: 20 }, (_, index) => ({
@@ -312,6 +314,7 @@ test('aligns request history content with the right scrollbar boundary', async (
 })
 
 test('aligns the request history card with the desktop toolbar boundary', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
@@ -336,6 +339,7 @@ test('aligns the request history card with the desktop toolbar boundary', async 
 })
 
 test('aligns the desktop scope switch with the request history card', async ({ page, browserName }) => {
+  // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
   test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
   await page.setViewportSize({ width: 1566, height: 708 })
   await page.goto('/docs/tools')
