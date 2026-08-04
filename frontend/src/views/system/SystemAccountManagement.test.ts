@@ -511,15 +511,17 @@ describe('SystemAccountManagement', () => {
     expect(document.body.querySelector('[data-testid="account-management-drawer-panel"]')).not.toBeNull()
     expect(getBodyElement('[data-testid="account-management-drawer-panel"]').className).toContain('w-[460px]')
     expect(document.body.querySelector('[data-testid="account-management-drawer-header"]')?.textContent).toContain('新建账户')
-    expect(document.body.querySelector('[data-testid="account-management-drawer-content"]')).not.toBeNull()
+    const createScroll = getBodyElement('[data-testid="account-management-drawer-content"]')
+    expect(createScroll.className).toContain('overflow-x-hidden')
+    expect(createScroll.className).toContain('overflow-y-auto')
+    expect(createScroll.className).toContain('[scrollbar-gutter:stable]')
+    expect(document.body.querySelector('[data-testid="account-management-drawer-create-content"]')).not.toBeNull()
     expect(document.body.querySelector('[data-testid="account-management-drawer-footer"]')?.textContent).toContain('创建后需首次登录初始化')
 
-    const cancelButton = getBodyElement('[data-testid="account-drawer-cancel"]')
     const createButton = getBodyElement('[data-testid="account-create-submit"]')
-    expect(cancelButton.getAttribute('aria-label')).toBe('取消')
     expect(createButton.getAttribute('aria-label')).toBe('创建账户')
-    expect(cancelButton.textContent?.trim()).toBe('')
     expect(createButton.textContent?.trim()).toBe('')
+    expect(document.body.querySelector('[data-testid="account-drawer-cancel"]')).toBeNull()
   })
 
   it('keeps the drawer root mounted during close transitions', () => {

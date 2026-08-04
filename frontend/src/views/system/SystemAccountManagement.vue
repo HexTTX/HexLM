@@ -135,6 +135,7 @@ const selectedAccount = ref<AdminAccount | null>(null);
 const userStore = useUserStore();
 const toast = useToast();
 const { isDesktopListViewport } = useListViewport('(min-width: 768px)');
+const accountCreateScrollbarAlignment = useScrollbarContentAlignment();
 const accountDetailScrollbarAlignment = useScrollbarContentAlignment();
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
@@ -957,8 +958,16 @@ onMounted(loadAccounts);
                             </TooltipButton>
                         </div>
 
-                        <div v-if="drawerMode === 'create'" class="flex-1 overflow-y-auto" data-testid="account-management-drawer-content">
-                            <div class="p-5">
+                        <div
+                            v-if="drawerMode === 'create'"
+                            :ref="accountCreateScrollbarAlignment.setScrollContainer"
+                            class="flex-1 overflow-x-hidden overflow-y-auto p-5 [scrollbar-gutter:stable]"
+                            data-testid="account-management-drawer-content"
+                        >
+                            <div
+                                :ref="accountCreateScrollbarAlignment.setContentContainer"
+                                data-testid="account-management-drawer-create-content"
+                            >
                     <div class="grid gap-4 md:grid-cols-2">
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>用户名</span>
@@ -1400,16 +1409,6 @@ onMounted(loadAccounts);
                                 </TooltipProvider>
                             </div>
                             <div class="flex shrink-0 items-center gap-2">
-                                <TooltipButton
-                                    v-if="drawerMode === 'create'"
-                                    variant="outline"
-                                    size="icon"
-                                    label="取消"
-                                    data-testid="account-drawer-cancel"
-                                    @click="closeDrawer"
-                                >
-                                    <X class="h-4 w-4" />
-                                </TooltipButton>
                                 <TooltipButton
                                     v-if="drawerMode === 'create'"
                                     :disabled="savingAccount"
