@@ -638,8 +638,7 @@ onUnmounted(() => {
     />
 
     <!-- 正常内容 -->
-    <div v-else :ref="cloudFunctionsScrollbarAlignment.setScrollContainer" data-testid="cloud-functions-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="cloudFunctionsScrollbarAlignment.setContentContainer" data-testid="cloud-functions-content" class="space-y-3 md:space-y-4">
+    <div v-else data-testid="cloud-functions-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
@@ -742,6 +741,12 @@ onUnmounted(() => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="cloudFunctionsScrollbarAlignment.setScrollContainer"
+            data-testid="cloud-functions-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="cloudFunctionsScrollbarAlignment.setContentContainer" data-testid="cloud-functions-content" class="space-y-3 md:space-y-4">
         <section
             v-if="reconciliationCases.length > 0"
             data-testid="cloud-function-reconciliation-cases"
@@ -1018,6 +1023,7 @@ onUnmounted(() => {
 
         <!-- 空状态 -->
         <ListEmptyState v-else :icon="Code2" message="暂无云函数" compact />
+        </div>
     </div>
 
     <!-- 配置弹窗 -->
