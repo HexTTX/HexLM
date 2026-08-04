@@ -346,8 +346,7 @@ const showHelp = () => {
     />
 
     <!-- 正常内容 -->
-    <div :ref="auditScrollbarAlignment.setScrollContainer" data-testid="agent-audit-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="auditScrollbarAlignment.setContentContainer" data-testid="agent-audit-content" class="space-y-3 md:space-y-4">
+    <div data-testid="agent-audit-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
@@ -426,6 +425,8 @@ const showHelp = () => {
             </template>
         </ListSearchToolbar>
 
+        <div :ref="auditScrollbarAlignment.setScrollContainer" data-testid="agent-audit-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+        <div :ref="auditScrollbarAlignment.setContentContainer" data-testid="agent-audit-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && filteredRecords.length > 0"
             title="当前显示的是上次成功加载的提卡审计"
@@ -455,6 +456,7 @@ const showHelp = () => {
                 </div>
             </CardContent>
         </Card>
+        </div>
         </div>
     </div>
 
