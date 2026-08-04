@@ -264,9 +264,18 @@ describe('UserList', () => {
     expect(rows[0]!.find('[data-testid="user-last-login-cell"]').text()).toContain('2026')
     expect(rows[0]!.find('[data-testid="user-actions-cell"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="license-user-page"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-hidden',
       'p-3',
       'md:p-4'
     ]))
+    expect(wrapper.get('[data-testid="license-user-list-scroll"]').classes()).toEqual(expect.arrayContaining([
+      '-mx-3',
+      'overflow-y-auto',
+      'px-3',
+      'md:-mx-4',
+      'md:px-4'
+    ]))
+    expect(wrapper.get('[data-testid="license-user-content"]').classes()).toContain('space-y-3')
   })
 
   it('names user pagination controls for compact icon-only buttons', async () => {

@@ -813,8 +813,7 @@ const exportUsers = async () => {
 </script>
 
 <template>
-    <div :ref="licenseUserScrollbarAlignment.setScrollContainer" data-testid="license-user-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="licenseUserScrollbarAlignment.setContentContainer" data-testid="license-user-content" class="space-y-3 md:space-y-4">
+    <div data-testid="license-user-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <UserListToolbar
             v-model:search-query="searchQuery"
@@ -839,6 +838,12 @@ const exportUsers = async () => {
             @toggle-select-all="isAllSelected ? deselectAll() : selectAll()"
         />
 
+        <div
+            :ref="licenseUserScrollbarAlignment.setScrollContainer"
+            data-testid="license-user-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="licenseUserScrollbarAlignment.setContentContainer" data-testid="license-user-content" class="space-y-3 md:space-y-4">
         <!-- 加载状态 -->
         <ListLoadingState v-if="loading" />
 
@@ -897,6 +902,7 @@ const exportUsers = async () => {
                     <ChevronRight class="w-4 h-4" />
                 </Button>
             </div>
+        </div>
         </div>
         </div>
     </div>
