@@ -9,8 +9,7 @@
     />
 
     <!-- 正常内容 -->
-  <div v-else :ref="orderListScrollbarAlignment.setScrollContainer" data-testid="order-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-    <div :ref="orderListScrollbarAlignment.setContentContainer" data-testid="order-list-content" class="space-y-3 md:space-y-4">
+  <div v-else data-testid="order-list-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
     <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
     <Teleport to="#page-header-actions">
@@ -90,6 +89,12 @@
       </template>
     </ListSearchToolbar>
 
+    <div
+      :ref="orderListScrollbarAlignment.setScrollContainer"
+      data-testid="order-list-list-scroll"
+      class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+    >
+    <div :ref="orderListScrollbarAlignment.setContentContainer" data-testid="order-list-content" class="space-y-3 md:space-y-4">
     <!-- 加载状态 -->
     <ListLoadingState v-if="loading" />
 
@@ -168,6 +173,7 @@
           </Button>
         </div>
       </div>
+    </div>
     </div>
     </div>
     </div>
