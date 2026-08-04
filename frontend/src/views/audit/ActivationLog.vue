@@ -225,8 +225,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div :ref="activationLogScrollbarAlignment.setScrollContainer" data-testid="activation-log-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="activationLogScrollbarAlignment.setContentContainer" data-testid="activation-log-content" class="space-y-3 md:space-y-4">
+    <div data-testid="activation-log-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
@@ -299,6 +298,8 @@ onMounted(() => {
             </div>
         </div>
 
+        <div :ref="activationLogScrollbarAlignment.setScrollContainer" data-testid="activation-log-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+        <div :ref="activationLogScrollbarAlignment.setContentContainer" data-testid="activation-log-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && records.length > 0"
             title="当前显示的是上次成功加载的激活日志"
@@ -438,6 +439,7 @@ onMounted(() => {
                 </div>
             </CardContent>
         </Card>
+    </div>
     </div>
 
     <Dialog :open="detailDialogOpen" @update:open="v => detailDialogOpen = v">

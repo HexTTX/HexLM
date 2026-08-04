@@ -232,7 +232,11 @@ describe('ActivationLog', () => {
     expect(wrapper.get('label[for="activation-source-filter"]').text()).toBe('筛选激活来源')
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').attributes('aria-labelledby')).toBe('activation-source-filter-label')
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('app-control-panel')
-    expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['overflow-hidden', 'p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="activation-log-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="activation-log-content"]').classes()).toContain('space-y-3')
     expect(wrapper.get('[data-testid="activation-log-desktop-table"]').findAll('th').slice(0, 2).map(cell => cell.text())).toEqual(['用户', '卡密'])
   })
 
