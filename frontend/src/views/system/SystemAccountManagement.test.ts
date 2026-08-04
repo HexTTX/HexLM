@@ -556,7 +556,10 @@ describe('SystemAccountManagement', () => {
     expect(footerDeleteButton.className).toContain('w-9')
     expect(footerDeleteButton.className).not.toContain('h-8')
     expect(footerDeleteButton.className).not.toContain('w-8')
-    expect(footerDeleteButton.className).toContain('border')
+    expect(footerDeleteButton.className).not.toContain('border')
+    expect(footerDeleteButton.className).not.toContain('border-destructive')
+    expect(footerDeleteButton.className).toContain('text-destructive')
+    expect(document.body.querySelector('[data-testid="account-drawer-cancel"]')).toBeNull()
     const statusSelect = getBodyElement('[data-testid="account-profile-status"]').querySelector('select') as HTMLSelectElement
     const roleSelect = getBodyElement('[data-testid="account-profile-role"]').querySelector('select') as HTMLSelectElement
     expect(statusSelect.disabled).toBe(true)
@@ -578,9 +581,21 @@ describe('SystemAccountManagement', () => {
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
     expect(detailTabs.className).toContain('grid-cols-3')
+    expect(detailTabs.className).toContain('account-detail-tabs-list')
+    expect(detailTabs.className).toContain('h-12')
+    expect(detailTabs.className).toContain('items-center')
     expect(detailTabs.querySelectorAll('[role="tab"]')).toHaveLength(3)
     expect(detailTabs.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
+    const detailScroll = getBodyElement('[data-testid="account-management-drawer-detail-scroll"]')
+    expect(detailScroll.className).toContain('min-h-0')
+    expect(detailScroll.className).toContain('overflow-x-hidden')
+    expect(detailScroll.className).toContain('overflow-y-auto')
+    expect(detailScroll.className).toContain('[scrollbar-gutter:stable]')
+    expect(getBodyElement('[data-testid="account-management-drawer-detail-content"]')).not.toBeNull()
+    expect(detailTabs.compareDocumentPosition(detailScroll) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').className).toContain('w-full')
+    expect(getBodyElement('[data-testid="account-detail-tab-profile"]').className).toContain('self-center')
+    expect(getBodyElement('[data-testid="account-detail-tab-profile"]').className).toContain('leading-none')
     expect(getBodyElement('[data-testid="account-detail-tab-profile"]').textContent).toContain('信息')
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').className).toContain('w-full')
     expect(getBodyElement('[data-testid="account-detail-tab-security"]').textContent).toContain('安全')
@@ -653,6 +668,19 @@ describe('SystemAccountManagement', () => {
     expect(lockedReason.className).toContain('grid-cols-[88px_minmax(0,1fr)]')
     expect(lockedReason.children[0]?.textContent).toBe('锁定状态')
     expect(lockedReason.children[1]?.textContent).toBe('无')
+
+    const loginTimeline = getBodyElement('[data-testid="account-security-login-timeline"]')
+    expect(loginTimeline.className).toContain('space-y-2')
+    for (const [testId, label] of [
+      ['account-security-last-success-login', '最近成功登录'],
+      ['account-security-last-failed-login', '最近失败登录'],
+    ]) {
+      const row = getBodyElement(`[data-testid="${testId}"]`)
+      expect(loginTimeline.contains(row)).toBe(true)
+      expect(row.className).toContain('grid-cols-[88px_minmax(0,1fr)]')
+      expect(row.children[0]?.textContent).toBe(label)
+      expect(row.children[1]?.className).toContain('text-right')
+    }
   })
 
   it('shows disabled two factor status as closed', async () => {

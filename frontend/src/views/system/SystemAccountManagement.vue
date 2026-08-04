@@ -30,6 +30,7 @@ import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { useUserStore } from '@/stores/user';
 import { useListViewport } from '@/composables/useListViewport';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { accountPasswordMaxLength, accountPasswordPolicyHint, validateAccountPassword } from '@/utils/passwordPolicy';
 import { useToast } from '@/composables/useToast';
 
@@ -134,6 +135,7 @@ const selectedAccount = ref<AdminAccount | null>(null);
 const userStore = useUserStore();
 const toast = useToast();
 const { isDesktopListViewport } = useListViewport('(min-width: 768px)');
+const accountDetailScrollbarAlignment = useScrollbarContentAlignment();
 const drawerMode = ref<'create' | 'detail' | null>(null);
 const activeDetailTab = ref<DetailTab>('profile');
 const forcePasswordChange = ref(true);
@@ -955,8 +957,8 @@ onMounted(loadAccounts);
                             </TooltipButton>
                         </div>
 
-                        <div class="flex-1 overflow-y-auto" data-testid="account-management-drawer-content">
-                            <div v-if="drawerMode === 'create'" class="p-5">
+                        <div v-if="drawerMode === 'create'" class="flex-1 overflow-y-auto" data-testid="account-management-drawer-content">
+                            <div class="p-5">
                     <div class="grid gap-4 md:grid-cols-2">
                         <label class="space-y-1.5 text-sm font-medium">
                             <span>用户名</span>
@@ -1030,20 +1032,21 @@ onMounted(loadAccounts);
                         创建账户、修改角色和启禁状态属于敏感操作，系统会写入操作日志。
                     </div>
                 </div>
+                        </div>
 
-                            <div v-else-if="selectedAccount" class="flex min-h-full flex-col">
-                    <Tabs v-model="detailTabModel" class="w-full border-b border-border/70">
+                        <div v-else-if="selectedAccount" class="flex min-h-0 flex-1 flex-col" data-testid="account-management-drawer-content">
+                    <Tabs v-model="detailTabModel" class="w-full shrink-0 border-b border-border/70">
                         <TabsList
                             data-testid="account-detail-tabs"
                             aria-label="账户详情导航"
-                            class="grid w-full grid-cols-3 rounded-none border-0 bg-transparent px-4 py-2"
+                            class="account-detail-tabs-list grid h-12 w-full grid-cols-3 items-center rounded-none border-0 bg-transparent px-4 py-2"
                         >
                             <TabsTrigger
                                 v-for="tab in detailTabs"
                                 :key="tab.key"
                                 :value="tab.key"
                                 :data-testid="`account-detail-tab-${tab.key}`"
-                                class="flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors"
+                                class="flex h-8 w-full self-center items-center justify-center gap-1.5 rounded-md px-2 py-0 text-sm font-medium leading-none transition-colors"
                                 @click.prevent="selectDetailTab(tab.key)"
                             >
                                 <component :is="tab.icon" class="h-3.5 w-3.5" />
@@ -1052,7 +1055,16 @@ onMounted(loadAccounts);
                         </TabsList>
                     </Tabs>
 
-                    <div class="flex-1 overflow-y-auto p-5">
+                    <div
+                        :ref="accountDetailScrollbarAlignment.setScrollContainer"
+                        class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-5 [scrollbar-gutter:stable]"
+                        data-testid="account-management-drawer-detail-scroll"
+                    >
+                    <div
+                        :ref="accountDetailScrollbarAlignment.setContentContainer"
+                        class="space-y-4"
+                        data-testid="account-management-drawer-detail-content"
+                    >
                         <div v-if="activeDetailTab === 'profile'" class="space-y-4" data-testid="account-detail-profile">
                             <div class="grid gap-4 md:grid-cols-2">
                                 <div class="space-y-1.5 text-sm font-medium" data-testid="account-profile-summary-username">
@@ -1220,9 +1232,21 @@ onMounted(loadAccounts);
                             </div>
                             <div v-if="actionMessage" class="rounded-md border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-700">{{ actionMessage }}</div>
                             <div v-if="actionError" class="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">{{ actionError }}</div>
-                            <div class="rounded-md border border-border/70 p-3 text-xs text-muted-foreground">
-                                最近成功登录：{{ selectedAccount.lastSuccessLogin }}<br>
-                                最近失败登录：{{ selectedAccount.lastFailedLogin }}
+                            <div class="space-y-2" data-testid="account-security-login-timeline">
+                                <div
+                                    class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
+                                    data-testid="account-security-last-success-login"
+                                >
+                                    <p class="text-xs text-muted-foreground">最近成功登录</p>
+                                    <p class="truncate text-right text-sm font-medium">{{ selectedAccount.lastSuccessLogin }}</p>
+                                </div>
+                                <div
+                                    class="grid h-8 grid-cols-[88px_minmax(0,1fr)] items-center gap-3 rounded-md border border-border/70 px-3"
+                                    data-testid="account-security-last-failed-login"
+                                >
+                                    <p class="text-xs text-muted-foreground">最近失败登录</p>
+                                    <p class="truncate text-right text-sm font-medium">{{ selectedAccount.lastFailedLogin }}</p>
+                                </div>
                             </div>
                         </div>
 
@@ -1337,8 +1361,8 @@ onMounted(loadAccounts);
                             </div>
                         </div>
                     </div>
+                    </div>
                 </div>
-                        </div>
 
                         <div
                             class="flex h-14 shrink-0 items-center justify-between gap-3 border-t border-border px-4"
@@ -1357,11 +1381,11 @@ onMounted(loadAccounts);
                                             >
                                                 <Button
                                                     type="button"
-                                                    variant="outline"
+                                                    variant="ghost"
                                                     size="icon"
                                                     :disabled="deleteAccountDisabled"
                                                     aria-label="删除账户"
-                                                    class="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                    class="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                                     data-testid="account-profile-delete-button"
                                                     @click="deleteAccount"
                                                 >
@@ -1377,6 +1401,7 @@ onMounted(loadAccounts);
                             </div>
                             <div class="flex shrink-0 items-center gap-2">
                                 <TooltipButton
+                                    v-if="drawerMode === 'create'"
                                     variant="outline"
                                     size="icon"
                                     label="取消"
@@ -1540,5 +1565,9 @@ onMounted(loadAccounts);
 .account-drawer-enter-from > button,
 .account-drawer-leave-to > button {
     opacity: 0;
+}
+
+.account-detail-tabs-list :deep(.hexlm-tabs-indicator) {
+    inset-block-start: 0.5rem;
 }
 </style>
