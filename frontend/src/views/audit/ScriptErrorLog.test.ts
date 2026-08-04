@@ -283,7 +283,13 @@ describe('ScriptErrorLog', () => {
     expect(wrapper.find('[data-testid="script-error-module-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="script-error-message-tooltip-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="script-error-client-tooltip-1"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="script-error-page"]').classes()).toEqual(expect.arrayContaining(['p-3', 'md:p-4']))
+    expect(wrapper.get('[data-testid="script-error-page"]').classes()).toEqual(
+      expect.arrayContaining(['overflow-hidden', 'p-3', 'md:p-4'])
+    )
+    expect(wrapper.get('[data-testid="script-error-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="script-error-content"]').classes()).toContain('space-y-3')
   })
 
   it('renders compact mobile error cards with a single expanded detail', async () => {

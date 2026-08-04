@@ -301,8 +301,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div :ref="scriptErrorScrollbarAlignment.setScrollContainer" data-testid="script-error-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-    <div :ref="scriptErrorScrollbarAlignment.setContentContainer" data-testid="script-error-content" class="space-y-3 md:space-y-4">
+  <div data-testid="script-error-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>
       <Button variant="outline" size="sm" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportLogs" :disabled="!hasActiveApp || logs.length === 0 || exporting">
         <Download class="w-3.5 h-3.5 mr-1.5" />
@@ -376,6 +375,12 @@ onMounted(async () => {
       </div>
     </div>
 
+    <div
+      :ref="scriptErrorScrollbarAlignment.setScrollContainer"
+      data-testid="script-error-list-scroll"
+      class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+    >
+    <div :ref="scriptErrorScrollbarAlignment.setContentContainer" data-testid="script-error-content" class="space-y-3 md:space-y-4">
     <StaleDataAlert
       v-if="loadError && logs.length > 0"
       title="当前显示的是上次成功加载的脚本错误日志"
@@ -605,6 +610,9 @@ onMounted(async () => {
       </div>
     </Card>
 
+    </div>
+    </div>
+
     <Dialog :open="detailDialogOpen" @update:open="detailDialogOpen = $event">
       <DialogContent class="max-w-3xl sm:max-w-[760px] sm:gap-3 sm:px-7 sm:py-4 sm:max-h-[calc(100vh-4rem)]">
         <DialogHeader class="sm:border-b sm:pb-3">
@@ -760,6 +768,5 @@ onMounted(async () => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    </div>
   </div>
 </template>
