@@ -585,8 +585,7 @@ onUnmounted(() => {
     />
 
     <!-- 正常内容 -->
-    <div v-else :ref="cloudPushScrollbarAlignment.setScrollContainer" data-testid="cloud-push-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="cloudPushScrollbarAlignment.setContentContainer" data-testid="cloud-push-content" class="space-y-3 md:space-y-4">
+    <div v-else data-testid="cloud-push-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮到 Tabs 右侧 -->
         <Teleport to="#page-header-actions">
@@ -693,6 +692,12 @@ onUnmounted(() => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="cloudPushScrollbarAlignment.setScrollContainer"
+            data-testid="cloud-push-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="cloudPushScrollbarAlignment.setContentContainer" data-testid="cloud-push-content" class="space-y-3 md:space-y-4">
         <ListLoadingState v-if="loading" />
 
         <ListEmptyState v-else-if="!appStore.currentAppId" :icon="Bell" message="暂无推送记录，请先创建应用" compact />
@@ -951,6 +956,7 @@ onUnmounted(() => {
 
         <!-- 空状态 -->
         <ListEmptyState v-else :icon="Bell" message="暂无推送记录" compact />
+        </div>
     </div>
 
     <!-- 新建推送弹窗 -->
