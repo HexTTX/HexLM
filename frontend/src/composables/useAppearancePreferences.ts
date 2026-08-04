@@ -1,5 +1,5 @@
 import { computed, getCurrentInstance, onUnmounted, readonly, ref, type MaybeRefOrGetter, toValue, type Ref } from 'vue'
-import type { AppearancePreferences, BackgroundSource } from '@/types/appearance'
+import type { AppearanceFontOption, AppearancePreferences, BackgroundSource } from '@/types/appearance'
 import {
   APPEARANCE_FONT_OPTIONS,
   DEFAULT_APPEARANCE_PREFERENCES,
@@ -16,6 +16,7 @@ const MIN_PANEL_OPACITY = 0.6
 const MAX_PANEL_OPACITY = 1
 const MIN_BLUR_INTENSITY = 0
 const MAX_BLUR_INTENSITY = 24
+const FONT_STYLESHEET_ATTRIBUTE = 'data-appearance-font-stylesheet'
 
 export { APPEARANCE_FONT_OPTIONS, DEFAULT_APPEARANCE_PREFERENCES }
 export type { AppearancePreferences, BackgroundSource }
@@ -87,9 +88,24 @@ function readStoredPreferences(surface: ThemeSurface): AppearancePreferences {
   }
 }
 
-function fontCssValue(fontFamily: string): string {
-  return APPEARANCE_FONT_OPTIONS.find(option => option.id === fontFamily)?.cssValue
-    ?? APPEARANCE_FONT_OPTIONS[0]!.cssValue
+function fontOption(fontFamily: string): AppearanceFontOption {
+  return APPEARANCE_FONT_OPTIONS.find(option => option.id === fontFamily)
+    ?? APPEARANCE_FONT_OPTIONS[0]!
+}
+
+function ensureRemoteFontStylesheet(option: AppearanceFontOption): void {
+  if (typeof document === 'undefined' || !option.cdnStylesheetUrl) return
+
+  const existing = document.head.querySelector<HTMLLinkElement>(
+    `link[${FONT_STYLESHEET_ATTRIBUTE}="${option.id}"]`,
+  )
+  if (existing) return
+
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = option.cdnStylesheetUrl
+  link.setAttribute(FONT_STYLESHEET_ATTRIBUTE, option.id)
+  document.head.append(link)
 }
 
 function applyPreferencesToDocument(preferences: AppearancePreferences): void {
@@ -98,7 +114,9 @@ function applyPreferencesToDocument(preferences: AppearancePreferences): void {
   const style = document.documentElement.style
   style.setProperty('--surface-opacity', String(preferences.panelOpacity))
   style.setProperty('--surface-blur', `${preferences.blurIntensity}px`)
-  style.setProperty('--appearance-font-family', fontCssValue(preferences.fontFamily))
+  const selectedFont = fontOption(preferences.fontFamily)
+  style.setProperty('--appearance-font-family', selectedFont.cssValue)
+  ensureRemoteFontStylesheet(selectedFont)
 }
 
 function setDocumentBackgroundImage(value: string | null): void {

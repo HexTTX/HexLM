@@ -6,6 +6,9 @@ export default {
     "./src/**/*.{vue,js,ts,jsx,tsx}",
   ],
   theme: {
+    fontFamily: {
+      sans: ['var(--appearance-font-family)'],
+    },
   	extend: {
   		borderRadius: {
   			lg: 'var(--radius)',

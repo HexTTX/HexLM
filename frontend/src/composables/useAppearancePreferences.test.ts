@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  APPEARANCE_FONT_OPTIONS,
   DEFAULT_APPEARANCE_PREFERENCES,
   normalizeAppearancePreferences,
   useAppearancePreferences,
@@ -26,6 +27,8 @@ describe('useAppearancePreferences', () => {
     localStorage.clear()
     document.documentElement.removeAttribute('style')
     document.documentElement.removeAttribute('data-appearance-background')
+    document.head.querySelectorAll('link[data-appearance-font-stylesheet]').forEach(link => link.remove())
+    Reflect.deleteProperty(document, 'fonts')
     images = []
     vi.stubGlobal('Image', class extends DeferredImage {
       constructor() {
@@ -36,6 +39,7 @@ describe('useAppearancePreferences', () => {
   })
 
   afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts')
     vi.unstubAllGlobals()
   })
 
@@ -46,6 +50,16 @@ describe('useAppearancePreferences', () => {
       panelOpacity: 1,
       blurIntensity: 0,
     })
+  })
+
+  it('provides the requested system font families with safe fallbacks', () => {
+    expect(APPEARANCE_FONT_OPTIONS).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'system', label: 'System UI' }),
+      expect.objectContaining({ id: 'mi-sans', label: 'MiSans', cssValue: expect.stringContaining('MiSans') }),
+      expect.objectContaining({ id: 'sarasa-ui', label: 'Sarasa UI', cssValue: expect.stringContaining('Sarasa UI') }),
+      expect.objectContaining({ id: 'pingfang', label: 'PingFang', cssValue: expect.stringContaining('PingFang') }),
+      expect.objectContaining({ id: 'fira-sans', label: 'Fira Sans', cssValue: expect.stringContaining('Fira Sans') }),
+    ]))
   })
 
   it('normalizes unsafe opacity and blur values', () => {
@@ -85,6 +99,34 @@ describe('useAppearancePreferences', () => {
     expect(document.documentElement.style.getPropertyValue('--surface-opacity')).toBe('0.7')
     expect(document.documentElement.style.getPropertyValue('--surface-blur')).toBe('12px')
     expect(document.documentElement.style.getPropertyValue('--appearance-font-family')).toContain('Inter')
+  })
+
+  it('loads a selected missing font stylesheet once and includes its CDN family fallback', () => {
+    const preferences = useAppearancePreferences('admin')
+
+    preferences.setFontFamily('mi-sans')
+    preferences.setFontFamily('mi-sans')
+
+    const stylesheets = document.head.querySelectorAll<HTMLLinkElement>(
+      'link[data-appearance-font-stylesheet="mi-sans"]',
+    )
+    expect(stylesheets).toHaveLength(1)
+    expect(stylesheets[0]!.href).toBe('https://unpkg.com/subsetted-fonts@1.0.4/MiSans-VF/MiSans-VF.css')
+    expect(document.documentElement.style.getPropertyValue('--appearance-font-family')).toContain('MiSans-VF')
+  })
+
+  it('loads the CDN stylesheet without relying on the browser font availability check', () => {
+    const check = vi.fn(() => true)
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { check },
+    })
+    const preferences = useAppearancePreferences('admin')
+
+    preferences.setFontFamily('mi-sans')
+
+    expect(check).not.toHaveBeenCalled()
+    expect(document.head.querySelector('link[data-appearance-font-stylesheet="mi-sans"]')).not.toBeNull()
   })
 
   it('reveals a restored remote background only after its image loads', async () => {

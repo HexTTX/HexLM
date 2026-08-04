@@ -18,13 +18,38 @@ export interface AppearanceFontOption {
   id: string
   label: string
   cssValue: string
+  cdnStylesheetUrl?: string
 }
 
 export const APPEARANCE_FONT_OPTIONS: AppearanceFontOption[] = [
   {
     id: 'system',
-    label: '系统默认',
-    cssValue: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    label: 'System UI',
+    cssValue: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, sans-serif',
+  },
+  {
+    id: 'mi-sans',
+    label: 'MiSans',
+    cssValue: '"MiSans", "MiSans VF", "MiSans-VF", system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    cdnStylesheetUrl: 'https://unpkg.com/subsetted-fonts@1.0.4/MiSans-VF/MiSans-VF.css',
+  },
+  {
+    id: 'sarasa-ui',
+    label: 'Sarasa UI',
+    cssValue: '"Sarasa UI SC", "Sarasa UI", "SarasaUiSC-Regular", system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    cdnStylesheetUrl: 'https://unpkg.com/subsetted-fonts@1.0.4/SarasaUiSC-Regular/SarasaUiSC-Regular.css',
+  },
+  {
+    id: 'pingfang',
+    label: 'PingFang',
+    cssValue: '"PingFang SC", "PingFang TC", "PingFang HK", "PingFangSC-Regular", system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    cdnStylesheetUrl: 'https://unpkg.com/subsetted-fonts@1.0.4/PingFangSC-Regular/PingFangSC-Regular.css',
+  },
+  {
+    id: 'fira-sans',
+    label: 'Fira Sans',
+    cssValue: '"Fira Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
+    cdnStylesheetUrl: 'https://unpkg.com/@fontsource/fira-sans@5.2.7/400.css',
   },
   {
     id: 'inter',
