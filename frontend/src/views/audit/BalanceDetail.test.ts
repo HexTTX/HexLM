@@ -233,6 +233,11 @@ describe('BalanceDetail', () => {
     expect(wrapper.text()).toContain('违规扣除')
     expect(searchInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="balance-type-filter-tabs"]').classes()).toContain('app-control-panel')
+    expect(wrapper.get('[data-testid="balance-detail-page"]').classes()).toContain('overflow-hidden')
+    expect(wrapper.get('[data-testid="balance-detail-list-scroll"]').classes()).toEqual(
+      expect.arrayContaining(['-mx-3', 'overflow-y-auto', 'px-3', 'md:-mx-4', 'md:px-4'])
+    )
+    expect(wrapper.get('[data-testid="balance-detail-content"]').classes()).toContain('space-y-3')
     expect(wrapper.findAll('th').every(header => header.attributes('scope') === 'col')).toBe(true)
   })
 

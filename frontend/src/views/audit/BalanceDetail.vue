@@ -228,8 +228,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div :ref="balanceDetailScrollbarAlignment.setScrollContainer" data-testid="balance-detail-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="balanceDetailScrollbarAlignment.setContentContainer" data-testid="balance-detail-content" class="space-y-3 md:space-y-4">
+    <div data-testid="balance-detail-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：导出和灯泡 -->
         <Teleport to="#page-header-actions" defer>
@@ -264,6 +263,8 @@ onMounted(() => {
             />
         </div>
 
+        <div :ref="balanceDetailScrollbarAlignment.setScrollContainer" data-testid="balance-detail-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+        <div :ref="balanceDetailScrollbarAlignment.setContentContainer" data-testid="balance-detail-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && records.length > 0"
             :title="`当前显示的是上次成功加载的${isAgent ? '余额记录' : '余额明细'}`"
@@ -358,6 +359,8 @@ onMounted(() => {
                 </div>
             </CardContent>
         </Card>
+        </div>
+        </div>
 
         <!-- 帮助弹窗 -->
         <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
@@ -392,6 +395,5 @@ onMounted(() => {
                 </div>
         </DialogContent>
         </Dialog>
-        </div>
     </div>
 </template>
