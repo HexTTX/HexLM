@@ -330,8 +330,7 @@ onUnmounted(() => {
         @configure="goToAppConfig"
     />
 
-    <div v-else :ref="ledgerScrollbarAlignment.setScrollContainer" data-testid="agent-ledger-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
-        <div :ref="ledgerScrollbarAlignment.setContentContainer" data-testid="agent-ledger-content" class="space-y-3 md:space-y-4">
+    <div v-else data-testid="agent-ledger-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
         <Teleport to="#page-header-actions" defer>
             <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
@@ -406,6 +405,8 @@ onUnmounted(() => {
             </template>
         </ListSearchToolbar>
 
+        <div :ref="ledgerScrollbarAlignment.setScrollContainer" data-testid="agent-ledger-list-scroll" class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4">
+        <div :ref="ledgerScrollbarAlignment.setContentContainer" data-testid="agent-ledger-content" class="space-y-3 md:space-y-4">
         <StaleDataAlert
             v-if="loadError && records.length > 0"
             title="当前显示的是上次成功加载的代理流水"
@@ -442,6 +443,8 @@ onUnmounted(() => {
             message="暂无代理流水，当前筛选条件下没有代理商资金变动记录"
             compact
         />
+        </div>
+        </div>
         <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">
             <DialogContent class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
                 <DialogHeader>
@@ -474,6 +477,5 @@ onUnmounted(() => {
                 </div>
             </DialogContent>
         </Dialog>
-        </div>
     </div>
 </template>
