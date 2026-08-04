@@ -735,7 +735,9 @@ describe('DashboardOverview', () => {
     setUser('admin')
     const wrapper = await mountDashboard()
 
-    await buttonByText(wrapper, '配置').trigger('click')
+    const configButton = buttonByText(wrapper, '配置')
+    expect(configButton.classes()).not.toContain('app-control-panel')
+    await configButton.trigger('click')
     await buttonByText(wrapper, '管理').trigger('click')
     await buttonByText(wrapper, '公告').trigger('click')
 
