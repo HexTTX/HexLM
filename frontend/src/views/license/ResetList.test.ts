@@ -204,9 +204,18 @@ describe('ResetList', () => {
     expect(wrapper.text()).toContain('New Laptop')
     expect(wrapper.text()).toContain('设备损坏')
     expect(wrapper.get('[data-testid="reset-list-page"]').classes()).toEqual(expect.arrayContaining([
+      'overflow-hidden',
       'p-3',
       'md:p-4'
     ]))
+    expect(wrapper.get('[data-testid="reset-list-list-scroll"]').classes()).toEqual(expect.arrayContaining([
+      '-mx-3',
+      'overflow-y-auto',
+      'px-3',
+      'md:-mx-4',
+      'md:px-4'
+    ]))
+    expect(wrapper.get('[data-testid="reset-list-content"]').classes()).toContain('space-y-3')
   })
 
   it('reloads reset requests with keyword and status filters', async () => {

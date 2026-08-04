@@ -37,9 +37,11 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import { useAppStore } from '@/stores/app';
 import { getErrorMessage } from '@/utils/errors';
+import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 
 const toast = useToast();
 const appStore = useAppStore();
+const resetListScrollbarAlignment = useScrollbarContentAlignment();
 
 interface ResetRequest {
     id: number;
@@ -253,7 +255,7 @@ const showHelp = () => {
 </script>
 
 <template>
-    <div data-testid="reset-list-page" class="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 animate-in fade-in duration-300">
+    <div data-testid="reset-list-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- 页面头部：刷新 -->
         <Teleport to="#page-header-actions" defer>
@@ -316,6 +318,12 @@ const showHelp = () => {
             </template>
         </ListSearchToolbar>
 
+        <div
+            :ref="resetListScrollbarAlignment.setScrollContainer"
+            data-testid="reset-list-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
+        <div :ref="resetListScrollbarAlignment.setContentContainer" data-testid="reset-list-content" class="space-y-3 md:space-y-4">
         <ListLoadingState v-if="loading" />
 
         <ListEmptyState v-else-if="!appStore.currentAppId" :icon="RefreshCw" message="暂无换机申请，请先创建应用" />
@@ -402,6 +410,8 @@ const showHelp = () => {
 
         <!-- 空状态 -->
         <ListEmptyState v-else :icon="RefreshCw" message="暂无换机申请" />
+        </div>
+        </div>
     </div>
 
     <!-- 详情弹窗 -->
