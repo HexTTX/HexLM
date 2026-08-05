@@ -189,12 +189,15 @@ describe('SessionMonitor', () => {
     setupCurrentApp('app-1')
     const wrapper = await mountSessionMonitor()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1')
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     expect(wrapper.text()).toContain('alpha')
     expect(wrapper.text()).toContain('Windows PC')
     expect(wrapper.text()).toContain('上海')
@@ -355,35 +358,38 @@ describe('SessionMonitor', () => {
     await searchInput(wrapper).setValue('alpha')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1',
         keyword: 'alpha'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
 
     await wrapper.get('[data-testid="session-status-filter-chip-offline"]').trigger('mousedown', { button: 0, ctrlKey: false })
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenLastCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1',
         status: 'offline',
         keyword: 'alpha'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
 
     mockedApiGet.mockClear()
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1',
         status: 'offline',
         keyword: 'alpha'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     expect(toast.success).toHaveBeenCalledWith('离线会话已刷新')
   })
 
@@ -553,11 +559,12 @@ describe('SessionMonitor', () => {
 
     expect(mockedApiPost).toHaveBeenCalledWith('/sessions/session-1/kick')
     expect(toast.success).toHaveBeenCalledWith('已踢出用户 alpha')
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
   })
 
   it('shows error and does not reload when kicking a session fails', async () => {
@@ -644,12 +651,41 @@ describe('SessionMonitor', () => {
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     expect(toast.success).toHaveBeenCalledWith('会话已刷新')
+  })
+
+  it('aborts an in-flight sessions request silently when the monitor unmounts', async () => {
+    setupCurrentApp('app-1')
+    let rejectSessions!: (reason?: unknown) => void
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps/app-1') {
+        return Promise.resolve({ data: { bind_device: true } })
+      }
+      if (url === 'sessions') {
+        return new Promise((_, reject) => {
+          rejectSessions = reject
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountSessionMonitor()
+    const sessionsCall = mockedApiGet.mock.calls.find(([url]) => url === 'sessions')
+    const signal = (sessionsCall?.[1] as { signal?: AbortSignal } | undefined)?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+
+    wrapper.unmount()
+    expect(signal?.aborted).toBe(true)
+
+    rejectSessions({ code: 'ERR_CANCELED' })
+    await flushPromises()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('keeps cached sessions and shows stale alert when refresh fails', async () => {
@@ -692,12 +728,15 @@ describe('SessionMonitor', () => {
     appStore.setCurrentApp('app-2')
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-2')
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-2', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-2'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
   })
 
   it('auto refreshes sessions every minute', async () => {
@@ -708,10 +747,11 @@ describe('SessionMonitor', () => {
     vi.advanceTimersByTime(60000)
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('sessions', {
+    expect(mockedApiGet).toHaveBeenCalledWith('sessions', expect.objectContaining({
       params: {
         app_id: 'app-1'
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
   })
 })

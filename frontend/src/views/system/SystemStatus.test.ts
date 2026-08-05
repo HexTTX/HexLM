@@ -203,8 +203,12 @@ describe('SystemStatus', () => {
       'md:inline-flex',
       'md:w-auto'
     ]))
-    expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics')
-    expect(mockedApiGet).toHaveBeenCalledWith('/system/services')
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/services', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')
     expect(wrapper.text()).toContain('性能下降')
     expect(wrapper.text()).toContain('服务状态')
@@ -306,9 +310,37 @@ describe('SystemStatus', () => {
 
     const wrapper = await mountSystemStatus()
 
-    expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
+    expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', expect.objectContaining({
+      timeout: 5000,
+      signal: expect.any(AbortSignal)
+    }))
     expect(userStore.user?.email).toBe('legacy@example.test')
     expect(wrapper.get('[data-testid="mobile-status-account-card"]').text()).toContain('legacy@example.test')
+  })
+
+  it('aborts profile hydration and ignores its late response after unmount', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('legacy-token', {
+      id: 'legacy-user',
+      username: 'legacy-user',
+      role: 'admin'
+    })
+    let resolveProfile!: (value: { data: { username: string; email: string } }) => void
+    mockedAuthGet.mockReturnValue(new Promise(resolve => {
+      resolveProfile = resolve
+    }))
+
+    const wrapper = await mountSystemStatus()
+    const profileCall = mockedAuthGet.mock.calls[0]
+    const signal = (profileCall?.[1] as { signal?: AbortSignal } | undefined)?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+
+    wrapper.unmount()
+    expect(signal?.aborted).toBe(true)
+
+    resolveProfile({ data: { username: 'late-user', email: 'late@example.test' } })
+    await flushPromises()
+    expect(userStore.user?.email).toBeUndefined()
   })
 
   it('opens the current profile and clears mobile session when logout remains pending', async () => {
@@ -336,7 +368,9 @@ describe('SystemStatus', () => {
     setupUser('agent')
     const wrapper = await mountSystemStatus()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/agent/system/services')
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/system/services', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
     expect(mockedApiGet).not.toHaveBeenCalledWith('/agent/system/metrics')
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')
     expect(wrapper.text()).toContain('服务状态')
@@ -355,8 +389,12 @@ describe('SystemStatus', () => {
     teleportedButtonByText('刷新').click()
     await flushPromises()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics')
-    expect(mockedApiGet).toHaveBeenCalledWith('/system/services')
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/metrics', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
+    expect(mockedApiGet).toHaveBeenCalledWith('/system/services', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
     expect(mockedApiGet).not.toHaveBeenCalledWith('system/security')
     expect(toast.show).toHaveBeenCalledWith('数据已刷新', 'blue')
 

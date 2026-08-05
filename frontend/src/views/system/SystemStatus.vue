@@ -148,6 +148,12 @@ const loadingServices = ref(false);
 const metricsLoadError = ref('');
 const servicesLoadError = ref('');
 const isRefreshing = ref(false);
+let metricsRequestController: AbortController | null = null;
+let servicesRequestController: AbortController | null = null;
+let profileRequestController: AbortController | null = null;
+let componentActive = true;
+
+const isRequestCanceled = (error: unknown, signal: AbortSignal) => signal.aborted || (error as { code?: string } | null)?.code === 'ERR_CANCELED';
 // 刷新模式配置
 import type { ToastType } from '@/composables/useToast';
 
@@ -202,14 +208,21 @@ const apiBase = computed(() => isAgent.value ? '/agent/system' : '/system');
 const hydrateCurrentUserEmail = async () => {
     if (!userStore.user || userStore.user.email) return;
 
+    profileRequestController?.abort();
+    const requestController = new AbortController();
+    profileRequestController = requestController;
     try {
-        const res = await authApi.get('/auth/me', { timeout: 5000 });
+        const res = await authApi.get('/auth/me', { timeout: 5000, signal: requestController.signal });
+        if (!componentActive || requestController.signal.aborted) return;
         userStore.updateUser({
             username: res.data.username,
             email: res.data.email || '',
         });
     } catch (error) {
+        if (!componentActive || isRequestCanceled(error, requestController.signal)) return;
         console.error('Failed to hydrate current user profile:', error);
+    } finally {
+        if (profileRequestController === requestController) profileRequestController = null;
     }
 };
 
@@ -241,9 +254,13 @@ const loadMetrics = async (): Promise<boolean> => {
         return true;
     }
 
+    metricsRequestController?.abort();
+    const requestController = new AbortController();
+    metricsRequestController = requestController;
     loadingMetrics.value = true;
     try {
-        const res = await api.get<MetricsResponse>(`${apiBase.value}/metrics`);
+        const res = await api.get<MetricsResponse>(`${apiBase.value}/metrics`, { signal: requestController.signal });
+        if (!componentActive || requestController.signal.aborted) return false;
         if (res.data.metrics) {
             metrics.value = res.data.metrics.map((m) => ({
                 ...m,
@@ -255,19 +272,27 @@ const loadMetrics = async (): Promise<boolean> => {
         lastUpdated.value = new Date();
         return true;
     } catch (err) {
+        if (!componentActive || isRequestCanceled(err, requestController.signal)) return false;
         metricsLoadError.value = '系统指标刷新失败，请稍后重试';
         console.error('加载系统指标失败', err);
         return false;
     } finally {
-        loadingMetrics.value = false;
+        if (metricsRequestController === requestController) {
+            metricsRequestController = null;
+            loadingMetrics.value = false;
+        }
     }
 };
 
 // 加载服务状态（低频）
 const loadServices = async (): Promise<boolean> => {
+    servicesRequestController?.abort();
+    const requestController = new AbortController();
+    servicesRequestController = requestController;
     loadingServices.value = true;
     try {
-        const res = await api.get<ServicesResponse>(`${apiBase.value}/services`);
+        const res = await api.get<ServicesResponse>(`${apiBase.value}/services`, { signal: requestController.signal });
+        if (!componentActive || requestController.signal.aborted) return false;
         if (res.data.services) {
             services.value = res.data.services.map((s) => ({
                 ...s,
@@ -283,21 +308,27 @@ const loadServices = async (): Promise<boolean> => {
         lastUpdated.value = new Date();
         return true;
     } catch (err) {
+        if (!componentActive || isRequestCanceled(err, requestController.signal)) return false;
         servicesLoadError.value = '服务状态刷新失败，请稍后重试';
         console.error('加载服务状态失败', err);
         return false;
     } finally {
-        loadingServices.value = false;
+        if (servicesRequestController === requestController) {
+            servicesRequestController = null;
+            loadingServices.value = false;
+        }
     }
 };
 
 // 手动刷新全部
 const refreshAll = async () => {
+    if (!componentActive) return;
     isRefreshing.value = true;
     try {
         const requests = [loadServices()];
         if (!isAgent.value) requests.unshift(loadMetrics());
         const results = await Promise.all(requests);
+        if (!componentActive) return;
         const successCount = results.filter(Boolean).length;
 
         if (successCount === results.length) {
@@ -310,7 +341,7 @@ const refreshAll = async () => {
     } catch {
         toast.error('刷新失败，请重试');
     } finally {
-        isRefreshing.value = false;
+        if (componentActive) isRefreshing.value = false;
     }
 };
 
@@ -379,6 +410,7 @@ const servicesTimer = ref<number | null>(null);
 
 // 启动定时器
 const startTimers = () => {
+    if (!componentActive) return;
     // 先清除旧的
     stopTimers();
 
@@ -435,6 +467,7 @@ onMounted(async () => {
     const initialLoads = [loadServices(), hydrateCurrentUserEmail()];
     if (!isAgent.value) initialLoads.unshift(loadMetrics());
     await Promise.all(initialLoads);
+    if (!componentActive) return;
     // 启动定时器
     startTimers();
     // 初始化状态显示
@@ -442,6 +475,13 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    metricsRequestController?.abort();
+    servicesRequestController?.abort();
+    profileRequestController?.abort();
+    metricsRequestController = null;
+    servicesRequestController = null;
+    profileRequestController = null;
+    componentActive = false;
     stopTimers();
 });
 </script>

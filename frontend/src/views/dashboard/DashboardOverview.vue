@@ -69,6 +69,12 @@ let appsRequestSeq = 0;
 let trendsRequestSeq = 0;
 let regionRequestSeq = 0;
 let userStatsRequestSeq = 0;
+let appsRequestController: AbortController | null = null;
+let trendsRequestController: AbortController | null = null;
+let regionRequestController: AbortController | null = null;
+let userStatsRequestController: AbortController | null = null;
+
+const isRequestCanceled = (error: unknown, signal: AbortSignal) => signal.aborted || (error as { code?: string } | null)?.code === 'ERR_CANCELED';
 
 const isLatestRequest = (requestSeq: number, currentSeq: number) => componentActive && requestSeq === currentSeq;
 
@@ -87,18 +93,23 @@ const getRegisterMap = async () => {
 
 const fetchApps = async () => {
     const requestSeq = ++appsRequestSeq;
+    appsRequestController?.abort();
+    const requestController = new AbortController();
+    appsRequestController = requestController;
     loading.value = true;
     try {
-        const res = await api.get(`${apiBase.value}/apps`);
+        const res = await api.get(`${apiBase.value}/apps`, { signal: requestController.signal });
         if (!isLatestRequest(requestSeq, appsRequestSeq)) return;
         apps.value = res?.data || [];
     } catch (error) {
+        if (isRequestCanceled(error, requestController.signal)) return;
         if (!isLatestRequest(requestSeq, appsRequestSeq)) return;
         console.error('Failed to fetch apps', error);
     } finally {
         if (isLatestRequest(requestSeq, appsRequestSeq)) {
             loading.value = false;
         }
+        if (appsRequestController === requestController) appsRequestController = null;
     }
 };
 
@@ -120,6 +131,16 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    appsRequestController?.abort();
+    trendsRequestController?.abort();
+    regionRequestController?.abort();
+    userStatsRequestController?.abort();
+    geoMapRequestController?.abort();
+    appsRequestController = null;
+    trendsRequestController = null;
+    regionRequestController = null;
+    userStatsRequestController = null;
+    geoMapRequestController = null;
     componentActive = false;
     appsRequestSeq += 1;
     trendsRequestSeq += 1;
@@ -276,15 +297,21 @@ const checkedAppIdsArray = computed(() => [...checkedAppIds.value].filter(id => 
 
 const fetchTrends = async () => {
     if (checkedAppIdsArray.value.length === 0) {
+        trendsRequestController?.abort();
+        trendsRequestController = null;
         trendsRequestSeq += 1;
         trendPoints.value = [];
         trendLoading.value = false;
         return;
     }
     const requestSeq = ++trendsRequestSeq;
+    trendsRequestController?.abort();
+    const requestController = new AbortController();
+    trendsRequestController = requestController;
     trendLoading.value = true;
     try {
         const res = await api.get(`${apiBase.value}/dashboard/trends`, {
+            signal: requestController.signal,
             params: {
                 app_ids: checkedAppIdsArray.value.join(','),
                 period: selectedPeriod.value
@@ -294,6 +321,7 @@ const fetchTrends = async () => {
         const pts = res?.data?.points || [];
         trendPoints.value = pts;
     } catch (error) {
+        if (isRequestCanceled(error, requestController.signal)) return;
         if (!isLatestRequest(requestSeq, trendsRequestSeq)) return;
         console.error('Failed to fetch trends', error);
         trendPoints.value = [];
@@ -301,6 +329,7 @@ const fetchTrends = async () => {
         if (isLatestRequest(requestSeq, trendsRequestSeq)) {
             trendLoading.value = false;
         }
+        if (trendsRequestController === requestController) trendsRequestController = null;
     }
 };
 
@@ -414,15 +443,21 @@ const userStatsLoading = ref(false);
 
 const fetchRegionDistribution = async () => {
     if (checkedAppIdsArray.value.length === 0) {
+        regionRequestController?.abort();
+        regionRequestController = null;
         regionRequestSeq += 1;
         regionData.value = { regions: [], total: 0 };
         regionLoading.value = false;
         return;
     }
     const requestSeq = ++regionRequestSeq;
+    regionRequestController?.abort();
+    const requestController = new AbortController();
+    regionRequestController = requestController;
     regionLoading.value = true;
     try {
         const res = await api.get(`${apiBase.value}/dashboard/region-distribution`, {
+            signal: requestController.signal,
             params: {
                 app_ids: checkedAppIdsArray.value.join(','),
                 period: selectedPeriod.value,
@@ -433,27 +468,35 @@ const fetchRegionDistribution = async () => {
         const rd = res?.data?.regions ? res.data : { regions: [], total: 0 };
         regionData.value = rd;
         loadCurrentMapWhenNeeded();
-    } catch {
+    } catch (error) {
+        if (isRequestCanceled(error, requestController.signal)) return;
         if (!isLatestRequest(requestSeq, regionRequestSeq)) return;
         regionData.value = { regions: [], total: 0 };
     } finally {
         if (isLatestRequest(requestSeq, regionRequestSeq)) {
             regionLoading.value = false;
         }
+        if (regionRequestController === requestController) regionRequestController = null;
     }
 };
 
 const fetchUserStats = async () => {
     if (checkedAppIdsArray.value.length === 0) {
+        userStatsRequestController?.abort();
+        userStatsRequestController = null;
         userStatsRequestSeq += 1;
         userStats.value = { total_users: 0, active_users: 0, new_users: 0, online_users: 0 };
         userStatsLoading.value = false;
         return;
     }
     const requestSeq = ++userStatsRequestSeq;
+    userStatsRequestController?.abort();
+    const requestController = new AbortController();
+    userStatsRequestController = requestController;
     userStatsLoading.value = true;
     try {
         const res = await api.get(`${apiBase.value}/dashboard/user-stats`, {
+            signal: requestController.signal,
             params: {
                 app_ids: checkedAppIdsArray.value.join(','),
                 period: selectedPeriod.value
@@ -468,13 +511,15 @@ const fetchUserStats = async () => {
             online_users: d?.online_users ?? 0
         };
         userStats.value = us;
-    } catch {
+    } catch (error) {
+        if (isRequestCanceled(error, requestController.signal)) return;
         if (!isLatestRequest(requestSeq, userStatsRequestSeq)) return;
         userStats.value = { total_users: 0, active_users: 0, new_users: 0, online_users: 0 };
     } finally {
         if (isLatestRequest(requestSeq, userStatsRequestSeq)) {
             userStatsLoading.value = false;
         }
+        if (userStatsRequestController === requestController) userStatsRequestController = null;
     }
 };
 
@@ -513,6 +558,7 @@ const mapLoading = ref(false);
 const mapReady = ref(false);
 const selectedProvince = ref<string | null>(null);
 let chinaMapLoadPromise: Promise<boolean> | null = null;
+let geoMapRequestController: AbortController | null = null;
 const BASE_MAP_RETRY_DELAY_MS = 1000;
 const BASE_MAP_MAX_RETRIES = 3;
 let baseMapRetryTimer: SafeTimeoutHandle | null = null;
@@ -546,18 +592,36 @@ interface GeoMapParams {
 }
 
 const fetchGeoJSON = async (params: GeoMapParams, retries = 2): Promise<GeoJsonData | null> => {
-    for (let i = 0; i <= retries; i++) {
-        try {
-            const res = await api.get(`${apiBase.value}/dashboard/geo-map`, { params });
-            return res.data as GeoJsonData;
-        } catch (error) {
-            const status = (error as { status?: number })?.status;
-            if (status === 404) return null;
-            if (i < retries) { await new Promise(r => setTimeout(r, 500)); continue; }
-            return null;
+    if (!componentActive) return null;
+    geoMapRequestController?.abort();
+    const requestController = new AbortController();
+    geoMapRequestController = requestController;
+    try {
+        for (let i = 0; i <= retries; i++) {
+            if (!componentActive || requestController.signal.aborted) return null;
+            try {
+                const res = await api.get(`${apiBase.value}/dashboard/geo-map`, {
+                    params,
+                    signal: requestController.signal
+                });
+                if (!componentActive || requestController.signal.aborted) return null;
+                return res.data as GeoJsonData;
+            } catch (error) {
+                if (!componentActive || isRequestCanceled(error, requestController.signal)) return null;
+                const status = (error as { status?: number; response?: { status?: number } })?.status
+                    ?? (error as { response?: { status?: number } })?.response?.status;
+                if (status === 404) return null;
+                if (i < retries) {
+                    await new Promise(r => setTimeout(r, 500));
+                    continue;
+                }
+                return null;
+            }
         }
+        return null;
+    } finally {
+        if (geoMapRequestController === requestController) geoMapRequestController = null;
     }
-    return null;
 };
 
 const featureNames = (data: GeoJsonData): string[] =>
@@ -566,10 +630,12 @@ const featureNames = (data: GeoJsonData): string[] =>
         .filter((name: string | undefined): name is string => !!name);
 
 const loadMap = async (name: string, adcode: number, full = false) => {
+    if (!componentActive) return false;
     if (registeredMapNames.has(name)) return true;
     const data = await fetchGeoJSON({ adcode, full });
-    if (!data) return false;
+    if (!data || !componentActive) return false;
     const registerMap = await getRegisterMap();
+    if (!componentActive) return false;
     registerMap(name, data as unknown as Parameters<EChartsRegisterMap>[1]);
     registeredMapNames.add(name);
     if (name.startsWith('province_')) {
@@ -645,6 +711,7 @@ const enToCnCountry: Record<string, string> = Object.fromEntries(
 );
 
 const loadWorldMap = async () => {
+    if (!componentActive) return false;
     if (registeredMapNames.has('world')) {
         worldMapReady.value = true;
         return true;
@@ -652,8 +719,9 @@ const loadWorldMap = async () => {
     mapLoading.value = true;
     try {
         const data = await fetchGeoJSON({ world: true });
-        if (!data) return false;
+        if (!data || !componentActive) return false;
         const registerMap = await getRegisterMap();
+        if (!componentActive) return false;
         registerMap('world', data as unknown as Parameters<EChartsRegisterMap>[1]);
         registeredMapNames.add('world');
         worldMapReady.value = true;
@@ -661,7 +729,7 @@ const loadWorldMap = async () => {
     } catch {
         return false;
     } finally {
-        mapLoading.value = false;
+        if (componentActive) mapLoading.value = false;
     }
 };
 
@@ -777,7 +845,7 @@ const displayRegions = computed(() => {
 });
 
 const handleRegionClick = async (name: string) => {
-    if (regionScope.value === 'international') return;
+    if (!componentActive || regionScope.value === 'international') return;
     if (selectedProvince.value) return;
     const adcode = provinceAdcodes[name];
     if (!adcode) return;
@@ -787,12 +855,12 @@ const handleRegionClick = async (name: string) => {
         const loaded = await loadMap(mapName, adcode, true) || await loadMap(mapName, adcode, false);
         if (loaded) selectedProvince.value = mapName;
     } finally {
-        mapLoading.value = false;
+        if (componentActive) mapLoading.value = false;
     }
 };
 
 const handleMapClick = async (params: { seriesType?: string; name?: string }) => {
-    if (params.seriesType !== 'map' || !params.name) return;
+    if (!componentActive || params.seriesType !== 'map' || !params.name) return;
     if (regionScope.value === 'international') return;
     if (selectedProvince.value) return;
 
@@ -807,23 +875,28 @@ const handleMapClick = async (params: { seriesType?: string; name?: string }) =>
             selectedProvince.value = mapName;
         }
     } finally {
-        mapLoading.value = false;
+        if (componentActive) mapLoading.value = false;
     }
 };
 
 const initChinaMap = async () => {
-    if (registeredMapNames.has('china')) { mapReady.value = true; return; }
+    if (!componentActive) return false;
+    if (registeredMapNames.has('china')) { mapReady.value = true; return true; }
     if (chinaMapLoadPromise) return chinaMapLoadPromise;
     mapLoading.value = true;
     chinaMapLoadPromise = (async () => {
         const data = await fetchGeoJSON({ adcode: 100000, full: true });
-        if (!data) { mapReady.value = false; return false; }
+        if (!data || !componentActive) {
+            if (componentActive) mapReady.value = false;
+            return false;
+        }
         if (data.features) {
             data.features = data.features.filter(f =>
                 f.properties?.name !== '南海诸岛'
             );
         }
         const registerMap = await getRegisterMap();
+        if (!componentActive) return false;
         registerMap('china', data as unknown as Parameters<EChartsRegisterMap>[1]);
         registeredMapNames.add('china');
         mapReady.value = true;
@@ -832,11 +905,11 @@ const initChinaMap = async () => {
     try {
         return await chinaMapLoadPromise;
     } catch {
-        mapReady.value = false;
+        if (componentActive) mapReady.value = false;
         return false;
     } finally {
         chinaMapLoadPromise = null;
-        mapLoading.value = false;
+        if (componentActive) mapLoading.value = false;
     }
 };
 
@@ -874,11 +947,12 @@ function scheduleBaseMapRetry(key: string) {
 
 async function loadCurrentMapWhenNeeded() {
     clearBaseMapRetry();
-    if (!shouldLoadBaseMap.value) return;
+    if (!componentActive || !shouldLoadBaseMap.value) return;
     const key = currentBaseMapKey();
     const loaded = regionScope.value === 'international'
         ? await loadWorldMap()
         : await initChinaMap();
+    if (!componentActive) return;
     if (loaded) {
         baseMapRetryKey = key;
         baseMapRetryAttempts = 0;

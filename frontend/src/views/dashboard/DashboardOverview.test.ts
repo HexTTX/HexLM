@@ -6,6 +6,7 @@ import DashboardOverview from './DashboardOverview.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+import { registerMap } from 'echarts/core'
 
 const push = vi.fn()
 const toast = {
@@ -73,6 +74,7 @@ const mockedApiGet = vi.mocked(api.get)
 const mockedApiPut = vi.mocked(api.put)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiDelete = vi.mocked(api.delete)
+const mockedRegisterMap = vi.mocked(registerMap)
 const mountedWrappers: Array<ReturnType<typeof mount>> = []
 
 const adminApps = [
@@ -248,7 +250,9 @@ describe('DashboardOverview', () => {
     setUser('admin')
     const wrapper = await mountDashboard()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
     expect(wrapper.text()).toContain('请求趋势')
     expect(wrapper.text()).toContain('应用列表')
     expect(wrapper.text()).toContain('Active App')
@@ -473,12 +477,13 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', expect.objectContaining({
       params: {
         adcode: 100000,
         full: true
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     expect(wrapper.text()).toContain('暂无数据')
     await waitForMapChart(wrapper)
     expect(hasMapChart(wrapper)).toBe(true)
@@ -517,12 +522,13 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', expect.objectContaining({
       params: {
         adcode: 100000,
         full: true
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     vi.useRealTimers()
   })
 
@@ -582,12 +588,13 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', expect.objectContaining({
       params: {
         adcode: 100000,
         full: true
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     vi.useRealTimers()
   })
 
@@ -732,12 +739,13 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', {
+    expect(mockedApiGet).toHaveBeenCalledWith('/dashboard/geo-map', expect.objectContaining({
       params: {
         adcode: 440000,
         full: true
-      }
-    })
+      },
+      signal: expect.any(AbortSignal)
+    }))
     expect(wrapper.text()).toContain('广州市')
     expect(wrapper.text()).toContain('深圳市')
     vi.useRealTimers()
@@ -800,7 +808,9 @@ describe('DashboardOverview', () => {
     })
     const wrapper = await mountDashboard()
 
-    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps')
+    expect(mockedApiGet).toHaveBeenCalledWith('/agent/apps', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
     expect(wrapper.text()).toContain('Active App')
     expect(wrapper.text()).not.toContain('添加应用')
     expect(wrapper.text()).not.toContain('公告')
@@ -1216,7 +1226,9 @@ describe('DashboardOverview', () => {
     await flushPromises()
 
     expect(toast.error).toHaveBeenCalledWith('保存排序失败')
-    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps', expect.objectContaining({
+      signal: expect.any(AbortSignal)
+    }))
   })
 
   it('displays no-check message when all apps unchecked', async () => {
@@ -1272,6 +1284,44 @@ describe('DashboardOverview', () => {
     expect(mapChartOption(wrapper).series[0].itemStyle.areaColor).toBe('hsl(220, 12%, 18%)')
     expect(mapChartOption(wrapper).visualMap.inRange.color).toEqual(['hsl(220, 12%, 18%)', 'hsl(160, 84%, 35%)'])
     expect(mapChartOption(wrapper).series[0].emphasis.itemStyle.areaColor).toBe('hsl(160, 84%, 35%)')
+    vi.useRealTimers()
+  })
+
+  it('aborts an in-flight geo map request when the dashboard unmounts', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    const geoResponse = deferred<{ data: typeof chinaGeoData }>()
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return geoResponse.promise
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({ data: { regions: [], total: 0 } })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/user-stats')) {
+        return Promise.resolve({ data: { total_users: 0, active_users: 0, new_users: 0, online_users: 0 } })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    const geoCall = mockedApiGet.mock.calls.find(([url]) => typeof url === 'string' && url.includes('/dashboard/geo-map'))
+    const signal = (geoCall?.[1] as { signal?: AbortSignal } | undefined)?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
+
+    wrapper.unmount()
+    expect(signal?.aborted).toBe(true)
+
+    const registrationsBeforeLateResponse = mockedRegisterMap.mock.calls.length
+    geoResponse.resolve({ data: chinaGeoData })
+    await flushPromises()
+    expect(mockedRegisterMap.mock.calls.length).toBe(registrationsBeforeLateResponse)
     vi.useRealTimers()
   })
 

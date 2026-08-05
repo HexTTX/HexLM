@@ -56,14 +56,30 @@ const sessionMonitorScrollbarAlignment = useScrollbarContentAlignment();
 // 设备绑定状态提示
 const bindDeviceDisabled = ref(false);
 const showBindWarning = ref(true);
+let componentActive = true;
+let bindDeviceRequestController: AbortController | null = null;
+let bindDeviceRequestSeq = 0;
 
 const checkBindDeviceStatus = async () => {
-    if (!appStore.currentAppId) return;
+    if (!appStore.currentAppId) {
+        bindDeviceRequestController?.abort();
+        bindDeviceRequestController = null;
+        bindDeviceRequestSeq += 1;
+        return;
+    }
+    const requestSeq = ++bindDeviceRequestSeq;
+    bindDeviceRequestController?.abort();
+    const requestController = new AbortController();
+    bindDeviceRequestController = requestController;
     try {
-        const res = await api.get(`/apps/${appStore.currentAppId}`);
+        const res = await api.get(`/apps/${appStore.currentAppId}`, { signal: requestController.signal });
+        if (!componentActive || requestController.signal.aborted || requestSeq !== bindDeviceRequestSeq) return;
         bindDeviceDisabled.value = !res.data.bind_device;
     } catch (error) {
+        if (!componentActive || requestController.signal.aborted || requestSeq !== bindDeviceRequestSeq || (error as { code?: string } | null)?.code === 'ERR_CANCELED') return;
         console.error('检查设备绑定状态失败:', error);
+    } finally {
+        if (bindDeviceRequestController === requestController) bindDeviceRequestController = null;
     }
 };
 
@@ -132,6 +148,8 @@ const showKickDialog = ref(false);
 const kickTarget = ref<Session | null>(null);
 const kickingSession = ref(false);
 const expandedMobileSessionId = ref<string | null>(null);
+let sessionsRequestSeq = 0;
+let sessionsRequestController: AbortController | null = null;
 
 
 const filteredSessions = computed(() => sessions.value);
@@ -189,6 +207,9 @@ const syncSessionDesktopGrid = () => {
 
 const loadSessions = async (refresh = false) => {
     if (!appStore.currentAppId) {
+        sessionsRequestController?.abort();
+        sessionsRequestController = null;
+        sessionsRequestSeq += 1;
         sessions.value = [];
         loadError.value = '';
         loading.value = false;
@@ -204,20 +225,29 @@ const loadSessions = async (refresh = false) => {
         sessions.value = [];
     }
     loadError.value = '';
+    const requestSeq = ++sessionsRequestSeq;
+    sessionsRequestController?.abort();
+    const requestController = new AbortController();
+    sessionsRequestController = requestController;
     try {
         const params: SessionQueryParams = { app_id: appStore.currentAppId };
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value;
-        const res = await api.get('sessions', { params });
+        const res = await api.get('sessions', { params, signal: requestController.signal });
+        if (!componentActive || requestSeq !== sessionsRequestSeq) return false;
         sessions.value = (res.data.items || []).map((item: Partial<Session>) => normalizeSession(item));
         return true;
     } catch (error: unknown) {
+        if (requestController.signal.aborted || (error as { code?: string } | null)?.code === 'ERR_CANCELED' || !componentActive || requestSeq !== sessionsRequestSeq) return false;
         loadError.value = getErrorMessage(error, '加载会话失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
-        loading.value = false;
-        isRefreshing.value = false;
+        if (sessionsRequestController === requestController) {
+            sessionsRequestController = null;
+            loading.value = false;
+            isRefreshing.value = false;
+        }
     }
 };
 
@@ -234,6 +264,13 @@ onMounted(() => {
     }, 60000);
 });
 onUnmounted(() => {
+    sessionsRequestController?.abort();
+    bindDeviceRequestController?.abort();
+    sessionsRequestController = null;
+    bindDeviceRequestController = null;
+    componentActive = false;
+    sessionsRequestSeq += 1;
+    bindDeviceRequestSeq += 1;
     if (refreshInterval) clearInterval(refreshInterval);
     window.removeEventListener('resize', syncSessionDesktopGrid);
 });
