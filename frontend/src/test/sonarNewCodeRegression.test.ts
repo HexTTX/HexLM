@@ -14,10 +14,12 @@ describe('SonarQube new-code regressions', () => {
   it('keeps custom select roots labeled for the HTML analyzer', () => {
     const operationLog = readSource('src/views/audit/OperationLog.vue')
     const systemStatus = readSource('src/views/system/SystemStatus.vue')
+    const appearanceControls = readSource('src/components/ThemeAppearanceControls.vue')
 
     expect(operationLog).toMatch(/<Select\s+v-if="isCompactDesktopViewport"\s+v-model="scopeFilter"\s+aria-label="筛选日志范围"/)
     expect(operationLog).toMatch(/<Select\s+v-if="isCompactDesktopViewport"\s+v-model="moduleFilter"\s+aria-label="筛选模块"/)
     expect(systemStatus).toMatch(/<Select\s+v-model="selectedMode"\s+aria-label="刷新模式"/)
+    expect(appearanceControls).toMatch(/<Select\s+:model-value="preferences\.fontFamily"\s+data-testid="appearance-font-select"\s+aria-label="字体设置"/)
   })
 
   it('marks every desktop sales table header as a column header', () => {

@@ -148,6 +148,7 @@ function handleFileChange(event: Event): void {
       <Select
         :model-value="preferences.fontFamily"
         data-testid="appearance-font-select"
+        aria-label="字体设置"
         @update:model-value="value => emit('update:font-family', String(value))"
       >
         <SelectTrigger data-testid="appearance-font-select" aria-label="字体设置" class="ml-auto h-8 w-40 text-xs">
