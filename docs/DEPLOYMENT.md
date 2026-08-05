@@ -75,6 +75,18 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 - **Caddy**：使用 [模板](../deploy/caddy/Caddyfile)，要求 Caddy 已编译 `mholt/caddy-ratelimit`；填写域名时由 Caddy 自动申请证书。
 - **直连**：应用不信任任何转发头，仅使用 TCP 对端 IP；部署者应使用防火墙、云 WAF 或上游清洗服务承担网络层防护。
 
+反代模板只在边缘层压缩可压缩的文本响应：Caddy 通过内置 `encode zstd gzip` 协商，Nginx 通过显式 MIME 白名单启用 gzip。图片、字体、压缩包、PDF、下载文件和加密载荷不会被模板主动压缩；直接 Go 部署保持未压缩，直到单独批准带缓冲/流式边界的应用层方案。完整 MIME、缓存和排除规则见 [`deploy/config/static-delivery-checklist.md`](../deploy/config/static-delivery-checklist.md)。
+
+部署后可用同一份带哈希的 JS 或 CSS 资源比较传输头：
+
+```bash
+curl -I --compressed https://example.invalid/assets/app-<hash>.js
+curl -I -H 'Accept-Encoding: identity' https://example.invalid/assets/app-<hash>.js
+curl -I https://example.invalid/
+```
+
+压缩协商的资源应返回 `Content-Encoding: gzip` 或 `zstd` 与 `Vary: Accept-Encoding`；identity 请求不应返回 `Content-Encoding`。两种资源请求都必须保留 `Cache-Control: public, max-age=31536000, immutable`，而索引页不应继承该哈希资源缓存头。
+
 应用仅在 `SERVER_PROXY_MODE=nginx|caddy` 且 `SERVER_TRUSTED_PROXIES` 明确为脚本识别出的本机回环地址和 Docker 网关时接受 `X-Forwarded-For`。不要手工把未知公网地址或 `0.0.0.0/0` 写入可信代理列表。
 
 ## SQLite 本地源码构建

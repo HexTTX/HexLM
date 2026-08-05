@@ -29,6 +29,7 @@ func TestStaticFallbackServesEmbeddedFrontendIndex(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.Contains(t, recorder.Body.String(), "embedded-index")
 	require.Contains(t, recorder.Header().Get("Content-Type"), "text/html")
+	require.Empty(t, recorder.Header().Get("Cache-Control"))
 }
 
 func TestStaticFallbackServesEmbeddedAssetsAndFavicon(t *testing.T) {
@@ -113,6 +114,7 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 
 	require.Equal(t, http.StatusOK, indexRecorder.Code)
 	require.Contains(t, indexRecorder.Body.String(), "external-index")
+	require.Empty(t, indexRecorder.Header().Get("Cache-Control"))
 
 	assetRecorder := httptest.NewRecorder()
 	assetRequest := httptest.NewRequest(http.MethodGet, "/assets/external.js", nil)
@@ -121,6 +123,14 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 	require.Equal(t, http.StatusOK, assetRecorder.Code)
 	require.Equal(t, "console.log('external')", assetRecorder.Body.String())
 	require.Equal(t, immutableFrontendAssetCacheControl, assetRecorder.Header().Get("Cache-Control"))
+
+	headRecorder := httptest.NewRecorder()
+	headRequest := httptest.NewRequest(http.MethodHead, "/assets/external.js", nil)
+	router.ServeHTTP(headRecorder, headRequest)
+
+	require.Equal(t, http.StatusOK, headRecorder.Code)
+	require.Empty(t, headRecorder.Body.String())
+	require.Equal(t, immutableFrontendAssetCacheControl, headRecorder.Header().Get("Cache-Control"))
 
 	svgRecorder := httptest.NewRecorder()
 	svgRequest := httptest.NewRequest(http.MethodGet, "/HexLM.svg", nil)

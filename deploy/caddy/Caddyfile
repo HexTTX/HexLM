@@ -18,5 +18,7 @@ __SERVER_NAME__ {
         }
     }
 
+    encode zstd gzip
+
     reverse_proxy __HEXLM_UPSTREAM__
 }
