@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createPerformanceReport } from '../src/lib/performance-baseline';
+import { createPerformanceReport, summarizePerformanceSamples } from '../src/lib/performance-baseline';
 import { createPerformanceProbe } from './helpers/performance-probe';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
 
@@ -9,6 +9,46 @@ const routeCycles = (() => {
   const value = Number.parseInt(process.env.PERF_ROUTE_CYCLES ?? '', 10);
   return Number.isFinite(value) && value >= 1 && value <= 100 ? value : 20;
 })();
+const reducedMotion = process.env.PERF_REDUCED_MOTION === '1';
+const motionPreference = reducedMotion ? 'reduce' : 'no-preference';
+const listCount = (() => {
+  const value = Number.parseInt(process.env.PERF_LIST_COUNT ?? '', 10);
+  return Number.isFinite(value) && value >= 1 && value <= 1_000 ? value : 1;
+})();
+const mobileViewport = process.env.PERF_VIEWPORT === 'mobile';
+const refreshBeforeSamples = process.env.PERF_REFRESH === '1';
+
+function createMockUser(index: number) {
+  return {
+    id: `e2e-user-${index}`,
+    username: `E2E User ${index}`,
+    email: `e2e-${index}@example.com`,
+    status: 'active',
+    balance_time: 120,
+    balance_points: 20,
+    vip_level: 0,
+    device_id: '',
+    register_time: '2026-07-23T00:00:00Z',
+    last_login: null,
+  };
+}
+
+function createMockCard(index: number) {
+  return {
+    id: `e2e-card-${index}`,
+    code: `E2E-CARD-${String(index).padStart(4, '0')}`,
+    type: 'trial',
+    time_value: 1440,
+    points_value: 0,
+    status: 'unused',
+    used_by_name: '',
+    expires_at: null,
+    created_at: '2026-07-23T00:00:00Z',
+  };
+}
+
+const mockUsers = Array.from({ length: listCount }, (_, index) => createMockUser(index + 1));
+const mockCards = Array.from({ length: listCount }, (_, index) => createMockCard(index + 1));
 
 async function waitForStablePaint(page: Parameters<typeof createPerformanceProbe>[0]) {
   await page.evaluate(() => new Promise<void>(resolve => {
@@ -55,33 +95,12 @@ async function setupAdminApiMocks(page: Parameters<typeof createPerformanceProbe
         promotion_enabled: true,
       },
       '/api/v1/license/users': {
-        items: [{
-          id: 'e2e-user',
-          username: 'E2E User',
-          email: 'e2e@example.com',
-          status: 'active',
-          balance_time: 120,
-          balance_points: 20,
-          vip_level: 0,
-          device_id: '',
-          register_time: '2026-07-23T00:00:00Z',
-          last_login: null,
-        }],
-        total: 1,
+        items: mockUsers,
+        total: listCount,
       },
       '/api/v1/license/cards': {
-        items: [{
-          id: 'e2e-card',
-          code: 'E2E-CARD-0001',
-          type: 'trial',
-          time_value: 1440,
-          points_value: 0,
-          status: 'unused',
-          used_by_name: '',
-          expires_at: null,
-          created_at: '2026-07-23T00:00:00Z',
-        }],
-        total: 1,
+        items: mockCards,
+        total: listCount,
       },
     };
 
@@ -96,29 +115,60 @@ test('records a comparable local baseline while switching admin list routes', as
     if (message.type() === 'error') browserErrors.push(message.text());
   });
   page.on('pageerror', error => browserErrors.push(error.message));
+  page.on('requestfailed', request => {
+    const errorText = request.failure()?.errorText ?? 'unknown';
+    if (errorText.includes('ERR_ABORTED') || errorText.includes('Load request cancelled')) return;
+    browserErrors.push(`requestfailed ${request.url()} ${errorText}`);
+  });
+  page.on('response', response => {
+    if (response.request().resourceType() === 'script' && response.status() >= 400) {
+      browserErrors.push(`script ${response.status()} ${response.url()}`);
+    }
+  });
 
+  if (mobileViewport) {
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await page.emulateMedia({ reducedMotion: motionPreference });
   await page.goto('/license/users');
   await expect(page.getByTestId('license-user-page')).toBeVisible();
+  if (refreshBeforeSamples) {
+    await page.waitForLoadState('networkidle');
+    await page.reload();
+    await expect(page.getByTestId('license-user-page')).toBeVisible();
+  }
   await waitForStablePaint(page);
   const probe = await createPerformanceProbe(page);
 
   const samples = [];
+  const samplesByRoute = {
+    cards: [] as typeof samples,
+    users: [] as typeof samples,
+  };
   for (let cycle = 0; cycle < routeCycles; cycle += 1) {
     await probe.beginSample();
     await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click();
     await markRouteMountedWhenVisible(page, 'license-card-page');
     await expect(page.getByTestId('license-card-page')).toBeVisible();
+    await waitForStablePaint(page);
+    await probe.markRoutePainted();
     await waitForRouteTransitionToFinish(page);
     await waitForStablePaint(page);
-    samples.push(await probe.endSample());
+    const cardsSample = await probe.endSample();
+    samples.push(cardsSample);
+    samplesByRoute.cards.push(cardsSample);
 
     await probe.beginSample();
     await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '用户档案' }).click();
     await markRouteMountedWhenVisible(page, 'license-user-page');
     await expect(page.getByTestId('license-user-page')).toBeVisible();
+    await waitForStablePaint(page);
+    await probe.markRoutePainted();
     await waitForRouteTransitionToFinish(page);
     await waitForStablePaint(page);
-    samples.push(await probe.endSample());
+    const usersSample = await probe.endSample();
+    samples.push(usersSample);
+    samplesByRoute.users.push(usersSample);
 
     await expect(page.getByTestId('admin-route-layer')).toHaveCount(1);
   }
@@ -128,15 +178,32 @@ test('records a comparable local baseline while switching admin list routes', as
   const report = createPerformanceReport(testInfo.project.name, samples, pageMetrics);
 
   await testInfo.attach('performance-baseline.json', {
-    body: JSON.stringify(report, null, 2),
+    body: JSON.stringify({
+      motionPreference,
+      listCount,
+      byRoute: {
+        cards: summarizePerformanceSamples(samplesByRoute.cards),
+        users: summarizePerformanceSamples(samplesByRoute.users),
+      },
+      ...report,
+    }, null, 2),
     contentType: 'application/json',
   });
   console.info('performance baseline', JSON.stringify({
     project: report.project,
+    motionPreference,
+    listCount,
+    viewport: mobileViewport ? 'mobile' : 'desktop',
+    refreshBeforeSamples,
     routeCycleCount: report.routeCycleCount,
     routeDurationMs: report.sampleSummary.routeDurationMs,
     routeMountDurationMs: report.sampleSummary.routeMountDurationMs,
+    routePaintDurationMs: report.sampleSummary.routePaintDurationMs,
     routeTransitionDurationMs: report.sampleSummary.routeTransitionDurationMs,
+    byRoute: {
+      cards: summarizePerformanceSamples(samplesByRoute.cards),
+      users: summarizePerformanceSamples(samplesByRoute.users),
+    },
     domNodeCount: report.sampleSummary.domNodeCount,
     heapUsedBytes: report.sampleSummary.heapUsedBytes,
     violations: report.violations,
@@ -147,6 +214,7 @@ test('records a comparable local baseline while switching admin list routes', as
   expect(report.navigation.durationMs.supported).toBe(true);
   expect(report.resources.supported).toBe(true);
   expect(report.sampleSummary.routeDurationMs.p95).not.toBeNull();
+  expect(report.sampleSummary.routePaintDurationMs.p95).not.toBeNull();
   expect(browserErrors).toEqual([]);
 
   if (process.env.PERF_ENFORCE === '1') {

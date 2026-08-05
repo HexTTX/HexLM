@@ -6,6 +6,7 @@ export interface PerformanceMetric {
 export interface PerformanceSample {
   routeDurationMs: number;
   routeMountDurationMs: number;
+  routePaintDurationMs: number;
   routeTransitionDurationMs: number;
   longTaskCount: number;
   longTaskDurationMs: number;
@@ -60,6 +61,7 @@ export interface TrendSummary {
 export interface PerformanceSampleSummary {
   routeDurationMs: DurationSummary;
   routeMountDurationMs: DurationSummary;
+  routePaintDurationMs: DurationSummary;
   routeTransitionDurationMs: DurationSummary;
   domNodeCount: TrendSummary;
   routeLayerCount: TrendSummary;
@@ -158,6 +160,7 @@ export function summarizeTrend(values: number[]): TrendSummary {
 export function summarizePerformanceSamples(samples: PerformanceSample[]): PerformanceSampleSummary {
   const routeDurations = samples.map(sample => sample.routeDurationMs).filter(Number.isFinite);
   const routeMountDurations = samples.map(sample => sample.routeMountDurationMs).filter(Number.isFinite);
+  const routePaintDurations = samples.map(sample => sample.routePaintDurationMs).filter(Number.isFinite);
   const routeTransitionDurations = samples.map(sample => sample.routeTransitionDurationMs).filter(Number.isFinite);
   const heapValues = samples
     .filter(sample => sample.heapUsedBytes.supported && sample.heapUsedBytes.value !== null)
@@ -174,6 +177,11 @@ export function summarizePerformanceSamples(samples: PerformanceSample[]): Perfo
       p50: percentile(routeMountDurations, 0.5),
       p95: percentile(routeMountDurations, 0.95),
       max: routeMountDurations.length > 0 ? Math.max(...routeMountDurations) : null,
+    },
+    routePaintDurationMs: {
+      p50: percentile(routePaintDurations, 0.5),
+      p95: percentile(routePaintDurations, 0.95),
+      max: routePaintDurations.length > 0 ? Math.max(...routePaintDurations) : null,
     },
     routeTransitionDurationMs: {
       p50: percentile(routeTransitionDurations, 0.5),

@@ -18,6 +18,7 @@ function sample(overrides: Partial<PerformanceSample> = {}): PerformanceSample {
     routeDurationMs: 100,
     routeMountDurationMs: 60,
     routeTransitionDurationMs: 40,
+    routePaintDurationMs: 20,
     longTaskCount: 1,
     longTaskDurationMs: 40,
     framesOver34Ms: 0,
@@ -140,6 +141,16 @@ describe('performance baseline metrics', () => {
       routeMountDurationMs: { p50: 100, p95: 140, max: 140 },
       routeTransitionDurationMs: { p50: 100, p95: 160, max: 160 },
     });
+  });
+
+  it('summarizes the first stable paint duration separately from the route transition', () => {
+    const summary = summarizePerformanceSamples([
+      sample({ routePaintDurationMs: 18 }),
+      sample({ routePaintDurationMs: 24 }),
+      sample({ routePaintDurationMs: 42 }),
+    ]);
+
+    expect(summary.routePaintDurationMs).toEqual({ p50: 24, p95: 42, max: 42 });
   });
 
   it('creates a report with explicit page metric support and threshold violations', () => {

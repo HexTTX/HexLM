@@ -8,6 +8,7 @@ import type {
 export interface PerformanceProbe {
   beginSample(): Promise<void>;
   markRouteMounted(): Promise<void>;
+  markRoutePainted(): Promise<void>;
   endSample(): Promise<PerformanceSample>;
   readPageMetrics(): Promise<PagePerformanceMetrics>;
   dispose(): Promise<void>;
@@ -17,6 +18,7 @@ type ProbeHost = Window & {
   __hexLmPerformanceProbe?: {
     beginSample: () => void;
     markRouteMounted: () => void;
+    markRoutePainted: () => void;
     endSample: () => PerformanceSample;
     readPageMetrics: () => PagePerformanceMetrics;
     dispose: () => void;
@@ -42,6 +44,7 @@ export async function createPerformanceProbe(page: Page): Promise<PerformancePro
       previousFrameAt: number | undefined;
       sampleStartedAt: number | undefined;
       routeMountedAt: number | undefined;
+      routePaintedAt: number | undefined;
     };
 
     const state: MetricState = {
@@ -56,6 +59,7 @@ export async function createPerformanceProbe(page: Page): Promise<PerformancePro
       previousFrameAt: undefined,
       sampleStartedAt: undefined,
       routeMountedAt: undefined,
+      routePaintedAt: undefined,
     };
     const observers: PerformanceObserver[] = [];
     const supportedEntryTypes = new Set<EntryType>(
@@ -206,19 +210,26 @@ export async function createPerformanceProbe(page: Page): Promise<PerformancePro
         state.previousFrameAt = undefined;
         state.sampleStartedAt = performance.now();
         state.routeMountedAt = undefined;
+        state.routePaintedAt = undefined;
       },
       markRouteMounted: () => {
         if (state.sampleStartedAt === undefined) throw new Error('performance sample was not started');
         state.routeMountedAt = performance.now();
       },
+      markRoutePainted: () => {
+        if (state.sampleStartedAt === undefined) throw new Error('performance sample was not started');
+        state.routePaintedAt = performance.now();
+      },
       endSample: () => {
         if (state.sampleStartedAt === undefined) throw new Error('performance sample was not started');
         const endedAt = performance.now();
         const routeMountedAt = state.routeMountedAt ?? endedAt;
+        const routePaintedAt = state.routePaintedAt ?? routeMountedAt;
         const sample: PerformanceSample = {
           routeDurationMs: endedAt - state.sampleStartedAt,
           routeMountDurationMs: routeMountedAt - state.sampleStartedAt,
-          routeTransitionDurationMs: Math.max(0, endedAt - routeMountedAt),
+          routePaintDurationMs: Math.max(0, routePaintedAt - routeMountedAt),
+          routeTransitionDurationMs: Math.max(0, endedAt - routePaintedAt),
           longTaskCount: state.longTasks.length,
           longTaskDurationMs: state.longTasks.reduce((total, duration) => total + duration, 0),
           framesOver34Ms: state.framesOver34Ms,
@@ -229,6 +240,7 @@ export async function createPerformanceProbe(page: Page): Promise<PerformancePro
         };
         state.sampleStartedAt = undefined;
         state.routeMountedAt = undefined;
+        state.routePaintedAt = undefined;
         state.previousFrameAt = undefined;
         return sample;
       },
@@ -251,6 +263,11 @@ export async function createPerformanceProbe(page: Page): Promise<PerformancePro
       const probe = (window as ProbeHost).__hexLmPerformanceProbe;
       if (!probe) throw new Error('performance probe is unavailable');
       probe.markRouteMounted();
+    }),
+    markRoutePainted: () => page.evaluate(() => {
+      const probe = (window as ProbeHost).__hexLmPerformanceProbe;
+      if (!probe) throw new Error('performance probe is unavailable');
+      probe.markRoutePainted();
     }),
     endSample: () => page.evaluate(() => {
       const probe = (window as ProbeHost).__hexLmPerformanceProbe;
