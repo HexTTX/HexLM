@@ -1,0 +1,134 @@
+import type { Plugin } from 'vite'
+import { THEME_PALETTES } from './theme-palettes'
+import { buildBrandMarkDataUrl } from './theme-brand-mark'
+
+export interface ThemeFaviconBootstrapVariant {
+  light: string
+  dark: string
+}
+
+export interface ThemeFaviconBootstrapPayload {
+  fallbackId: string
+  palettes: Record<string, ThemeFaviconBootstrapVariant>
+}
+
+export function createThemeFaviconBootstrapPlugin(): Plugin {
+  return {
+    name: 'theme-favicon-bootstrap',
+    transformIndexHtml: (html) => {
+      const payload = {
+        fallbackId: 'default',
+        palettes: Object.fromEntries(
+          THEME_PALETTES.map(palette => [palette.id, {
+            light: buildBrandMarkDataUrl(palette.brandMark.light),
+            dark: buildBrandMarkDataUrl(palette.brandMark.dark),
+          }]),
+        ),
+      }
+      const script = buildThemeFaviconBootstrapScript(payload, '/HexLM.svg')
+
+      return html.replace(
+        '<!-- theme-favicon-bootstrap -->',
+        `<script data-theme-favicon-bootstrap>${script}</script>`,
+      )
+    },
+  }
+}
+
+function serializeForScript(value: unknown): string {
+  try {
+    const serialized = JSON.stringify(value)
+    return (serialized ?? 'null').replace(/</g, '\\u003c')
+  } catch {
+    return 'null'
+  }
+}
+
+export function buildThemeFaviconBootstrapScript(
+  payload: ThemeFaviconBootstrapPayload,
+  fallbackHref: string,
+): string {
+  const payloadSource = serializeForScript(payload)
+  const fallbackHrefSource = serializeForScript(fallbackHref)
+
+  return [
+    '(() => {',
+    `  const payload = ${payloadSource};`,
+    `  const fallbackHref = ${fallbackHrefSource};`,
+    "  const safePayload = payload && typeof payload === 'object' ? payload : { fallbackId: 'default', palettes: {} };",
+    "  const paletteIds = safePayload.palettes && typeof safePayload.palettes === 'object' ? Object.keys(safePayload.palettes) : [];",
+    '  let storageFailed = false;',
+    '  const adminPrefixes = [',
+    "    '/dashboard', '/profile', '/license', '/market', '/cloud', '/agent',",
+    "    '/audit', '/docs', '/system', '/apps',",
+    '  ];',
+    '',
+    '  function resolveSurface(pathname) {',
+    "    if (pathname.startsWith('/agent-portal')) return 'agent';",
+    "    if (pathname.startsWith('/shop')) return 'admin-shop';",
+    "    if (adminPrefixes.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))) return 'admin';",
+    '    return null;',
+    '  }',
+    '',
+    '  function resolvePaletteId(surface) {',
+    '    if (!surface) return safePayload.fallbackId;',
+    '    try {',
+      '      const stored = window.localStorage.getItem(`hexlm-theme-palette:${surface}`);',
+    '      return stored && paletteIds.includes(stored) ? stored : safePayload.fallbackId;',
+    '    } catch {',
+    '      storageFailed = true;',
+    '      return safePayload.fallbackId;',
+    '    }',
+    '  }',
+    '',
+    '  function resolveMode() {',
+    '    try {',
+    "      const stored = window.localStorage.getItem('vueuse-color-scheme');",
+    "      if (stored === 'dark' || stored === 'light') return stored;",
+    '    } catch {',
+    '      storageFailed = true;',
+    '      // Fall through to the system preference.',
+    '    }',
+    '    try {',
+    "      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';",
+    '    } catch {',
+    "      return 'light';",
+    '    }',
+    '  }',
+    '',
+    '  function setFavicon(href) {',
+    "    const head = document.head;",
+    '    if (!head) return;',
+    "    let favicon = document.getElementById('app-favicon');",
+    "    if (!favicon || favicon.tagName.toLowerCase() !== 'link') {",
+    "      favicon = document.createElement('link');",
+    "      favicon.id = 'app-favicon';",
+    "      favicon.rel = 'icon';",
+    "      favicon.type = 'image/svg+xml';",
+    '      head.appendChild(favicon);',
+    '    }',
+    "    favicon.setAttribute('href', href);",
+    '  }',
+    '',
+    '  try {',
+    "    const pathname = typeof window !== 'undefined' && window.location ? window.location.pathname : '';",
+    '    const id = resolvePaletteId(resolveSurface(pathname));',
+    '    const mode = resolveMode();',
+    '    const palette = safePayload.palettes[id] || safePayload.palettes[safePayload.fallbackId];',
+    '    const root = document.documentElement;',
+    '    paletteIds.forEach(paletteId => root.classList.remove(`theme-${paletteId}`));',
+    '    root.dataset.theme = id;',
+    '    root.classList.add(`theme-${id}`);',
+    "    root.classList.toggle('dark', mode === 'dark');",
+    '    const href = storageFailed || !palette ? fallbackHref : palette[mode];',
+    '    setFavicon(typeof href === \'string\' && href ? href : fallbackHref);',
+    '  } catch {',
+    '    try {',
+    '      setFavicon(fallbackHref);',
+    '    } catch {',
+    '      // Keep the bootstrap non-blocking when the document is unavailable.',
+    '    }',
+    '  }',
+    '})();',
+  ].join('\n')
+}

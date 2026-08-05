@@ -21,7 +21,7 @@ describe('HexLMBrandMark', () => {
     expect(wrapper.findAll('path')).toHaveLength(2)
     expect(wrapper.find('path').attributes('d')).toBe(HEXLM_BRAND_MARK_PATHS.accent)
     expect(wrapper.findAll('path')[1]?.attributes('d')).toBe(HEXLM_BRAND_MARK_PATHS.outline)
-    expect(wrapper.find('path').attributes('fill')).toBe('var(--hexlm-brand-accent, #33A95B)')
+    expect(wrapper.find('path').attributes('fill')).toBe('var(--hexlm-brand-accent, hsl(160 84% 33%))')
     expect(wrapper.findAll('path')[1]?.attributes('fill')).toBe('var(--hexlm-brand-outline, currentColor)')
   })
 

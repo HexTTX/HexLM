@@ -55,6 +55,15 @@ describe('appearance first-paint bootstrap', () => {
     expect(source).not.toContain('void image.decode')
   })
 
+  it('reserves the theme favicon bootstrap before the static no-script fallback', () => {
+    const source = readFileSync(indexPath, 'utf8')
+
+    expect(source).toContain('<!-- theme-favicon-bootstrap -->')
+    expect(source).toContain('<noscript>')
+    expect(source).toContain('<link rel="icon" type="image/svg+xml" href="/HexLM.svg" />')
+    expect(source).not.toContain('<link id="app-favicon" rel="icon" type="image/svg+xml" href="/HexLM.svg" />')
+  })
+
   it.each([
     ['/dashboard/overview', 'admin', 'https://example.com/admin-wallpaper.jpg'],
     ['/agent-portal/dashboard', 'agent', 'https://example.com/agent-wallpaper.jpg'],

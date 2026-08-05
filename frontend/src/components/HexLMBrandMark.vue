@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<Props>(), {
     aria-hidden="true"
     focusable="false"
   >
-    <path fill="var(--hexlm-brand-accent, #33A95B)" :d="HEXLM_BRAND_MARK_PATHS.accent" />
+    <path fill="var(--hexlm-brand-accent, hsl(160 84% 33%))" :d="HEXLM_BRAND_MARK_PATHS.accent" />
     <path fill="var(--hexlm-brand-outline, currentColor)" :d="HEXLM_BRAND_MARK_PATHS.outline" />
   </svg>
 </template>

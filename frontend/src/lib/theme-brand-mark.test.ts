@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import {
   HEXLM_BRAND_MARK_PATHS,
   applyBrandMarkVariant,
+  buildBrandMarkDataUrl,
   buildBrandMarkSvg,
   installBrandMarkObserver,
   type ThemeBrandMarkVariant,
@@ -44,6 +45,12 @@ describe('theme brand mark utility', () => {
     expect(svg).toContain(HEXLM_BRAND_MARK_PATHS.outline)
   })
 
+  it('builds a data URL from the shared SVG builder', () => {
+    expect(buildBrandMarkDataUrl(lightVariant)).toBe(
+      `data:image/svg+xml,${encodeURIComponent(buildBrandMarkSvg(lightVariant))}`,
+    )
+  })
+
   it('keeps both shared path constants identical to the static brand asset', () => {
     const source = readFileSync(resolve(process.cwd(), 'public/HexLM.svg'), 'utf8')
     const paths = [...source.matchAll(/<path[^>]*d="([^"]+)"/g)].map(match => match[1])
@@ -64,7 +71,7 @@ describe('theme brand mark utility', () => {
     expect(document.documentElement.style.getPropertyValue('--hexlm-brand-outline')).toBe(lightVariant.outline)
 
     const href = favicon.getAttribute('href')
-    expect(href).toMatch(/^data:image\/svg\+xml,/)
+    expect(href).toBe(buildBrandMarkDataUrl(lightVariant))
     expect(decodeURIComponent(href?.slice('data:image/svg+xml,'.length) ?? '')).toBe(buildBrandMarkSvg(lightVariant))
   })
 

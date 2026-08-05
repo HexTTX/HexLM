@@ -137,12 +137,12 @@ describe('ThemeToggle', () => {
     expect(mode.value).toBe('light')
   })
 
-  it('shows all 20 theme cards in the drawer', async () => {
+  it('shows all 19 theme cards in the drawer', async () => {
     const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
     await buttonByLabel(wrapper, '切换主题').trigger('click')
 
     const cards = document.body.querySelectorAll('[data-testid^="theme-card-"]')
-    expect(cards.length).toBe(20)
+    expect(cards.length).toBe(19)
   })
 
   it('keeps appearance controls above the scrollable theme list and resets only appearance state', async () => {

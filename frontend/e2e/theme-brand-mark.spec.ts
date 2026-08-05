@@ -16,6 +16,26 @@ async function mockAdminSession(page: import('@playwright/test').Page) {
   })
 }
 
+test('applies the stored theme favicon before the first document-ready observation', async ({ page }) => {
+  await mockAdminSession(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+  })
+
+  await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
+
+  const firstDocumentState = await page.evaluate(() => ({
+    favicon: document.querySelector<HTMLLinkElement>('#app-favicon')?.getAttribute('href') ?? '',
+    theme: document.documentElement.dataset.theme,
+    dark: document.documentElement.classList.contains('dark'),
+  }))
+
+  expect(firstDocumentState.favicon).toMatch(/^data:image\/svg\+xml,/)
+  expect(firstDocumentState.theme).toBe('ember')
+  expect(firstDocumentState.dark).toBe(true)
+})
+
 test('keeps the page brand mark and favicon in sync with palette and mode', async ({ page }) => {
   const consoleErrors: string[] = []
   page.on('console', message => {

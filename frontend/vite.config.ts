@@ -2,10 +2,11 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
 import { version } from './package.json'
+import { createThemeFaviconBootstrapPlugin } from './src/lib/theme-favicon-bootstrap'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [createThemeFaviconBootstrapPlugin(), vue()],
   define: {
     __APP_VERSION__: JSON.stringify(version),
   },

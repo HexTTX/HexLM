@@ -12,6 +12,10 @@ export function buildBrandMarkSvg(variant: ThemeBrandMarkVariant): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 34 120 134"><path fill="${variant.accent}" d="${HEXLM_BRAND_MARK_PATHS.accent}"/><path fill="${variant.outline}" d="${HEXLM_BRAND_MARK_PATHS.outline}"/></svg>`
 }
 
+export function buildBrandMarkDataUrl(variant: ThemeBrandMarkVariant): string {
+  return `data:image/svg+xml,${encodeURIComponent(buildBrandMarkSvg(variant))}`
+}
+
 export function applyBrandMarkVariant(
   variant: ThemeBrandMarkVariant,
   root: HTMLElement,
@@ -34,8 +38,7 @@ export function applyBrandMarkVariant(
       return
     }
 
-    const dataUrl = `data:image/svg+xml,${encodeURIComponent(buildBrandMarkSvg(variant))}`
-    favicon.href = dataUrl
+    favicon.href = buildBrandMarkDataUrl(variant)
   } catch {
     // Keep an existing favicon when DOM lookup or URL serialization fails.
   }

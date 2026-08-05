@@ -6,47 +6,47 @@ const styleSource = readFileSync(join(__dirname, '..', 'style.css'), 'utf8');
 const paletteSource = readFileSync(join(__dirname, '..', 'theme-palettes.css'), 'utf8');
 
 const expectedLightTokens = {
-  background: '220 20% 97%',
+  background: '0 0% 100%',
   foreground: '222 38% 12%',
-  card: '0 0% 100%',
+  card: '0 0% 97%',
   'card-foreground': '222 38% 12%',
-  popover: '0 0% 100%',
+  popover: '0 0% 97%',
   'popover-foreground': '222 38% 12%',
-  primary: '211 76% 45%',
-  'primary-foreground': '0 0% 100%',
-  secondary: '214 22% 92%',
+  primary: '160 84% 33%',
+  'primary-foreground': '0 0% 0%',
+  secondary: '0 0% 93%',
   'secondary-foreground': '222 26% 28%',
-  muted: '214 22% 92%',
-  'muted-foreground': '220 9% 43%',
+  muted: '0 0% 93%',
+  'muted-foreground': '0 0% 45%',
   accent: '188 36% 90%',
   'accent-foreground': '222 38% 12%',
   destructive: '0 60% 48%',
   'destructive-foreground': '0 0% 100%',
-  border: '214 18% 86%',
-  input: '214 18% 86%',
-  ring: '211 76% 45%',
+  border: '0 0% 88%',
+  input: '0 0% 88%',
+  ring: '160 84% 33%',
 };
 
 const expectedDarkTokens = {
-  background: '222 16% 14%',
+  background: '0 0% 13%',
   foreground: '215 16% 82%',
-  card: '222 14% 17%',
+  card: '0 0% 9%',
   'card-foreground': '215 16% 82%',
-  popover: '222 14% 17%',
+  popover: '0 0% 9%',
   'popover-foreground': '215 16% 82%',
-  primary: '205 62% 42%',
-  'primary-foreground': '210 30% 98%',
-  secondary: '222 11% 24%',
+  primary: '160 84% 35%',
+  'primary-foreground': '0 0% 0%',
+  secondary: '0 0% 18%',
   'secondary-foreground': '215 13% 76%',
-  muted: '222 11% 24%',
-  'muted-foreground': '216 9% 60%',
+  muted: '0 0% 18%',
+  'muted-foreground': '0 0% 60%',
   accent: '190 18% 24%',
   'accent-foreground': '215 16% 82%',
   destructive: '0 56% 50%',
   'destructive-foreground': '210 30% 98%',
-  border: '222 10% 28%',
-  input: '222 10% 28%',
-  ring: '205 62% 42%',
+  border: '0 0% 22%',
+  input: '0 0% 22%',
+  ring: '160 84% 35%',
 };
 
 const expectedSurfaceTokens = {
@@ -172,6 +172,12 @@ function hueDistance(a: number, b: number): number {
 }
 
 describe('theme color tokens', () => {
+  it('defines the default Sage palette selectors', () => {
+    expect(paletteSource).toContain('html.theme-default {')
+    expect(paletteSource).toContain('html.dark.theme-default {')
+    expect(paletteSource).not.toContain('theme-sage')
+  })
+
   it('uses the approved light theme color hierarchy', () => {
     expect(blockTokens(':root')).toMatchObject(expectedLightTokens);
   });

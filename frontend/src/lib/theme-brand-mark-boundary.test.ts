@@ -29,6 +29,13 @@ describe('theme brand mark entry-point boundary', () => {
     expect(readFileSync(resolve(process.cwd(), 'src/views/Install.vue'), 'utf8')).toContain('data-testid="install-brand-icon"')
   })
 
+  it('keeps the static favicon fallback on the canonical Sage accent', () => {
+    const source = readFileSync(resolve(process.cwd(), 'public/HexLM.svg'), 'utf8')
+
+    expect(source).toContain('.brand{fill:hsl(160 84% 33%);}')
+    expect(source).not.toContain('#33A95B')
+  })
+
   it('uses the shared accent variable for every branded LM label', () => {
     for (const relativePath of targetFiles) {
       const source = readFileSync(resolve(process.cwd(), relativePath), 'utf8')
