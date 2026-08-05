@@ -132,7 +132,7 @@
 
 .page-fade-enter-active > *,
 .page-fade-leave-active > * {
-  transition: opacity 200ms ease-in-out;
+  transition: opacity 150ms ease-in-out;
   will-change: opacity;
 }
 

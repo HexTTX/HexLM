@@ -157,6 +157,23 @@ test('moves the shared indicator to the active desktop tab', async ({ page }) =>
   expect(browserErrors).toEqual([])
 })
 
+test('keeps the desktop route fade short enough for cross-engine switching', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/license/users')
+
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '卡密管理' }).click()
+  await waitForRouteTransitionClass(page)
+  await expect(page.getByTestId('license-card-page')).toBeVisible()
+
+  const transitionDurationMs = await activeFadeRouteLayer(page).evaluate(layer => {
+    const content = layer.firstElementChild
+    if (!(content instanceof HTMLElement)) throw new Error('route layer content is unavailable')
+    return Number.parseFloat(getComputedStyle(content).transitionDuration) * 1000
+  })
+
+  expect(transitionDurationMs).toBeLessThanOrEqual(150)
+})
+
 test('keeps the active indicator vertically centered in the phone tab grid', async ({ page }) => {
   await page.setViewportSize({ width: 550, height: 900 })
   await page.goto('/license/users')
