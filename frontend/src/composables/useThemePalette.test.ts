@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  getCurrentThemeBrandMark,
+  resolveThemeBrandMark,
   THEME_PALETTES,
+  type ThemePaletteId,
   type ThemeSurface,
   useThemePalette,
 } from './useThemePalette'
@@ -57,6 +60,24 @@ describe('useThemePalette', () => {
       expect(p.previewBg).toMatch(/^hsl\(/)
       expect(p.previewSurface).toMatch(/^hsl\(/)
       expect(p.previewMuted).toMatch(/^hsl\(/)
+      expect(p.brandMark.light.accent).toMatch(/^(#|hsl\()/)
+      expect(p.brandMark.light.outline).toMatch(/^(#|hsl\()/)
+      expect(p.brandMark.dark.accent).toMatch(/^(#|hsl\()/)
+      expect(p.brandMark.dark.outline).toMatch(/^(#|hsl\()/)
     }
+  })
+
+  it('resolves theme-specific light and dark brand marks with safe fallbacks', () => {
+    expect(resolveThemeBrandMark('default', 'light').accent).toBe('#33A95B')
+    expect(resolveThemeBrandMark('dracula', 'light')).not.toEqual(resolveThemeBrandMark('dracula', 'dark'))
+    expect(resolveThemeBrandMark('unknown' as ThemePaletteId, 'light')).toEqual(resolveThemeBrandMark('default', 'light'))
+    expect(resolveThemeBrandMark('default', 'invalid' as 'light' | 'dark')).toEqual(resolveThemeBrandMark('default', 'light'))
+  })
+
+  it('reads the active palette and mode from the root element', () => {
+    document.documentElement.dataset.theme = 'ember'
+    document.documentElement.classList.add('dark')
+
+    expect(getCurrentThemeBrandMark()).toEqual(resolveThemeBrandMark('ember', 'dark'))
   })
 })
