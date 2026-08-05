@@ -346,7 +346,7 @@ const showHelp = () => {
 
             <div class="space-y-3">
             <Card v-for="request in filteredRequests" :key="request.id"
-                :class="cn('app-content-panel shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.005] transition-all duration-200', request.status === 'pending' && 'border-l-4 border-l-amber-500')">
+                :class="cn('app-content-panel shadow-none border-muted hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.005] transition-[transform,border-color,box-shadow] duration-200', request.status === 'pending' && 'border-l-4 border-l-amber-500')">
                 <CardContent class="p-4">
                     <div class="flex items-start justify-between">
                         <div class="flex-1 space-y-3">

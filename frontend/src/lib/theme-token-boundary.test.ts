@@ -206,6 +206,16 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('transition: opacity 300ms ease, visibility 300ms ease;');
   });
 
+  it('scopes theme transitions to palette surfaces and explicit properties', () => {
+    expect(styleSource).not.toContain('html.theme-transition *::before');
+    expect(styleSource).not.toContain('html.theme-transition *::after');
+    expect(styleSource).toContain('html.theme-transition .app-shell-panel');
+    expect(styleSource).toContain('background-color 0.3s ease');
+    expect(styleSource).toContain('border-color 0.3s ease');
+    expect(styleSource).toContain('color 0.3s ease');
+    expect(styleSource).not.toMatch(/html\.theme-transition[^{}]*\{[^}]*transition:\s*all/i);
+  });
+
   it('applies the same effect layer to approved content panels', () => {
     expect(styleSource).toContain('.app-shell .app-content-panel');
     expect(styleSource).toContain('.app-shell .app-content-panel,');

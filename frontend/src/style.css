@@ -39,7 +39,6 @@
     transition:
       transform 400ms cubic-bezier(0.32, 0.72, 0, 1),
       width 400ms cubic-bezier(0.32, 0.72, 0, 1);
-    will-change: transform, width;
   }
 
   .hexlm-tabs-list .hexlm-tabs-trigger[data-state="active"] {
@@ -77,7 +76,6 @@
     background-color: hsl(var(--primary));
     transform: translate3d(0, calc(var(--hexlm-sidebar-active-index) * 2.5rem), 0);
     transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1);
-    will-change: transform;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -104,7 +102,6 @@
     .manage-action-rail--peek > .manage-action-button-shell--peek {
       transform: translateX(calc(100% - var(--manage-action-button-peek)));
       transition: transform 160ms ease, box-shadow 160ms ease;
-      will-change: transform;
       pointer-events: auto;
     }
 
@@ -286,15 +283,33 @@
     transition: background-color 0.3s ease, color 0.3s ease;
   }
   
+  /* Animate palette-bearing surfaces only; controls keep their own explicit
+   * interaction transitions instead of inheriting a document-wide rule. */
   html.theme-transition,
-  html.theme-transition *,
-  html.theme-transition *::before,
-  html.theme-transition *::after {
-    transition: background-color 0.3s ease, 
-                border-color 0.3s ease, 
-                color 0.3s ease,
-                box-shadow 0.3s ease,
-                opacity 0.3s ease !important;
+  html.theme-transition body,
+  html.theme-transition .app-shell,
+  html.theme-transition .app-shell-panel,
+  html.theme-transition .app-content-panel,
+  html.theme-transition .app-control-panel,
+  html.theme-transition .app-shell-divider,
+  html.theme-transition .shop-page {
+    transition:
+      background-color 0.3s ease,
+      border-color 0.3s ease,
+      color 0.3s ease !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html.theme-transition,
+    html.theme-transition body,
+    html.theme-transition .app-shell,
+    html.theme-transition .app-shell-panel,
+    html.theme-transition .app-content-panel,
+    html.theme-transition .app-control-panel,
+    html.theme-transition .app-shell-divider,
+    html.theme-transition .shop-page {
+      transition: none !important;
+    }
   }
   
   body {

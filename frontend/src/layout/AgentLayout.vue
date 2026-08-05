@@ -199,7 +199,7 @@ onErrorCaptured((error, _instance, info) => {
       </div>
 
       <!-- Desktop Sidebar -->
-      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-all duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
+      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-[width,background-color,border-color,color] duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
         <div class="app-shell-divider h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
           <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
           <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
@@ -228,7 +228,7 @@ onErrorCaptured((error, _instance, info) => {
               <div v-for="item in agentMenuItems" :key="item.path" class="relative z-10">
               <Tooltip :key="`tooltip-${item.path}`" :delay-duration="0" :disabled="!isCollapsed">
                 <TooltipTrigger as-child>
-                  <button @click="handleSidebarClick(item)" :aria-label="item.title" :class="cn('hexlm-sidebar-trigger relative z-10 w-full flex items-center rounded-md transition-all duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
+                  <button @click="handleSidebarClick(item)" :aria-label="item.title" :class="cn('hexlm-sidebar-trigger relative z-10 w-full flex items-center rounded-md transition-[color,background-color,border-color] duration-200 group h-9 justify-center', activeParentMenu?.path === item.path ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground')">
                     <component :is="item.icon" :class="cn('w-4 h-4 flex-shrink-0', !isCollapsed && 'mr-2')" />
                     <span v-if="!isCollapsed" class="text-sm font-medium whitespace-nowrap overflow-hidden">{{ item.title }}</span>
                   </button>
@@ -244,14 +244,14 @@ onErrorCaptured((error, _instance, info) => {
         <div class="app-shell-divider h-14 border-t overflow-hidden flex-shrink-0 flex items-center px-2">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
-               <div :class="cn('w-full flex items-center transition-all cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
+               <div :class="cn('w-full flex items-center transition-[color,background-color,opacity] cursor-pointer hover:opacity-80 rounded-md p-1 hover:bg-secondary/50', isCollapsed ? 'justify-center' : '')">
                 <IdenticonAvatar
                   :seed="userStore.user?.id || userStore.user?.username || 'agent'"
                   kind="agent"
                   :label="`${userStore.user?.username || 'Agent'}头像`"
                   size="sm"
                 />
-                <div :class="cn('transition-all duration-300 text-left overflow-hidden', isCollapsed ? 'opacity-0 w-0 ml-0' : 'opacity-100 ml-3')">
+                <div :class="cn('transition-[width,opacity,margin] duration-300 text-left overflow-hidden', isCollapsed ? 'opacity-0 w-0 ml-0' : 'opacity-100 ml-3')">
                   <p class="text-xs font-bold truncate w-32 text-foreground">{{ userStore.user?.username || 'Agent' }}</p>
                   <p class="text-[10px] text-muted-foreground truncate w-32">代理商</p>
                 </div>
@@ -400,14 +400,11 @@ onErrorCaptured((error, _instance, info) => {
 
 .layout-background {
   contain: paint;
-  transform: translateZ(0);
 }
 
 .layout-glow,
 .floating-hexagon {
-  transform: translateZ(0);
   backface-visibility: hidden;
-  will-change: transform;
 }
 
 /* 心跳动画 */

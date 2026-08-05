@@ -216,7 +216,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                 :key="item.id"
                 type="button"
                 :data-testid="`theme-card-${item.id}`"
-                class="group rounded-lg border p-2 text-left shadow-sm outline-none transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/35"
+                class="group rounded-lg border p-2 text-left shadow-sm outline-none transition-[transform,border-color,box-shadow] hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/35"
                 :class="item.id === activePalette.id
                   ? 'border-primary/55 ring-2 ring-primary/20 bg-card'
                   : 'border-border bg-card'"
