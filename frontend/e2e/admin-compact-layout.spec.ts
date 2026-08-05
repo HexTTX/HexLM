@@ -341,6 +341,40 @@ test('does not create page horizontal overflow when entering license management 
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('keeps dashboard app actions beside app metadata on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 343, height: 900 });
+  await page.goto('/dashboard/overview');
+
+  const appRow = page.getByTestId('dashboard-app-row-e2e-app');
+  const appMeta = appRow.getByText('e2e-app · -');
+  const disableButton = appRow.getByRole('button', { name: '禁用应用' });
+  const configButton = appRow.getByRole('button', { name: '应用配置' });
+  const disableLabel = disableButton.getByText('禁用', { exact: true });
+  const configLabel = configButton.getByText('配置', { exact: true });
+  await expect(appRow).toBeVisible();
+
+  const [metaBox, disableBox, configBox] = await Promise.all([
+    appMeta.boundingBox(),
+    disableButton.boundingBox(),
+    configButton.boundingBox(),
+  ]);
+  expect(metaBox).not.toBeNull();
+  expect(disableBox).not.toBeNull();
+  expect(configBox).not.toBeNull();
+  expect(disableBox!.x).toBeGreaterThan(metaBox!.x + metaBox!.width);
+  expect(configBox!.y).toBeLessThanOrEqual(metaBox!.y + metaBox!.height);
+  expect(disableBox!.width).toBeLessThanOrEqual(32);
+  expect(configBox!.width).toBeLessThanOrEqual(32);
+  await expect(disableLabel).toBeHidden();
+  await expect(configLabel).toBeHidden();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await expect(disableLabel).toBeVisible();
+  await expect(configLabel).toBeVisible();
+  expect((await disableButton.boundingBox())!.width).toBeGreaterThan(32);
+});
+
 test('uses desktop portrait width for the dashboard overview without changing other viewport tiers', async ({ page }) => {
   const dashboardPage = page.getByTestId('dashboard-overview-page');
   const dashboardGrid = page.getByTestId('dashboard-overview-grid');

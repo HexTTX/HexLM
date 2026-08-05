@@ -1337,7 +1337,7 @@ const handleDeleteApp = async () => {
                             </div>
 
                             <!-- 右侧内容区 -->
-                            <div class="flex min-w-0 flex-1 items-center justify-between gap-2 max-sm:flex-wrap">
+                            <div class="flex min-w-0 flex-1 items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <ThemedTooltipText
                                         :text="app.name"
@@ -1356,7 +1356,7 @@ const handleDeleteApp = async () => {
                                     <Transition name="dashboard-app-actions-fade" mode="out-in">
                                         <div
                                             :key="manageMode ? 'manage-actions' : 'default-actions'"
-                                            class="dashboard-app-actions-transition dashboard-app-actions-fade flex shrink-0 items-center justify-end gap-1 max-sm:w-full max-sm:flex-wrap"
+                                            class="dashboard-app-actions-transition dashboard-app-actions-fade flex shrink-0 items-center justify-end gap-1"
                                             :data-testid="`dashboard-app-actions-transition-${app.app_id}`"
                                         >
                                             <TooltipProvider>
@@ -1364,11 +1364,11 @@ const handleDeleteApp = async () => {
                                                     <Tooltip v-if="!isAgent">
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
-                                                                :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
+                                                                :class="cn('h-7 w-7 justify-center gap-1 px-1.5 text-[11px] flex-shrink-0 sm:w-auto', app.status === 'active' ? 'text-green-500 hover:text-green-600' : 'text-muted-foreground hover:text-foreground')"
                                                                 :aria-label="app.status === 'active' ? '禁用应用' : '启用应用'"
                                                                 @click="toggleAppStatus(app)">
                                                                 <Power class="w-3 h-3" />
-                                                                {{ app.status === 'active' ? '禁用' : '启用' }}
+                                                                <span class="hidden sm:inline">{{ app.status === 'active' ? '禁用' : '启用' }}</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">
@@ -1378,11 +1378,11 @@ const handleDeleteApp = async () => {
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
-                                                                :class="cn('h-7 px-1.5 gap-1 text-[11px] flex-shrink-0', checkedAppIds.has(app.app_id) ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground')"
+                                                                :class="cn('h-7 w-7 justify-center gap-1 px-1.5 text-[11px] flex-shrink-0 sm:w-auto', checkedAppIds.has(app.app_id) ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground')"
                                                                 :aria-label="checkedAppIds.has(app.app_id) ? '移出统计' : '加入统计'"
                                                                 @click="toggleCheck(app.app_id)">
                                                                 <BarChart3 class="w-3 h-3" />
-                                                                {{ checkedAppIds.has(app.app_id) ? '移出' : '加入' }}
+                                                                <span class="hidden sm:inline">{{ checkedAppIds.has(app.app_id) ? '移出' : '加入' }}</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">
@@ -1393,12 +1393,12 @@ const handleDeleteApp = async () => {
                                                     <!-- 配置 -->
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
-                                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                            <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
                                                                 aria-label="应用配置"
                                                                 @click="router.push('/apps/info?id=' + app.app_id)"
                                                                 :disabled="app.status !== 'active'">
                                                                 <ChevronRight class="w-3 h-3" />
-                                                                配置
+                                                                <span class="hidden sm:inline">配置</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">应用配置</TooltipContent>
@@ -1409,47 +1409,47 @@ const handleDeleteApp = async () => {
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
                                                             <Button variant="ghost" size="sm"
-                                                                class="h-7 px-1.5 gap-1 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                                class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10 sm:w-auto"
                                                                 aria-label="删除应用"
                                                                 @click="confirmDeleteApp(app)">
                                                                 <Trash2 class="w-3 h-3" />
-                                                                删除
+                                                                <span class="hidden sm:inline">删除</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">删除应用</TooltipContent>
                                                     </Tooltip>
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
-                                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                            <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
                                                                 aria-label="上移"
                                                                 :disabled="index === 0"
                                                                 @click="moveApp(index, 'up')">
                                                                 <ArrowUp class="w-3 h-3" />
-                                                                上移
+                                                                <span class="hidden sm:inline">上移</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">上移</TooltipContent>
                                                     </Tooltip>
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
-                                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                            <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
                                                                 aria-label="下移"
                                                                 :disabled="index === apps.length - 1"
                                                                 @click="moveApp(index, 'down')">
                                                                 <ArrowDown class="w-3 h-3" />
-                                                                下移
+                                                                <span class="hidden sm:inline">下移</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">下移</TooltipContent>
                                                     </Tooltip>
                                                     <Tooltip>
                                                         <TooltipTrigger as-child>
-                                                            <Button variant="ghost" size="sm" class="h-7 px-1.5 gap-1 text-[11px]"
+                                                            <Button variant="ghost" size="sm" class="h-7 w-7 justify-center gap-1 px-1.5 text-[11px] sm:w-auto"
                                                                 aria-label="公告管理"
                                                                 @click="router.push('/apps/announcement?id=' + app.app_id)"
                                                                 :disabled="app.status !== 'active'">
                                                                 <Megaphone class="w-3 h-3" />
-                                                                公告
+                                                                <span class="hidden sm:inline">公告</span>
                                                             </Button>
                                                         </TooltipTrigger>
                                                         <TooltipContent side="bottom" class="text-xs">公告管理</TooltipContent>

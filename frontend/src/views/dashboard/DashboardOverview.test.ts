@@ -356,7 +356,7 @@ describe('DashboardOverview', () => {
     expect(wrapper.find('[data-testid="dashboard-global-empty-state"]').exists()).toBe(false)
   })
 
-  it('allows dashboard controls and app actions to wrap on narrow layouts', async () => {
+  it('keeps dashboard app actions beside metadata on narrow layouts', async () => {
     setUser('admin')
     const wrapper = await mountDashboard()
 
@@ -366,7 +366,8 @@ describe('DashboardOverview', () => {
       'min-h-[50px]',
       'sm:h-[50px]'
     ]))
-    expect(wrapper.get('[data-testid="dashboard-app-actions-transition-app-active"]').classes()).toContain('max-sm:flex-wrap')
+    expect(wrapper.get('[data-testid="dashboard-app-actions-transition-app-active"]').classes()).not.toContain('max-sm:flex-wrap')
+    expect(wrapper.get('[data-testid="dashboard-app-actions-transition-app-active"]').classes()).not.toContain('max-sm:w-full')
   })
 
   it('uses shared filter tabs for region and period controls', async () => {
