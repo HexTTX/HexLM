@@ -67,6 +67,16 @@ describe('usePublicEntryTheme', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
 
+  it('resets an authenticated palette when entering a public page', () => {
+    document.documentElement.dataset.theme = 'ember'
+    document.documentElement.classList.add('theme-ember')
+
+    usePublicEntryTheme()
+
+    expect(document.documentElement.dataset.theme).toBe('default')
+    expect(document.documentElement.classList.contains('theme-ember')).toBe(false)
+  })
+
   it('persists explicit dark and light selections with transition cleanup', () => {
     const theme = usePublicEntryTheme()
 

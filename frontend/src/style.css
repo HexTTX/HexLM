@@ -3,6 +3,10 @@
 @tailwind utilities;
 
 @layer components {
+  .text-hexlm-brand-accent {
+    color: var(--hexlm-brand-accent, #33A95B);
+  }
+
   @media (min-width: 640px) {
     #page-header-actions:not(:has(> :not(:empty))) {
       display: none;

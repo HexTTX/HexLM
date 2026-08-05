@@ -28,7 +28,7 @@ const emit = defineEmits<Emits>();
         </div>
         <div data-testid="app-info-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-primary sm:hidden">
             <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
-            <span class="text-base font-black tracking-tight">HEXLM</span>
+            <span class="text-base font-black tracking-tight">HEX<span class="text-hexlm-brand-accent">LM</span></span>
         </div>
         <div class="flex min-w-0 items-center gap-2">
             <Button variant="ghost" size="sm" @click="emit('discard')" class="hidden h-9 text-xs px-4 hover:text-destructive hover:bg-destructive/5 transition-colors sm:inline-flex">放弃更改</Button>

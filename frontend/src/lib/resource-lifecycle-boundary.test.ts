@@ -102,6 +102,7 @@ describe('resource lifecycle boundary', () => {
 
   it('keeps mutation observers limited to components with explicit disconnect handling', () => {
     expect(matchingFiles(/new\s+MutationObserver\s*\(/)).toEqual([
+      'lib/theme-brand-mark.ts',
       'views/dashboard/DashboardOverview.vue',
     ]);
   });

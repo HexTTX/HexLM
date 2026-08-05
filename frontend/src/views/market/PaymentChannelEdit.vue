@@ -588,7 +588,7 @@ watch(() => route.params.id, (newId) => {
             </div>
             <div data-testid="payment-channel-edit-mobile-footer-brand" class="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-muted-foreground sm:hidden">
                 <HexLMBrandMark class="w-7 h-7 animate-heartbeat" />
-                <span class="text-base font-black tracking-tight">HEX<span class="text-emerald-500 dark:text-emerald-400">LM</span></span>
+                <span class="text-base font-black tracking-tight">HEX<span class="text-hexlm-brand-accent">LM</span></span>
             </div>
             <div data-testid="payment-channel-edit-actions" class="ml-auto flex items-center space-x-2 sm:ml-0">
                 <TooltipButton data-testid="payment-channel-edit-test-button" label="测试连接" variant="ghost" size="sm" @click="testConnection" :disabled="testing" class="h-9 w-9 px-0 text-xs transition-colors hover:bg-primary/5 hover:text-primary sm:w-auto sm:px-4">
