@@ -23,6 +23,7 @@ frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
 frontend/e2e/.auth/
+/frontend/e2e/cross-engine-visual-regression.spec.ts-snapshots/
 
 # Go build output and coverage
 bin/
