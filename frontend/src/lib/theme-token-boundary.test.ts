@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 const styleSource = readFileSync(join(__dirname, '..', 'style.css'), 'utf8');
 const paletteSource = readFileSync(join(__dirname, '..', 'theme-palettes.css'), 'utf8');
+const indexSource = readFileSync(join(__dirname, '..', '..', 'index.html'), 'utf8');
 
 const expectedLightTokens = {
   background: '0 0% 100%',
@@ -210,14 +211,20 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('.app-shell .app-content-panel,');
     expect(styleSource).toContain('background-color: color-mix(in oklab, var(--surface-card)');
     expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
-    expect(styleSource).toContain('html.is-firefox .app-content-panel');
     expect(styleSource).not.toContain('.app-content-panel {\n    opacity:');
   });
 
   it('applies theme-controlled effects to shared control panels', () => {
     expect(styleSource).toContain('.app-shell .app-control-panel');
-    expect(styleSource).toContain('html.is-firefox .app-control-panel');
-    expect(styleSource).toContain('html.is-firefox.dark .app-control-panel');
+    expect(styleSource).toContain('@supports not ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0)))');
+  });
+
+  it('uses capability fallbacks instead of browser-specific rendering branches', () => {
+    expect(indexSource).not.toContain('navigator.userAgent');
+    expect(indexSource).not.toContain('is-firefox');
+    expect(styleSource).not.toContain('is-firefox');
+    expect(styleSource).toContain('@supports not ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0)))');
+    expect(styleSource).toContain('.layout-glow {\n  filter: blur(28px);');
   });
 
   it('keeps themed form controls out of the dark opaque input fallback', () => {
