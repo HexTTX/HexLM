@@ -200,9 +200,9 @@ describe('Login', () => {
 
     expect(wrapper.classes()).toContain('py-8')
     expect(wrapper.classes()).toContain('sm:py-10')
-    expect(wrapper.classes()).toContain('h-screen')
     expect(wrapper.classes()).toContain('overflow-y-auto')
     expect(wrapper.classes()).toContain('overflow-x-hidden')
+    expect(wrapper.classes()).toContain('public-entry-viewport')
     expect(wrapper.classes()).not.toContain('overflow-hidden')
     expect(wrapper.get('[data-testid="login-shell"]').classes()).toContain('my-auto')
   })

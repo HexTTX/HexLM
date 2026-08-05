@@ -288,7 +288,7 @@ const submitForcePasswordChange = async () => {
 </script>
 
 <template>
-  <div class="app-shell login-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
+  <div class="app-shell public-entry-viewport login-page-scrollbar relative flex items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
     <!-- 动态渐变背景 -->
     <div data-testid="login-background" class="public-entry-visual-backdrop fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted">
       <!-- 渐变光晕 -->

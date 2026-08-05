@@ -190,7 +190,7 @@ describe('Install', () => {
 
     expect(wrapper.classes()).toEqual(expect.arrayContaining([
       'install-page-scrollbar',
-      'h-screen',
+      'public-entry-viewport',
       'overflow-y-auto',
       'overflow-x-hidden',
     ]))

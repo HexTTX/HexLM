@@ -104,6 +104,7 @@ describe('Welcome', () => {
 
     expect(wrapper.classes()).toContain('bg-background')
     expect(wrapper.classes()).toContain('app-shell')
+    expect(wrapper.classes()).toContain('public-entry-viewport')
     expect(wrapper.find('.public-entry-visual-backdrop').classes()).toEqual(expect.arrayContaining([
       'from-background',
       'via-background',

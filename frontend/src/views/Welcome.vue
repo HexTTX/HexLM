@@ -45,7 +45,7 @@ const features = [
 </script>
 
 <template>
-    <div class="app-shell min-h-screen relative overflow-hidden flex items-center justify-center bg-background">
+    <div class="app-shell public-entry-viewport relative overflow-hidden flex items-center justify-center bg-background">
         <!-- 动态渐变背景 -->
         <div class="public-entry-visual-backdrop absolute inset-0 bg-gradient-to-br from-background via-background to-muted">
             <!-- 渐变光晕 -->

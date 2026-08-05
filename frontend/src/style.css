@@ -428,6 +428,15 @@
     transition: opacity 300ms ease, visibility 300ms ease;
   }
 
+  /* Public pages scroll with the document, so prefer a stable small viewport
+   * before opting into dynamic browser chrome-aware sizing. */
+  .public-entry-viewport {
+    min-height: 100vh;
+    min-height: 100svh;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   html[data-appearance-style='simple'] {
     --surface-border-color: hsl(var(--border));
   }

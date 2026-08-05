@@ -80,7 +80,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <div data-testid="shop-result-page" class="shop-page app-shell min-h-screen relative overflow-hidden">
+    <div data-testid="shop-result-page" class="shop-page app-shell public-entry-viewport relative overflow-hidden">
         <!-- 动态渐变背景 -->
         <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
             <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-pulse"></div>
@@ -107,7 +107,7 @@ onMounted(() => {
         </div>
 
         <!-- 主内容 -->
-        <div class="relative z-10 min-h-screen flex items-center justify-center p-4">
+        <div class="relative z-10 min-h-full flex items-center justify-center p-4">
             <Card class="w-full max-w-md bg-white/10 backdrop-blur-md border-white/20">
                 <CardContent class="p-8 text-center">
                     <!-- 加载中 -->

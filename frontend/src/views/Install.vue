@@ -111,7 +111,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="install-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-100 px-4 py-6 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+  <div class="public-entry-viewport install-page-scrollbar relative flex items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-100 px-4 py-6 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
     <!-- 动态渐变背景 -->
     <div class="fixed inset-0 pointer-events-none bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       <!-- 渐变光晕 -->

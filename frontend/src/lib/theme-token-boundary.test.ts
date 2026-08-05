@@ -216,6 +216,14 @@ describe('theme color tokens', () => {
     expect(styleSource).not.toMatch(/html\.theme-transition[^{}]*\{[^}]*transition:\s*all/i);
   });
 
+  it('defines the public viewport fallback order without changing app shells', () => {
+    expect(styleSource).toContain('.public-entry-viewport {');
+    expect(styleSource).toContain('min-height: 100vh;');
+    expect(styleSource).toContain('min-height: 100svh;');
+    expect(styleSource).toContain('min-height: 100dvh;');
+    expect(styleSource).toContain('padding-bottom: env(safe-area-inset-bottom);');
+  });
+
   it('applies the same effect layer to approved content panels', () => {
     expect(styleSource).toContain('.app-shell .app-content-panel');
     expect(styleSource).toContain('.app-shell .app-content-panel,');
