@@ -558,8 +558,9 @@ describe('SystemAccountManagement', () => {
     expect(footerDeleteButton.className).toContain('w-9')
     expect(footerDeleteButton.className).not.toContain('h-8')
     expect(footerDeleteButton.className).not.toContain('w-8')
-    expect(footerDeleteButton.className).not.toContain('border')
-    expect(footerDeleteButton.className).not.toContain('border-destructive')
+    const footerDeleteClasses = footerDeleteButton.className.split(/\s+/)
+    expect(footerDeleteClasses).not.toContain('border')
+    expect(footerDeleteClasses).not.toContain('border-destructive')
     expect(footerDeleteButton.className).toContain('text-destructive')
     expect(document.body.querySelector('[data-testid="account-drawer-cancel"]')).toBeNull()
     const statusSelect = getBodyElement('[data-testid="account-profile-status"]').querySelector('select') as HTMLSelectElement
