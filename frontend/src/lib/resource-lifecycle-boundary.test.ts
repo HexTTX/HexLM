@@ -38,6 +38,14 @@ describe('resource lifecycle boundary', () => {
     expect(routerSource).toContain("component: () => import('@/views/Welcome.vue')");
   });
 
+  it('keeps Vite output on the modern browser policy boundary', () => {
+    const viteConfigSource = readFileSync(join(srcRoot, '..', 'vite.config.ts'), 'utf8');
+
+    expect(viteConfigSource).not.toMatch(/@vitejs\/plugin-legacy/i);
+    expect(viteConfigSource).not.toMatch(/\blegacy\b/i);
+    expect(viteConfigSource).not.toMatch(/\b(?:navigator\s*\.\s*userAgent|navigator\s*\[\s*['"]userAgent['"]\s*\]|user[-_ ]?agent)\b/i);
+  });
+
   it('keeps global overlay components out of the initial App import path', () => {
     const appSource = readFileSync(join(srcRoot, 'App.vue'), 'utf8');
 
