@@ -35,6 +35,84 @@ test('keeps a custom background visible behind the dynamic dark app shell', asyn
   ))).toBeLessThan(0.5)
 })
 
+test('uses neutral dashboard card borders in simple admin visual style', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-theme-palette:admin', 'default')
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'simple' }))
+  })
+  await mockAuthenticatedAdminSession(page)
+  await mockInstalledApi(page)
+
+  await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('dashboard-region-card')).toBeVisible()
+
+  const colors = await page.evaluate(() => {
+    const resolveColor = (value: string) => {
+      const probe = document.createElement('div')
+      probe.style.borderTopColor = value
+      document.body.append(probe)
+      const color = getComputedStyle(probe).borderTopColor
+      probe.remove()
+      return color
+    }
+    const panel = document.querySelector<HTMLElement>('[data-testid="dashboard-region-card"]')
+    if (!panel) throw new Error('dashboard region card is unavailable')
+
+    return {
+      panel: getComputedStyle(panel).borderTopColor,
+      neutral: resolveColor('color-mix(in oklab, hsl(var(--border)) 100%, transparent)'),
+      palette: resolveColor('var(--shell-border-color)'),
+    }
+  })
+
+  expect(colors.palette).not.toBe(colors.neutral)
+  expect(colors.panel).toBe(colors.neutral)
+})
+
+test('matches the sidebar divider color to the admin header border', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-theme-palette:admin', 'default')
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'dynamic' }))
+  })
+  await mockAuthenticatedAdminSession(page)
+  await mockInstalledApi(page)
+
+  await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('admin-layout-header')).toBeVisible()
+
+  const colors = await page.evaluate(() => {
+    const colorToRgba = (color: string) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1
+      canvas.height = 1
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('2d canvas context is unavailable')
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      return Array.from(context.getImageData(0, 0, 1, 1).data)
+    }
+    const divider = document.querySelector<HTMLElement>('.app-shell-divider')
+    const header = document.querySelector<HTMLElement>('[data-testid="admin-layout-header"]')
+    if (!divider || !header) throw new Error('admin shell boundaries are unavailable')
+
+    return {
+      divider: colorToRgba(getComputedStyle(divider).borderBottomColor),
+      header: colorToRgba(getComputedStyle(header).borderBottomColor),
+      dividerHeight: divider.getBoundingClientRect().height,
+      headerHeight: header.getBoundingClientRect().height,
+      dividerBottom: divider.getBoundingClientRect().bottom,
+      headerBottom: header.getBoundingClientRect().bottom,
+    }
+  })
+
+  expect(colors.divider).toEqual(colors.header)
+  expect(colors.dividerHeight).toBe(48)
+  expect(colors.headerHeight).toBe(48)
+  expect(colors.dividerBottom).toBe(colors.headerBottom)
+})
+
 test('keeps simple light shop copy readable at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.addInitScript(() => {

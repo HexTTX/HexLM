@@ -219,6 +219,7 @@
     --shell-bg-end-color: hsl(var(--shell-bg-end));
     --shell-surface-color: hsl(var(--shell-surface));
     --shell-border-color: hsl(var(--shell-border));
+    --surface-border-color: var(--shell-border-color);
     --shell-accent-color: hsl(var(--shell-accent));
     --surface-card: hsl(var(--card));
     --surface-opacity: 1;
@@ -264,6 +265,7 @@
     --shell-bg-end-color: hsl(var(--shell-bg-end));
     --shell-surface-color: hsl(var(--shell-surface));
     --shell-border-color: hsl(var(--shell-border));
+    --surface-border-color: var(--shell-border-color);
     --shell-accent-color: hsl(var(--shell-accent));
     --surface-card: hsl(var(--card));
     --surface-opacity: 1;
@@ -389,11 +391,7 @@
   }
 
   .app-shell-divider {
-    border-color: var(--shell-border-color);
-  }
-
-  .dark .app-shell-divider {
-    border-color: color-mix(in oklab, var(--shell-border-color) 58%, transparent);
+    border-color: var(--surface-border-color);
   }
 
   .app-shell-glow {
@@ -413,6 +411,10 @@
   .public-entry-visual-backdrop,
   .public-entry-visual-decorations {
     transition: opacity 300ms ease, visibility 300ms ease;
+  }
+
+  html[data-appearance-style='simple'] {
+    --surface-border-color: hsl(var(--border));
   }
 
   html[data-appearance-style='simple'] .app-shell-visual-backdrop,
@@ -437,7 +439,7 @@
   .app-shell .app-shell-panel,
   .app-shell .app-control-panel {
     background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
-    border-color: color-mix(in oklab, var(--shell-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
+    border-color: color-mix(in oklab, var(--surface-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
     backdrop-filter: blur(var(--surface-blur));
     -webkit-backdrop-filter: blur(var(--surface-blur));
   }
@@ -446,7 +448,7 @@
   .dark .app-shell .app-shell-panel,
   .dark .app-shell .app-control-panel {
     background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
-    border-color: color-mix(in oklab, var(--shell-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
+    border-color: color-mix(in oklab, var(--surface-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
   }
 }
 

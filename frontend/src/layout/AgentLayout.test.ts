@@ -205,6 +205,7 @@ describe('AgentLayout', () => {
     const appStore = useAppStore()
 
     expect(wrapper.get('[data-testid="agent-profile-menu"]').classes()).toContain('w-40')
+    expect(wrapper.get('[data-testid="agent-layout-header"]').classes()).toEqual(expect.arrayContaining(['min-h-12', 'md:h-12']))
     expect(wrapper.find('.app-shell').exists()).toBe(true)
     expect(wrapper.find('.app-shell-visual-backdrop').exists()).toBe(true)
     expect(wrapper.find('.layout-background').exists()).toBe(true)
