@@ -131,6 +131,7 @@ function cardByText(wrapper: ReturnType<typeof mount>, text: string) {
 describe('Shop', () => {
   let locationHref = ''
   let alertSpy: ReturnType<typeof vi.fn>
+  let appearanceStorage: Map<string, string>
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -153,10 +154,16 @@ describe('Shop', () => {
         }
       }
     })
+    appearanceStorage = new Map()
     vi.stubGlobal('localStorage', {
-      getItem: vi.fn(() => null),
-      setItem: vi.fn(),
-      removeItem: vi.fn()
+      getItem: vi.fn((key: string) => appearanceStorage.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => appearanceStorage.set(key, value)),
+      removeItem: vi.fn((key: string) => appearanceStorage.delete(key)),
+      clear: vi.fn(() => appearanceStorage.clear()),
+      key: vi.fn((index: number) => Array.from(appearanceStorage.keys())[index] ?? null),
+      get length() {
+        return appearanceStorage.size
+      }
     })
     alertSpy = vi.fn()
     vi.stubGlobal('alert', alertSpy)
@@ -213,6 +220,17 @@ describe('Shop', () => {
 
     expect(wrapper.get('[data-testid="shop-payment-channels"]').classes()).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'md:flex']))
     expect(wrapper.get('[data-testid="shop-payment-channel-card"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'md:min-w-[140px]']))
+  })
+
+  it('applies the admin-shop appearance state to the shop root', async () => {
+    appearanceStorage.set('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
+
+    const wrapper = await mountShop()
+
+    expect(wrapper.get('[data-testid="shop-page"]').classes()).toContain('app-shell')
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
+    expect(wrapper.find('.shop-visual-backdrop').exists()).toBe(true)
+    expect(wrapper.find('.shop-visual-decorations').exists()).toBe(true)
   })
 
   it('uses a full-width mobile payment option when only one channel is available', async () => {

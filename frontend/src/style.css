@@ -354,14 +354,27 @@
   }
 
   .dark .app-shell {
+    background-image: var(--appearance-background-image, none);
+  }
+
+  .app-shell-visual-backdrop {
     background:
-      var(--appearance-background-image, none),
       radial-gradient(circle at 88% 4%, color-mix(in oklab, var(--shell-accent-color) 14%, transparent), transparent 24rem),
       radial-gradient(circle at 18% 92%, color-mix(in oklab, var(--shell-accent-color) 8%, transparent), transparent 22rem),
       linear-gradient(135deg, var(--shell-bg-start-color), var(--shell-bg-mid-color) 48%, var(--shell-bg-end-color));
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: cover;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 300ms ease, visibility 300ms ease;
+    visibility: hidden;
+  }
+
+  .dark .app-shell-visual-backdrop {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  html[data-appearance-background='ready'] .app-shell-visual-backdrop {
+    opacity: 0.32;
   }
 
   html[data-appearance-background='ready'] .app-shell {
@@ -393,6 +406,27 @@
 
   .app-shell-mark {
     color: var(--shell-accent-color);
+  }
+
+  .shop-visual-backdrop,
+  .shop-visual-decorations,
+  .public-entry-visual-backdrop,
+  .public-entry-visual-decorations {
+    transition: opacity 300ms ease, visibility 300ms ease;
+  }
+
+  html[data-appearance-style='simple'] .app-shell-visual-backdrop,
+  html[data-appearance-style='simple'] .layout-background,
+  html[data-appearance-style='simple'] .shop-visual-backdrop,
+  html[data-appearance-style='simple'] .shop-visual-decorations,
+  html[data-appearance-style='simple'] .public-entry-visual-backdrop,
+  html[data-appearance-style='simple'] .public-entry-visual-decorations {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  html:not(.dark)[data-appearance-style='simple'] .shop-page {
+    background-color: hsl(var(--foreground));
   }
 }
 

@@ -1,4 +1,6 @@
 import { computed, ref } from 'vue'
+import { runThemeTransition } from '@/lib/theme-transition'
+import { useAppearancePreferences } from './useAppearancePreferences'
 import { resetThemePalette, useThemePalette } from './useThemePalette'
 
 type ThemeMode = 'light' | 'dark'
@@ -37,17 +39,15 @@ function setMode(nextMode: ThemeMode) {
 }
 
 function setModeWithTransition(nextMode: ThemeMode) {
-  const html = document.documentElement
-  html.classList.add('theme-transition')
-  setMode(nextMode)
-  setTimeout(() => {
-    html.classList.remove('theme-transition')
-  }, 300)
+  runThemeTransition(() => {
+    setMode(nextMode)
+  })
 }
 
 export function usePublicEntryTheme(surface?: 'admin') {
   if (surface) {
     useThemePalette(surface)
+    useAppearancePreferences(surface)
   } else {
     resetThemePalette()
   }

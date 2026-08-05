@@ -288,9 +288,9 @@ const submitForcePasswordChange = async () => {
 </script>
 
 <template>
-  <div class="login-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
+  <div class="app-shell login-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
     <!-- 动态渐变背景 -->
-    <div data-testid="login-background" class="fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted">
+    <div data-testid="login-background" class="public-entry-visual-backdrop fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted">
       <!-- 渐变光晕 -->
       <div class="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl animate-pulse"></div>
       <div class="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-primary/10 blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
@@ -298,7 +298,7 @@ const submitForcePasswordChange = async () => {
     </div>
 
     <!-- 浮动几何图形 -->
-    <div data-testid="login-background-shapes" class="fixed inset-0 overflow-hidden pointer-events-none">
+    <div data-testid="login-background-shapes" class="public-entry-visual-decorations fixed inset-0 overflow-hidden pointer-events-none">
       <div
         v-for="shape in shapes"
         :key="shape.id"

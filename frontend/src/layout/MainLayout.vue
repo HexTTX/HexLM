@@ -264,6 +264,7 @@ const breadcrumbChain = computed(() => {
 <template>
   <TooltipProvider>
     <div data-testid="admin-layout-shell" class="app-shell flex h-dvh md:h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
+      <div aria-hidden="true" class="app-shell-visual-backdrop absolute inset-0 z-0" />
       <!-- 背景装饰 (仅深色模式) -->
       <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none hidden dark:block">
         <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>

@@ -2,11 +2,18 @@
 import { useColorMode } from '@vueuse/core'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Check, Moon, Palette, RotateCcw, Sun, X } from 'lucide-vue-next'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import FilterTabs from '@/components/FilterTabs.vue'
 import ThemeAppearanceControls from '@/components/ThemeAppearanceControls.vue'
 import { useConfirm } from '@/composables/useConfirm'
-import { useAppearancePreferences } from '@/composables/useAppearancePreferences'
+import {
+  readAppearancePreferences,
+  setStoredVisualStyle,
+  useAppearancePreferences,
+  type AppearanceVisualStyle,
+} from '@/composables/useAppearancePreferences'
 import { type ThemeSurface, useThemePalette } from '@/composables/useThemePalette'
+import { runThemeTransition } from '@/lib/theme-transition'
 
 interface Props {
   surface?: ThemeSurface
@@ -32,21 +39,26 @@ const {
   clearBackground,
 } = appearance
 const { confirm } = useConfirm()
+const storedVisualStyles = ref<Record<ThemeSurface, AppearanceVisualStyle>>(
+  Object.fromEntries(allowedSyncTargets.map(target => [target.id, readAppearancePreferences(target.id).visualStyle])) as Record<ThemeSurface, AppearanceVisualStyle>,
+)
+const visualStyleOptions = [
+  { value: 'simple', label: '简洁' },
+  { value: 'dynamic', label: '动态' },
+] as const
 
 selectedTargets.value = allowedSyncTargets.filter(t => !t.id.endsWith('-shop')).map(target => target.id)
 
 const setLight = () => {
-  const html = document.documentElement
-  html.classList.add('theme-transition')
-  mode.value = 'light'
-  setTimeout(() => html.classList.remove('theme-transition'), 300)
+  runThemeTransition(() => {
+    mode.value = 'light'
+  })
 }
 
 const setDark = () => {
-  const html = document.documentElement
-  html.classList.add('theme-transition')
-  mode.value = 'dark'
-  setTimeout(() => html.classList.remove('theme-transition'), 300)
+  runThemeTransition(() => {
+    mode.value = 'dark'
+  })
 }
 
 const toggleTarget = (target: ThemeSurface) => {
@@ -60,6 +72,44 @@ const toggleTarget = (target: ThemeSurface) => {
 const applyPalette = (paletteId: string) => {
   const targets = selectedTargets.value.length > 0 ? selectedTargets.value : [props.surface]
   selectPalette(paletteId as typeof activePalette.value.id, targets)
+}
+
+const effectiveTargets = computed<ThemeSurface[]>(() => (
+  selectedTargets.value.length > 0 ? selectedTargets.value : [props.surface]
+))
+
+const visualStyleForTarget = (target: ThemeSurface): AppearanceVisualStyle => (
+  target === props.surface
+    ? appearancePreferences.value.visualStyle
+    : storedVisualStyles.value[target] ?? readAppearancePreferences(target).visualStyle
+)
+
+const selectedVisualStyle = computed<AppearanceVisualStyle | null>(() => {
+  const values = effectiveTargets.value.map(target => visualStyleForTarget(target))
+  const first = values[0]
+  return values.every(value => value === first) ? first ?? 'dynamic' : null
+})
+
+const setSelectedVisualStyle = (value: AppearanceVisualStyle) => {
+  const targets = effectiveTargets.value
+  if (targets.every(target => visualStyleForTarget(target) === value)) return
+
+  const activeSurfaceSelected = targets.includes(props.surface)
+  const apply = () => {
+    for (const target of targets) {
+      if (target === props.surface) {
+        appearance.setVisualStyle(value)
+      } else {
+        storedVisualStyles.value[target] = setStoredVisualStyle(target, value).visualStyle
+      }
+    }
+  }
+
+  if (activeSurfaceSelected) {
+    runThemeTransition(apply)
+  } else {
+    apply()
+  }
 }
 
 const resetAppearance = async () => {
@@ -117,22 +167,33 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
             </TooltipButton>
           </div>
 
-          <!-- Sync targets -->
-          <div class="shrink-0 border-b border-border pl-4 pr-[26px] py-2.5">
-            <div class="grid gap-2" :style="{ gridTemplateColumns: `repeat(${allowedSyncTargets.length}, 1fr)` }">
-              <button
-                v-for="target in allowedSyncTargets"
-                :key="target.id"
-                type="button"
-                class="rounded-md border py-1.5 text-center text-xs font-medium transition-colors"
-                :class="selectedTargets.includes(target.id)
-                  ? 'border-primary/50 bg-primary/10 text-primary'
-                  : 'border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground'"
-                @click="toggleTarget(target.id)"
-              >
-                {{ target.label }}
-              </button>
-            </div>
+          <!-- Sync targets and visual style -->
+          <div data-testid="theme-toolbar" class="grid shrink-0 grid-cols-3 items-center gap-1 border-b border-border px-4 py-2.5 pr-[26px]">
+            <button
+              v-for="target in allowedSyncTargets"
+              :key="target.id"
+              type="button"
+              :data-testid="`theme-target-${target.id}`"
+              class="min-w-0 w-full truncate rounded-md border px-1 py-1.5 text-center text-xs font-medium transition-colors"
+              :class="selectedTargets.includes(target.id)
+                ? 'border-primary/50 bg-primary/10 text-primary'
+                : 'border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground'"
+              @click="toggleTarget(target.id)"
+            >
+              {{ target.label }}
+            </button>
+            <FilterTabs
+              :model-value="selectedVisualStyle ?? 'mixed'"
+              :options="visualStyleOptions"
+              ariaLabel="选中目标的视觉风格"
+              test-id="appearance-style-tabs"
+              option-test-id-prefix="appearance-style"
+              class="flex min-w-0 self-stretch items-center w-full"
+              list-class="grid h-[30px] w-full grid-cols-2 gap-1 rounded-lg"
+              trigger-class="px-2 py-0.5 text-xs"
+              @update:model-value="value => setSelectedVisualStyle(value as AppearanceVisualStyle)"
+            />
+            <span v-if="selectedVisualStyle === null" data-testid="appearance-style-mixed" class="sr-only">混合</span>
           </div>
 
           <ThemeAppearanceControls
@@ -242,5 +303,9 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
 .drawer-enter-from > button,
 .drawer-leave-to > button {
   opacity: 0;
+}
+
+:deep([data-testid='appearance-style-tabs'] .hexlm-tabs-indicator) {
+  inset-block-start: 0.3125rem;
 }
 </style>

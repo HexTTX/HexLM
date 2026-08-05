@@ -1,6 +1,6 @@
 import { nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ThemeToggle from './ThemeToggle.vue'
@@ -94,6 +94,130 @@ describe('ThemeToggle', () => {
     expect(document.body.textContent).toContain('在线商城')
   })
 
+  it('renders targets and visual styles as equal toolbar columns', async () => {
+    const originalMetrics = {
+      offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'),
+      offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight'),
+      offsetLeft: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft'),
+    }
+    const observerCallbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    Object.defineProperties(HTMLElement.prototype, {
+      offsetWidth: { configurable: true, get() { return 96 } },
+      offsetHeight: { configurable: true, get() { return 32 } },
+      offsetLeft: { configurable: true, get() { return this.getAttribute('data-value') === 'dynamic' ? 96 : 0 } },
+    })
+
+    try {
+      const wrapper = mountThemeToggle({
+        props: { surface: 'admin' },
+      })
+
+      await buttonByLabel(wrapper, '切换主题').trigger('click')
+      observerCallbacks.forEach(callback => callback([], {} as ResizeObserver))
+      await flushPromises()
+
+      const toolbar = document.body.querySelector('[data-testid="theme-toolbar"]') as HTMLElement
+      expect(Array.from(toolbar.querySelectorAll('button')).map(button => button.textContent?.trim())).toEqual([
+        '管理后台',
+        '在线商城',
+        '简洁',
+        '动态',
+      ])
+      expect(toolbar.className).toContain('grid-cols-3')
+      expect(toolbar.querySelector('[aria-hidden="true"][data-theme-divider]')).toBeNull()
+      const styleTabs = toolbar.querySelector('[data-testid="appearance-style-tabs"]') as HTMLElement
+      expect(styleTabs.getAttribute('role')).toBe('tablist')
+      expect(styleTabs.parentElement?.classList.contains('flex')).toBe(true)
+      expect(styleTabs.parentElement?.classList.contains('self-stretch')).toBe(true)
+      expect(styleTabs.parentElement?.classList.contains('items-center')).toBe(true)
+      expect(styleTabs.querySelector('.hexlm-tabs-indicator')).not.toBeNull()
+      expect(toolbar.querySelector('[data-testid="appearance-style-simple"]')?.getAttribute('role')).toBe('tab')
+      expect(toolbar.querySelector('[data-testid="appearance-style-dynamic"]')?.getAttribute('role')).toBe('tab')
+      expect(toolbar.querySelector('[data-testid="appearance-style-simple"]')?.getAttribute('data-state')).toBe('inactive')
+      expect(toolbar.querySelector('[data-testid="appearance-style-dynamic"]')?.getAttribute('data-state')).toBe('active')
+    } finally {
+      for (const [property, descriptor] of Object.entries(originalMetrics)) {
+        if (descriptor) {
+          Object.defineProperty(HTMLElement.prototype, property, descriptor)
+        } else {
+          Reflect.deleteProperty(HTMLElement.prototype, property)
+        }
+      }
+    }
+  })
+
+  it('writes a style only to the selected target and applies it to the active surface', async () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'dynamic' }))
+    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'dynamic' }))
+    const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
+
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+    document.body.querySelector<HTMLButtonElement>('[data-testid="theme-target-admin-shop"]')?.click()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="theme-target-admin"]')?.click()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-style-simple"]')?.click()
+    await nextTick()
+
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin-shop') || '{}').visualStyle).toBe('simple')
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin') || '{}').visualStyle).toBe('dynamic')
+    expect(document.documentElement.dataset.appearanceStyle).toBe('dynamic')
+  })
+
+  it('persists a style once for one pointer selection', async () => {
+    const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+    const setItem = vi.spyOn(window.localStorage, 'setItem')
+    const styleTab = document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-style-simple"]')
+
+    expect(styleTab).not.toBeNull()
+    styleTab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    styleTab?.click()
+    await nextTick()
+
+    expect(setItem.mock.calls.filter(([key]) => key === 'hexlm-appearance:admin')).toHaveLength(1)
+  })
+
+  it('shows a mixed state and updates every selected target together', async () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'dynamic' }))
+    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
+    const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
+
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+    document.body.querySelector<HTMLButtonElement>('[data-testid="theme-target-admin-shop"]')?.click()
+    await nextTick()
+
+    expect(document.body.querySelector('[data-testid="appearance-style-mixed"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="appearance-style-simple"]')?.getAttribute('data-state')).toBe('inactive')
+    expect(document.body.querySelector('[data-testid="appearance-style-dynamic"]')?.getAttribute('data-state')).toBe('inactive')
+
+    document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-style-dynamic"]')?.click()
+    await nextTick()
+
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin') || '{}').visualStyle).toBe('dynamic')
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin-shop') || '{}').visualStyle).toBe('dynamic')
+    expect(document.documentElement.dataset.appearanceStyle).toBe('dynamic')
+  })
+
+  it('falls back to the current surface when no target is selected', async () => {
+    const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
+
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+    document.body.querySelector<HTMLButtonElement>('[data-testid="theme-target-admin"]')?.click()
+    document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-style-simple"]')?.click()
+    await nextTick()
+
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin') || '{}').visualStyle).toBe('simple')
+    expect(JSON.parse(localStorage.getItem('hexlm-appearance:admin-shop') || '{}').visualStyle).toBeUndefined()
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
+  })
+
   it('closes the theme drawer with Escape', async () => {
     const wrapper = mountThemeToggle()
 
@@ -137,6 +261,23 @@ describe('ThemeToggle', () => {
     expect(mode.value).toBe('light')
   })
 
+  it('cleans up the visual-style transition after 300ms', async () => {
+    const wrapper = mountThemeToggle()
+
+    await buttonByLabel(wrapper, '切换主题').trigger('click')
+    await nextTick()
+    const styleButton = document.body.querySelector<HTMLButtonElement>('[data-testid="appearance-style-simple"]')
+    expect(styleButton).not.toBeNull()
+    styleButton?.click()
+
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+    vi.advanceTimersByTime(299)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+
+    vi.advanceTimersByTime(1)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
+  })
+
   it('shows all 19 theme cards in the drawer', async () => {
     const wrapper = mountThemeToggle({ props: { surface: 'admin' } })
     await buttonByLabel(wrapper, '切换主题').trigger('click')
@@ -169,6 +310,7 @@ describe('ThemeToggle', () => {
 
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(localStorage.getItem('hexlm-appearance:admin')).toContain('"panelOpacity":1')
+    expect(localStorage.getItem('hexlm-appearance:admin')).toContain('"visualStyle":"dynamic"')
     expect(localStorage.getItem('hexlm-theme-palette:admin')).toBeNull()
   })
 

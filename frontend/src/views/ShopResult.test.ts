@@ -50,15 +50,23 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
 }
 
 describe('ShopResult', () => {
+  let appearanceStorage: Map<string, string>
+
   beforeEach(() => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.clearAllMocks()
     route.query = { order_no: 'ORDER-1', app_id: 'shop-app' }
+    appearanceStorage = new Map()
     vi.stubGlobal('localStorage', {
-      getItem: vi.fn(() => null),
-      setItem: vi.fn(),
-      removeItem: vi.fn()
+      getItem: vi.fn((key: string) => appearanceStorage.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => appearanceStorage.set(key, value)),
+      removeItem: vi.fn((key: string) => appearanceStorage.delete(key)),
+      clear: vi.fn(() => appearanceStorage.clear()),
+      key: vi.fn((index: number) => Array.from(appearanceStorage.keys())[index] ?? null),
+      get length() {
+        return appearanceStorage.size
+      }
     })
     mockOrder('paid')
   })
@@ -80,6 +88,17 @@ describe('ShopResult', () => {
     expect(wrapper.text()).toContain('¥68')
     expect(wrapper.text()).toContain('订单号')
     expect(wrapper.text()).toContain('ORDER-1')
+  })
+
+  it('applies the admin-shop appearance state to the result root', async () => {
+    appearanceStorage.set('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
+
+    const wrapper = await mountShopResult()
+
+    expect(wrapper.get('[data-testid="shop-result-page"]').classes()).toContain('app-shell')
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
+    expect(wrapper.find('.shop-visual-backdrop').exists()).toBe(true)
+    expect(wrapper.find('.shop-visual-decorations').exists()).toBe(true)
   })
 
   it('treats status query success as success even without completed order status', async () => {

@@ -2,6 +2,8 @@ import type { ThemeSurface } from '@/composables/useThemePalette'
 
 export type AppearanceSurface = ThemeSurface
 
+export type AppearanceVisualStyle = 'simple' | 'dynamic'
+
 export type BackgroundSource =
   | { kind: 'none' }
   | { kind: 'url'; url: string }
@@ -12,6 +14,7 @@ export interface AppearancePreferences {
   fontFamily: string
   panelOpacity: number
   blurIntensity: number
+  visualStyle: AppearanceVisualStyle
 }
 
 export interface AppearanceFontOption {
@@ -68,4 +71,5 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   fontFamily: 'system',
   panelOpacity: 1,
   blurIntensity: 0,
+  visualStyle: 'dynamic',
 }

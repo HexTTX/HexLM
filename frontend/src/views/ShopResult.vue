@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { publicApi } from '@/lib/axios';
+import { useAppearancePreferences } from '@/composables/useAppearancePreferences';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -20,6 +21,7 @@ const route = useRoute();
 const router = useRouter();
 const shopSurface: ThemeSurface = 'admin-shop';
 useThemePalette(shopSurface);
+useAppearancePreferences(shopSurface);
 
 // 浮动图形
 const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
@@ -78,15 +80,15 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="min-h-screen relative overflow-hidden">
+    <div data-testid="shop-result-page" class="shop-page app-shell min-h-screen relative overflow-hidden">
         <!-- 动态渐变背景 -->
-        <div class="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+        <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
             <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-pulse"></div>
             <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
         </div>
 
         <!-- 浮动几何图形 -->
-        <div class="absolute inset-0 overflow-hidden pointer-events-none">
+        <div aria-hidden="true" class="shop-visual-decorations absolute inset-0 overflow-hidden pointer-events-none">
             <div
                 v-for="shape in shapes"
                 :key="shape.id"

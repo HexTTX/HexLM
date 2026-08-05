@@ -197,6 +197,14 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
   });
 
+  it('defines the shared dynamic/simple visual layers', () => {
+    expect(styleSource).toContain('.app-shell-visual-backdrop');
+    expect(styleSource).toContain("html[data-appearance-style='simple'] .app-shell-visual-backdrop");
+    expect(styleSource).toContain("html[data-appearance-style='simple'] .shop-visual-backdrop");
+    expect(styleSource).toContain("html[data-appearance-style='simple'] .shop-visual-decorations");
+    expect(styleSource).toContain('transition: opacity 300ms ease, visibility 300ms ease;');
+  });
+
   it('applies the same effect layer to approved content panels', () => {
     expect(styleSource).toContain('.app-shell .app-content-panel');
     expect(styleSource).toContain('.app-shell .app-content-panel,');

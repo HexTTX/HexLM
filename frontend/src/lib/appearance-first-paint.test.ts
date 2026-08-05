@@ -35,6 +35,7 @@ describe('appearance first-paint bootstrap', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.removeAttribute('data-appearance-background')
+    document.documentElement.removeAttribute('data-appearance-style')
     document.documentElement.style.removeProperty('--appearance-background-image')
     images = []
     vi.stubGlobal('Image', class extends DeferredImage {
@@ -67,6 +68,7 @@ describe('appearance first-paint bootstrap', () => {
   it.each([
     ['/dashboard/overview', 'admin', 'https://example.com/admin-wallpaper.jpg'],
     ['/agent-portal/dashboard', 'agent', 'https://example.com/agent-wallpaper.jpg'],
+    ['/shop/example', 'admin-shop', 'https://example.com/shop-wallpaper.jpg'],
   ])('waits for the %s background image before revealing the application shell', (path, surface, url) => {
     localStorage.setItem(`hexlm-appearance:${surface}`, JSON.stringify({
       background: { kind: 'url', url },
@@ -89,5 +91,19 @@ describe('appearance first-paint bootstrap', () => {
 
     expect(runFirstPaintBootstrap('/dashboard/overview')).toBe(true)
     expect(document.documentElement.dataset.appearanceBackground).toBe('pending')
+  })
+
+  it('restores simple style for the public shop before Vue mounts', () => {
+    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
+
+    expect(runFirstPaintBootstrap('/shop/example')).toBe(true)
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
+  })
+
+  it('falls back to dynamic style for malformed or missing records', () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'nope' }))
+
+    expect(runFirstPaintBootstrap('/dashboard/overview')).toBe(true)
+    expect(document.documentElement.dataset.appearanceStyle).toBe('dynamic')
   })
 })

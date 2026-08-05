@@ -206,6 +206,7 @@ describe('AgentLayout', () => {
 
     expect(wrapper.get('[data-testid="agent-profile-menu"]').classes()).toContain('w-40')
     expect(wrapper.find('.app-shell').exists()).toBe(true)
+    expect(wrapper.find('.app-shell-visual-backdrop').exists()).toBe(true)
     expect(wrapper.find('.layout-background').exists()).toBe(true)
     expect(wrapper.find('.floating-hexagon').exists()).toBe(true)
     expect(wrapper.find('.app-shell-panel').exists()).toBe(true)

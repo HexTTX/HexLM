@@ -3,6 +3,8 @@ import {
   APPEARANCE_FONT_OPTIONS,
   DEFAULT_APPEARANCE_PREFERENCES,
   normalizeAppearancePreferences,
+  readAppearancePreferences,
+  setStoredVisualStyle,
   useAppearancePreferences,
 } from './useAppearancePreferences'
 
@@ -27,6 +29,7 @@ describe('useAppearancePreferences', () => {
     localStorage.clear()
     document.documentElement.removeAttribute('style')
     document.documentElement.removeAttribute('data-appearance-background')
+    document.documentElement.removeAttribute('data-appearance-style')
     document.head.querySelectorAll('link[data-appearance-font-stylesheet]').forEach(link => link.remove())
     Reflect.deleteProperty(document, 'fonts')
     images = []
@@ -49,7 +52,31 @@ describe('useAppearancePreferences', () => {
       fontFamily: 'system',
       panelOpacity: 1,
       blurIntensity: 0,
+      visualStyle: 'dynamic',
     })
+  })
+
+  it('defaults visual style to dynamic and normalizes invalid stored values', () => {
+    expect(DEFAULT_APPEARANCE_PREFERENCES.visualStyle).toBe('dynamic')
+    expect(normalizeAppearancePreferences({ visualStyle: 'unknown' }).visualStyle).toBe('dynamic')
+    expect(normalizeAppearancePreferences({ visualStyle: 'simple' }).visualStyle).toBe('simple')
+  })
+
+  it('writes visual style without applying another surface to the document', () => {
+    setStoredVisualStyle('admin-shop', 'simple')
+
+    expect(readAppearancePreferences('admin-shop').visualStyle).toBe('simple')
+    expect(document.documentElement.dataset.appearanceStyle).not.toBe('simple')
+  })
+
+  it('applies and persists visual style changes for the active surface', () => {
+    const preferences = useAppearancePreferences('admin')
+
+    preferences.setVisualStyle('simple')
+
+    expect(preferences.preferences.value.visualStyle).toBe('simple')
+    expect(readAppearancePreferences('admin').visualStyle).toBe('simple')
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
   })
 
   it('provides the requested system font families with safe fallbacks', () => {

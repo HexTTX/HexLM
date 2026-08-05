@@ -30,6 +30,22 @@
         }
       }
 
+      function readStoredAppearanceStyle(surface) {
+        try {
+          const raw = window.localStorage.getItem(`hexlm-appearance:${surface}`)
+          const style = raw ? JSON.parse(raw)?.visualStyle : null
+          return style === 'simple' || style === 'dynamic' ? style : 'dynamic'
+        } catch {
+          return 'dynamic'
+        }
+      }
+
+      function resolveAppearanceSurface(pathname) {
+        if (pathname.startsWith('/agent-portal')) return 'agent'
+        if (pathname.startsWith('/shop')) return 'admin-shop'
+        return 'admin'
+      }
+
       function clearAppearanceBackground(root) {
         root.style.setProperty('--appearance-background-image', 'none')
         delete root.dataset.appearanceBackground
@@ -84,7 +100,8 @@
 
       (() => {
         const root = document.documentElement
-        const surface = window.location.pathname.startsWith('/agent-portal') ? 'agent' : 'admin'
+        const surface = resolveAppearanceSurface(window.location.pathname)
+        root.dataset.appearanceStyle = readStoredAppearanceStyle(surface)
         const background = readStoredAppearanceBackground(surface)
         applyStoredAppearanceBackground(root, background)
       })()

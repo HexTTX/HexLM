@@ -1,5 +1,10 @@
 import { computed, getCurrentInstance, onUnmounted, readonly, ref, type MaybeRefOrGetter, toValue, type Ref } from 'vue'
-import type { AppearanceFontOption, AppearancePreferences, BackgroundSource } from '@/types/appearance'
+import type {
+  AppearanceFontOption,
+  AppearancePreferences,
+  AppearanceVisualStyle,
+  BackgroundSource,
+} from '@/types/appearance'
 import {
   APPEARANCE_FONT_OPTIONS,
   DEFAULT_APPEARANCE_PREFERENCES,
@@ -19,7 +24,7 @@ const MAX_BLUR_INTENSITY = 24
 const FONT_STYLESHEET_ATTRIBUTE = 'data-appearance-font-stylesheet'
 
 export { APPEARANCE_FONT_OPTIONS, DEFAULT_APPEARANCE_PREFERENCES }
-export type { AppearancePreferences, BackgroundSource }
+export type { AppearancePreferences, AppearanceVisualStyle, BackgroundSource }
 
 type LocalBackgroundSource = Extract<BackgroundSource, { kind: 'local' }>
 type RemoteBackgroundSource = Extract<BackgroundSource, { kind: 'url' }>
@@ -70,6 +75,12 @@ function normalizeFontFamily(value: unknown): string {
     : DEFAULT_APPEARANCE_PREFERENCES.fontFamily
 }
 
+function normalizeVisualStyle(value: unknown): AppearanceVisualStyle {
+  return value === 'simple' || value === 'dynamic'
+    ? value
+    : DEFAULT_APPEARANCE_PREFERENCES.visualStyle
+}
+
 export function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
   const source = isRecord(input) ? input : {}
   return {
@@ -77,11 +88,12 @@ export function normalizeAppearancePreferences(input: unknown): AppearancePrefer
     fontFamily: normalizeFontFamily(source.fontFamily),
     panelOpacity: clamp(source.panelOpacity, MIN_PANEL_OPACITY, MAX_PANEL_OPACITY, DEFAULT_APPEARANCE_PREFERENCES.panelOpacity),
     blurIntensity: clamp(source.blurIntensity, MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY, DEFAULT_APPEARANCE_PREFERENCES.blurIntensity),
+    visualStyle: normalizeVisualStyle(source.visualStyle),
   }
 }
 
-function readStoredPreferences(surface: ThemeSurface): AppearancePreferences {
-  if (typeof window === 'undefined') return { ...DEFAULT_APPEARANCE_PREFERENCES, background: { kind: 'none' } }
+export function readAppearancePreferences(surface: ThemeSurface): AppearancePreferences {
+  if (typeof window === 'undefined') return normalizeAppearancePreferences(null)
 
   try {
     const raw = window.localStorage.getItem(storageKey(surface))
@@ -89,6 +101,18 @@ function readStoredPreferences(surface: ThemeSurface): AppearancePreferences {
   } catch {
     return normalizeAppearancePreferences(null)
   }
+}
+
+export function setStoredVisualStyle(
+  surface: ThemeSurface,
+  visualStyle: AppearanceVisualStyle,
+): AppearancePreferences {
+  const preferences = normalizeAppearancePreferences({
+    ...readAppearancePreferences(surface),
+    visualStyle,
+  })
+  persistPreferences(surface, preferences)
+  return preferences
 }
 
 function fontOption(fontFamily: string): AppearanceFontOption {
@@ -115,6 +139,7 @@ function applyPreferencesToDocument(preferences: AppearancePreferences): void {
   if (typeof document === 'undefined') return
 
   const style = document.documentElement.style
+  document.documentElement.dataset.appearanceStyle = preferences.visualStyle
   style.setProperty('--surface-opacity', String(preferences.panelOpacity))
   style.setProperty('--surface-blur', `${preferences.blurIntensity}px`)
   const selectedFont = fontOption(preferences.fontFamily)
@@ -200,6 +225,7 @@ function persistPreferences(surface: ThemeSurface, preferences: AppearancePrefer
 export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>): {
   preferences: Readonly<Ref<AppearancePreferences>>
   backgroundPreviewUrl: Readonly<Ref<string | null>>
+  setVisualStyle(value: AppearanceVisualStyle): void
   setFontFamily(value: string): void
   setPanelOpacity(value: number): void
   setBlurIntensity(value: number): void
@@ -209,7 +235,7 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
   reset(): Promise<void>
 } {
   const resolvedSurface = computed(() => toValue(surface))
-  const preferences = ref<AppearancePreferences>(readStoredPreferences(resolvedSurface.value))
+  const preferences = ref<AppearancePreferences>(readAppearancePreferences(resolvedSurface.value))
   const backgroundPreviewUrl = ref<string | null>(null)
   let activeObjectUrl: string | null = null
   let backgroundRequest = 0
@@ -304,6 +330,9 @@ export function useAppearancePreferences(surface: MaybeRefOrGetter<ThemeSurface>
   return {
     preferences: readonly(preferences),
     backgroundPreviewUrl: readonly(backgroundPreviewUrl),
+    setVisualStyle(value) {
+      update({ ...preferences.value, visualStyle: value })
+    },
     setFontFamily(value) {
       update({ ...preferences.value, fontFamily: value })
     },

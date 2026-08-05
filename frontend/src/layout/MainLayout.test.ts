@@ -211,6 +211,7 @@ describe('MainLayout', () => {
     const wrapper = await mountMainLayout()
     const appStore = useAppStore()
 
+    expect(wrapper.find('.app-shell-visual-backdrop').exists()).toBe(true)
     expect(wrapper.get('[data-testid="admin-profile-menu"]').classes()).toContain('w-40')
     expect(mockedApiGet).toHaveBeenCalledWith('/apps')
     expect(wrapper.text()).toContain('授权体系')

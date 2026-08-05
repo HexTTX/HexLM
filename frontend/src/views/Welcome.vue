@@ -45,9 +45,9 @@ const features = [
 </script>
 
 <template>
-    <div class="min-h-screen relative overflow-hidden flex items-center justify-center bg-background">
+    <div class="app-shell min-h-screen relative overflow-hidden flex items-center justify-center bg-background">
         <!-- 动态渐变背景 -->
-        <div class="absolute inset-0 bg-gradient-to-br from-background via-background to-muted">
+        <div class="public-entry-visual-backdrop absolute inset-0 bg-gradient-to-br from-background via-background to-muted">
             <!-- 渐变光晕 -->
             <div class="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl animate-pulse"></div>
             <div class="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-primary/10 blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
@@ -55,7 +55,7 @@ const features = [
         </div>
 
         <!-- 浮动几何图形 -->
-        <div class="absolute inset-0 overflow-hidden pointer-events-none">
+        <div class="public-entry-visual-decorations absolute inset-0 overflow-hidden pointer-events-none">
             <div
                 v-for="i in 8"
                 :key="i"

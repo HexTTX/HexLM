@@ -14,6 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 import { useThemePalette, type ThemeSurface } from '@/composables/useThemePalette';
+import { useAppearancePreferences } from '@/composables/useAppearancePreferences';
 import type { Component } from 'vue';
 
 interface ShopProduct {
@@ -73,6 +74,7 @@ const route = useRoute();
 const router = useRouter();
 const shopSurface: ThemeSurface = 'admin-shop';
 useThemePalette(shopSurface);
+useAppearancePreferences(shopSurface);
 const { setSafeInterval, clearSafeInterval } = useSafeTimers();
 
 // 浮动几何图形
@@ -311,16 +313,16 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="min-h-screen relative overflow-hidden">
+    <div data-testid="shop-page" class="shop-page app-shell min-h-screen relative overflow-hidden">
         <!-- 动态渐变背景 -->
-        <div class="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+        <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
             <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-pulse"></div>
             <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
             <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/5 rounded-full blur-3xl"></div>
         </div>
 
         <!-- 浮动几何图形 -->
-        <div class="absolute inset-0 overflow-hidden pointer-events-none">
+        <div aria-hidden="true" class="shop-visual-decorations absolute inset-0 overflow-hidden pointer-events-none">
             <div
                 v-for="shape in shapes"
                 :key="shape.id"

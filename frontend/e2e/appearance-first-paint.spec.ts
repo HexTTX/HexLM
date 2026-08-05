@@ -43,3 +43,21 @@ test('keeps the configured wallpaper on the document canvas while it is still lo
   releaseImage()
   await expect(page.locator('html')).toHaveAttribute('data-appearance-background', 'ready')
 })
+
+test('restores the selected visual style before Vue mounts', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'simple' }))
+  })
+  await mockAuthenticatedAdminSession(page)
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/install/status') {
+      return route.fulfill({ json: { installed: true } })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
+
+  await expect(page.locator('html')).toHaveAttribute('data-appearance-style', 'simple')
+})

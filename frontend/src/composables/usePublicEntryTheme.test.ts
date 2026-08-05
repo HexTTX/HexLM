@@ -22,6 +22,7 @@ describe('usePublicEntryTheme', () => {
     vi.useFakeTimers()
     localStorage.clear()
     document.documentElement.className = ''
+    document.documentElement.removeAttribute('data-appearance-style')
     mockPreferredColorScheme(false)
   })
 
@@ -78,6 +79,14 @@ describe('usePublicEntryTheme', () => {
     expect(document.documentElement.classList.contains('theme-ember')).toBe(true)
   })
 
+  it('applies the stored admin visual style on public entries', () => {
+    localStorage.setItem('hexlm-appearance:admin', JSON.stringify({ visualStyle: 'simple' }))
+
+    usePublicEntryTheme('admin')
+
+    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
+  })
+
   it('resets an authenticated palette when entering the install page', () => {
     localStorage.setItem('hexlm-theme-palette:admin', 'ember')
     document.documentElement.dataset.theme = 'ember'
@@ -114,6 +123,20 @@ describe('usePublicEntryTheme', () => {
 
     vi.advanceTimersByTime(300)
 
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
+  })
+
+  it('keeps the transition active for 300ms after a newer mode selection', () => {
+    const theme = usePublicEntryTheme()
+
+    theme.setDark()
+    vi.advanceTimersByTime(299)
+    theme.setLight()
+
+    vi.advanceTimersByTime(1)
+    expect(document.documentElement.classList.contains('theme-transition')).toBe(true)
+
+    vi.advanceTimersByTime(299)
     expect(document.documentElement.classList.contains('theme-transition')).toBe(false)
   })
 })

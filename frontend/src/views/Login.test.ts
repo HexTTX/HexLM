@@ -216,8 +216,11 @@ describe('Login', () => {
   it('keeps the login background fixed while the form content scrolls', async () => {
     const wrapper = await mountLogin()
 
+    expect(wrapper.classes()).toContain('app-shell')
     expect(wrapper.get('[data-testid="login-background"]').classes()).toContain('fixed')
     expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('fixed')
+    expect(wrapper.get('[data-testid="login-background"]').classes()).toContain('public-entry-visual-backdrop')
+    expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('public-entry-visual-decorations')
   })
 
   it('uses palette tokens for the login surface and action while keeping the footer brand neutral', async () => {

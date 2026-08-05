@@ -99,15 +99,17 @@ describe('Welcome', () => {
     expect(wrapper.find('.animate-ping').exists()).toBe(false)
   })
 
-  it('uses palette tokens for the welcome surface and action while keeping the footer brand neutral', async () => {
+  it('uses palette tokens and visual-style hooks for the welcome surface while keeping the footer brand neutral', async () => {
     const wrapper = await mountWelcome()
 
     expect(wrapper.classes()).toContain('bg-background')
-    expect(wrapper.find('.bg-gradient-to-br').classes()).toEqual(expect.arrayContaining([
+    expect(wrapper.classes()).toContain('app-shell')
+    expect(wrapper.find('.public-entry-visual-backdrop').classes()).toEqual(expect.arrayContaining([
       'from-background',
       'via-background',
       'to-muted',
     ]))
+    expect(wrapper.find('.public-entry-visual-decorations').exists()).toBe(true)
     expect(enterButton(wrapper).classes()).toEqual(expect.arrayContaining([
       'bg-primary',
       'text-primary-foreground',
