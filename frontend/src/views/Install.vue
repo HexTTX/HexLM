@@ -337,7 +337,7 @@ onMounted(() => {
       <div data-testid="install-footer" class="mt-6 text-center text-xs text-slate-400 dark:text-white/30">
         <span>v{{ appVersion }}</span>
         <span class="mx-2">·</span>
-        <span>© 2025 Hex<span class="text-hexlm-brand-accent">LM</span></span>
+        <span>© 2025 HexLM</span>
       </div>
     </div>
 

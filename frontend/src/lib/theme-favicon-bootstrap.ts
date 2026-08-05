@@ -64,6 +64,7 @@ export function buildThemeFaviconBootstrapScript(
     '  ];',
     '',
     '  function resolveSurface(pathname) {',
+    "    if (pathname === '/' || pathname === '/login') return 'admin';",
     "    if (pathname.startsWith('/agent-portal')) return 'agent';",
     "    if (pathname.startsWith('/shop')) return 'admin-shop';",
     "    if (adminPrefixes.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))) return 'admin';",

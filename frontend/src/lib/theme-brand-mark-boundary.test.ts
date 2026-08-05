@@ -46,11 +46,12 @@ describe('theme brand mark entry-point boundary', () => {
     }
   })
 
-  it('keeps public copyright branding on the shared accent variable', () => {
+  it('keeps public copyright branding on the inherited text color', () => {
     for (const relativePath of ['src/views/Login.vue', 'src/views/Welcome.vue', 'src/views/Install.vue']) {
       const source = readFileSync(resolve(process.cwd(), relativePath), 'utf8')
 
-      expect(source, relativePath).toContain('© 2025 Hex<span class="text-hexlm-brand-accent">LM</span>')
+      expect(source, relativePath).toContain('© 2025 HexLM')
+      expect(source, relativePath).not.toContain('© 2025 Hex<span class="text-hexlm-brand-accent">LM</span>')
     }
   })
 })

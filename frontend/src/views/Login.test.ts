@@ -220,6 +220,27 @@ describe('Login', () => {
     expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('fixed')
   })
 
+  it('uses palette tokens for the login surface and action while keeping the footer brand neutral', async () => {
+    const wrapper = await mountLogin()
+
+    expect(wrapper.classes()).toContain('bg-background')
+    expect(wrapper.get('[data-testid="login-background"]').classes()).toEqual(expect.arrayContaining([
+      'from-background',
+      'via-background',
+      'to-muted',
+    ]))
+    expect(loginButton(wrapper).classes()).toEqual(expect.arrayContaining([
+      'bg-primary',
+      'text-primary-foreground',
+      'hover:bg-primary/90',
+      'shadow-primary/30',
+    ]))
+
+    const footerBrand = wrapper.findAll('span').find(item => item.text().includes('© 2025 HexLM'))
+    expect(footerBrand).toBeDefined()
+    expect(footerBrand?.find('.text-hexlm-brand-accent').exists()).toBe(false)
+  })
+
   it('disables captcha refresh and shows a generic retry notice when captcha image loading fails', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_778_000_000_000)

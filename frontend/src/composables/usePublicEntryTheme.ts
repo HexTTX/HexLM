@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { resetThemePalette } from './useThemePalette'
+import { resetThemePalette, useThemePalette } from './useThemePalette'
 
 type ThemeMode = 'light' | 'dark'
 
@@ -45,8 +45,12 @@ function setModeWithTransition(nextMode: ThemeMode) {
   }, 300)
 }
 
-export function usePublicEntryTheme() {
-  resetThemePalette()
+export function usePublicEntryTheme(surface?: 'admin') {
+  if (surface) {
+    useThemePalette(surface)
+  } else {
+    resetThemePalette()
+  }
   mode.value = resolveInitialMode()
 
   return {

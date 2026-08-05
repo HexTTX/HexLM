@@ -67,7 +67,19 @@ describe('usePublicEntryTheme', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
 
-  it('resets an authenticated palette when entering a public page', () => {
+  it('applies the stored admin palette on public admin entries', () => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    document.documentElement.dataset.theme = 'ember'
+    document.documentElement.classList.add('theme-ember')
+
+    usePublicEntryTheme('admin')
+
+    expect(document.documentElement.dataset.theme).toBe('ember')
+    expect(document.documentElement.classList.contains('theme-ember')).toBe(true)
+  })
+
+  it('resets an authenticated palette when entering the install page', () => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
     document.documentElement.dataset.theme = 'ember'
     document.documentElement.classList.add('theme-ember')
 

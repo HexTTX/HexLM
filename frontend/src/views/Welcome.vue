@@ -12,7 +12,7 @@ const loading = ref(true);
 const entering = ref(false);
 const installed = ref(true);
 
-const { isDark, setLight, setDark } = usePublicEntryTheme();
+const { isDark, setLight, setDark } = usePublicEntryTheme('admin');
 
 onMounted(async () => {
     try {
@@ -45,13 +45,13 @@ const features = [
 </script>
 
 <template>
-    <div class="min-h-screen relative overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div class="min-h-screen relative overflow-hidden flex items-center justify-center bg-background">
         <!-- 动态渐变背景 -->
-        <div class="absolute inset-0 bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+        <div class="absolute inset-0 bg-gradient-to-br from-background via-background to-muted">
             <!-- 渐变光晕 -->
-            <div class="absolute top-0 left-1/4 w-96 h-96 bg-emerald-200/50 dark:bg-emerald-500/20 rounded-full blur-3xl animate-pulse"></div>
-            <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-100/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-emerald-50/20 dark:bg-emerald-500/5 rounded-full blur-3xl"></div>
+            <div class="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl animate-pulse"></div>
+            <div class="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-primary/10 blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
+            <div class="absolute top-1/2 left-1/2 h-[800px] w-[800px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/5 blur-3xl"></div>
         </div>
 
         <!-- 浮动几何图形 -->
@@ -69,7 +69,7 @@ const features = [
                     animationDelay: i * 0.5 + 's',
                 }"
             >
-                <Hexagon class="w-full h-full text-slate-800 dark:text-white" />
+                <Hexagon class="w-full h-full text-primary" />
             </div>
         </div>
 
@@ -99,11 +99,11 @@ const features = [
                 <div
                     v-for="feature in features"
                     :key="feature.title"
-                    class="group p-4 rounded-xl bg-white/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 backdrop-blur-sm hover:bg-white dark:hover:bg-white/10 hover:border-emerald-300 dark:hover:border-emerald-500/30 shadow-sm dark:shadow-none transition-all duration-300"
+                    class="group p-4 rounded-xl bg-white/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 backdrop-blur-sm hover:bg-white dark:hover:bg-white/10 hover:border-primary/30 shadow-sm dark:shadow-none transition-all duration-300"
                 >
                     <component
                         :is="feature.icon"
-                        class="w-6 h-6 text-emerald-500 dark:text-emerald-400 mx-auto mb-2 group-hover:scale-110 transition-transform"
+                        class="w-6 h-6 text-primary mx-auto mb-2 group-hover:scale-110 transition-transform"
                     />
                     <h3 class="text-sm font-semibold text-slate-800 dark:text-white mb-1">{{ feature.title }}</h3>
                     <p class="text-xs text-slate-500 dark:text-white/50">{{ feature.desc }}</p>
@@ -113,7 +113,7 @@ const features = [
             <!-- 进入按钮 -->
             <Button
                 size="lg"
-                class="px-12 h-14 text-lg font-semibold bg-emerald-500 hover:bg-emerald-600 shadow-xl shadow-emerald-500/30 hover:shadow-2xl hover:shadow-emerald-500/40 transition-all duration-300"
+                class="h-14 bg-primary px-12 text-lg font-semibold text-primary-foreground shadow-xl shadow-primary/30 transition-all duration-300 hover:bg-primary/90 hover:shadow-2xl hover:shadow-primary/40"
                 :disabled="loading || entering"
                 @click="handleEnter"
             >
@@ -136,7 +136,7 @@ const features = [
 
             <!-- 底部信息 -->
             <p class="text-xs text-slate-400 dark:text-white/30 mt-8">
-                © 2025 Hex<span class="text-hexlm-brand-accent">LM</span>
+                © 2025 HexLM
             </p>
         </div>
         

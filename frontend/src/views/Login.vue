@@ -51,7 +51,7 @@ const forcePasswordConfirm = ref('');
 const forcePasswordError = ref('');
 const forcePasswordSaving = ref(false);
 
-const { isDark, setLight, setDark } = usePublicEntryTheme();
+const { isDark, setLight, setDark } = usePublicEntryTheme('admin');
 const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const toast = useToast();
 const captchaRefreshDisabled = computed(() => captchaLoading.value || captchaLimited.value);
@@ -288,13 +288,13 @@ const submitForcePasswordChange = async () => {
 </script>
 
 <template>
-  <div class="login-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-slate-100 py-8 dark:bg-gradient-to-br dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 sm:py-10">
+  <div class="login-page-scrollbar relative flex h-screen min-h-screen items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
     <!-- 动态渐变背景 -->
-    <div data-testid="login-background" class="fixed inset-0 pointer-events-none bg-gradient-to-br from-slate-100 via-white to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div data-testid="login-background" class="fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted">
       <!-- 渐变光晕 -->
-      <div class="absolute top-0 left-1/4 w-96 h-96 bg-emerald-200/50 dark:bg-emerald-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-100/30 dark:bg-emerald-500/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-emerald-50/20 dark:bg-emerald-500/5 rounded-full blur-3xl"></div>
+      <div class="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl animate-pulse"></div>
+      <div class="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-primary/10 blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
+      <div class="absolute top-1/2 left-1/2 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/5 blur-3xl"></div>
     </div>
 
     <!-- 浮动几何图形 -->
@@ -320,7 +320,7 @@ const submitForcePasswordChange = async () => {
     <!-- 登录卡片 -->
     <div data-testid="login-shell" class="relative z-10 my-auto w-full max-w-md px-4">
       <!-- 玻璃态卡片 -->
-      <div class="backdrop-blur-xl bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-emerald-200/50 dark:hover:shadow-emerald-500/20 hover:shadow-2xl">
+      <div class="backdrop-blur-xl bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-primary/20 hover:shadow-2xl">
         <!-- Logo 区域 -->
         <div data-testid="login-brand-area" class="mb-5 text-center">
           <HexLMBrandMark data-testid="login-brand-icon" class="mx-auto mb-1.5 w-24 h-24 animate-heartbeat text-slate-800 dark:text-white drop-shadow-lg" view-box="36 34 128 134" />
@@ -337,9 +337,9 @@ const submitForcePasswordChange = async () => {
             <label for="login-username" class="sr-only">用户名</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
-              :class="usernameFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+              :class="usernameFocused ? 'ring-2 ring-primary/50 shadow-lg shadow-primary/10' : ''"
             >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="usernameFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="usernameFocused ? 'text-primary' : ''">
                 <User class="w-5 h-5" />
               </div>
               <Input
@@ -348,7 +348,7 @@ const submitForcePasswordChange = async () => {
                 v-model="username"
                 placeholder="请输入用户名"
                 autocomplete="username"
-                class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-primary/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                 @focus="usernameFocused = true"
                 @blur="usernameFocused = false"
                 @keyup.enter="handleLogin"
@@ -361,9 +361,9 @@ const submitForcePasswordChange = async () => {
             <label for="login-password" class="sr-only">密码</label>
             <div 
               class="relative rounded-xl transition-all duration-300"
-              :class="passwordFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+              :class="passwordFocused ? 'ring-2 ring-primary/50 shadow-lg shadow-primary/10' : ''"
             >
-              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="passwordFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+              <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="passwordFocused ? 'text-primary' : ''">
                 <Lock class="w-5 h-5" />
               </div>
               <Input
@@ -373,7 +373,7 @@ const submitForcePasswordChange = async () => {
                 type="password"
                 placeholder="请输入密码"
                 autocomplete="current-password"
-                class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-primary/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                 @focus="passwordFocused = true"
                 @blur="passwordFocused = false"
                 @keyup.enter="handleLogin"
@@ -388,9 +388,9 @@ const submitForcePasswordChange = async () => {
               <div
                 data-testid="login-captcha-input"
                 class="relative order-2 rounded-xl transition-all duration-300"
-                :class="captchaFocused ? 'ring-2 ring-emerald-500/50 shadow-lg shadow-emerald-500/10' : ''"
+                :class="captchaFocused ? 'ring-2 ring-primary/50 shadow-lg shadow-primary/10' : ''"
               >
-                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="captchaFocused ? 'text-emerald-500 dark:text-emerald-400' : ''">
+                <div class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/40 transition-colors duration-300" :class="captchaFocused ? 'text-primary' : ''">
                   <Shield class="w-5 h-5" />
                 </div>
                 <Input
@@ -399,7 +399,7 @@ const submitForcePasswordChange = async () => {
                   v-model="captcha"
                   placeholder="请输入验证码"
                   autocomplete="off"
-                  class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-emerald-500/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
+                  class="h-11 pl-12 rounded-xl bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:border-primary/50 focus:bg-white dark:focus:bg-white/10 transition-all duration-300"
                   @focus="captchaFocused = true"
                   @blur="captchaFocused = false"
                   @keyup.enter="handleLogin"
@@ -410,7 +410,7 @@ const submitForcePasswordChange = async () => {
                 aria-label="刷新图形验证码"
                 data-testid="login-captcha-refresh"
                 :disabled="captchaRefreshDisabled"
-                class="order-1 flex h-11 w-full items-center justify-center overflow-hidden rounded-xl border-0 bg-transparent p-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 disabled:opacity-70"
+                class="order-1 flex h-11 w-full items-center justify-center overflow-hidden rounded-xl border-0 bg-transparent p-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-70"
                 :class="captchaRefreshDisabled ? 'cursor-not-allowed' : 'cursor-pointer hover:opacity-90'"
                 @click="handleCaptchaRefreshClick"
               >
@@ -446,7 +446,7 @@ const submitForcePasswordChange = async () => {
             type="submit"
             @click.prevent="handleLogin"
             :disabled="loading"
-            class="w-full h-11 text-base font-semibold bg-emerald-500 hover:bg-emerald-600 transition-all duration-300 shadow-lg shadow-emerald-500/30 hover:shadow-xl hover:shadow-emerald-500/40 transform hover:-translate-y-0.5 active:translate-y-0"
+            class="w-full h-11 bg-primary text-base font-semibold text-primary-foreground shadow-lg shadow-primary/30 transition-all duration-300 hover:-translate-y-0.5 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/40 active:translate-y-0"
           >
             <Loader2 v-if="loading" class="mr-2 h-5 w-5 animate-spin" />
             <span v-else>登 录</span>
@@ -465,7 +465,7 @@ const submitForcePasswordChange = async () => {
       <div class="text-center mt-6 text-slate-400 dark:text-white/30 text-xs">
         <span>v{{ appVersion }}</span>
         <span class="mx-2">·</span>
-        <span>© 2025 Hex<span class="text-hexlm-brand-accent">LM</span></span>
+        <span>© 2025 HexLM</span>
       </div>
     </div>
 

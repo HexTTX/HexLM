@@ -36,6 +36,71 @@ test('applies the stored theme favicon before the first document-ready observati
   expect(firstDocumentState.dark).toBe(true)
 })
 
+test('uses the admin palette on welcome and login while install remains default', async ({ page }) => {
+  await page.route('**/auth/refresh', route => route.fulfill({ json: {} }))
+  await page.route('**/api/install/status', route => route.fulfill({ json: { installed: true } }))
+  await page.addInitScript(() => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+  })
+
+  for (const pathname of ['/', '/login', '/install?preview=1']) {
+    await page.goto(pathname, { waitUntil: 'domcontentloaded' })
+    const theme = await page.evaluate(() => ({
+      id: document.documentElement.dataset.theme,
+      dark: document.documentElement.classList.contains('dark'),
+    }))
+
+    expect(theme).toEqual(pathname === '/install?preview=1'
+      ? { id: 'default', dark: true }
+      : { id: 'ember', dark: true })
+  }
+})
+
+test('uses the selected palette for public-entry backgrounds and actions', async ({ page }) => {
+  await page.route('**/auth/refresh', route => route.fulfill({ json: {} }))
+  await page.route('**/api/install/status', route => route.fulfill({ json: { installed: true } }))
+  await page.addInitScript(() => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+  })
+
+  for (const pathname of ['/', '/login']) {
+    await page.goto(pathname, { waitUntil: 'domcontentloaded' })
+    await expect(pathname === '/'
+      ? page.getByRole('button', { name: '进入系统' })
+      : page.locator('button[type="submit"]')).toBeVisible()
+    const visualState = await page.evaluate((pathname) => {
+      const root = document.documentElement
+      const resolveTokenColor = (name: string) => {
+        const probe = document.createElement('span')
+        probe.style.color = `hsl(${getComputedStyle(root).getPropertyValue(name)})`
+        document.body.append(probe)
+        const color = getComputedStyle(probe).color
+        probe.remove()
+        return color
+      }
+      const action = pathname === '/'
+        ? Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+          .find(button => button.textContent?.includes('进入系统'))
+        : document.querySelector<HTMLButtonElement>('button[type="submit"]')
+      const pageSurface = pathname === '/'
+        ? document.querySelector<HTMLElement>('.min-h-screen')
+        : document.querySelector<HTMLElement>('.login-page-scrollbar')
+
+      return {
+        actionBackground: action ? getComputedStyle(action).backgroundColor : '',
+        expectedPrimary: resolveTokenColor('--primary'),
+        pageBackground: pageSurface ? getComputedStyle(pageSurface).backgroundColor : '',
+        expectedBackground: resolveTokenColor('--background'),
+      }
+    }, pathname)
+
+    expect(visualState.actionBackground).toBe(visualState.expectedPrimary)
+    expect(visualState.pageBackground).toBe(visualState.expectedBackground)
+  }
+})
+
 test('keeps the page brand mark and favicon in sync with palette and mode', async ({ page }) => {
   const consoleErrors: string[] = []
   page.on('console', message => {

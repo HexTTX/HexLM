@@ -120,12 +120,22 @@ describe('theme favicon bootstrap', () => {
     expect(favicon?.getAttribute('href')).toBe(payload.palettes.ember?.light)
   })
 
-  it('uses the default palette for public pages without reading admin storage', () => {
+  it.each(['/', '/login'])('uses the admin palette for the %s public entry before Vue mounts', (pathname) => {
+    localStorage.setItem('hexlm-theme-palette:admin', 'ember')
+    localStorage.setItem('vueuse-color-scheme', 'light')
+
+    const favicon = runBootstrap(pathname)
+
+    expect(document.documentElement.dataset.theme).toBe('ember')
+    expect(favicon?.getAttribute('href')).toBe(payload.palettes.ember?.light)
+  })
+
+  it('uses the default palette for the install page without reading admin storage', () => {
     localStorage.setItem('hexlm-theme-palette:admin', 'ember')
     localStorage.setItem('vueuse-color-scheme', 'light')
     const getItem = vi.spyOn(Storage.prototype, 'getItem')
 
-    const favicon = runBootstrap('/login')
+    const favicon = runBootstrap('/install')
 
     expect(document.documentElement.dataset.theme).toBe('default')
     expect(favicon?.getAttribute('href')).toBe(payload.palettes.default?.light)
