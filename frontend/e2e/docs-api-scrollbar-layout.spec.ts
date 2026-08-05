@@ -135,13 +135,15 @@ test('matches the guide top spacing in the narrow reader', async ({ page }) => {
   expect(Math.abs(apiTopSpacing - guideTopSpacing)).toBeLessThanOrEqual(1)
 })
 
-test('places scope tabs after the API search field in the narrow reader toolbar', async ({ page }) => {
-  await page.setViewportSize({ width: 627, height: 900 })
+test('keeps scope tabs after the status code control and hides refresh on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 343, height: 900 })
   await page.goto('/docs/api')
 
   const searchInput = page.locator('#docs-api-search')
   const searchToolbar = page.getByTestId('docs-api-search-toolbar')
   const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const statusCodeButton = page.getByRole('button', { name: '状态码' })
+  const refreshButton = searchToolbar.locator('button').filter({ has: page.locator('svg.lucide-refresh-cw') })
   const navCard = page.getByTestId('docs-api-nav-card')
   const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
   await expect(searchInput).toBeVisible()
@@ -149,21 +151,26 @@ test('places scope tabs after the API search field in the narrow reader toolbar'
   await expect(navCard).toBeVisible()
   await expect(desktopScopeSwitch).toBeHidden()
 
-  const [searchBox, inlineBox, toolbarBox, navCardBox] = await Promise.all([
+  const [searchBox, inlineBox, statusCodeBox, toolbarBox, navCardBox] = await Promise.all([
     searchInput.boundingBox(),
     inlineScopeSwitch.boundingBox(),
+    statusCodeButton.boundingBox(),
     searchToolbar.boundingBox(),
     navCard.boundingBox(),
   ])
   expect(searchBox).not.toBeNull()
   expect(inlineBox).not.toBeNull()
+  expect(statusCodeBox).not.toBeNull()
   expect(toolbarBox).not.toBeNull()
   expect(navCardBox).not.toBeNull()
   expect(Math.abs((searchBox?.x ?? 0) - (toolbarBox?.x ?? 0))).toBeLessThanOrEqual(1)
-  expect(inlineBox?.x ?? 0).toBeGreaterThanOrEqual((searchBox?.x ?? 0) + (searchBox?.width ?? 0) - 1)
+  expect(statusCodeBox?.x ?? 0).toBeGreaterThanOrEqual((searchBox?.x ?? 0) + (searchBox?.width ?? 0) - 1)
+  expect(inlineBox?.x ?? 0).toBeGreaterThanOrEqual((statusCodeBox?.x ?? 0) + (statusCodeBox?.width ?? 0) - 1)
+  expect(Math.abs((statusCodeBox?.y ?? 0) - (searchBox?.y ?? 0))).toBeLessThanOrEqual(1)
   expect(Math.abs((inlineBox?.y ?? 0) - (searchBox?.y ?? 0))).toBeLessThanOrEqual(1)
-  expect(Math.abs(((inlineBox?.x ?? 0) + (inlineBox?.width ?? 0)) - ((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0)))).toBeLessThanOrEqual(1)
+  expect((inlineBox?.x ?? 0) + (inlineBox?.width ?? 0)).toBeLessThanOrEqual((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0))
   expect(Math.abs(((navCardBox?.x ?? 0) + (navCardBox?.width ?? 0)) - ((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0)))).toBeLessThanOrEqual(1)
+  await expect(refreshButton).toBeHidden()
   const activeScopeTrigger = inlineScopeSwitch.locator('[role="tab"][data-state="active"]')
   const scopeIndicator = inlineScopeSwitch.locator('.hexlm-tabs-indicator')
   const [activeScopeBox, scopeIndicatorBox] = await Promise.all([

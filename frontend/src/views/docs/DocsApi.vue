@@ -844,25 +844,14 @@ onBeforeUnmount(() => {
             </Teleport>
 
             <div data-testid="docs-api-search-toolbar" class="px-0 pt-0 md:col-start-1 md:row-start-1 md:pt-3 md:pb-4 md:pl-4 md:pr-0 md:py-4">
-                <div class="flex flex-wrap items-center gap-2">
-                    <div class="relative min-w-[10rem] flex-1">
+                <div class="flex flex-nowrap items-center gap-2 md:flex-wrap">
+                    <div class="relative min-w-0 flex-1">
                         <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                         <Label for="docs-api-search" class="sr-only">搜索接口</Label>
                         <Input id="docs-api-search" v-model="searchQuery" placeholder="搜索接口..." class="app-control-panel h-8 pl-9 pr-16" />
                         <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
                             {{ endpointCountLabel }}
                         </span>
-                    </div>
-                    <div data-testid="docs-api-inline-scope-switch" class="order-last grid w-36 shrink-0 xl:hidden">
-                        <FilterTabs
-                            v-model="activeScope"
-                            :options="scopeTabOptions"
-                            ariaLabel="筛选接口范围"
-                            test-id="docs-api-inline-scope-tabs"
-                            class="w-full"
-                            list-class="hexlm-filter-tabs-list--compact grid h-8 w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 px-0.5 py-px"
-                            trigger-class="h-7 px-2 py-0 text-xs"
-                        />
                     </div>
                     <TooltipButton
                         variant="outline"
@@ -874,7 +863,18 @@ onBeforeUnmount(() => {
                     >
                         <AlertCircle class="w-3.5 h-3.5" />
                     </TooltipButton>
-                    <Button variant="outline" size="sm" class="h-8 text-xs shrink-0" @click="refreshDocs" :disabled="isRefreshing">
+                    <div data-testid="docs-api-inline-scope-switch" class="grid w-28 shrink-0 sm:w-36 xl:hidden">
+                        <FilterTabs
+                            v-model="activeScope"
+                            :options="scopeTabOptions"
+                            ariaLabel="筛选接口范围"
+                            test-id="docs-api-inline-scope-tabs"
+                            class="w-full"
+                            list-class="hexlm-filter-tabs-list--compact grid h-8 w-full grid-cols-2 rounded-lg border border-border/50 bg-background/70 px-0.5 py-px"
+                            trigger-class="h-7 px-2 py-0 text-xs"
+                        />
+                    </div>
+                    <Button variant="outline" size="sm" class="hidden h-8 shrink-0 text-xs md:inline-flex" @click="refreshDocs" :disabled="isRefreshing">
                         <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isRefreshing }" />
                     </Button>
                 </div>

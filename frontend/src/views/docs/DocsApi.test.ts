@@ -376,10 +376,19 @@ describe('DocsApi', () => {
     ]))
     expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'w-36',
-      'order-last',
+      'w-28',
+      'sm:w-36',
       'xl:hidden'
     ]))
+    expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).not.toContain('order-last')
+    const toolbarControls = wrapper.get('[data-testid="docs-api-search-toolbar"]').element.firstElementChild
+    if (!toolbarControls) {
+      throw new Error('Search toolbar controls not found')
+    }
+    const toolbarChildren = Array.from(toolbarControls.children)
+    expect(toolbarChildren.indexOf(statusCodeButton(wrapper).element)).toBeLessThan(
+      toolbarChildren.indexOf(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').element)
+    )
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
     expect(desktopScopeSwitch).toBeNull()
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
@@ -403,6 +412,7 @@ describe('DocsApi', () => {
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('md:p-4')
     expect(wrapper.get('[data-testid="docs-api-search-toolbar"]').classes()).not.toContain('border-b')
     expect(wrapper.get('#docs-api-search').classes()).toContain('h-8')
+    expect(refreshDocsButton(wrapper).classes()).toEqual(expect.arrayContaining(['hidden', 'md:inline-flex']))
     expect(wrapper.get('[data-testid="docs-api-inline-scope-tabs"]').classes()).toEqual(expect.arrayContaining([
       'h-8',
       'px-0.5',
