@@ -14,10 +14,11 @@ import (
 )
 
 type IPRegionResult struct {
-	Country  string
-	Province string
-	City     string
-	ISP      string
+	Country     string
+	Province    string
+	City        string
+	ISP         string
+	CountryCode string
 }
 
 type IPDisplayMetadata struct {
@@ -63,8 +64,8 @@ func GetIPRegionService() *IPRegionService {
 	return ipRegionInstance
 }
 
-// Resolve parses an IPv4 address and returns region info.
-// Result format from ip2region: "国家|区域|省份|城市|ISP"
+// Resolve parses an IP address and returns region info.
+// Result format from current ip2region data: "Country|Province|City|ISP|ISO-alpha2"
 func (s *IPRegionService) Resolve(ip string) IPRegionResult {
 	if s == nil {
 		return IPRegionResult{}
@@ -82,7 +83,7 @@ func (s *IPRegionService) Resolve(ip string) IPRegionResult {
 }
 
 func parseRegion(region string) IPRegionResult {
-	// format: "中国|0|广东省|深圳市|电信"
+	// format: "中国|广东省|深圳市|电信|CN"
 	parts := strings.SplitN(region, "|", 5)
 	if len(parts) < 4 {
 		return IPRegionResult{}
@@ -90,11 +91,12 @@ func parseRegion(region string) IPRegionResult {
 
 	result := IPRegionResult{
 		Country:  parts[0],
-		Province: parts[2],
-		City:     parts[3],
+		Province: parts[1],
+		City:     parts[2],
+		ISP:      parts[3],
 	}
 	if len(parts) >= 5 {
-		result.ISP = parts[4]
+		result.CountryCode = parts[4]
 	}
 
 	if result.Country == "0" {
@@ -108,6 +110,9 @@ func parseRegion(region string) IPRegionResult {
 	}
 	if result.ISP == "0" {
 		result.ISP = ""
+	}
+	if result.CountryCode == "0" {
+		result.CountryCode = ""
 	}
 
 	return result
