@@ -461,7 +461,7 @@ describe('CompensationRecord', () => {
 
     const emptyState = wrapper.findComponent(ListEmptyState)
     expect(emptyState.exists()).toBe(true)
-    expect(emptyState.text()).toContain('还没有创建任何补偿记录')
+    expect(emptyState.text()).toContain('未找到匹配的补偿记录')
     expect(emptyState.findAll('button')).toHaveLength(0)
     expect(emptyState.element.closest('.app-content-panel')).toBeNull()
     expect(wrapper.find('[data-testid="compensation-desktop-list"]').exists()).toBe(false)
