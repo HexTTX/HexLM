@@ -294,7 +294,9 @@ describe('DashboardOverview', () => {
       'flex',
       'min-h-full',
       'min-w-0',
-      'flex-col'
+      'flex-col',
+      'xl:h-full',
+      'xl:min-h-0'
     ]))
     expect(wrapper.get('[data-testid="dashboard-overview-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
@@ -307,7 +309,8 @@ describe('DashboardOverview', () => {
     expect(wrapper.get('[data-testid="dashboard-region-card"]').classes()).toEqual(expect.arrayContaining([
       'min-h-[420px]',
       'sm:h-[360px]',
-      'xl:h-[460px]'
+      'xl:min-h-0',
+      'xl:flex-1'
     ]))
     expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
@@ -328,7 +331,8 @@ describe('DashboardOverview', () => {
     const regionCard = wrapper.get('[data-testid="dashboard-region-card"]')
     expect(regionCard.classes()).toEqual(expect.arrayContaining([
       'sm:h-[360px]',
-      'xl:h-[460px]'
+      'xl:min-h-0',
+      'xl:flex-1'
     ]))
 
     const mapPanel = wrapper.get('[data-testid="dashboard-region-map-panel"]')

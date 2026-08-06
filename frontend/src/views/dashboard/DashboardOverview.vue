@@ -805,8 +805,7 @@ const mapChartOption = computed(() => {
             textStyle: { color: themeColors.mutedText, fontSize: 9 },
             inRange: { color: [themeColors.muted, themeColors.visualMapPrimary] },
             itemWidth: 8,
-            itemHeight: 50,
-            show: !selectedProvince.value
+            itemHeight: 50
         },
         series: [{
             type: 'map',
@@ -1090,7 +1089,7 @@ const handleDeleteApp = async () => {
             <div
                 :ref="dashboardOverviewScrollbarAlignment.setContentContainer"
                 data-testid="dashboard-overview-content"
-                class="flex min-h-full min-w-0 flex-col"
+                class="flex min-h-full min-w-0 flex-col xl:h-full xl:min-h-0"
             >
                 <!-- 加载状态 -->
                 <div v-if="loading" class="flex items-center justify-center py-24">
@@ -1102,7 +1101,7 @@ const handleDeleteApp = async () => {
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
             <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
-                <Card data-testid="dashboard-region-card" class="app-content-panel shadow-none border-muted min-h-[420px] sm:h-[360px] xl:h-[460px] flex flex-col">
+                <Card data-testid="dashboard-region-card" class="app-content-panel shadow-none border-muted min-h-[420px] sm:h-[360px] xl:min-h-0 xl:flex-1 flex flex-col">
                     <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">

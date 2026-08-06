@@ -433,6 +433,70 @@ test('uses desktop portrait width for the dashboard overview without changing ot
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('keeps the region card height stable after drilling into a province', async ({ page }) => {
+  const provinceCities = Array.from({ length: 24 }, (_, index) => `测试城市${index + 1}`);
+  const polygon = (offset: number) => ({
+    type: 'Polygon',
+    coordinates: [[
+      [110 + offset, 20],
+      [110.5 + offset, 20],
+      [110.5 + offset, 20.5],
+      [110 + offset, 20.5],
+      [110 + offset, 20],
+    ]],
+  });
+
+  await page.route('**/api/v1/dashboard/region-distribution**', route => route.fulfill({
+    json: {
+      total: 8,
+      regions: [{ name: '广东省', count: 8, percent: 100 }],
+    },
+  }));
+  await page.route('**/api/v1/dashboard/geo-map**', route => {
+    const adcode = new URL(route.request().url()).searchParams.get('adcode');
+    const names = adcode === '440000' ? provinceCities : ['广东省'];
+    return route.fulfill({
+      json: {
+        type: 'FeatureCollection',
+        features: names.map((name, index) => ({
+          type: 'Feature',
+          properties: { name },
+          geometry: polygon(index * 0.05),
+        })),
+      },
+    });
+  });
+
+  for (const viewport of [{ width: 1566, height: 710 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/dashboard/overview');
+
+    const regionCard = page.getByTestId('dashboard-region-card');
+    const regionList = page.getByTestId('dashboard-region-list');
+    const regionListContent = page.getByTestId('dashboard-region-list-content');
+    await expect(regionListContent.getByText('广东省', { exact: true })).toBeVisible();
+    const beforeDrilldown = await regionCard.boundingBox();
+    expect(beforeDrilldown).not.toBeNull();
+
+    await regionListContent.getByText('广东省', { exact: true }).click();
+    await expect(page.getByRole('button', { name: '← 返回全国' })).toBeVisible();
+    await expect(regionListContent.getByText('测试城市24', { exact: true })).toBeAttached();
+
+    const afterDrilldown = await regionCard.boundingBox();
+    expect(afterDrilldown).not.toBeNull();
+    expect(
+      Math.abs(afterDrilldown!.height - beforeDrilldown!.height),
+      `${viewport.width}x${viewport.height} region card height changed after province drilldown`,
+    ).toBeLessThanOrEqual(1);
+
+    const cityListSize = await regionList.evaluate(element => ({
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+    }));
+    expect(cityListSize.scrollHeight).toBeGreaterThan(cityListSize.clientHeight);
+  }
+});
+
 test('moves compact user emails beneath their status badges without changing mobile or wide desktop', async ({ page }) => {
   await page.route('**/api/v1/license/users*', route => route.fulfill({
     json: {
