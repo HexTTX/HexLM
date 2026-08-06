@@ -112,6 +112,30 @@ func TestAdminAppServiceCreateAndRead(t *testing.T) {
 	require.True(t, exists)
 }
 
+func TestAdminAppServiceCreateAppAppendsToEndOfList(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+
+	first := &models.App{AppID: "append-app-1", UserID: "append-owner", Name: "First", Status: "active"}
+	second := &models.App{AppID: "append-app-2", UserID: "append-owner", Name: "Second", Status: "active"}
+	require.NoError(t, service.CreateApp(first))
+	require.NoError(t, service.CreateApp(second))
+
+	// 新应用分配递增 sort_order，追加到列表末尾而不是插入顶部。
+	var firstReloaded models.App
+	require.NoError(t, db.Where("app_id = ?", "append-app-1").First(&firstReloaded).Error)
+	require.Equal(t, 1, firstReloaded.SortOrder)
+	var secondReloaded models.App
+	require.NoError(t, db.Where("app_id = ?", "append-app-2").First(&secondReloaded).Error)
+	require.Equal(t, 2, secondReloaded.SortOrder)
+
+	apps, err := service.ListAppsForUser("append-owner")
+	require.NoError(t, err)
+	require.Len(t, apps, 2)
+	require.Equal(t, "append-app-1", apps[0].AppID)
+	require.Equal(t, "append-app-2", apps[1].AppID)
+}
+
 func TestAdminAppServiceBackfillsMissingShopKeyOnRead(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)

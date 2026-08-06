@@ -68,6 +68,17 @@ func NewAdminAppService(db ...*gorm.DB) *AdminAppService {
 
 // CreateApp 创建应用。
 func (s *AdminAppService) CreateApp(app *models.App) error {
+	// 新应用追加到当前管理员列表末尾（sort_order = 当前最大 + 1），
+	// 保证按创建顺序显示而不是插入到列表顶部。
+	var maxSortOrder int
+	if err := s.db.Model(&models.App{}).
+		Where("user_id = ?", app.UserID).
+		Select("COALESCE(MAX(sort_order), 0)").
+		Scan(&maxSortOrder).Error; err != nil {
+		return err
+	}
+	app.SortOrder = maxSortOrder + 1
+
 	if err := s.db.Create(app).Error; err != nil {
 		return err
 	}
