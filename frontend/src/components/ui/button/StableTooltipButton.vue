@@ -26,7 +26,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const tooltipClass = computed(() =>
   cn(
-    'pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground opacity-0 shadow-sm transition duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100',
+    'pointer-events-none absolute left-1/2 z-floating -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground opacity-0 shadow-sm transition duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100',
     props.side === 'top'
       ? 'bottom-full mb-1.5 translate-y-1 group-hover/tooltip:translate-y-0 group-focus-within/tooltip:translate-y-0'
       : 'top-full mt-1.5 -translate-y-1 group-hover/tooltip:translate-y-0 group-focus-within/tooltip:translate-y-0',

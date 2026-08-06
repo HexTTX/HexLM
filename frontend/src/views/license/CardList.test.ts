@@ -739,6 +739,7 @@ describe('CardList', () => {
     const transition = manageActionRailTransition()
     expect(transition.classList.contains('manage-rail-transition-host')).toBe(true)
     expect(transition.classList.contains('manage-rail-slide')).toBe(true)
+    expect(transition.classList.contains('z-page-action')).toBe(true)
     expect(transition.classList.contains('sm:hidden')).toBe(false)
     expect(wrapper.find('[data-testid="card-manage-action-rail"]').exists()).toBe(false)
     for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {

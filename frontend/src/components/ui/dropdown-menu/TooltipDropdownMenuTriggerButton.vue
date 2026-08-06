@@ -108,7 +108,7 @@ defineOptions({ inheritAttrs: false });
   <Teleport to="body">
     <span
       v-if="tooltipOpen"
-      class="pointer-events-none fixed z-[1000] whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground shadow-sm"
+      class="pointer-events-none fixed z-floating whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground shadow-sm"
       :style="tooltipStyle"
     >
       {{ label }}

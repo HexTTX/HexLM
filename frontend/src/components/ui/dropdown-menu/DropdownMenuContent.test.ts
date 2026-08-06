@@ -21,6 +21,7 @@ describe('DropdownMenuContent', () => {
     })
 
     expect(wrapper.find('[data-testid="profile-menu"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="profile-menu"]').classes()).toContain('z-floating')
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Extraneous non-props attributes'))
   })
 })

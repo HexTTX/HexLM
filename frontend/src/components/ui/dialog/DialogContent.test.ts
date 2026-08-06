@@ -36,6 +36,8 @@ describe('DialogContent', () => {
     expect(content?.className).toContain('overflow-y-auto')
     expect(content?.className).toContain('p-4')
     expect(content?.className).toContain('sm:p-6')
+    expect(content?.className).toContain('z-modal')
+    expect(document.querySelector('.z-modal-backdrop')).not.toBeNull()
 
     wrapper.unmount()
   })
@@ -43,6 +45,8 @@ describe('DialogContent', () => {
   it('animates the scrollable dialog panel on open and close', () => {
     const source = readFileSync(scrollContentPath, 'utf8')
 
+    expect(source).toContain('DialogOverlay\n      class="fixed inset-0 z-modal-backdrop')
+    expect(source).toContain('<div class="fixed inset-0 z-modal grid place-items-center overflow-y-auto">')
     expect(source).toContain('data-[state=open]:animate-in')
     expect(source).toContain('data-[state=closed]:animate-out')
     expect(source).toContain('data-[state=closed]:zoom-out-95')

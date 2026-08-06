@@ -197,6 +197,7 @@ describe('UserListToolbar', () => {
     const transition = manageActionRailTransition()
     expect(transition.classList.contains('manage-rail-transition-host')).toBe(true)
     expect(transition.classList.contains('manage-rail-slide')).toBe(true)
+    expect(transition.classList.contains('z-page-action')).toBe(true)
     expect(wrapper.find('[data-testid="user-manage-action-rail"]').exists()).toBe(false)
     for (const cardClass of ['rounded-lg', 'border', 'bg-background/95', 'p-2', 'shadow-lg', 'backdrop-blur']) {
       expect(rail.classList.contains(cardClass)).toBe(false)

@@ -9,7 +9,17 @@ export default {
     fontFamily: {
       sans: ['var(--appearance-font-family)'],
     },
-  	extend: {
+    extend: {
+		zIndex: {
+			background: '0',
+			content: '10',
+			navigation: '20',
+			'page-action': '40',
+			'modal-backdrop': '50',
+			modal: '60',
+			floating: '70',
+			toast: '80',
+		},
   		borderRadius: {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',

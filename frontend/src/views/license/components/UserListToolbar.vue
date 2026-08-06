@@ -158,7 +158,7 @@ function toggleManageMode() {
         <Transition name="manage-rail-slide" appear>
             <div
                 v-if="isManageMode"
-                class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-40"
+                class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-page-action"
                 data-testid="user-manage-action-rail-transition"
             >
                 <div

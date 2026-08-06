@@ -73,7 +73,7 @@ const iconContainers: Record<string, string> = {
 
 <template>
     <Teleport to="body">
-        <div class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-2 pointer-events-none">
+        <div class="fixed top-4 left-1/2 -translate-x-1/2 z-toast flex flex-col items-center gap-2 pointer-events-none">
             <TransitionGroup name="toast">
                 <div v-for="toast in toasts" :key="toast.id"
                     :class="cn('pointer-events-auto flex max-w-[min(90vw,28rem)] items-center gap-2.5 px-3 py-2 rounded-lg border shadow-lg backdrop-blur-md text-sm font-medium', styles[toast.type])"

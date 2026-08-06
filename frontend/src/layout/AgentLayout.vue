@@ -172,15 +172,15 @@ onErrorCaptured((error, _instance, info) => {
 <template>
   <TooltipProvider>
     <div data-testid="agent-layout-shell" class="app-shell flex h-dvh md:h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
-      <div aria-hidden="true" class="app-shell-visual-backdrop absolute inset-0 z-0" />
+      <div aria-hidden="true" class="app-shell-visual-backdrop absolute inset-0 z-background pointer-events-none" />
       <!-- 背景装饰 (仅深色模式) -->
-      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none hidden dark:block">
+      <div aria-hidden="true" class="layout-background fixed inset-0 z-background overflow-hidden pointer-events-none hidden dark:block">
         <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>
         <div class="layout-glow app-shell-glow-secondary absolute bottom-0 left-1/4 w-80 h-80 rounded-full blur-3xl"></div>
       </div>
 
       <!-- 浮动六边形 -->
-      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-0">
+      <div aria-hidden="true" class="layout-background fixed inset-0 z-background overflow-hidden pointer-events-none">
         <div
           v-for="i in 6"
           :key="i"
@@ -199,7 +199,7 @@ onErrorCaptured((error, _instance, info) => {
       </div>
 
       <!-- Desktop Sidebar -->
-      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-[width,background-color,border-color,color] duration-300 ease-in-out z-20', isCollapsed ? 'w-12' : 'w-48')">
+      <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-[width,background-color,border-color,color] duration-300 ease-in-out z-navigation', isCollapsed ? 'w-12' : 'w-48')">
         <div class="app-shell-divider h-12 flex items-center justify-center border-b overflow-hidden relative flex-shrink-0">
           <!-- 展开状态：Logo + 文字 居中 + 折叠按钮 -->
           <div v-if="!isCollapsed" class="flex items-center justify-center w-full relative">
@@ -267,8 +267,8 @@ onErrorCaptured((error, _instance, info) => {
       </aside>
 
       <!-- Main Content Container -->
-      <main class="relative z-10 flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
-        <header data-testid="agent-layout-header" class="app-shell-panel relative min-h-12 h-auto md:h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
+      <main class="relative z-content flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
+        <header data-testid="agent-layout-header" class="app-shell-panel relative min-h-12 h-auto md:h-12 bg-card backdrop-blur border-b border-border z-navigation flex-shrink-0">
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:gap-2">
                 <DropdownMenu>
