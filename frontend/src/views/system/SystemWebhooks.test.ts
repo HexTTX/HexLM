@@ -1007,6 +1007,77 @@ describe('SystemWebhooks', () => {
     }))
   })
 
+  it('mounts only the active advanced dialog and clears it on close or channel changes', async () => {
+    const wrapper = mount(SystemWebhooks)
+    await flushPromises()
+
+    const advancedDialogs = [
+      {
+        channel: 'bark',
+        dialog: 'webhook-bark-advanced-dialog',
+        confirm: 'webhook-bark-advanced-confirm-button',
+      },
+      {
+        channel: 'dingtalk',
+        dialog: 'webhook-dingtalk-advanced-dialog',
+        confirm: 'webhook-dingtalk-advanced-confirm-button',
+      },
+      {
+        channel: 'discord',
+        dialog: 'webhook-discord-advanced-dialog',
+        confirm: 'webhook-discord-advanced-confirm-button',
+      },
+      {
+        channel: 'feishu',
+        dialog: 'webhook-feishu-advanced-dialog',
+        confirm: 'webhook-feishu-advanced-confirm-button',
+      },
+      {
+        channel: 'generic',
+        dialog: 'webhook-generic-advanced-dialog',
+        confirm: 'webhook-generic-advanced-confirm-button',
+      },
+      {
+        channel: 'slack',
+        dialog: 'webhook-slack-advanced-dialog',
+        confirm: 'webhook-slack-advanced-confirm-button',
+      },
+      {
+        channel: 'telegram',
+        dialog: 'webhook-telegram-advanced-dialog',
+        confirm: 'webhook-telegram-advanced-confirm-button',
+      },
+    ] as const
+    const mountedAdvancedDialogs = () => advancedDialogs
+      .filter(({ dialog }) => wrapper.find(`[data-testid="${dialog}"]`).exists())
+      .map(({ dialog }) => dialog)
+
+    for (const { channel, dialog, confirm } of advancedDialogs) {
+      await wrapper.get(`[data-testid="webhook-channel-option-${channel}"]`).trigger('click')
+      await wrapper.get(`[data-testid="webhook-${channel}-advanced-button"]`).trigger('click')
+      await flushAsyncComponents()
+
+      expect(mountedAdvancedDialogs()).toEqual([dialog])
+
+      await wrapper.get(`[data-testid="${confirm}"]`).trigger('click')
+      await flushPromises()
+      expect(mountedAdvancedDialogs()).toEqual([])
+    }
+
+    await wrapper.get('[data-testid="webhook-channel-option-bark"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-bark-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
+    expect(mountedAdvancedDialogs()).toEqual(['webhook-bark-advanced-dialog'])
+
+    await wrapper.get('[data-testid="webhook-channel-option-telegram"]').trigger('click')
+    await flushPromises()
+    expect(mountedAdvancedDialogs()).toEqual([])
+
+    await wrapper.get('[data-testid="webhook-telegram-advanced-button"]').trigger('click')
+    await flushAsyncComponents()
+    expect(mountedAdvancedDialogs()).toEqual(['webhook-telegram-advanced-dialog'])
+  })
+
   it('persists provider advanced webhook options', async () => {
     const wrapper = mount(SystemWebhooks)
     await flushPromises()

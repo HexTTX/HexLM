@@ -55,15 +55,6 @@ import { formatDateTime } from "@/utils/formatters";
 import { formatWebhookEventType } from "./webhookEventLabels";
 import { getWebhookDeliveryStatusLabel } from "@/utils/displayLabels";
 
-const WebhookBarkAdvancedDialog = defineAsyncComponent(() => import("./WebhookBarkAdvancedDialog.vue"));
-const WebhookDingtalkAdvancedDialog = defineAsyncComponent(() => import("./WebhookDingtalkAdvancedDialog.vue"));
-const WebhookDiscordAdvancedDialog = defineAsyncComponent(() => import("./WebhookDiscordAdvancedDialog.vue"));
-const WebhookFeishuAdvancedDialog = defineAsyncComponent(() => import("./WebhookFeishuAdvancedDialog.vue"));
-const WebhookGenericAdvancedDialog = defineAsyncComponent(() => import("./WebhookGenericAdvancedDialog.vue"));
-const WebhookSlackAdvancedDialog = defineAsyncComponent(() => import("./WebhookSlackAdvancedDialog.vue"));
-const WebhookTelegramAdvancedDialog = defineAsyncComponent(() => import("./WebhookTelegramAdvancedDialog.vue"));
-const WebhookDeliveryDetailDialog = defineAsyncComponent(() => import("./WebhookDeliveryDetailDialog.vue"));
-
 type WebhookChannelKey =
     | "generic"
     | "slack"
@@ -75,6 +66,14 @@ type WebhookChannelKey =
     | "feishu"
     | "matrix"
     | "wecom";
+type AdvancedWebhookChannel =
+    | "bark"
+    | "dingtalk"
+    | "discord"
+    | "feishu"
+    | "generic"
+    | "slack"
+    | "telegram";
 type WebhookConfigFieldKind =
     | "text"
     | "password"
@@ -82,6 +81,49 @@ type WebhookConfigFieldKind =
     | "switch"
     | "alertItems"
     | "checkbox";
+
+const activeAdvancedWebhookChannel = ref<AdvancedWebhookChannel | null>(null);
+
+const closeAdvancedWebhookDialog = () => {
+    activeAdvancedWebhookChannel.value = null;
+};
+
+const defineAdvancedWebhookDialog = <T extends Component>(
+    channel: AdvancedWebhookChannel,
+    loader: () => Promise<T | { default: T }>,
+) =>
+    defineAsyncComponent({
+        loader,
+        onError(_error, _retry, fail) {
+            if (activeAdvancedWebhookChannel.value === channel) {
+                closeAdvancedWebhookDialog();
+            }
+            fail();
+        },
+    });
+
+const WebhookBarkAdvancedDialog = defineAdvancedWebhookDialog("bark", () => import("./WebhookBarkAdvancedDialog.vue"));
+const WebhookDingtalkAdvancedDialog = defineAdvancedWebhookDialog("dingtalk", () => import("./WebhookDingtalkAdvancedDialog.vue"));
+const WebhookDiscordAdvancedDialog = defineAdvancedWebhookDialog("discord", () => import("./WebhookDiscordAdvancedDialog.vue"));
+const WebhookFeishuAdvancedDialog = defineAdvancedWebhookDialog("feishu", () => import("./WebhookFeishuAdvancedDialog.vue"));
+const WebhookGenericAdvancedDialog = defineAdvancedWebhookDialog("generic", () => import("./WebhookGenericAdvancedDialog.vue"));
+const WebhookSlackAdvancedDialog = defineAdvancedWebhookDialog("slack", () => import("./WebhookSlackAdvancedDialog.vue"));
+const WebhookTelegramAdvancedDialog = defineAdvancedWebhookDialog("telegram", () => import("./WebhookTelegramAdvancedDialog.vue"));
+const WebhookDeliveryDetailDialog = defineAsyncComponent(() => import("./WebhookDeliveryDetailDialog.vue"));
+
+const advancedWebhookDialogComponents = {
+    bark: WebhookBarkAdvancedDialog,
+    dingtalk: WebhookDingtalkAdvancedDialog,
+    discord: WebhookDiscordAdvancedDialog,
+    feishu: WebhookFeishuAdvancedDialog,
+    generic: WebhookGenericAdvancedDialog,
+    slack: WebhookSlackAdvancedDialog,
+    telegram: WebhookTelegramAdvancedDialog,
+} satisfies Record<AdvancedWebhookChannel, Component>;
+
+const isAdvancedWebhookChannel = (
+    channel: WebhookChannelKey,
+): channel is AdvancedWebhookChannel => channel in advancedWebhookDialogComponents;
 
 interface WebhookChannel {
     key: WebhookChannelKey;
@@ -197,13 +239,6 @@ const isWebhookTemplateSettingsExpanded = ref(false);
 const isWebhookRetrySettingsExpanded = ref(false);
 const selectedWebhookTemplateKind = ref<WebhookTemplateKind>("general");
 const isTestingWebhookChannel = ref(false);
-const barkAdvancedDialogOpen = ref(false);
-const dingtalkAdvancedDialogOpen = ref(false);
-const discordAdvancedDialogOpen = ref(false);
-const feishuAdvancedDialogOpen = ref(false);
-const genericAdvancedDialogOpen = ref(false);
-const slackAdvancedDialogOpen = ref(false);
-const telegramAdvancedDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const deletingWebhookChannel = ref<SavedWebhookChannel | null>(null);
 const deletingWebhookChannelId = ref("");
@@ -658,14 +693,7 @@ const webhookConfigFieldsForProvider = (provider: WebhookChannelKey) => [
     ...(provider === "slack" ? slackAdvancedFieldMappings : []),
 ] as WebhookConfigField[];
 const hasWebhookAdvancedConfig = computed(
-    () =>
-        selectedWebhookChannel.value === "bark" ||
-        selectedWebhookChannel.value === "dingtalk" ||
-        selectedWebhookChannel.value === "discord" ||
-        selectedWebhookChannel.value === "feishu" ||
-        selectedWebhookChannel.value === "generic" ||
-        selectedWebhookChannel.value === "slack" ||
-        selectedWebhookChannel.value === "telegram",
+    () => isAdvancedWebhookChannel(selectedWebhookChannel.value),
 );
 const webhookAdvancedButtonTestId = computed(() => {
     if (selectedWebhookChannel.value === "telegram") {
@@ -689,32 +717,20 @@ const webhookAdvancedButtonTestId = computed(() => {
     return "webhook-bark-advanced-button";
 });
 const openWebhookAdvancedConfigDialog = () => {
-    if (selectedWebhookChannel.value === "bark") {
-        barkAdvancedDialogOpen.value = true;
-        return;
+    const channel = selectedWebhookChannel.value;
+    if (isAdvancedWebhookChannel(channel)) {
+        activeAdvancedWebhookChannel.value = channel;
     }
-    if (selectedWebhookChannel.value === "discord") {
-        discordAdvancedDialogOpen.value = true;
-        return;
-    }
-    if (selectedWebhookChannel.value === "dingtalk") {
-        dingtalkAdvancedDialogOpen.value = true;
-        return;
-    }
-    if (selectedWebhookChannel.value === "feishu") {
-        feishuAdvancedDialogOpen.value = true;
-        return;
-    }
-    if (selectedWebhookChannel.value === "generic") {
-        genericAdvancedDialogOpen.value = true;
-        return;
-    }
-    if (selectedWebhookChannel.value === "slack") {
-        slackAdvancedDialogOpen.value = true;
-        return;
-    }
-    if (selectedWebhookChannel.value === "telegram") {
-        telegramAdvancedDialogOpen.value = true;
+};
+
+const activeAdvancedWebhookDialog = computed<Component | null>(() => {
+    const channel = activeAdvancedWebhookChannel.value;
+    return channel ? advancedWebhookDialogComponents[channel] : null;
+});
+
+const updateAdvancedWebhookDialogOpen = (open: boolean) => {
+    if (!open) {
+        closeAdvancedWebhookDialog();
     }
 };
 const isTruthyConfigValue = (value: string | boolean | undefined) =>
@@ -818,6 +834,7 @@ const mapWebhookChannelDTO = (
 };
 
 const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
+    closeAdvancedWebhookDialog();
     selectedSavedWebhookChannelId.value = channel.id;
     selectedWebhookChannel.value = channel.provider;
     webhookDeliveries.value = [];
@@ -850,6 +867,7 @@ const applyWebhookChannelToForm = (channel: SavedWebhookChannel) => {
 };
 
 const startNewWebhookChannel = (provider: WebhookChannelKey) => {
+    closeAdvancedWebhookDialog();
     selectedWebhookChannel.value = provider;
     selectedSavedWebhookChannelId.value = "";
     selectedWebhookDeliveryId.value = "";
@@ -2239,40 +2257,13 @@ onMounted(() => {
 	                </div>
 	            </section>
 	        </div>
-        <WebhookBarkAdvancedDialog
-            v-if="barkAdvancedDialogOpen"
-            v-model:open="barkAdvancedDialogOpen"
+        <component
+            :is="activeAdvancedWebhookDialog"
+            :key="activeAdvancedWebhookChannel"
+            v-if="activeAdvancedWebhookDialog"
+            :open="true"
             :config="webhookConfigForm"
-        />
-        <WebhookDingtalkAdvancedDialog
-            v-if="dingtalkAdvancedDialogOpen"
-            v-model:open="dingtalkAdvancedDialogOpen"
-            :config="webhookConfigForm"
-        />
-        <WebhookDiscordAdvancedDialog
-            v-if="discordAdvancedDialogOpen"
-            v-model:open="discordAdvancedDialogOpen"
-            :config="webhookConfigForm"
-        />
-        <WebhookFeishuAdvancedDialog
-            v-if="feishuAdvancedDialogOpen"
-            v-model:open="feishuAdvancedDialogOpen"
-            :config="webhookConfigForm"
-        />
-        <WebhookGenericAdvancedDialog
-            v-if="genericAdvancedDialogOpen"
-            v-model:open="genericAdvancedDialogOpen"
-            :config="webhookConfigForm"
-        />
-        <WebhookSlackAdvancedDialog
-            v-if="slackAdvancedDialogOpen"
-            v-model:open="slackAdvancedDialogOpen"
-            :config="webhookConfigForm"
-        />
-        <WebhookTelegramAdvancedDialog
-            v-if="telegramAdvancedDialogOpen"
-            v-model:open="telegramAdvancedDialogOpen"
-            :config="webhookConfigForm"
+            @update:open="updateAdvancedWebhookDialogOpen"
         />
         <WebhookDeliveryDetailDialog
             v-if="webhookDeliveryDetailOpen"

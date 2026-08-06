@@ -136,24 +136,43 @@ describe('resource lifecycle boundary', () => {
     expect(matchingFiles(/page_size:\s*500/)).toEqual([]);
   });
 
-  it('keeps webhook advanced dialogs behind async open-state boundaries', () => {
+  it('keeps webhook advanced dialogs behind a single async open-state boundary', () => {
     const source = readFileSync(join(srcRoot, 'views/system/SystemWebhooks.vue'), 'utf8').replace(/\r\n/g, '\n');
     const advancedDialogs = [
-      ['WebhookBarkAdvancedDialog', 'barkAdvancedDialogOpen'],
-      ['WebhookDingtalkAdvancedDialog', 'dingtalkAdvancedDialogOpen'],
-      ['WebhookDiscordAdvancedDialog', 'discordAdvancedDialogOpen'],
-      ['WebhookFeishuAdvancedDialog', 'feishuAdvancedDialogOpen'],
-      ['WebhookGenericAdvancedDialog', 'genericAdvancedDialogOpen'],
-      ['WebhookSlackAdvancedDialog', 'slackAdvancedDialogOpen'],
-      ['WebhookTelegramAdvancedDialog', 'telegramAdvancedDialogOpen'],
-      ['WebhookDeliveryDetailDialog', 'webhookDeliveryDetailOpen'],
+      ['WebhookBarkAdvancedDialog', 'bark'],
+      ['WebhookDingtalkAdvancedDialog', 'dingtalk'],
+      ['WebhookDiscordAdvancedDialog', 'discord'],
+      ['WebhookFeishuAdvancedDialog', 'feishu'],
+      ['WebhookGenericAdvancedDialog', 'generic'],
+      ['WebhookSlackAdvancedDialog', 'slack'],
+      ['WebhookTelegramAdvancedDialog', 'telegram'],
     ];
 
-    for (const [componentName, openState] of advancedDialogs) {
+    expect(source).toContain('const activeAdvancedWebhookChannel = ref<AdvancedWebhookChannel | null>(null);');
+    expect(source).toContain('const defineAdvancedWebhookDialog');
+    expect(source).toContain('const advancedWebhookDialogComponents = {');
+    expect(source).toContain('satisfies Record<AdvancedWebhookChannel, Component>');
+
+    for (const [componentName, channel] of advancedDialogs) {
       expect(source).not.toContain(`import ${componentName} from`);
-      expect(source).toContain(`const ${componentName} = defineAsyncComponent(() => import("./${componentName}.vue"))`);
-      expect(source).toContain(`<${componentName}\n            v-if="${openState}"`);
+      expect(source).toContain(`const ${componentName} = defineAdvancedWebhookDialog("${channel}", () => import("./${componentName}.vue"))`);
     }
+
+    for (const legacyOpenState of [
+      'barkAdvancedDialogOpen',
+      'dingtalkAdvancedDialogOpen',
+      'discordAdvancedDialogOpen',
+      'feishuAdvancedDialogOpen',
+      'genericAdvancedDialogOpen',
+      'slackAdvancedDialogOpen',
+      'telegramAdvancedDialogOpen',
+    ]) {
+      expect(source).not.toContain(legacyOpenState);
+    }
+
+    expect(source).toContain(`<component\n            :is="activeAdvancedWebhookDialog"\n            :key="activeAdvancedWebhookChannel"\n            v-if="activeAdvancedWebhookDialog"`);
+    expect(source).toContain('const WebhookDeliveryDetailDialog = defineAsyncComponent(() => import("./WebhookDeliveryDetailDialog.vue"));');
+    expect(source).toContain('<WebhookDeliveryDetailDialog\n            v-if="webhookDeliveryDetailOpen"');
   });
 
   it('keeps debounced functions outside watcher bodies', () => {
