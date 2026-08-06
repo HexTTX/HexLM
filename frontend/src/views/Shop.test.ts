@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
@@ -231,6 +232,38 @@ describe('Shop', () => {
     expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
     expect(wrapper.find('.shop-visual-backdrop').exists()).toBe(true)
     expect(wrapper.find('.shop-visual-decorations').exists()).toBe(true)
+  })
+
+  it('uses bounded deterministic visual decorations beneath shop content', async () => {
+    const wrapper = await mountShop()
+    const backdrop = wrapper.get('.shop-visual-backdrop')
+    const decorations = wrapper.get('.shop-visual-decorations')
+    const source = readFileSync('src/views/Shop.vue', 'utf8')
+
+    expect(backdrop.attributes('aria-hidden')).toBe('true')
+    expect(backdrop.classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'inset-0',
+      'z-0',
+      'pointer-events-none',
+    ]))
+    expect(decorations.attributes('aria-hidden')).toBe('true')
+    expect(decorations.classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'inset-0',
+      'z-0',
+      'pointer-events-none',
+    ]))
+    expect(decorations.findAll('[data-testid="shop-visual-mark"]')).toHaveLength(3)
+    expect(decorations.findAll('svg')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="shop-page"] > .relative.z-10').exists()).toBe(true)
+    expect(source).not.toContain('Math.random')
+    expect(source).not.toContain('v-for="shape in shapes"')
+    expect(source).toContain('@media (prefers-reduced-motion: reduce)')
+    const reducedMotionSource = source.slice(source.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reducedMotionSource).toContain('.shop-visual-decorations,')
+    expect(source).toContain('animation: none;')
+    expect(reducedMotionSource).toContain('transition: none;')
   })
 
   it('uses a full-width mobile payment option when only one channel is available', async () => {

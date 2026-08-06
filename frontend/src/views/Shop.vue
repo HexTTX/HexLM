@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import {
-    Hexagon, Loader2, CreditCard, Wallet, QrCode, CheckCircle,
+    Loader2, CreditCard, Wallet, QrCode, CheckCircle,
     Clock, Tag, Zap, Shield, Gift, Sparkles, AlertCircle
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -76,9 +76,6 @@ const shopSurface: ThemeSurface = 'admin-shop';
 useThemePalette(shopSurface);
 useAppearancePreferences(shopSurface);
 const { setSafeInterval, clearSafeInterval } = useSafeTimers();
-
-// 浮动几何图形
-const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
 
 // 状态
 const loading = ref(true);
@@ -291,19 +288,6 @@ const updateCountdown = () => {
 };
 
 onMounted(() => {
-    // 生成浮动图形
-    for (let i = 0; i < 12; i++) {
-        shapes.value.push({
-            id: i,
-            x: Math.random() * 100,
-            y: Math.random() * 100,
-            size: Math.random() * 60 + 20,
-            delay: Math.random() * 5,
-            duration: Math.random() * 10 + 15,
-            rotation: Math.random() * 360,
-        });
-    }
-
     loadData();
     
     // 更新倒计时
@@ -315,30 +299,13 @@ onMounted(() => {
 <template>
     <div data-testid="shop-page" class="shop-page app-shell public-entry-viewport relative overflow-hidden">
         <!-- 动态渐变背景 -->
-        <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-            <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-pulse"></div>
-            <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-primary/5 rounded-full blur-3xl"></div>
-        </div>
+        <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 z-0 pointer-events-none bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" />
 
-        <!-- 浮动几何图形 -->
-        <div aria-hidden="true" class="shop-visual-decorations absolute inset-0 overflow-hidden pointer-events-none">
-            <div
-                v-for="shape in shapes"
-                :key="shape.id"
-                class="absolute opacity-10"
-                :style="{
-                    left: shape.x + '%',
-                    top: shape.y + '%',
-                    width: shape.size + 'px',
-                    height: shape.size + 'px',
-                    animation: `float ${shape.duration}s ease-in-out infinite`,
-                    animationDelay: shape.delay + 's',
-                    transform: `rotate(${shape.rotation}deg)`,
-                }"
-            >
-                <Hexagon class="w-full h-full text-white" />
-            </div>
+        <!-- 确定的低对比装饰，避免每次挂载时生成动画 SVG。 -->
+        <div aria-hidden="true" class="shop-visual-decorations absolute inset-0 z-0 overflow-hidden pointer-events-none">
+            <span data-testid="shop-visual-mark" class="shop-visual-mark shop-visual-mark--top-start" />
+            <span data-testid="shop-visual-mark" class="shop-visual-mark shop-visual-mark--top-end" />
+            <span data-testid="shop-visual-mark" class="shop-visual-mark shop-visual-mark--bottom" />
         </div>
 
         <!-- 主内容 -->
@@ -553,12 +520,51 @@ onMounted(() => {
 </template>
 
 <style scoped>
-@keyframes float {
-    0%, 100% {
-        transform: translateY(0) rotate(var(--rotation, 0deg));
-    }
-    50% {
-        transform: translateY(-20px) rotate(calc(var(--rotation, 0deg) + 180deg));
+.shop-visual-backdrop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 18% 12%, color-mix(in oklab, var(--shell-accent-color) 18%, transparent), transparent 28rem),
+        radial-gradient(circle at 84% 82%, color-mix(in oklab, var(--shell-accent-color) 10%, transparent), transparent 30rem),
+        radial-gradient(circle at 50% 48%, color-mix(in oklab, var(--shell-accent-color) 5%, transparent), transparent 36rem);
+}
+
+.shop-visual-mark {
+    position: absolute;
+    display: block;
+    border: 1px solid color-mix(in oklab, var(--shell-accent-color) 32%, transparent);
+    background-color: color-mix(in oklab, var(--shell-accent-color) 5%, transparent);
+    transform: rotate(24deg);
+}
+
+.shop-visual-mark--top-start {
+    top: 12%;
+    left: 8%;
+    width: 4rem;
+    height: 4rem;
+}
+
+.shop-visual-mark--top-end {
+    top: 32%;
+    right: 10%;
+    width: 5.5rem;
+    height: 5.5rem;
+}
+
+.shop-visual-mark--bottom {
+    bottom: 10%;
+    left: 44%;
+    width: 3.5rem;
+    height: 3.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shop-visual-backdrop,
+    .shop-visual-decorations,
+    .shop-visual-mark {
+        animation: none;
+        transition: none;
     }
 }
 
