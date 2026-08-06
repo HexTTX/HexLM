@@ -125,3 +125,4 @@ build-x86/
 # C# SDK build outputs
 sdk/csharp/**/bin/
 sdk/csharp/**/obj/
+coverage
