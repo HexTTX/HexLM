@@ -125,7 +125,28 @@ describe('useAppearancePreferences', () => {
 
     expect(document.documentElement.style.getPropertyValue('--surface-opacity')).toBe('0.7')
     expect(document.documentElement.style.getPropertyValue('--surface-blur')).toBe('12px')
+    expect(document.documentElement.style.getPropertyValue('--surface-backdrop-filter')).toBe('blur(12px)')
     expect(document.documentElement.style.getPropertyValue('--appearance-font-family')).toContain('Inter')
+  })
+
+  it('uses no backdrop filter for zero blur and restores it after reset', async () => {
+    const preferences = useAppearancePreferences('admin')
+
+    expect(document.documentElement.style.getPropertyValue('--surface-backdrop-filter')).toBe('none')
+
+    preferences.setBlurIntensity(24)
+    expect(document.documentElement.style.getPropertyValue('--surface-backdrop-filter')).toBe('blur(24px)')
+    expect(readAppearancePreferences('admin').blurIntensity).toBe(24)
+
+    preferences.setBlurIntensity(0)
+    expect(document.documentElement.style.getPropertyValue('--surface-backdrop-filter')).toBe('none')
+    expect(readAppearancePreferences('admin').blurIntensity).toBe(0)
+
+    await preferences.reset()
+
+    expect(preferences.preferences.value.blurIntensity).toBe(0)
+    expect(document.documentElement.style.getPropertyValue('--surface-backdrop-filter')).toBe('none')
+    expect(readAppearancePreferences('admin').blurIntensity).toBe(0)
   })
 
   it('loads a selected missing font stylesheet once and includes its CDN family fallback', () => {

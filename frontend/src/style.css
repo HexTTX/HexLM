@@ -221,6 +221,7 @@
     --surface-card: hsl(var(--card));
     --surface-opacity: 1;
     --surface-blur: 0px;
+    --surface-backdrop-filter: none;
     --surface-border-opacity: 1;
     --appearance-background-image: none;
     --appearance-font-family: inherit;
@@ -267,6 +268,7 @@
     --surface-card: hsl(var(--card));
     --surface-opacity: 1;
     --surface-blur: 0px;
+    --surface-backdrop-filter: none;
     --surface-border-opacity: 1;
     --appearance-background-image: none;
     --appearance-font-family: inherit;
@@ -464,8 +466,8 @@
   .app-shell .app-control-panel {
     background-color: color-mix(in oklab, var(--surface-card) calc(var(--surface-opacity) * 100%), transparent);
     border-color: color-mix(in oklab, var(--surface-border-color) calc(var(--surface-border-opacity) * 100%), transparent);
-    backdrop-filter: blur(var(--surface-blur));
-    -webkit-backdrop-filter: blur(var(--surface-blur));
+    backdrop-filter: var(--surface-backdrop-filter);
+    -webkit-backdrop-filter: var(--surface-backdrop-filter);
   }
 
   .dark .app-shell .app-content-panel,

@@ -54,6 +54,7 @@ const expectedSurfaceTokens = {
   'surface-card': 'hsl(var(--card))',
   'surface-opacity': '1',
   'surface-blur': '0px',
+  'surface-backdrop-filter': 'none',
   'surface-border-opacity': '1',
 };
 
@@ -195,7 +196,8 @@ describe('theme color tokens', () => {
   it('keeps shell panel effect tokens ahead of utility background overrides', () => {
     expect(styleSource).toContain('.app-shell .app-shell-panel');
     expect(styleSource).toContain('background-color: color-mix(in oklab, var(--surface-card)');
-    expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
+    expect(styleSource).toContain('backdrop-filter: var(--surface-backdrop-filter)');
+    expect(styleSource).toContain('-webkit-backdrop-filter: var(--surface-backdrop-filter)');
   });
 
   it('defines the shared dynamic/simple visual layers', () => {
@@ -228,13 +230,24 @@ describe('theme color tokens', () => {
     expect(styleSource).toContain('.app-shell .app-content-panel');
     expect(styleSource).toContain('.app-shell .app-content-panel,');
     expect(styleSource).toContain('background-color: color-mix(in oklab, var(--surface-card)');
-    expect(styleSource).toContain('backdrop-filter: blur(var(--surface-blur))');
+    expect(styleSource).toContain('backdrop-filter: var(--surface-backdrop-filter)');
+    expect(styleSource).toContain('-webkit-backdrop-filter: var(--surface-backdrop-filter)');
     expect(styleSource).not.toContain('.app-content-panel {\n    opacity:');
   });
 
   it('applies theme-controlled effects to shared control panels', () => {
     expect(styleSource).toContain('.app-shell .app-control-panel');
     expect(styleSource).toContain('@supports not ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0)))');
+  });
+
+  it('keeps opaque surfaces when neither backdrop-filter spelling is supported', () => {
+    const fallbackStart = styleSource.indexOf('@supports not ((backdrop-filter: blur(0)) or (-webkit-backdrop-filter: blur(0)))');
+    const fallbackSource = styleSource.slice(fallbackStart);
+
+    expect(fallbackStart).toBeGreaterThanOrEqual(0);
+    expect(fallbackSource).toContain('backdrop-filter: none');
+    expect(fallbackSource).toContain('-webkit-backdrop-filter: none');
+    expect(fallbackSource).toContain('background-color: var(--surface-card) !important');
   });
 
   it('uses capability fallbacks instead of browser-specific rendering branches', () => {

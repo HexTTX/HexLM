@@ -81,6 +81,10 @@ function normalizeVisualStyle(value: unknown): AppearanceVisualStyle {
     : DEFAULT_APPEARANCE_PREFERENCES.visualStyle
 }
 
+function surfaceBackdropFilter(blurIntensity: number): string {
+  return blurIntensity > 0 ? `blur(${blurIntensity}px)` : 'none'
+}
+
 export function normalizeAppearancePreferences(input: unknown): AppearancePreferences {
   const source = isRecord(input) ? input : {}
   return {
@@ -142,6 +146,7 @@ function applyPreferencesToDocument(preferences: AppearancePreferences): void {
   document.documentElement.dataset.appearanceStyle = preferences.visualStyle
   style.setProperty('--surface-opacity', String(preferences.panelOpacity))
   style.setProperty('--surface-blur', `${preferences.blurIntensity}px`)
+  style.setProperty('--surface-backdrop-filter', surfaceBackdropFilter(preferences.blurIntensity))
   const selectedFont = fontOption(preferences.fontFamily)
   style.setProperty('--appearance-font-family', selectedFont.cssValue)
   ensureRemoteFontStylesheet(selectedFont)
