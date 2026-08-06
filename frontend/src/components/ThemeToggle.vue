@@ -43,8 +43,8 @@ const storedVisualStyles = ref<Record<ThemeSurface, AppearanceVisualStyle>>(
   Object.fromEntries(allowedSyncTargets.map(target => [target.id, readAppearancePreferences(target.id).visualStyle])) as Record<ThemeSurface, AppearanceVisualStyle>,
 )
 const visualStyleOptions = [
-  { value: 'simple', label: '简洁' },
-  { value: 'dynamic', label: '动态' },
+  { value: 'simple', label: '轻量' },
+  { value: 'dynamic', label: '高级' },
 ] as const
 
 selectedTargets.value = allowedSyncTargets.filter(t => !t.id.endsWith('-shop')).map(target => target.id)

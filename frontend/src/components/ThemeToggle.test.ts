@@ -128,8 +128,8 @@ describe('ThemeToggle', () => {
       expect(Array.from(toolbar.querySelectorAll('button')).map(button => button.textContent?.trim())).toEqual([
         '管理后台',
         '在线商城',
-        '简洁',
-        '动态',
+        '轻量',
+        '高级',
       ])
       expect(toolbar.className).toContain('grid-cols-3')
       expect(toolbar.querySelector('[aria-hidden="true"][data-theme-divider]')).toBeNull()
