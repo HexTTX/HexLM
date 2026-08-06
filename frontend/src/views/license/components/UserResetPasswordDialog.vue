@@ -52,7 +52,7 @@ const passwordModel = computed({
 </script>
 
 <template>
-    <Dialog :open="open" @update:open="emit('update:open', $event)">
+    <Dialog v-if="open" :open="true" @update:open="emit('update:open', $event)">
         <DialogContent class="max-w-[620px] sm:max-w-[640px] md:max-w-[720px] md:px-7 md:py-5 sm:p-6">
             <DialogHeader data-testid="user-reset-header" class="sm:border-b sm:pb-4 md:flex-row md:items-center md:justify-start md:gap-y-0">
                 <div>
@@ -148,7 +148,7 @@ const passwordModel = computed({
         </DialogContent>
     </Dialog>
 
-    <Dialog :open="resultOpen" @update:open="emit('update:resultOpen', $event)">
+    <Dialog v-else-if="resultOpen" :open="true" @update:open="emit('update:resultOpen', $event)">
         <DialogContent class="max-w-[520px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center text-green-600">

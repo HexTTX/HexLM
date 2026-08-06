@@ -4,9 +4,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import UserList from './UserList.vue'
 import UserBatchConfirmDialog from './components/UserBatchConfirmDialog.vue'
 import UserBalanceAdjustDialog from './components/UserBalanceAdjustDialog.vue'
+import UserCreateDialog from './components/UserCreateDialog.vue'
 import UserDetailDialog from './components/UserDetailDialog.vue'
 import UserHelpDialog from './components/UserHelpDialog.vue'
 import UserListRowItem from './components/UserListRowItem.vue'
+import UserResetPasswordDialog from './components/UserResetPasswordDialog.vue'
 import UserIdentity from '@/components/UserIdentity.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
@@ -460,6 +462,44 @@ describe('UserList', () => {
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
   })
 
+  it('mounts only the active user overlay workflow and swaps create for its result', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountUserList()
+
+    expect(wrapper.findAllComponents(UserCreateDialog)).toHaveLength(0)
+    expect(wrapper.findAllComponents(UserResetPasswordDialog)).toHaveLength(0)
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('新建').click()
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(UserCreateDialog)).toHaveLength(1)
+    expect(wrapper.findAllComponents(UserResetPasswordDialog)).toHaveLength(0)
+    expect(wrapper.findAllComponents(UserDetailDialog)).toHaveLength(0)
+
+    const createDialog = wrapper.getComponent(UserCreateDialog)
+    expect(createDialog.props('createOpen')).toBe(true)
+    expect(createDialog.props('resultOpen')).toBe(false)
+    expect(createDialog.findAllComponents({ name: 'Dialog' })).toHaveLength(1)
+
+    await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('overlay_user')
+    await licenseUserCreatePasswordInput(wrapper).setValue('Overlay123')
+    await exactButtonByText(wrapper, '创建').trigger('click')
+    await flushPromises()
+
+    const resultDialog = wrapper.getComponent(UserCreateDialog)
+    expect(resultDialog.props('createOpen')).toBe(false)
+    expect(resultDialog.props('resultOpen')).toBe(true)
+    expect(resultDialog.findAllComponents({ name: 'Dialog' })).toHaveLength(1)
+    expect(wrapper.findAllComponents(UserResetPasswordDialog)).toHaveLength(0)
+
+    await exactButtonByText(wrapper, '我已保存，关闭').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(UserCreateDialog)).toHaveLength(0)
+  })
+
   it('rejects weak account user password before creating', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountUserList()
@@ -670,6 +710,12 @@ describe('UserList', () => {
     await flushPromises()
 
     expect(confirmButton.attributes('disabled')).toBeDefined()
+
+    const activeDialog = wrapper.findAllComponents({ name: 'Dialog' })
+      .find(dialog => dialog.props('open') === true)
+    activeDialog?.vm.$emit('update:open', false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('封禁用户确认')
 
     resolveBan({ data: {} })
     await flushPromises()

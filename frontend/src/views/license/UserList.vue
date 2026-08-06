@@ -80,7 +80,30 @@ const initialPrefetchedList = initialPrefetchAppId
     ? takeAdminRoutePrefetch('/license/users', initialPrefetchAppId)?.list
     : undefined;
 const selectedUser = ref<LicenseUser | null>(null);
-const detailDialogOpen = ref(false);
+
+interface ConfirmAction {
+    type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze';
+    label: string;
+    description: string;
+    color: string;
+    icon: Component;
+}
+
+type ResetResult = { type: 'password' | 'code'; value: string };
+
+type UserOverlay =
+    | { kind: 'detail'; user: LicenseUser }
+    | { kind: 'create' }
+    | { kind: 'create-result'; username: string; password: string }
+    | { kind: 'batch-confirm'; action: ConfirmAction }
+    | { kind: 'help'; title: string; content: string[]; paged: boolean; currentIndex: number }
+    | { kind: 'balance-adjust'; mode: 'deduct' | 'add' }
+    | { kind: 'reset'; user: LicenseUser }
+    | { kind: 'reset-result'; user: LicenseUser; result: ResetResult }
+    | { kind: 'unbind'; user: LicenseUser }
+    | { kind: 'ban'; user: LicenseUser };
+
+const activeOverlay = ref<UserOverlay | null>(null);
 
 // 编辑用户
 const isEditMode = ref(false);
@@ -100,7 +123,6 @@ const isProcessing = ref(false);
 const expandedMobileUserId = ref<string | null>(null);
 
 // 创建用户弹窗
-const createDialogOpen = ref(false);
 const createForm = ref({
     username: '',
     password: '',
@@ -110,40 +132,79 @@ const createForm = ref({
     balance_points: 0
 });
 const isCreating = ref(false);
-const createdPassword = ref<string | null>(null);
-const showCreatedDialog = ref(false);
-const createdUsername = ref('');
 
 // 重置密码弹窗
-const resetDialogOpen = ref(false);
 const resetMode = ref<'direct' | 'code'>('direct');
-const resetTargetUser = ref<LicenseUser | null>(null);
 const resetNewPassword = ref('');
 const isResetting = ref(false);
-const resetResult = ref<{ type: 'password' | 'code'; value: string } | null>(null);
-const showResetResultDialog = ref(false);
 
 // 解绑设备确认弹窗
-const unbindConfirmOpen = ref(false);
-const unbindTargetUser = ref<LicenseUser | null>(null);
 const isUnbinding = ref(false);
 
 // 封禁用户确认弹窗
-const banConfirmOpen = ref(false);
-const banTargetUser = ref<LicenseUser | null>(null);
 const isBanning = ref(false);
 
 // 扣除弹窗
-const deductDialogOpen = ref(false);
 const deductType = ref<'time' | 'points'>('time');
 const deductAmount = ref(0);
 const isDeducting = ref(false);
 
 // 增加弹窗
-const addDialogOpen = ref(false);
 const addType = ref<'time' | 'points'>('time');
 const addAmount = ref(0);
 const isAdding = ref(false);
+
+const isOverlayOpen = (kind: UserOverlay['kind']) => activeOverlay.value?.kind === kind;
+const createResultOverlay = computed(() => activeOverlay.value?.kind === 'create-result' ? activeOverlay.value : null);
+const resetResultOverlay = computed(() => activeOverlay.value?.kind === 'reset-result' ? activeOverlay.value : null);
+const resetTargetUser = computed(() => {
+    const overlay = activeOverlay.value;
+    return overlay?.kind === 'reset' || overlay?.kind === 'reset-result' ? overlay.user : null;
+});
+const batchAction = computed(() => activeOverlay.value?.kind === 'batch-confirm' ? activeOverlay.value.action : null);
+const helpOverlay = computed(() => activeOverlay.value?.kind === 'help' ? activeOverlay.value : null);
+const balanceOverlay = computed(() => activeOverlay.value?.kind === 'balance-adjust' ? activeOverlay.value : null);
+const unbindTargetUser = computed(() => activeOverlay.value?.kind === 'unbind' ? activeOverlay.value.user : null);
+const banTargetUser = computed(() => activeOverlay.value?.kind === 'ban' ? activeOverlay.value.user : null);
+
+const isOverlayBusy = (overlay: UserOverlay) => {
+    switch (overlay.kind) {
+        case 'detail': return isSaving.value;
+        case 'create': return isCreating.value;
+        case 'batch-confirm': return isProcessing.value;
+        case 'balance-adjust': return overlay.mode === 'deduct' ? isDeducting.value : isAdding.value;
+        case 'reset': return isResetting.value;
+        case 'unbind': return isUnbinding.value;
+        case 'ban': return isBanning.value;
+        default: return false;
+    }
+};
+
+const closeUserOverlay = (kind?: UserOverlay['kind'], force = false) => {
+    const overlay = activeOverlay.value;
+    if (!overlay || (kind && overlay.kind !== kind) || (!force && isOverlayBusy(overlay))) return false;
+
+    if (overlay.kind === 'detail') isEditMode.value = false;
+    if (overlay.kind === 'create') createForm.value.password = '';
+    if (overlay.kind === 'reset' || overlay.kind === 'reset-result') resetNewPassword.value = '';
+
+    activeOverlay.value = null;
+    return true;
+};
+
+const openUserOverlay = (overlay: UserOverlay) => {
+    if (activeOverlay.value && !closeUserOverlay()) return false;
+    activeOverlay.value = overlay;
+    return true;
+};
+
+const transitionUserOverlay = (overlay: UserOverlay) => {
+    activeOverlay.value = overlay;
+};
+
+const updateUserOverlayOpen = (kind: UserOverlay['kind'], open: boolean) => {
+    if (!open) closeUserOverlay(kind);
+};
 
 // 生成随机密码
 const generatePassword = () => {
@@ -154,6 +215,7 @@ const generatePassword = () => {
 
 // 打开创建用户弹窗
 const openCreateDialog = () => {
+    if (!openUserOverlay({ kind: 'create' })) return;
     createForm.value = {
         username: '',
         password: '',
@@ -163,7 +225,6 @@ const openCreateDialog = () => {
         balance_points: 0
     };
     generatePassword();
-    createDialogOpen.value = true;
 };
 
 // 创建用户
@@ -205,12 +266,10 @@ const handleCreateUser = async () => {
             balance_points: createForm.value.balance_points
         });
 
-        // 保存密码用于显示
-        createdPassword.value = createForm.value.password.trim();
-        createdUsername.value = createForm.value.username;
-
-        createDialogOpen.value = false;
-        showCreatedDialog.value = true;
+        const password = createForm.value.password.trim();
+        const username = createForm.value.username;
+        createForm.value.password = '';
+        transitionUserOverlay({ kind: 'create-result', username, password });
 
         loadUsers();
     } catch (err: unknown) {
@@ -221,19 +280,15 @@ const handleCreateUser = async () => {
 };
 
 const closeCreatedResult = () => {
-    showCreatedDialog.value = false;
-    createdPassword.value = null;
+    closeUserOverlay('create-result');
 };
 
 const handleCreatedResultOpenChange = (open: boolean) => {
-    showCreatedDialog.value = open;
-    if (!open) {
-        createdPassword.value = null;
-    }
+    updateUserOverlayOpen('create-result', open);
 };
 
 const copyCreatedPassword = () => {
-    copy(createdPassword.value || '');
+    copy(createResultOverlay.value?.password || '');
     toast.success('密码已复制');
 };
 
@@ -352,7 +407,7 @@ const viewUserDetail = async (user: LicenseUser) => {
         selectedUser.value = user;
     }
     isEditMode.value = false;
-    detailDialogOpen.value = true;
+    if (selectedUser.value) openUserOverlay({ kind: 'detail', user: selectedUser.value });
 };
 
 // 进入编辑模式
@@ -406,8 +461,7 @@ const saveEdit = async () => {
 };
 
 const openBanConfirm = (user: LicenseUser) => {
-    banTargetUser.value = user;
-    banConfirmOpen.value = true;
+    openUserOverlay({ kind: 'ban', user });
 };
 
 const banUser = async () => {
@@ -419,8 +473,7 @@ const banUser = async () => {
         await api.put(`${apiBase.value}/${user.id}`, { status: newStatus });
         user.status = newStatus;
         newStatus === 'banned' ? toast.disabled('用户已封禁') : toast.enabled('用户已解封');
-        banConfirmOpen.value = false;
-        banTargetUser.value = null;
+        closeUserOverlay('ban', true);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '操作失败'));
     } finally {
@@ -429,8 +482,7 @@ const banUser = async () => {
 };
 
 const openUnbindConfirm = (user: LicenseUser) => {
-    unbindTargetUser.value = user;
-    unbindConfirmOpen.value = true;
+    openUserOverlay({ kind: 'unbind', user });
 };
 
 const resetDevice = async () => {
@@ -448,8 +500,7 @@ const resetDevice = async () => {
             selectedUser.value.admin_unbind_count = user.admin_unbind_count;
         }
         toast.success('设备已解绑');
-        unbindConfirmOpen.value = false;
-        unbindTargetUser.value = null;
+        closeUserOverlay('unbind', true);
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '解绑失败'));
     } finally {
@@ -459,11 +510,10 @@ const resetDevice = async () => {
 
 // 打开重置密码弹窗
 const openResetDialog = (user: LicenseUser) => {
-    resetTargetUser.value = user;
+    if (!openUserOverlay({ kind: 'reset', user })) return;
     resetMode.value = 'direct';
     resetNewPassword.value = '';
     generateResetPassword();
-    resetDialogOpen.value = true;
 };
 
 // 生成重置密码
@@ -473,7 +523,8 @@ const generateResetPassword = () => {
 
 // 直接重置密码
 const handleDirectReset = async () => {
-    if (!resetTargetUser.value) return;
+    const user = resetTargetUser.value;
+    if (!user) return;
     if (!resetNewPassword.value.trim()) {
         toast.warning('请输入新密码');
         return;
@@ -486,12 +537,12 @@ const handleDirectReset = async () => {
 
     isResetting.value = true;
     try {
-        await api.post(`${apiBase.value}/${resetTargetUser.value.id}/reset-password`, {
+        await api.post(`${apiBase.value}/${user.id}/reset-password`, {
             new_password: resetNewPassword.value.trim()
         });
-        resetResult.value = { type: 'password', value: resetNewPassword.value.trim() };
-        resetDialogOpen.value = false;
-        showResetResultDialog.value = true;
+        const result: ResetResult = { type: 'password', value: resetNewPassword.value.trim() };
+        resetNewPassword.value = '';
+        transitionUserOverlay({ kind: 'reset-result', user, result });
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '重置失败'));
     } finally {
@@ -501,14 +552,14 @@ const handleDirectReset = async () => {
 
 // 生成重置码
 const handleGenerateCode = async () => {
-    if (!resetTargetUser.value) return;
+    const user = resetTargetUser.value;
+    if (!user) return;
 
     isResetting.value = true;
     try {
-        const res = await api.post(`${apiBase.value}/${resetTargetUser.value.id}/generate-reset-code`);
-        resetResult.value = { type: 'code', value: res.data.reset_code };
-        resetDialogOpen.value = false;
-        showResetResultDialog.value = true;
+        const res = await api.post(`${apiBase.value}/${user.id}/generate-reset-code`);
+        const result: ResetResult = { type: 'code', value: res.data.reset_code };
+        transitionUserOverlay({ kind: 'reset-result', user, result });
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '生成失败'));
     } finally {
@@ -517,21 +568,16 @@ const handleGenerateCode = async () => {
 };
 
 const handleResetResultOpenChange = (open: boolean) => {
-    showResetResultDialog.value = open;
-    if (!open) {
-        resetResult.value = null;
-    }
+    updateUserOverlayOpen('reset-result', open);
 };
 
 const copyResetResult = () => {
-    copy(resetResult.value?.value || '');
+    copy(resetResultOverlay.value?.result.value || '');
     toast.success('已复制到剪贴板');
 };
 
 const closeResetResult = () => {
-    showResetResultDialog.value = false;
-    resetResult.value = null;
-    resetTargetUser.value = null;
+    closeUserOverlay('reset-result');
 };
 
 // 分页
@@ -593,18 +639,6 @@ const isAllSelected = computed(() => {
 const selectedCount = computed(() => selectedUserIds.value.size);
 
 // ========== 确认弹窗 ==========
-interface ConfirmAction {
-    type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze';
-    label: string;
-    description: string;
-    color: string;
-    icon: Component;
-}
-
-const confirmDialog = ref<{ open: boolean; action: ConfirmAction | null }>({
-    open: false,
-    action: null
-});
 
 const actionConfigs: Record<string, ConfirmAction> = {
     delete: { type: 'delete', label: '删除', description: '删除后将无法恢复', color: 'text-red-600', icon: Trash2 },
@@ -622,17 +656,16 @@ const showConfirm = (actionType: string) => {
         toast.warning('请先选择用户');
         return;
     }
-    confirmDialog.value = {
-        open: true,
-        action: actionConfigs[actionType] ?? null
-    };
+    const action = actionConfigs[actionType];
+    if (!action) return;
+    openUserOverlay({ kind: 'batch-confirm', action });
 };
 
 const executeAction = async () => {
-    if (!confirmDialog.value.action) return;
+    const action = batchAction.value;
+    if (!action) return;
 
-    const actionType = confirmDialog.value.action.type;
-    confirmDialog.value.open = false;
+    const actionType = action.type;
 
     const actionMap: Record<string, string> = {
         delete: 'delete',
@@ -656,6 +689,7 @@ const executeAction = async () => {
         unfreeze: '已解冻'
     };
 
+    let completed = false;
     isProcessing.value = true;
     try {
         await api.post(`${apiBase.value}/batch`, {
@@ -676,21 +710,19 @@ const executeAction = async () => {
         }
         selectedUserIds.value.clear();
         loadUsers();
+        completed = true;
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '操作失败'));
     } finally {
         isProcessing.value = false;
+        if (completed) closeUserOverlay('batch-confirm');
     }
 };
 
 // 帮助信息
-const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged: boolean; currentIndex: number }>({
-    open: false, title: '', content: [], paged: false, currentIndex: 0
-});
-
 const showHelp = () => {
-    infoDialog.value = {
-        open: true,
+    openUserOverlay({
+        kind: 'help',
         title: '用户档案说明',
         content: [
             '【用户状态】\n• 正常：用户可正常使用软件\n• 已过期：授权已到期，需续费\n• 已封禁：违规用户，禁止登录\n• 已冻结：暂停服务，时间不流逝\n• 已隐藏：不在常规列表显示，需切换到隐藏筛选才能查看',
@@ -700,7 +732,12 @@ const showHelp = () => {
         ],
         paged: true,
         currentIndex: 0
-    };
+    });
+};
+
+const updateHelpPage = (currentIndex: number) => {
+    if (activeOverlay.value?.kind !== 'help') return;
+    activeOverlay.value = { ...activeOverlay.value, currentIndex };
 };
 
 // 打开扣除弹窗
@@ -709,9 +746,9 @@ const openDeductDialog = () => {
         toast.warning('请先选择用户');
         return;
     }
+    if (!openUserOverlay({ kind: 'balance-adjust', mode: 'deduct' })) return;
     deductType.value = 'time';
     deductAmount.value = 0;
-    deductDialogOpen.value = true;
 };
 
 // 执行扣除
@@ -730,7 +767,7 @@ const executeDeduct = async () => {
         });
         const label = deductType.value === 'time' ? '时长' : '点数';
         toast.success(`已扣除 ${selectedUserIds.value.size} 个用户的${label}`);
-        deductDialogOpen.value = false;
+        closeUserOverlay('balance-adjust', true);
         selectedUserIds.value.clear();
         loadUsers();
     } catch (err: unknown) {
@@ -746,9 +783,9 @@ const openAddDialog = () => {
         toast.warning('请先选择用户');
         return;
     }
+    if (!openUserOverlay({ kind: 'balance-adjust', mode: 'add' })) return;
     addType.value = 'time';
     addAmount.value = 0;
-    addDialogOpen.value = true;
 };
 
 // 执行增加
@@ -767,7 +804,7 @@ const executeAdd = async () => {
         });
         const label = addType.value === 'time' ? '时长' : '点数';
         toast.success(`已增加 ${selectedUserIds.value.size} 个用户的${label}`);
-        addDialogOpen.value = false;
+        closeUserOverlay('balance-adjust', true);
         selectedUserIds.value.clear();
         loadUsers();
     } catch (err: unknown) {
@@ -908,19 +945,21 @@ const exportUsers = async () => {
     </div>
 
     <UserDetailDialog
-        :open="detailDialogOpen"
+        v-if="isOverlayOpen('detail')"
+        :open="true"
         :is-edit-mode="isEditMode"
         v-model:edit-form="editForm"
         :user="selectedUser"
         :is-saving="isSaving"
-        @update:open="detailDialogOpen = $event"
+        @update:open="updateUserOverlayOpen('detail', $event)"
         @update:is-edit-mode="$event ? enterEditMode() : cancelEdit()"
         @save="saveEdit"
     />
 
     <UserCreateDialog
-        v-model:create-open="createDialogOpen"
-        :result-open="showCreatedDialog"
+        v-if="isOverlayOpen('create') || isOverlayOpen('create-result')"
+        :create-open="isOverlayOpen('create')"
+        :result-open="isOverlayOpen('create-result')"
         v-model:username="createForm.username"
         v-model:password="createForm.password"
         v-model:email="createForm.email"
@@ -928,8 +967,9 @@ const exportUsers = async () => {
         v-model:balance-time="createForm.balance_time"
         v-model:balance-points="createForm.balance_points"
         :is-creating="isCreating"
-        :created-username="createdUsername"
-        :created-password="createdPassword"
+        :created-username="createResultOverlay?.username || ''"
+        :created-password="createResultOverlay?.password || null"
+        @update:create-open="updateUserOverlayOpen('create', $event)"
         @update:result-open="handleCreatedResultOpenChange"
         @generate-password="generatePassword"
         @create-user="handleCreateUser"
@@ -938,52 +978,60 @@ const exportUsers = async () => {
     />
 
     <UserBatchConfirmDialog
-        :open="confirmDialog.open"
-        :action="confirmDialog.action"
+        v-if="isOverlayOpen('batch-confirm')"
+        :open="true"
+        :action="batchAction"
         :selected-count="selectedCount"
         :is-processing="isProcessing"
-        @update:open="confirmDialog.open = $event"
+        @update:open="updateUserOverlayOpen('batch-confirm', $event)"
         @confirm="executeAction"
     />
 
     <UserHelpDialog
-        :open="infoDialog.open"
-        :title="infoDialog.title"
-        :content="infoDialog.content"
-        :paged="infoDialog.paged"
-        :current-index="infoDialog.currentIndex"
-        @update:open="infoDialog.open = $event"
-        @update:current-index="infoDialog.currentIndex = $event"
+        v-if="isOverlayOpen('help')"
+        :open="true"
+        :title="helpOverlay?.title || ''"
+        :content="helpOverlay?.content || []"
+        :paged="helpOverlay?.paged || false"
+        :current-index="helpOverlay?.currentIndex || 0"
+        @update:open="updateUserOverlayOpen('help', $event)"
+        @update:current-index="updateHelpPage"
     />
 
     <UserBalanceAdjustDialog
-        v-model:open="deductDialogOpen"
+        v-if="isOverlayOpen('balance-adjust') && balanceOverlay?.mode === 'deduct'"
+        :open="true"
         mode="deduct"
         v-model:balance-type="deductType"
         v-model:amount="deductAmount"
         :selected-count="selectedCount"
         :is-processing="isDeducting"
+        @update:open="updateUserOverlayOpen('balance-adjust', $event)"
         @confirm="executeDeduct"
     />
 
     <UserBalanceAdjustDialog
-        v-model:open="addDialogOpen"
+        v-if="isOverlayOpen('balance-adjust') && balanceOverlay?.mode === 'add'"
+        :open="true"
         mode="add"
         v-model:balance-type="addType"
         v-model:amount="addAmount"
         :selected-count="selectedCount"
         :is-processing="isAdding"
+        @update:open="updateUserOverlayOpen('balance-adjust', $event)"
         @confirm="executeAdd"
     />
 
     <UserResetPasswordDialog
-        v-model:open="resetDialogOpen"
-        :result-open="showResetResultDialog"
+        v-if="isOverlayOpen('reset') || isOverlayOpen('reset-result')"
+        :open="isOverlayOpen('reset')"
+        :result-open="isOverlayOpen('reset-result')"
         :target-user="resetTargetUser"
         v-model:mode="resetMode"
         v-model:new-password="resetNewPassword"
         :is-resetting="isResetting"
-        :result="resetResult"
+        :result="resetResultOverlay?.result || null"
+        @update:open="updateUserOverlayOpen('reset', $event)"
         @update:result-open="handleResetResultOpenChange"
         @generate-password="generateResetPassword"
         @direct-reset="handleDirectReset"
@@ -992,7 +1040,7 @@ const exportUsers = async () => {
         @close-result="closeResetResult"
     />
 
-    <Dialog :open="unbindConfirmOpen" @update:open="unbindConfirmOpen = $event">
+    <Dialog v-if="isOverlayOpen('unbind')" :open="true" @update:open="updateUserOverlayOpen('unbind', $event)">
         <DialogContent class="max-w-[520px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center gap-2">
@@ -1030,7 +1078,7 @@ const exportUsers = async () => {
                     </div>
                 </div>
                 <div data-testid="user-unbind-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="unbindConfirmOpen = false">
+                    <Button variant="outline" class="h-9" :disabled="isUnbinding" @click="closeUserOverlay('unbind')">
                         取消
                     </Button>
                     <Button class="h-9" variant="destructive" :disabled="isUnbinding" @click="resetDevice">
@@ -1042,7 +1090,7 @@ const exportUsers = async () => {
         </DialogContent>
     </Dialog>
 
-    <Dialog :open="banConfirmOpen" @update:open="banConfirmOpen = $event">
+    <Dialog v-if="isOverlayOpen('ban')" :open="true" @update:open="updateUserOverlayOpen('ban', $event)">
         <DialogContent class="max-w-[520px] sm:p-6">
             <DialogHeader class="sm:border-b sm:pb-4">
                 <DialogTitle class="flex items-center gap-2">
@@ -1069,7 +1117,7 @@ const exportUsers = async () => {
                     </div>
                 </div>
                 <div data-testid="user-ban-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" class="h-9" :disabled="isBanning" @click="banConfirmOpen = false">取消</Button>
+                    <Button variant="outline" class="h-9" :disabled="isBanning" @click="closeUserOverlay('ban')">取消</Button>
                     <Button class="h-9" :variant="banTargetUser?.status === 'banned' ? 'default' : 'destructive'" :disabled="isBanning" @click="banUser">
                         <Loader2 v-if="isBanning" class="mr-2 h-4 w-4 animate-spin" />
                         {{ banTargetUser?.status === 'banned' ? '确认解封' : '确认封禁' }}
