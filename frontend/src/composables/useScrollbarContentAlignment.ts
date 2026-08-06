@@ -1,6 +1,15 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, type ComponentPublicInstance } from 'vue'
 
-export function useScrollbarContentAlignment() {
+export interface ScrollbarContentAlignmentOptions {
+  /**
+   * Keep content inside the scrollbar instead of extending beneath it.
+   * Use when the trailing edge of each row carries meaningful content
+   * (e.g. right-aligned values) that an overlay scrollbar would cover.
+   */
+  paddingMode?: boolean
+}
+
+export function useScrollbarContentAlignment(options: ScrollbarContentAlignmentOptions = {}) {
   const scrollContainer = ref<HTMLElement | null>(null)
   const contentContainer = ref<HTMLElement | null>(null)
   const scrollbarWidth = ref(0)
@@ -12,7 +21,11 @@ export function useScrollbarContentAlignment() {
     scrollbarWidth.value = container ? Math.max(0, container.offsetWidth - container.clientWidth) : 0
     if (!container || !content) return
 
-    content.style.marginRight = scrollbarWidth.value > 0 ? `-${scrollbarWidth.value}px` : ''
+    if (options.paddingMode) {
+      content.style.paddingRight = scrollbarWidth.value > 0 ? `${scrollbarWidth.value}px` : ''
+    } else {
+      content.style.marginRight = scrollbarWidth.value > 0 ? `-${scrollbarWidth.value}px` : ''
+    }
   }
 
   function observeContainers() {

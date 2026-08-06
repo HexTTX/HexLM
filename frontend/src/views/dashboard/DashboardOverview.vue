@@ -45,6 +45,7 @@ const userStore = useUserStore();
 const appStore = useAppStore();
 const { setSafeTimeout, clearSafeTimeout } = useSafeTimers();
 const dashboardOverviewScrollbarAlignment = useScrollbarContentAlignment();
+const regionListScrollbarAlignment = useScrollbarContentAlignment({ paddingMode: true });
 
 const isAgent = computed(() => userStore.user?.role === 'agent');
 const apiBase = computed(() => isAgent.value ? '/agent' : '');
@@ -1101,7 +1102,7 @@ const handleDeleteApp = async () => {
             <!-- 左侧：地区分布 + 统计卡片 (70%) -->
             <div class="xl:col-span-7 min-h-0 flex flex-col gap-3 md:gap-4">
                 <!-- 地区分布卡片 -->
-                <Card data-testid="dashboard-region-card" class="app-content-panel shadow-none border-muted min-h-[420px] sm:min-h-[360px] xl:min-h-0 xl:flex-1 flex flex-col">
+                <Card data-testid="dashboard-region-card" class="app-content-panel shadow-none border-muted min-h-[420px] sm:h-[360px] xl:h-[460px] flex flex-col">
                     <CardContent class="p-3 md:p-4 flex-1 min-h-0 flex flex-col">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <div class="flex items-center gap-2">
@@ -1125,12 +1126,16 @@ const handleDeleteApp = async () => {
                             <Loader2 class="w-4 h-4 animate-spin" />
                         </div>
                         <div v-else class="flex-1 min-h-0 flex flex-col gap-3 sm:flex-row sm:gap-4">
-                            <!-- 左侧：列表 -->
-                            <div class="w-full max-h-40 overflow-y-auto overflow-x-hidden space-y-2 sm:max-h-none sm:w-[30%]">
+                            <!-- 左侧：列表（sm:min-h-0 防城市列表撑开卡片；内容 padding 避开覆盖式滚动条，不遮挡行尾百分比） -->
+                            <div
+                                :ref="regionListScrollbarAlignment.setScrollContainer"
+                                data-testid="dashboard-region-list"
+                                class="w-full max-h-40 overflow-y-auto overflow-x-hidden sm:max-h-none sm:min-h-0 sm:w-[30%]"
+                            >
                                 <div v-if="displayRegions.length === 0" class="h-full flex items-center justify-center text-xs text-muted-foreground">
                                     暂无数据
                                 </div>
-                                <template v-else>
+                                <div v-else :ref="regionListScrollbarAlignment.setContentContainer" data-testid="dashboard-region-list-content" class="space-y-2">
                                     <div v-for="(region, idx) in displayRegions" :key="region.name"
                                     :class="cn('flex items-center gap-2 text-xs', regionScope === 'domestic' && !selectedProvince && 'cursor-pointer hover:bg-muted/50 rounded')"
                                     @click="handleRegionClick(region.name)">
@@ -1142,7 +1147,7 @@ const handleDeleteApp = async () => {
                                     </div>
                                     <span class="w-10 text-right text-muted-foreground tabular-nums">{{ region.percent }}%</span>
                                 </div>
-                                </template>
+                                </div>
                             </div>
                             <!-- 右侧：地图 -->
                             <div data-testid="dashboard-region-map-panel" class="w-full h-[250px] min-h-[240px] sm:h-full sm:min-h-[220px] sm:w-[70%]">

@@ -306,8 +306,8 @@ describe('DashboardOverview', () => {
     expect(wrapper.get('[data-testid="dashboard-region-map-panel"]').element.parentElement?.classList).toContain('sm:flex-row')
     expect(wrapper.get('[data-testid="dashboard-region-card"]').classes()).toEqual(expect.arrayContaining([
       'min-h-[420px]',
-      'sm:min-h-[360px]',
-      'xl:min-h-0'
+      'sm:h-[360px]',
+      'xl:h-[460px]'
     ]))
     expect(wrapper.get('[data-testid="dashboard-chart-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
@@ -327,8 +327,8 @@ describe('DashboardOverview', () => {
 
     const regionCard = wrapper.get('[data-testid="dashboard-region-card"]')
     expect(regionCard.classes()).toEqual(expect.arrayContaining([
-      'xl:min-h-0',
-      'xl:flex-1'
+      'sm:h-[360px]',
+      'xl:h-[460px]'
     ]))
 
     const mapPanel = wrapper.get('[data-testid="dashboard-region-map-panel"]')
@@ -339,6 +339,46 @@ describe('DashboardOverview', () => {
       'sm:min-h-[220px]'
     ]))
     expect(mapPanel.classes()).not.toContain('md:min-h-[320px]')
+  })
+
+  it('keeps the region list height-constrained with a space-saving scrollbar', async () => {
+    vi.useFakeTimers()
+    setUser('admin')
+    mockedApiGet.mockImplementation((url: string) => {
+      if (typeof url === 'string' && url.includes('/dashboard/geo-map')) {
+        return Promise.resolve({ data: chinaGeoData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/trends')) {
+        return Promise.resolve({ data: trendData })
+      }
+      if (typeof url === 'string' && url.includes('/dashboard/region-distribution')) {
+        return Promise.resolve({
+          data: {
+            total: 8,
+            regions: [
+              { name: '广东省', count: 8, percent: 100 },
+              { name: '深圳市', count: 3, percent: 37.5 },
+            ],
+          },
+        })
+      }
+      return Promise.resolve({ data: adminApps })
+    })
+
+    const wrapper = await mountDashboard()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    const regionList = wrapper.get('[data-testid="dashboard-region-list"]')
+    expect(regionList.classes()).toEqual(expect.arrayContaining([
+      'sm:min-h-0',
+      'sm:max-h-none',
+      'sm:w-[30%]',
+      'overflow-y-auto'
+    ]))
+
+    const content = wrapper.get('[data-testid="dashboard-region-list-content"]')
+    expect(regionList.element.contains(content.element)).toBe(true)
   })
 
   it('keeps the admin empty state and add action local to the application list', async () => {
