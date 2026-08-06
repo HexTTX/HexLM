@@ -93,14 +93,18 @@ jobs:
           build_date="$(date -u +%Y-%m-%d)"
           build_number="$(date -u +%Y%m%d).001"
           ldflags="-s -w -X hexlm/api.Version=${version} -X hexlm/api.BuildDate=${build_date} -X hexlm/api.BuildNumber=${build_number}"
-          ip2region_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb"
-          ip2region_sha256="cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be"
+          ip2region_v4_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb"
+          ip2region_v4_sha256="7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be"
+          ip2region_v6_url="https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb"
+          ip2region_v6_sha256="5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11"
 
           rm -rf dist build
           mkdir -p dist build
           mkdir -p assets
-          curl -fsSL "$ip2region_url" -o assets/ip2region.xdb
-          echo "${ip2region_sha256}  assets/ip2region.xdb" | sha256sum -c -
+          curl -fsSL "$ip2region_v4_url" -o assets/ip2region.xdb
+          echo "${ip2region_v4_sha256}  assets/ip2region.xdb" | sha256sum -c -
+          curl -fsSL "$ip2region_v6_url" -o assets/ip2region_v6.xdb
+          echo "${ip2region_v6_sha256}  assets/ip2region_v6.xdb" | sha256sum -c -
 
           build_target() {
             local goos="$1"

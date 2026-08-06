@@ -12,9 +12,12 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-IP2REGION_XDB_URL="${IP2REGION_XDB_URL:-https://raw.githubusercontent.com/lionsoul2014/ip2region/82a73fa60d8c/data/ip2region_v4.xdb}"
-IP2REGION_XDB_SHA256="${IP2REGION_XDB_SHA256:-cabf0493883e94015da95ce9ef22b514d9494eb47f66b22942c7710c5d6720be}"
+IP2REGION_XDB_URL="${IP2REGION_XDB_URL:-https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb}"
+IP2REGION_XDB_SHA256="${IP2REGION_XDB_SHA256:-7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be}"
 IP2REGION_XDB_PATH="${IP2REGION_XDB_PATH:-assets/ip2region.xdb}"
+IP2REGION_V6_XDB_URL="${IP2REGION_V6_XDB_URL:-https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb}"
+IP2REGION_V6_XDB_SHA256="${IP2REGION_V6_XDB_SHA256:-5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11}"
+IP2REGION_V6_XDB_PATH="${IP2REGION_V6_XDB_PATH:-assets/ip2region_v6.xdb}"
 
 info() { printf "${CYAN}▸ %s${NC}\n" "$*"; }
 success() { printf "${GREEN}✔ %s${NC}\n" "$*"; }
@@ -76,21 +79,21 @@ download_file() {
 }
 
 ensure_ip2region_asset() {
-  local path="$IP2REGION_XDB_PATH"
+  local label="$1" path="$2" url="$3" checksum="$4"
   mkdir -p "$(dirname "$path")"
 
-  if [[ -f "$path" ]] && printf "%s  %s\n" "$IP2REGION_XDB_SHA256" "$path" | sha256sum -c - >/dev/null 2>&1; then
-    success "ip2region database is ready"
+  if [[ -f "$path" ]] && printf "%s  %s\n" "$checksum" "$path" | sha256sum -c - >/dev/null 2>&1; then
+    success "ip2region ${label} database is ready"
     return
   fi
 
-  info "Downloading ip2region database..."
+  info "Downloading ip2region ${label} database..."
   local tmp="${path}.tmp"
   rm -f "$tmp"
-  download_file "$IP2REGION_XDB_URL" "$tmp"
-  printf "%s  %s\n" "$IP2REGION_XDB_SHA256" "$tmp" | sha256sum -c - >/dev/null
+  download_file "$url" "$tmp"
+  printf "%s  %s\n" "$checksum" "$tmp" | sha256sum -c - >/dev/null
   mv "$tmp" "$path"
-  success "Downloaded ip2region database"
+  success "Downloaded ip2region ${label} database"
 }
 
 write_env_mysql() {
@@ -351,7 +354,8 @@ activate_proxy_mode() {
 
 main() {
   banner
-  ensure_ip2region_asset
+  ensure_ip2region_asset "IPv4" "$IP2REGION_XDB_PATH" "$IP2REGION_XDB_URL" "$IP2REGION_XDB_SHA256"
+  ensure_ip2region_asset "IPv6" "$IP2REGION_V6_XDB_PATH" "$IP2REGION_V6_XDB_URL" "$IP2REGION_V6_XDB_SHA256"
   ensure_docker
   compose="$(compose_cmd)"
   build_arg=""

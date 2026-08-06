@@ -55,6 +55,7 @@ runtime/
 **/install.lock
 data/
 assets/ip2region.xdb
+assets/ip2region_v6.xdb
 
 # Local configuration and secrets
 .env
