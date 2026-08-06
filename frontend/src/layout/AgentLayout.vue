@@ -267,7 +267,7 @@ onErrorCaptured((error, _instance, info) => {
       </aside>
 
       <!-- Main Content Container -->
-      <main class="flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
+      <main class="relative z-10 flex-1 flex flex-col h-dvh md:h-screen overflow-hidden bg-transparent">
         <header data-testid="agent-layout-header" class="app-shell-panel relative min-h-12 h-auto md:h-12 bg-card backdrop-blur border-b border-border z-10 flex-shrink-0">
           <div class="min-h-12 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:h-full md:flex-nowrap md:py-0 md:pl-6 md:pr-4">
             <div class="flex min-w-0 items-center gap-1.5 md:gap-2">

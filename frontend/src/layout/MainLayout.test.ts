@@ -212,6 +212,7 @@ describe('MainLayout', () => {
     const appStore = useAppStore()
 
     expect(wrapper.find('.app-shell-visual-backdrop').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="admin-layout-shell"] > main').classes()).toEqual(expect.arrayContaining(['relative', 'z-10']))
     expect(wrapper.get('[data-testid="admin-layout-header"]').classes()).toEqual(expect.arrayContaining(['min-h-12', 'md:h-12']))
     expect(wrapper.get('[data-testid="admin-profile-menu"]').classes()).toContain('w-40')
     expect(mockedApiGet).toHaveBeenCalledWith('/apps')
