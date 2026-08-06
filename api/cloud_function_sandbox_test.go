@@ -104,8 +104,8 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 
 func TestReviewCLD024CloudFunctionMemoryLimitRejectsLargeAllocation(t *testing.T) {
 	result, err := executeCloudFunction(
-		// Keep this above the largest test worker runtime budget.
-		`function main() { return new Uint8Array(256 * 1024 * 1024).byteLength; }`,
+		// Commit pages so the process limit is exercised instead of only reserving virtual address space.
+		`function main() { const bytes = new Uint8Array(256 * 1024 * 1024); bytes.fill(1); return bytes.byteLength; }`,
 		"javascript",
 		map[string]interface{}{},
 		5,
