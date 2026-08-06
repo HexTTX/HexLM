@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	cloudFunctionWorkerFlag          = "--cloud-function-worker"
-	cloudFunctionWorkerTestEnv       = "HEXML_CLOUD_FUNCTION_WORKER"
-	cloudFunctionWorkerCoverageEnv   = "HEXML_CLOUD_FUNCTION_WORKER_COVERAGE"
-	cloudFunctionWorkerTestBytes     = 64 * 1024 * 1024
+	cloudFunctionWorkerFlag        = "--cloud-function-worker"
+	cloudFunctionWorkerTestEnv     = "HEXML_CLOUD_FUNCTION_WORKER"
+	cloudFunctionWorkerCoverageEnv = "HEXML_CLOUD_FUNCTION_WORKER_COVERAGE"
+	// Test subprocesses need headroom for the Go test runtime in addition to the production allocation budget.
+	cloudFunctionWorkerTestBytes     = 96 * 1024 * 1024
 	cloudFunctionWorkerCoverageBytes = 32 * 1024 * 1024
 )
 
