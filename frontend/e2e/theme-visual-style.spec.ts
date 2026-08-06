@@ -255,11 +255,12 @@ test('matches the visual-style switch box with target button height', async ({ p
   await page.goto('/dashboard/overview', { waitUntil: 'domcontentloaded' })
 
   await page.getByRole('button', { name: '切换主题' }).click()
-  await page.waitForTimeout(350)
+  const tabs = page.getByTestId('appearance-style-tabs')
+  await expect(tabs).toBeVisible()
 
   const [admin, styleTabs] = await Promise.all([
     page.getByTestId('theme-target-admin').boundingBox(),
-    page.getByTestId('appearance-style-tabs').boundingBox(),
+    tabs.boundingBox(),
   ])
   if (!admin || !styleTabs) {
     throw new Error('theme toolbar controls are unavailable for box alignment measurement')
@@ -298,7 +299,14 @@ test('aligns the active visual-style indicator center with target buttons at 575
   await page.getByTestId('appearance-style-dynamic').click()
   await expect(page.getByTestId('appearance-style-dynamic')).toHaveAttribute('data-state', 'active')
   await expect(page.getByTestId('appearance-style-simple')).toHaveAttribute('data-state', 'inactive')
-  await page.waitForTimeout(450)
+  await expect.poll(async () => {
+    const [shop, dynamicIndicator] = await Promise.all([
+      page.getByTestId('theme-target-admin-shop').boundingBox(),
+      indicator.boundingBox(),
+    ])
+    if (!shop || !dynamicIndicator) return null
+    return Math.abs((dynamicIndicator.y + dynamicIndicator.height / 2) - (shop.y + shop.height / 2))
+  }).toBeLessThanOrEqual(0.5)
 
   const [shop, dynamicIndicator] = await Promise.all([
     page.getByTestId('theme-target-admin-shop').boundingBox(),

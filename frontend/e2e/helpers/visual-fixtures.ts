@@ -231,7 +231,7 @@ export function expectNoBrowserFailures(failures: BrowserFailureCollector): void
 export async function waitForVisualReady(page: Page): Promise<void> {
   await page.waitForLoadState('domcontentloaded')
   await page.evaluate(async () => {
-    if (document.fonts?.ready) await document.fonts.ready
+    await document.fonts?.ready
   })
   await page.waitForTimeout(120)
 }

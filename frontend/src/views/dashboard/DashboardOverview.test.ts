@@ -1365,7 +1365,7 @@ describe('DashboardOverview', () => {
     const registrationsBeforeLateResponse = mockedRegisterMap.mock.calls.length
     geoResponse.resolve({ data: chinaGeoData })
     await flushPromises()
-    expect(mockedRegisterMap.mock.calls.length).toBe(registrationsBeforeLateResponse)
+    expect(mockedRegisterMap.mock.calls).toHaveLength(registrationsBeforeLateResponse)
     vi.useRealTimers()
   })
 

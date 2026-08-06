@@ -50,17 +50,17 @@ describe('useThemePalette', () => {
 
     admin.selectPalette('claude', ['admin'])
     const links = document.head.querySelectorAll('link[data-theme-font-stylesheet]')
-    expect(links.length).toBe(2)
+    expect(links).toHaveLength(2)
     expect((links[0] as HTMLLinkElement).href).toContain('@fontsource/source-serif-4')
     expect((links[1] as HTMLLinkElement).href).toContain('@fontsource/noto-serif-sc')
 
     admin.selectPalette('openai', ['admin'])
     const openaiLinks = document.head.querySelectorAll('link[data-theme-font-stylesheet]')
-    expect(openaiLinks.length).toBe(2)
+    expect(openaiLinks).toHaveLength(2)
     expect((openaiLinks[0] as HTMLLinkElement).href).toContain('@fontsource/inter')
 
     admin.selectPalette('default', ['admin'])
-    expect(document.head.querySelectorAll('link[data-theme-font-stylesheet]').length).toBe(0)
+    expect(document.head.querySelectorAll('link[data-theme-font-stylesheet]')).toHaveLength(0)
   })
 
   it('exposes HexLM as the first palette', () => {

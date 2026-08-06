@@ -592,34 +592,51 @@ interface GeoMapParams {
     world?: boolean;
 }
 
+const isGeoMapRequestActive = (requestController: AbortController) =>
+    componentActive && !requestController.signal.aborted;
+
+const getGeoMapErrorStatus = (error: unknown) =>
+    (error as { status?: number; response?: { status?: number } })?.status
+    ?? (error as { response?: { status?: number } })?.response?.status;
+
+const shouldRetryGeoMapRequest = (
+    error: unknown,
+    requestController: AbortController,
+    attempt: number,
+    retries: number,
+) => isGeoMapRequestActive(requestController)
+    && !isRequestCanceled(error, requestController.signal)
+    && getGeoMapErrorStatus(error) !== 404
+    && attempt < retries;
+
+const fetchGeoJSONWithRetry = async (
+    params: GeoMapParams,
+    retries: number,
+    requestController: AbortController,
+): Promise<GeoJsonData | null> => {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        if (!isGeoMapRequestActive(requestController)) return null;
+        try {
+            const res = await api.get(`${apiBase.value}/dashboard/geo-map`, {
+                params,
+                signal: requestController.signal,
+            });
+            return isGeoMapRequestActive(requestController) ? res.data as GeoJsonData : null;
+        } catch (error) {
+            if (!shouldRetryGeoMapRequest(error, requestController, attempt, retries)) return null;
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+    }
+    return null;
+};
+
 const fetchGeoJSON = async (params: GeoMapParams, retries = 2): Promise<GeoJsonData | null> => {
     if (!componentActive) return null;
     geoMapRequestController?.abort();
     const requestController = new AbortController();
     geoMapRequestController = requestController;
     try {
-        for (let i = 0; i <= retries; i++) {
-            if (!componentActive || requestController.signal.aborted) return null;
-            try {
-                const res = await api.get(`${apiBase.value}/dashboard/geo-map`, {
-                    params,
-                    signal: requestController.signal
-                });
-                if (!componentActive || requestController.signal.aborted) return null;
-                return res.data as GeoJsonData;
-            } catch (error) {
-                if (!componentActive || isRequestCanceled(error, requestController.signal)) return null;
-                const status = (error as { status?: number; response?: { status?: number } })?.status
-                    ?? (error as { response?: { status?: number } })?.response?.status;
-                if (status === 404) return null;
-                if (i < retries) {
-                    await new Promise(r => setTimeout(r, 500));
-                    continue;
-                }
-                return null;
-            }
-        }
-        return null;
+        return await fetchGeoJSONWithRetry(params, retries, requestController);
     } finally {
         if (geoMapRequestController === requestController) geoMapRequestController = null;
     }

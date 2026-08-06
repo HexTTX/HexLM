@@ -38,7 +38,7 @@ export function createThemeFaviconBootstrapPlugin(): Plugin {
 function serializeForScript(value: unknown): string {
   try {
     const serialized = JSON.stringify(value)
-    return (serialized ?? 'null').replace(/</g, '\\u003c')
+    return (serialized ?? 'null').replace(/</g, String.raw`\u003c`)
   } catch {
     return 'null'
   }
