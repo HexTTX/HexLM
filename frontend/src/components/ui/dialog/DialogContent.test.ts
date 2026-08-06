@@ -46,13 +46,38 @@ describe('DialogContent', () => {
     const source = readFileSync(scrollContentPath, 'utf8')
 
     expect(source).toContain('DialogOverlay\n      class="fixed inset-0 z-modal-backdrop')
-    expect(source).toContain('<div class="fixed inset-0 z-modal grid place-items-center overflow-y-auto">')
+    expect(source).toContain('<div class="pointer-events-none fixed inset-0 z-modal grid place-items-center overflow-y-auto">')
     expect(source).toContain('data-[state=open]:animate-in')
     expect(source).toContain('data-[state=closed]:animate-out')
     expect(source).toContain('data-[state=closed]:zoom-out-95')
     expect(source).toContain('data-[state=open]:zoom-in-95')
     expect(source).toContain('data-[state=closed]:slide-out-to-top-[2%]')
     expect(source).toContain('data-[state=open]:slide-in-from-top-[2%]')
+  })
+
+  it('keeps the closed scroll-dialog portal layer from intercepting page input', async () => {
+    const wrapper = mount({
+      components: { DialogRoot, DialogScrollContent, DialogDescription, DialogTitle },
+      template: `
+        <DialogRoot :open="false">
+          <DialogScrollContent>
+            <DialogTitle>Closed dialog</DialogTitle>
+            <DialogDescription>Closed dialog description</DialogDescription>
+          </DialogScrollContent>
+        </DialogRoot>
+      `
+    }, {
+      attachTo: document.body
+    })
+
+    await wrapper.vm.$nextTick()
+
+    const portalLayer = document.querySelector('.fixed.inset-0.z-modal.grid.place-items-center')
+    expect(portalLayer).not.toBeNull()
+    expect(portalLayer?.className).toContain('pointer-events-none')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    wrapper.unmount()
   })
 
   it('applies close button classes supplied by scrollable dialog consumers', async () => {
@@ -72,7 +97,11 @@ describe('DialogContent', () => {
 
     await wrapper.vm.$nextTick()
 
+    const portalLayer = document.querySelector('.fixed.inset-0.z-modal.grid.place-items-center')
+    const scrollDialog = document.querySelector('[role="dialog"]')
     const closeButton = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent?.includes('Close'))
+    expect(portalLayer?.className).toContain('pointer-events-none')
+    expect(scrollDialog?.className).toContain('pointer-events-auto')
     expect(closeButton?.className).toContain('max-sm:top-2')
 
     wrapper.unmount()
