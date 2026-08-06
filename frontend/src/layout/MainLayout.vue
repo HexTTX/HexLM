@@ -9,8 +9,7 @@ import {
   ChevronRight,
   ChevronDown,
   Package,
-  ShieldCheck,
-  Hexagon
+  ShieldCheck
 } from 'lucide-vue-next';
 import { TooltipButton } from '@/components/ui/button';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
@@ -265,31 +264,6 @@ const breadcrumbChain = computed(() => {
   <TooltipProvider>
     <div data-testid="admin-layout-shell" class="app-shell flex h-dvh md:h-screen bg-background text-foreground font-sans overflow-hidden relative isolate" @error="(e) => console.error('Layout error:', e)">
       <div aria-hidden="true" class="app-shell-visual-backdrop absolute inset-0 z-background pointer-events-none" />
-      <!-- 背景装饰 (仅深色模式) -->
-      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-background hidden dark:block">
-        <div class="layout-glow app-shell-glow absolute top-0 right-0 w-96 h-96 rounded-full blur-3xl"></div>
-        <div class="layout-glow app-shell-glow-secondary absolute bottom-0 left-1/4 w-80 h-80 rounded-full blur-3xl"></div>
-      </div>
-      
-      <!-- 浮动六边形 -->
-      <div aria-hidden="true" class="layout-background fixed inset-0 overflow-hidden pointer-events-none z-background hidden dark:block">
-
-        <div
-          v-for="i in 6"
-          :key="i"
-          class="floating-hexagon app-shell-mark absolute opacity-[0.04] dark:opacity-[0.08]"
-          :style="{
-            left: (i * 15) % 100 + '%',
-            top: (i * 18) % 100 + '%',
-            width: 50 + (i * 25) + 'px',
-            height: 50 + (i * 25) + 'px',
-            animation: `float ${10 + i}s ease-in-out infinite`,
-            animationDelay: i * 0.8 + 's',
-          }"
-        >
-          <Hexagon class="w-full h-full" />
-        </div>
-      </div>
       
       <!-- Desktop Sidebar -->
       <aside :class="cn('app-shell-panel hidden md:flex border-r border-border bg-card backdrop-blur-sm flex-col transition-[width,background-color,border-color,color] duration-300 ease-in-out z-navigation', isCollapsed ? 'w-12' : 'w-48')">
@@ -508,15 +482,6 @@ const breadcrumbChain = computed(() => {
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.2); border-radius: 2px; }
 
-.layout-background {
-  contain: paint;
-}
-
-.layout-glow,
-.floating-hexagon {
-  backface-visibility: hidden;
-}
-
 /* 路由舞台已负责页面交接，禁止直属页面重复淡入，避免整页额外合成。 */
 :global([data-testid="admin-route-layer"] > .animate-in.fade-in) {
   animation: none !important;
@@ -525,16 +490,6 @@ const breadcrumbChain = computed(() => {
 /* 心跳动画 */
 .animate-heartbeat {
   animation: heartbeat 2s ease-in-out infinite;
-}
-
-/* 浮动动画 */
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-20px) rotate(5deg);
-  }
 }
 
 @keyframes heartbeat {

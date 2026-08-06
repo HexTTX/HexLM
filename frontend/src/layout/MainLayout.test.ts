@@ -273,6 +273,24 @@ describe('MainLayout', () => {
     expect(prefetchMocks.clearAdminRoutePrefetch).toHaveBeenCalledTimes(1)
   })
 
+  it('uses one non-interactive visual backdrop beneath admin content', async () => {
+    const wrapper = await mountMainLayout()
+    const backdrop = wrapper.get('[data-testid="admin-layout-shell"] > .app-shell-visual-backdrop')
+
+    expect(wrapper.findAll('[data-testid="admin-layout-shell"] > .app-shell-visual-backdrop')).toHaveLength(1)
+    expect(backdrop.attributes('aria-hidden')).toBe('true')
+    expect(backdrop.classes()).toEqual(expect.arrayContaining([
+      'absolute',
+      'inset-0',
+      'z-background',
+      'pointer-events-none',
+    ]))
+    expect(wrapper.findAll('.layout-background')).toHaveLength(0)
+    expect(wrapper.findAll('.floating-hexagon')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="admin-layout-shell"] > main').classes()).toContain('z-content')
+    expect(wrapper.get('aside').classes()).toContain('z-navigation')
+  })
+
   it('collapses the mobile user-profile control row when no application exists', async () => {
     mockedApiGet.mockResolvedValue({ data: [] })
 
