@@ -104,7 +104,8 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 
 func TestReviewCLD024CloudFunctionMemoryLimitRejectsLargeAllocation(t *testing.T) {
 	result, err := executeCloudFunction(
-		`function main() { return new Uint8Array(64 * 1024 * 1024).byteLength; }`,
+		// Keep this above the coverage test worker's 160 MiB runtime budget.
+		`function main() { return new Uint8Array(256 * 1024 * 1024).byteLength; }`,
 		"javascript",
 		map[string]interface{}{},
 		5,

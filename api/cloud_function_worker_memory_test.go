@@ -14,7 +14,7 @@ func TestCloudFunctionWorkerMemoryLimitMatchesExecutionTier(t *testing.T) {
 	}{
 		{name: "production", want: maxCloudFunctionMemoryBytes},
 		{name: "test worker", worker: "1", want: maxCloudFunctionMemoryBytes + cloudFunctionWorkerTestBytes},
-		{name: "coverage worker", coverage: "1", worker: "1", want: maxCloudFunctionMemoryBytes + cloudFunctionWorkerCoverageBytes},
+		{name: "coverage test worker", coverage: "1", worker: "1", want: maxCloudFunctionMemoryBytes + cloudFunctionWorkerTestBytes + cloudFunctionWorkerCoverageBytes},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if test.coverage == "" {

@@ -76,10 +76,12 @@ func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
 
 func cloudFunctionWorkerMemoryLimit() int {
 	memoryLimit := maxCloudFunctionMemoryBytes
-	if os.Getenv(cloudFunctionWorkerCoverageEnv) == "1" {
-		memoryLimit += cloudFunctionWorkerCoverageBytes
-	} else if os.Getenv(cloudFunctionWorkerTestEnv) == "1" {
+	if os.Getenv(cloudFunctionWorkerTestEnv) == "1" {
 		memoryLimit += cloudFunctionWorkerTestBytes
+	}
+	if os.Getenv(cloudFunctionWorkerCoverageEnv) == "1" {
+		// Coverage workers are test subprocesses, so account for both runtimes.
+		memoryLimit += cloudFunctionWorkerCoverageBytes
 	}
 	return memoryLimit
 }
