@@ -783,47 +783,115 @@ html.dark.theme-ayu-light {
   --shell-accent: 28 100% 63%;
 }
 
-html.theme-noctis-lux {
-  --background: 36 64% 88%;
-  --foreground: 190 100% 19%;
-  --card: 50 84% 93%;
-  --card-foreground: 190 100% 19%;
-  --popover: 50 84% 93%;
-  --popover-foreground: 190 100% 19%;
-  --primary: 34 92% 44%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 45 50% 86%;
-  --secondary-foreground: 190 100% 22%;
-  --muted: 45 50% 86%;
-  --muted-foreground: 190 25% 38%;
-  --accent: 45 50% 82%;
-  --accent-foreground: 190 100% 19%;
-  --border: 40 25% 76%;
-  --input: 40 25% 76%;
-  --ring: 34 92% 44%;
+/* Claude theme — Anthropic cream/ink/terracotta palette with serif type */
+html.theme-claude {
+  --background: 45 33% 97%;
+  --foreground: 30 6% 15%;
+  --card: 40 33% 95%;
+  --card-foreground: 30 6% 15%;
+  --popover: 40 33% 95%;
+  --popover-foreground: 30 6% 15%;
+  --primary: 22 53% 48%;
+  --primary-foreground: 40 40% 97%;
+  --secondary: 34 37% 93%;
+  --secondary-foreground: 30 6% 20%;
+  --muted: 34 37% 93%;
+  --muted-foreground: 33 10% 41%;
+  --accent: 33 35% 86%;
+  --accent-foreground: 30 6% 15%;
+  --destructive: 0 60% 48%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 35 22% 83%;
+  --input: 35 22% 83%;
+  --ring: 22 53% 48%;
+  --theme-font-family: "Anthropic Serif", "Source Serif 4", Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
 }
-html.dark.theme-noctis-lux {
-  --background: 189 70% 9%;
-  --foreground: 50 30% 85%;
-  --card: 190 100% 12%;
-  --card-foreground: 50 30% 85%;
-  --popover: 190 100% 12%;
-  --popover-foreground: 50 30% 85%;
-  --primary: 34 92% 54%;
-  --primary-foreground: 189 70% 8%;
-  --secondary: 190 60% 16%;
-  --secondary-foreground: 50 25% 80%;
-  --muted: 190 60% 16%;
-  --muted-foreground: 190 18% 58%;
-  --accent: 190 60% 20%;
-  --accent-foreground: 50 30% 85%;
-  --border: 190 40% 24%;
-  --input: 190 40% 24%;
-  --ring: 34 92% 54%;
-  --shell-bg-start: 220 26% 6%;
-  --shell-bg-mid: 190 46% 9%;
-  --shell-bg-end: 232 22% 7%;
-  --shell-surface: 190 80% 11%;
-  --shell-border: 188 42% 23%;
-  --shell-accent: 34 92% 54%;
+html.dark.theme-claude {
+  --background: 24 3% 7%;
+  --foreground: 32 22% 83%;
+  --card: 20 3% 10%;
+  --card-foreground: 32 22% 83%;
+  --popover: 20 3% 10%;
+  --popover-foreground: 32 22% 83%;
+  --primary: 25 57% 62%;
+  --primary-foreground: 20 14% 7%;
+  --secondary: 26 3% 10%;
+  --secondary-foreground: 32 20% 78%;
+  --muted: 26 3% 10%;
+  --muted-foreground: 30 14% 60%;
+  --accent: 22 34% 28%;
+  --accent-foreground: 32 22% 83%;
+  --destructive: 0 56% 50%;
+  --destructive-foreground: 210 30% 98%;
+  --border: 27 6% 16%;
+  --input: 27 6% 16%;
+  --ring: 25 57% 62%;
+  --shell-bg-start: 220 22% 5%;
+  --shell-bg-mid: 25 12% 8%;
+  --shell-bg-end: 215 18% 6%;
+  --shell-surface: 22 10% 10%;
+  --shell-border: 25 10% 20%;
+  --shell-accent: 25 57% 62%;
+  --theme-font-family: "Anthropic Serif", "Source Serif 4", Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+}
+
+/* OpenAI theme — neutral black/white with teal accent and sans type */
+html.theme-openai {
+  --background: 0 0% 99%;
+  --foreground: 0 0% 5%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 5%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 5%;
+  --primary: 165 82% 35%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 93%;
+  --secondary-foreground: 0 0% 15%;
+  --muted: 0 0% 93%;
+  --muted-foreground: 0 0% 36%;
+  --accent: 165 85% 26%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 60% 48%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 89%;
+  --input: 0 0% 89%;
+  --ring: 165 82% 35%;
+  --theme-font-family: "Inter", "MiSans", "MiSans VF", "MiSans-VF", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+html.dark.theme-openai {
+  --background: 0 0% 0%;
+  --foreground: 0 0% 100%;
+  --card: 0 0% 13%;
+  --card-foreground: 0 0% 100%;
+  --popover: 0 0% 13%;
+  --popover-foreground: 0 0% 100%;
+  --primary: 165 82% 35%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 18%;
+  --secondary-foreground: 0 0% 88%;
+  --muted: 0 0% 18%;
+  --muted-foreground: 0 0% 80%;
+  --accent: 165 82% 35%;
+  --accent-foreground: 0 0% 0%;
+  --destructive: 0 56% 50%;
+  --destructive-foreground: 210 30% 98%;
+  --border: 0 0% 19%;
+  --input: 0 0% 19%;
+  --ring: 165 82% 35%;
+  --shell-bg-start: 220 10% 3%;
+  --shell-bg-mid: 210 8% 6%;
+  --shell-bg-end: 240 8% 4%;
+  --shell-surface: 0 0% 12%;
+  --shell-border: 0 0% 22%;
+  --shell-accent: 165 82% 35%;
+  --theme-font-family: "Inter", "MiSans", "MiSans VF", "MiSans-VF", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+/* Theme-owned fonts must win over Tailwind's font-sans utility on layout shells.
+   This file lives outside @layer so these rules outrank every layered rule. */
+html.theme-claude .app-shell,
+html.dark.theme-claude .app-shell,
+html.theme-openai .app-shell,
+html.dark.theme-openai .app-shell {
+  font-family: var(--theme-font-family);
 }

@@ -369,7 +369,7 @@
     background-position: center;
     background-repeat: no-repeat;
     background-size: cover;
-    font-family: var(--appearance-font-family, inherit);
+    font-family: var(--theme-font-family, var(--appearance-font-family, inherit));
   }
 
   .dark .app-shell {

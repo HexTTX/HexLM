@@ -45,6 +45,24 @@ describe('useThemePalette', () => {
     expect(document.documentElement.dataset.theme).toBe('default')
   })
 
+  it('loads theme-owned font stylesheets and clears them on other themes', () => {
+    const admin = useThemePalette('admin')
+
+    admin.selectPalette('claude', ['admin'])
+    const links = document.head.querySelectorAll('link[data-theme-font-stylesheet]')
+    expect(links.length).toBe(2)
+    expect((links[0] as HTMLLinkElement).href).toContain('@fontsource/source-serif-4')
+    expect((links[1] as HTMLLinkElement).href).toContain('@fontsource/noto-serif-sc')
+
+    admin.selectPalette('openai', ['admin'])
+    const openaiLinks = document.head.querySelectorAll('link[data-theme-font-stylesheet]')
+    expect(openaiLinks.length).toBe(2)
+    expect((openaiLinks[0] as HTMLLinkElement).href).toContain('@fontsource/inter')
+
+    admin.selectPalette('default', ['admin'])
+    expect(document.head.querySelectorAll('link[data-theme-font-stylesheet]').length).toBe(0)
+  })
+
   it('exposes HexLM as the first palette', () => {
     expect(THEME_PALETTES[0]).toMatchObject({
       id: 'default',
@@ -60,8 +78,8 @@ describe('useThemePalette', () => {
     })
   })
 
-  it('defines all 19 theme palettes with required fields and no standalone sage entry', () => {
-    expect(THEME_PALETTES.length).toBe(19)
+  it('defines all 20 theme palettes with required fields and no standalone sage entry', () => {
+    expect(THEME_PALETTES.length).toBe(20)
     expect(THEME_PALETTES.some(p => (p.id as string) === 'sage')).toBe(false)
     for (const p of THEME_PALETTES) {
       expect(p.id).toBeTruthy()

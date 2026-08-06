@@ -11,6 +11,7 @@ export type { ThemeBrandMark, ThemeBrandMarkVariant, ThemePalette, ThemePaletteI
 
 export type ThemeSurface = 'admin' | 'agent' | 'admin-shop' | 'agent-shop'
 const STORAGE_PREFIX = 'hexlm-theme-palette'
+const FONT_STYLESHEET_ATTRIBUTE = 'data-theme-font-stylesheet'
 
 function storageKey(surface: ThemeSurface): string {
   return `${STORAGE_PREFIX}:${surface}`
@@ -55,6 +56,24 @@ export function resetThemePalette(root?: HTMLElement) {
 
   clearThemePaletteClasses(el)
   el.dataset.theme = 'default'
+  clearThemeFontStylesheets()
+}
+
+function clearThemeFontStylesheets() {
+  if (typeof document === 'undefined') return
+  document.head.querySelectorAll(`link[${FONT_STYLESHEET_ATTRIBUTE}]`).forEach(link => link.remove())
+}
+
+function applyThemeFontStylesheets(stylesheets: string[]) {
+  if (typeof document === 'undefined') return
+  clearThemeFontStylesheets()
+  for (const href of stylesheets) {
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = href
+    link.setAttribute(FONT_STYLESHEET_ATTRIBUTE, 'true')
+    document.head.append(link)
+  }
 }
 
 function applyThemeClass(id: ThemePaletteId) {
@@ -63,6 +82,13 @@ function applyThemeClass(id: ThemePaletteId) {
   clearThemePaletteClasses(el)
   el.dataset.theme = id
   el.classList.add(`theme-${id}`)
+
+  const palette = THEME_PALETTES.find(p => p.id === id)
+  if (palette?.font) {
+    applyThemeFontStylesheets(palette.font.stylesheets)
+  } else {
+    clearThemeFontStylesheets()
+  }
 }
 
 export interface SyncTarget {

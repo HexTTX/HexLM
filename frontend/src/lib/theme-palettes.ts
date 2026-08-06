@@ -22,11 +22,17 @@ export type ThemePaletteId =
   | 'solarized-light'
   | 'quiet-light'
   | 'ayu-light'
-  | 'noctis-lux'
+  | 'claude'
+  | 'openai'
 
 export type ThemeBrandMark = {
   light: ThemeBrandMarkVariant
   dark: ThemeBrandMarkVariant
+}
+
+export interface ThemeFont {
+  cssValue: string
+  stylesheets: string[]
 }
 
 export interface ThemePalette {
@@ -37,6 +43,8 @@ export interface ThemePalette {
   previewSurface: string
   previewMuted: string
   brandMark: ThemeBrandMark
+  /** Theme-owned font stack that overrides the global appearance font when set. */
+  font?: ThemeFont
 }
 
 export const THEME_PALETTES: ThemePalette[] = [
@@ -58,5 +66,6 @@ export const THEME_PALETTES: ThemePalette[] = [
   { id: 'solarized-light', name: 'Solarized', previewPrimary: 'hsl(205 69% 49%)', previewBg: 'hsl(44 87% 94%)', previewSurface: 'hsl(46 42% 88%)', previewMuted: 'hsl(180 7% 80%)', brandMark: { light: { accent: 'hsl(205 69% 49%)', outline: 'hsl(194 14% 40%)' }, dark: { accent: 'hsl(205 69% 55%)', outline: 'hsl(180 7% 60%)' } } },
   { id: 'quiet-light', name: '静谧', previewPrimary: 'hsl(283 35% 47%)', previewBg: 'hsl(0 0% 96%)', previewSurface: 'hsl(0 0% 98%)', previewMuted: 'hsl(0 0% 92%)', brandMark: { light: { accent: 'hsl(283 35% 47%)', outline: 'hsl(0 0% 20%)' }, dark: { accent: 'hsl(283 45% 65%)', outline: 'hsl(220 9% 78%)' } } },
   { id: 'ayu-light', name: 'Ayu', previewPrimary: 'hsl(28 100% 56%)', previewBg: 'hsl(0 0% 98%)', previewSurface: 'hsl(0 0% 95%)', previewMuted: 'hsl(210 9% 90%)', brandMark: { light: { accent: 'hsl(28 100% 56%)', outline: 'hsl(210 5% 38%)' }, dark: { accent: 'hsl(28 100% 63%)', outline: 'hsl(220 13% 78%)' } } },
-  { id: 'noctis-lux', name: 'Noctis', previewPrimary: 'hsl(34 92% 44%)', previewBg: 'hsl(36 64% 88%)', previewSurface: 'hsl(50 84% 93%)', previewMuted: 'hsl(45 30% 84%)', brandMark: { light: { accent: 'hsl(34 92% 44%)', outline: 'hsl(190 100% 19%)' }, dark: { accent: 'hsl(34 92% 54%)', outline: 'hsl(50 30% 85%)' } } },
+  { id: 'claude', name: 'Claude', previewPrimary: 'hsl(22 53% 48%)', previewBg: 'hsl(45 33% 97%)', previewSurface: 'hsl(40 33% 95%)', previewMuted: 'hsl(34 37% 93%)', brandMark: { light: { accent: 'hsl(22 53% 48%)', outline: 'hsl(30 6% 15%)' }, dark: { accent: 'hsl(25 57% 62%)', outline: 'hsl(32 22% 83%)' } }, font: { cssValue: '"Anthropic Serif", "Source Serif 4", Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif', stylesheets: ['https://unpkg.com/@fontsource/source-serif-4@5.3.0/400.css', 'https://unpkg.com/@fontsource/noto-serif-sc@5.3.0/400.css'] } },
+  { id: 'openai', name: 'OpenAI', previewPrimary: 'hsl(165 82% 35%)', previewBg: 'hsl(0 0% 99%)', previewSurface: 'hsl(0 0% 100%)', previewMuted: 'hsl(0 0% 93%)', brandMark: { light: { accent: 'hsl(165 82% 35%)', outline: 'hsl(0 0% 5%)' }, dark: { accent: 'hsl(165 82% 35%)', outline: 'hsl(0 0% 95%)' } }, font: { cssValue: '"Inter", "MiSans", "MiSans VF", "MiSans-VF", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif', stylesheets: ['https://unpkg.com/@fontsource/inter@5.3.0/400.css', 'https://unpkg.com/subsetted-fonts@1.0.4/MiSans-VF/MiSans-VF.css'] } },
 ]
