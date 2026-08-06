@@ -539,7 +539,7 @@ onUnmounted(() => {
                 v-if="isDesktopEmptyState"
                 :icon="Gift"
                 title="暂无补偿记录"
-                message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
+                message="未找到匹配的补偿记录"
                 compact
             />
 
@@ -628,7 +628,7 @@ onUnmounted(() => {
                     v-else-if="records.length === 0"
                     :icon="Gift"
                     title="暂无补偿记录"
-                    message="还没有创建任何补偿记录，为用户创建第一条补偿吧"
+                    message="未找到匹配的补偿记录"
                     compact
                 />
                 <Card
