@@ -1,16 +1,16 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"sync"
 
 	"hexlm/config"
 	"hexlm/internal/kit"
 
-	"github.com/lionsoul2014/ip2region/binding/golang/xdb"
+	"github.com/lionsoul2014/ip2region/binding/golang/service"
 )
 
 type IPRegionResult struct {
@@ -26,42 +26,137 @@ type IPDisplayMetadata struct {
 	Carrier  string `json:"carrier"`
 }
 
-type IPRegionService struct {
-	contentBuff []byte
-	pool        sync.Pool
+const ipRegionSearcherCount = 20
+
+type ipRegionLookup interface {
+	Search(ip any) (string, error)
+	Close()
 }
 
-var (
-	ipRegionInstance *IPRegionService
-	ipRegionOnce     sync.Once
-)
+type ipRegionConfigFactory func(cachePolicy int, xdbPath string, searchers int) (*service.Config, error)
+
+type ipRegionLookupFactory func(v4Config, v6Config *service.Config) (ipRegionLookup, error)
+
+type ipRegionServiceBuilder struct {
+	newV4Config ipRegionConfigFactory
+	newV6Config ipRegionConfigFactory
+	newLookup   ipRegionLookupFactory
+}
+
+type IPRegionService struct {
+	mu     sync.RWMutex
+	lookup ipRegionLookup
+}
+
+type ipRegionBuilder func() (*IPRegionService, error)
+
+type ipRegionRegistry struct {
+	mu      sync.RWMutex
+	service *IPRegionService
+	build   ipRegionBuilder
+}
+
+var defaultIPRegionServiceBuilder = ipRegionServiceBuilder{
+	newV4Config: service.NewV4Config,
+	newV6Config: service.NewV6Config,
+	newLookup: func(v4Config, v6Config *service.Config) (ipRegionLookup, error) {
+		return service.NewIp2Region(v4Config, v6Config)
+	},
+}
+
+var ipRegionServices = newIPRegionRegistry(newDefaultIPRegionService)
+
+func newIPRegionRegistry(build ipRegionBuilder) *ipRegionRegistry {
+	return &ipRegionRegistry{build: build}
+}
+
+func (r *ipRegionRegistry) Init() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.service != nil {
+		return nil
+	}
+
+	service, err := r.build()
+	if service != nil {
+		r.service = service
+	}
+	return err
+}
+
+func (r *ipRegionRegistry) Get() *IPRegionService {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.service
+}
+
+func (r *ipRegionRegistry) Close() {
+	r.mu.Lock()
+	service := r.service
+	r.service = nil
+	r.mu.Unlock()
+
+	if service != nil {
+		service.Close()
+	}
+}
+
+func newDefaultIPRegionService() (*IPRegionService, error) {
+	return defaultIPRegionServiceBuilder.build(
+		config.ResolveAssetPath("ip2region.xdb"),
+		config.ResolveAssetPath("ip2region_v6.xdb"),
+	)
+}
+
+func (b ipRegionServiceBuilder) build(v4Path, v6Path string) (*IPRegionService, error) {
+	var initErrors []error
+
+	v4Config, err := b.newV4Config(service.VIndexCache, v4Path, ipRegionSearcherCount)
+	if err != nil {
+		initErrors = append(initErrors, fmt.Errorf("load IPv4 ip2region asset %q: %w", v4Path, err))
+	}
+
+	v6Config, err := b.newV6Config(service.VIndexCache, v6Path, ipRegionSearcherCount)
+	if err != nil {
+		initErrors = append(initErrors, fmt.Errorf("load IPv6 ip2region asset %q: %w", v6Path, err))
+	}
+
+	if v4Config == nil && v6Config == nil {
+		if len(initErrors) == 0 {
+			initErrors = append(initErrors, errors.New("no ip2region database configuration is available"))
+		}
+		return nil, errors.Join(initErrors...)
+	}
+
+	lookup, err := b.newLookup(v4Config, v6Config)
+	if err != nil {
+		initErrors = append(initErrors, fmt.Errorf("create ip2region search service: %w", err))
+		return nil, errors.Join(initErrors...)
+	}
+
+	return newIPRegionService(lookup), errors.Join(initErrors...)
+}
+
+func newIPRegionService(lookup ipRegionLookup) *IPRegionService {
+	return &IPRegionService{lookup: lookup}
+}
 
 func InitIPRegionService() error {
-	var initErr error
-	ipRegionOnce.Do(func() {
-		xdbPath := config.ResolveAssetPath("ip2region.xdb")
-		data, err := os.ReadFile(xdbPath) // #nosec G304 -- asset path is resolved under the configured application directory
-		if err != nil {
-			initErr = fmt.Errorf("read ip2region xdb: %w", err)
-			return
-		}
-
-		svc := &IPRegionService{contentBuff: data}
-		svc.pool = sync.Pool{
-			New: func() any {
-				s, _ := xdb.NewWithBuffer(xdb.IPv4, svc.contentBuff)
-				return s
-			},
-		}
-
-		ipRegionInstance = svc
-		kit.SugaredLogger.Infof("[IP解析] ip2region 加载完成, 数据大小: %.2f MB", float64(len(data))/1024/1024)
-	})
-	return initErr
+	err := ipRegionServices.Init()
+	if err != nil && ipRegionServices.Get() != nil {
+		kit.SugaredLogger.Warnf("[IP解析] ip2region 部分数据库不可用: %v", err)
+		return nil
+	}
+	return err
 }
 
 func GetIPRegionService() *IPRegionService {
-	return ipRegionInstance
+	return ipRegionServices.Get()
+}
+
+func CloseIPRegionService() {
+	ipRegionServices.Close()
 }
 
 // Resolve parses an IP address and returns region info.
@@ -71,15 +166,33 @@ func (s *IPRegionService) Resolve(ip string) IPRegionResult {
 		return IPRegionResult{}
 	}
 
-	searcher := s.pool.Get().(*xdb.Searcher)
-	defer s.pool.Put(searcher)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.lookup == nil {
+		return IPRegionResult{}
+	}
 
-	region, err := searcher.Search(ip)
+	region, err := s.lookup.Search(ip)
 	if err != nil {
 		return IPRegionResult{}
 	}
 
 	return parseRegion(region)
+}
+
+func (s *IPRegionService) Close() {
+	if s == nil {
+		return
+	}
+
+	s.mu.Lock()
+	lookup := s.lookup
+	s.lookup = nil
+	s.mu.Unlock()
+
+	if lookup != nil {
+		lookup.Close()
+	}
 }
 
 func parseRegion(region string) IPRegionResult {
@@ -119,6 +232,10 @@ func parseRegion(region string) IPRegionResult {
 }
 
 func ResolveIPDisplayMetadata(ip string) IPDisplayMetadata {
+	return resolveIPDisplayMetadata(ip, GetIPRegionService())
+}
+
+func resolveIPDisplayMetadata(ip string, svc *IPRegionService) IPDisplayMetadata {
 	parsedIP := net.ParseIP(strings.TrimSpace(ip))
 	if parsedIP == nil {
 		return IPDisplayMetadata{Location: "未知地区"}
@@ -127,7 +244,6 @@ func ResolveIPDisplayMetadata(ip string) IPDisplayMetadata {
 		return IPDisplayMetadata{Location: "内网地址"}
 	}
 
-	svc := GetIPRegionService()
 	if svc == nil {
 		return IPDisplayMetadata{Location: "未知地区"}
 	}

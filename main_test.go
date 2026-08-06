@@ -148,6 +148,9 @@ func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *tes
 			return nil
 		},
 		func() {
+			calls = append(calls, "ip-region.close")
+		},
+		func() {
 			calls = append(calls, "database.close")
 		},
 	)
@@ -162,6 +165,7 @@ func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *tes
 		"server.shutdown",
 		"heartbeat.drain",
 		"diagnostics.close",
+		"ip-region.close",
 		"database.close",
 	}, calls)
 	_, err := redirectServer.Client().Get(redirectServer.URL)

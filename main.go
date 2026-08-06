@@ -75,6 +75,7 @@ func shutdownServerAndHeartbeatPersistence(
 		serverShutdown,
 		heartbeatDrain,
 		closeDiagnostics,
+		nil,
 		closeDatabase,
 	)
 	return shutdownErr, drainErr, diagnosticsCloseErr
@@ -85,6 +86,7 @@ func shutdownApplication(
 	serverShutdown func(context.Context) error,
 	heartbeatDrain func(context.Context) error,
 	closeDiagnostics func() error,
+	closeIPRegion func(),
 	closeDatabase func(),
 ) (shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr error) {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
@@ -99,6 +101,9 @@ func shutdownApplication(
 	cancelDrain()
 	if closeDiagnostics != nil {
 		diagnosticsCloseErr = closeDiagnostics()
+	}
+	if closeIPRegion != nil {
+		closeIPRegion()
 	}
 	closeDatabase()
 	return shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr
@@ -385,6 +390,7 @@ func main() {
 		func() error {
 			return closePrivatePressureListener(privateDiagnostics)
 		},
+		services.CloseIPRegionService,
 		func() {
 			if core.DB != nil {
 				if sqlDB, err := core.DB.DB(); err == nil {

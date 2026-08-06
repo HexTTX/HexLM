@@ -96,4 +96,22 @@ describe('IPLocationText', () => {
 
     expect(wrapper.text()).toBe('-')
   })
+
+  it('keeps a long IPv6 address available through the tooltip', () => {
+    const ip = '240e:3b7:3275:f090:d2a3:7d1a:dd90:c3b6'
+    const wrapper = mount(IPLocationText, {
+      props: {
+        ip,
+        location: '广西玉林',
+        carrier: '中国电信'
+      }
+    })
+
+    const display = `${ip} [广西玉林]`
+    const text = wrapper.get('[data-testid="ip-location-text"]')
+
+    expect(text.text()).toBe(display)
+    expect(text.classes()).toContain('truncate')
+    expect(wrapper.getComponent(ThemedTooltipText).props('tooltip')).toBe(display)
+  })
 })
