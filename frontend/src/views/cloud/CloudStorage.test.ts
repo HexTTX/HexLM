@@ -676,6 +676,12 @@ describe('CloudStorage', () => {
     await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '删除').trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('确定要对 logo.png 文件执行删除操作')
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
     expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/storage/file-1')
     expect(toast.deleted).toHaveBeenCalledWith('文件已删除')
   })
@@ -686,6 +692,10 @@ describe('CloudStorage', () => {
     mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '文件删除失败' } } })
 
     await menuButton(rowByText(wrapper, 'logo.png', '/public/logo.png'), '删除').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确定要对 logo.png 文件执行删除操作')
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/cloud/storage/file-1')

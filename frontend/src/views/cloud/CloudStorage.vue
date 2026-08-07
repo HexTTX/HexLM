@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -342,13 +343,30 @@ const saveFile = async () => {
     }
 };
 
-const deleteFile = async (file: CloudStorageFile) => {
+// 删除确认弹窗
+const deleteDialogOpen = ref(false);
+const deletingFile = ref<CloudStorageFile | null>(null);
+const deletingFileId = ref('');
+
+const confirmDeleteFile = (file: CloudStorageFile) => {
+    deletingFile.value = file;
+    deleteDialogOpen.value = true;
+};
+
+const doDeleteFile = async () => {
+    if (!deletingFile.value || deletingFileId.value) return;
+    const file = deletingFile.value;
+    deletingFileId.value = file.id;
     try {
         await api.delete(`/cloud/storage/${file.id}`);
         toast.deleted('文件已删除');
         loadFiles();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '删除失败'));
+    } finally {
+        deletingFileId.value = '';
+        deleteDialogOpen.value = false;
+        deletingFile.value = null;
     }
 };
 
@@ -610,7 +628,7 @@ onUnmounted(() => {
                                                 <DropdownMenuItem @click="exportMetadata(file)">
                                                     <Archive class="w-4 h-4 mr-2" /> 导出记录
                                                 </DropdownMenuItem>
-                                                <DropdownMenuItem @click="deleteFile(file)" class="text-destructive">
+                                                <DropdownMenuItem @click="confirmDeleteFile(file)" class="text-destructive">
                                                     <Trash2 class="w-4 h-4 mr-2" /> 删除
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>
@@ -680,7 +698,7 @@ onUnmounted(() => {
                                         <DropdownMenuItem @click="exportMetadata(file)">
                                             <Archive class="w-4 h-4 mr-2" /> 导出记录
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem @click="deleteFile(file)" class="text-destructive">
+                                        <DropdownMenuItem @click="confirmDeleteFile(file)" class="text-destructive">
                                             <Trash2 class="w-4 h-4 mr-2" /> 删除
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
@@ -841,5 +859,15 @@ onUnmounted(() => {
             </div>
         </DialogContent>
     </Dialog>
+
+    <!-- 删除确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="deletingFile?.name ?? ''"
+        object-label="文件"
+        :is-processing="deletingFileId !== ''"
+        @update:open="v => deleteDialogOpen = v"
+        @confirm="doDeleteFile"
+    />
         </div>
 </template>
