@@ -933,13 +933,9 @@ describe('CardList', () => {
     await flushPromises()
 
     expect(mockedApiDelete).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('确认删除卡密')
-    expect(wrapper.text()).toContain('删除后卡密将无法恢复')
-    expect(wrapper.get('[data-testid="card-delete-confirm-dialog"]').classes()).toEqual(expect.arrayContaining([
-      'sm:max-w-[460px]',
-      'sm:p-6'
-    ]))
-    expect(wrapper.get('[data-testid="card-delete-confirm-title"]').classes()).toContain('sm:text-foreground')
+    expect(wrapper.text()).toContain('确定要对 HEXLM-AAAA-BBBB-CCCC 卡密执行删除操作')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
+    expect(wrapper.get('[data-testid="confirm-delete-dialog"]').classes()).toContain('sm:p-6')
 
     const confirmButton = exactButtonByText(wrapper, '确认删除')
     await confirmButton.trigger('click')

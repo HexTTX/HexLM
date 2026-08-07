@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1644,24 +1645,14 @@ const exportCards = async () => {
     </Dialog>
 
     <!-- 单条卡密删除确认弹窗 -->
-    <Dialog :open="singleDeleteDialogOpen" @update:open="v => singleDeleteDialogOpen = v">
-        <DialogContent data-testid="card-delete-confirm-dialog" class="max-w-[420px] sm:max-w-[460px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle data-testid="card-delete-confirm-title" class="flex items-center text-destructive sm:text-foreground">
-                    <Trash2 class="w-5 h-5 mr-2" />
-                    确认删除卡密
-                </DialogTitle>
-                <DialogDescription class="sm:block">删除后卡密将无法恢复，也无法再用于激活或充值。</DialogDescription>
-            </DialogHeader>
-            <DialogFooter class="sm:border-t sm:pt-4">
-                <Button variant="outline" :disabled="deletingCardId !== ''" @click="singleDeleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" :disabled="deletingCardId !== ''" @click="deletingCard && deleteCard(deletingCard)">
-                    <Loader2 v-if="deletingCardId !== ''" class="w-4 h-4 mr-2 animate-spin" />
-                    确认删除
-                </Button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
+    <ConfirmDeleteDialog
+        :open="singleDeleteDialogOpen"
+        :object-name="deletingCard?.code ?? ''"
+        object-label="卡密"
+        :is-processing="deletingCardId !== ''"
+        @update:open="v => singleDeleteDialogOpen = v"
+        @confirm="deletingCard && deleteCard(deletingCard)"
+    />
 
     <!-- 批量操作确认弹窗 -->
     <Dialog :open="confirmDialog.open" @update:open="v => confirmDialog.open = v">
