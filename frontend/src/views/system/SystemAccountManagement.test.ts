@@ -579,7 +579,7 @@ describe('SystemAccountManagement', () => {
     expect(deleteButton.disabled).toBe(true)
     expect(deleteButton.getAttribute('aria-label')).toBe('删除账户')
     deleteButton.click()
-    expect(window.confirm).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-testid="confirm-delete-dialog"]')).toBeNull()
     expect(mockedApiDelete).not.toHaveBeenCalled()
 
     const detailTabs = getBodyElement('[data-testid="account-detail-tabs"]')
@@ -890,7 +890,15 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-profile-delete-button"]').click()
     await flushPromises()
 
-    expect(window.confirm).toHaveBeenCalled()
+    expect(document.body.textContent).toContain('确定要对 audit 账户执行删除操作')
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    const confirmButton = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.trim() === '确认删除')
+    expect(confirmButton).toBeTruthy()
+    confirmButton!.click()
+    await flushPromises()
+
     expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/auditor')
     expect(toast.success).toHaveBeenCalledWith('账户已删除')
   })

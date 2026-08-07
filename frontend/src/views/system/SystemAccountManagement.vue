@@ -25,6 +25,7 @@ import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import IdenticonAvatar from '@/components/IdenticonAvatar.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import IPLocationText from '@/components/IPLocationText.vue';
 import api from '@/lib/axios';
 import { cn } from '@/lib/utils';
@@ -504,16 +505,26 @@ const saveAccount = async () => {
     }
 };
 
-const deleteAccount = async () => {
+// 删除确认弹窗
+const deleteDialogOpen = ref(false);
+const deletingAccountId = ref('');
+
+const confirmDeleteAccount = () => {
     if (!selectedAccount.value) return;
     if (deleteAccountDisabled.value) {
         actionError.value = '安装时创建的超级管理账户不允许删除';
         return;
     }
-    if (!window.confirm(`删除账户 ${selectedAccount.value.username}？`)) return;
+    deleteDialogOpen.value = true;
+};
+
+const doDeleteAccount = async () => {
+    if (!selectedAccount.value || deletingAccountId.value) return;
+    const account = selectedAccount.value;
+    deletingAccountId.value = account.id;
     actionError.value = '';
     try {
-        await api.delete(`system/accounts/${selectedAccount.value.id}`);
+        await api.delete(`system/accounts/${account.id}`);
         await loadAccounts();
         toast.success('账户已删除');
         closeDrawer();
@@ -521,6 +532,9 @@ const deleteAccount = async () => {
         actionError.value = '删除账户失败';
         toast.error(actionError.value);
         console.error(error);
+    } finally {
+        deletingAccountId.value = '';
+        deleteDialogOpen.value = false;
     }
 };
 
@@ -1396,7 +1410,7 @@ onMounted(loadAccounts);
                                                     aria-label="删除账户"
                                                     class="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                                     data-testid="account-profile-delete-button"
-                                                    @click="deleteAccount"
+                                                    @click="confirmDeleteAccount"
                                                 >
                                                     <Trash2 class="h-4 w-4" />
                                                 </Button>
@@ -1532,6 +1546,16 @@ onMounted(loadAccounts);
                 </div>
             </DialogContent>
         </Dialog>
+
+        <!-- 删除确认弹窗 -->
+        <ConfirmDeleteDialog
+            :open="deleteDialogOpen"
+            :object-name="selectedAccount?.username ?? ''"
+            object-label="账户"
+            :is-processing="deletingAccountId !== ''"
+            @update:open="v => deleteDialogOpen = v"
+            @confirm="doDeleteAccount"
+        />
     </div>
 </template>
 

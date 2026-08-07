@@ -13,6 +13,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import {
     History, Rocket, Bug, Sparkles, AlertTriangle, ChevronDown, ChevronUp,
     Calendar, GitCommit, Loader2, RefreshCw, Plus, Trash2, PlusCircle,
@@ -589,28 +590,15 @@ const handleDelete = async () => {
         </div>
     </div>
 
-    <Dialog :open="deleteDialogOpen" @update:open="v => !v && closeDeleteDialog()">
-        <DialogContent data-testid="changelog-delete-confirm-dialog" class="max-w-[420px] sm:max-w-[460px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center text-destructive sm:text-foreground">
-                    <Trash2 class="w-5 h-5 mr-2" />
-                    确认删除更新日志
-                </DialogTitle>
-            </DialogHeader>
-            <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
-                <DialogDescription class="text-sm text-muted-foreground">
-                    删除 v{{ changelogToDelete?.version }} 后将无法恢复。
-                </DialogDescription>
-                <div data-testid="changelog-delete-confirm-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" :disabled="deletingChangelog" @click="closeDeleteDialog">取消</Button>
-                    <Button variant="destructive" :disabled="deletingChangelog" @click="handleDelete">
-                        <Loader2 v-if="deletingChangelog" class="w-4 h-4 mr-2 animate-spin" />
-                        确认删除
-                    </Button>
-                </div>
-            </div>
-        </DialogContent>
-    </Dialog>
+    <!-- 删除确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="changelogToDelete?.version ?? ''"
+        object-label="更新日志"
+        :is-processing="deletingChangelog"
+        @update:open="v => !v && closeDeleteDialog()"
+        @confirm="handleDelete"
+    />
 
     <!-- 发布日志弹窗 -->
     <Dialog :open="publishDialogOpen" @update:open="v => publishDialogOpen = v">

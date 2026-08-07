@@ -542,9 +542,9 @@ describe('SystemChangelog', () => {
     await flushPromises()
 
     expect(mockedApiDelete).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('确认删除更新日志')
-    expect(document.body.textContent).toContain('v3.3.0')
-    expect(document.body.querySelector('[data-testid="changelog-delete-confirm-actions"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('确定要对 3.3.0 更新日志执行删除操作')
+    expect(document.body.textContent).toContain('删除后将无法恢复')
+    expect(document.body.querySelector('[data-testid="confirm-delete-dialog"]')).not.toBeNull()
 
     exactButtonByText('确认删除').click()
     await flushPromises()
