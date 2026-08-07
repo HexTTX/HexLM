@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
     Package, Plus, Edit, Trash2, Eye, EyeOff,
     Clock, Zap, ShoppingCart, Lightbulb, HelpCircle,
-    ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
+    ArrowDown, ArrowUp, CheckSquare, ChevronDown, ChevronLeft, ChevronRight,
+    MoreHorizontal, Loader2, RefreshCw, Settings, Square, XCircle
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -82,6 +83,15 @@ const editingProduct = ref<Partial<Product>>({});
 const isNewProduct = ref(false);
 const saving = ref(false);
 const expandedDesktopProductId = ref<string | null>(null);
+const isManageMode = ref(false);
+const selectedProductIds = ref<Set<string>>(new Set());
+const isSorting = ref(false);
+const isBatchDeleting = ref(false);
+const isPreparingManageMode = ref(false);
+let suppressNextFilterReload = false;
+
+const managementButtonClass = 'app-control-panel h-8 w-full shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:w-20';
+const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 
 // 商品类型图标映射
 const typeIcons = { time: Clock, points: Zap, combo: Package };
@@ -92,6 +102,22 @@ const typeCards = [
     { code: 'points' as ProductType, name: '点数卡', icon: Zap, color: productTypeConfig.points.color, bg: productTypeConfig.points.bg, border: productTypeConfig.points.border, description: '按点数发放权益，适合次数、额度或点数消费' },
     { code: 'combo' as ProductType, name: '套餐卡', icon: Package, color: productTypeConfig.combo.color, bg: productTypeConfig.combo.bg, border: productTypeConfig.combo.border, description: '同时发放时长和点数，适合组合套餐商品' },
 ];
+
+const timeProductPresets = [
+    { value: 'day', label: '天卡', minutes: 1440 },
+    { value: 'week', label: '周卡', minutes: 10080 },
+    { value: 'month', label: '月卡', minutes: 43200 },
+    { value: 'quarter', label: '季卡', minutes: 129600 },
+    { value: 'year', label: '年卡', minutes: 525600 },
+] as const;
+
+const pointsProductPresets = [
+    { value: 64, label: '微型' },
+    { value: 128, label: '标准' },
+    { value: 256, label: '性能' },
+    { value: 512, label: '专业' },
+    { value: 1024, label: '巅峰' },
+] as const;
 
 // 加载商品列表
 const loadProducts = async (refresh = false) => {
@@ -144,6 +170,7 @@ const refreshProducts = async () => {
 };
 
 watch(() => appStore.currentAppId, () => {
+    exitManageMode();
     checkModuleStatus();
     loadProducts();
 });
@@ -154,6 +181,10 @@ const debouncedLoadProducts = useDebounceFn(() => {
 }, 300);
 
 watch([statusFilter, searchQuery], () => {
+    if (suppressNextFilterReload) {
+        suppressNextFilterReload = false;
+        return;
+    }
     debouncedLoadProducts();
 });
 
@@ -165,9 +196,72 @@ onMounted(() => {
 
 const filteredProducts = computed(() => products.value);
 const currentProductType = computed(() => (editingProduct.value.type || 'time') as Product['type']);
+const selectedCount = computed(() => selectedProductIds.value.size);
+const isAllSelected = computed(() => (
+    products.value.length > 0 && products.value.every(product => selectedProductIds.value.has(product.id))
+));
 
 const selectProductType = (type: ProductType) => {
     editingProduct.value.type = type;
+    if (type !== 'time') {
+        editingProduct.value.is_permanent = false;
+    }
+    if (type !== 'points') {
+        editingProduct.value.is_unlimited_points = false;
+    }
+};
+
+const timeProductPreset = computed(() => {
+    if (editingProduct.value.is_permanent) {
+        return 'permanent';
+    }
+    return timeProductPresets.find(preset => preset.minutes === editingProduct.value.time_value)?.value || 'custom';
+});
+
+const selectTimeProductPreset = (value: string) => {
+    if (value === 'custom') {
+        editingProduct.value.is_permanent = false;
+        return;
+    }
+    if (value === 'permanent') {
+        editingProduct.value.is_permanent = true;
+        editingProduct.value.time_value = 0;
+        return;
+    }
+    const preset = timeProductPresets.find(item => item.value === value);
+    if (preset) {
+        editingProduct.value.is_permanent = false;
+        editingProduct.value.time_value = preset.minutes;
+    }
+};
+
+const pointsProductPreset = computed(() => {
+    if (editingProduct.value.is_unlimited_points) {
+        return 'supreme';
+    }
+    const preset = pointsProductPresets.find(item => item.value === editingProduct.value.points_value);
+    return preset ? String(preset.value) : 'custom';
+});
+
+const selectPointsProductPreset = (value: string) => {
+    if (value === 'supreme') {
+        editingProduct.value.is_unlimited_points = true;
+        editingProduct.value.points_value = 0;
+        return;
+    }
+    editingProduct.value.is_unlimited_points = false;
+    const preset = pointsProductPresets.find(item => String(item.value) === value);
+    if (preset) {
+        editingProduct.value.points_value = preset.value;
+    }
+};
+
+const productBenefitLabel = (product: Pick<Product, 'is_permanent' | 'is_unlimited_points' | 'time_value' | 'points_value'>) => {
+    if (product.is_permanent) return '永久';
+    if (product.is_unlimited_points) return '无上';
+    if (product.time_value > 0) return formatTime(product.time_value, '-');
+    if (product.points_value > 0) return `${product.points_value}点`;
+    return '-';
 };
 
 const formatPrice = (price: number) => `¥${price.toFixed(2)}`;
@@ -220,6 +314,8 @@ const materializeProduct = (
         original_price: Number(candidate.original_price ?? 0),
         time_value: Number(candidate.time_value ?? 0),
         points_value: Number(candidate.points_value ?? 0),
+        is_permanent: Boolean(candidate.is_permanent),
+        is_unlimited_points: Boolean(candidate.is_unlimited_points),
         stock: Number(candidate.stock ?? 0),
         sold: Number(candidate.sold ?? 0),
         status: (candidate.status || 'active') as Product['status'],
@@ -244,6 +340,115 @@ const syncProductInList = (product: Product) => {
 
 const removeProductFromList = (productId: string) => {
     products.value = products.value.filter(item => item.id !== productId);
+    if (selectedProductIds.value.has(productId)) {
+        const nextSelectedIds = new Set(selectedProductIds.value);
+        nextSelectedIds.delete(productId);
+        selectedProductIds.value = nextSelectedIds;
+    }
+};
+
+const clearProductSelection = () => {
+    selectedProductIds.value = new Set();
+};
+
+const enterManageMode = async () => {
+    if (isAgent.value) return;
+
+    isManageMode.value = true;
+    expandedDesktopProductId.value = null;
+    clearProductSelection();
+
+    const needsUnfilteredList = statusFilter.value !== 'all' || Boolean(searchQuery.value.trim());
+    if (!needsUnfilteredList) return;
+
+    suppressNextFilterReload = true;
+    statusFilter.value = 'all';
+    searchQuery.value = '';
+    isPreparingManageMode.value = true;
+    const loaded = await loadProducts(true);
+    isPreparingManageMode.value = false;
+
+    if (!loaded) {
+        isManageMode.value = false;
+    }
+};
+
+const exitManageMode = () => {
+    isManageMode.value = false;
+    isPreparingManageMode.value = false;
+    clearProductSelection();
+};
+
+const toggleManageMode = () => {
+    if (isManageMode.value) {
+        exitManageMode();
+        return;
+    }
+    void enterManageMode();
+};
+
+const toggleSelectProduct = (productId: string) => {
+    const nextSelectedIds = new Set(selectedProductIds.value);
+    if (nextSelectedIds.has(productId)) {
+        nextSelectedIds.delete(productId);
+    } else {
+        nextSelectedIds.add(productId);
+    }
+    selectedProductIds.value = nextSelectedIds;
+};
+
+const toggleSelectAll = () => {
+    if (isAllSelected.value) {
+        clearProductSelection();
+        return;
+    }
+    selectedProductIds.value = new Set(products.value.map(product => product.id));
+};
+
+const handleDesktopProductClick = (productId: string) => {
+    if (isManageMode.value) {
+        toggleSelectProduct(productId);
+        return;
+    }
+    toggleDesktopProduct(productId);
+};
+
+const handleMobileProductClick = (productId: string) => {
+    if (isManageMode.value) {
+        toggleSelectProduct(productId);
+    }
+};
+
+const moveProduct = async (index: number, direction: 'up' | 'down') => {
+    if (isSorting.value || isPreparingManageMode.value) return;
+
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= products.value.length) return;
+
+    const reorderedProducts = [...products.value];
+    const movedProduct = reorderedProducts[index];
+    reorderedProducts[index] = reorderedProducts[targetIndex]!;
+    reorderedProducts[targetIndex] = movedProduct!;
+
+    const productsWithSortOrder = reorderedProducts.map((product, sortOrder) => ({
+        ...product,
+        sort_order: sortOrder,
+    }));
+    products.value = productsWithSortOrder;
+    isSorting.value = true;
+
+    try {
+        await Promise.all(productsWithSortOrder.map(product => api.put(
+            `${apiBase.value}/products/${product.id}`,
+            { sort_order: product.sort_order },
+        )));
+        toast.success('商品排序已保存');
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '保存商品排序失败'));
+        await loadProducts(true);
+    } finally {
+        isSorting.value = false;
+    }
 };
 
 const openEditDialog = (product?: Product) => {
@@ -258,6 +463,8 @@ const openEditDialog = (product?: Product) => {
             original_price: 0,
             time_value: 43200,
             points_value: 0,
+            is_permanent: false,
+            is_unlimited_points: false,
             stock: 999,
             status: 'active',
             description: ''
@@ -284,8 +491,10 @@ const saveProduct = async () => {
     const productType = currentProductType.value;
     const payload = {
         ...editingProduct.value,
-        time_value: productType === 'points' ? 0 : Number(editingProduct.value.time_value || 0),
-        points_value: productType === 'time' ? 0 : Number(editingProduct.value.points_value || 0),
+        is_permanent: productType === 'time' && Boolean(editingProduct.value.is_permanent),
+        is_unlimited_points: productType === 'points' && Boolean(editingProduct.value.is_unlimited_points),
+        time_value: productType === 'points' ? 0 : editingProduct.value.is_permanent ? 0 : Number(editingProduct.value.time_value || 0),
+        points_value: productType === 'time' || editingProduct.value.is_unlimited_points ? 0 : Number(editingProduct.value.points_value || 0),
         stock: Number(editingProduct.value.stock || 0),
         price: Number(editingProduct.value.price || 0),
         original_price: Number(editingProduct.value.original_price || 0),
@@ -371,19 +580,72 @@ const deleteProduct = async (product: Product) => {
 const deleteDialogOpen = ref(false);
 const deletingProduct = ref<Product | null>(null);
 const deletingProductId = ref('');
+const deleteMode = ref<'single' | 'batch'>('single');
+const deleteDialogDescription = computed(() => (
+    deleteMode.value === 'batch'
+        ? `确定要删除已选 ${selectedCount.value} 个商品吗？`
+        : undefined
+));
 
 const confirmDelete = (product: Product) => {
+    deleteMode.value = 'single';
     deletingProduct.value = product;
     deleteDialogOpen.value = true;
 };
 
+const confirmBatchDelete = () => {
+    if (selectedCount.value === 0) {
+        toast.warning('请先选择商品');
+        return;
+    }
+    deleteMode.value = 'batch';
+    deletingProduct.value = null;
+    deleteDialogOpen.value = true;
+};
+
+const deleteSelectedProducts = async () => {
+    if (isBatchDeleting.value || selectedCount.value === 0) return;
+
+    const productIds = Array.from(selectedProductIds.value);
+    isBatchDeleting.value = true;
+    try {
+        const results = await Promise.allSettled(productIds.map(productId => api.delete(
+            `${apiBase.value}/products/${productId}`,
+        )));
+        const failedProductIds = productIds.filter((_, index) => {
+            const result = results[index];
+            return result?.status === 'rejected' && getErrorStatus(result.reason) !== 404;
+        });
+        const deletedCount = productIds.length - failedProductIds.length;
+
+        selectedProductIds.value = new Set(failedProductIds);
+        await loadProducts(true);
+
+        if (deletedCount > 0) {
+            toast.deleted(`已删除 ${deletedCount} 个商品`);
+        }
+        if (failedProductIds.length > 0) {
+            toast.error(`${failedProductIds.length} 个商品删除失败，列表已刷新`);
+        }
+    } finally {
+        isBatchDeleting.value = false;
+    }
+};
+
 const doDelete = async () => {
+    if (deleteMode.value === 'batch') {
+        await deleteSelectedProducts();
+        deleteDialogOpen.value = false;
+        deleteMode.value = 'single';
+        return;
+    }
     if (!deletingProduct.value || deletingProductId.value) return;
     deletingProductId.value = deletingProduct.value.id;
     await deleteProduct(deletingProduct.value);
     deletingProductId.value = '';
     deleteDialogOpen.value = false;
     deletingProduct.value = null;
+    deleteMode.value = 'single';
 };
 
 // 帮助信息
@@ -421,26 +683,11 @@ const showHelp = () => {
     <!-- 正常内容 -->
     <div v-else data-testid="product-list-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
-        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
-            <div class="flex items-center gap-2">
-                <Button
-                    v-if="!isAgent && appStore.currentAppId"
-                    data-testid="product-desktop-add-button"
-                    size="sm"
-                    class="hidden h-8 text-xs sm:inline-flex"
-                    @click="openEditDialog()"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加商品
-                </Button>
-            </div>
-        </Teleport>
-
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
                 v-if="!isAgent && appStore.currentAppId"
                 data-testid="product-mobile-add-button"
-                label="添加商品"
+                label="添加"
                 variant="default"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
@@ -462,6 +709,69 @@ const showHelp = () => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
+
+        <Teleport to="#page-header-actions" defer>
+            <div class="flex items-center gap-2">
+                <Button
+                    v-if="!isAgent && appStore.currentAppId"
+                    data-testid="product-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加
+                </Button>
+            </div>
+        </Teleport>
+
+        <Teleport to="#page-footer-actions" defer>
+            <Transition name="manage-footer-fade" mode="out-in">
+                <div v-if="isManageMode" key="product-manage-footer" data-testid="product-manage-footer" class="flex min-w-0 shrink-0 items-center gap-3 text-xs text-muted-foreground">
+                    已选 <span class="font-bold text-foreground">{{ selectedCount }}</span> 个商品
+                </div>
+            </Transition>
+        </Teleport>
+
+        <Teleport to="body">
+            <Transition name="manage-rail-slide" appear>
+                <div
+                    v-if="isManageMode"
+                    class="manage-rail-transition-host manage-rail-slide fixed bottom-20 right-0 z-page-action"
+                    data-testid="product-manage-action-rail-transition"
+                >
+                    <div
+                        data-testid="product-manage-action-rail"
+                        class="manage-action-rail--peek flex w-24 flex-col gap-1.5 overflow-hidden"
+                    >
+                        <div class="manage-action-button-shell--peek">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                :class="cn(manageActionButtonClass, 'border-primary/30 text-primary hover:bg-primary/10 hover:text-primary')"
+                                :disabled="isPreparingManageMode"
+                                @click="toggleSelectAll"
+                            >
+                                <component :is="isAllSelected ? CheckSquare : Square" class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                <span class="manage-action-button-label">{{ isAllSelected ? '取消全选' : '全选' }}</span>
+                            </Button>
+                        </div>
+                        <div class="my-1 h-px bg-border/70" data-testid="product-manage-action-separator" />
+                        <div class="manage-action-button-shell--peek">
+                            <Button
+                                size="sm"
+                                variant="destructive"
+                                :class="manageActionButtonClass"
+                                :disabled="selectedCount === 0 || isBatchDeleting || isPreparingManageMode"
+                                @click="confirmBatchDelete"
+                            >
+                                <Trash2 class="mr-1 h-3.5 w-3.5 shrink-0" />
+                                <span class="manage-action-button-label">删除</span>
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar
@@ -502,6 +812,34 @@ const showHelp = () => {
                     :disabled="!appStore.currentAppId"
                     @update:model-value="value => statusFilter = value as ProductStatusFilter"
                 />
+                <Button
+                    v-if="!isAgent"
+                    data-testid="product-mobile-manage-button"
+                    variant="outline"
+                    size="icon"
+                    class="app-control-panel h-9 w-9 shrink-0 border-primary/30 text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:hidden"
+                    :aria-label="isManageMode ? '退出管理模式' : '进入管理模式'"
+                    :disabled="!appStore.currentAppId"
+                    @click="toggleManageMode"
+                >
+                    <XCircle v-if="isManageMode" class="h-3.5 w-3.5" />
+                    <Settings v-else class="h-3.5 w-3.5" />
+                </Button>
+            </template>
+            <template #actions>
+                <Button
+                    v-if="!isAgent"
+                    data-testid="product-desktop-manage-button"
+                    variant="outline"
+                    size="sm"
+                    :class="cn(managementButtonClass, 'hidden sm:inline-flex')"
+                    :disabled="!appStore.currentAppId"
+                    @click="toggleManageMode"
+                >
+                    <XCircle v-if="isManageMode" class="mr-1.5 h-3.5 w-3.5" />
+                    <Settings v-else class="mr-1.5 h-3.5 w-3.5" />
+                    {{ isManageMode ? '退出' : '管理' }}
+                </Button>
             </template>
         </ListSearchToolbar>
 
@@ -536,15 +874,16 @@ const showHelp = () => {
                 <CardContent class="p-0">
                     <div class="divide-y">
                         <div
-                            v-for="product in filteredProducts"
+                            v-for="(product, index) in filteredProducts"
                             :key="product.id"
                             data-testid="product-desktop-row"
-                            :aria-expanded="expandedDesktopProductId === product.id"
+                            :aria-expanded="!isManageMode && expandedDesktopProductId === product.id"
                             :class="cn(
                                 'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px] sm:py-0',
-                                product.status === 'inactive' && 'opacity-60'
+                                product.status === 'inactive' && 'opacity-60',
+                                isManageMode && selectedProductIds.has(product.id) && 'border-l-4 border-l-primary bg-primary/5 first:rounded-tl-xl last:rounded-bl-xl'
                             )"
-                            @click="toggleDesktopProduct(product.id)"
+                            @click="handleDesktopProductClick(product.id)"
                         >
                             <div class="min-w-0 px-3 py-2">
                                 <div class="flex min-w-0 items-center gap-2">
@@ -562,8 +901,8 @@ const showHelp = () => {
                                 <p v-if="product.original_price > product.price" class="truncate text-[10px] text-muted-foreground line-through">{{ formatPrice(product.original_price) }}</p>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
-                                <p class="truncate">{{ product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
-                                <p class="truncate text-[10px]">{{ product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
+                                <p class="truncate">{{ product.is_permanent ? '永久' : product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
+                                <p class="truncate text-[10px]">{{ product.is_unlimited_points ? '无上' : product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
                                 <p class="truncate text-sm font-semibold text-foreground">{{ product.sold || 0 }}</p>
@@ -575,6 +914,29 @@ const showHelp = () => {
                                 </Badge>
                             </div>
                             <div data-testid="product-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <template v-if="isManageMode">
+                                    <TooltipButton
+                                        label="上移"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-8 w-8"
+                                        :disabled="index === 0 || isSorting || isPreparingManageMode"
+                                        @click="moveProduct(index, 'up')"
+                                    >
+                                        <ArrowUp class="h-4 w-4" />
+                                    </TooltipButton>
+                                    <TooltipButton
+                                        label="下移"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-8 w-8"
+                                        :disabled="index === filteredProducts.length - 1 || isSorting || isPreparingManageMode"
+                                        @click="moveProduct(index, 'down')"
+                                    >
+                                        <ArrowDown class="h-4 w-4" />
+                                    </TooltipButton>
+                                </template>
+                                <template v-else>
                                 <DropdownMenu v-if="!isAgent">
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
                                         <MoreHorizontal class="w-4 h-4" />
@@ -595,16 +957,17 @@ const showHelp = () => {
                                 <TooltipButton :label="expandedDesktopProductId === product.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopProduct(product.id)">
                                     <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopProductId === product.id && 'rotate-180')" />
                                 </TooltipButton>
+                                </template>
                             </div>
                             <div
-                                v-if="expandedDesktopProductId === product.id"
+                                v-if="!isManageMode && expandedDesktopProductId === product.id"
                                 data-testid="product-desktop-details"
                                 class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px]"
                             >
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">商品 ID</span>{{ product.id }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">类型</span>{{ productTypeConfig[product.type]?.label || product.type }}</p>
                                 <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">原价</span>{{ product.original_price > 0 ? formatPrice(product.original_price) : '-' }}</p>
-                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">权益</span>{{ product.time_value > 0 ? formatTime(product.time_value, '-') : product.points_value > 0 ? `${product.points_value}点` : '-' }}</p>
+                                <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">权益</span>{{ productBenefitLabel(product) }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">库存</span>{{ product.stock }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">限购</span>{{ product.limit_per_user > 0 ? product.limit_per_user : '不限' }}</p>
                                 <div aria-hidden="true" />
@@ -615,13 +978,15 @@ const showHelp = () => {
             </Card>
 
             <div v-if="!isDesktopListViewport" class="grid gap-4 sm:hidden">
-            <Card v-for="product in filteredProducts" :key="product.id"
+            <Card v-for="(product, index) in filteredProducts" :key="product.id"
                 data-testid="product-mobile-card"
                 :class="cn(
                     'app-content-panel group overflow-hidden border-muted shadow-none transition-all duration-200 cursor-pointer sm:hidden',
                     'hover:border-primary/30 hover:shadow-md hover:shadow-primary/5 hover:scale-[1.01]',
-                    product.status === 'inactive' && 'opacity-60'
-                )">
+                    product.status === 'inactive' && 'opacity-60',
+                    isManageMode && selectedProductIds.has(product.id) && 'border-l-4 border-l-primary bg-primary/5'
+                )"
+                @click="handleMobileProductClick(product.id)">
                 <CardContent data-testid="product-card-content" class="min-w-0 overflow-hidden p-3 sm:p-4">
                     <div class="mb-2 flex items-start justify-between sm:mb-3">
                         <div class="flex min-w-0 items-center space-x-2 flex-1">
@@ -635,8 +1000,30 @@ const showHelp = () => {
                                 <Badge :class="cn('mt-0.5 hidden h-4 text-[10px] sm:inline-flex', productTypeConfig[product.type]?.bg, productTypeConfig[product.type]?.color)">{{ productTypeConfig[product.type]?.label || product.type }}</Badge>
                             </div>
                         </div>
-                        <div v-if="!isAgent" data-testid="product-card-actions" class="shrink-0">
-                            <DropdownMenu>
+                        <div v-if="!isAgent" data-testid="product-card-actions" class="shrink-0" @click.stop>
+                            <template v-if="isManageMode">
+                                <TooltipButton
+                                    label="上移"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7"
+                                    :disabled="index === 0 || isSorting || isPreparingManageMode"
+                                    @click="moveProduct(index, 'up')"
+                                >
+                                    <ArrowUp class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    label="下移"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7"
+                                    :disabled="index === filteredProducts.length - 1 || isSorting || isPreparingManageMode"
+                                    @click="moveProduct(index, 'down')"
+                                >
+                                    <ArrowDown class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                            </template>
+                            <DropdownMenu v-else>
                                 <TooltipDropdownMenuTriggerButton label="更多操作" class="h-7 w-7 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                                     <MoreHorizontal class="w-4 h-4" />
                                 </TooltipDropdownMenuTriggerButton>
@@ -672,11 +1059,11 @@ const showHelp = () => {
 
                     <div data-testid="product-card-footer" class="flex min-w-0 items-center justify-between gap-3 border-t-0 pt-1 text-xs text-muted-foreground sm:border-t sm:pt-3">
                         <div class="flex min-w-0 items-center space-x-3">
-                            <span v-if="product.time_value > 0" class="flex min-w-0 items-center truncate">
-                                <Clock class="w-3 h-3 mr-1" /> {{ formatTime(product.time_value, '-') }}
+                            <span v-if="product.is_permanent || product.time_value > 0" class="flex min-w-0 items-center truncate">
+                                <Clock class="w-3 h-3 mr-1" /> {{ product.is_permanent ? '永久' : formatTime(product.time_value, '-') }}
                             </span>
-                            <span v-if="product.points_value > 0" class="flex min-w-0 items-center truncate">
-                                <Zap class="w-3 h-3 mr-1" /> {{ product.points_value }}点
+                            <span v-if="product.is_unlimited_points || product.points_value > 0" class="flex min-w-0 items-center truncate">
+                                <Zap class="w-3 h-3 mr-1" /> {{ product.is_unlimited_points ? '无上' : `${product.points_value}点` }}
                             </span>
                         </div>
                         <span class="flex shrink-0 items-center">
@@ -726,7 +1113,29 @@ const showHelp = () => {
                             <p class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">基础信息</p>
                         </div>
                             <div class="space-y-2 sm:space-y-1.5">
-                            <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]">
+                            <div :class="currentProductType === 'time' || currentProductType === 'points' ? 'grid gap-2 sm:grid-cols-[132px_minmax(0,1fr)_132px]' : 'grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px]'">
+                                <div v-if="currentProductType === 'time'" class="space-y-1.5">
+                                    <Label id="market-product-time-preset-label" for="market-product-time-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">预设方案</Label>
+                                    <Select id="market-product-time-preset" :model-value="timeProductPreset" @update:model-value="selectTimeProductPreset(String($event))">
+                                        <SelectTrigger id="market-product-time-preset-trigger" aria-labelledby="market-product-time-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem v-for="preset in timeProductPresets" :key="preset.value" :value="preset.value">{{ preset.label }}</SelectItem>
+                                            <SelectItem value="permanent">永久</SelectItem>
+                                            <SelectItem value="custom">自定义</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div v-else-if="currentProductType === 'points'" class="space-y-1.5">
+                                    <Label id="market-product-points-preset-label" for="market-product-points-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">预设方案</Label>
+                                    <Select id="market-product-points-preset" :model-value="pointsProductPreset" @update:model-value="selectPointsProductPreset(String($event))">
+                                        <SelectTrigger id="market-product-points-preset-trigger" aria-labelledby="market-product-points-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem v-for="preset in pointsProductPresets" :key="preset.value" :value="String(preset.value)">{{ preset.label }}</SelectItem>
+                                            <SelectItem value="supreme">无上</SelectItem>
+                                            <SelectItem value="custom">自定义</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                                 <div class="space-y-1.5">
                                     <Label for="market-product-name" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品名称</Label>
                                     <Input id="market-product-name" v-model="editingProduct.name" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" placeholder="输入商品名称..." />
@@ -782,7 +1191,7 @@ const showHelp = () => {
                                 <p class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品权益</p>
                             </div>
                             <Transition name="field-fade" mode="out-in">
-                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[320px] sm:max-w-none sm:grid-cols-2">
+                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[calc((100%-0.5rem)/2)] sm:max-w-none sm:grid-cols-2">
                                     <div class="space-y-1.5">
                                         <Label for="market-product-combo-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
                                         <Input id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
@@ -792,13 +1201,31 @@ const showHelp = () => {
                                         <Input id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
-                                <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
-                                    <Label for="market-product-time-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
-                                    <Input id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[calc((100%-1.5rem)/4)] sm:max-w-none">
+                                    <Label for="market-product-time-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_permanent ? '永久权益' : '时长 (分钟)' }}</Label>
+                                    <Input
+                                        v-if="editingProduct.is_permanent"
+                                        id="market-product-time-only-value"
+                                        type="text"
+                                        model-value="∞"
+                                        aria-label="永久权益"
+                                        disabled
+                                        :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                    />
+                                    <Input v-else id="market-product-time-only-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                 </div>
-                                <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[180px] sm:max-w-none">
-                                    <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
-                                    <Input id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                <div v-else-if="currentProductType === 'points'" key="points" data-testid="market-product-benefit-points" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[calc((100%-1.5rem)/4)] sm:max-w-none">
+                                    <Label for="market-product-points-only-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
+                                    <Input
+                                        v-if="editingProduct.is_unlimited_points"
+                                        id="market-product-points-only-value"
+                                        type="text"
+                                        model-value="∞"
+                                        aria-label="无限点数"
+                                        disabled
+                                        :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                    />
+                                    <Input v-else id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
                             </Transition>
                         <div
@@ -864,23 +1291,47 @@ const showHelp = () => {
         :open="deleteDialogOpen"
         :object-name="deletingProduct?.name ?? ''"
         object-label="商品"
-        :is-processing="deletingProductId !== ''"
-        @update:open="v => deleteDialogOpen = v"
+        :description="deleteDialogDescription"
+        :is-processing="deletingProductId !== '' || isBatchDeleting"
+        @update:open="v => {
+            deleteDialogOpen = v;
+            if (!v) deleteMode = 'single';
+        }"
         @confirm="doDelete"
     />
 </template>
 
 <style scoped>
+.manage-rail-slide-enter-active,
+.manage-rail-slide-leave-active {
+    transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.manage-rail-slide-enter-from,
+.manage-rail-slide-leave-to {
+    opacity: 0;
+    transform: translateX(14px);
+}
+
+.manage-footer-fade-enter-active,
+.manage-footer-fade-leave-active {
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.manage-footer-fade-enter-from,
+.manage-footer-fade-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
+}
+
 .field-fade-enter-active,
 .field-fade-leave-active {
-    transition: all 0.2s ease;
+    transition: opacity 0.15s ease;
 }
 .field-fade-enter-from {
     opacity: 0;
-    transform: translateY(-4px);
 }
 .field-fade-leave-to {
     opacity: 0;
-    transform: translateY(4px);
 }
 </style>

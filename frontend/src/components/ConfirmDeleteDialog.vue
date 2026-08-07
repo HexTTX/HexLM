@@ -8,6 +8,7 @@ defineProps<{
     objectName: string;
     objectLabel: string;
     isProcessing: boolean;
+    description?: string;
 }>();
 
 const emit = defineEmits<{
@@ -25,7 +26,7 @@ const emit = defineEmits<{
                     确认删除
                 </DialogTitle>
                 <DialogDescription>
-                    确定要对 {{ objectName }} {{ objectLabel }}执行删除操作
+                    {{ description || `确定要对 ${objectName} ${objectLabel}执行删除操作` }}
                 </DialogDescription>
             </DialogHeader>
             <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">

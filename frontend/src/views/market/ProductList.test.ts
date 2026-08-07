@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import ProductList from './ProductList.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
@@ -71,7 +71,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: { name: 'Select', props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /></div>' },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { template: '<div><slot /></div>' },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
@@ -321,7 +321,7 @@ describe('ProductList', () => {
     expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
     expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileAddButton = filterActionButtonByLabel('添加商品')
+    const mobileAddButton = filterActionButtonByLabel('添加')
     expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileAddButton.textContent?.trim()).toBe('')
@@ -357,7 +357,93 @@ describe('ProductList', () => {
     })
     expect(productCard(wrapper, '月卡套餐').text()).not.toContain('编辑')
     expect(productCard(wrapper, '月卡套餐').text()).not.toContain('下架')
-    expect(document.body.textContent).not.toContain('添加商品')
+    expect(document.querySelector('#page-header-actions [data-testid="product-desktop-add-button"]')).toBeNull()
+    expect(wrapper.find('[data-testid="product-desktop-manage-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="product-mobile-manage-button"]').exists()).toBe(false)
+  })
+
+  it('enters product manage mode and supports row selection and select all', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    await wrapper.get('[data-testid="product-desktop-manage-button"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="product-desktop-row"]')
+    expect(document.body.querySelector('[data-testid="product-manage-action-rail"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('已选 0 个商品')
+    expect(rows[0]!.text()).not.toContain('编辑')
+    expect(rows[0]!.find('button[aria-label="上移"]').attributes('disabled')).toBeDefined()
+
+    await rows[0]!.trigger('click')
+    expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['border-l-4', 'border-l-primary', 'bg-primary/5']))
+    expect(document.body.textContent).toContain('已选 1 个商品')
+
+    const selectAllButton = document.querySelector<HTMLButtonElement>('[data-testid="product-manage-action-rail"] button')
+    if (!selectAllButton) throw new Error('Select all button not found')
+    selectAllButton.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('已选 2 个商品')
+    expect(rows.every(row => row.classes().includes('border-l-primary'))).toBe(true)
+  })
+
+  it('moves products up and down in manage mode and persists the full order', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiPut.mockClear()
+
+    await wrapper.get('[data-testid="product-desktop-manage-button"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="product-desktop-row"]')
+    await rows[0]!.get('button[aria-label="下移"]').trigger('click')
+    await flushPromises()
+
+    const reorderedRows = wrapper.findAll('[data-testid="product-desktop-row"]')
+    expect(reorderedRows[0]!.text()).toContain('点数包')
+    expect(reorderedRows[1]!.text()).toContain('月卡套餐')
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-2', { sort_order: 0 })
+    expect(mockedApiPut).toHaveBeenCalledWith('/market/products/product-1', { sort_order: 1 })
+    expect(toast.success).toHaveBeenCalledWith('商品排序已保存')
+  })
+
+  it('refreshes products and retains failed selections after batch deletion', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+    mockedApiGet.mockClear()
+    mockedApiDelete.mockImplementation((url: string) => {
+      if (url === '/market/products/product-2') {
+        return Promise.reject({ response: { data: { message: '商品删除失败' } } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    mockedApiGet.mockResolvedValue({ data: { items: [{ ...products[1] }] } })
+
+    await wrapper.get('[data-testid="product-desktop-manage-button"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="product-desktop-row"]')
+    await rows[0]!.trigger('click')
+    await rows[1]!.trigger('click')
+    const deleteButton = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="product-manage-action-rail"] button'))
+      .find(button => button.textContent?.includes('删除'))
+    if (!deleteButton) throw new Error('Batch delete button not found')
+    deleteButton.click()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确定要删除已选 2 个商品吗？')
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-1')
+    expect(mockedApiDelete).toHaveBeenCalledWith('/market/products/product-2')
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', { params: { app_id: 'app-1' } })
+    expect(toast.deleted).toHaveBeenCalledWith('已删除 1 个商品')
+    expect(toast.error).toHaveBeenCalledWith('1 个商品删除失败，列表已刷新')
+    expect(document.body.textContent).toContain('已选 1 个商品')
+    expect(wrapper.text()).not.toContain('月卡套餐')
+    expect(wrapper.text()).toContain('点数包')
   })
 
   it('filters by keyword and status', async () => {
@@ -403,7 +489,7 @@ describe('ProductList', () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
-    teleportedButtonByText('添加商品').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     await exactButtonByText(wrapper, '保存').trigger('click')
@@ -432,11 +518,105 @@ describe('ProductList', () => {
     expect(toast.success).toHaveBeenCalledWith('商品已创建')
   })
 
+  it('applies named time presets and saves a permanent entitlement explicitly', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+
+    const timePreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-time-preset')
+    if (!timePreset) throw new Error('Time preset select not found')
+    const timeInput = wrapper.get<HTMLInputElement>('#market-product-time-only-value')
+
+    timePreset.vm.$emit('update:modelValue', 'year')
+    await nextTick()
+    expect(timeInput.element.value).toBe('525600')
+
+    timePreset.vm.$emit('update:modelValue', 'permanent')
+    await nextTick()
+    const permanentTimeInput = wrapper.get<HTMLInputElement>('#market-product-time-only-value')
+    expect(permanentTimeInput.element.value).toBe('∞')
+    expect(permanentTimeInput.attributes('disabled')).toBeDefined()
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('永久授权')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      name: '永久授权',
+      type: 'time',
+      is_permanent: true,
+      time_value: 0
+    }))
+  })
+
+  it('applies named points presets and saves only point benefits', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+    await wrapper.get('[data-testid="market-product-type-points"]').trigger('click')
+    await nextTick()
+
+    const pointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-points-preset')
+    if (!pointsPreset) throw new Error('Points preset select not found')
+    const pointsInput = wrapper.get<HTMLInputElement>('#market-product-points-only-value')
+
+    pointsPreset.vm.$emit('update:modelValue', '512')
+    await nextTick()
+    expect(pointsInput.element.value).toBe('512')
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('512点数包')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      name: '512点数包',
+      type: 'points',
+      is_permanent: false,
+      time_value: 0,
+      points_value: 512
+    }))
+  })
+
+  it('saves the supreme points preset as an unlimited entitlement', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+    await wrapper.get('[data-testid="market-product-type-points"]').trigger('click')
+    await nextTick()
+
+    const pointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-points-preset')
+    if (!pointsPreset) throw new Error('Points preset select not found')
+    pointsPreset.vm.$emit('update:modelValue', 'supreme')
+    await nextTick()
+    const unlimitedPointsInput = wrapper.get<HTMLInputElement>('#market-product-points-only-value')
+    expect(unlimitedPointsInput.element.value).toBe('∞')
+    expect(unlimitedPointsInput.attributes('disabled')).toBeDefined()
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('无上点数权益')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      name: '无上点数权益',
+      type: 'points',
+      is_permanent: false,
+      is_unlimited_points: true,
+      time_value: 0,
+      points_value: 0,
+    }))
+  })
+
   it('associates product editor labels with controls and keeps benefit IDs unique', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
-    teleportedButtonByText('添加商品').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     expect(wrapper.get('label[for="market-product-name"]').text()).toContain('商品名称')
@@ -451,19 +631,22 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="market-product-time-only-value"]').text()).toContain('时长')
     expect(wrapper.findAll('[id="market-product-time-only-value"]')).toHaveLength(1)
 
+    const scrollArea = wrapper.get('[data-testid="market-product-edit-scroll-area"]').element
+
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
 
     expect(wrapper.get('label[for="market-product-combo-time-value"]').text()).toContain('时长')
     expect(wrapper.get('label[for="market-product-combo-points-value"]').text()).toContain('点数')
     expect(wrapper.findAll('[id="market-product-combo-time-value"]')).toHaveLength(1)
     expect(wrapper.findAll('[id="market-product-combo-points-value"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').element).toBe(scrollArea)
   })
 
   it('shows the newly created product after reloading the list', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
-    teleportedButtonByText('添加商品').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     const inputs = dialogInputs(wrapper)
@@ -522,7 +705,7 @@ describe('ProductList', () => {
     const wrapper = await mountProductList()
     mockedApiGet.mockClear()
 
-    teleportedButtonByText('添加商品').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     const inputs = dialogInputs(wrapper)
@@ -566,7 +749,7 @@ describe('ProductList', () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
 
-    teleportedButtonByText('添加商品').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     const inputs = dialogInputs(wrapper)
