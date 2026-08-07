@@ -1255,6 +1255,45 @@ func TestSessionServiceDeductPoints(t *testing.T) {
 	require.Equal(t, "client_deduct", balanceLog.RelatedType)
 }
 
+func TestSessionServiceDeductPointsDoesNotChargeUnlimitedPointsUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	app := &models.App{AppID: "app-deduct-unlimited", UserID: "owner-deduct-unlimited"}
+	user := &models.LicenseUser{
+		UserID:            "user-deduct-unlimited",
+		AppID:             app.AppID,
+		Username:          "deduct_unlimited",
+		Status:            models.UserStatusActive,
+		IsUnlimitedPoints: true,
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(user).Error)
+
+	result, err := service.DeductPointsIdempotent(user, 4, "op-deduct-unlimited")
+	require.NoError(t, err)
+	require.Zero(t, result.Deducted)
+	require.Zero(t, result.BalancePoints)
+
+	second, err := service.DeductPointsIdempotent(user, 4, "op-deduct-unlimited")
+	require.NoError(t, err)
+	require.Zero(t, second.Deducted)
+	require.Zero(t, second.BalancePoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsUnlimitedPoints)
+	require.Zero(t, storedUser.BalancePoints)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("license_user_id = ?", user.UserID).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+
+	var operation models.BillingOperation
+	require.NoError(t, db.Where("idempotency_key = ?", "op-deduct-unlimited").First(&operation).Error)
+	require.Equal(t, models.BillingOperationStatusSuccess, operation.Status)
+	require.Zero(t, operation.Amount)
+}
+
 func TestSessionServiceDeductPointsRefreshesSessionAuthUserCache(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	service := NewSessionService(db)

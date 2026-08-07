@@ -2,6 +2,7 @@ package services
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -11,6 +12,12 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+)
+
+var (
+	ErrPermanentEntitlementRequiresTimeProduct         = errors.New("永久权益仅支持时长卡")
+	ErrUnlimitedPointsEntitlementRequiresPointsProduct = errors.New("无限点数权益仅支持点数卡")
+	ErrEntitlementKindsConflict                        = errors.New("永久权益和无限点数权益不能同时设置")
 )
 
 // AdminProductFilters 管理后台商品列表筛选条件。
@@ -37,33 +44,37 @@ type AdminProductStats struct {
 
 // AdminProductCreateInput 管理后台创建商品参数。
 type AdminProductCreateInput struct {
-	AppID         string
-	Name          string
-	Description   string
-	Type          string
-	Price         float64
-	OriginalPrice float64
-	TimeValue     int
-	PointsValue   int
-	Stock         int
-	Status        string
-	SortOrder     int
-	LimitPerUser  int
+	AppID             string
+	Name              string
+	Description       string
+	Type              string
+	Price             float64
+	OriginalPrice     float64
+	TimeValue         int
+	PointsValue       int
+	IsPermanent       bool
+	IsUnlimitedPoints bool
+	Stock             int
+	Status            string
+	SortOrder         int
+	LimitPerUser      int
 }
 
 // AdminProductUpdateInput 管理后台更新商品参数。
 type AdminProductUpdateInput struct {
-	Name          *string
-	Description   *string
-	Type          *string
-	Price         *float64
-	OriginalPrice *float64
-	TimeValue     *int
-	PointsValue   *int
-	Stock         *int
-	Status        *string
-	SortOrder     *int
-	LimitPerUser  *int
+	Name              *string
+	Description       *string
+	Type              *string
+	Price             *float64
+	OriginalPrice     *float64
+	TimeValue         *int
+	PointsValue       *int
+	IsPermanent       *bool
+	IsUnlimitedPoints *bool
+	Stock             *int
+	Status            *string
+	SortOrder         *int
+	LimitPerUser      *int
 }
 
 // AdminProductService 管理后台商品查询 / 写入服务。
@@ -179,6 +190,11 @@ func (s *AdminProductService) GetProductByID(productID string) (*models.Product,
 
 // CreateProduct 创建商品。
 func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*models.Product, error) {
+	timeValue, pointsValue, err := NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, input.TimeValue, input.PointsValue)
+	if err != nil {
+		return nil, err
+	}
+
 	status := input.Status
 	if status == "" {
 		status = models.ProductStatusActive
@@ -189,18 +205,20 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 	}
 
 	product := &models.Product{
-		AppID:         input.AppID,
-		Name:          input.Name,
-		Description:   input.Description,
-		Type:          input.Type,
-		Price:         input.Price,
-		OriginalPrice: input.OriginalPrice,
-		TimeValue:     input.TimeValue,
-		PointsValue:   input.PointsValue,
-		Stock:         stock,
-		Status:        status,
-		SortOrder:     input.SortOrder,
-		LimitPerUser:  input.LimitPerUser,
+		AppID:             input.AppID,
+		Name:              input.Name,
+		Description:       input.Description,
+		Type:              input.Type,
+		Price:             input.Price,
+		OriginalPrice:     input.OriginalPrice,
+		TimeValue:         timeValue,
+		PointsValue:       pointsValue,
+		IsPermanent:       input.IsPermanent,
+		IsUnlimitedPoints: input.IsUnlimitedPoints,
+		Stock:             stock,
+		Status:            status,
+		SortOrder:         input.SortOrder,
+		LimitPerUser:      input.LimitPerUser,
 	}
 
 	result := s.db.Create(product)
@@ -215,6 +233,37 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 
 // UpdateProduct 更新商品字段。
 func (s *AdminProductService) UpdateProduct(product *models.Product, input AdminProductUpdateInput) (*models.Product, error) {
+	productType := product.Type
+	if input.Type != nil {
+		productType = *input.Type
+	}
+	isPermanent := product.IsPermanent
+	if input.IsPermanent != nil {
+		isPermanent = *input.IsPermanent
+	}
+	isUnlimitedPoints := product.IsUnlimitedPoints
+	if input.IsUnlimitedPoints != nil {
+		isUnlimitedPoints = *input.IsUnlimitedPoints
+	}
+	requestedTimeValue := product.TimeValue
+	if input.TimeValue != nil {
+		requestedTimeValue = *input.TimeValue
+	}
+	requestedPointsValue := product.PointsValue
+	if input.PointsValue != nil {
+		requestedPointsValue = *input.PointsValue
+	}
+	timeValue, pointsValue, err := NormalizeProductEntitlements(productType, isPermanent, isUnlimitedPoints, requestedTimeValue, requestedPointsValue)
+	if err != nil {
+		return nil, err
+	}
+	if isPermanent {
+		input.TimeValue = &timeValue
+	}
+	if isUnlimitedPoints {
+		input.PointsValue = &pointsValue
+	}
+
 	updates := buildAdminProductUpdates(input)
 	changed := false
 	if len(updates) > 0 {
@@ -344,6 +393,12 @@ func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interfac
 	if input.PointsValue != nil {
 		updates["points_value"] = *input.PointsValue
 	}
+	if input.IsPermanent != nil {
+		updates["is_permanent"] = *input.IsPermanent
+	}
+	if input.IsUnlimitedPoints != nil {
+		updates["is_unlimited_points"] = *input.IsUnlimitedPoints
+	}
 	if input.Stock != nil {
 		updates["stock"] = *input.Stock
 	}
@@ -357,4 +412,32 @@ func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interfac
 		updates["limit_per_user"] = *input.LimitPerUser
 	}
 	return updates
+}
+
+// NormalizePermanentTimeEntitlement validates permanent time entitlement input
+// and makes its minute value explicit rather than encoding it as a duration.
+func NormalizePermanentTimeEntitlement(entitlementType string, isPermanent bool, timeValue int) (int, error) {
+	normalizedTime, _, err := NormalizeProductEntitlements(entitlementType, isPermanent, false, timeValue, 0)
+	return normalizedTime, err
+}
+
+// NormalizeProductEntitlements validates mutually exclusive product entitlements
+// and keeps their zero-value representation explicit.
+func NormalizeProductEntitlements(entitlementType string, isPermanent, isUnlimitedPoints bool, timeValue, pointsValue int) (int, int, error) {
+	if isPermanent && isUnlimitedPoints {
+		return 0, 0, ErrEntitlementKindsConflict
+	}
+	if isPermanent {
+		if entitlementType != models.ProductTypeTime {
+			return 0, 0, ErrPermanentEntitlementRequiresTimeProduct
+		}
+		timeValue = 0
+	}
+	if isUnlimitedPoints {
+		if entitlementType != models.ProductTypePoints {
+			return 0, 0, ErrUnlimitedPointsEntitlementRequiresPointsProduct
+		}
+		pointsValue = 0
+	}
+	return timeValue, pointsValue, nil
 }

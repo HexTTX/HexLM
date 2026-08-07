@@ -467,6 +467,8 @@ const usageTypeLabel = (usageType?: string) => {
 };
 
 const cardBenefitLabel = (card: CardItem) => {
+    if (card.is_permanent) return '永久';
+    if (card.is_unlimited_points) return '无上';
     const parts: string[] = [];
     const timeLabel = formatTime(card.time_value, '');
     if (timeLabel) parts.push(timeLabel);
@@ -475,6 +477,7 @@ const cardBenefitLabel = (card: CardItem) => {
 };
 
 const mobileCardTypeLabel = (card: CardItem) => {
+    if (card.is_unlimited_points) return '点卡';
     if (card.points_value > 0 && card.time_value <= 0) return '点卡';
     return '时卡';
 };
@@ -1234,18 +1237,18 @@ const exportCards = async () => {
                                             <span class="shrink-0 text-muted-foreground">用途</span>
                                             <span class="truncate">{{ usageTypeLabel(card.usage_type) }}</span>
                                         </div>
-                                        <div v-if="card.points_value > 0 && card.time_value <= 0" data-testid="card-mobile-summary-benefit" class="flex min-w-0 items-center justify-between gap-2">
+                                        <div v-if="(card.is_unlimited_points || card.points_value > 0) && card.time_value <= 0" data-testid="card-mobile-summary-benefit" class="flex min-w-0 items-center justify-between gap-2">
                                             <span class="shrink-0 text-muted-foreground">点数</span>
                                             <span class="flex min-w-0 items-center text-green-600">
                                                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                                <span class="truncate">{{ card.points_value }} 点</span>
+                                                <span class="truncate">{{ card.is_unlimited_points ? '无上' : `${card.points_value} 点` }}</span>
                                             </span>
                                         </div>
                                         <div v-else data-testid="card-mobile-summary-benefit" class="flex min-w-0 items-center justify-between gap-2">
                                             <span class="shrink-0 text-muted-foreground">时长</span>
                                             <span class="flex min-w-0 items-center text-blue-600">
                                                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                                <span class="truncate">{{ formatTime(card.time_value, '-') }}</span>
+                                                <span class="truncate">{{ card.is_permanent ? '永久' : formatTime(card.time_value, '-') }}</span>
                                             </span>
                                         </div>
                                         <div data-testid="card-mobile-summary-target" class="col-span-2 min-w-0 truncate text-muted-foreground">
@@ -1535,11 +1538,11 @@ const exportCards = async () => {
                             </div>
                             <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:flex sm:justify-between sm:gap-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2">
                                 <div class="min-w-0 text-xs text-muted-foreground sm:pr-3">时长</div>
-                                <div class="shrink-0 text-right font-medium">{{ formatTime(detailCard.time_value, '-') }}</div>
+                                <div class="shrink-0 text-right font-medium">{{ detailCard.is_permanent ? '永久' : formatTime(detailCard.time_value, '-') }}</div>
                             </div>
                             <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:flex sm:justify-between sm:gap-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2">
                                 <div class="min-w-0 text-xs text-muted-foreground sm:pr-3">点数</div>
-                                <div class="shrink-0 text-right font-medium">{{ detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
+                                <div class="shrink-0 text-right font-medium">{{ detailCard.is_unlimited_points ? '无上' : detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
                             </div>
                             <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:flex sm:justify-between sm:gap-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2">
                                 <div class="min-w-0 text-xs text-muted-foreground sm:pr-3">解绑配额</div>

@@ -193,6 +193,21 @@ func TestFUL023OrderServiceCreateOrderEnforcesPendingInitialStatus(t *testing.T)
 		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
 		require.Zero(t, orderCount)
 	})
+
+	t.Run("rejects permanent non-time orders", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		order := &models.Order{
+			AppID:       "app-1",
+			ProductType: models.ProductTypePoints,
+			IsPermanent: true,
+		}
+
+		require.ErrorIs(t, service.CreateOrder(order), ErrPermanentEntitlementRequiresTimeProduct)
+		var orderCount int64
+		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+		require.Zero(t, orderCount)
+	})
 }
 
 func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {
@@ -274,6 +289,39 @@ func TestOrderServiceDeliverOrderAndRechargeUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.OrderStatusDelivered, delivered.Status)
 	require.NotNil(t, delivered.DeliveredAt)
+}
+
+func TestOrderServiceDeliverOrderGrantsPermanentTimeEntitlement(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	user := &models.LicenseUser{UserID: "user-permanent-order", AppID: "app-permanent-order", Username: "permanent_order", Status: models.UserStatusExpired}
+	order := &models.Order{OrderID: "order-permanent", OrderNo: "ORD-PERMANENT", AppID: user.AppID, UserID: user.UserID, Username: user.Username, ProductType: models.ProductTypeTime, IsPermanent: true, Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.DeliverOrder(order))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsPermanent)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+}
+
+func TestOrderServiceDeliverOrderGrantsUnlimitedPointsEntitlement(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	user := &models.LicenseUser{UserID: "user-unlimited-order", AppID: "app-unlimited-order", Username: "unlimited_order", Status: models.UserStatusExpired}
+	order := &models.Order{OrderID: "order-unlimited", OrderNo: "ORD-UNLIMITED", AppID: user.AppID, UserID: user.UserID, Username: user.Username, ProductType: models.ProductTypePoints, IsUnlimitedPoints: true, Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(order).Error)
+
+	require.NoError(t, service.DeliverOrder(order))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsUnlimitedPoints)
+	require.Zero(t, storedUser.BalancePoints)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
 }
 
 func TestOrderServiceDeliverOrderRollsBackWhenRechargeFails(t *testing.T) {

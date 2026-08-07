@@ -28,20 +28,22 @@ import (
 
 // ShopProductResponse 销售页面商品响应
 type ShopProductResponse struct {
-	ProductID     string  `json:"id"`
-	Name          string  `json:"name"`
-	Description   string  `json:"description"`
-	Type          string  `json:"type"`
-	Price         float64 `json:"price"`
-	OriginalPrice float64 `json:"original_price"`
-	TimeValue     int     `json:"time_value"`
-	PointsValue   int     `json:"points_value"`
-	Stock         int     `json:"stock"`
-	Sold          int     `json:"sold"`
-	SortOrder     int     `json:"sort_order"`
-	LimitPerUser  int     `json:"limit_per_user"`
-	HasDiscount   bool    `json:"has_discount"`
-	DiscountRate  float64 `json:"discount_rate"` // 折扣比例 (0-1)
+	ProductID         string  `json:"id"`
+	Name              string  `json:"name"`
+	Description       string  `json:"description"`
+	Type              string  `json:"type"`
+	Price             float64 `json:"price"`
+	OriginalPrice     float64 `json:"original_price"`
+	TimeValue         int     `json:"time_value"`
+	PointsValue       int     `json:"points_value"`
+	IsPermanent       bool    `json:"is_permanent"`
+	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	Stock             int     `json:"stock"`
+	Sold              int     `json:"sold"`
+	SortOrder         int     `json:"sort_order"`
+	LimitPerUser      int     `json:"limit_per_user"`
+	HasDiscount       bool    `json:"has_discount"`
+	DiscountRate      float64 `json:"discount_rate"` // 折扣比例 (0-1)
 }
 
 // ShopChannelResponse 销售页面支付渠道响应
@@ -170,6 +172,7 @@ func GetShopProducts(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"products": response,
 		"app_name": app.Name,
+		"app_icon": app.Icon,
 		"total":    len(response),
 	})
 }
@@ -201,18 +204,20 @@ func buildShopPromotionMap(products []models.Product, promotions []models.Promot
 
 func buildShopProductResponse(product models.Product, promotion models.Promotion, hasPromotion bool) ShopProductResponse {
 	item := ShopProductResponse{
-		ProductID:     product.ProductID,
-		Name:          product.Name,
-		Description:   product.Description,
-		Type:          product.Type,
-		Price:         product.Price,
-		OriginalPrice: product.OriginalPrice,
-		TimeValue:     product.TimeValue,
-		PointsValue:   product.PointsValue,
-		Stock:         product.Stock,
-		Sold:          product.Sold,
-		SortOrder:     product.SortOrder,
-		LimitPerUser:  product.LimitPerUser,
+		ProductID:         product.ProductID,
+		Name:              product.Name,
+		Description:       product.Description,
+		Type:              product.Type,
+		Price:             product.Price,
+		OriginalPrice:     product.OriginalPrice,
+		TimeValue:         product.TimeValue,
+		PointsValue:       product.PointsValue,
+		IsPermanent:       product.IsPermanent,
+		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		Stock:             product.Stock,
+		Sold:              product.Sold,
+		SortOrder:         product.SortOrder,
+		LimitPerUser:      product.LimitPerUser,
 	}
 	if !hasPromotion {
 		return item
@@ -371,22 +376,24 @@ func CreateShopOrder(c *gin.Context) {
 	// 创建订单
 	channelID := channel.ID
 	order := models.Order{
-		AppID:            app.AppID,
-		UserID:           "",
-		Username:         req.Username,
-		ProductID:        product.ProductID,
-		ProductName:      product.Name,
-		ProductType:      product.Type,
-		TimeValue:        product.TimeValue,
-		PointsValue:      product.PointsValue,
-		Quantity:         1,
-		UnitPrice:        product.Price,
-		TotalAmount:      finalAmount,
-		PaymentMethod:    channel.Code,
-		PaymentChannelID: &channelID,
-		Status:           models.OrderStatusPending,
-		Source:           "shop",
-		IP:               c.ClientIP(),
+		AppID:             app.AppID,
+		UserID:            "",
+		Username:          req.Username,
+		ProductID:         product.ProductID,
+		ProductName:       product.Name,
+		ProductType:       product.Type,
+		TimeValue:         product.TimeValue,
+		PointsValue:       product.PointsValue,
+		IsPermanent:       product.IsPermanent,
+		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		Quantity:          1,
+		UnitPrice:         product.Price,
+		TotalAmount:       finalAmount,
+		PaymentMethod:     channel.Code,
+		PaymentChannelID:  &channelID,
+		Status:            models.OrderStatusPending,
+		Source:            "shop",
+		IP:                c.ClientIP(),
 	}
 
 	if req.PromotionID != "" {

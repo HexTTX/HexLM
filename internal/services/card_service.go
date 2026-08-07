@@ -145,12 +145,28 @@ func (s *CardService) MarkCardBound(card *models.Card, userID string) error {
 
 // RechargeCardToUser 将卡密充值到用户余额
 func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.Card) error {
+	if _, _, err := NormalizeProductEntitlements(card.Type, card.IsPermanent, card.IsUnlimitedPoints, card.TimeValue, card.PointsValue); err != nil {
+		return err
+	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		// 更新用户余额
-		if err := tx.Model(user).Updates(map[string]interface{}{
+		updates := map[string]interface{}{
 			"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
 			"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
-		}).Error; err != nil {
+		}
+		if card.IsPermanent {
+			updates["is_permanent"] = true
+			if user.Status == models.UserStatusExpired {
+				updates["status"] = models.UserStatusActive
+			}
+		}
+		if card.IsUnlimitedPoints {
+			updates["is_unlimited_points"] = true
+			if user.Status == models.UserStatusExpired {
+				updates["status"] = models.UserStatusActive
+			}
+		}
+		if err := tx.Model(user).Updates(updates).Error; err != nil {
 			return err
 		}
 
@@ -252,13 +268,15 @@ func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string
 		}
 		// 新用户：直接创建并充值
 		user = models.LicenseUser{
-			UserID:        userID,
-			AppID:         card.AppID,
-			Username:      cardUsername,
-			Status:        models.UserStatusActive,
-			BalanceTime:   card.TimeValue,
-			BalancePoints: card.PointsValue,
-			DeviceID:      deviceID,
+			UserID:            userID,
+			AppID:             card.AppID,
+			Username:          cardUsername,
+			Status:            models.UserStatusActive,
+			BalanceTime:       card.TimeValue,
+			BalancePoints:     card.PointsValue,
+			IsPermanent:       card.IsPermanent,
+			IsUnlimitedPoints: card.IsUnlimitedPoints,
+			DeviceID:          deviceID,
 		}
 		if err := s.db.Create(&user).Error; err != nil {
 			return nil, false, err

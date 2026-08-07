@@ -181,9 +181,9 @@ type loginSessionCleanupTarget struct {
 	SessionToken string `gorm:"column:session_token"`
 }
 
-const accountLoginUserSelectColumns = "user_id, created_at, updated_at, app_id, username, password_hash, email, phone, status, vip_level, balance_time, balance_points, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, login_count, login_fail_count, locked_until, last_login_at, last_login_ip"
+const accountLoginUserSelectColumns = "user_id, created_at, updated_at, app_id, username, password_hash, email, phone, status, vip_level, balance_time, balance_points, is_permanent, is_unlimited_points, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, login_count, login_fail_count, locked_until, last_login_at, last_login_ip"
 
-const accountLoginFinalizeStateSelectColumns = "status, locked_until, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, balance_time, balance_points, login_count, login_fail_count, last_login_at, last_login_ip"
+const accountLoginFinalizeStateSelectColumns = "status, locked_until, device_id, unbind_quota, unbind_count_today, last_unbind_at, admin_unbind_count, balance_time, balance_points, is_permanent, is_unlimited_points, login_count, login_fail_count, last_login_at, last_login_ip"
 
 // RegisterLicenseUserInput 客户端注册用户创建上下文。
 type RegisterLicenseUserInput struct {
@@ -1702,33 +1702,88 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 	if now.IsZero() {
 		now = time.Now()
 	}
-
-	if !input.IsCardUsedLogin && !input.IsNewUser {
-		if err := s.rechargeCardToUser(input.User, input.Card, now); err != nil {
+	if !input.IsCardUsedLogin {
+		if _, _, err := NormalizeProductEntitlements(input.Card.Type, input.Card.IsPermanent, input.Card.IsUnlimitedPoints, input.Card.TimeValue, input.Card.PointsValue); err != nil {
 			return err
 		}
 	}
 
-	if !input.IsCardUsedLogin {
-		if err := s.markCardBound(input.Card, input.User.UserID, now); err != nil {
-			if kit.Logger != nil {
-				kit.Logger.Error("标记卡密失败",
-					zap.String("card_id", input.Card.CardID),
-					zap.String("user_id", input.User.UserID),
-					zap.Error(err))
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if !input.IsCardUsedLogin {
+			claim := tx.Model(&models.Card{}).
+				Where("card_id = ? AND status = ?", input.Card.CardID, models.CardStatusUnused).
+				Updates(map[string]interface{}{
+					"status":  models.CardStatusBound,
+					"used_by": input.User.UserID,
+					"used_at": now,
+				})
+			if claim.Error != nil {
+				return claim.Error
+			}
+			if claim.RowsAffected == 0 {
+				return ErrRechargeCardAlreadyUsed
+			}
+
+			if input.IsNewUser {
+				if err := tx.Create(input.User).Error; err != nil {
+					return err
+				}
+			} else {
+				updates := map[string]interface{}{
+					"balance_time":   gorm.Expr("balance_time + ?", input.Card.TimeValue),
+					"balance_points": gorm.Expr("balance_points + ?", input.Card.PointsValue),
+				}
+				if input.Card.IsPermanent {
+					updates["is_permanent"] = true
+					if input.User.Status == models.UserStatusExpired {
+						updates["status"] = models.UserStatusActive
+					}
+				} else {
+					updates["status"] = models.UserStatusActive
+				}
+				if input.Card.IsUnlimitedPoints {
+					updates["is_unlimited_points"] = true
+					if input.User.Status == models.UserStatusExpired {
+						updates["status"] = models.UserStatusActive
+					}
+				}
+				if err := tx.Model(&models.LicenseUser{}).
+					Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+					Updates(updates).Error; err != nil {
+					return err
+				}
+				if err := tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error; err != nil {
+					return err
+				}
 			}
 		}
-	}
 
-	if err := s.updateCardLoginUserMetadata(input.App, input.User, input.DeviceID, input.IP, now); err != nil {
-		if kit.Logger != nil {
-			kit.Logger.Error("更新卡密登录用户信息失败",
-				zap.String("app_id", input.App.AppID),
-				zap.String("user_id", input.User.UserID),
-				zap.Error(err))
+		updateFields := map[string]interface{}{
+			"last_login_at": now,
+			"last_login_ip": input.IP,
+			"login_count":   gorm.Expr("login_count + 1"),
 		}
+		if input.DeviceID != "" && input.User.DeviceID != input.DeviceID && (!input.App.BindDevice || input.User.DeviceID == "") {
+			updateFields["device_id"] = input.DeviceID
+		}
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+			Updates(updateFields).Error; err != nil {
+			return err
+		}
+		return tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error
+	}); err != nil {
+		return err
 	}
 
+	if !input.IsCardUsedLogin {
+		input.Card.Status = models.CardStatusBound
+		input.Card.UsedBy = &input.User.UserID
+		input.Card.UsedAt = &now
+		invalidateClientQueryCardCache(input.Card.AppID, input.Card.Code)
+	}
+	refreshSessionAuthUserCache(s.db, input.User.AppID, input.User.UserID)
+	invalidateClientQueryAccountCache(input.User.AppID, input.User.Username)
 	return nil
 }
 
@@ -1779,16 +1834,15 @@ func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID 
 			return nil, false, err
 		}
 		user = models.LicenseUser{
-			UserID:        userID,
-			AppID:         card.AppID,
-			Username:      cardUsername,
-			Status:        models.UserStatusActive,
-			BalanceTime:   card.TimeValue,
-			BalancePoints: card.PointsValue,
-			DeviceID:      deviceID,
-		}
-		if err := s.db.Create(&user).Error; err != nil {
-			return nil, false, err
+			UserID:            userID,
+			AppID:             card.AppID,
+			Username:          cardUsername,
+			Status:            models.UserStatusActive,
+			BalanceTime:       card.TimeValue,
+			BalancePoints:     card.PointsValue,
+			IsPermanent:       card.IsPermanent,
+			IsUnlimitedPoints: card.IsUnlimitedPoints,
+			DeviceID:          deviceID,
 		}
 		return &user, true, nil
 	}
@@ -2364,7 +2418,7 @@ func applyDeviceUnbindInTransaction(tx *gorm.DB, input DeviceUnbindInput, now ti
 			}
 			input.User.BalanceTime -= input.App.UnbindCostTime
 		}
-		if input.App.UnbindCost > 0 {
+		if input.App.UnbindCost > 0 && !input.User.IsUnlimitedPoints {
 			if input.User.BalancePoints < input.App.UnbindCost {
 				return nil, fmt.Errorf("点数不足，需要 %d 点", input.App.UnbindCost)
 			}
@@ -2432,15 +2486,15 @@ func checkDeviceUnbindLimit(db *gorm.DB, input DeviceUnbindLimitInput) (bool, er
 
 // isUserExpired 检查用户是否过期
 func (s *ClientAuthService) isUserExpired(user *models.LicenseUser, app *models.App) bool {
-	if user.Status == models.UserStatusExpired {
+	if user.Status == models.UserStatusExpired && !((app.BillingMode == "points" && user.IsUnlimitedPoints) || (app.BillingMode != "points" && user.IsPermanent)) {
 		return true
 	}
 
 	switch app.BillingMode {
 	case "points":
-		return user.BalancePoints <= 0
+		return !user.IsUnlimitedPoints && user.BalancePoints <= 0
 	default:
-		return user.BalanceTime <= 0
+		return !user.IsPermanent && user.BalanceTime <= 0
 	}
 }
 
@@ -2664,6 +2718,8 @@ func (s *ClientAuthService) lockLoginSessionUser(tx *gorm.DB, appID, userID stri
 			&user.AdminUnbindCount,
 			&user.BalanceTime,
 			&user.BalancePoints,
+			&user.IsPermanent,
+			&user.IsUnlimitedPoints,
 			&user.LoginCount,
 			&user.LoginFailCount,
 			&user.LastLoginAt,

@@ -359,7 +359,7 @@ func (s *AgentPortalUserService) revokeUserSessions(userIDs []string) error {
 }
 
 func agentPortalUpdatesAffectRuntimeAuth(updates map[string]interface{}) bool {
-	for _, key := range []string{"status", "balance_time", "balance_points"} {
+	for _, key := range []string{"status", "balance_time", "balance_points", "is_permanent", "is_unlimited_points"} {
 		if _, ok := updates[key]; ok {
 			return true
 		}
@@ -377,7 +377,7 @@ func agentPortalStatusShouldRevokeSessions(status string) bool {
 }
 
 func agentPortalUserExpiredCondition() string {
-	return "(apps.billing_mode = 'points' AND license_users.balance_points <= 0) OR (apps.billing_mode <> 'points' AND license_users.balance_time <= 0)"
+	return "(apps.billing_mode = 'points' AND license_users.is_unlimited_points = FALSE AND license_users.balance_points <= 0) OR (apps.billing_mode <> 'points' AND license_users.is_permanent = FALSE AND license_users.balance_time <= 0)"
 }
 
 func applyAgentPortalUserStatusFilter(query *gorm.DB, status string) *gorm.DB {

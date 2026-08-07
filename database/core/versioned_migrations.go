@@ -403,6 +403,36 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 				!db.Migrator().HasColumn(&models.Order{}, "paid_at") ||
 				!db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
 		}
+	case 28:
+		switch {
+		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column is_permanent"):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "is_permanent")
+		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column is_permanent"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "is_permanent")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column is_permanent"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "is_permanent")
+		case strings.Contains(normalized, "alter table cards") && strings.Contains(normalized, "add column is_permanent"):
+			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, "is_permanent")
+		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, "add column is_permanent"):
+			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, "is_permanent")
+		}
+	case 29:
+		switch {
+		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column is_unlimited_points"):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "is_unlimited_points")
+		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column is_unlimited_points"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "is_unlimited_points")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column time_value"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column points_value"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column is_unlimited_points"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "is_unlimited_points")
+		case strings.Contains(normalized, "alter table cards") && strings.Contains(normalized, "add column is_unlimited_points"):
+			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, "is_unlimited_points")
+		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, "add column is_unlimited_points"):
+			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, "is_unlimited_points")
+		}
 	case 22:
 		if !db.Migrator().HasTable(&models.CloudFunction{}) {
 			return true

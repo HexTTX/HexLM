@@ -33,6 +33,8 @@ func licenseUserToDTO(user models.LicenseUser) gin.H {
 		"vip_level":           user.VipLevel,
 		"balance_time":        user.BalanceTime,
 		"balance_points":      user.BalancePoints,
+		"is_permanent":        user.IsPermanent,
+		"is_unlimited_points": user.IsUnlimitedPoints,
 		"device_id":           user.DeviceID,
 		"unbind_quota":        user.UnbindQuota,
 		"unbind_count_today":  user.UnbindCountToday,

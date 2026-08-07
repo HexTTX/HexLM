@@ -54,6 +54,42 @@ func TestAccessDecisionRejectsPointsModeWhenBalanceIsEmpty(t *testing.T) {
 	require.Equal(t, 0, decision.BalancePoints)
 }
 
+func TestAccessDecisionAllowsUnlimitedPointsUserWithEmptyBalance(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	ctx := newAccessDecisionContext(
+		models.App{AppID: "app-access-unlimited-points", Status: "active", BillingMode: "points"},
+		models.LicenseUser{UserID: "user-access-unlimited-points", Status: models.UserStatusActive, IsUnlimitedPoints: true},
+		models.Session{SessionID: "session-access-unlimited-points", Status: models.SessionStatusOnline},
+	)
+
+	decision, err := service.Evaluate(ctx, AccessDecisionRequest{Action: AccessDecisionActionRun}, time.Now())
+
+	require.NoError(t, err)
+	require.True(t, decision.Allowed)
+	require.True(t, decision.IsUnlimitedPoints)
+}
+
+func TestAccessDecisionUnlimitedPointsDoesNotBypassTimeOrRestrictions(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	for _, tc := range []struct {
+		name       string
+		app        models.App
+		user       models.LicenseUser
+		wantReason AccessDecisionReason
+	}{
+		{name: "time", app: models.App{Status: "active", BillingMode: "time"}, user: models.LicenseUser{Status: models.UserStatusActive, IsUnlimitedPoints: true}, wantReason: AccessDecisionReasonUserExpired},
+		{name: "banned", app: models.App{Status: "active", BillingMode: "points"}, user: models.LicenseUser{Status: models.UserStatusBanned, IsUnlimitedPoints: true}, wantReason: AccessDecisionReasonUserBanned},
+		{name: "frozen", app: models.App{Status: "active", BillingMode: "points"}, user: models.LicenseUser{Status: models.UserStatusFrozen, IsUnlimitedPoints: true}, wantReason: AccessDecisionReasonUserFrozen},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decision, err := service.Evaluate(newAccessDecisionContext(tc.app, tc.user, models.Session{Status: models.SessionStatusOnline}), AccessDecisionRequest{Action: AccessDecisionActionRun}, time.Now())
+			require.NoError(t, err)
+			require.False(t, decision.Allowed)
+			require.Equal(t, tc.wantReason, decision.Reason)
+		})
+	}
+}
+
 func TestAccessDecisionRejectsTimeModeWhenBalanceIsEmpty(t *testing.T) {
 	service := NewAccessDecisionService(nil)
 	ctx := newAccessDecisionContext(
@@ -68,6 +104,41 @@ func TestAccessDecisionRejectsTimeModeWhenBalanceIsEmpty(t *testing.T) {
 	require.False(t, decision.Allowed)
 	require.Equal(t, AccessDecisionReasonUserExpired, decision.Reason)
 	require.Equal(t, 0, decision.BalanceTime)
+}
+
+func TestAccessDecisionAllowsPermanentTimeUserWithEmptyBalance(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	ctx := newAccessDecisionContext(
+		models.App{AppID: "app-access-permanent", Status: "active", BillingMode: "time"},
+		models.LicenseUser{UserID: "user-access-permanent", Status: models.UserStatusActive, BalanceTime: 0, IsPermanent: true},
+		models.Session{SessionID: "session-access-permanent", Status: models.SessionStatusOnline},
+	)
+
+	decision, err := service.Evaluate(ctx, AccessDecisionRequest{Action: AccessDecisionActionRun}, time.Now())
+	require.NoError(t, err)
+	require.True(t, decision.Allowed)
+	require.True(t, decision.IsPermanent)
+}
+
+func TestAccessDecisionPermanentTimeDoesNotBypassPointsOrRestrictions(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	for _, tc := range []struct {
+		name       string
+		app        models.App
+		user       models.LicenseUser
+		wantReason AccessDecisionReason
+	}{
+		{name: "points", app: models.App{Status: "active", BillingMode: "points"}, user: models.LicenseUser{Status: models.UserStatusActive, IsPermanent: true}, wantReason: AccessDecisionReasonUserExpired},
+		{name: "banned", app: models.App{Status: "active", BillingMode: "time"}, user: models.LicenseUser{Status: models.UserStatusBanned, IsPermanent: true}, wantReason: AccessDecisionReasonUserBanned},
+		{name: "frozen", app: models.App{Status: "active", BillingMode: "time"}, user: models.LicenseUser{Status: models.UserStatusFrozen, IsPermanent: true}, wantReason: AccessDecisionReasonUserFrozen},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decision, err := service.Evaluate(newAccessDecisionContext(tc.app, tc.user, models.Session{Status: models.SessionStatusOnline}), AccessDecisionRequest{Action: AccessDecisionActionRun}, time.Now())
+			require.NoError(t, err)
+			require.False(t, decision.Allowed)
+			require.Equal(t, tc.wantReason, decision.Reason)
+		})
+	}
 }
 
 func TestAccessDecisionAllowsPointsFeatureWithBalance(t *testing.T) {

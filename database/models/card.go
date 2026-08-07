@@ -27,9 +27,11 @@ type Card struct {
 	UsageType string `gorm:"size:20;default:'login';column:usage_type" json:"usage_type"`
 
 	// 充值值
-	TimeValue   int `gorm:"default:0;column:time_value" json:"time_value"`
-	PointsValue int `gorm:"default:0;column:points_value" json:"points_value"`
-	UnbindQuota int `gorm:"default:1;column:unbind_quota" json:"unbind_quota"`
+	TimeValue         int  `gorm:"default:0;column:time_value" json:"time_value"`
+	PointsValue       int  `gorm:"default:0;column:points_value" json:"points_value"`
+	IsPermanent       bool `gorm:"default:false;column:is_permanent" json:"is_permanent"`
+	IsUnlimitedPoints bool `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
+	UnbindQuota       int  `gorm:"default:1;column:unbind_quota" json:"unbind_quota"`
 
 	// 状态: unused, bound, recharged, expired, disabled
 	Status string `gorm:"index:idx_card_app_status,priority:2;size:20;default:'unused';column:status" json:"status"`

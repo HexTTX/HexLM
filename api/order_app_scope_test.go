@@ -332,6 +332,56 @@ func TestFUL005CreateOrderPreservesOptionalReferenceBehavior(t *testing.T) {
 	})
 }
 
+func TestFUL005CreateOrderNormalizesPermanentEntitlements(t *testing.T) {
+	t.Run("rejects permanent manual non-time order", func(t *testing.T) {
+		env := setupFUL005OrderAppScopeTestEnv(t)
+		resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+			"app_id":       env.appA.AppID,
+			"product_name": "Invalid permanent points",
+			"product_type": models.ProductTypePoints,
+			"is_permanent": true,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", env.ownerID)
+		})
+
+		require.Equal(t, http.StatusBadRequest, resp.Code)
+		assertFUL005CreateOrderRejectedWithoutSideEffects(t, env)
+	})
+
+	t.Run("uses the permanent product snapshot", func(t *testing.T) {
+		env := setupFUL005OrderAppScopeTestEnv(t)
+		require.NoError(t, env.db.Model(&models.Product{}).
+			Where("product_id = ?", env.productA.ProductID).
+			Updates(map[string]any{
+				"name":         "FUL005 Permanent Product",
+				"time_value":   0,
+				"points_value": 0,
+				"is_permanent": true,
+			}).Error)
+
+		resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+			"app_id":       env.appA.AppID,
+			"product_id":   env.productA.ProductID,
+			"product_name": "Overridden name",
+			"product_type": models.ProductTypePoints,
+			"time_value":   1440,
+			"points_value": 10,
+			"is_permanent": false,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", env.ownerID)
+		})
+
+		require.Equal(t, http.StatusOK, resp.Code)
+		var order models.Order
+		require.NoError(t, env.db.Where("product_id = ?", env.productA.ProductID).First(&order).Error)
+		assert.Equal(t, "FUL005 Permanent Product", order.ProductName)
+		assert.Equal(t, models.ProductTypeTime, order.ProductType)
+		assert.Zero(t, order.TimeValue)
+		assert.Zero(t, order.PointsValue)
+		assert.True(t, order.IsPermanent)
+	})
+}
+
 func TestFUL005CreateOrderReturnsInternalServerErrorForReferenceLookupFailure(t *testing.T) {
 	tests := []struct {
 		name         string

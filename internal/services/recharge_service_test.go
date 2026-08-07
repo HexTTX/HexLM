@@ -81,6 +81,45 @@ func TestRechargeServicePreviewRejectsInvalidStates(t *testing.T) {
 	require.Equal(t, "account_unavailable", accountResult.Reason)
 }
 
+func TestRechargeServiceGrantsPermanentTimeEntitlement(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	app := &models.App{AppID: "app-recharge-permanent", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-recharge-permanent", AppID: app.AppID, Username: "permanent_recharge", Status: models.UserStatusExpired}
+	card := &models.Card{AppID: app.AppID, Code: "PERMANENT-RECHARGE", Type: models.ProductTypeTime, UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, IsPermanent: true}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(card).Error)
+
+	result, err := service.Recharge(app, user, card.Code, RechargeRequestContext{}, time.Now())
+	require.NoError(t, err)
+	require.True(t, result.IsPermanent)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsPermanent)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+}
+
+func TestRechargeServiceGrantsUnlimitedPointsEntitlement(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	app := &models.App{AppID: "app-recharge-unlimited", BillingMode: "points"}
+	user := &models.LicenseUser{UserID: "user-recharge-unlimited", AppID: app.AppID, Username: "unlimited_recharge", Status: models.UserStatusExpired}
+	card := &models.Card{AppID: app.AppID, Code: "UNLIMITED-RECHARGE", Type: models.ProductTypePoints, UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, IsUnlimitedPoints: true}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(card).Error)
+
+	result, err := service.Recharge(app, user, card.Code, RechargeRequestContext{}, time.Now())
+	require.NoError(t, err)
+	require.True(t, result.IsUnlimitedPoints)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsUnlimitedPoints)
+	require.Zero(t, storedUser.BalancePoints)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+}
+
 func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	db := setupRechargeServiceTestDB(t)
 	service := NewRechargeService(db)

@@ -3829,6 +3829,41 @@ func TestClientAuthServiceCardLoginCreatesNewUserAndBindsCard(t *testing.T) {
 	require.Equal(t, "127.0.0.12", storedUser.LastLoginIP)
 }
 
+func TestClientAuthServiceCardLoginGrantsPermanentTimeEntitlement(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	card := models.Card{CardID: "card-permanent-user", AppID: "app-card-permanent", Code: "PERMANENT001", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, IsPermanent: true}
+	require.NoError(t, db.Create(&card).Error)
+
+	prepared, err := service.PrepareCardLogin(PrepareCardLoginInput{AppID: card.AppID, CardCode: card.Code, DeviceID: "device-permanent"})
+	require.NoError(t, err)
+	require.True(t, prepared.IsNewUser)
+	require.True(t, prepared.User.IsPermanent)
+
+	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{App: &models.App{AppID: card.AppID}, Card: prepared.Card, User: prepared.User, DeviceID: "device-permanent", IsNewUser: true}))
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", prepared.User.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsPermanent)
+}
+
+func TestClientAuthServiceCardLoginGrantsUnlimitedPointsEntitlement(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	card := models.Card{CardID: "card-unlimited-user", AppID: "app-card-unlimited", Code: "UNLIMITED001", Type: models.ProductTypePoints, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, IsUnlimitedPoints: true}
+	require.NoError(t, db.Create(&card).Error)
+
+	prepared, err := service.PrepareCardLogin(PrepareCardLoginInput{AppID: card.AppID, CardCode: card.Code, DeviceID: "device-unlimited"})
+	require.NoError(t, err)
+	require.True(t, prepared.IsNewUser)
+	require.True(t, prepared.User.IsUnlimitedPoints)
+
+	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{App: &models.App{AppID: card.AppID}, Card: prepared.Card, User: prepared.User, DeviceID: "device-unlimited", IsNewUser: true}))
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", prepared.User.UserID).First(&storedUser).Error)
+	require.True(t, storedUser.IsUnlimitedPoints)
+	require.Zero(t, storedUser.BalancePoints)
+}
+
 func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)

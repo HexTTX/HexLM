@@ -194,6 +194,10 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 
 	productName := input.ProductName
 	productType := input.ProductType
+	timeValue := 0
+	pointsValue := 0
+	isPermanent := false
+	isUnlimitedPoints := false
 	unitPrice := input.UnitPrice
 	if input.ProductID != "" {
 		product, err := s.FindActiveProductForApp(input.ProductID, input.AppID)
@@ -206,6 +210,10 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 		if productType == "" {
 			productType = product.Type
 		}
+		isPermanent = product.IsPermanent
+		isUnlimitedPoints = product.IsUnlimitedPoints
+		timeValue = product.TimeValue
+		pointsValue = product.PointsValue
 		if unitPrice == 0 {
 			unitPrice = product.Price * agent.DiscountRate / 100
 		}
@@ -253,19 +261,23 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 			}
 
 			order = models.SupplyOrder{
-				OrderNo:     orderNo,
-				UserID:      userID,
-				AppID:       input.AppID,
-				AgentID:     input.AgentID,
-				AgentName:   agent.Name,
-				ProductID:   input.ProductID,
-				ProductName: productName,
-				ProductType: productType,
-				Quantity:    input.Quantity,
-				UnitPrice:   unitPrice,
-				TotalPrice:  totalPrice,
-				Status:      models.SupplyOrderStatusPending,
-				Remark:      input.Remark,
+				OrderNo:           orderNo,
+				UserID:            userID,
+				AppID:             input.AppID,
+				AgentID:           input.AgentID,
+				AgentName:         agent.Name,
+				ProductID:         input.ProductID,
+				ProductName:       productName,
+				ProductType:       productType,
+				TimeValue:         timeValue,
+				PointsValue:       pointsValue,
+				IsPermanent:       isPermanent,
+				IsUnlimitedPoints: isUnlimitedPoints,
+				Quantity:          input.Quantity,
+				UnitPrice:         unitPrice,
+				TotalPrice:        totalPrice,
+				Status:            models.SupplyOrderStatusPending,
+				Remark:            input.Remark,
 			}
 			return tx.Create(&order).Error
 		})
@@ -298,8 +310,9 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			return ErrSupplyOrderNotPending
 		}
 
-		var timeValue, pointsValue int
-		if order.ProductID != "" {
+		timeValue := order.TimeValue
+		pointsValue := order.PointsValue
+		if order.ProductID != "" && timeValue == 0 && pointsValue == 0 && !order.IsPermanent && !order.IsUnlimitedPoints {
 			var product models.Product
 			if err := tx.Where("product_id = ?", order.ProductID).First(&product).Error; err == nil {
 				timeValue = product.TimeValue
@@ -312,15 +325,17 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			code := cardCodes[i]
 			cards[i] = code
 			cardModels[i] = models.Card{
-				AppID:       order.AppID,
-				AgentID:     order.AgentID,
-				Code:        code,
-				Type:        order.ProductType,
-				TimeValue:   timeValue,
-				PointsValue: pointsValue,
-				Status:      models.CardStatusUnused,
-				BatchNo:     order.OrderNo,
-				Remark:      fmt.Sprintf("代理商供货: %s", order.AgentName),
+				AppID:             order.AppID,
+				AgentID:           order.AgentID,
+				Code:              code,
+				Type:              order.ProductType,
+				TimeValue:         timeValue,
+				PointsValue:       pointsValue,
+				IsPermanent:       order.IsPermanent,
+				IsUnlimitedPoints: order.IsUnlimitedPoints,
+				Status:            models.CardStatusUnused,
+				BatchNo:           order.OrderNo,
+				Remark:            fmt.Sprintf("代理商供货: %s", order.AgentName),
 			}
 		}
 

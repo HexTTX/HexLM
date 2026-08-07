@@ -54,8 +54,8 @@ func (s *UserService) checkExhaustedUsers() int {
 	var exhaustedUsers []models.LicenseUser
 	result := s.db.Model(&models.LicenseUser{}).
 		Joins("JOIN apps ON apps.app_id = license_users.app_id").
-		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.balance_time <= 0))",
-			models.UserStatusActive, "points", "points").
+		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.is_unlimited_points = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.is_permanent = ? AND license_users.balance_time <= 0))",
+			models.UserStatusActive, "points", false, "points", false).
 		Find(&exhaustedUsers)
 
 	if result.Error != nil {
@@ -322,13 +322,6 @@ func (s *UserService) UnfreezeUser(userID string) error {
 }
 
 func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
-	if user.Status == models.UserStatusExpired {
-		return models.UserStatusExpired
-	}
-	if user.Status != models.UserStatusActive && user.Status != models.UserStatusFrozen {
-		return user.Status
-	}
-
 	var app models.App
 	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
 		kit.Logger.Error("加载应用计费模式失败",
@@ -337,10 +330,16 @@ func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
 			zap.Error(err))
 		return models.UserStatusActive
 	}
-	if app.BillingMode == "points" && user.BalancePoints <= 0 {
+	if user.Status == models.UserStatusExpired && !((app.BillingMode == "points" && user.IsUnlimitedPoints) || (app.BillingMode != "points" && user.IsPermanent)) {
 		return models.UserStatusExpired
 	}
-	if app.BillingMode != "points" && user.BalanceTime <= 0 {
+	if user.Status != models.UserStatusActive && user.Status != models.UserStatusFrozen && user.Status != models.UserStatusExpired {
+		return user.Status
+	}
+	if app.BillingMode == "points" && !user.IsUnlimitedPoints && user.BalancePoints <= 0 {
+		return models.UserStatusExpired
+	}
+	if app.BillingMode != "points" && !user.IsPermanent && user.BalanceTime <= 0 {
 		return models.UserStatusExpired
 	}
 	return models.UserStatusActive

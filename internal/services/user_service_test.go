@@ -199,6 +199,7 @@ func TestUserServiceFreezeAndUnfreezeUser(t *testing.T) {
 	seedUserServiceApp(t, db, "app-points", "points")
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "time-ok", AppID: "app-time", Username: "time-ok", Status: models.UserStatusActive, BalanceTime: 10}).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "points-empty", AppID: "app-points", Username: "points-empty", Status: models.UserStatusActive, BalancePoints: 0}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "points-unlimited", AppID: "app-points", Username: "points-unlimited", Status: models.UserStatusActive, IsUnlimitedPoints: true}).Error)
 
 	require.NoError(t, service.FreezeUser("time-ok", time.Hour, "test"))
 	user := loadUserServiceUser(t, db, "time-ok")
@@ -214,6 +215,11 @@ func TestUserServiceFreezeAndUnfreezeUser(t *testing.T) {
 	require.NoError(t, service.UnfreezeUser("points-empty"))
 	user = loadUserServiceUser(t, db, "points-empty")
 	require.Equal(t, models.UserStatusExpired, user.Status)
+
+	require.NoError(t, service.FreezeUser("points-unlimited", time.Hour, "test"))
+	user = loadUserServiceUser(t, db, "points-unlimited")
+	require.Equal(t, models.UserStatusFrozen, user.Status)
+	require.NotNil(t, user.LockedUntil)
 }
 
 func TestUserServiceGetUser(t *testing.T) {

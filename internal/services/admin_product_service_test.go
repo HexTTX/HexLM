@@ -121,6 +121,76 @@ func TestAdminProductServiceCreateProductDefaults(t *testing.T) {
 	require.Equal(t, -1, stored.Stock)
 }
 
+func TestAdminProductServicePersistsPermanentTimeEntitlement(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+
+	product, err := service.CreateProduct(AdminProductCreateInput{
+		AppID:       "app-product-permanent",
+		Name:        "Lifetime",
+		Type:        models.ProductTypeTime,
+		Price:       99,
+		TimeValue:   43200,
+		IsPermanent: true,
+	})
+	require.NoError(t, err)
+	require.True(t, product.IsPermanent)
+	require.Zero(t, product.TimeValue)
+
+	_, err = service.CreateProduct(AdminProductCreateInput{
+		AppID:       "app-product-permanent",
+		Name:        "Invalid Points Lifetime",
+		Type:        models.ProductTypePoints,
+		Price:       99,
+		IsPermanent: true,
+	})
+	require.ErrorIs(t, err, ErrPermanentEntitlementRequiresTimeProduct)
+
+	pointsType := models.ProductTypePoints
+	_, err = service.UpdateProduct(product, AdminProductUpdateInput{Type: &pointsType})
+	require.ErrorIs(t, err, ErrPermanentEntitlementRequiresTimeProduct)
+}
+
+func TestAdminProductServicePersistsUnlimitedPointsEntitlement(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+
+	product, err := service.CreateProduct(AdminProductCreateInput{
+		AppID:             "app-product-unlimited-points",
+		Name:              "Supreme",
+		Type:              models.ProductTypePoints,
+		Price:             99,
+		PointsValue:       1024,
+		IsUnlimitedPoints: true,
+	})
+	require.NoError(t, err)
+	require.True(t, product.IsUnlimitedPoints)
+	require.Zero(t, product.PointsValue)
+
+	_, err = service.CreateProduct(AdminProductCreateInput{
+		AppID:             "app-product-unlimited-points",
+		Name:              "Invalid Time Unlimited",
+		Type:              models.ProductTypeTime,
+		Price:             99,
+		IsUnlimitedPoints: true,
+	})
+	require.ErrorIs(t, err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
+
+	_, err = service.CreateProduct(AdminProductCreateInput{
+		AppID:             "app-product-unlimited-points",
+		Name:              "Conflicting Entitlements",
+		Type:              models.ProductTypeTime,
+		Price:             99,
+		IsPermanent:       true,
+		IsUnlimitedPoints: true,
+	})
+	require.ErrorIs(t, err, ErrEntitlementKindsConflict)
+
+	timeType := models.ProductTypeTime
+	_, err = service.UpdateProduct(product, AdminProductUpdateInput{Type: &timeType})
+	require.ErrorIs(t, err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
+}
+
 func TestAdminProductServiceUpdateDeleteAndStatus(t *testing.T) {
 	db := setupAdminProductServiceTestDB(t)
 	service := NewAdminProductService(db)

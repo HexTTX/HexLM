@@ -181,9 +181,11 @@ func ClientRegister(c *gin.Context) {
 		"code":    100,
 		"message": "注册成功",
 		"data": gin.H{
-			"username":       user.Username,
-			"balance_time":   user.BalanceTime,
-			"balance_points": user.BalancePoints,
+			"username":            user.Username,
+			"balance_time":        user.BalanceTime,
+			"balance_points":      user.BalancePoints,
+			"is_permanent":        user.IsPermanent,
+			"is_unlimited_points": user.IsUnlimitedPoints,
 		},
 	})
 }

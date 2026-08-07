@@ -35,6 +35,8 @@ func TestClientAccessDecisionAllowsRunAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, app.BillingMode, data["billing_mode"])
 	require.Equal(t, float64(user.BalanceTime), data["balance_time"])
 	require.Equal(t, float64(user.BalancePoints), data["balance_points"])
+	require.Equal(t, user.IsPermanent, data["is_permanent"])
+	require.Equal(t, user.IsUnlimitedPoints, data["is_unlimited_points"])
 	require.Equal(t, models.SessionStatusOnline, data["session_status"])
 	require.NotZero(t, data["server_time"])
 }

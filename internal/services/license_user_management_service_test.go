@@ -370,6 +370,7 @@ func TestLicenseUserManagementServiceStopsBatchWriteWhenCacheTargetLookupFails(t
 
 func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	db := setupLicenseUserManagementServiceTestDB(t)
+	seedLicenseUserManagementApp(t, db, "app-1", "owner-1", "time")
 	oldCache := core.Cache
 	cache := &recordingCache{}
 	core.Cache = cache

@@ -87,19 +87,21 @@ func GetCards(c *gin.Context) {
 	cardItems := make([]gin.H, len(result.Items))
 	for i, card := range result.Items {
 		cardItems[i] = gin.H{
-			"id":           card.CardID,
-			"app_id":       card.AppID,
-			"code":         card.Code,
-			"type":         card.Type,
-			"usage_type":   card.UsageType,
-			"time_value":   card.TimeValue,
-			"points_value": card.PointsValue,
-			"unbind_quota": card.UnbindQuota,
-			"status":       card.Status,
-			"used_by":      card.UsedBy,
-			"used_at":      card.UsedAt,
-			"expires_at":   card.ExpiresAt,
-			"batch_no":     card.BatchNo,
+			"id":                  card.CardID,
+			"app_id":              card.AppID,
+			"code":                card.Code,
+			"type":                card.Type,
+			"usage_type":          card.UsageType,
+			"time_value":          card.TimeValue,
+			"points_value":        card.PointsValue,
+			"is_permanent":        card.IsPermanent,
+			"is_unlimited_points": card.IsUnlimitedPoints,
+			"unbind_quota":        card.UnbindQuota,
+			"status":              card.Status,
+			"used_by":             card.UsedBy,
+			"used_at":             card.UsedAt,
+			"expires_at":          card.ExpiresAt,
+			"batch_no":            card.BatchNo,
 		}
 
 		// 从 Map 中获取用户名
@@ -162,15 +164,17 @@ func GetCardStats(c *gin.Context) {
 
 // GenerateCardsRequest 批量生成卡密请求
 type GenerateCardsRequest struct {
-	AppID       string `json:"app_id" binding:"required"`
-	Type        string `json:"type" binding:"required"`
-	UsageType   string `json:"usage_type"` // 用途类型: login(登录卡), recharge(充值卡)，默认 login
-	Count       int    `json:"count" binding:"required,min=1,max=1000"`
-	TimeValue   int    `json:"time_value"`
-	PointsValue int    `json:"points_value"`
-	ExpiresAt   string `json:"expires_at"` // 可选，格式 "2025-12-31"
-	Prefix      string `json:"prefix"`     // 可选，卡密前缀
-	Remark      string `json:"remark"`
+	AppID             string `json:"app_id" binding:"required"`
+	Type              string `json:"type" binding:"required"`
+	UsageType         string `json:"usage_type"` // 用途类型: login(登录卡), recharge(充值卡)，默认 login
+	Count             int    `json:"count" binding:"required,min=1,max=1000"`
+	TimeValue         int    `json:"time_value"`
+	PointsValue       int    `json:"points_value"`
+	IsPermanent       bool   `json:"is_permanent"`
+	IsUnlimitedPoints bool   `json:"is_unlimited_points"`
+	ExpiresAt         string `json:"expires_at"` // 可选，格式 "2025-12-31"
+	Prefix            string `json:"prefix"`     // 可选，卡密前缀
+	Remark            string `json:"remark"`
 }
 
 var generateAdminCardCode = func(prefix string) (string, error) {
@@ -207,6 +211,11 @@ func GenerateCards(c *gin.Context) {
 		if pointsValue == 0 {
 			pointsValue = cardType.Points
 		}
+	}
+	timeValue, pointsValue, err := services.NormalizeProductEntitlements(req.Type, req.IsPermanent, req.IsUnlimitedPoints, timeValue, pointsValue)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	// 确定用途类型，默认为登录卡
@@ -276,16 +285,18 @@ func GenerateCards(c *gin.Context) {
 			}
 
 			card := models.Card{
-				AppID:       req.AppID,
-				Code:        code,
-				Type:        req.Type,
-				UsageType:   usageType,
-				TimeValue:   timeValue,
-				PointsValue: pointsValue,
-				Status:      models.CardStatusUnused,
-				ExpiresAt:   expiresAt,
-				BatchNo:     batchNo,
-				Remark:      req.Remark,
+				AppID:             req.AppID,
+				Code:              code,
+				Type:              req.Type,
+				UsageType:         usageType,
+				TimeValue:         timeValue,
+				PointsValue:       pointsValue,
+				IsPermanent:       req.IsPermanent,
+				IsUnlimitedPoints: req.IsUnlimitedPoints,
+				Status:            models.CardStatusUnused,
+				ExpiresAt:         expiresAt,
+				BatchNo:           batchNo,
+				Remark:            req.Remark,
 			}
 
 			mu.Lock()
@@ -558,25 +569,29 @@ func BatchDeleteByBatch(c *gin.Context) {
 
 // CreateCardRequest 创建单张卡密请求
 type CreateCardRequest struct {
-	AppID       string `json:"app_id" binding:"required"`
-	Code        string `json:"code" binding:"required"`
-	Type        string `json:"type" binding:"required"`
-	UsageType   string `json:"usage_type"` // 用途类型: login(登录卡), recharge(充值卡)
-	TimeValue   int    `json:"time_value"`
-	PointsValue int    `json:"points_value"`
-	ExpiresAt   string `json:"expires_at"` // 格式 "2025-12-31"
+	AppID             string `json:"app_id" binding:"required"`
+	Code              string `json:"code" binding:"required"`
+	Type              string `json:"type" binding:"required"`
+	UsageType         string `json:"usage_type"` // 用途类型: login(登录卡), recharge(充值卡)
+	TimeValue         int    `json:"time_value"`
+	PointsValue       int    `json:"points_value"`
+	IsPermanent       bool   `json:"is_permanent"`
+	IsUnlimitedPoints bool   `json:"is_unlimited_points"`
+	ExpiresAt         string `json:"expires_at"` // 格式 "2025-12-31"
 }
 
 // UpdateCardRequest 更新卡密请求。
 type UpdateCardRequest struct {
-	Code        *string `json:"code"`
-	Type        *string `json:"type"`
-	UsageType   *string `json:"usage_type"`
-	TimeValue   *int    `json:"time_value"`
-	PointsValue *int    `json:"points_value"`
-	UnbindQuota *int    `json:"unbind_quota"`
-	ExpiresAt   *string `json:"expires_at"`
-	Remark      *string `json:"remark"`
+	Code              *string `json:"code"`
+	Type              *string `json:"type"`
+	UsageType         *string `json:"usage_type"`
+	TimeValue         *int    `json:"time_value"`
+	PointsValue       *int    `json:"points_value"`
+	IsPermanent       *bool   `json:"is_permanent"`
+	IsUnlimitedPoints *bool   `json:"is_unlimited_points"`
+	UnbindQuota       *int    `json:"unbind_quota"`
+	ExpiresAt         *string `json:"expires_at"`
+	Remark            *string `json:"remark"`
 }
 
 // CreateCard 创建单张卡密
@@ -616,6 +631,11 @@ func CreateCard(c *gin.Context) {
 			pointsValue = cardType.Points
 		}
 	}
+	timeValue, pointsValue, err = services.NormalizeProductEntitlements(req.Type, req.IsPermanent, req.IsUnlimitedPoints, timeValue, pointsValue)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	// 确定用途类型，默认为登录卡
 	usageType := req.UsageType
@@ -637,15 +657,17 @@ func CreateCard(c *gin.Context) {
 	}
 
 	card := models.Card{
-		AppID:       req.AppID,
-		Code:        req.Code,
-		Type:        req.Type,
-		UsageType:   usageType,
-		TimeValue:   timeValue,
-		PointsValue: pointsValue,
-		Status:      models.CardStatusUnused,
-		ExpiresAt:   expiresAt,
-		BatchNo:     "M" + time.Now().Format("20060102150405"), // M = Manual
+		AppID:             req.AppID,
+		Code:              req.Code,
+		Type:              req.Type,
+		UsageType:         usageType,
+		TimeValue:         timeValue,
+		PointsValue:       pointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		Status:            models.CardStatusUnused,
+		ExpiresAt:         expiresAt,
+		BatchNo:           "M" + time.Now().Format("20060102150405"), // M = Manual
 	}
 
 	if err := cardService.CreateCard(&card); err != nil {
@@ -705,6 +727,11 @@ func UpdateCard(c *gin.Context) {
 	}
 
 	updates := make(map[string]interface{})
+	cardType := card.Type
+	isPermanent := card.IsPermanent
+	isUnlimitedPoints := card.IsUnlimitedPoints
+	requestedTimeValue := card.TimeValue
+	requestedPointsValue := card.PointsValue
 	if req.Code != nil {
 		code := strings.TrimSpace(*req.Code)
 		if code == "" {
@@ -725,7 +752,7 @@ func UpdateCard(c *gin.Context) {
 		updates["code"] = code
 	}
 	if req.Type != nil {
-		cardType := strings.TrimSpace(*req.Type)
+		cardType = strings.TrimSpace(*req.Type)
 		if cardType == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "卡密类型不能为空"})
 			return
@@ -745,14 +772,35 @@ func UpdateCard(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "时长不能小于 0"})
 			return
 		}
+		requestedTimeValue = *req.TimeValue
 		updates["time_value"] = *req.TimeValue
+	}
+	if req.IsPermanent != nil {
+		isPermanent = *req.IsPermanent
+		updates["is_permanent"] = isPermanent
 	}
 	if req.PointsValue != nil {
 		if *req.PointsValue < 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "点数不能小于 0"})
 			return
 		}
-		updates["points_value"] = *req.PointsValue
+		requestedPointsValue = *req.PointsValue
+		updates["points_value"] = requestedPointsValue
+	}
+	if req.IsUnlimitedPoints != nil {
+		isUnlimitedPoints = *req.IsUnlimitedPoints
+		updates["is_unlimited_points"] = isUnlimitedPoints
+	}
+	normalizedTimeValue, normalizedPointsValue, err := services.NormalizeProductEntitlements(cardType, isPermanent, isUnlimitedPoints, requestedTimeValue, requestedPointsValue)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if isPermanent {
+		updates["time_value"] = normalizedTimeValue
+	}
+	if isUnlimitedPoints {
+		updates["points_value"] = normalizedPointsValue
 	}
 	if req.UnbindQuota != nil {
 		if *req.UnbindQuota < 0 {
@@ -1113,22 +1161,24 @@ func GetAgentCards(c *gin.Context) {
 	cardItems := make([]gin.H, len(result.Items))
 	for i, card := range result.Items {
 		cardItems[i] = gin.H{
-			"id":           card.CardID,
-			"app_id":       card.AppID,
-			"code":         maskCode(card.Code), // 返回脱敏后的卡密码
-			"type":         card.Type,
-			"usage_type":   card.UsageType,
-			"time_value":   card.TimeValue,
-			"points_value": card.PointsValue,
-			"unbind_quota": card.UnbindQuota,
-			"status":       card.Status,
-			"used_by":      card.UsedBy,
-			"used_at":      card.UsedAt,
-			"expires_at":   card.ExpiresAt,
-			"batch_no":     card.BatchNo,
-			"remark":       card.Remark,
-			"created_at":   card.CreatedAt,
-			"updated_at":   card.UpdatedAt,
+			"id":                  card.CardID,
+			"app_id":              card.AppID,
+			"code":                maskCode(card.Code), // 返回脱敏后的卡密码
+			"type":                card.Type,
+			"usage_type":          card.UsageType,
+			"time_value":          card.TimeValue,
+			"points_value":        card.PointsValue,
+			"is_permanent":        card.IsPermanent,
+			"is_unlimited_points": card.IsUnlimitedPoints,
+			"unbind_quota":        card.UnbindQuota,
+			"status":              card.Status,
+			"used_by":             card.UsedBy,
+			"used_at":             card.UsedAt,
+			"expires_at":          card.ExpiresAt,
+			"batch_no":            card.BatchNo,
+			"remark":              card.Remark,
+			"created_at":          card.CreatedAt,
+			"updated_at":          card.UpdatedAt,
 		}
 
 		// 从 Map 中获取用户名

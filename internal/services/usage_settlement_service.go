@@ -179,6 +179,11 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 			result.BalanceTime = lockedUser.BalanceTime
 			return nil
 		}
+		if lockedUser.IsPermanent {
+			settledUser = lockedUser
+			result.BalanceTime = lockedUser.BalanceTime
+			return nil
+		}
 
 		actualDeduction := totalElapsed
 		if actualDeduction > lockedUser.BalanceTime {
@@ -245,10 +250,14 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 	}
 
 	user.BalanceTime = settledUser.BalanceTime
+	user.IsPermanent = settledUser.IsPermanent
+	user.IsUnlimitedPoints = settledUser.IsUnlimitedPoints
 	user.Status = settledUser.Status
 	if cachedUser := refreshSessionAuthUserCache(s.db, app.AppID, user.UserID); cachedUser != nil {
 		user.BalanceTime = cachedUser.BalanceTime
 		user.BalancePoints = cachedUser.BalancePoints
+		user.IsPermanent = cachedUser.IsPermanent
+		user.IsUnlimitedPoints = cachedUser.IsUnlimitedPoints
 		user.Status = cachedUser.Status
 	}
 	for _, session := range sessions {

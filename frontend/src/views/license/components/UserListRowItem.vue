@@ -67,8 +67,8 @@ const handleRowClick = () => {
                 />
             </div>
             <div data-testid="user-desktop-benefits" class="hidden min-w-0 lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border/60 lg:p-0">
-                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-blue-600 lg:justify-center lg:py-2"><Clock class="mr-1 h-3.5 w-3.5 shrink-0" />{{ formatTime(user.balance_time) }}</p>
-                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-green-600 lg:justify-center lg:py-2"><Zap class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.balance_points }} 点</p>
+                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-blue-600 lg:justify-center lg:py-2"><Clock class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.is_permanent ? '永久' : formatTime(user.balance_time) }}</p>
+                <p class="flex min-w-0 items-center px-3 py-3 text-sm text-green-600 lg:justify-center lg:py-2"><Zap class="mr-1 h-3.5 w-3.5 shrink-0" />{{ user.is_unlimited_points ? '无上' : `${user.balance_points} 点` }}</p>
             </div>
             <div data-testid="user-desktop-access" class="hidden min-w-0 p-3 lg:flex lg:items-center lg:justify-center lg:py-2">
                 <Badge :class="cn('h-5 text-[10px]', userStatusConfig[user.status]?.bg, userStatusConfig[user.status]?.color)">
@@ -142,12 +142,12 @@ const handleRowClick = () => {
 
             <div data-testid="user-time-cell" class="hidden items-center text-blue-600 lg:hidden">
                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
-                <span class="truncate">{{ formatTime(user.balance_time) }}</span>
+                <span class="truncate">{{ user.is_permanent ? '永久' : formatTime(user.balance_time) }}</span>
             </div>
 
             <div data-testid="user-points-cell" class="hidden items-center text-green-600 lg:hidden">
                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
-                <span class="truncate">{{ user.balance_points }} 点</span>
+                <span class="truncate">{{ user.is_unlimited_points ? '无上' : `${user.balance_points} 点` }}</span>
             </div>
 
             <div data-testid="user-last-login-cell" class="hidden truncate text-xs text-muted-foreground lg:hidden">
@@ -233,14 +233,14 @@ const handleRowClick = () => {
                             <span class="shrink-0 text-[11px] text-muted-foreground">点数</span>
                             <span class="flex min-w-0 items-center text-green-600">
                                 <Zap class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                <span class="truncate">{{ user.balance_points }} 点</span>
+                                <span class="truncate">{{ user.is_unlimited_points ? '无上' : `${user.balance_points} 点` }}</span>
                             </span>
                         </div>
                         <div data-testid="user-mobile-balance-time" class="flex min-w-0 items-center justify-between gap-2 rounded-md bg-background/35 px-2 py-1.5">
                             <span class="shrink-0 text-[11px] text-muted-foreground">时长</span>
                             <span class="flex min-w-0 items-center text-blue-600">
                                 <Clock class="mr-1 h-3.5 w-3.5 shrink-0" />
-                                <span class="truncate">{{ formatTime(user.balance_time) }}</span>
+                                <span class="truncate">{{ user.is_permanent ? '永久' : formatTime(user.balance_time) }}</span>
                             </span>
                         </div>
                     </div>

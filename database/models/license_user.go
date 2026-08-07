@@ -32,8 +32,10 @@ type LicenseUser struct {
 	VipLevel int `gorm:"default:0;column:vip_level" json:"vip_level"`
 
 	// 余额（按计费模式）
-	BalanceTime   int `gorm:"default:0;column:balance_time" json:"balance_time"`
-	BalancePoints int `gorm:"default:0;column:balance_points" json:"balance_points"`
+	BalanceTime       int  `gorm:"default:0;column:balance_time" json:"balance_time"`
+	BalancePoints     int  `gorm:"default:0;column:balance_points" json:"balance_points"`
+	IsPermanent       bool `gorm:"default:false;column:is_permanent" json:"is_permanent"`
+	IsUnlimitedPoints bool `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
 
 	// 设备绑定
 	DeviceID         string     `gorm:"index:idx_user_device_app,priority:1;size:128;column:device_id" json:"device_id"`

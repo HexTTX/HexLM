@@ -71,10 +71,12 @@ func ClientDeductPoints(c *gin.Context) {
 		"code":    100,
 		"message": "扣点成功",
 		"data": gin.H{
-			"deducted":           result.Deducted,
-			"balance_time":       user.BalanceTime,
-			"balance_points":     result.BalancePoints,
-			"heartbeat_interval": app.HeartbeatInterval,
+			"deducted":            result.Deducted,
+			"balance_time":        user.BalanceTime,
+			"balance_points":      result.BalancePoints,
+			"is_permanent":        user.IsPermanent,
+			"is_unlimited_points": user.IsUnlimitedPoints,
+			"heartbeat_interval":  app.HeartbeatInterval,
 		},
 	})
 }

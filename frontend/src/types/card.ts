@@ -15,6 +15,8 @@ export interface Card {
     status: CardStatus;
     time_value: number;
     points_value: number;
+    is_permanent?: boolean;
+    is_unlimited_points?: boolean;
     unbind_quota: number;
     used_by?: string;
     used_by_name?: string;

@@ -118,6 +118,23 @@ func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, duplicateResp.Code)
 }
 
+func TestUpdateCardAPINormalizesPermanentTimeEntitlement(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-permanent", UserID: "owner-card", Name: "Owned App"}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-permanent", AppID: "app-card-permanent", Code: "PERMANENT-CARD", Type: models.ProductTypeTime, UsageType: models.CardUsageRecharge, TimeValue: 60, Status: models.CardStatusUnused}).Error)
+
+	resp := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/card-permanent", map[string]any{
+		"is_permanent": true,
+		"time_value":   60,
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "card-permanent"}))
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", "card-permanent").First(&stored).Error)
+	require.True(t, stored.IsPermanent)
+	require.Zero(t, stored.TimeValue)
+}
+
 type failingAPICardRandomReader struct{}
 
 func (failingAPICardRandomReader) Read(_ []byte) (int, error) {

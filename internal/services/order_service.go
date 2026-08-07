@@ -324,6 +324,9 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) err
 
 	// 清除订单统计缓存
 	s.ClearOrderStatsCache(order.AppID)
+	if order.UserID != "" {
+		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
+	}
 	order.Status = models.OrderStatusDelivered
 	order.DeliveredAt = &now
 	if adminRemark != "" {
@@ -353,9 +356,13 @@ func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string)
 		remark = "订单充值"
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		return s.rechargeUserFromOrderTx(tx, order, remark)
 	})
+	if err == nil && order.UserID != "" {
+		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
+	}
+	return err
 }
 
 func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order, remark string) error {
@@ -368,9 +375,28 @@ func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order,
 	beforePoints := user.BalancePoints
 	afterTime := beforeTime + order.TimeValue
 	afterPoints := beforePoints + order.PointsValue
+	if _, _, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue); err != nil {
+		return err
+	}
 	updates := map[string]interface{}{
 		"balance_time":   afterTime,
 		"balance_points": afterPoints,
+	}
+	if order.IsPermanent {
+		updates["is_permanent"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+			user.Status = models.UserStatusActive
+		}
+		user.IsPermanent = true
+	}
+	if order.IsUnlimitedPoints {
+		updates["is_unlimited_points"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+			user.Status = models.UserStatusActive
+		}
+		user.IsUnlimitedPoints = true
 	}
 	if err := tx.Model(&user).Updates(updates).Error; err != nil {
 		return err
@@ -500,7 +526,13 @@ func (s *OrderService) CreateOrder(order *models.Order) error {
 	if order.PaidAt != nil || order.DeliveredAt != nil || order.CompletedAt != nil || order.RefundedAt != nil || order.CancelledAt != nil {
 		return ErrManualOrderTimestamps
 	}
+	timeValue, pointsValue, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue)
+	if err != nil {
+		return err
+	}
 	order.Status = status
+	order.TimeValue = timeValue
+	order.PointsValue = pointsValue
 	if err := createOrderWithRetry(s.db, order); err != nil {
 		return err
 	}

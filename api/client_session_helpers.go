@@ -60,14 +60,11 @@ func stringListContains(items []string, target string) bool {
 }
 
 func accountExpired(app *models.App, user *models.LicenseUser) bool {
-	if user.Status == models.UserStatusExpired {
-		return true
-	}
 	switch app.BillingMode {
 	case "points":
-		return user.BalancePoints <= 0
+		return (user.Status == models.UserStatusExpired && !user.IsUnlimitedPoints) || (!user.IsUnlimitedPoints && user.BalancePoints <= 0)
 	default:
-		return user.BalanceTime <= 0
+		return (user.Status == models.UserStatusExpired && !user.IsPermanent) || (!user.IsPermanent && user.BalanceTime <= 0)
 	}
 }
 
@@ -82,7 +79,7 @@ func deviceSwitchBalanceEnough(app *models.App, user *models.LicenseUser) bool {
 	if app.UnbindCostTime > 0 && user.BalanceTime < app.UnbindCostTime {
 		return false
 	}
-	if app.UnbindCost > 0 && user.BalancePoints < app.UnbindCost {
+	if app.UnbindCost > 0 && !user.IsUnlimitedPoints && user.BalancePoints < app.UnbindCost {
 		return false
 	}
 	return true

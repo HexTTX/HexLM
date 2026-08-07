@@ -43,17 +43,19 @@ type AccessDecisionRequest struct {
 }
 
 type AccessDecision struct {
-	Allowed       bool
-	Reason        AccessDecisionReason
-	Message       string
-	Action        AccessDecisionAction
-	BillingMode   string
-	BalanceTime   int
-	BalancePoints int
-	SessionStatus string
-	FeatureCode   string
-	Quantity      int
-	ServerTime    int64
+	Allowed           bool
+	Reason            AccessDecisionReason
+	Message           string
+	Action            AccessDecisionAction
+	BillingMode       string
+	BalanceTime       int
+	BalancePoints     int
+	IsPermanent       bool
+	IsUnlimitedPoints bool
+	SessionStatus     string
+	FeatureCode       string
+	Quantity          int
+	ServerTime        int64
 }
 
 type AccessDecisionService struct {
@@ -87,6 +89,8 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 	if ctx.User != nil {
 		decision.BalanceTime = ctx.User.BalanceTime
 		decision.BalancePoints = ctx.User.BalancePoints
+		decision.IsPermanent = ctx.User.IsPermanent
+		decision.IsUnlimitedPoints = ctx.User.IsUnlimitedPoints
 	}
 	if ctx.Session != nil {
 		decision.SessionStatus = ctx.Session.Status
@@ -111,7 +115,7 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 		return deny(decision, AccessDecisionReasonFeatureCodeRequired, "缺少功能标识"), nil
 	}
 
-	expired := ctx.User.Status == models.UserStatusExpired || balanceExpired(ctx.App, ctx.User)
+	expired := (ctx.User.Status == models.UserStatusExpired && !hasActiveEntitlement(ctx.App, ctx.User)) || balanceExpired(ctx.App, ctx.User)
 	if expired {
 		if ctx.App.AllowExpiredLogin && req.Action == AccessDecisionActionRun {
 			decision.Allowed = true
@@ -128,9 +132,16 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 
 func balanceExpired(app *models.App, user *models.LicenseUser) bool {
 	if app.BillingMode == "points" {
-		return user.BalancePoints <= 0
+		return !user.IsUnlimitedPoints && user.BalancePoints <= 0
 	}
-	return user.BalanceTime <= 0
+	return !user.IsPermanent && user.BalanceTime <= 0
+}
+
+func hasActiveEntitlement(app *models.App, user *models.LicenseUser) bool {
+	if app.BillingMode == "points" {
+		return user.IsUnlimitedPoints
+	}
+	return user.IsPermanent
 }
 
 func deny(decision *AccessDecision, reason AccessDecisionReason, message string) *AccessDecision {

@@ -349,7 +349,7 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 	case "delete":
 		err = s.batchDeleteUsers(userIDs)
 	case "add_time":
-		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
+		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ? AND is_unlimited_points = ?", userIDs, false).
 			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
 	case "add_points":
 		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
@@ -473,10 +473,13 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 
 // UnfreezeLicenseUser 解冻终端用户，并按余额决定 active / expired。
 func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseUser) (string, error) {
-	newStatus := models.UserStatusActive
-	if user.BalanceTime <= 0 && user.BalancePoints <= 0 {
-		newStatus = models.UserStatusExpired
+	var app models.App
+	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+		return "", err
 	}
+	statusUser := *user
+	statusUser.Status = models.UserStatusActive
+	newStatus := licenseUserManagementEffectiveStatus(statusUser, app.BillingMode)
 
 	if err := s.db.Model(user).Update("status", newStatus).Error; err != nil {
 		return "", err
@@ -558,7 +561,7 @@ func (s *LicenseUserManagementService) revokeUserSessions(userIDs []string) erro
 }
 
 func licenseUserUpdatesAffectRuntimeAuth(updates map[string]interface{}) bool {
-	for _, key := range []string{"status", "balance_time", "balance_points"} {
+	for _, key := range []string{"status", "balance_time", "balance_points", "is_permanent", "is_unlimited_points"} {
 		if _, ok := updates[key]; ok {
 			return true
 		}
@@ -585,16 +588,16 @@ func licenseUserBatchActionShouldRevokeSessions(action string) bool {
 }
 
 func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {
-	if user.Status == models.UserStatusExpired {
+	if user.Status == models.UserStatusExpired && !((billingMode == "points" && user.IsUnlimitedPoints) || (billingMode != "points" && user.IsPermanent)) {
 		return true
 	}
 	if user.Status != models.UserStatusActive {
 		return false
 	}
 	if billingMode == "points" {
-		return user.BalancePoints <= 0
+		return !user.IsUnlimitedPoints && user.BalancePoints <= 0
 	}
-	return user.BalanceTime <= 0
+	return !user.IsPermanent && user.BalanceTime <= 0
 }
 
 func licenseUserManagementEffectiveStatus(user models.LicenseUser, billingMode string) string {
@@ -605,7 +608,7 @@ func licenseUserManagementEffectiveStatus(user models.LicenseUser, billingMode s
 }
 
 func licenseUserManagementEffectiveExpiredCondition() string {
-	return "(apps.billing_mode = 'points' AND license_users.balance_points <= 0) OR (apps.billing_mode <> 'points' AND license_users.balance_time <= 0)"
+	return "(apps.billing_mode = 'points' AND license_users.is_unlimited_points = FALSE AND license_users.balance_points <= 0) OR (apps.billing_mode <> 'points' AND license_users.is_permanent = FALSE AND license_users.balance_time <= 0)"
 }
 
 func applyLicenseUserManagementStatusFilter(query *gorm.DB, status string) *gorm.DB {

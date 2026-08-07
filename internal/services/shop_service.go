@@ -325,6 +325,8 @@ func populatePromotionOrder(order *models.Order, product models.Product, promoti
 	order.TotalAmount = math.Max(0, product.Price-discountAmount)
 	order.TimeValue = product.TimeValue + promotion.GiftTime
 	order.PointsValue = product.PointsValue + promotion.GiftPoints
+	order.IsPermanent = product.IsPermanent
+	order.IsUnlimitedPoints = product.IsUnlimitedPoints
 }
 
 func (s *ShopService) createPromotionOrder(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel, now time.Time) error {

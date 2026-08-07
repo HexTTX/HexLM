@@ -296,25 +296,25 @@ func applyEndpointErrorGuidance(path string, endpoint gin.H) {
 var endpointExamplesByPath = map[string]endpointExamples{
 	"/client/register": {
 		Request:     `{"username":"demo_user","password":"DemoPass123","email":"demo@example.com","device_id":"DEVICE-001","client_version":"1.0.0"}`,
-		Success:     `{"code":100,"message":"注册成功","data":{"user_id":"user_demo","username":"demo_user","token":"SESSION_TOKEN"}}`,
+		Success:     `{"code":100,"message":"注册成功","data":{"user_id":"user_demo","username":"demo_user","token":"SESSION_TOKEN","is_permanent":false,"is_unlimited_points":false}}`,
 		Failure:     `{"code":401,"message":"账号已存在"}`,
 		FailureCode: 401,
 	},
 	"/client/login": {
 		Request:     `{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}`,
-		Success:     `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN"}}`,
+		Success:     `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN","is_permanent":false,"is_unlimited_points":false}}`,
 		Failure:     `{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}`,
 		FailureCode: 201,
 	},
 	"/client/recharge/preview": {
 		Request:     `{"cardCode":"DEMO-CARD-001","device_id":"DEVICE-001","client_version":"1.0.0"}`,
-		Success:     `{"code":100,"data":{"can_recharge":true,"added_time":3600,"added_points":0,"confirm_api":"/client/recharge"}}`,
+		Success:     `{"code":100,"data":{"can_recharge":true,"added_time":3600,"added_points":0,"is_permanent":false,"is_unlimited_points":false,"confirm_api":"/client/recharge"}}`,
 		Failure:     `{"code":501,"message":"卡密已使用"}`,
 		FailureCode: 501,
 	},
 	"/client/recharge": {
 		Request:     `{"cardCode":"DEMO-CARD-001","device_id":"DEVICE-001","client_version":"1.0.0"}`,
-		Success:     `{"code":100,"message":"充值成功","data":{"added_time":3600,"added_points":0,"balance_time":7200,"balance_points":100}}`,
+		Success:     `{"code":100,"message":"充值成功","data":{"added_time":3600,"added_points":0,"balance_time":7200,"balance_points":100,"is_permanent":false,"is_unlimited_points":false}}`,
 		Failure:     `{"code":501,"message":"卡密已使用"}`,
 		FailureCode: 501,
 	},
@@ -531,7 +531,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -619,23 +619,27 @@ func clientBootstrapEndpoint(method, path, name, desc string, params []gin.H, re
 func addClientSessionResponseDescriptions(schema []gin.H) {
 	// #nosec G101 -- response schema descriptions identify token fields but contain no token values.
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.token":              "当前会话令牌",
-		"data.user_id":            "登录用户标识",
-		"data.username":           "登录用户名",
-		"data.vip_level":          "当前会员等级",
-		"data.balance_time":       "可用时长余额",
-		"data.balance_points":     "可用点数余额",
-		"data.heartbeat_interval": "建议心跳间隔（秒）",
-		"data.announcements":      "登录后待展示的公告列表",
+		"data.token":               "当前会话令牌",
+		"data.user_id":             "登录用户标识",
+		"data.username":            "登录用户名",
+		"data.vip_level":           "当前会员等级",
+		"data.balance_time":        "可用时长余额",
+		"data.balance_points":      "可用点数余额",
+		"data.is_permanent":        "是否拥有永久时长权益",
+		"data.is_unlimited_points": "是否拥有无限点数权益",
+		"data.heartbeat_interval":  "建议心跳间隔（秒）",
+		"data.announcements":       "登录后待展示的公告列表",
 	}, map[string]string{
-		"data.token":              "后续需要登录态的客户端请求应携带此令牌。",
-		"data.user_id":            "用于标识当前登录账户。",
-		"data.username":           "用于客户端展示当前账户名称。",
-		"data.vip_level":          "用于展示账户当前会员等级。",
-		"data.balance_time":       "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":     "点数计费应用使用该值判断可用点数。",
-		"data.heartbeat_interval": "客户端可按该秒数安排心跳请求。",
-		"data.announcements":      "客户端登录完成后按公告规则展示。",
+		"data.token":               "后续需要登录态的客户端请求应携带此令牌。",
+		"data.user_id":             "用于标识当前登录账户。",
+		"data.username":            "用于客户端展示当前账户名称。",
+		"data.vip_level":           "用于展示账户当前会员等级。",
+		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
+		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
+		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.heartbeat_interval":  "客户端可按该秒数安排心跳请求。",
+		"data.announcements":       "客户端登录完成后按公告规则展示。",
 	}, "")
 }
 
@@ -727,19 +731,23 @@ func addClientCaptchaResponseDescriptions(schema []gin.H) {
 
 func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.user_id":        "当前用户标识",
-		"data.username":       "当前用户名",
-		"data.vip_level":      "当前会员等级",
-		"data.balance_time":   "可用时长余额",
-		"data.balance_points": "可用点数余额",
-		"data.status":         "当前账户状态",
+		"data.user_id":             "当前用户标识",
+		"data.username":            "当前用户名",
+		"data.vip_level":           "当前会员等级",
+		"data.balance_time":        "可用时长余额",
+		"data.balance_points":      "可用点数余额",
+		"data.is_permanent":        "是否拥有永久时长权益",
+		"data.is_unlimited_points": "是否拥有无限点数权益",
+		"data.status":              "当前账户状态",
 	}, map[string]string{
-		"data.user_id":        "用于标识当前会话所属账户。",
-		"data.username":       "用于客户端展示当前账户名称。",
-		"data.vip_level":      "用于展示账户当前会员等级。",
-		"data.balance_time":   "时长计费应用使用该值判断可用时长。",
-		"data.balance_points": "点数计费应用使用该值判断可用点数。",
-		"data.status":         "用于判断账户是否处于可登录、锁定或禁用等状态。",
+		"data.user_id":             "用于标识当前会话所属账户。",
+		"data.username":            "用于客户端展示当前账户名称。",
+		"data.vip_level":           "用于展示账户当前会员等级。",
+		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
+		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
+		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.status":              "用于判断账户是否处于可登录、锁定或禁用等状态。",
 	}, "")
 }
 
@@ -789,36 +797,40 @@ func addClientHeartbeatResponseDescriptions(schema []gin.H) {
 
 func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.allowed":        "当前操作是否允许执行",
-		"data.reason":         "授权决策原因代码",
-		"data.message":        "授权决策说明",
-		"data.action":         "本次评估的授权动作",
-		"data.billing_mode":   "当前应用计费模式",
-		"data.balance_time":   "当前可用时长余额",
-		"data.balance_points": "当前可用点数余额",
-		"data.session_status": "当前会话状态",
-		"data.feature_code":   "本次评估的功能标识",
-		"data.quantity":       "本次评估的调用数量",
-		"data.server_time":    "服务端当前 Unix 时间戳",
+		"data.allowed":             "当前操作是否允许执行",
+		"data.reason":              "授权决策原因代码",
+		"data.message":             "授权决策说明",
+		"data.action":              "本次评估的授权动作",
+		"data.billing_mode":        "当前应用计费模式",
+		"data.balance_time":        "当前可用时长余额",
+		"data.balance_points":      "当前可用点数余额",
+		"data.is_permanent":        "是否拥有永久时长权益",
+		"data.is_unlimited_points": "是否拥有无限点数权益",
+		"data.session_status":      "当前会话状态",
+		"data.feature_code":        "本次评估的功能标识",
+		"data.quantity":            "本次评估的调用数量",
+		"data.server_time":         "服务端当前 Unix 时间戳",
 	}, map[string]string{
-		"data.allowed":        "为 false 时客户端应阻止本次运行或功能调用。",
-		"data.reason":         "用于按稳定代码处理拒绝或允许原因。",
-		"data.message":        "可直接用于向用户展示当前授权结论。",
-		"data.action":         "对应请求中的 run 或 feature 动作。",
-		"data.billing_mode":   "决定客户端应关注时长还是点数余额。",
-		"data.balance_time":   "时长计费应用使用该值判断可用时长。",
-		"data.balance_points": "点数计费应用使用该值判断可用点数。",
-		"data.session_status": "用于判断当前会话是否仍可继续使用。",
-		"data.feature_code":   "action 为 feature 时返回对应功能标识。",
-		"data.quantity":       "用于反映本次授权评估的调用数量。",
-		"data.server_time":    "客户端可用于校正与服务端的时间差。",
+		"data.allowed":             "为 false 时客户端应阻止本次运行或功能调用。",
+		"data.reason":              "用于按稳定代码处理拒绝或允许原因。",
+		"data.message":             "可直接用于向用户展示当前授权结论。",
+		"data.action":              "对应请求中的 run 或 feature 动作。",
+		"data.billing_mode":        "决定客户端应关注时长还是点数余额。",
+		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
+		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
+		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.session_status":      "用于判断当前会话是否仍可继续使用。",
+		"data.feature_code":        "action 为 feature 时返回对应功能标识。",
+		"data.quantity":            "用于反映本次授权评估的调用数量。",
+		"data.server_time":         "客户端可用于校正与服务端的时间差。",
 	}, "")
 }
 
 func addClientLicenseStatusResponseDescriptions(schema []gin.H) {
 	descriptions := map[string]string{
-		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
-		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
+		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.is_permanent": "是否拥有永久时长权益", "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
+		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.is_permanent": "是否拥有永久时长权益", "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
 		"data.device": "设备绑定与限制信息", "data.device.bind_enabled": "是否启用设备绑定", "data.device.device_id": "当前绑定设备标识", "data.device.unbind_quota": "剩余解绑额度", "data.device.unbind_count_today": "今日解绑次数", "data.device.max_unbinds_daily": "每日最多解绑次数", "data.device.last_unbind_at": "最近解绑时间", "data.device.allow_multi_instance": "是否允许多开", "data.device.allow_multi_device": "是否允许多设备", "data.device.max_instances": "最大同时运行实例数", "data.device.max_devices": "最大绑定设备数",
 		"data.unbind": "可用解绑方式与费用", "data.unbind.free_quota_available": "是否有免费解绑额度", "data.unbind.balance_available": "是否可用余额解绑", "data.unbind.card_available": "是否可用卡密解绑", "data.unbind.cost_time": "解绑消耗时长", "data.unbind.cost_points": "解绑消耗点数",
 		"data.session": "当前会话汇总", "data.session.current": "当前会话信息", "data.session.current.session_id": "当前会话标识", "data.session.current.device_id": "会话设备标识", "data.session.current.device_info": "会话设备描述", "data.session.current.ip": "会话 IP 地址", "data.session.current.status": "会话状态", "data.session.current.last_heartbeat_at": "最近心跳时间", "data.session.current.is_online": "当前是否在线", "data.session.online_count": "当前在线会话数", "data.session.heartbeat_interval": "建议心跳间隔（秒）", "data.server_time": "服务端当前 Unix 时间戳",
@@ -834,17 +846,17 @@ func addClientAccountCheckResponseDescriptions(schema []gin.H) {
 }
 
 func addClientAccountQueryResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.username": "查询到的用户名", "data.status": "当前账户状态"}
+	descriptions := map[string]string{"data.username": "查询到的用户名", "data.status": "当前账户状态", "data.is_permanent": "是否拥有永久时长权益"}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
 func addClientCardCheckResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.exists": "卡密是否存在", "data.usable": "卡密当前是否可用", "data.reason": "预检原因代码", "data.status_text": "卡密状态说明", "data.next_action": "客户端下一步建议动作", "data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.usage_type": "卡密用途", "data.status": "卡密状态", "data.can_login": "是否可用于登录", "data.can_recharge": "是否可用于充值", "data.can_unbind": "是否可用于解绑", "data.bound_user": "是否已绑定用户"}
+	descriptions := map[string]string{"data.exists": "卡密是否存在", "data.usable": "卡密当前是否可用", "data.reason": "预检原因代码", "data.status_text": "卡密状态说明", "data.next_action": "客户端下一步建议动作", "data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.usage_type": "卡密用途", "data.status": "卡密状态", "data.is_permanent": "是否为永久时长权益", "data.can_login": "是否可用于登录", "data.can_recharge": "是否可用于充值", "data.can_unbind": "是否可用于解绑", "data.bound_user": "是否已绑定用户"}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
 func addClientCardQueryResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.status": "卡密当前状态"}
+	descriptions := map[string]string{"data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.status": "卡密当前状态", "data.is_permanent": "是否为永久时长权益"}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
@@ -987,13 +999,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/recharge/preview": {
 		parameterHelp:        map[string]string{"cardCode": "填写待充值卡密；本接口只预估，不会消耗卡密。", "device_id": "可选当前设备标识，用于记录调用环境。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
-		responseDescriptions: map[string]string{"data.can_recharge": "卡密当前是否允许充值", "data.card_id": "充值卡记录标识", "data.code": "脱敏后的充值卡密", "data.usage_type": "卡密使用方式", "data.added_time": "预计新增时长", "data.added_points": "预计新增点数", "data.before_time": "充值前时长余额", "data.before_points": "充值前点数余额", "data.after_time": "充值后预计时长余额", "data.after_points": "充值后预计点数余额", "data.confirm_api": "实际充值接口路径"},
-		responseHelp:         map[string]string{"data.can_recharge": "为 true 时才可向 confirm_api 发起实际充值；预估不锁定卡密。", "data.card_id": "仅用于展示或审计，不应代替 cardCode 发起充值。", "data.code": "已脱敏，不能用于实际充值或再次查询。", "data.usage_type": "用于提示卡密是否一次性、可复用或受其他规则限制。", "data.added_time": "单位为秒；时长型卡密预计增加的授权时长。", "data.added_points": "点数型卡密预计增加的可用点数。", "data.before_time": "实际充值前的当前时长余额快照。", "data.before_points": "实际充值前的当前点数余额快照。", "data.after_time": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.after_points": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.expires_at": "非空时表示卡密或预估结果的有效截止时间。", "data.confirm_api": "使用原 cardCode 调用该路径完成充值。"},
+		responseDescriptions: map[string]string{"data.can_recharge": "卡密当前是否允许充值", "data.card_id": "充值卡记录标识", "data.code": "脱敏后的充值卡密", "data.usage_type": "卡密使用方式", "data.added_time": "预计新增时长", "data.added_points": "预计新增点数", "data.is_permanent": "是否会授予永久时长权益", "data.before_time": "充值前时长余额", "data.before_points": "充值前点数余额", "data.after_time": "充值后预计时长余额", "data.after_points": "充值后预计点数余额", "data.confirm_api": "实际充值接口路径"},
+		responseHelp:         map[string]string{"data.can_recharge": "为 true 时才可向 confirm_api 发起实际充值；预估不锁定卡密。", "data.card_id": "仅用于展示或审计，不应代替 cardCode 发起充值。", "data.code": "已脱敏，不能用于实际充值或再次查询。", "data.usage_type": "用于提示卡密是否一次性、可复用或受其他规则限制。", "data.added_time": "单位为秒；时长型卡密预计增加的授权时长。", "data.added_points": "点数型卡密预计增加的可用点数。", "data.is_permanent": "为 true 时确认充值后会授予永久时长权益，added_time 为 0。", "data.before_time": "实际充值前的当前时长余额快照。", "data.before_points": "实际充值前的当前点数余额快照。", "data.after_time": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.after_points": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.expires_at": "非空时表示卡密或预估结果的有效截止时间。", "data.confirm_api": "使用原 cardCode 调用该路径完成充值。"},
 	},
 	"/client/recharge": {
 		parameterHelp:        map[string]string{"cardCode": "填写待消费的充值卡密；成功后卡密会按其用途更新为已使用或扣减余额。", "device_id": "可选当前设备标识，用于记录充值来源。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
-		responseDescriptions: map[string]string{"data.added_time": "本次实际新增时长", "data.added_points": "本次实际新增点数", "data.balance_time": "充值后的时长余额", "data.balance_points": "充值后的点数余额"},
-		responseHelp:         map[string]string{"data.added_time": "单位为秒；为 0 表示本次充值未增加时长。", "data.added_points": "为 0 表示本次充值未增加点数。", "data.balance_time": "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。"},
+		responseDescriptions: map[string]string{"data.added_time": "本次实际新增时长", "data.added_points": "本次实际新增点数", "data.balance_time": "充值后的时长余额", "data.balance_points": "充值后的点数余额", "data.is_permanent": "用户当前是否拥有永久时长权益"},
+		responseHelp:         map[string]string{"data.added_time": "单位为秒；为 0 表示本次充值未增加时长。", "data.added_points": "为 0 表示本次充值未增加点数。", "data.balance_time": "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", "data.is_permanent": "为 true 时用户不因时长耗尽而失效，客户端应覆盖本地权益状态。"},
 	},
 	"/client/deduct": {
 		parameterHelp:        map[string]string{"points": "填写本次要扣减的正整数点数，最小为 1。", "reason": "可选扣点原因，建议使用稳定业务标识，便于审计和对账。"},
@@ -1077,8 +1089,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/shop/products": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回该应用当前上架商品。"},
-		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "total": "可购买商品总数"},
-		responseHelp:         map[string]string{"products": "服务端已过滤未上架、无库存或不适用商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.stock": "-1 通常表示无限库存；0 表示当前不可购买。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "单个用户名在该商品上的购买数量限制。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "app_name": "用于商城页标题或品牌展示。", "total": "当前可购买商品数量。"},
+		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.is_permanent": "是否为永久时长权益", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "app_icon": "商城所属应用图标", "total": "可购买商品总数"},
+		responseHelp:         map[string]string{"products": "服务端已过滤未上架、无库存或不适用商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；0 表示当前不可购买。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "单个用户名在该商品上的购买数量限制。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前可购买商品数量。"},
 	},
 	"/api/shop/channels": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回可用支付渠道。"},
@@ -1144,12 +1156,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp: map[string]string{"success": "为 true 表示目录扫描及索引同步已完成。", "synced_at": "本次同步完成的服务端时间。", "files_added": "扫描后新增的索引记录数。", "files_removed": "扫描后移除的失效索引记录数。"},
 	},
 	"/api/v1/market/products": {
-		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
-		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；具体单位由应用计费规则定义。", "items.points_value": "点数权益数值。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
+		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.is_permanent": "是否为永久时长权益", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
+		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；永久商品固定为 0。", "items.points_value": "点数权益数值。", "items.is_permanent": "仅 time 商品可为 true；为 true 表示永久时长权益。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
 	},
 	"/api/v1/market/orders": {
-		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", apiDocsItemsStatusPath: "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
+		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.is_permanent": "订单权益快照是否为永久时长", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.is_permanent": "为 true 时为永久时长商品的下单快照，展示层应优先显示永久。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", apiDocsItemsStatusPath: "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。"},
 	},
 	"/api/v1/market/orders/:id/refund": {
 		responseDescriptions: map[string]string{"message": "退款申请结果", "refund": "新建的退款记录", apiDocsRefundStatusPath: "退款记录状态"},
@@ -1603,7 +1615,7 @@ func BuildApiDocs() gin.H {
 				}),
 				endpointWithSchema("GET", "/api/shop/products", "获取商城商品", "获取指定应用当前上架商品，并返回已应用促销后的展示价格", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
-				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85}],"app_name":"示例应用","total":1}`, []gin.H{
+				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1}`, []gin.H{
 					schemaField("products", "array", true,
 						schemaField("id", "string", true),
 						schemaField("name", "string", true),
@@ -1613,6 +1625,8 @@ func BuildApiDocs() gin.H {
 						schemaField("original_price", "number", true),
 						schemaField("time_value", "number", true),
 						schemaField("points_value", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("stock", "number", true),
 						schemaField("sold", "number", true),
 						schemaField("sort_order", "number", true),
@@ -1621,6 +1635,7 @@ func BuildApiDocs() gin.H {
 						schemaField("discount_rate", "number", true),
 					),
 					schemaField("app_name", "string", true),
+					schemaField("app_icon", "string", true),
 					schemaField("total", "number", true),
 				}),
 				endpointWithSchema("GET", "/api/shop/channels", "获取商城支付渠道", "获取指定应用所属管理员可用且健康的支付渠道", false, []gin.H{
@@ -1698,20 +1713,22 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"注册成功","data":{"username":"test","balance_time":30,"balance_points":0}}`, []gin.H{
+				}, `{"code":100,"message":"注册成功","data":{"username":"test","balance_time":30,"balance_points":0,"is_permanent":false,"is_unlimited_points":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("username", "string", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 					),
 				}),
 				clientTrialLoginEndpoint("POST", "/client/trial-login", "试用登录", "创建一个试用账号并直接建立会话，适合无感体验流程", []gin.H{
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"试用登录成功","data":{"token":"session_xxx","user_id":"U10001","username":"trial_ab12cd34ef56","vip_level":1,"balance_time":30,"balance_points":100,"heartbeat_interval":30,"trial_user":true,"announcements":[]}}`, []gin.H{
+				}, `{"code":100,"message":"试用登录成功","data":{"token":"session_xxx","user_id":"U10001","username":"trial_ab12cd34ef56","vip_level":1,"balance_time":30,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"heartbeat_interval":30,"trial_user":true,"announcements":[]}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -1721,6 +1738,8 @@ func BuildApiDocs() gin.H {
 						schemaField("vip_level", "number", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("heartbeat_interval", "number", true),
 						schemaField("trial_user", "boolean", true),
 						schemaField("announcements", "array", true),
@@ -1735,7 +1754,7 @@ func BuildApiDocs() gin.H {
 					{"name": "verification_code", "type": "string", "required": false, "desc": "登录验证码"},
 					{"name": "captcha_id", "type": "string", "required": false, "desc": "图形验证码 ID，仅在返回 captcha_required 时提交"},
 					{"name": "captcha", "type": "string", "required": false, "desc": "图形验证码答案，仅在返回 captcha_required 时提交"},
-				}, `{"code":100,"message":"登录成功","data":{"token":"session_xxx","user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"heartbeat_interval":30,"announcements":[]}}`, []gin.H{
+				}, `{"code":100,"message":"登录成功","data":{"token":"session_xxx","user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"heartbeat_interval":30,"announcements":[]}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -1745,6 +1764,8 @@ func BuildApiDocs() gin.H {
 						schemaField("vip_level", "number", false),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("heartbeat_interval", "number", true),
 						schemaField("announcements", "array", true),
 					),
@@ -1766,7 +1787,7 @@ func BuildApiDocs() gin.H {
 						schemaField("expires_in", "number", true),
 					),
 				}, addClientCaptchaResponseDescriptions),
-				clientEndpointWithResponseSchema("GET", "/client/verify", "验证会话", "验证当前会话是否有效并返回授权状态与余额信息", true, []gin.H{}, `{"code":100,"authorized":true,"data":{"user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"status":"active"}}`, []gin.H{
+				clientEndpointWithResponseSchema("GET", "/client/verify", "验证会话", "验证当前会话是否有效并返回授权状态与余额信息", true, []gin.H{}, `{"code":100,"authorized":true,"data":{"user_id":"U10001","username":"test","vip_level":1,"balance_time":30,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"status":"active"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("authorized", "boolean", true),
 					schemaField("data", "object", true,
@@ -1775,10 +1796,12 @@ func BuildApiDocs() gin.H {
 						schemaField("vip_level", "number", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("status", "string", true),
 					),
 				}, addClientSessionVerificationResponseDescriptions),
-				clientEndpointWithResponseSchema("GET", "/client/user", "获取用户信息", "获取当前登录用户详情", true, []gin.H{}, `{"code":100,"data":{"user_id":"U10001","username":"test","email":"test@example.com","vip_level":1,"balance_time":30,"balance_points":100,"status":"active","device_id":"DEVICE001","login_count":12,"last_login_at":"2026-04-21T10:00:00Z","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
+				clientEndpointWithResponseSchema("GET", "/client/user", "获取用户信息", "获取当前登录用户详情", true, []gin.H{}, `{"code":100,"data":{"user_id":"U10001","username":"test","email":"test@example.com","vip_level":1,"balance_time":30,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"status":"active","device_id":"DEVICE001","login_count":12,"last_login_at":"2026-04-21T10:00:00Z","created_at":"2026-01-01T08:00:00Z"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("user_id", "string", true),
@@ -1787,6 +1810,8 @@ func BuildApiDocs() gin.H {
 						schemaField("vip_level", "number", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("status", "string", true),
 						schemaField("device_id", "string", true),
 						schemaField("login_count", "number", true),
@@ -1794,7 +1819,7 @@ func BuildApiDocs() gin.H {
 						schemaField("created_at", "string", true),
 					),
 				}, addClientUserProfileResponseDescriptions),
-				clientEndpointWithResponseSchema("GET", "/client/license/status", "获取授权状态", "获取当前登录用户的授权、余额、设备、解绑和按心跳新鲜度统计的会话汇总状态", true, []gin.H{}, `{"code":100,"data":{"authorized":true,"expired":false,"user":{"user_id":"U10001","username":"test","email":"test@example.com","phone":"13800000000","vip_level":1,"status":"active","created_at":"2026-01-01T08:00:00Z","last_login_at":"2026-04-21T10:00:00Z","last_login_ip":"127.0.0.1","login_count":12},"balance":{"billing_mode":"time","balance_time":43200,"balance_points":100,"allow_expired_login":false,"renew_recommended":false},"device":{"bind_enabled":true,"device_id":"DEVICE001","unbind_quota":2,"unbind_count_today":1,"max_unbinds_daily":3,"last_unbind_at":"2026-04-21T09:00:00Z","allow_multi_instance":false,"allow_multi_device":false,"max_instances":1,"max_devices":1},"unbind":{"free_quota_available":true,"balance_available":true,"card_available":true,"cost_time":60,"cost_points":10},"session":{"current":{"session_id":"S10001","device_id":"DEVICE001","device_info":"Windows 11","ip":"127.0.0.1","status":"active","last_heartbeat_at":"2026-04-21T10:00:00Z","is_online":true},"online_count":1,"heartbeat_interval":60},"server_time":1776736800}}`, []gin.H{
+				clientEndpointWithResponseSchema("GET", "/client/license/status", "获取授权状态", "获取当前登录用户的授权、余额、设备、解绑和按心跳新鲜度统计的会话汇总状态", true, []gin.H{}, `{"code":100,"data":{"authorized":true,"expired":false,"user":{"user_id":"U10001","username":"test","email":"test@example.com","phone":"13800000000","vip_level":1,"status":"active","is_permanent":false,"is_unlimited_points":false,"created_at":"2026-01-01T08:00:00Z","last_login_at":"2026-04-21T10:00:00Z","last_login_ip":"127.0.0.1","login_count":12},"balance":{"billing_mode":"time","balance_time":43200,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"allow_expired_login":false,"renew_recommended":false},"device":{"bind_enabled":true,"device_id":"DEVICE001","unbind_quota":2,"unbind_count_today":1,"max_unbinds_daily":3,"last_unbind_at":"2026-04-21T09:00:00Z","allow_multi_instance":false,"allow_multi_device":false,"max_instances":1,"max_devices":1},"unbind":{"free_quota_available":true,"balance_available":true,"card_available":true,"cost_time":60,"cost_points":10},"session":{"current":{"session_id":"S10001","device_id":"DEVICE001","device_info":"Windows 11","ip":"127.0.0.1","status":"active","last_heartbeat_at":"2026-04-21T10:00:00Z","is_online":true},"online_count":1,"heartbeat_interval":60},"server_time":1776736800}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("authorized", "boolean", true),
@@ -1806,6 +1831,8 @@ func BuildApiDocs() gin.H {
 							schemaField("phone", "string", true),
 							schemaField("vip_level", "number", true),
 							schemaField("status", "string", true),
+							schemaField("is_permanent", "boolean", true),
+							schemaField("is_unlimited_points", "boolean", true),
 							schemaField("created_at", "string", true),
 							schemaField("last_login_at", "string", true),
 							schemaField("last_login_ip", "string", true),
@@ -1815,6 +1842,8 @@ func BuildApiDocs() gin.H {
 							schemaField("billing_mode", "string", true),
 							schemaField("balance_time", "number", true),
 							schemaField("balance_points", "number", true),
+							schemaField("is_permanent", "boolean", true),
+							schemaField("is_unlimited_points", "boolean", true),
 							schemaField("allow_expired_login", "boolean", true),
 							schemaField("renew_recommended", "boolean", true),
 						),
@@ -1868,7 +1897,7 @@ func BuildApiDocs() gin.H {
 					{"name": "action", "type": "string", "required": false, "desc": "授权动作，支持 run/feature，默认 run"},
 					{"name": "feature_code", "type": "string", "required": false, "desc": "功能标识，action=feature 时必填"},
 					{"name": "quantity", "type": "number", "required": false, "desc": "功能调用数量，默认 1"},
-				}, `{"code":100,"message":"ok","data":{"allowed":true,"reason":"allowed","message":"允许访问","action":"run","billing_mode":"time","balance_time":30,"balance_points":100,"session_status":"online","feature_code":"","quantity":1,"server_time":1776736800}}`, []gin.H{
+				}, `{"code":100,"message":"ok","data":{"allowed":true,"reason":"allowed","message":"允许访问","action":"run","billing_mode":"time","balance_time":30,"balance_points":100,"is_permanent":false,"is_unlimited_points":false,"session_status":"online","feature_code":"","quantity":1,"server_time":1776736800}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -1879,6 +1908,8 @@ func BuildApiDocs() gin.H {
 						schemaField("billing_mode", "string", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("session_status", "string", true),
 						schemaField("feature_code", "string", true),
 						schemaField("quantity", "number", true),
@@ -1932,12 +1963,14 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"username":"test","status":"active"}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"username":"test","status":"active","is_permanent":false,"is_unlimited_points":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("username", "string", true),
 						schemaField("status", "string", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 					),
 				}, addClientAccountQueryResponseDescriptions),
 				clientEndpointWithResponseSchema("POST", "/client/card/check", "卡密状态预检", "登录、充值或换绑前检查卡密用途、状态和下一步动作；卡密面值需登录后获取", false, []gin.H{
@@ -1945,7 +1978,7 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "当前设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false}}`, []gin.H{
+				}, `{"code":100,"data":{"exists":true,"usable":true,"reason":"","status_text":"充值卡可用","next_action":"recharge","code":"ABCD****1234","type":"time","usage_type":"recharge","status":"unused","is_permanent":false,"is_unlimited_points":false,"can_login":false,"can_recharge":true,"can_unbind":false,"bound_user":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("exists", "boolean", true),
@@ -1957,6 +1990,8 @@ func BuildApiDocs() gin.H {
 						schemaField("type", "string", false),
 						schemaField("usage_type", "string", false),
 						schemaField("status", "string", false),
+						schemaField("is_permanent", "boolean", false),
+						schemaField("is_unlimited_points", "boolean", false),
 						schemaField("can_login", "boolean", false),
 						schemaField("can_recharge", "boolean", false),
 						schemaField("can_unbind", "boolean", false),
@@ -1968,13 +2003,15 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"查询成功","data":{"code":"ABCD****1234","type":"month","status":"unused"}}`, []gin.H{
+				}, `{"code":100,"message":"查询成功","data":{"code":"ABCD****1234","type":"month","status":"unused","is_permanent":false,"is_unlimited_points":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("code", "string", true),
 						schemaField("type", "string", true),
 						schemaField("status", "string", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 					),
 				}, addClientCardQueryResponseDescriptions),
 				endpointWithSchema("POST", "/client/device/switch/check", "设备换绑检查", "登录前检查当前账号或已绑定卡密是否可以切换到新设备", false, []gin.H{
@@ -2022,7 +2059,7 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"data":{"can_recharge":true,"reason":"","message":"充值卡可用","card_id":"CARD001","code":"ABCD****1234","type":"time","usage_type":"single","status":"unused","added_time":43200,"added_points":0,"before_time":1200,"before_points":100,"after_time":44400,"after_points":100,"expires_at":"2026-05-01T08:00:00Z","confirm_api":"/client/recharge"}}`, []gin.H{
+				}, `{"code":100,"data":{"can_recharge":true,"reason":"","message":"充值卡可用","card_id":"CARD001","code":"ABCD****1234","type":"time","usage_type":"single","status":"unused","added_time":43200,"added_points":0,"is_permanent":false,"is_unlimited_points":false,"before_time":1200,"before_points":100,"after_time":44400,"after_points":100,"expires_at":"2026-05-01T08:00:00Z","confirm_api":"/client/recharge"}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("data", "object", true,
 						schemaField("can_recharge", "boolean", true),
@@ -2035,6 +2072,8 @@ func BuildApiDocs() gin.H {
 						schemaField("status", "string", true),
 						schemaField("added_time", "number", true),
 						schemaField("added_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("before_time", "number", true),
 						schemaField("before_points", "number", true),
 						schemaField("after_time", "number", true),
@@ -2048,7 +2087,7 @@ func BuildApiDocs() gin.H {
 					{"name": "device_id", "type": "string", "required": false, "desc": "设备唯一标识"},
 					{"name": "device_info", "type": "string", "required": false, "desc": "设备描述信息"},
 					{"name": "client_version", "type": "string", "required": false, "desc": "客户端版本号"},
-				}, `{"code":100,"message":"充值成功","data":{"added_time":30,"added_points":0,"balance_time":60,"balance_points":100}}`, []gin.H{
+				}, `{"code":100,"message":"充值成功","data":{"added_time":30,"added_points":0,"balance_time":60,"balance_points":100,"is_permanent":false,"is_unlimited_points":false}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
@@ -2056,6 +2095,8 @@ func BuildApiDocs() gin.H {
 						schemaField("added_points", "number", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 					),
 				}),
 				endpointWithSchema("POST", "/client/unbind", "解绑设备", "解绑当前登录设备并关闭当前账号的在线会话", true, []gin.H{}, `{"code":100,"message":"解绑成功"}`, []gin.H{
@@ -2065,13 +2106,15 @@ func BuildApiDocs() gin.H {
 				endpointWithSchema("POST", "/client/deduct", "扣减点数", "扣减当前用户点数，适用于计次授权", true, []gin.H{
 					{"name": "points", "type": "number", "required": true, "desc": "扣减点数"},
 					{"name": "reason", "type": "string", "required": false, "desc": "扣点原因"},
-				}, `{"code":100,"message":"扣点成功","data":{"deducted":10,"balance_time":30,"balance_points":90,"heartbeat_interval":60}}`, []gin.H{
+				}, `{"code":100,"message":"扣点成功","data":{"deducted":10,"balance_time":30,"balance_points":90,"is_permanent":false,"is_unlimited_points":false,"heartbeat_interval":60}}`, []gin.H{
 					schemaField("code", "number", true),
 					schemaField("message", "string", true),
 					schemaField("data", "object", true,
 						schemaField("deducted", "number", true),
 						schemaField("balance_time", "number", true),
 						schemaField("balance_points", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
 						schemaField("heartbeat_interval", "number", true),
 					),
 				}),
@@ -2442,9 +2485,9 @@ func BuildApiDocs() gin.H {
 			"name": "管理端商品",
 			"desc": "管理后台 `/api/v1/market/products` 的真实接口，用于维护销售商品",
 			"endpoints": []gin.H{
-				endpoint("GET", "/api/v1/market/products", "获取商品列表", "按应用、状态、商品类型和关键字检索商品", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, typeQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}]}`),
+				endpoint("GET", "/api/v1/market/products", "获取商品列表", "按应用、状态、商品类型和关键字检索商品", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, typeQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}]}`),
 				endpoint("GET", "/api/v1/market/products/stats", "获取商品统计", "返回商品总数、启用数、停用数和售罄数", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":12,"active":8,"inactive":2,"soldout":2}`),
-				endpoint("GET", "/api/v1/market/products/:id", "获取单个商品", "根据商品 ID 获取商品详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
+				endpoint("GET", "/api/v1/market/products/:id", "获取单个商品", "根据商品 ID 获取商品详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("POST", "/api/v1/market/products", "创建商品", "创建销售商品，未传 status 时默认 active，stock=0 时会按无限库存处理为 -1", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "name", "type": "string", "required": true, "desc": "商品名称"},
@@ -2454,11 +2497,13 @@ func BuildApiDocs() gin.H {
 					{"name": "original_price", "type": "number", "required": false, "desc": "原价"},
 					{"name": "time_value", "type": "number", "required": false, "desc": "购买后增加的时长"},
 					{"name": "points_value", "type": "number", "required": false, "desc": "购买后增加的点数"},
+					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅时长卡可为 true；为 true 时保存永久权益并将时长归零"},
+					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零"},
 					{"name": "stock", "type": "number", "required": false, "desc": "库存，-1 表示无限"},
 					{"name": "status", "type": "string", "required": false, "desc": "状态，支持 active/inactive/soldout"},
 					{"name": "sort_order", "type": "number", "required": false, "desc": "排序值"},
 					{"name": "limit_per_user", "type": "number", "required": false, "desc": "单用户限购次数，0 表示不限"},
-				}), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"stock":-1,"sold":0,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
+				}), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":0,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("PUT", "/api/v1/market/products/:id", "更新商品", "局部更新商品字段", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "name", "type": "string", "required": false, "desc": "新的商品名称"},
 					{"name": "description", "type": "string", "required": false, "desc": "新的商品说明"},
@@ -2467,11 +2512,13 @@ func BuildApiDocs() gin.H {
 					{"name": "original_price", "type": "number", "required": false, "desc": "新的原价"},
 					{"name": "time_value", "type": "number", "required": false, "desc": "新的时长值"},
 					{"name": "points_value", "type": "number", "required": false, "desc": "新的点数值"},
+					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅时长卡可为 true；为 true 时保存永久权益并将时长归零"},
+					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零"},
 					{"name": "stock", "type": "number", "required": false, "desc": "新的库存"},
 					{"name": "status", "type": "string", "required": false, "desc": "新的状态"},
 					{"name": "sort_order", "type": "number", "required": false, "desc": "新的排序值"},
 					{"name": "limit_per_user", "type": "number", "required": false, "desc": "新的限购次数"},
-				}), `{"id":"prod_001","app_id":"app_001","name":"季卡","description":"90 天时长商品","type":"time","price":88,"original_price":128,"time_value":90,"points_value":0,"stock":-1,"sold":18,"status":"active","sort_order":5,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z"}`),
+				}), `{"id":"prod_001","app_id":"app_001","name":"季卡","description":"90 天时长商品","type":"time","price":88,"original_price":128,"time_value":90,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":5,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z"}`),
 				endpoint("PUT", "/api/v1/market/products/:id/status", "更新商品状态", "仅更新商品状态字段", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，支持 active/inactive/soldout"},
 				}), `{"message":"状态更新成功"}`),
@@ -2483,9 +2530,9 @@ func BuildApiDocs() gin.H {
 			"name": "管理端订单",
 			"desc": "管理后台 `/api/v1/market/orders` 的真实接口，用于订单查询、非退款状态流转、退款申请、人工对账和手动发货",
 			"endpoints": []gin.H{
-				endpoint("GET", "/api/v1/market/orders", "获取订单列表", "按应用、状态、支付方式、关键字和日期范围检索订单", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, paymentMethodQueryParam, keywordQueryParam, dateRangeQueryParams, pagingQueryParams), `{"total":1,"items":[{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"paid","paid_at":"2026-04-21T10:05:00Z","delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z"}]}`),
+				endpoint("GET", "/api/v1/market/orders", "获取订单列表", "按应用、状态、支付方式、关键字和日期范围检索订单", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, paymentMethodQueryParam, keywordQueryParam, dateRangeQueryParams, pagingQueryParams), `{"total":1,"items":[{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"paid","paid_at":"2026-04-21T10:05:00Z","delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z"}]}`),
 				endpoint("GET", "/api/v1/market/orders/stats", "获取订单统计", "返回订单状态分布以及累计/今日金额统计", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":32,"pending":4,"paid":6,"completed":18,"refunded":2,"cancelled":2,"total_amount":12880,"today_amount":880,"today_count":6}`),
-				endpoint("GET", "/api/v1/market/orders/:id", "获取单个订单", "根据订单 ID 获取订单详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"paid","paid_at":"2026-04-21T10:05:00Z","delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z"}`),
+				endpoint("GET", "/api/v1/market/orders/:id", "获取单个订单", "根据订单 ID 获取订单详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"paid","paid_at":"2026-04-21T10:05:00Z","delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:05:00Z"}`),
 				endpoint("POST", "/api/v1/market/orders", "创建订单", "管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "user_id", "type": "string", "required": false, "desc": "关联用户 ID"},
@@ -2495,6 +2542,8 @@ func BuildApiDocs() gin.H {
 					{"name": "product_type", "type": "string", "required": false, "desc": "商品类型"},
 					{"name": "time_value", "type": "number", "required": false, "desc": "时长值"},
 					{"name": "points_value", "type": "number", "required": false, "desc": "点数值"},
+					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅未关联商品的时长订单可为 true；关联商品时以商品快照为准"},
+					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅未关联商品的点数订单可为 true；关联商品时以商品快照为准并将点数归零"},
 					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
 					{"name": "unit_price", "type": "number", "required": false, "desc": "单价"},
 					{"name": "total_amount", "type": "number", "required": false, "desc": "总价，默认按单价乘数量"},
@@ -2502,7 +2551,7 @@ func BuildApiDocs() gin.H {
 					{"name": "status", "type": "string", "required": false, "desc": "只能为 pending；省略时默认为 pending，不能在创建时写入付款、发货、完成或退款状态"},
 					{"name": "source", "type": "string", "required": false, "desc": "来源，默认 admin"},
 					{"name": "remark", "type": "string", "required": false, "desc": "订单备注"},
-				}), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"","status":"pending","paid_at":null,"delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
+				}), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"","status":"pending","paid_at":null,"delivered_at":null,"completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"admin","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("PUT", "/api/v1/market/orders/:id/status", "更新订单状态", "按后端允许的非退款状态流转更新订单状态；退款相关状态必须使用退款工作流", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，如 paid/delivered/completed/cancelled；不支持 refunding/refunded/refund_failed"},
 					{"name": "admin_remark", "type": "string", "required": false, "desc": "管理员备注"},

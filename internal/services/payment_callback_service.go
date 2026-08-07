@@ -162,6 +162,9 @@ func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.
 
 func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, notification *payment.PaymentNotification, autoDeliver bool) {
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	if autoDeliver && order.Status == models.OrderStatusDelivered && order.UserID != "" {
+		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
+	}
 
 	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
 		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)
@@ -359,11 +362,27 @@ func (s *PaymentCallbackService) rechargeUserFromOrder(tx *gorm.DB, order *model
 	beforePoints := user.BalancePoints
 	afterTime := beforeTime + order.TimeValue
 	afterPoints := beforePoints + order.PointsValue
+	if _, _, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue); err != nil {
+		return err
+	}
 
-	if err := tx.Model(&user).Updates(map[string]interface{}{
+	updates := map[string]interface{}{
 		"balance_time":   gorm.Expr("balance_time + ?", order.TimeValue),
 		"balance_points": gorm.Expr("balance_points + ?", order.PointsValue),
-	}).Error; err != nil {
+	}
+	if order.IsPermanent {
+		updates["is_permanent"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	}
+	if order.IsUnlimitedPoints {
+		updates["is_unlimited_points"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	}
+	if err := tx.Model(&user).Updates(updates).Error; err != nil {
 		return err
 	}
 

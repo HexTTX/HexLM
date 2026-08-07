@@ -59,7 +59,7 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
 	require.NoError(t, db.Create(&[]models.App{
-		{AppID: "shop-active", UserID: "owner-shop", Name: "Shop Active", Status: "active", MarketEnabled: true},
+		{AppID: "shop-active", UserID: "owner-shop", Name: "Shop Active", Icon: "data:image/svg+xml;base64,shop-icon", Status: "active", MarketEnabled: true},
 		{AppID: "shop-disabled", UserID: "owner-shop", Name: "Shop Disabled", Status: "active", MarketEnabled: false},
 	}).Error)
 	require.NoError(t, db.Create(&[]models.ShopLink{
@@ -68,7 +68,7 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	}).Error)
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "shop-disabled").Update("market_enabled", false).Error)
 	require.NoError(t, db.Create(&[]models.Product{
-		{ProductID: "product-visible", AppID: "shop-active", Name: "Visible", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive},
+		{ProductID: "product-visible", AppID: "shop-active", Name: "Visible", Type: models.ProductTypeTime, Price: 10, IsPermanent: true, Status: models.ProductStatusActive},
 		{ProductID: "product-hidden", AppID: "shop-active", Name: "Hidden", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusInactive},
 	}).Error)
 	require.NoError(t, db.Create(&[]models.PaymentChannel{
@@ -85,9 +85,11 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	productsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?shop_key=shop-a001", nil, nil)
 	require.Equal(t, http.StatusOK, productsResp.Code)
 	productsBody := decodeJSONBody(t, productsResp)
+	require.Equal(t, "data:image/svg+xml;base64,shop-icon", productsBody["app_icon"])
 	products := productsBody["products"].([]any)
 	require.Len(t, products, 1)
 	require.Equal(t, "product-visible", products[0].(map[string]any)["id"])
+	require.Equal(t, true, products[0].(map[string]any)["is_permanent"])
 
 	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001", nil, nil)
 	require.Equal(t, http.StatusOK, channelsResp.Code)

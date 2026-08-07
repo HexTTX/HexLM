@@ -929,12 +929,17 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 		tx.Rollback()
 		return nil, err
 	}
-	if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, operation.OperationID); err != nil {
-		tx.Rollback()
-		return nil, err
+	if !mutation.UnlimitedPoints {
+		if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, operation.OperationID); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
 	}
 
 	operation.Status = models.BillingOperationStatusSuccess
+	if mutation.UnlimitedPoints {
+		operation.Amount = 0
+	}
 	operation.BalanceTime = mutation.AfterTime
 	operation.BalancePoints = mutation.AfterPoints
 	if err := tx.Save(&operation).Error; err != nil {
@@ -949,10 +954,11 @@ func (s *SessionService) DeductPointsIdempotent(user *models.LicenseUser, points
 	if cachedUser := refreshSessionAuthUserCache(s.db, user.AppID, user.UserID); cachedUser != nil {
 		user.BalanceTime = cachedUser.BalanceTime
 		user.BalancePoints = cachedUser.BalancePoints
+		user.IsUnlimitedPoints = cachedUser.IsUnlimitedPoints
 		user.Status = cachedUser.Status
 	}
 	return &DeductPointsResult{
-		Deducted:      points,
+		Deducted:      operation.Amount,
 		BalancePoints: mutation.AfterPoints,
 	}, nil
 }
@@ -974,9 +980,11 @@ func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) 
 		tx.Rollback()
 		return nil, err
 	}
-	if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, ""); err != nil {
-		tx.Rollback()
-		return nil, err
+	if !mutation.UnlimitedPoints {
+		if err := s.createDeductPointsBalanceLog(tx, user, mutation, points, ""); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
 	}
 	if err := tx.Commit().Error; err != nil {
 		return nil, err
@@ -985,11 +993,17 @@ func (s *SessionService) deductPointsOnce(user *models.LicenseUser, points int) 
 	if cachedUser := refreshSessionAuthUserCache(s.db, user.AppID, user.UserID); cachedUser != nil {
 		user.BalanceTime = cachedUser.BalanceTime
 		user.BalancePoints = cachedUser.BalancePoints
+		user.IsUnlimitedPoints = cachedUser.IsUnlimitedPoints
 		user.Status = cachedUser.Status
 	}
 
+	deducted := points
+	if mutation.UnlimitedPoints {
+		deducted = 0
+	}
+
 	return &DeductPointsResult{
-		Deducted:      points,
+		Deducted:      deducted,
 		BalancePoints: mutation.AfterPoints,
 	}, nil
 }
@@ -1096,7 +1110,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	}
 
 	if app.UnbindCost > 0 {
-		if app.BillingMode == "points" {
+		if app.BillingMode == "points" && !lockedUser.IsUnlimitedPoints {
 			updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
 			userUpdate = userUpdate.Where("balance_points >= ?", app.UnbindCost)
 		} else {
@@ -1382,7 +1396,7 @@ func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwit
 		if persistence.app.UnbindCostTime > 0 {
 			userUpdate = userUpdate.Where("balance_time >= ?", persistence.app.UnbindCostTime)
 		}
-		if persistence.app.UnbindCost > 0 {
+		if persistence.app.UnbindCost > 0 && !persistence.user.IsUnlimitedPoints {
 			userUpdate = userUpdate.Where("balance_points >= ?", persistence.app.UnbindCost)
 		}
 	}
@@ -1472,7 +1486,7 @@ func (s *SessionService) prepareDeviceSwitchBalanceCharge(app *models.App, user 
 		charge.balanceTimeValue = user.BalanceTime - app.UnbindCostTime
 		charge.cost += app.UnbindCostTime
 	}
-	if app.UnbindCost > 0 {
+	if app.UnbindCost > 0 && !user.IsUnlimitedPoints {
 		charge.updates["balance_points"] = gorm.Expr("balance_points - ?", app.UnbindCost)
 		charge.balancePointsValue = user.BalancePoints - app.UnbindCost
 		charge.cost += app.UnbindCost
@@ -1649,7 +1663,7 @@ func (s *SessionService) deviceSwitchBalanceEnough(app *models.App, user *models
 	if app.UnbindCostTime > 0 && user.BalanceTime < app.UnbindCostTime {
 		return false
 	}
-	if app.UnbindCost > 0 && user.BalancePoints < app.UnbindCost {
+	if app.UnbindCost > 0 && !user.IsUnlimitedPoints && user.BalancePoints < app.UnbindCost {
 		return false
 	}
 	return true

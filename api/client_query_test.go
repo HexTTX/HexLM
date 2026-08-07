@@ -73,6 +73,7 @@ func setupClientQueryTestEnv(t *testing.T) (*gorm.DB, models.App, models.License
 		Status:      models.CardStatusUnused,
 		TimeValue:   60,
 		PointsValue: 7,
+		IsPermanent: true,
 	}
 	require.NoError(t, db.Create(&card).Error)
 
@@ -125,6 +126,8 @@ func TestClientQueryAccountReturnsAccountAndWritesSuccessLog(t *testing.T) {
 	require.Equal(t, "查询成功", body["message"])
 	data := body["data"].(map[string]any)
 	require.Equal(t, user.Username, data["username"])
+	require.Equal(t, user.IsPermanent, data["is_permanent"])
+	require.Equal(t, user.IsUnlimitedPoints, data["is_unlimited_points"])
 	// 公开查询不应泄漏余额与等级字段，需登录后获取
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
@@ -156,6 +159,8 @@ func TestClientCardCheckReportsRechargeAction(t *testing.T) {
 	require.Equal(t, true, data["usable"])
 	require.Equal(t, true, data["can_recharge"])
 	require.Equal(t, false, data["can_login"])
+	require.Equal(t, card.IsPermanent, data["is_permanent"])
+	require.Equal(t, card.IsUnlimitedPoints, data["is_unlimited_points"])
 	require.Equal(t, "recharge", data["next_action"])
 	// 公开 check 不应泄漏卡密面值
 	require.NotContains(t, data, "balance_time")
@@ -185,6 +190,8 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	require.Equal(t, "查询成功", body["message"])
 	data := body["data"].(map[string]any)
 	require.Equal(t, "QUER****1234", data["code"])
+	require.Equal(t, card.IsPermanent, data["is_permanent"])
+	require.Equal(t, card.IsUnlimitedPoints, data["is_unlimited_points"])
 	// 公开查询不应泄漏卡密面值，需登录后获取
 	require.NotContains(t, data, "balance_time")
 	require.NotContains(t, data, "balance_points")
@@ -241,5 +248,7 @@ func TestClientQueryCardCachedResponseDoesNotExposeInternalID(t *testing.T) {
 		require.NotContains(t, data, "created_at")
 		require.NotContains(t, data, "expires_at")
 		require.Equal(t, "QUER****1234", data["code"])
+		require.Equal(t, card.IsPermanent, data["is_permanent"])
+		require.Equal(t, card.IsUnlimitedPoints, data["is_unlimited_points"])
 	}
 }

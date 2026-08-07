@@ -18,6 +18,8 @@ export interface Product {
     original_price: number;
     time_value: number;
     points_value: number;
+    is_permanent?: boolean;
+    is_unlimited_points?: boolean;
     stock: number;
     sold: number;
     status: ProductStatus;

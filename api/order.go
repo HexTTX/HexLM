@@ -185,21 +185,23 @@ func GetOrder(c *gin.Context) {
 
 // CreateOrderRequest 创建订单请求（管理员手动创建）
 type CreateOrderRequest struct {
-	AppID         string  `json:"app_id" binding:"required"`
-	UserID        string  `json:"user_id"`
-	Username      string  `json:"username"`
-	ProductID     string  `json:"product_id"`
-	ProductName   string  `json:"product_name"`
-	ProductType   string  `json:"product_type"`
-	TimeValue     int     `json:"time_value"`
-	PointsValue   int     `json:"points_value"`
-	Quantity      float64 `json:"quantity"`
-	UnitPrice     float64 `json:"unit_price"`
-	TotalAmount   float64 `json:"total_amount"`
-	PaymentMethod string  `json:"payment_method"`
-	Status        string  `json:"status"`
-	Source        string  `json:"source"`
-	Remark        string  `json:"remark"`
+	AppID             string  `json:"app_id" binding:"required"`
+	UserID            string  `json:"user_id"`
+	Username          string  `json:"username"`
+	ProductID         string  `json:"product_id"`
+	ProductName       string  `json:"product_name"`
+	ProductType       string  `json:"product_type"`
+	TimeValue         int     `json:"time_value"`
+	PointsValue       int     `json:"points_value"`
+	IsPermanent       bool    `json:"is_permanent"`
+	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	Quantity          float64 `json:"quantity"`
+	UnitPrice         float64 `json:"unit_price"`
+	TotalAmount       float64 `json:"total_amount"`
+	PaymentMethod     string  `json:"payment_method"`
+	Status            string  `json:"status"`
+	Source            string  `json:"source"`
+	Remark            string  `json:"remark"`
 }
 
 // CreateOrder 创建订单（管理员手动）
@@ -251,9 +253,23 @@ func CreateOrder(c *gin.Context) {
 		if req.PointsValue == 0 {
 			req.PointsValue = product.PointsValue
 		}
+		req.IsPermanent = product.IsPermanent
+		req.IsUnlimitedPoints = product.IsUnlimitedPoints
+		if product.IsPermanent || product.IsUnlimitedPoints {
+			// 特殊权益必须完整使用商品快照，不能被手工订单请求改写为有限权益。
+			req.ProductName = product.Name
+			req.ProductType = product.Type
+			req.TimeValue = product.TimeValue
+			req.PointsValue = product.PointsValue
+		}
 		if req.UnitPrice == 0 {
 			req.UnitPrice = product.Price
 		}
+	}
+
+	if req.TimeValue, req.PointsValue, err = services.NormalizeProductEntitlements(req.ProductType, req.IsPermanent, req.IsUnlimitedPoints, req.TimeValue, req.PointsValue); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	// 如果指定了用户 ID，获取用户名
@@ -292,22 +308,24 @@ func CreateOrder(c *gin.Context) {
 	}
 
 	order := models.Order{
-		AppID:         req.AppID,
-		UserID:        req.UserID,
-		Username:      req.Username,
-		ProductID:     req.ProductID,
-		ProductName:   req.ProductName,
-		ProductType:   req.ProductType,
-		TimeValue:     req.TimeValue,
-		PointsValue:   req.PointsValue,
-		Quantity:      quantity,
-		UnitPrice:     req.UnitPrice,
-		TotalAmount:   totalAmount,
-		PaymentMethod: req.PaymentMethod,
-		Status:        status,
-		Source:        source,
-		Remark:        req.Remark,
-		IP:            c.ClientIP(),
+		AppID:             req.AppID,
+		UserID:            req.UserID,
+		Username:          req.Username,
+		ProductID:         req.ProductID,
+		ProductName:       req.ProductName,
+		ProductType:       req.ProductType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		Quantity:          quantity,
+		UnitPrice:         req.UnitPrice,
+		TotalAmount:       totalAmount,
+		PaymentMethod:     req.PaymentMethod,
+		Status:            status,
+		Source:            source,
+		Remark:            req.Remark,
+		IP:                c.ClientIP(),
 	}
 
 	if err := orderService.CreateOrder(&order); err != nil {

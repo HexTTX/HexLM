@@ -134,6 +134,13 @@ describe('UserDetailDialog', () => {
     expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
   })
 
+  it('shows the permanent entitlement instead of a zero time balance', () => {
+    const wrapper = mountDetailDialog({ user: { ...user, balance_time: 0, is_permanent: true } })
+
+    expect(wrapper.text()).toContain('永久')
+    expect(wrapper.text()).not.toContain('暂无时长')
+  })
+
   it('emits edit-form updates and save action', async () => {
     const wrapper = mountDetailDialog({ isEditMode: true })
     const inputs = wrapper.findAll('input')

@@ -30,6 +30,8 @@ export interface LicenseUser {
     vip_level: number;
     balance_time: number; // 剩余时间(分钟)
     balance_points: number;
+    is_permanent?: boolean;
+    is_unlimited_points?: boolean;
     device_id?: string;
     unbind_quota: number;
     unbind_count_today: number;

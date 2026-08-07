@@ -195,19 +195,23 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 			}
 
 			order = models.SupplyOrder{
-				OrderNo:     GenerateSupplyOrderNoForService(),
-				UserID:      agent.UserID,
-				AppID:       req.AppID,
-				AgentID:     agent.AgentID,
-				AgentName:   agent.Name,
-				ProductID:   product.ProductID,
-				ProductName: product.Name,
-				ProductType: product.Type,
-				Quantity:    req.Quantity,
-				UnitPrice:   unitPrice,
-				TotalPrice:  totalPrice,
-				Status:      models.SupplyOrderStatusPending,
-				Remark:      req.Remark,
+				OrderNo:           GenerateSupplyOrderNoForService(),
+				UserID:            agent.UserID,
+				AppID:             req.AppID,
+				AgentID:           agent.AgentID,
+				AgentName:         agent.Name,
+				ProductID:         product.ProductID,
+				ProductName:       product.Name,
+				ProductType:       product.Type,
+				TimeValue:         product.TimeValue,
+				PointsValue:       product.PointsValue,
+				IsPermanent:       product.IsPermanent,
+				IsUnlimitedPoints: product.IsUnlimitedPoints,
+				Quantity:          req.Quantity,
+				UnitPrice:         unitPrice,
+				TotalPrice:        totalPrice,
+				Status:            models.SupplyOrderStatusPending,
+				Remark:            req.Remark,
 			}
 			if err := tx.Create(&order).Error; err != nil {
 				return err

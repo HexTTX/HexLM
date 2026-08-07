@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -101,18 +102,20 @@ func GetProduct(c *gin.Context) {
 
 // CreateProductRequest 创建商品请求
 type CreateProductRequest struct {
-	AppID         string  `json:"app_id" binding:"required"`
-	Name          string  `json:"name" binding:"required"`
-	Description   string  `json:"description"`
-	Type          string  `json:"type" binding:"required"`
-	Price         float64 `json:"price" binding:"gte=0"`
-	OriginalPrice float64 `json:"original_price"`
-	TimeValue     int     `json:"time_value"`
-	PointsValue   int     `json:"points_value"`
-	Stock         int     `json:"stock"`
-	Status        string  `json:"status"`
-	SortOrder     int     `json:"sort_order"`
-	LimitPerUser  int     `json:"limit_per_user"`
+	AppID             string  `json:"app_id" binding:"required"`
+	Name              string  `json:"name" binding:"required"`
+	Description       string  `json:"description"`
+	Type              string  `json:"type" binding:"required"`
+	Price             float64 `json:"price" binding:"gte=0"`
+	OriginalPrice     float64 `json:"original_price"`
+	TimeValue         int     `json:"time_value"`
+	PointsValue       int     `json:"points_value"`
+	IsPermanent       bool    `json:"is_permanent"`
+	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	Stock             int     `json:"stock"`
+	Status            string  `json:"status"`
+	SortOrder         int     `json:"sort_order"`
+	LimitPerUser      int     `json:"limit_per_user"`
 }
 
 // CreateProduct 创建商品
@@ -131,20 +134,28 @@ func CreateProduct(c *gin.Context) {
 
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.CreateProduct(services.AdminProductCreateInput{
-		AppID:         req.AppID,
-		Name:          req.Name,
-		Description:   req.Description,
-		Type:          req.Type,
-		Price:         req.Price,
-		OriginalPrice: req.OriginalPrice,
-		TimeValue:     req.TimeValue,
-		PointsValue:   req.PointsValue,
-		Stock:         req.Stock,
-		Status:        req.Status,
-		SortOrder:     req.SortOrder,
-		LimitPerUser:  req.LimitPerUser,
+		AppID:             req.AppID,
+		Name:              req.Name,
+		Description:       req.Description,
+		Type:              req.Type,
+		Price:             req.Price,
+		OriginalPrice:     req.OriginalPrice,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		Stock:             req.Stock,
+		Status:            req.Status,
+		SortOrder:         req.SortOrder,
+		LimitPerUser:      req.LimitPerUser,
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
+			errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
+			errors.Is(err, services.ErrEntitlementKindsConflict) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -161,17 +172,19 @@ func CreateProduct(c *gin.Context) {
 
 // UpdateProductRequest 更新商品请求
 type UpdateProductRequest struct {
-	Name          *string  `json:"name"`
-	Description   *string  `json:"description"`
-	Type          *string  `json:"type"`
-	Price         *float64 `json:"price"`
-	OriginalPrice *float64 `json:"original_price"`
-	TimeValue     *int     `json:"time_value"`
-	PointsValue   *int     `json:"points_value"`
-	Stock         *int     `json:"stock"`
-	Status        *string  `json:"status"`
-	SortOrder     *int     `json:"sort_order"`
-	LimitPerUser  *int     `json:"limit_per_user"`
+	Name              *string  `json:"name"`
+	Description       *string  `json:"description"`
+	Type              *string  `json:"type"`
+	Price             *float64 `json:"price"`
+	OriginalPrice     *float64 `json:"original_price"`
+	TimeValue         *int     `json:"time_value"`
+	PointsValue       *int     `json:"points_value"`
+	IsPermanent       *bool    `json:"is_permanent"`
+	IsUnlimitedPoints *bool    `json:"is_unlimited_points"`
+	Stock             *int     `json:"stock"`
+	Status            *string  `json:"status"`
+	SortOrder         *int     `json:"sort_order"`
+	LimitPerUser      *int     `json:"limit_per_user"`
 }
 
 // UpdateProduct 更新商品
@@ -197,19 +210,27 @@ func UpdateProduct(c *gin.Context) {
 	}
 
 	updatedProduct, err := productService.UpdateProduct(product, services.AdminProductUpdateInput{
-		Name:          req.Name,
-		Description:   req.Description,
-		Type:          req.Type,
-		Price:         req.Price,
-		OriginalPrice: req.OriginalPrice,
-		TimeValue:     req.TimeValue,
-		PointsValue:   req.PointsValue,
-		Stock:         req.Stock,
-		Status:        req.Status,
-		SortOrder:     req.SortOrder,
-		LimitPerUser:  req.LimitPerUser,
+		Name:              req.Name,
+		Description:       req.Description,
+		Type:              req.Type,
+		Price:             req.Price,
+		OriginalPrice:     req.OriginalPrice,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		Stock:             req.Stock,
+		Status:            req.Status,
+		SortOrder:         req.SortOrder,
+		LimitPerUser:      req.LimitPerUser,
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
+			errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
+			errors.Is(err, services.ErrEntitlementKindsConflict) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
 		return
 	}

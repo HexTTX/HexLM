@@ -101,6 +101,16 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 func TestReviewFUL030SupplyDebitLogUsesOrderIdentifier(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
+	oldGenerate := GenerateSupplyOrderNoForService
+	orderNumber := 0
+	GenerateSupplyOrderNoForService = func() string {
+		orderNumber++
+		return fmt.Sprintf("SUP-FUL030-%02d", orderNumber)
+	}
+	t.Cleanup(func() {
+		GenerateSupplyOrderNoForService = oldGenerate
+	})
+
 	require.NoError(t, db.Create(&models.Agent{
 		AgentID:        "agent-ful030",
 		UserID:         "owner-ful030",
@@ -306,8 +316,8 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	service := NewAdminSupplyOrderService(db)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, Price: 100}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-PROCESS", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductID: "product-1", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 2, TotalPrice: 160, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, IsPermanent: true, Price: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-PROCESS", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductID: "product-1", ProductName: "Month", ProductType: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, IsPermanent: true, Quantity: 2, TotalPrice: 160, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-CODE-000001", "CARD-CODE-000002"}, now)
@@ -320,6 +330,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	require.Equal(t, "CARD-CODE-000001", storedCards[0].Code)
 	require.Equal(t, 30, storedCards[0].TimeValue)
 	require.Equal(t, 5, storedCards[0].PointsValue)
+	require.True(t, storedCards[0].IsPermanent)
 	require.Equal(t, "SUP-PROCESS", storedCards[0].BatchNo)
 
 	var auditRecords []models.AgentAuditRecord
@@ -341,6 +352,23 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	require.Equal(t, 160.0, agent.TotalSales)
 	require.Equal(t, 1, agent.TotalOrders)
 	require.NotNil(t, agent.LastActive)
+}
+
+func TestAdminSupplyOrderServiceProcessSupplyOrderKeepsUnlimitedPointsSnapshot(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-unlimited", UserID: "owner-unlimited", Name: "Unlimited Agent", Status: models.AgentStatusActive}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-UNLIMITED", UserID: "owner-unlimited", AppID: "app-unlimited", AgentID: "agent-unlimited", AgentName: "Unlimited Agent", ProductID: "product-unlimited", ProductName: "无上", ProductType: models.ProductTypePoints, IsUnlimitedPoints: true, Quantity: 1, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(order).Error)
+
+	_, err := service.ProcessSupplyOrder(order, []string{"UNLIMITED-CARD-001"}, now)
+	require.NoError(t, err)
+
+	var card models.Card
+	require.NoError(t, db.Where("code = ?", "UNLIMITED-CARD-001").First(&card).Error)
+	require.True(t, card.IsUnlimitedPoints)
+	require.Zero(t, card.PointsValue)
 }
 
 func TestFUL017AdminSupplyOrderServiceRejectsOversizedStoredOrderBeforeAllocation(t *testing.T) {

@@ -238,8 +238,10 @@ func ClientQueryAccount(c *gin.Context) {
 				"code":    100,
 				"message": "查询成功",
 				"data": gin.H{
-					"username": cachedUser.Username,
-					"status":   cachedUser.Status,
+					"username":            cachedUser.Username,
+					"status":              cachedUser.Status,
+					"is_permanent":        cachedUser.IsPermanent,
+					"is_unlimited_points": cachedUser.IsUnlimitedPoints,
 				},
 			})
 			return
@@ -286,8 +288,10 @@ func ClientQueryAccount(c *gin.Context) {
 		"code":    100,
 		"message": "查询成功",
 		"data": gin.H{
-			"username": user.Username,
-			"status":   user.Status,
+			"username":            user.Username,
+			"status":              user.Status,
+			"is_permanent":        user.IsPermanent,
+			"is_unlimited_points": user.IsUnlimitedPoints,
 		},
 	})
 }
@@ -378,19 +382,21 @@ func ClientCardCheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"code": 100,
 		"data": gin.H{
-			"exists":       true,
-			"usable":       usable || canLogin,
-			"reason":       reason,
-			"status_text":  statusText,
-			"next_action":  nextAction,
-			"code":         maskCardCode(card.Code),
-			"type":         card.Type,
-			"usage_type":   card.UsageType,
-			"status":       card.Status,
-			"can_login":    canLogin,
-			"can_recharge": canRecharge,
-			"can_unbind":   canUnbind,
-			"bound_user":   card.UsedBy != nil && *card.UsedBy != "",
+			"exists":              true,
+			"usable":              usable || canLogin,
+			"reason":              reason,
+			"status_text":         statusText,
+			"next_action":         nextAction,
+			"code":                maskCardCode(card.Code),
+			"type":                card.Type,
+			"usage_type":          card.UsageType,
+			"status":              card.Status,
+			"is_permanent":        card.IsPermanent,
+			"is_unlimited_points": card.IsUnlimitedPoints,
+			"can_login":           canLogin,
+			"can_recharge":        canRecharge,
+			"can_unbind":          canUnbind,
+			"bound_user":          card.UsedBy != nil && *card.UsedBy != "",
 		},
 	})
 }
@@ -474,9 +480,11 @@ func ClientQueryCard(c *gin.Context) {
 				"code":    100,
 				"message": "查询成功",
 				"data": gin.H{
-					"code":   maskCardCode(cachedCard.Code),
-					"type":   cachedCard.Type,
-					"status": cachedCard.Status,
+					"code":                maskCardCode(cachedCard.Code),
+					"type":                cachedCard.Type,
+					"status":              cachedCard.Status,
+					"is_permanent":        cachedCard.IsPermanent,
+					"is_unlimited_points": cachedCard.IsUnlimitedPoints,
 				},
 			})
 			return
@@ -523,9 +531,11 @@ func ClientQueryCard(c *gin.Context) {
 		"code":    100,
 		"message": "查询成功",
 		"data": gin.H{
-			"code":   maskCardCode(card.Code),
-			"type":   card.Type,
-			"status": card.Status,
+			"code":                maskCardCode(card.Code),
+			"type":                card.Type,
+			"status":              card.Status,
+			"is_permanent":        card.IsPermanent,
+			"is_unlimited_points": card.IsUnlimitedPoints,
 		},
 	})
 }

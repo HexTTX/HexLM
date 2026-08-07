@@ -65,6 +65,27 @@ func TestUsageSettlementServiceSettlesUnsettledTimeUsage(t *testing.T) {
 	require.Equal(t, user.UserID, balanceLog.LicenseUserID)
 }
 
+func TestUsageSettlementServiceAdvancesPermanentUserCursorWithoutDeduction(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-permanent", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-permanent", AppID: app.AppID, Username: "permanent_usage", Status: models.UserStatusActive, IsPermanent: true}
+	session := &models.Session{SessionID: "session-usage-permanent", AppID: app.AppID, UserID: user.UserID, SessionToken: "token-usage-permanent", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	result, err := service.SettleTimeUsage(app, session, user, now)
+	require.NoError(t, err)
+	require.Zero(t, result.DeductedTime)
+	require.Equal(t, 0, result.BalanceTime)
+	require.True(t, session.LastSettledAt.Equal(now))
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
+}
+
 func TestUsageSettlementServiceAggregatesSameUserSessions(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)

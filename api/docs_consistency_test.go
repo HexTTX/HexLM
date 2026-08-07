@@ -322,7 +322,7 @@ func TestApiDocsExposeExecutableExamples(t *testing.T) {
 
 	login := findDocumentedApiEndpoint(t, http.MethodPost, "/client/login")
 	require.JSONEq(t, `{"authCode":"demo_user","password":"DemoPass123","device_id":"DEVICE-001","client_version":"1.0.0"}`, login.Examples.Request)
-	require.JSONEq(t, `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN"}}`, login.Examples.Success)
+	require.JSONEq(t, `{"code":100,"message":"登录成功","data":{"token":"SESSION_TOKEN","is_permanent":false,"is_unlimited_points":false}}`, login.Examples.Success)
 	require.Equal(t, 201, login.Examples.FailureCode)
 	require.JSONEq(t, `{"code":201,"message":"用户名或密码错误","data":{"captcha_required":true}}`, login.Examples.Failure)
 

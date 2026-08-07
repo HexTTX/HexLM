@@ -24,9 +24,13 @@ type SupplyOrder struct {
 	AgentName string `gorm:"size:64" json:"agent_name"` // 冗余存储
 
 	// 商品信息
-	ProductID   string `gorm:"index;type:varchar(36)" json:"product_id"`
-	ProductName string `gorm:"size:100" json:"product_name"`
-	ProductType string `gorm:"size:20" json:"product_type"` // time, points, combo
+	ProductID         string `gorm:"index;type:varchar(36)" json:"product_id"`
+	ProductName       string `gorm:"size:100" json:"product_name"`
+	ProductType       string `gorm:"size:20" json:"product_type"` // time, points, combo
+	TimeValue         int    `gorm:"default:0" json:"time_value"`
+	PointsValue       int    `gorm:"default:0" json:"points_value"`
+	IsPermanent       bool   `gorm:"default:false" json:"is_permanent"`
+	IsUnlimitedPoints bool   `gorm:"default:false" json:"is_unlimited_points"`
 
 	// 数量和价格
 	Quantity   int     `gorm:"default:1" json:"quantity"`

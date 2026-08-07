@@ -129,11 +129,11 @@ const unbindQuotaModel = computed({
                                     </div>
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1 max-sm:col-start-2 max-sm:row-start-1">
                                         <span class="text-xs text-muted-foreground">剩余时长</span>
-                                        <p class="truncate text-right font-bold text-blue-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ formatTime(user.balance_time) }}</p>
+                                        <p class="truncate text-right font-bold text-blue-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.is_permanent ? '永久' : formatTime(user.balance_time) }}</p>
                                     </div>
                                     <div class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-1 max-sm:col-start-2 max-sm:row-start-2">
                                         <span class="text-xs text-muted-foreground">剩余点数</span>
-                                        <p class="truncate text-right font-bold text-green-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.balance_points }} 点</p>
+                                        <p class="truncate text-right font-bold text-green-600 lg:text-sm lg:font-medium lg:tabular-nums lg:text-foreground">{{ user.is_unlimited_points ? '无上' : `${user.balance_points} 点` }}</p>
                                     </div>
                                 </div>
                             </div>

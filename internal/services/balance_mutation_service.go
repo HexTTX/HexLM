@@ -20,10 +20,11 @@ func NewBalanceMutationService(db ...*gorm.DB) *BalanceMutationService {
 
 // BalanceMutationResult describes a balance mutation outcome.
 type BalanceMutationResult struct {
-	BeforeTime   int
-	BeforePoints int
-	AfterTime    int
-	AfterPoints  int
+	BeforeTime      int
+	BeforePoints    int
+	AfterTime       int
+	AfterPoints     int
+	UnlimitedPoints bool
 }
 
 // DeductPointsInTx deducts points with a database-side balance guard.
@@ -38,6 +39,15 @@ func (s *BalanceMutationService) DeductPointsInTx(tx *gorm.DB, userID, appID str
 	var lockedUser models.LicenseUser
 	if err := tx.Where("user_id = ? AND app_id = ?", userID, appID).First(&lockedUser).Error; err != nil {
 		return nil, err
+	}
+	if lockedUser.IsUnlimitedPoints {
+		return &BalanceMutationResult{
+			BeforeTime:      lockedUser.BalanceTime,
+			BeforePoints:    lockedUser.BalancePoints,
+			AfterTime:       lockedUser.BalanceTime,
+			AfterPoints:     lockedUser.BalancePoints,
+			UnlimitedPoints: true,
+		}, nil
 	}
 
 	afterPoints := lockedUser.BalancePoints - points
