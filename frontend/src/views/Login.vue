@@ -136,6 +136,8 @@ const openForcePasswordDialog = (oldPassword = '') => {
   forcePasswordDialogOpen.value = true;
 };
 
+const resolvePostLoginPath = (role?: string) => role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+
 onMounted(async () => {
   // 生成随机浮动图形
   for (let i = 0; i < 15; i++) {
@@ -205,7 +207,7 @@ const handleLogin = async () => {
       return;
     }
 
-    const navigationFailure = await router.push('/').catch((navigationErr) => navigationErr);
+    const navigationFailure = await router.push(resolvePostLoginPath(res.data.user?.role)).catch((navigationErr) => navigationErr);
     if (navigationFailure) {
       console.error('登录后导航失败', navigationFailure);
       error.value = '登录成功，但无法进入系统，请刷新后重试';
@@ -278,7 +280,7 @@ const submitForcePasswordChange = async () => {
     forcePasswordNew.value = '';
     forcePasswordConfirm.value = '';
     password.value = '';
-    router.push('/');
+    router.push(resolvePostLoginPath(userStore.user?.role));
   } catch (e: unknown) {
     forcePasswordError.value = getErrorMessage(e, '修改密码失败');
   } finally {

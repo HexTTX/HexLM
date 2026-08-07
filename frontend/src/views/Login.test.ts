@@ -376,7 +376,7 @@ describe('Login', () => {
     expect(userStore.token).toBe('access-token')
     expect(userStore.user).toEqual({ username: 'admin', role: 'admin' })
     expect(localStorage.getItem('csrf_token')).toBe('csrf-token')
-    expect(push).toHaveBeenCalledWith('/')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
   })
 
   it('navigates home before a delayed csrf token request settles', async () => {
@@ -403,7 +403,7 @@ describe('Login', () => {
 
     try {
       expect(useUserStore().token).toBe('access-token')
-      expect(push).toHaveBeenCalledWith('/')
+      expect(push).toHaveBeenCalledWith('/dashboard/overview')
       expect(localStorage.getItem('csrf_token')).toBeNull()
     } finally {
       resolveCsrf({ data: { csrf_token: 'csrf-token' } })
@@ -473,7 +473,7 @@ describe('Login', () => {
     expect(userStore.token).toBe('access-token')
     expect(localStorage.getItem('csrf_token')).toBeNull()
     expect(console.warn).toHaveBeenCalledWith('获取 CSRF token 失败', expect.any(Error))
-    expect(push).toHaveBeenCalledWith('/')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
     expect(wrapper.text()).not.toContain('登录失败')
   })
 
@@ -535,7 +535,7 @@ describe('Login', () => {
       new_password: 'NewSecret123'
     }, { timeout: 5000 })
     expect(useUserStore().user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
-    expect(push).toHaveBeenCalledWith('/')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
   })
 
   it('opens forced password change dialog for an existing forced session', async () => {
@@ -558,7 +558,7 @@ describe('Login', () => {
       new_password: 'NewSecret123'
     }, { timeout: 5000 })
     expect(userStore.user).toEqual({ username: 'admin', role: 'admin', force_password_change: false })
-    expect(push).toHaveBeenCalledWith('/')
+    expect(push).toHaveBeenCalledWith('/dashboard/overview')
   })
 
   it('logs out forced session when password change dialog is closed', async () => {
