@@ -79,7 +79,8 @@ vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
-  DialogTitle: { template: '<div><slot /></div>' }
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' }
 }))
 
 vi.mock('@/components/ui/tabs', () => ({
@@ -742,6 +743,10 @@ describe('AppInfo', () => {
     await versionCardByText(wrapper, 'v1.0.0').find('button.text-destructive').trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('确定要对 1.0.0 版本执行删除操作')
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '重置版本密钥' }))
     expect(mockedApiPut).toHaveBeenCalledWith('/apps/versions/version-1', {
       version_key: expect.any(String)
@@ -767,6 +772,10 @@ describe('AppInfo', () => {
 
     await deleteButton.trigger('click')
     await flushPromises()
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
+    // pending 期间再次点击列表删除按钮不应重复提交
     await deleteButton.trigger('click')
     await flushPromises()
 

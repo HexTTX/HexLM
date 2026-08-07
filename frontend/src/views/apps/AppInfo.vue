@@ -14,6 +14,7 @@ import AppShopLinkDialog from './components/AppShopLinkDialog.vue';
 import AppTrialConfigCard from './components/AppTrialConfigCard.vue';
 import AppVersionManagementPanel from './components/AppVersionManagementPanel.vue';
 import AppVersionKeyDialog from './components/AppVersionKeyDialog.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -602,19 +603,20 @@ const handleCreateVersion = async () => {
     }
 };
 
-const deleteVersion = async (v: AppVersion) => {
-    if (deletingVersionId.value) return;
+// 删除版本确认弹窗
+const deleteVersionDialogOpen = ref(false);
+const versionToDelete = ref<AppVersion | null>(null);
+
+const requestDeleteVersion = (v: AppVersion) => {
+    versionToDelete.value = v;
+    deleteVersionDialogOpen.value = true;
+};
+
+const doDeleteVersion = async () => {
+    const v = versionToDelete.value;
+    if (!v || deletingVersionId.value) return;
     deletingVersionId.value = v.id;
     try {
-        const confirmed = await confirm({
-            title: '删除版本',
-            message: `确定要删除版本 ${v.version} 吗？此操作不可恢复。`,
-            type: 'danger',
-            confirmText: '确认删除',
-            cancelText: '取消'
-        });
-        if (!confirmed) return;
-
         await api.delete(`/apps/versions/${v.id}`);
         versions.value = versions.value.filter(item => item.id !== v.id);
         if (selectedVersionId.value === v.id) {
@@ -625,6 +627,8 @@ const deleteVersion = async (v: AppVersion) => {
         toast.error(getErrorMessage(error, '删除失败'));
     } finally {
         deletingVersionId.value = '';
+        deleteVersionDialogOpen.value = false;
+        versionToDelete.value = null;
     }
 };
 
@@ -1580,7 +1584,7 @@ onUnmounted(() => {
                         @drag-leave="onVersionDragLeave"
                         @drop-version="onVersionDrop"
                         @drag-end="onVersionDragEnd"
-                        @delete-version="deleteVersion"
+                        @delete-version="requestDeleteVersion"
                         @toggle-version-status="toggleVersionStatus"
                         @toggle-version-force-update="toggleVersionForceUpdate"
                         @reveal-version-key="revealVersionKey"
@@ -1638,6 +1642,16 @@ onUnmounted(() => {
         @update:model-value="shopAliasDialogDraft = $event"
         @randomize="randomizeShopAliasDraft"
         @save="confirmShopUrl"
+    />
+
+    <!-- 删除版本确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteVersionDialogOpen"
+        :object-name="versionToDelete?.version ?? ''"
+        object-label="版本"
+        :is-processing="deletingVersionId !== ''"
+        @update:open="v => deleteVersionDialogOpen = v"
+        @confirm="doDeleteVersion"
     />
 </template>
 

@@ -13,7 +13,7 @@ import { Calendar, Eye, History, RefreshCw, Search, Trash2, Users } from 'lucide
 
 type HistoryFilter = 'all' | 'sent' | 'scheduled';
 
-interface Announcement {
+export interface Announcement {
     id: string;
     title: string;
     content: string;
@@ -38,16 +38,14 @@ interface Props {
     error: string;
     search: string;
     filter: HistoryFilter;
-    deleteConfirmId: string | null;
 }
 
 interface Emits {
     (e: 'update:search', value: string): void;
     (e: 'update:filter', value: HistoryFilter): void;
-    (e: 'update:delete-confirm-id', value: string | null): void;
     (e: 'refresh'): void;
     (e: 'retry-load'): void;
-    (e: 'delete', id: string): void;
+    (e: 'delete-request', ann: Announcement): void;
 }
 
 const props = defineProps<Props>();
@@ -163,21 +161,12 @@ const getTargetLabel = (target: string) => {
                                 <span v-if="ann.view_count" data-testid="announcement-history-views" class="order-2 flex shrink-0 items-center justify-end sm:order-3"><Eye class="w-3 h-3 mr-1" /> 阅读 {{ ann.view_count }}</span>
                             </div>
                         </div>
-                        <div v-if="props.deleteConfirmId === ann.id" class="grid grid-cols-2 gap-1 sm:ml-2 sm:flex sm:items-center sm:space-x-1">
-                            <Button variant="destructive" size="sm" class="h-7 text-xs px-2" @click="emit('delete', ann.id)">
-                                确认删除
-                            </Button>
-                            <Button variant="ghost" size="sm" class="h-7 text-xs px-2" @click="emit('update:delete-confirm-id', null)">
-                                取消
-                            </Button>
-                        </div>
                         <TooltipButton
-                            v-else
                             label="删除公告"
                             variant="ghost"
                             size="icon"
                             class="h-8 w-full text-muted-foreground hover:text-destructive sm:w-8"
-                            @click="emit('update:delete-confirm-id', ann.id)"
+                            @click="emit('delete-request', ann)"
                         >
                             <Trash2 class="w-4 h-4" />
                         </TooltipButton>

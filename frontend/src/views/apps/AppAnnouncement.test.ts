@@ -48,7 +48,8 @@ vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
-  DialogTitle: { template: '<div><slot /></div>' }
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' }
 }))
 
 vi.mock('@/components/ui/tabs', () => ({
@@ -429,6 +430,11 @@ describe('AppAnnouncement', () => {
     expect(wrapper.text()).not.toContain('版本预告')
 
     await lastIconButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确定要对 维护通知 公告执行删除操作')
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
     await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
 
@@ -641,8 +647,7 @@ describe('AppAnnouncement', () => {
         loading: false,
         error: '',
         search: '',
-        filter: 'all',
-        deleteConfirmId: null
+        filter: 'all'
       }
     })
 
@@ -693,7 +698,7 @@ describe('AppAnnouncement', () => {
 
     expect(wrapper.emitted('update:search')?.[0]).toEqual(['历史'])
     expect(wrapper.emitted('update:filter')?.[0]).toEqual(['scheduled'])
-    expect(wrapper.emitted('update:delete-confirm-id')?.[0]).toEqual(['ann-history-1'])
+    expect(wrapper.emitted('delete-request')?.[0]).toEqual([announcement])
   })
 
   it('emits publish panel form and action events', async () => {

@@ -16,7 +16,8 @@ import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentA
 import { getErrorMessage } from '@/utils/errors';
 import type { App } from '@/types';
 import AnnouncementHelpDialog from './components/AnnouncementHelpDialog.vue';
-import AnnouncementHistoryPanel from './components/AnnouncementHistoryPanel.vue';
+import AnnouncementHistoryPanel, { type Announcement } from './components/AnnouncementHistoryPanel.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import AnnouncementPublishPanel from './components/AnnouncementPublishPanel.vue';
 import AnnouncementQueuePanel from './components/AnnouncementQueuePanel.vue';
 import AnnouncementTemplateDialog from './components/AnnouncementTemplateDialog.vue';
@@ -32,25 +33,6 @@ const loading = ref(true);
 const app = ref<App | null>(null);
 const announcementTab = ref('publish');
 const announcementSending = ref(false);
-
-interface Announcement {
-    id: string;
-    title: string;
-    content: string;
-    category?: 'system' | 'user';
-    target_users: string;
-    target_version?: string;
-    priority: number;
-    status: string;  // draft, published, archived
-    pinned: boolean;
-    published_at?: string;
-    expires_at?: string;
-    view_count: number;
-    trigger_type?: string;
-    trigger_value?: number;
-    idle_minutes?: number;
-    created_at: string;
-}
 
 const announcements = ref<Announcement[]>([]);
 
@@ -80,7 +62,6 @@ const switchSendMode = (mode: 'now' | 'scheduled' | 'trigger') => {
 // 历史记录搜索和筛选
 const historySearch = ref('');
 const historyFilter = ref<'all' | 'sent' | 'scheduled'>('all');
-const deleteConfirmId = ref<string | null>(null);
 
 const categoryOptions: Array<{ value: 'user' | 'system'; label: string; desc: string; icon: Component }> = [
     { value: 'user', label: '用户公告', desc: '登录后显示', icon: Users },
@@ -380,18 +361,33 @@ const filteredAnnouncements = computed(() => {
 });
 
 // 删除公告
-const handleDeleteAnnouncement = async (id: string) => {
+const deleteDialogOpen = ref(false);
+const deletingAnnouncement = ref<Announcement | null>(null);
+const deletingAnnouncementId = ref('');
+
+const requestDeleteAnnouncement = (ann: Announcement) => {
+    deletingAnnouncement.value = ann;
+    deleteDialogOpen.value = true;
+};
+
+const doDeleteAnnouncement = async () => {
+    const ann = deletingAnnouncement.value;
+    if (!ann || deletingAnnouncementId.value) return;
+    deletingAnnouncementId.value = ann.id;
     try {
-        await api.delete(`/announcements/${id}`);
-        const index = announcements.value.findIndex(a => a.id === id);
+        await api.delete(`/announcements/${ann.id}`);
+        const index = announcements.value.findIndex(a => a.id === ann.id);
         if (index > -1) {
             announcements.value.splice(index, 1);
             toast.deleted('公告已删除');
         }
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '删除失败'));
+    } finally {
+        deletingAnnouncementId.value = '';
+        deleteDialogOpen.value = false;
+        deletingAnnouncement.value = null;
     }
-    deleteConfirmId.value = null;
 };
 
 // 帮助信息
@@ -650,13 +646,11 @@ onUnmounted(() => {
                         :error="announcementsLoadError"
                         :search="historySearch"
                         :filter="historyFilter"
-                        :delete-confirm-id="deleteConfirmId"
                         @update:search="historySearch = $event"
                         @update:filter="historyFilter = $event"
-                        @update:delete-confirm-id="deleteConfirmId = $event"
                         @refresh="refreshAnnouncements"
                         @retry-load="loadAnnouncements"
-                        @delete="handleDeleteAnnouncement"
+                        @delete-request="requestDeleteAnnouncement"
                     />
                 </TabsContent>
             </Tabs>
@@ -696,6 +690,16 @@ onUnmounted(() => {
         @update:open="templateDialogOpen = $event"
         @update:params="templateParams = $event"
         @apply="applyTemplateWithParams"
+    />
+
+    <!-- 删除确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="deletingAnnouncement?.title ?? ''"
+        object-label="公告"
+        :is-processing="deletingAnnouncementId !== ''"
+        @update:open="v => deleteDialogOpen = v"
+        @confirm="doDeleteAnnouncement"
     />
 </template>
 
