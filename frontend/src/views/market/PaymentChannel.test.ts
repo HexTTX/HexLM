@@ -363,8 +363,8 @@ describe('PaymentChannel', () => {
     await channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('删除'))!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('删除后将移除当前支付渠道配置')
-    expect(wrapper.text()).toContain('相关密钥信息也会一并失效')
+    expect(wrapper.text()).toContain('确定要对 微信主渠道 渠道执行删除操作')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
 
     const confirmButton = buttonByText(wrapper, '确认删除')
     await confirmButton.trigger('click')
