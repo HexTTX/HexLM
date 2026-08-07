@@ -189,7 +189,7 @@ describe('PaymentChannel', () => {
 
     expect(checkModuleStatus).toHaveBeenCalled()
     expect(mockedApiGet).not.toHaveBeenCalledWith('payment/channels', expect.anything())
-    expect(wrapper.text()).toContain('暂无支付渠道，请先创建应用')
+    expect(wrapper.text()).toContain('暂无收款渠道，请先创建应用')
   })
 
   it('shows module disabled and loading states', async () => {
@@ -252,7 +252,7 @@ describe('PaymentChannel', () => {
     expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
     expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileAddButton = filterActionButtonByLabel('添加渠道')
+    const mobileAddButton = filterActionButtonByLabel('新建')
     expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileAddButton.textContent?.trim()).toBe('')
@@ -269,6 +269,9 @@ describe('PaymentChannel', () => {
 
     expect(document.querySelector('#page-header-actions [data-testid="payment-channel-desktop-add-button"]')).not.toBeNull()
     expect(document.querySelector('#app-filter-actions [data-testid="payment-channel-mobile-add-button"]')).not.toBeNull()
+    const emptyStateOffset = wrapper.get('[data-testid="payment-channel-empty-state-offset"]')
+    expect(emptyStateOffset.classes()).toContain('h-9')
+    expect(emptyStateOffset.attributes('aria-hidden')).toBe('true')
     expect(wrapper.findComponent(ListEmptyState).findAll('button')).toHaveLength(0)
   })
 
@@ -283,7 +286,7 @@ describe('PaymentChannel', () => {
     expect(mockedApiGet).toHaveBeenCalledWith('payment/channels', {
       params: { app_id: 'app-1' }
     })
-    expect(toast.success).toHaveBeenCalledWith('支付渠道已刷新')
+    expect(toast.success).toHaveBeenCalledWith('收款渠道已刷新')
   })
 
   it('toggles a channel status optimistically and syncs backend', async () => {
@@ -326,7 +329,7 @@ describe('PaymentChannel', () => {
     await channelCard(wrapper, '微信主渠道').findAll('button').find(button => button.text().includes('渠道配置'))!.trigger('click')
     expect(push).toHaveBeenCalledWith('/market/payment/edit/pay-1')
 
-    teleportedButtonByText('添加渠道').click()
+    teleportedButtonByText('新建').click()
     expect(push).toHaveBeenCalledWith('/market/payment/add')
   })
 
@@ -415,7 +418,7 @@ describe('PaymentChannel', () => {
 
     const wrapper = await mountPaymentChannel()
 
-    expect(wrapper.text()).toContain('支付渠道暂时不可用')
+    expect(wrapper.text()).toContain('收款渠道暂时不可用')
     expect(wrapper.text()).toContain('加载失败')
     expect(toast.error).toHaveBeenCalledWith('加载失败')
     wrapper.unmount()
@@ -428,7 +431,7 @@ describe('PaymentChannel', () => {
     teleportedButtonByText('刷新').click()
     await flushPromises()
 
-    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的支付渠道')
+    expect(cachedWrapper.text()).toContain('当前显示的是上次成功加载的收款渠道')
     expect(cachedWrapper.text()).toContain('刷新失败')
     expect(cachedWrapper.text()).toContain('微信主渠道')
   })
@@ -464,7 +467,7 @@ describe('PaymentChannel', () => {
 
     expect(checkModuleStatus).toHaveBeenCalled()
     expect(mockedApiGet).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('暂无支付渠道，请先创建应用')
+    expect(wrapper.text()).toContain('暂无收款渠道，请先创建应用')
     expect(wrapper.text()).not.toContain('微信主渠道')
     expect(teleportedButtonByText('刷新').hasAttribute('disabled')).toBe(true)
   })

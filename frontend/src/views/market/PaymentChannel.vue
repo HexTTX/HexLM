@@ -256,7 +256,7 @@ const loadChannels = async (refresh = false) => {
         channels.value = items.map(normalizeChannel);
         return true;
     } catch (error: unknown) {
-        loadError.value = getErrorMessage(error, '加载支付渠道失败，请稍后重试');
+        loadError.value = getErrorMessage(error, '加载收款渠道失败，请稍后重试');
         toast.error(loadError.value);
         return false;
     } finally {
@@ -268,7 +268,7 @@ const loadChannels = async (refresh = false) => {
 const refreshChannels = async () => {
     const loaded = await loadChannels(true);
     if (loaded) {
-        toast.success('支付渠道已刷新');
+        toast.success('收款渠道已刷新');
     }
 };
 
@@ -349,7 +349,7 @@ const infoDialog = ref<{ open: boolean; title: string; content: string[]; paged:
 const showHelp = () => {
     infoDialog.value = {
         open: true,
-        title: '支付渠道说明',
+        title: '收款渠道说明',
         content: [
             '【微信支付/支付宝】\n主流支付方式，需要企业资质申请官方接口，手续费约0.6%。',
             '【云闪付】\n银联快捷支付，手续费较低（0.38%），需要银联商户认证。',
@@ -370,33 +370,23 @@ const showHelp = () => {
         :loading="moduleLoading"
         :disabled="moduleDisabled"
         title="商城功能已禁用"
-        description="当前应用的商城功能未启用。如需使用支付渠道功能，请前往应用配置中开启「商城」选项。"
+        description="当前应用的商城功能未启用。如需使用收款渠道功能，请前往应用配置中开启「商城」选项。"
         @configure="goToAppConfig"
     />
 
     <!-- 正常内容 -->
-    <div v-else :ref="paymentChannelScrollbarAlignment.setScrollContainer" data-testid="payment-channel-page" class="flex-1 overflow-y-auto p-3 md:p-4 animate-in fade-in duration-300">
+    <div v-else data-testid="payment-channel-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
+        <div
+            :ref="paymentChannelScrollbarAlignment.setScrollContainer"
+            data-testid="payment-channel-list-scroll"
+            class="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 md:-mx-4 md:px-4"
+        >
         <div :ref="paymentChannelScrollbarAlignment.setContentContainer" data-testid="payment-channel-content" class="space-y-3 md:space-y-4">
-        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
-            <div class="flex items-center gap-2">
-                <Button
-                    v-if="appStore.currentAppId"
-                    data-testid="payment-channel-desktop-add-button"
-                    size="sm"
-                    class="hidden h-8 text-xs sm:inline-flex"
-                    @click="router.push('/market/payment/add')"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加渠道
-                </Button>
-            </div>
-        </Teleport>
-
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
                 v-if="appStore.currentAppId"
                 data-testid="payment-channel-mobile-add-button"
-                label="添加渠道"
+                label="新建"
                 variant="default"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
@@ -407,25 +397,47 @@ const showHelp = () => {
         </Teleport>
 
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
-            <TooltipButton label="支付渠道说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
+            <TooltipButton label="收款渠道说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
                 <Lightbulb class="w-4 h-4" />
-                <span class="sr-only">支付渠道说明</span>
+                <span class="sr-only">收款渠道说明</span>
             </TooltipButton>
         </Teleport>
 
-        <CompactDesktopRefreshButton data-testid="payment-channel-header-refresh" label="刷新支付渠道" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshChannels">
+        <CompactDesktopRefreshButton data-testid="payment-channel-header-refresh" label="刷新收款渠道" :loading="isRefreshing" :disabled="!appStore.currentAppId" @refresh="refreshChannels">
             <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" :disabled="isRefreshing || !appStore.currentAppId" @click="refreshChannels">
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
 
+        <!-- Teleport 桌面端新建动作到 Tabs 右侧 -->
+        <Teleport to="#page-header-actions" defer>
+            <div class="flex items-center gap-2">
+                <Button
+                    v-if="appStore.currentAppId"
+                    data-testid="payment-channel-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="router.push('/market/payment/add')"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                </Button>
+            </div>
+        </Teleport>
+
+        <div
+            v-if="!loading && !loadError && channels.length === 0"
+            data-testid="payment-channel-empty-state-offset"
+            aria-hidden="true"
+            class="h-9"
+        />
+
         <ListLoadingState v-if="loading" />
 
-        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="CreditCard" message="暂无支付渠道，请先创建应用" compact />
+        <ListEmptyState v-else-if="!appStore.currentAppId" :icon="CreditCard" message="暂无收款渠道，请先创建应用" compact />
 
         <ListErrorState
             v-else-if="loadError && channels.length === 0"
-            title="支付渠道暂时不可用"
+            title="收款渠道暂时不可用"
             :message="loadError"
             @retry="loadChannels"
         />
@@ -434,7 +446,7 @@ const showHelp = () => {
         <div v-else-if="channels.length > 0" class="space-y-4">
             <StaleDataAlert
                 v-if="loadError"
-                title="当前显示的是上次成功加载的支付渠道"
+                title="当前显示的是上次成功加载的收款渠道"
                 :message="loadError"
                 @retry="refreshChannels"
             />
@@ -563,7 +575,7 @@ const showHelp = () => {
         </div>
 
         <!-- 空状态 -->
-        <ListEmptyState v-else :icon="CreditCard" message="暂无支付渠道" compact />
+        <ListEmptyState v-else :icon="CreditCard" message="暂无收款渠道" compact />
 
         <!-- 安全提示 -->
         <Card v-if="channels.length > 0 && !loading" class="shadow-none border-amber-500/30 bg-amber-500/5">
@@ -582,6 +594,7 @@ const showHelp = () => {
             </CardContent>
         </Card>
         </div>
+        </div>
     </div>
 
     <!-- 帮助弹窗 -->
@@ -595,7 +608,7 @@ const showHelp = () => {
                         ({{ infoDialog.currentIndex + 1 }}/{{ infoDialog.content.length }})
                     </span>
                 </DialogTitle>
-                <DialogDescription class="sr-only">查看支付渠道功能说明</DialogDescription>
+                <DialogDescription class="sr-only">查看收款渠道功能说明</DialogDescription>
             </DialogHeader>
             <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">

@@ -309,7 +309,7 @@ describe('AgentList', () => {
 
     const mobileAddButton = document.querySelector<HTMLButtonElement>('#page-header-actions [data-testid="agent-list-mobile-add-button"]')
     expect(mobileAddButton).not.toBeNull()
-    expect(mobileAddButton?.textContent).toContain('添加代理')
+    expect(mobileAddButton?.textContent).toContain('添加')
     expect(mobileAddButton?.classList.contains('w-full')).toBe(true)
     expect(mobileAddButton?.classList.contains('sm:hidden')).toBe(true)
 
@@ -412,7 +412,7 @@ describe('AgentList', () => {
     mockAgentResponses([])
     const wrapper = await mountAgentList()
 
-    headerButtonByText('添加代理').click()
+    headerButtonByText('添加').click()
     await flushPromises()
 
     await exactButtonByText(wrapper, '保存').trigger('click')
@@ -441,7 +441,7 @@ describe('AgentList', () => {
     mockAgentResponses([])
     const wrapper = await mountAgentList()
 
-    headerButtonByText('添加代理').click()
+    headerButtonByText('添加').click()
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')

@@ -21,7 +21,7 @@ describe('ConfirmDialog', () => {
     })
 
     void confirm.confirm({
-      title: '删除支付渠道',
+      title: '删除收款渠道',
       message: '删除后将从列表中移除。\n现有配置与关联展示也会同步失效。',
       type: 'danger',
       confirmText: '确认删除'

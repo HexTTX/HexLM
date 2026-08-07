@@ -400,7 +400,7 @@ test('keeps the route stage continuously covered through a list-detail-list path
 
   await page.locator('button[aria-label="营销商城"]').click();
   await expect(page).toHaveURL(/\/market\/products$/);
-  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '支付渠道' }).click();
+  await page.locator('[data-page-tabs-list]').getByRole('tab', { name: '收款渠道' }).click();
   await expect(page).toHaveURL(/\/market\/payment$/);
   await expect(page.getByTestId('payment-channel-page')).toBeVisible();
 

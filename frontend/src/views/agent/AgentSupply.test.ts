@@ -380,7 +380,7 @@ describe('AgentSupply', () => {
     expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
     expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileCreateButton = filterActionButtonByLabel('新建供货')
+    const mobileCreateButton = filterActionButtonByLabel('新建')
     expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileCreateButton.textContent?.trim()).toBe('')
@@ -463,7 +463,7 @@ describe('AgentSupply', () => {
     mockSupplyResponses([])
     const wrapper = await mountAgentSupply()
 
-    headerButtonByText('新建供货').click()
+    headerButtonByText('新建').click()
     await flushPromises()
 
     expect(wrapper.get('label[for="agent-supply-order-agent"]').text()).toBe('选择代理商')
@@ -543,7 +543,7 @@ describe('AgentSupply', () => {
     })
 
     const wrapper = await mountAgentSupply()
-    headerButtonByText('新建供货').click()
+    headerButtonByText('新建').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Agent 101')
@@ -556,7 +556,7 @@ describe('AgentSupply', () => {
     setupAppStore()
     const wrapper = await mountAgentSupply()
 
-    await headerButtonByText('新建供货').click()
+    await headerButtonByText('新建').click()
     await flushPromises()
 
     await buttonByText(wrapper, 'Gold Agent').trigger('click')

@@ -121,7 +121,7 @@ const validateConfig = (): { valid: boolean; missing: string[] } => {
 };
 
 const testConnection = async () => {
-    if (!selectedType.value) { toast.warning('请先选择支付渠道'); return; }
+    if (!selectedType.value) { toast.warning('请先选择收款渠道'); return; }
     if (!form.value.name.trim()) { toast.warning('请先输入渠道名称'); return; }
 
     testing.value = true;
@@ -147,7 +147,7 @@ const testConnection = async () => {
 };
 
 const saveChannel = async () => {
-    if (!selectedType.value) { toast.warning('请先选择支付渠道'); return; }
+    if (!selectedType.value) { toast.warning('请先选择收款渠道'); return; }
     if (!form.value.name.trim()) { toast.warning('请输入渠道名称'); return; }
     saving.value = true;
     try {
@@ -189,7 +189,7 @@ const showTips = () => { if (currentTips.value.length) { tipsDialog.value = { op
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center space-x-2">
                         <div class="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</div>
-                        <span class="font-bold">选择支付渠道类型</span>
+                        <span class="font-bold">选择收款渠道类型</span>
                     </div>
                     <Lightbulb v-if="selectedType" @click="showTips" class="w-4 h-4 text-amber-400/60 hover:text-amber-400 cursor-pointer" />
                 </div>

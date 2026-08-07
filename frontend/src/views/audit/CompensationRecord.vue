@@ -435,9 +435,6 @@ onUnmounted(() => {
             <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="records.length === 0">
                 <Download class="w-3.5 h-3.5 mr-1.5" /> 导出
             </Button>
-            <Button v-if="appStore.currentAppId" size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
-                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建补偿
-            </Button>
         </Teleport>
 
         <Teleport v-if="hasAppFilterActions && appStore.currentAppId" to="#app-filter-actions" defer>
@@ -456,7 +453,7 @@ onUnmounted(() => {
                 data-testid="compensation-mobile-create-button"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
-                aria-label="新建补偿"
+                aria-label="新建"
                 @click="openCreateDialog"
             >
                 <Plus class="w-3.5 h-3.5" />
@@ -481,6 +478,12 @@ onUnmounted(() => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
+
+        <Teleport v-if="appStore.currentAppId" to="#page-header-actions" defer>
+            <Button size="sm" class="hidden h-8 text-xs sm:inline-flex" @click="openCreateDialog">
+                <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+            </Button>
+        </Teleport>
 
         <div
             data-testid="compensation-toolbar"

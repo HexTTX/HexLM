@@ -362,7 +362,7 @@ describe('PromotionList', () => {
     expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
     expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileCreateButton = filterActionButtonByLabel('创建活动')
+    const mobileCreateButton = filterActionButtonByLabel('创建')
     expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileCreateButton.textContent?.trim()).toBe('')
@@ -426,7 +426,7 @@ describe('PromotionList', () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
 
-    teleportedButtonByText('创建活动').click()
+    teleportedButtonByText('创建').click()
     await flushPromises()
 
     await exactButtonByText(wrapper, '保存').trigger('click')
@@ -460,7 +460,7 @@ describe('PromotionList', () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
 
-    teleportedButtonByText('创建活动').click()
+    teleportedButtonByText('创建').click()
     await flushPromises()
 
     expect(wrapper.get('label[for="market-promotion-name"]').text()).toContain('活动名称')
@@ -483,7 +483,7 @@ describe('PromotionList', () => {
     setupCurrentApp()
     const wrapper = await mountPromotionList()
 
-    teleportedButtonByText('创建活动').click()
+    teleportedButtonByText('创建').click()
     await flushPromises()
 
     const inputs = dialogInputs(wrapper)

@@ -580,7 +580,7 @@ describe('CloudConfig', () => {
     expect(desktopAddButton?.classList.contains('hidden')).toBe(true)
     expect(desktopAddButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileAddButton = filterActionButtonByLabel('添加配置')
+    const mobileAddButton = filterActionButtonByLabel('添加')
     expect(mobileAddButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileAddButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileAddButton.textContent?.trim()).toBe('')
@@ -677,7 +677,7 @@ describe('CloudConfig', () => {
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
-    teleportedButtonByText('添加配置').click()
+    teleportedButtonByText('添加').click()
     await flushPromises()
 
     await exactButtonByText(wrapper, '保存').trigger('click')

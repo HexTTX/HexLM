@@ -32,7 +32,7 @@ describe('agent menu config', () => {
     expect(allTitles).toContain('销售流水')
     expect(allTitles).toContain('资金明细')
     expect(allTitles).not.toContain('云端服务')
-    expect(allTitles).not.toContain('支付渠道')
+    expect(allTitles).not.toContain('收款渠道')
     expect(allTitles).not.toContain('渠道分销')
     expect(allTitles).not.toContain('系统通知')
   })

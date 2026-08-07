@@ -34,7 +34,7 @@ describe('admin menu config', () => {
       ['商品管理', '/market/products'],
       ['优惠活动', '/market/promotions'],
       ['交易订单', '/market/orders'],
-      ['支付渠道', '/market/payment']
+      ['收款渠道', '/market/payment']
     ])
 
     expect(menuItems.find(item => item.path === '/agent')?.children?.map(item => [item.title, item.path])).toEqual([

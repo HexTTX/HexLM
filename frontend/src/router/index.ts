@@ -182,7 +182,7 @@ rootRoute.children?.push({
   component: () => import('@/views/market/PaymentChannelAdd.vue'),
   meta: {
     title: '添加渠道',
-    parent: { title: '支付渠道', path: '/market/payment' }
+    parent: { title: '收款渠道', path: '/market/payment' }
   }
 });
 
@@ -191,7 +191,7 @@ rootRoute.children?.push({
   component: () => import('@/views/market/PaymentChannelEdit.vue'),
   meta: {
     title: '渠道配置',
-    parent: { title: '支付渠道', path: '/market/payment' }
+    parent: { title: '收款渠道', path: '/market/payment' }
   }
 });
 

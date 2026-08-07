@@ -427,30 +427,6 @@ const showHelp = () => {
     <!-- 正常内容 -->
     <div v-else data-testid="agent-list-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
-        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport v-if="!isCompactDesktopViewport" to="#page-header-actions">
-            <div class="flex w-full items-center gap-2 sm:w-auto">
-                <Button
-                    v-if="appStore.currentAppId"
-                    data-testid="agent-list-desktop-add-button"
-                    size="sm"
-                    class="hidden h-8 text-xs sm:inline-flex"
-                    @click="openEditDialog()"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
-                </Button>
-                <Button
-                    v-if="appStore.currentAppId"
-                    data-testid="agent-list-mobile-add-button"
-                    size="sm"
-                    class="h-8 w-full sm:hidden"
-                    @click="openEditDialog()"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
-                </Button>
-            </div>
-        </Teleport>
-
         <Teleport v-if="hasAppHeaderActions" to="#app-header-actions" defer>
             <TooltipButton label="代理管理说明" variant="ghost" size="icon" class="h-9 w-9 text-amber-400/70 hover:text-amber-400" @click="showHelp">
                 <Lightbulb class="w-4 h-4" />
@@ -463,6 +439,29 @@ const showHelp = () => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
+
+        <Teleport v-if="!isCompactDesktopViewport" to="#page-header-actions" defer>
+            <div class="flex w-full items-center gap-2 sm:w-auto">
+                <Button
+                    v-if="appStore.currentAppId"
+                    data-testid="agent-list-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加
+                </Button>
+                <Button
+                    v-if="appStore.currentAppId"
+                    data-testid="agent-list-mobile-add-button"
+                    size="sm"
+                    class="h-8 w-full sm:hidden"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加
+                </Button>
+            </div>
+        </Teleport>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar
@@ -522,7 +521,7 @@ const showHelp = () => {
                     class="hidden h-9 text-xs sm:inline-flex xl:hidden"
                     @click="openEditDialog()"
                 >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加代理
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加
                 </Button>
             </template>
         </ListSearchToolbar>

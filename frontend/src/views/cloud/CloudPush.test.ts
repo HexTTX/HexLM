@@ -585,7 +585,7 @@ describe('CloudPush', () => {
     expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
     expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileCreateButton = filterActionButtonByLabel('新建推送')
+    const mobileCreateButton = filterActionButtonByLabel('新建')
     expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileCreateButton.textContent?.trim()).toBe('')
@@ -601,7 +601,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     await mountCloudPush()
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
 
     const createDialog = document.body
@@ -666,7 +666,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
     expect(wrapper.text()).not.toContain('标签推送')
     expect(wrapper.text()).not.toContain('用户组')
@@ -696,7 +696,7 @@ describe('CloudPush', () => {
       return Promise.resolve({ data: {} })
     })
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
     await inputByPlaceholder(wrapper, '输入推送标题...').setValue('立即推送')
     await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('立即内容')
@@ -721,7 +721,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('全体用户')
@@ -736,7 +736,7 @@ describe('CloudPush', () => {
     const wrapper = await mountCloudPush()
     mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '创建推送失败' } } })
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
     await inputByPlaceholder(wrapper, '输入推送标题...').setValue('失败推送')
     await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('失败内容')
@@ -768,7 +768,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
     await inputByPlaceholder(wrapper, '输入推送标题...').setValue('定时推送')
     await textareaByPlaceholder(wrapper, '输入推送内容...').setValue('定时内容')
@@ -930,7 +930,7 @@ describe('CloudPush', () => {
     setupCurrentApp()
     const wrapper = await mountCloudPush()
 
-    teleportedButtonByText('新建推送').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
 
     const expectLabelFor = (labelId: string, controlId: string) => {

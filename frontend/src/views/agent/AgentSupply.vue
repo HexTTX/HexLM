@@ -439,26 +439,11 @@ const showHelp = () => {
     <!-- 正常内容 -->
     <div v-else data-testid="agent-supply-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
-        <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
-            <div class="flex items-center gap-2">
-                <Button
-                    v-if="appStore.currentAppId"
-                    data-testid="agent-supply-desktop-create-button"
-                    size="sm"
-                    class="hidden h-8 text-xs sm:inline-flex"
-                    @click="openCreateDialog"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建供货
-                </Button>
-            </div>
-        </Teleport>
-
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
                 v-if="appStore.currentAppId"
                 data-testid="agent-supply-mobile-create-button"
-                label="新建供货"
+                label="新建"
                 variant="default"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
@@ -480,6 +465,20 @@ const showHelp = () => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
+
+        <Teleport to="#page-header-actions" defer>
+            <div class="flex items-center gap-2">
+                <Button
+                    v-if="appStore.currentAppId"
+                    data-testid="agent-supply-desktop-create-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openCreateDialog"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 新建
+                </Button>
+            </div>
+        </Teleport>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar

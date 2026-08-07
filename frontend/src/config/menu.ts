@@ -89,7 +89,7 @@ export const menuItems: MenuItem[] = [
       { title: '商品管理', path: '/market/products', icon: Package },
       { title: '优惠活动', path: '/market/promotions', icon: Ticket },
       { title: '交易订单', path: '/market/orders', icon: ShoppingCart },
-      { title: '支付渠道', path: '/market/payment', icon: Banknote }
+      { title: '收款渠道', path: '/market/payment', icon: Banknote }
     ]
   },
   {

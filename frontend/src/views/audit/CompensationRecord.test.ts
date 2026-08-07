@@ -397,7 +397,7 @@ describe('CompensationRecord', () => {
     const refreshButton = teleportedButtonByText('刷新')
     expect(refreshButton.classList.contains('hidden')).toBe(true)
     expect(refreshButton.classList.contains('sm:inline-flex')).toBe(true)
-    const desktopCreateButton = teleportedButtonByText('新建补偿')
+    const desktopCreateButton = teleportedButtonByText('新建')
     expect(desktopCreateButton.classList.contains('hidden')).toBe(true)
     expect(desktopCreateButton.classList.contains('sm:inline-flex')).toBe(true)
     expect(appFilterActionButton('compensation-mobile-export-button').classList.contains('sm:hidden')).toBe(true)
@@ -465,7 +465,7 @@ describe('CompensationRecord', () => {
     expect(emptyState.findAll('button')).toHaveLength(0)
     expect(emptyState.element.closest('.app-content-panel')).toBeNull()
     expect(wrapper.find('[data-testid="compensation-desktop-list"]').exists()).toBe(false)
-    expect(Array.from(document.querySelectorAll('#page-header-actions button')).some(button => button.textContent?.includes('新建补偿'))).toBe(true)
+    expect(Array.from(document.querySelectorAll('#page-header-actions button')).some(button => button.textContent?.includes('新建'))).toBe(true)
     expect(document.querySelector('#app-filter-actions [data-testid="compensation-mobile-create-button"]')).not.toBeNull()
   })
 
@@ -563,7 +563,7 @@ describe('CompensationRecord', () => {
     setupCurrentApp()
     const wrapper = await mountCompensationRecord()
 
-    teleportedButtonByText('新建补偿').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
     expect(wrapper.get('[data-testid="compensation-create-content-grid"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-1',
@@ -621,7 +621,7 @@ describe('CompensationRecord', () => {
     const wrapper = await mountCompensationRecord()
     mockedApiGet.mockClear()
 
-    teleportedButtonByText('新建补偿').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
 
     await inputByPlaceholder(wrapper, '搜索用户名 / 用户ID').setValue('alpha')
@@ -654,7 +654,7 @@ describe('CompensationRecord', () => {
     setupCurrentApp()
     const wrapper = await mountCompensationRecord()
 
-    teleportedButtonByText('新建补偿').click()
+    teleportedButtonByText('新建').click()
     await flushPromises()
 
     expect(formLabels(wrapper)).toContain('补偿时长（分钟）')

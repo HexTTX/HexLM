@@ -527,26 +527,11 @@ onUnmounted(() => {
     <!-- 正常内容 -->
     <div v-else data-testid="cloud-config-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
-        <!-- Teleport 按钮到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
-            <div class="flex items-center gap-2">
-                <Button
-                    v-if="appStore.currentAppId"
-                    data-testid="cloud-config-desktop-add-button"
-                    size="sm"
-                    class="hidden h-8 text-xs sm:inline-flex"
-                    @click="openEditDialog()"
-                >
-                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加配置
-                </Button>
-            </div>
-        </Teleport>
-
         <Teleport v-if="hasAppFilterActions" to="#app-filter-actions" defer>
             <TooltipButton
                 v-if="appStore.currentAppId"
                 data-testid="cloud-config-mobile-add-button"
-                label="添加配置"
+                label="添加"
                 variant="default"
                 size="icon"
                 class="h-8 w-8 !flex-none sm:hidden"
@@ -574,6 +559,20 @@ onUnmounted(() => {
                 <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': isRefreshing }" /> 刷新
             </Button>
         </CompactDesktopRefreshButton>
+
+        <Teleport to="#page-header-actions" defer>
+            <div class="flex items-center gap-2">
+                <Button
+                    v-if="appStore.currentAppId"
+                    data-testid="cloud-config-desktop-add-button"
+                    size="sm"
+                    class="hidden h-8 text-xs sm:inline-flex"
+                    @click="openEditDialog()"
+                >
+                    <Plus class="w-3.5 h-3.5 mr-1.5" /> 添加
+                </Button>
+            </div>
+        </Teleport>
 
         <!-- 搜索和筛选 -->
         <ListSearchToolbar

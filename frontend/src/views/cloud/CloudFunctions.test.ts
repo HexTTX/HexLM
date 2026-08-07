@@ -336,7 +336,7 @@ describe('CloudFunctions', () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
 
-    teleportedButtonByText('创建函数').click()
+    teleportedButtonByText('创建').click()
     await nextTick()
 
     expect(wrapper.text()).toContain('手动运行')
@@ -482,7 +482,7 @@ describe('CloudFunctions', () => {
     expect(desktopCreateButton?.classList.contains('hidden')).toBe(true)
     expect(desktopCreateButton?.classList.contains('sm:inline-flex')).toBe(true)
 
-    const mobileCreateButton = filterActionButtonByLabel('创建函数')
+    const mobileCreateButton = filterActionButtonByLabel('创建')
     expect(mobileCreateButton.closest('#app-filter-actions')).not.toBeNull()
     expect(mobileCreateButton.classList.contains('sm:hidden')).toBe(true)
     expect(mobileCreateButton.textContent?.trim()).toBe('')
@@ -515,7 +515,7 @@ describe('CloudFunctions', () => {
 
     expectSelectLabel('cloud-functions-status-filter-label', 'cloud-functions-status-filter')
 
-    teleportedButtonByText('创建函数').click()
+    teleportedButtonByText('创建').click()
     await flushPromises()
 
     expectLabelFor('cloud-function-name-label', 'cloud-function-name')
@@ -579,7 +579,7 @@ describe('CloudFunctions', () => {
     setupCurrentApp()
     const wrapper = await mountCloudFunctions()
 
-    teleportedButtonByText('创建函数').click()
+    teleportedButtonByText('创建').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('JavaScript')
