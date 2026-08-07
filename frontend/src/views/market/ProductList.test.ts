@@ -748,12 +748,13 @@ describe('ProductList', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('确认删除')
-    expect(wrapper.text()).toContain('月卡套餐')
-    expect(wrapper.get('[data-testid="market-product-delete-dialog"]').classes()).toContain('sm:max-w-[420px]')
+    expect(wrapper.text()).toContain('确定要对 月卡套餐 商品执行删除操作')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
+    expect(wrapper.get('[data-testid="market-product-delete-dialog"]').classes()).toContain('sm:p-6')
     expect(wrapper.get('[data-testid="market-product-delete-warning"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-0',
       'sm:bg-transparent',
-      'sm:p-0'
+      'sm:py-0'
     ]))
 
     await exactButtonByText(wrapper, '确认删除').trigger('click')
