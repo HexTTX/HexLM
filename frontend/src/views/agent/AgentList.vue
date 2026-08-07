@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -365,13 +366,30 @@ const toggleStatus = async (agent: Agent) => {
     }
 };
 
-const deleteAgent = async (agent: Agent) => {
+// 删除确认弹窗
+const deleteDialogOpen = ref(false);
+const deletingAgent = ref<Agent | null>(null);
+const deletingAgentId = ref('');
+
+const confirmDelete = (agent: Agent) => {
+    deletingAgent.value = agent;
+    deleteDialogOpen.value = true;
+};
+
+const doDelete = async () => {
+    if (!deletingAgent.value || deletingAgentId.value) return;
+    const agent = deletingAgent.value;
+    deletingAgentId.value = agent.id;
     try {
         await api.delete(`/agents/${agent.id}`);
         toast.deleted('代理商已删除');
         loadAgents();
     } catch (err: unknown) {
         toast.error(getErrorMessage(err, '删除失败'));
+    } finally {
+        deletingAgentId.value = '';
+        deleteDialogOpen.value = false;
+        deletingAgent.value = null;
     }
 };
 
@@ -562,7 +580,7 @@ const showHelp = () => {
                                     <component :is="agent.status === 'active' ? UserX : UserCheck" class="w-4 h-4 mr-2" />
                                     {{ agent.status === 'pending' ? '审核通过' : agent.status === 'active' ? '停用' : '启用' }}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem @click.stop="deleteAgent(agent)" class="text-destructive">
+                                <DropdownMenuItem @click.stop="confirmDelete(agent)" class="text-destructive">
                                     <Trash2 class="w-4 h-4 mr-2" /> 删除
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -631,7 +649,7 @@ const showHelp = () => {
                                         <DropdownMenuItem @click="viewDetail(agent)"><Eye class="mr-2 h-4 w-4" /> 详情</DropdownMenuItem>
                                         <DropdownMenuItem @click="openEditDialog(agent)"><Edit class="mr-2 h-4 w-4" /> 编辑</DropdownMenuItem>
                                         <DropdownMenuItem @click="toggleStatus(agent)"><component :is="agent.status === 'active' ? UserX : UserCheck" class="mr-2 h-4 w-4" /> {{ agent.status === 'pending' ? '审核通过' : agent.status === 'active' ? '停用' : '启用' }}</DropdownMenuItem>
-                                        <DropdownMenuItem class="text-destructive" @click="deleteAgent(agent)"><Trash2 class="mr-2 h-4 w-4" /> 删除</DropdownMenuItem>
+                                        <DropdownMenuItem class="text-destructive" @click="confirmDelete(agent)"><Trash2 class="mr-2 h-4 w-4" /> 删除</DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
@@ -933,5 +951,15 @@ const showHelp = () => {
             </div>
         </DialogContent>
     </Dialog>
+
+    <!-- 删除确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="deletingAgent?.name ?? ''"
+        object-label="代理"
+        :is-processing="deletingAgentId !== ''"
+        @update:open="v => deleteDialogOpen = v"
+        @confirm="doDelete"
+    />
         </div>
 </template>

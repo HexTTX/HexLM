@@ -471,6 +471,12 @@ describe('AgentList', () => {
     await exactButtonByText(wrapper, '删除').trigger('click')
     await flushPromises()
 
+    expect(wrapper.text()).toContain('确定要对 Gold Agent 代理执行删除操作')
+    expect(mockedApiDelete).not.toHaveBeenCalled()
+
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
+    await flushPromises()
+
     expect(mockedApiDelete).toHaveBeenCalledWith('/agents/agent-1')
     expect(toast.deleted).toHaveBeenCalledWith('代理商已删除')
   })
@@ -521,6 +527,10 @@ describe('AgentList', () => {
     mockedApiDelete.mockRejectedValueOnce({ response: { data: { message: '代理删除失败' } } })
 
     await exactButtonByText(wrapper, '删除').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确定要对 Gold Agent 代理执行删除操作')
+    await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
 
     expect(mockedApiDelete).toHaveBeenCalledWith('/agents/agent-1')
