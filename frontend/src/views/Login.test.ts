@@ -207,6 +207,42 @@ describe('Login', () => {
     expect(wrapper.get('[data-testid="login-shell"]').classes()).toContain('my-auto')
   })
 
+  it('uses a dedicated desktop login panel while retaining the mobile centered card', async () => {
+    const wrapper = await mountLogin()
+    const loginShell = wrapper.get('[data-testid="login-shell"]')
+    const desktopPanel = wrapper.get('[data-testid="login-desktop-panel"]')
+    const loginCard = wrapper.get('[data-testid="login-card"]')
+
+    expect(wrapper.classes()).toContain('justify-center')
+    expect(wrapper.classes()).toContain('lg:justify-end')
+    expect(wrapper.classes()).toContain('lg:px-0')
+    expect(desktopPanel.classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'lg:block',
+      'fixed',
+      'login-desktop-surface',
+      'border-l',
+      'border-border',
+    ]))
+    expect(loginShell.classes()).toContain('w-full')
+    expect(loginShell.classes()).toContain('max-w-md')
+    expect(loginShell.classes()).toContain('login-desktop-column')
+    expect(loginShell.classes()).toContain('lg:w-[clamp(28rem,30vw,32rem)]')
+    expect(loginShell.classes()).toContain('lg:px-10')
+    expect(loginCard.classes()).toContain('login-card-surface')
+    expect(loginCard.classes()).toContain('login-desktop-flat')
+    expect(loginCard.classes()).toContain('lg:shadow-none')
+    expect(loginCard.classes()).toContain('lg:rounded-none')
+    expect(wrapper.get('[data-testid="login-brand-icon"]').classes()).toEqual(expect.arrayContaining([
+      'lg:absolute',
+      'lg:left-1/2',
+      'lg:-translate-x-1/2',
+    ]))
+    expect(wrapper.get('[data-testid="login-footer"]').classes()).toContain('lg:hidden')
+    expect(wrapper.get('[data-testid="login-brand-area"]').classes()).toContain('lg:grid')
+    expect(wrapper.find('[data-testid="login-brand-copy"]').exists()).toBe(true)
+  })
+
   it('uses the themed login scrollbar instead of the browser default scrollbar', async () => {
     const wrapper = await mountLogin()
 
@@ -221,6 +257,8 @@ describe('Login', () => {
     expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('fixed')
     expect(wrapper.get('[data-testid="login-background"]').classes()).toContain('public-entry-visual-backdrop')
     expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).toContain('public-entry-visual-decorations')
+    expect(wrapper.get('[data-testid="login-background"]').classes()).not.toContain('lg:right-[clamp(28rem,30vw,32rem)]')
+    expect(wrapper.get('[data-testid="login-background-shapes"]').classes()).not.toContain('lg:right-[clamp(28rem,30vw,32rem)]')
   })
 
   it('uses palette tokens for the login surface and action while keeping the footer brand neutral', async () => {

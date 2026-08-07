@@ -288,13 +288,9 @@ const submitForcePasswordChange = async () => {
 </script>
 
 <template>
-  <div class="app-shell public-entry-viewport login-page-scrollbar relative flex items-start justify-center overflow-x-hidden overflow-y-auto bg-background py-8 sm:py-10">
-    <!-- 动态渐变背景 -->
+  <div class="app-shell public-entry-viewport login-page-scrollbar relative flex items-start justify-center overflow-x-hidden overflow-y-auto bg-background px-4 py-8 sm:py-10 lg:justify-end lg:px-0 lg:py-0">
+    <!-- 静态渐变背景 -->
     <div data-testid="login-background" class="public-entry-visual-backdrop fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted">
-      <!-- 渐变光晕 -->
-      <div class="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl animate-pulse"></div>
-      <div class="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-primary/10 blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-      <div class="absolute top-1/2 left-1/2 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/5 blur-3xl"></div>
     </div>
 
     <!-- 浮动几何图形 -->
@@ -302,7 +298,7 @@ const submitForcePasswordChange = async () => {
       <div
         v-for="shape in shapes"
         :key="shape.id"
-        class="absolute opacity-10"
+        class="login-background-shape absolute opacity-10"
         :style="{
           left: shape.x + '%',
           top: shape.y + '%',
@@ -317,17 +313,25 @@ const submitForcePasswordChange = async () => {
       </div>
     </div>
 
+    <div
+      aria-hidden="true"
+      data-testid="login-desktop-panel"
+      class="login-desktop-surface fixed inset-y-0 right-0 z-[1] hidden w-[clamp(28rem,30vw,32rem)] border-l border-border lg:block"
+    ></div>
+
     <!-- 登录卡片 -->
-    <div data-testid="login-shell" class="relative z-10 my-auto w-full max-w-md px-4">
+    <div data-testid="login-shell" class="login-desktop-column relative z-10 my-auto w-full max-w-md lg:w-[clamp(28rem,30vw,32rem)] lg:max-w-none lg:px-10">
       <!-- 玻璃态卡片 -->
-      <div class="backdrop-blur-xl bg-white/80 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-primary/20 hover:shadow-2xl">
+      <div data-testid="login-card" class="login-card-surface login-desktop-flat backdrop-blur-xl border border-slate-200 dark:border-white/20 rounded-2xl shadow-2xl p-8 transform transition-all duration-500 hover:shadow-primary/20 hover:shadow-2xl lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none lg:hover:shadow-none">
         <!-- Logo 区域 -->
-        <div data-testid="login-brand-area" class="mb-5 text-center">
-          <HexLMBrandMark data-testid="login-brand-icon" class="mx-auto mb-1.5 w-24 h-24 animate-heartbeat text-slate-800 dark:text-white drop-shadow-lg" view-box="36 34 128 134" />
-          <h1 class="text-3xl font-bold text-slate-800 dark:text-white">
-            Hex<span class="text-hexlm-brand-accent">LM</span>
-          </h1>
-          <p class="text-slate-600 dark:text-white/60 text-sm mt-2 tracking-wide">授权管理平台</p>
+        <div data-testid="login-brand-area" class="mb-5 text-center lg:relative lg:mb-6 lg:grid lg:min-h-24 lg:grid-cols-[1fr_auto_1fr] lg:items-end">
+          <HexLMBrandMark data-testid="login-brand-icon" class="login-brand-icon mx-auto mb-1.5 h-24 w-24 animate-heartbeat text-slate-800 drop-shadow-lg dark:text-white lg:absolute lg:left-1/2 lg:top-[-108px] lg:mb-0 lg:-translate-x-1/2" view-box="36 34 128 134" />
+          <div data-testid="login-brand-copy" class="lg:col-start-1 lg:order-1 lg:text-left">
+            <h1 class="text-3xl font-bold text-slate-800 dark:text-white lg:text-2xl">
+              Hex<span class="text-hexlm-brand-accent">LM</span>
+            </h1>
+            <p class="mt-2 text-sm tracking-wide text-slate-600 dark:text-white/60 lg:mt-1">授权管理平台</p>
+          </div>
         </div>
 
         <!-- 表单区域 -->
@@ -454,7 +458,7 @@ const submitForcePasswordChange = async () => {
         </form>
 
         <!-- 底部装饰 -->
-        <div data-testid="login-footer" class="mt-5 pt-6 border-t border-slate-200 text-center dark:border-white/10">
+        <div data-testid="login-footer" class="mt-5 border-t border-slate-200 pt-6 text-center dark:border-white/10 lg:hidden">
           <p class="text-slate-500 dark:text-white/40 text-xs">
             安全登录 · 数据加密传输
           </p>
@@ -462,11 +466,16 @@ const submitForcePasswordChange = async () => {
       </div>
 
       <!-- 版本信息 -->
-      <div class="text-center mt-6 text-slate-400 dark:text-white/30 text-xs">
+      <div class="login-mobile-footer mt-6 text-center text-xs text-slate-400 dark:text-white/30 lg:hidden">
         <span>v{{ appVersion }}</span>
         <span class="mx-2">·</span>
         <span>© 2025 HexLM</span>
       </div>
+    </div>
+
+    <div data-testid="login-desktop-footer" class="login-desktop-column fixed bottom-6 right-0 z-10 hidden w-[clamp(28rem,30vw,32rem)] items-center justify-between px-10 text-xs text-slate-400 dark:text-white/30 lg:flex">
+      <span>v{{ appVersion }}</span>
+      <span>© 2025 HexLM. 保留所有权利。</span>
     </div>
 
     <Dialog :open="forcePasswordDialogOpen" @update:open="updateForcePasswordDialogOpen">
@@ -539,7 +548,7 @@ const submitForcePasswordChange = async () => {
         type="button"
         aria-label="切换为浅色模式"
         @click="setLight"
-        class="absolute top-4 right-4 p-3 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+        class="absolute right-4 top-4 z-20 rounded-full border border-slate-200 bg-white/80 p-3 shadow-lg transition-transform duration-200 hover:scale-110 dark:border-slate-700 dark:bg-slate-800/80"
     >
         <Sun class="w-5 h-5 text-amber-500" />
     </button>
@@ -548,7 +557,7 @@ const submitForcePasswordChange = async () => {
         type="button"
         aria-label="切换为深色模式"
         @click="setDark"
-        class="absolute top-4 right-4 p-3 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-lg hover:scale-110 transition-transform duration-200"
+        class="absolute right-4 top-4 z-20 rounded-full border border-slate-200 bg-white/80 p-3 shadow-lg transition-transform duration-200 hover:scale-110 dark:border-slate-700 dark:bg-slate-800/80"
     >
         <Moon class="w-5 h-5 text-slate-600" />
     </button>
@@ -580,6 +589,109 @@ const submitForcePasswordChange = async () => {
   background: rgb(71 85 105 / 0.5);
 }
 
+.login-card-surface {
+  background-color: hsl(var(--card) / 0.9);
+}
+
+@media (min-width: 1024px) {
+  .login-desktop-surface {
+    background-color: hsl(var(--background) / 0.65);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  .login-desktop-flat {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (min-width: 1024px) and (orientation: portrait) {
+  .login-desktop-surface,
+  .login-desktop-column {
+    width: clamp(26rem, 44vw, 30rem) !important;
+  }
+}
+
+/* Portrait desktop windows can be narrower than Tailwind's lg breakpoint. */
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: portrait) {
+  .login-page-scrollbar {
+    justify-content: flex-end;
+    padding: 0;
+  }
+
+  .login-desktop-surface {
+    display: block;
+    width: clamp(24rem, 44vw, 28rem);
+    background-color: hsl(var(--background) / 0.65);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  .login-desktop-column {
+    width: clamp(24rem, 44vw, 28rem);
+    max-width: none;
+    padding-left: 2.5rem;
+    padding-right: 2.5rem;
+  }
+
+  .login-desktop-flat {
+    background: transparent !important;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  [data-testid='login-brand-area'] {
+    position: relative;
+    display: grid;
+    min-height: 6rem;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: end;
+    margin-bottom: 1.5rem;
+    text-align: left;
+  }
+
+  .login-brand-icon {
+    position: absolute;
+    top: -6.75rem;
+    left: 50%;
+    margin-bottom: 0;
+    transform: translateX(-50%);
+  }
+
+  .login-brand-icon.animate-heartbeat:hover {
+    animation: heartbeat-desktop 2s ease-in-out infinite;
+  }
+
+  [data-testid='login-brand-copy'] {
+    grid-column-start: 1;
+    text-align: left;
+  }
+
+  [data-testid='login-desktop-footer'] {
+    display: flex;
+  }
+
+  .login-mobile-footer {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .login-card-surface {
+    padding: 1.5rem;
+  }
+
+  .login-background-shape {
+    animation: none !important;
+  }
+}
+
 :global(.dark) .login-page-scrollbar {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
@@ -605,12 +717,26 @@ const submitForcePasswordChange = async () => {
   animation: heartbeat 2s ease-in-out infinite;
 }
 
+@media (min-width: 1024px) {
+  .login-brand-icon:hover {
+    animation: heartbeat-desktop 2s ease-in-out infinite;
+  }
+}
+
 @keyframes heartbeat {
   0%, 100% { transform: scale(1); }
   14% { transform: scale(1.15); }
   28% { transform: scale(1); }
   42% { transform: scale(1.1); }
   56% { transform: scale(1); }
+}
+
+@keyframes heartbeat-desktop {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  14% { transform: translateX(-50%) scale(1.15); }
+  28% { transform: translateX(-50%) scale(1); }
+  42% { transform: translateX(-50%) scale(1.1); }
+  56% { transform: translateX(-50%) scale(1); }
 }
 
 @keyframes float {
