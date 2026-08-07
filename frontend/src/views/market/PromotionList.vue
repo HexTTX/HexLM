@@ -16,7 +16,7 @@ import {
     Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
     ChevronDown, Pause, Play, MoreHorizontal,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
-    RefreshCw, Loader2
+    RefreshCw, Loader2, AlertTriangle
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -928,40 +928,38 @@ const showHelp = () => {
 
     <!-- 删除确认弹窗 -->
     <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[420px] sm:gap-4">
-            <DialogHeader>
-                <DialogTitle class="flex items-center text-destructive">
-                    <Trash2 class="w-5 h-5 mr-2" />
+        <DialogContent data-testid="market-promotion-delete-dialog" class="max-w-[520px] sm:p-6">
+            <DialogHeader class="sm:border-b sm:pb-4">
+                <DialogTitle class="flex items-center text-red-600">
+                    <AlertTriangle class="w-5 h-5 mr-2" />
                     确认删除
                 </DialogTitle>
-                <DialogDescription class="sr-only">删除优惠活动确认</DialogDescription>
+                <DialogDescription>
+                    确定要对 {{ deletingPromotion?.name }} 活动执行删除操作
+                </DialogDescription>
             </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground sm:space-y-3">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
-                    <p>删除后优惠活动将从列表中移除，</p>
-                    <p>已领取或已使用记录不会回滚。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive sm:hidden">
-                        删除提示
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
-                    <p>
-                        确定要删除活动
-                        <span class="font-bold text-foreground">{{ deletingPromotion?.name }}</span>
-                        吗？
+            <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
+                <div data-testid="market-promotion-delete-warning" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作说明</p>
+                    <p class="text-xs text-muted-foreground/70">
+                        删除后将无法恢复
                     </p>
                     <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        删除对象
+                        操作说明
                     </span>
                 </div>
+                <div data-testid="market-promotion-delete-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
+                    <Button variant="outline" :disabled="deletingPromotionId !== ''" @click="deleteDialogOpen = false">取消</Button>
+                    <Button
+                        variant="destructive"
+                        :disabled="deletingPromotionId !== ''"
+                        @click="doDelete"
+                    >
+                        <Loader2 v-if="deletingPromotionId !== ''" class="w-4 h-4 mr-2 animate-spin" />
+                        确认删除
+                    </Button>
+                </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" class="h-9" :disabled="deletingPromotionId !== ''" @click="deleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" class="h-9" :disabled="deletingPromotionId !== ''" @click="doDelete">
-                    <Loader2 v-if="deletingPromotionId !== ''" class="w-4 h-4 mr-2 animate-spin" />
-                    确认删除
-                </Button>
-            </DialogFooter>
         </DialogContent>
     </Dialog>
 

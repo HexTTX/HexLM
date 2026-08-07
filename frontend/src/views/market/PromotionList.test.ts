@@ -641,9 +641,8 @@ describe('PromotionList', () => {
 
     expect(mockedApiDelete).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('确认删除')
-    expect(wrapper.text()).toContain('删除后优惠活动将从列表中移除')
-    expect(wrapper.text()).toContain('已领取或已使用记录不会回滚')
-    expect(wrapper.text()).toContain('春季限时折扣')
+    expect(wrapper.text()).toContain('确定要对 春季限时折扣 活动执行删除操作')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
 
     await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
