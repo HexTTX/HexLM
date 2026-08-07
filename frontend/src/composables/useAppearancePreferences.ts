@@ -107,6 +107,16 @@ export function readAppearancePreferences(surface: ThemeSurface): AppearancePref
   }
 }
 
+export function hasStoredAppearancePreferences(surface: ThemeSurface): boolean {
+  if (typeof window === 'undefined') return false
+
+  try {
+    return window.localStorage.getItem(storageKey(surface)) !== null
+  } catch {
+    return false
+  }
+}
+
 export function setStoredVisualStyle(
   surface: ThemeSurface,
   visualStyle: AppearanceVisualStyle,

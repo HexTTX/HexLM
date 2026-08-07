@@ -2,10 +2,10 @@ import { computed, ref } from 'vue'
 import { runThemeTransition } from '@/lib/theme-transition'
 import { useAppearancePreferences } from './useAppearancePreferences'
 import { resetThemePalette, useThemePalette } from './useThemePalette'
+import { GLOBAL_COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-scheme'
 
 type ThemeMode = 'light' | 'dark'
 
-const STORAGE_KEY = 'vueuse-color-scheme'
 const mode = ref<ThemeMode>('light')
 
 function resolveInitialMode(): ThemeMode {
@@ -13,7 +13,7 @@ function resolveInitialMode(): ThemeMode {
     return 'light'
   }
 
-  const stored = window.localStorage.getItem(STORAGE_KEY)
+  const stored = window.localStorage.getItem(GLOBAL_COLOR_SCHEME_STORAGE_KEY)
   if (stored === 'dark' || stored === 'light') {
     applyThemeClass(stored)
     return stored
@@ -35,7 +35,7 @@ function applyThemeClass(nextMode: ThemeMode) {
 function setMode(nextMode: ThemeMode) {
   mode.value = nextMode
   applyThemeClass(nextMode)
-  window.localStorage.setItem(STORAGE_KEY, nextMode)
+  window.localStorage.setItem(GLOBAL_COLOR_SCHEME_STORAGE_KEY, nextMode)
 }
 
 function setModeWithTransition(nextMode: ThemeMode) {

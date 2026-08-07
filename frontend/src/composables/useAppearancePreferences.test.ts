@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   APPEARANCE_FONT_OPTIONS,
   DEFAULT_APPEARANCE_PREFERENCES,
+  hasStoredAppearancePreferences,
   normalizeAppearancePreferences,
   readAppearancePreferences,
   setStoredVisualStyle,
@@ -39,6 +40,14 @@ describe('useAppearancePreferences', () => {
         images.push(this)
       }
     })
+  })
+
+  it('detects a saved appearance configuration without mutating it', () => {
+    expect(hasStoredAppearancePreferences('admin-shop')).toBe(false)
+
+    localStorage.setItem('hexlm-appearance:admin-shop', JSON.stringify({ panelOpacity: 0.65 }))
+
+    expect(hasStoredAppearancePreferences('admin-shop')).toBe(true)
   })
 
   afterEach(() => {

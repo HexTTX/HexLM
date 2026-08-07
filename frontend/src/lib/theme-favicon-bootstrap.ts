@@ -1,6 +1,10 @@
 import type { Plugin } from 'vite'
 import { THEME_PALETTES } from './theme-palettes'
 import { buildBrandMarkDataUrl } from './theme-brand-mark'
+import {
+  GLOBAL_COLOR_SCHEME_STORAGE_KEY,
+  SHOP_COLOR_SCHEME_STORAGE_KEY,
+} from './color-scheme'
 
 export interface ThemeFaviconBootstrapVariant {
   light: string
@@ -50,6 +54,8 @@ export function buildThemeFaviconBootstrapScript(
 ): string {
   const payloadSource = serializeForScript(payload)
   const fallbackHrefSource = serializeForScript(fallbackHref)
+  const globalColorSchemeStorageKeySource = serializeForScript(GLOBAL_COLOR_SCHEME_STORAGE_KEY)
+  const shopColorSchemeStorageKeySource = serializeForScript(SHOP_COLOR_SCHEME_STORAGE_KEY)
 
   return [
     '(() => {',
@@ -82,9 +88,10 @@ export function buildThemeFaviconBootstrapScript(
     '    }',
     '  }',
     '',
-    '  function resolveMode() {',
+    '  function resolveMode(surface) {',
+    `    const storageKey = surface === 'admin-shop' ? ${shopColorSchemeStorageKeySource} : ${globalColorSchemeStorageKeySource};`,
     '    try {',
-    "      const stored = window.localStorage.getItem('vueuse-color-scheme');",
+    '      const stored = window.localStorage.getItem(storageKey);',
     "      if (stored === 'dark' || stored === 'light') return stored;",
     '    } catch {',
     '      storageFailed = true;',
@@ -114,7 +121,7 @@ export function buildThemeFaviconBootstrapScript(
     '  try {',
     "    const pathname = typeof window !== 'undefined' && window.location ? window.location.pathname : '';",
     '    const id = resolvePaletteId(resolveSurface(pathname));',
-    '    const mode = resolveMode();',
+    '    const mode = resolveMode(resolveSurface(pathname));',
     '    const palette = safePayload.palettes[id] || safePayload.palettes[safePayload.fallbackId];',
     '    const root = document.documentElement;',
     '    paletteIds.forEach(paletteId => root.classList.remove(`theme-${paletteId}`));',

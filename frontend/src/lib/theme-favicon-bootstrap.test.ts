@@ -112,11 +112,13 @@ describe('theme favicon bootstrap', () => {
 
   it('uses the admin shop surface for public shop pages', () => {
     localStorage.setItem('hexlm-theme-palette:admin-shop', 'ember')
-    localStorage.setItem('vueuse-color-scheme', 'light')
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
 
     const favicon = runBootstrap('/shop/example')
 
     expect(document.documentElement.dataset.theme).toBe('ember')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(favicon?.getAttribute('href')).toBe(payload.palettes.ember?.light)
   })
 
