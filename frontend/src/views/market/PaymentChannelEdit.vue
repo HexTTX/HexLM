@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import {
     QrCode, Wallet, Landmark, Coins, CreditCard, UserCheck,
     ArrowLeft, Save, TestTube2, Lightbulb, Shield, Eye, EyeOff,
@@ -639,40 +640,13 @@ watch(() => route.params.id, (newId) => {
         </DialogContent>
     </Dialog>
 
-    <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent class="max-w-[460px]">
-            <DialogHeader>
-                <DialogTitle class="flex items-center text-destructive">
-                    <Trash2 class="w-5 h-5 mr-2" />
-                    确认删除
-                </DialogTitle>
-            </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground">
-                <div class="relative rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6">
-                    <p>删除后将移除当前支付渠道配置，</p>
-                    <p>相关密钥信息也会一并失效。</p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive">
-                        删除提示
-                    </span>
-                </div>
-                <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
-                    <p>
-                        确定要删除支付渠道
-                        <span class="font-bold text-foreground">{{ form.name }}</span>
-                        吗？
-                    </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                        删除对象
-                    </span>
-                </div>
-            </div>
-            <div class="flex flex-row-reverse justify-start gap-2 sm:flex-row sm:justify-end">
-                <Button variant="outline" class="h-9" :disabled="deleting" @click="deleteDialogOpen = false">取消</Button>
-                <Button variant="destructive" class="h-9" :disabled="deleting" @click="deleteChannel">
-                    <Loader2 v-if="deleting" class="w-4 h-4 mr-2 animate-spin" />
-                    确认删除
-                </Button>
-            </div>
-        </DialogContent>
-    </Dialog>
+    <!-- 删除确认弹窗 -->
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="form.name"
+        object-label="渠道"
+        :is-processing="deleting"
+        @update:open="v => deleteDialogOpen = v"
+        @confirm="deleteChannel"
+    />
 </template>

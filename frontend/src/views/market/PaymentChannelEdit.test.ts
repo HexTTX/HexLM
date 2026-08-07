@@ -41,7 +41,8 @@ vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
   DialogContent: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
-  DialogTitle: { template: '<div><slot /></div>' }
+  DialogTitle: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' }
 }))
 
 const mockedApiGet = vi.mocked(api.get)
@@ -413,7 +414,8 @@ describe('PaymentChannelEdit', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('确认删除')
-    expect(wrapper.text()).toContain('微信主渠道')
+    expect(wrapper.text()).toContain('确定要对 微信主渠道 渠道执行删除操作')
+    expect(wrapper.text()).toContain('删除后将无法恢复')
 
     await exactButtonByText(wrapper, '确认删除').trigger('click')
     await flushPromises()
