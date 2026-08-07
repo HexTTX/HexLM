@@ -1006,6 +1006,8 @@ const isCreateDialogOpen = ref(false);
 const creating = ref(false);
 const createSuccess = ref(false);
 const newAppForm = ref({ name: '', description: '' });
+// 应用描述为可选字段，默认折叠，需要时展开
+const showAppDescription = ref(false);
 const createPrereleaseVersion = ref(true);
 const createPrereleaseVersionTooltip = computed(() =>
     createPrereleaseVersion.value ? '自动生成0.0.1的版本密钥' : '不自动生成0.0.1的版本密钥'
@@ -1587,7 +1589,7 @@ const handleDeleteApp = async () => {
                     填写应用基本信息，AppID 和密钥将在创建后自动生成。
                 </DialogDescription>
             </DialogHeader>
-            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6">
+            <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 py-3">
                 <div class="space-y-4">
                     <div class="space-y-1.5">
                         <Label for="dashboard-create-app-name" class="text-xs font-bold opacity-70 uppercase">应用名称</Label>
@@ -1619,13 +1621,18 @@ const handleDeleteApp = async () => {
                         </div>
                     </div>
                     <div class="space-y-1.5">
-                        <Label for="dashboard-create-app-description" class="text-xs font-bold opacity-70 uppercase">应用描述 (可选)</Label>
-                        <Textarea id="dashboard-create-app-description" v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
+                        <button
+                            type="button"
+                            class="flex items-center gap-1 text-xs font-bold uppercase opacity-70 transition-colors hover:text-foreground"
+                            data-testid="dashboard-create-app-description-toggle"
+                            @click="showAppDescription = !showAppDescription"
+                        >
+                            <ChevronRight class="h-3.5 w-3.5 transition-transform" :class="showAppDescription && 'rotate-90'" />
+                            应用描述 (可选)
+                        </button>
+                        <Textarea v-if="showAppDescription" id="dashboard-create-app-description" v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
                     </div>
                 </div>
-                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary">
-                    应用信息
-                </span>
             </div>
             <DialogFooter>
                 <Button variant="outline" @click="isCreateDialogOpen = false" :disabled="createSuccess">取消</Button>

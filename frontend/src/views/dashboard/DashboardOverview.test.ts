@@ -892,9 +892,10 @@ describe('DashboardOverview', () => {
     await buttonByText(wrapper, '添加应用').trigger('click')
     expect(wrapper.get('label[for="dashboard-create-app-name"]').text()).toBe('应用名称')
     expect(wrapper.find('#dashboard-create-app-name').exists()).toBe(true)
-    expect(wrapper.get('label[for="dashboard-create-app-description"]').text()).toBe('应用描述 (可选)')
-    expect(wrapper.find('#dashboard-create-app-description').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="dashboard-create-app-description-toggle"]').text()).toContain('应用描述 (可选)')
+    expect(wrapper.find('#dashboard-create-app-description').exists()).toBe(false)
     await inputByPlaceholder(wrapper, '例如：我的应用').setValue('New App')
+    await wrapper.get('[data-testid="dashboard-create-app-description-toggle"]').trigger('click')
     await textareaByPlaceholder(wrapper, '简单描述该应用的用途...').setValue('new app description')
     await buttonByText(wrapper, '立即创建').trigger('click')
     await flushPromises()
@@ -1042,6 +1043,7 @@ describe('DashboardOverview', () => {
 
     await buttonByText(wrapper, '添加应用').trigger('click')
     await inputByPlaceholder(wrapper, '例如：我的应用').setValue('Broken App')
+    await wrapper.get('[data-testid="dashboard-create-app-description-toggle"]').trigger('click')
     await textareaByPlaceholder(wrapper, '简单描述该应用的用途...').setValue('broken description')
     mockedApiPost.mockRejectedValueOnce({ response: { data: { message: '创建应用失败' } } })
 
