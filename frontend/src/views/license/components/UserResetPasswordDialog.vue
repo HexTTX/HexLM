@@ -85,7 +85,7 @@ const passwordModel = computed({
                     />
                 </div>
 
-                <div data-testid="user-reset-workspace" class="grid gap-3 sm:gap-5 sm:border-t sm:pt-5 md:grid-cols-1 md:gap-4 md:border-t-0 md:pt-2">
+                <div data-testid="user-reset-workspace" class="grid gap-3 sm:gap-5 sm:border-t sm:pt-3 md:grid-cols-1 md:gap-4 md:border-t-0 md:pt-0">
                     <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
                         <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">重置方式</p>
                         <div data-testid="user-reset-mode-options" class="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/70 p-1 sm:border-0 sm:bg-transparent sm:p-0 md:grid md:grid-cols-2 md:gap-1 md:rounded-md md:border md:border-border/60 md:bg-muted/10 md:p-1 max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:rounded-md max-sm:border max-sm:border-border/60 max-sm:bg-muted/10 max-sm:p-1">
@@ -102,8 +102,7 @@ const passwordModel = computed({
                         </div>
                     </div>
 
-                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:pt-4 max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-3">
-                        <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">密码设置</p>
+                    <div v-if="mode === 'direct'" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-8 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:pt-3 max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-2">
                         <div class="rounded-lg border border-border/50 bg-background/70 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 md:border-0 md:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
                             <div class="flex items-center justify-between">
                                 <Label for="license-user-reset-password" class="block text-xs font-bold opacity-70 uppercase">新密码</Label>
@@ -119,7 +118,7 @@ const passwordModel = computed({
                         </div>
                     </div>
 
-                    <div v-else data-testid="user-reset-code-guide" class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:px-0 md:pb-0 md:pt-4 md:dark:border-x-0 md:dark:border-b-0 md:dark:border-t md:dark:border-border/60 md:dark:bg-transparent max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-3 max-sm:dark:border-border/60 max-sm:dark:bg-transparent">
+                    <div v-else data-testid="user-reset-code-guide" class="relative rounded-lg border border-amber-500/30 bg-amber-50/70 px-3 pb-3 pt-8 dark:border-amber-800 dark:bg-amber-950/30 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:px-0 sm:pb-0 sm:pt-0 md:border-x-0 md:border-b-0 md:border-t md:border-border/60 md:bg-transparent md:px-0 md:pb-0 md:pt-3 md:dark:border-x-0 md:dark:border-b-0 md:dark:border-t md:dark:border-border/60 md:dark:bg-transparent max-sm:border-x-0 max-sm:border-b-0 max-sm:border-t max-sm:border-border/60 max-sm:bg-transparent max-sm:px-0 max-sm:pb-0 max-sm:pt-2 max-sm:dark:border-border/60 max-sm:dark:bg-transparent">
                         <p class="hidden text-xs font-semibold text-muted-foreground sm:block max-sm:block">重置码说明</p>
                         <div class="rounded-lg border border-amber-500/20 bg-background/70 p-3 dark:border-amber-800/60 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0 md:border-0 md:bg-transparent md:p-0 md:dark:border-0 md:dark:bg-transparent max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:dark:border-0 max-sm:dark:bg-transparent">
                             <p class="text-sm leading-6 text-amber-800 dark:text-amber-200 md:text-foreground md:dark:text-foreground max-sm:text-foreground max-sm:dark:text-foreground">

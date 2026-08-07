@@ -98,7 +98,7 @@ describe('UserResetPasswordDialog', () => {
     expect(wrapper.text()).toContain('默认 24 小时内有效')
     expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:grid-cols-1')
     expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:border-t-0')
-    expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:pt-2')
+    expect(wrapper.get('[data-testid="user-reset-workspace"]').classes()).toContain('md:pt-0')
     expect(wrapper.get('[data-testid="user-reset-mode-options"]').classes()).toContain('md:grid-cols-2')
     expect(wrapper.get('[data-testid="user-reset-code-guide"]').classes()).toEqual(expect.arrayContaining([
       'md:border-t', 'md:bg-transparent', 'md:dark:bg-transparent'
