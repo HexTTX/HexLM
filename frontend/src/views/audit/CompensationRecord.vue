@@ -700,8 +700,7 @@ onUnmounted(() => {
                 <DialogDescription class="hidden sm:block">为指定授权用户提交时间或点数补偿申请。</DialogDescription>
             </DialogHeader>
             <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
-                <div data-testid="compensation-create-target-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">补偿对象</p>
+                <div data-testid="compensation-create-target-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                     <div class="space-y-1.5">
                         <Label for="compensation-user-search" class="block text-xs font-bold opacity-70 uppercase">搜索用户</Label>
                         <Input
@@ -734,13 +733,9 @@ onUnmounted(() => {
                         <p v-else-if="compensationUserError" class="text-xs text-destructive">{{ compensationUserError }}</p>
                         <p v-else class="text-xs text-muted-foreground">输入用户名或用户 ID 搜索，也可以直接粘贴用户 ID。</p>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        补偿对象
-                    </span>
                 </div>
 
-                <div data-testid="compensation-create-content-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">补偿内容</p>
+                <div data-testid="compensation-create-content-section" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-3 sm:space-y-3 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5">
                     <div class="space-y-3">
                         <div data-testid="compensation-create-content-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-[220px_minmax(0,1fr)]">
                             <div class="space-y-1.5">
@@ -765,9 +760,6 @@ onUnmounted(() => {
                             <Textarea id="compensation-reason" v-model="newComp.reason" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="详细说明补偿原因..." />
                         </div>
                     </div>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-cyan-600 dark:text-cyan-400 sm:hidden">
-                        补偿内容
-                    </span>
                 </div>
             </div>
             <DialogFooter class="sm:border-t sm:pt-4">
