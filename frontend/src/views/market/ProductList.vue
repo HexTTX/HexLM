@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
+import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
     Package, Plus, Edit, Trash2, Eye, EyeOff,
     Clock, Zap, ShoppingCart, Lightbulb, HelpCircle,
-    ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw, AlertTriangle
+    ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
@@ -859,41 +860,14 @@ const showHelp = () => {
     </Dialog>
 
     <!-- 删除确认弹窗 -->
-    <Dialog :open="deleteDialogOpen" @update:open="v => deleteDialogOpen = v">
-        <DialogContent data-testid="market-product-delete-dialog" class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center text-red-600">
-                    <AlertTriangle class="w-5 h-5 mr-2" />
-                    确认删除
-                </DialogTitle>
-                <DialogDescription>
-                    确定要对 {{ deletingProduct?.name }} 商品执行删除操作
-                </DialogDescription>
-            </DialogHeader>
-            <div class="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
-                <div data-testid="market-product-delete-warning" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-                    <p class="hidden text-xs font-semibold text-muted-foreground sm:block">操作说明</p>
-                    <p class="text-xs text-muted-foreground/70">
-                        删除后将无法恢复
-                    </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        操作说明
-                    </span>
-                </div>
-                <div data-testid="market-product-delete-actions" class="flex items-center justify-end gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" :disabled="deletingProductId !== ''" @click="deleteDialogOpen = false">取消</Button>
-                    <Button
-                        variant="destructive"
-                        :disabled="deletingProductId !== ''"
-                        @click="doDelete"
-                    >
-                        <Loader2 v-if="deletingProductId !== ''" class="w-4 h-4 mr-2 animate-spin" />
-                        确认删除
-                    </Button>
-                </div>
-            </div>
-        </DialogContent>
-    </Dialog>
+    <ConfirmDeleteDialog
+        :open="deleteDialogOpen"
+        :object-name="deletingProduct?.name ?? ''"
+        object-label="商品"
+        :is-processing="deletingProductId !== ''"
+        @update:open="v => deleteDialogOpen = v"
+        @confirm="doDelete"
+    />
 </template>
 
 <style scoped>
