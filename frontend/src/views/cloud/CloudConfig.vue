@@ -767,8 +767,7 @@ onUnmounted(() => {
                 <DialogDescription data-testid="cloud-config-edit-description" class="sr-only">设置配置键名、数据类型和值</DialogDescription>
             </DialogHeader>
             <div data-testid="cloud-config-edit-form" class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 max-sm:space-y-2 sm:space-y-0 sm:divide-y sm:divide-border">
-                <div data-testid="cloud-config-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pb-3">
-                    <h3 data-testid="cloud-config-edit-basic-heading" class="hidden text-sm font-medium text-foreground sm:block">基础设置</h3>
+                <div data-testid="cloud-config-edit-basic-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pb-3">
                     <div data-testid="cloud-config-edit-basic-layout" class="space-y-3 sm:grid sm:grid-cols-[1.35fr_1fr] sm:gap-3 sm:space-y-0">
                         <div class="space-y-1.5">
                             <Label for="cloud-config-key" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置键名</Label>
@@ -801,8 +800,7 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <div data-testid="cloud-config-edit-content-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:space-y-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pt-3">
-                    <h3 data-testid="cloud-config-edit-content-heading" class="hidden text-sm font-medium text-foreground sm:block">配置内容</h3>
+                <div data-testid="cloud-config-edit-content-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 max-sm:p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:pt-3">
                     <div data-testid="cloud-config-edit-content-layout" class="space-y-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                         <div :class="cn('space-y-1.5', editingConfig.type === 'json' && 'sm:col-span-2')">
                             <Label for="cloud-config-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">配置值</Label>

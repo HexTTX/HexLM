@@ -616,8 +616,8 @@ describe('CloudConfig', () => {
     expect(wrapper.get('[data-testid="cloud-config-edit-content-layout"]').classes()).toEqual(expect.arrayContaining([
       'sm:grid', 'sm:grid-cols-2'
     ]))
-    expect(wrapper.get('[data-testid="cloud-config-edit-basic-heading"]').text()).toBe('基础设置')
-    expect(wrapper.get('[data-testid="cloud-config-edit-content-heading"]').text()).toBe('配置内容')
+    expect(wrapper.find('[data-testid="cloud-config-edit-basic-heading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="cloud-config-edit-content-heading"]').exists()).toBe(false)
     const editForm = wrapper.get('[data-testid="cloud-config-edit-form"]')
     for (const id of ['cloud-config-key', 'cloud-config-type', 'cloud-config-status', 'cloud-config-value', 'cloud-config-description']) {
       expect(editForm.find(`label[for="${id}"]`).exists()).toBe(true)
