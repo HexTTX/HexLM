@@ -2,7 +2,10 @@
 # HexLM deployment replaces __SERVER_NAME__ and __HEXLM_UPSTREAM__.
 __SERVER_NAME__ {
     rate_limit {
-        zone hexlm_api {
+        zone hexlm_public_api {
+            match {
+                path /auth/* /api/docs/* /api/install/* /api/shop/* /client/* /payment/callback/* /public/* /ping /health /ready
+            }
             key {remote_host}
             events 20
             window 1s

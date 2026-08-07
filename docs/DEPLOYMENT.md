@@ -71,8 +71,9 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.yml logs 
 
 `deploy/deploy.sh` 会询问代理模式，默认 `auto`：优先选择已安装并由 systemd 管理的 Nginx；其次选择带 `http.handlers.rate_limit` 模块、且由 systemd 管理的 Caddy。脚本会在配置校验后启动或重载选中的服务；两者均不可用、缺少权限或校验失败时，输出警告并回退直连。反代模式会把 HexLM 容器端口仅绑定到本机，自动写入受管配置。
 
-- **Nginx**：使用 [模板](../deploy/nginx/hexlm.conf)，每 IP 最多 10 个并发连接，通用 API 限制为每秒 20 次、突发 40 次，注册接口为每分钟一次。填写域名时，脚本会通过 Certbot 申请和续期证书。
-- **Caddy**：使用 [模板](../deploy/caddy/Caddyfile)，要求 Caddy 已编译 `mholt/caddy-ratelimit`；填写域名时由 Caddy 自动申请证书。
+- **Nginx**：使用 [模板](../deploy/nginx/hexlm.conf)，每 IP 最多 10 个并发连接；公开、客户端、认证、安装、商城、支付回调和健康检查接口共享每秒 20 次、突发 40 次的请求限制，注册接口为每分钟一次。`/api/v1/*` 不受代理通用请求限流，仍由管理员认证和应用内端点限流保护。填写域名时，脚本会通过 Certbot 申请和续期证书。
+- **Caddy**：使用 [模板](../deploy/caddy/Caddyfile)，要求 Caddy 已编译 `mholt/caddy-ratelimit`；其公开路径限流边界与 Nginx 一致，`/api/v1/*` 不受代理通用请求限流。填写域名时由 Caddy 自动申请证书。
+- 新增公开路由时，必须同步更新两份代理模板的路径白名单及 `deploy` 模板测试；不要将管理 API 加入该低阈值来源 IP 桶。
 - **直连**：应用不信任任何转发头，仅使用 TCP 对端 IP；部署者应使用防火墙、云 WAF 或上游清洗服务承担网络层防护。
 
 反代模板只在边缘层压缩可压缩的文本响应：Caddy 通过内置 `encode zstd gzip` 协商，Nginx 通过显式 MIME 白名单启用 gzip。图片、字体、压缩包、PDF、下载文件和加密载荷不会被模板主动压缩；直接 Go 部署保持未压缩，直到单独批准带缓冲/流式边界的应用层方案。完整 MIME、缓存和排除规则见 [`deploy/config/static-delivery-checklist.md`](../deploy/config/static-delivery-checklist.md)。
