@@ -33,9 +33,8 @@ describe('resource lifecycle boundary', () => {
     const routerSource = readFileSync(join(srcRoot, 'router/index.ts'), 'utf8');
 
     expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/layout\//);
-    expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/views\/(?:Login|Welcome|Install|NotFound|Shop|ShopResult)\.vue['"]/);
+    expect(routerSource).not.toMatch(/import\s+\w+\s+from\s+['"]@\/views\/(?:Login|Install|NotFound|Shop|ShopResult)\.vue['"]/);
     expect(routerSource).toContain("component: () => import('@/layout/MainLayout.vue')");
-    expect(routerSource).toContain("component: () => import('@/views/Welcome.vue')");
   });
 
   it('keeps Vite output on the modern browser policy boundary', () => {
@@ -58,7 +57,6 @@ describe('resource lifecycle boundary', () => {
 
   it('keeps public entry pages off VueUse color mode runtime', () => {
     const publicEntryPages = [
-      'views/Welcome.vue',
       'views/Login.vue',
       'views/Install.vue',
     ];

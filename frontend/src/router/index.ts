@@ -205,7 +205,7 @@ rootRoute.children?.push({
 });
 
 const routes: RouteRecordRaw[] = [
-  { path: '/', component: () => import('@/views/Welcome.vue'), meta: { public: true } },
+  { path: '/', redirect: '/login' },
   { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true } },
   { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true } },
   { path: '/404', component: () => import('@/views/NotFound.vue'), meta: { public: true } },
@@ -263,7 +263,7 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (installed && to.path === '/install' && !isInstallPreview) {
-    next(userStore.token ? (initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/');
+    next(userStore.token ? (initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/login');
     return;
   }
 
@@ -274,10 +274,10 @@ router.beforeEach(async (to, _from, next) => {
 
   const role = userStore.user?.role;
   const isAgentRoute = to.path.startsWith('/agent-portal');
-  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install' && to.path !== '/';
+  const isAdminRoute = !isPublic && !isAgentRoute && to.path !== '/install';
 
   if (!isPublic && !userStore.token) {
-    next('/');
+    next('/login');
     return;
   }
 
@@ -290,7 +290,7 @@ router.beforeEach(async (to, _from, next) => {
     return;
   }
 
-  if ((to.path === '/login' || to.path === '/') && userStore.token) {
+  if (to.path === '/login' && userStore.token) {
     next(role === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview');
     return;
   }
@@ -311,12 +311,12 @@ router.beforeEach(async (to, _from, next) => {
 router.afterEach((to) => {
   document.title = resolveDocumentTitle(to.path);
 
-  if (!['/', '/login'].includes(to.path) || useUserStore().token) return;
+  if (to.path !== '/login' || useUserStore().token) return;
 
   void restoreAuthSession().then((restored) => {
     const userStore = useUserStore();
     const currentPath = router.currentRoute.value.path;
-    if (!restored || userStore.token === '' || !['/', '/login'].includes(currentPath)) return;
+    if (!restored || userStore.token === '' || currentPath !== '/login') return;
 
     const dashboardPath = userStore.user?.role === 'agent'
       ? '/agent-portal/dashboard'

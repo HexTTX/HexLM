@@ -6,7 +6,6 @@ const targetFiles = [
   'src/layout/MainLayout.vue',
   'src/layout/AgentLayout.vue',
   'src/views/Login.vue',
-  'src/views/Welcome.vue',
   'src/views/Install.vue',
   'src/views/system/SystemAbout.vue',
   'src/views/market/PaymentChannelEdit.vue',
@@ -25,7 +24,6 @@ describe('theme brand mark entry-point boundary', () => {
 
   it('keeps public brand test ids on the shared component callers', () => {
     expect(readFileSync(resolve(process.cwd(), 'src/views/Login.vue'), 'utf8')).toContain('data-testid="login-brand-icon"')
-    expect(readFileSync(resolve(process.cwd(), 'src/views/Welcome.vue'), 'utf8')).toContain('data-testid="welcome-brand-icon"')
     expect(readFileSync(resolve(process.cwd(), 'src/views/Install.vue'), 'utf8')).toContain('data-testid="install-brand-icon"')
   })
 
@@ -47,7 +45,7 @@ describe('theme brand mark entry-point boundary', () => {
   })
 
   it('keeps public copyright branding on the inherited text color', () => {
-    for (const relativePath of ['src/views/Login.vue', 'src/views/Welcome.vue', 'src/views/Install.vue']) {
+    for (const relativePath of ['src/views/Login.vue', 'src/views/Install.vue']) {
       const source = readFileSync(resolve(process.cwd(), relativePath), 'utf8')
 
       expect(source, relativePath).toContain('© 2025 HexLM')

@@ -61,6 +61,16 @@ describe('router public shop routes', () => {
     })
   })
 
+  it('redirects the root path to login without rendering a welcome page', async () => {
+    mockRestoreAuthSession.mockResolvedValue(false)
+    const { default: router } = await import('./index')
+
+    await router.push('/')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/login')
+  })
+
   it('keeps admin users that must change password on the login route', async () => {
     mockUserStore.token = 'admin-token'
     mockUserStore.user = { username: 'admin', role: 'admin', force_password_change: true }
@@ -92,7 +102,7 @@ describe('router public shop routes', () => {
     expect(router.currentRoute.value.path).toBe('/dashboard/overview')
   })
 
-  it('restores a refresh-cookie session from the public entry route', async () => {
+  it('restores a refresh-cookie session from the login route', async () => {
     mockRestoreAuthSession.mockImplementation(async () => {
       mockUserStore.token = 'restored-token'
       mockUserStore.user = { username: 'admin', role: 'admin' }
@@ -100,7 +110,7 @@ describe('router public shop routes', () => {
     })
     const { default: router } = await import('./index')
 
-    await router.push('/')
+    await router.push('/login')
     await router.isReady()
 
     expect(mockRestoreAuthSession).toHaveBeenCalledTimes(1)
