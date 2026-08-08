@@ -15,6 +15,7 @@ test('aligns cloud push panels with header actions when the scrollbar consumes l
   await expectScrollbarContentAlignment(page, {
     contentTestId: 'cloud-push-content',
     pageTestId: 'cloud-push-page',
+    scrollContainerTestId: 'cloud-push-list-scroll',
     path: '/cloud/push',
   })
 })

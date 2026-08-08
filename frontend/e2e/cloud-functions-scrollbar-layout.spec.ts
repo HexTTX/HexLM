@@ -15,6 +15,7 @@ test('aligns cloud function panels with header actions when the scrollbar consum
   await expectScrollbarContentAlignment(page, {
     contentTestId: 'cloud-functions-content',
     pageTestId: 'cloud-functions-page',
+    scrollContainerTestId: 'cloud-functions-list-scroll',
     path: '/cloud/functions',
   })
 })

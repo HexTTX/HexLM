@@ -5,6 +5,8 @@ interface ScrollbarContentAlignmentTarget {
   contentTestId: string
   pageTestId: string
   path: string
+  /** 实际滚动容器（设 scrollbar-gutter 的目标）。缺省回退到 pageTestId。 */
+  scrollContainerTestId?: string
 }
 
 export async function mockScrollbarContentAlignmentApi(page: Page, role: 'admin' | 'agent' = 'admin') {
@@ -56,18 +58,22 @@ export async function expectScrollbarContentAlignment(page: Page, target: Scroll
   await page.goto(target.path)
 
   const scrollPage = page.getByTestId(target.pageTestId)
+  const scrollContainer = page.getByTestId(target.scrollContainerTestId ?? target.pageTestId)
   const content = page.getByTestId(target.contentTestId)
-  const refreshButton = page.locator('#page-header-actions button').last()
+  // 页头操作可能同时渲染桌面/移动版本按钮（如 agent-list），取可见的那个
+  const refreshButton = page.locator('#page-header-actions button').filter({ visible: true }).last()
   await expect(scrollPage).toBeVisible()
   await expect(content).toBeVisible()
   await expect(refreshButton).toBeVisible()
 
-  await scrollPage.evaluate(element => {
+  // scrollbar-gutter 必须设在实际滚动容器（*-list-scroll）上：
+  // 页面根（如 product-list-page）是 overflow-hidden，gutter 不产生宽度差。
+  await scrollContainer.evaluate(element => {
     element.style.scrollbarGutter = 'stable'
     window.dispatchEvent(new Event('resize'))
   })
 
-  await expect.poll(() => scrollPage.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
+  await expect.poll(() => scrollContainer.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
   await expect.poll(async () => {
     const [refreshBox, contentBox] = await Promise.all([
       refreshButton.boundingBox(),

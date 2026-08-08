@@ -15,6 +15,7 @@ test('aligns agent list panels with header actions when the scrollbar consumes l
   await expectScrollbarContentAlignment(page, {
     contentTestId: 'agent-list-content',
     pageTestId: 'agent-list-page',
+    scrollContainerTestId: 'agent-list-scroll',
     path: '/agent/list',
   })
 })
