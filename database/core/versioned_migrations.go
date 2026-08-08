@@ -353,6 +353,25 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 31:
+		// AutoMigrate runs before the versioned baseline on newly initialized
+		// databases. Treat every 000031 DDL statement as idempotent when that
+		// column/table/index is already present, while still allowing a legacy
+		// database with only the old schema to apply the missing pieces.
+		switch {
+		case strings.HasPrefix(normalized, "alter table orders"):
+			return !db.Migrator().HasTable(&models.Order{}) || hasMigration31OrderColumn(db, normalized)
+		case strings.HasPrefix(normalized, "alter table refunds"):
+			return !db.Migrator().HasTable(&models.Refund{}) || hasMigration31RefundColumn(db, normalized)
+		case strings.HasPrefix(normalized, "alter table apps"):
+			return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
+		case strings.HasPrefix(normalized, "alter table cards"):
+			return !db.Migrator().HasTable(&models.Card{}) || hasMigration31CardColumn(db, normalized)
+		case strings.Contains(normalized, "create table"):
+			return migration31TableAlreadyExists(db, normalized)
+		case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
+			return migration31IndexAlreadyExists(db, normalized)
+		}
 	case 30:
 		switch {
 		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column card_usage_type"):
@@ -603,6 +622,143 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		}
 	}
 	return false
+}
+
+func hasMigration31OrderColumn(db *gorm.DB, statement string) bool {
+	for _, column := range []string{
+		"shop_contract_version", "expires_at", "currency", "total_amount_minor",
+		"payment_provider", "payment_channel_snapshot_encrypted",
+		"payment_channel_snapshot_fingerprint", "cancel_reason", "payment_init_status",
+		"payment_payload_encrypted",
+		"payment_init_attempts", "payment_next_check_at", "payment_claim_token",
+		"payment_claimed_at", "payment_claim_expires_at", "payment_init_error", "lifecycle_fence",
+	} {
+		if strings.Contains(statement, "add column "+column) {
+			return db.Migrator().HasColumn(&models.Order{}, column)
+		}
+	}
+	return false
+}
+
+func hasMigration31RefundColumn(db *gorm.DB, statement string) bool {
+	for _, column := range []string{
+		"currency", "refund_amount_minor", "shop_order_key", "claim_token",
+		"claimed_at", "claim_expires_at", "lifecycle_fence",
+	} {
+		if strings.Contains(statement, "add column "+column) {
+			return db.Migrator().HasColumn(&models.Refund{}, column)
+		}
+	}
+	return false
+}
+
+func hasMigration31AppColumn(db *gorm.DB, statement string) bool {
+	for _, column := range []string{"lifecycle_state", "lifecycle_fence", "lifecycle_claim_token", "lifecycle_claimed_at", "lifecycle_claim_expires_at"} {
+		if strings.Contains(statement, "add column "+column) {
+			return db.Migrator().HasColumn(&models.App{}, column)
+		}
+	}
+	return false
+}
+
+func hasMigration31CardColumn(db *gorm.DB, statement string) bool {
+	for _, column := range []string{"source_fulfillment_id", "source"} {
+		if strings.Contains(statement, "add column "+column) {
+			return db.Migrator().HasColumn(&models.Card{}, column)
+		}
+	}
+	return false
+}
+
+func migration31TableAlreadyExists(db *gorm.DB, statement string) bool {
+	for _, table := range []string{
+		"shop_order_accesses", "shop_order_sessions", "shop_payment_receipts",
+		"order_fulfillments", "shop_notification_deliveries",
+	} {
+		if strings.Contains(statement, "create table if not exists "+table) || strings.Contains(statement, "create table "+table) {
+			return db.Migrator().HasTable(table)
+		}
+	}
+	return false
+}
+
+func migration31IndexAlreadyExists(db *gorm.DB, statement string) bool {
+	indexModels := map[string]interface{}{
+		"idx_shop_order_access_order":                       &models.ShopOrderAccess{},
+		"idx_shop_order_access_app":                         &models.ShopOrderAccess{},
+		"idx_shop_order_access_email_digest":                &models.ShopOrderAccess{},
+		"idx_shop_order_access_recovery":                    &models.ShopOrderAccess{},
+		"idx_shop_order_access_recovery_expires":            &models.ShopOrderAccess{},
+		"idx_shop_order_sessions_token_hash":                &models.ShopOrderSession{},
+		"idx_shop_order_sessions_order":                     &models.ShopOrderSession{},
+		"idx_shop_order_sessions_app":                       &models.ShopOrderSession{},
+		"idx_shop_order_sessions_expiry":                    &models.ShopOrderSession{},
+		"idx_shop_order_sessions_revoked_at":                &models.ShopOrderSession{},
+		"idx_shop_payment_receipts_order":                   &models.ShopPaymentReceipt{},
+		"idx_shop_payment_receipts_key":                     &models.ShopPaymentReceipt{},
+		"idx_shop_payment_receipts_app":                     &models.ShopPaymentReceipt{},
+		"idx_shop_payment_receipts_channel":                 &models.ShopPaymentReceipt{},
+		"idx_shop_payment_receipts_provider_trade":          &models.ShopPaymentReceipt{},
+		"idx_shop_payment_receipts_status":                  &models.ShopPaymentReceipt{},
+		"idx_order_fulfillment_order":                       &models.OrderFulfillment{},
+		"idx_order_fulfillment_card":                        &models.OrderFulfillment{},
+		"idx_order_fulfillment_app":                         &models.OrderFulfillment{},
+		"idx_order_fulfillment_order_no":                    &models.OrderFulfillment{},
+		"idx_order_fulfillment_status":                      &models.OrderFulfillment{},
+		"idx_order_fulfillment_due":                         &models.OrderFulfillment{},
+		"idx_order_fulfillment_claim":                       &models.OrderFulfillment{},
+		"idx_order_fulfillment_claim_expires":               &models.OrderFulfillment{},
+		"idx_order_fulfillments_refund_freeze":              &models.OrderFulfillment{},
+		"idx_shop_notification_deliveries_event_generation": &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_app":              &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_order":            &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_status":           &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_due":              &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_claim":            &models.ShopNotificationDelivery{},
+		"idx_shop_notification_deliveries_claim_expires":    &models.ShopNotificationDelivery{},
+		"idx_refunds_shop_order_key":                        &models.Refund{},
+		"idx_refunds_claim_token":                           &models.Refund{},
+		"idx_refunds_claim_expires_at":                      &models.Refund{},
+		"idx_cards_source_fulfillment_id":                   &models.Card{},
+		"idx_orders_shop_contract_version":                  &models.Order{},
+		"idx_orders_expires_at":                             &models.Order{},
+		"idx_orders_payment_init_status":                    &models.Order{},
+		"idx_orders_payment_next_check_at":                  &models.Order{},
+		"idx_orders_payment_claim_token":                    &models.Order{},
+		"idx_orders_payment_claim_expires_at":               &models.Order{},
+		"idx_apps_lifecycle_state":                          &models.App{},
+		"idx_apps_lifecycle_claim_token":                    &models.App{},
+		"idx_apps_lifecycle_claim_expires_at":               &models.App{},
+		"idx_cards_source":                                  &models.Card{},
+	}
+	fields := strings.Fields(statement)
+	indexPosition := -1
+	for i, field := range fields {
+		if field == "index" {
+			indexPosition = i
+			break
+		}
+	}
+	if indexPosition < 0 || indexPosition+1 >= len(fields) {
+		return false
+	}
+
+	namePosition := indexPosition + 1
+	if fields[namePosition] == "if" {
+		namePosition += 3 // IF NOT EXISTS
+	}
+	if namePosition >= len(fields) {
+		return false
+	}
+	indexName := strings.Trim(fields[namePosition], "`\"")
+	model, ok := indexModels[indexName]
+	if !ok {
+		return false
+	}
+	if !db.Migrator().HasTable(model) {
+		return true
+	}
+	return db.Migrator().HasIndex(model, indexName)
 }
 
 func credentialVerifierCodeColumnHasCapacity(db *gorm.DB) bool {

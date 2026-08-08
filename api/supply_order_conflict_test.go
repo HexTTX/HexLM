@@ -187,6 +187,41 @@ func TestFUL017CreateSupplyOrderRejectsOversizedQuantity(t *testing.T) {
 	require.Zero(t, balanceLogCount)
 }
 
+func TestDeleteSupplyOrderRejectsCompensatedFailure(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	order := models.SupplyOrder{
+		OrderNo:        "SUP-DELETE-COMPENSATED",
+		UserID:         "owner-delete-compensated",
+		AppID:          "app-delete-compensated",
+		AgentID:        "agent-delete-compensated",
+		Quantity:       1,
+		TotalPrice:     0,
+		Status:         models.SupplyOrderStatusFailed,
+		AdminRemark:    "供货订单已取消并退款",
+		SnapshotStatus: models.SupplyOrderSnapshotReady,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&models.BalanceLog{
+		UserID:        order.UserID,
+		AppID:         order.AppID,
+		LicenseUserID: order.AgentID,
+		Type:          models.BalanceLogTypeCompensate,
+		MoneyChange:   0,
+		RelatedType:   "supply_order_cancel",
+		RelatedID:     order.OrderNo,
+	}).Error)
+
+	resp := invokeJSONHandler(t, DeleteSupplyOrder, http.MethodDelete, "/api/v1/agents/supply/"+order.OrderNo, nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", order.UserID)
+		c.Params = gin.Params{{Key: "id", Value: order.OrderNo}}
+	})
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+
+	var preserved models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&preserved).Error)
+	require.Equal(t, models.SupplyOrderStatusFailed, preserved.Status)
+}
+
 func TestReviewFUL025CreateSupplyOrderRejectsOutOfScopeProducts(t *testing.T) {
 	db := setupSupplyOrderConflictAPITest(t)
 	ownerID := "owner-ful025-api"

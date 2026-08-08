@@ -112,6 +112,14 @@ type App struct {
 	ForceUpdate bool   `gorm:"default:false;column:force_update" json:"force_update"`
 	Status      string `gorm:"index:idx_app_user_status,priority:2;default:'active';size:20;column:status" json:"status"`
 	SortOrder   int    `gorm:"default:0;column:sort_order" json:"sort_order"`
+
+	// LifecycleState/Fence protect app-owned asynchronous work from deletion
+	// races. Existing applications begin in the active state with fence zero.
+	LifecycleState          string     `gorm:"index:idx_apps_lifecycle_state;not null;default:'active';size:20;column:lifecycle_state" json:"lifecycle_state"`
+	LifecycleFence          int64      `gorm:"not null;default:0;column:lifecycle_fence" json:"-"`
+	LifecycleClaimToken     string     `gorm:"size:64;not null;default:'';column:lifecycle_claim_token;index:idx_apps_lifecycle_claim_token" json:"-"`
+	LifecycleClaimedAt      *time.Time `gorm:"column:lifecycle_claimed_at" json:"-"`
+	LifecycleClaimExpiresAt *time.Time `gorm:"column:lifecycle_claim_expires_at;index:idx_apps_lifecycle_claim_expires_at" json:"-"`
 }
 
 // TableName 指定表名

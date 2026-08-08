@@ -224,6 +224,37 @@ func TestFUL023OrderServiceCreateOrderEnforcesPendingInitialStatus(t *testing.T)
 		require.Zero(t, order.TimeValue)
 		require.Equal(t, 64, order.PointsValue)
 	})
+
+	t.Run("allows combo unlimited points and canonicalizes its points value", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		order := &models.Order{
+			AppID:             "app-combo-unlimited-contract",
+			ProductType:       models.ProductTypeCombo,
+			TimeValue:         120,
+			PointsValue:       64,
+			IsUnlimitedPoints: true,
+		}
+
+		require.NoError(t, service.CreateOrder(order))
+		require.Equal(t, 120, order.TimeValue)
+		require.Zero(t, order.PointsValue)
+	})
+
+	t.Run("rejects an unbind entitlement without a product type", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		order := &models.Order{
+			AppID:         "app-empty-product-contract",
+			CardUsageType: models.CardUsageUnbind,
+			UnbindQuota:   2,
+		}
+
+		require.ErrorIs(t, service.CreateOrder(order), ErrInvalidProductCardContract)
+		var orderCount int64
+		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+		require.Zero(t, orderCount)
+	})
 }
 
 func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {

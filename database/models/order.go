@@ -46,6 +46,26 @@ type Order struct {
 	PaymentChannelID *string `gorm:"index:idx_orders_payment_channel_created_status,priority:1;type:varchar(36);column:payment_channel_id" json:"payment_channel_id,omitempty"`
 	PaymentNo        string  `gorm:"size:64;column:payment_no" json:"payment_no"`
 
+	// Public shop contract and canonical payment facts. These fields stay empty
+	// for historical/non-shop orders and are never accepted from admin input.
+	ShopContractVersion               int        `gorm:"not null;default:0;column:shop_contract_version;index:idx_orders_shop_contract_version" json:"shop_contract_version"`
+	ExpiresAt                         *time.Time `gorm:"column:expires_at;index:idx_orders_expires_at" json:"expires_at,omitempty"`
+	Currency                          string     `gorm:"size:3;not null;default:'';column:currency" json:"currency,omitempty"`
+	TotalAmountMinor                  int64      `gorm:"not null;default:0;column:total_amount_minor" json:"total_amount_minor"`
+	PaymentProvider                   string     `gorm:"size:32;not null;default:'';column:payment_provider" json:"payment_provider,omitempty"`
+	PaymentChannelSnapshotEncrypted   string     `gorm:"type:text;not null;column:payment_channel_snapshot_encrypted" json:"-"`
+	PaymentChannelSnapshotFingerprint string     `gorm:"size:64;not null;default:'';column:payment_channel_snapshot_fingerprint" json:"-"`
+	CancelReason                      string     `gorm:"size:64;not null;default:'';column:cancel_reason" json:"cancel_reason,omitempty"`
+	PaymentInitStatus                 string     `gorm:"size:20;not null;default:'';column:payment_init_status;index:idx_orders_payment_init_status" json:"payment_init_status,omitempty"`
+	PaymentPayloadEncrypted           string     `gorm:"type:text;not null;column:payment_payload_encrypted" json:"-"`
+	PaymentInitAttempts               int        `gorm:"not null;default:0;column:payment_init_attempts" json:"payment_init_attempts"`
+	PaymentNextCheckAt                *time.Time `gorm:"column:payment_next_check_at;index:idx_orders_payment_next_check_at" json:"-"`
+	PaymentClaimToken                 string     `gorm:"size:64;not null;default:'';column:payment_claim_token;index:idx_orders_payment_claim_token" json:"-"`
+	PaymentClaimedAt                  *time.Time `gorm:"column:payment_claimed_at" json:"-"`
+	PaymentClaimExpiresAt             *time.Time `gorm:"column:payment_claim_expires_at;index:idx_orders_payment_claim_expires_at" json:"-"`
+	PaymentInitError                  string     `gorm:"type:text;not null;column:payment_init_error" json:"-"`
+	LifecycleFence                    int64      `gorm:"not null;default:0;column:lifecycle_fence" json:"-"`
+
 	// 状态: pending, paid, delivered, completed, refunding, refunded, cancelled
 	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_orders_status_created_at,priority:1;index:idx_orders_payment_channel_created_status,priority:3" json:"status"`
 
@@ -100,6 +120,9 @@ func (o *Order) BeforeCreate(tx *gorm.DB) error {
 	}
 	if o.OrderNo == "" {
 		o.OrderNo = GenerateOrderNo()
+	}
+	if o.ShopContractVersion > 0 && o.PaymentInitStatus == "" {
+		o.PaymentInitStatus = "initializing"
 	}
 	return nil
 }

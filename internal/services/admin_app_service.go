@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"hexlm/database/models"
@@ -9,6 +10,7 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrInvalidAppSort = errors.New("invalid app sort order")
@@ -19,8 +21,9 @@ type AppSortOrder struct {
 }
 
 var (
-	ErrInvalidShopAlias = errors.New("invalid shop alias")
-	ErrShopAliasTaken   = errors.New("shop alias already taken")
+	ErrInvalidShopAlias            = errors.New("invalid shop alias")
+	ErrShopAliasTaken              = errors.New("shop alias already taken")
+	ErrAppShopObligationsUnsettled = errors.New("application has unsettled shop obligations")
 )
 
 // AdminAppStats 描述应用列表统计数据。
@@ -49,6 +52,35 @@ type AdminAppDeleteSummary struct {
 	UserCount  int64  `json:"user_count"`
 	CardCount  int64  `json:"card_count"`
 	OrderCount int64  `json:"order_count"`
+}
+
+// AdminAppShopDeleteBlockers contains only aggregate counts safe to return to
+// an administrator. It never includes buyer, payment or credential details.
+type AdminAppShopDeleteBlockers struct {
+	PaymentInitCount int64 `json:"payment_init_count"`
+	OrderCount       int64 `json:"order_count"`
+	ReceiptCount     int64 `json:"receipt_count"`
+	FulfillmentCount int64 `json:"fulfillment_count"`
+	RefundCount      int64 `json:"refund_count"`
+	ActiveClaimCount int64 `json:"active_claim_count"`
+}
+
+func (b AdminAppShopDeleteBlockers) Total() int64 {
+	return b.PaymentInitCount + b.OrderCount + b.ReceiptCount + b.FulfillmentCount + b.RefundCount + b.ActiveClaimCount
+}
+
+// AppShopDeleteConflictError preserves typed conflict handling for the API
+// while keeping the public payload limited to aggregate blocker counts.
+type AppShopDeleteConflictError struct {
+	Blockers AdminAppShopDeleteBlockers
+}
+
+func (e *AppShopDeleteConflictError) Error() string {
+	return fmt.Sprintf("%v: %d blockers", ErrAppShopObligationsUnsettled, e.Blockers.Total())
+}
+
+func (e *AppShopDeleteConflictError) Unwrap() error {
+	return ErrAppShopObligationsUnsettled
 }
 
 // AdminAppService 管理后台应用 DB 访问。
@@ -327,12 +359,20 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 	}
 
 	modelsToDelete := []interface{}{
+		// Shop records are ordered from leaf work/session rows to their parent
+		// transaction records. This also cleans orphaned upgrade rows by app_id.
+		&models.ShopNotificationDelivery{},
+		&models.ShopOrderSession{},
+		&models.ShopOrderAccess{},
+		&models.ShopPaymentReceipt{},
+		&models.OrderFulfillment{},
 		&models.UserStorage{},
 		&models.AppVersion{},
 		&models.Session{},
 		&models.LicenseUser{},
 		&models.Card{},
 		&models.Product{},
+		&models.Refund{},
 		&models.Order{},
 		&models.CloudConfig{},
 		&models.CloudConfigKeyReconciliationCase{},
@@ -364,7 +404,6 @@ func deleteAppLinkedRecords(tx *gorm.DB, appID string) error {
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
 		&models.SupplyOrder{},
-		&models.Refund{},
 		&models.Statistics{},
 		&models.LoginLog{},
 		&models.ScriptErrorLog{},
@@ -443,14 +482,143 @@ func (s *AdminAppService) ForceDeleteAppCascade(app *models.App) (AdminAppDelete
 
 func (s *AdminAppService) deleteAppCascadeTransaction(app *models.App) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND user_id = ?", app.AppID, app.UserID).
+			First(&current).Error; err != nil {
+			return err
+		}
+		blockers, err := countAdminAppShopDeleteBlockers(tx, current.AppID, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		if current.LifecycleState == "deleting" {
+			blockers.ActiveClaimCount++
+		}
+		if blockers.Total() > 0 {
+			return &AppShopDeleteConflictError{Blockers: blockers}
+		}
+		result := tx.Model(&models.App{}).
+			Where("app_id = ? AND user_id = ? AND lifecycle_state <> ?", current.AppID, current.UserID, "deleting").
+			Updates(map[string]interface{}{
+				"lifecycle_state":            "deleting",
+				"lifecycle_fence":            gorm.Expr("lifecycle_fence + 1"),
+				"lifecycle_claim_token":      "",
+				"lifecycle_claimed_at":       nil,
+				"lifecycle_claim_expires_at": nil,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &AppShopDeleteConflictError{Blockers: AdminAppShopDeleteBlockers{ActiveClaimCount: 1}}
+		}
 		if err := deleteAppLinkedRecords(tx, app.AppID); err != nil {
 			return err
 		}
 		if _, err := s.fileCleanupService.CreateTasks(tx, app.AppID); err != nil {
 			return err
 		}
-		return tx.Delete(app).Error
+		result = tx.Delete(&current)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
 	})
+}
+
+func countAdminAppShopDeleteBlockers(tx *gorm.DB, appID string, now time.Time) (AdminAppShopDeleteBlockers, error) {
+	var blockers AdminAppShopDeleteBlockers
+	if tx.Migrator().HasTable(&models.Order{}) {
+		shopOrder := tx.Model(&models.Order{}).Where("app_id = ? AND (shop_contract_version > 0 OR source = ?)", appID, "shop")
+		if err := shopOrder.Where("status IN ?", []string{
+			models.OrderStatusPending,
+			models.OrderStatusPaid,
+			models.OrderStatusRecharging,
+			models.OrderStatusDelivered,
+			models.OrderStatusRefunding,
+			models.OrderStatusRefundFailed,
+		}).Count(&blockers.OrderCount).Error; err != nil {
+			return blockers, err
+		}
+		if err := tx.Model(&models.Order{}).
+			Where("app_id = ? AND shop_contract_version > 0 AND payment_init_status IN ?", appID, []string{"initializing", "unknown", "manual_review"}).
+			Count(&blockers.PaymentInitCount).Error; err != nil {
+			return blockers, err
+		}
+		var orderClaims int64
+		if err := tx.Model(&models.Order{}).
+			Where("app_id = ? AND shop_contract_version > 0 AND payment_claim_token <> '' AND payment_claim_expires_at > ?", appID, now).
+			Count(&orderClaims).Error; err != nil {
+			return blockers, err
+		}
+		blockers.ActiveClaimCount += orderClaims
+	}
+	if tx.Migrator().HasTable(&models.ShopPaymentReceipt{}) {
+		if err := tx.Model(&models.ShopPaymentReceipt{}).
+			Where("app_id = ? AND status NOT IN ?", appID, []string{models.ShopPaymentReceiptStatusVerified, models.ShopPaymentReceiptStatusRejected}).
+			Count(&blockers.ReceiptCount).Error; err != nil {
+			return blockers, err
+		}
+	}
+	if tx.Migrator().HasTable(&models.OrderFulfillment{}) {
+		if err := tx.Model(&models.OrderFulfillment{}).
+			Where("app_id = ? AND status NOT IN ?", appID, []string{
+				models.OrderFulfillmentStatusDelivered,
+				models.OrderFulfillmentStatusCancelled,
+				models.OrderFulfillmentStatusRevoked,
+			}).Count(&blockers.FulfillmentCount).Error; err != nil {
+			return blockers, err
+		}
+		var fulfillmentClaims int64
+		if err := tx.Model(&models.OrderFulfillment{}).
+			Where("app_id = ? AND claim_token <> '' AND claim_expires_at > ?", appID, now).
+			Count(&fulfillmentClaims).Error; err != nil {
+			return blockers, err
+		}
+		blockers.ActiveClaimCount += fulfillmentClaims
+	}
+	if tx.Migrator().HasTable(&models.Refund{}) {
+		query := tx.Model(&models.Refund{}).
+			Where("refunds.app_id = ? AND refunds.status NOT IN ?", appID, []string{models.RefundStatusSuccess, models.RefundStatusCancelled})
+		if tx.Migrator().HasTable(&models.Order{}) {
+			query = query.Where("refunds.shop_order_key IS NOT NULL OR EXISTS (SELECT 1 FROM orders WHERE orders.order_id = refunds.order_id AND (orders.shop_contract_version > 0 OR orders.source = ?))", "shop")
+		} else {
+			query = query.Where("refunds.shop_order_key IS NOT NULL")
+		}
+		if err := query.Count(&blockers.RefundCount).Error; err != nil {
+			return blockers, err
+		}
+		var refundClaims int64
+		if err := tx.Model(&models.Refund{}).
+			Where("app_id = ? AND claim_token <> '' AND claim_expires_at > ?", appID, now).
+			Count(&refundClaims).Error; err != nil {
+			return blockers, err
+		}
+		blockers.ActiveClaimCount += refundClaims
+	}
+	if tx.Migrator().HasTable(&models.ShopNotificationDelivery{}) {
+		var notificationClaims int64
+		if err := tx.Model(&models.ShopNotificationDelivery{}).
+			Where("app_id = ? AND claim_token <> '' AND claim_expires_at > ?", appID, now).
+			Count(&notificationClaims).Error; err != nil {
+			return blockers, err
+		}
+		blockers.ActiveClaimCount += notificationClaims
+	}
+	if tx.Migrator().HasTable(&models.App{}) {
+		var appClaims int64
+		if err := tx.Model(&models.App{}).
+			Where("app_id = ? AND lifecycle_claim_token <> '' AND lifecycle_claim_expires_at > ?", appID, now).
+			Count(&appClaims).Error; err != nil {
+			return blockers, err
+		}
+		blockers.ActiveClaimCount += appClaims
+	}
+	return blockers, nil
 }
 
 // CreateOperationLog 写入操作日志。

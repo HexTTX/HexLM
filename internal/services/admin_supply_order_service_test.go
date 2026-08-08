@@ -624,6 +624,38 @@ func TestReviewFUL027DeleteSupplyOrderRejectsStaleCompletedOrder(t *testing.T) {
 	require.Equal(t, 1, agent.TotalOrders)
 }
 
+func TestReviewFUL030DeleteSupplyOrderRechecksCurrentSnapshot(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	current := &models.SupplyOrder{
+		OrderNo:     "SUP-FUL030",
+		UserID:      "owner-ful030",
+		AppID:       "app-ful030",
+		AgentID:     "agent-ful030",
+		ProductID:   "product-ful030",
+		ProductType: models.ProductTypeTime,
+		TimeValue:   1440,
+		Quantity:    1,
+		TotalPrice:  60,
+		Status:      models.SupplyOrderStatusFailed,
+	}
+	require.NoError(t, db.Create(current).Error)
+
+	// Simulate a caller holding an old, incomplete snapshot from before the
+	// product and charge fields were written.
+	stale := &models.SupplyOrder{
+		ID:      current.ID,
+		OrderNo: current.OrderNo,
+		UserID:  current.UserID,
+	}
+	require.ErrorIs(t, service.DeleteSupplyOrder(stale), ErrSupplyOrderNotDeletable)
+
+	var preserved models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", current.OrderNo).First(&preserved).Error)
+	require.Equal(t, 60.0, preserved.TotalPrice)
+	require.Equal(t, "product-ful030", preserved.ProductID)
+}
+
 func TestReviewFUL028RetrySupplyOrderRejectsRefundedCancellation(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)

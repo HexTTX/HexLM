@@ -1,6 +1,8 @@
 package services
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func stringPointer(value string) *string { return &value }
 
 func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -23,6 +27,11 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.Session{},
 		&models.Card{},
 		&models.Order{},
+		&models.ShopOrderAccess{},
+		&models.ShopOrderSession{},
+		&models.ShopPaymentReceipt{},
+		&models.OrderFulfillment{},
+		&models.ShopNotificationDelivery{},
 		&models.UserStorage{},
 		&models.AppVersion{},
 		&models.Product{},
@@ -77,6 +86,202 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.OperationLog{},
 	))
 	return db
+}
+
+func TestAdminAppServiceDeletePathsBlockUnsettledShopObligations(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-shop-delete-blocked", UserID: "owner-shop-delete-blocked", Name: "Blocked Shop", Status: "active", LifecycleState: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	order := models.Order{
+		OrderID:             "order-shop-delete-blocked",
+		OrderNo:             "ORDER-SHOP-DELETE-BLOCKED",
+		AppID:               app.AppID,
+		Status:              models.OrderStatusPending,
+		Source:              "shop",
+		ShopContractVersion: 1,
+		PaymentInitStatus:   "ready",
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&models.ShopPaymentReceipt{
+		ReceiptID:        "receipt-shop-delete-blocked",
+		AppID:            app.AppID,
+		OrderID:          order.OrderID,
+		Provider:         "alipay",
+		PaymentChannelID: "channel-shop-delete-blocked",
+		ChannelScope:     "channel-shop-delete-blocked",
+		TradeNo:          "trade-shop-delete-blocked",
+		Currency:         "CNY",
+		AmountMinor:      100,
+		ReceiptKey:       "receipt-key-shop-delete-blocked",
+		Status:           models.ShopPaymentReceiptStatusManualReview,
+	}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{
+		FulfillmentID: "fulfillment-shop-delete-blocked",
+		AppID:         app.AppID,
+		OrderID:       order.OrderID,
+		OrderNo:       order.OrderNo,
+		Status:        models.OrderFulfillmentStatusPending,
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
+		DeliveryID:     "notification-shop-delete-blocked",
+		AppID:          app.AppID,
+		OrderID:        order.OrderID,
+		EventType:      "order.delivered",
+		GenerationID:   "generation-shop-delete-blocked",
+		MessageID:      "message-shop-delete-blocked",
+		Status:         models.ShopNotificationDeliveryStatusSending,
+		ClaimToken:     "claim-shop-delete-blocked",
+		ClaimExpiresAt: func() *time.Time { value := now.Add(time.Minute); return &value }(),
+	}).Error)
+
+	err := service.DeleteAppCascade(app)
+	require.ErrorIs(t, err, ErrAppShopObligationsUnsettled)
+	var conflict *AppShopDeleteConflictError
+	require.True(t, errors.As(err, &conflict))
+	require.Equal(t, int64(1), conflict.Blockers.OrderCount)
+	require.Equal(t, int64(1), conflict.Blockers.ReceiptCount)
+	require.Equal(t, int64(1), conflict.Blockers.FulfillmentCount)
+	require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
+
+	_, err = service.ForceDeleteAppCascade(app)
+	require.ErrorIs(t, err, ErrAppShopObligationsUnsettled)
+	var stored models.App
+	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
+	require.Equal(t, "active", stored.LifecycleState)
+}
+
+func TestAdminAppServiceDeleteTerminalShopRecordsChildToParent(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-shop-delete-terminal", UserID: "owner-shop-delete-terminal", Name: "Terminal Shop", Status: "active", LifecycleState: "active"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	order := models.Order{
+		OrderID:             "order-shop-delete-terminal",
+		OrderNo:             "ORDER-SHOP-DELETE-TERMINAL",
+		AppID:               app.AppID,
+		Status:              models.OrderStatusCancelled,
+		Source:              "shop",
+		ShopContractVersion: 1,
+		PaymentInitStatus:   "closed",
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&models.ShopOrderAccess{
+		AccessID:          "access-shop-delete-terminal",
+		AppID:             app.AppID,
+		OrderID:           order.OrderID,
+		EmailCiphertext:   "shop-v1:not-a-real-envelope",
+		EmailDigest:       strings.Repeat("a", 64),
+		EmailPreview:      "bu***@example.com",
+		QueryPasswordHash: "bcrypt-sha256-v1$hash",
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopOrderSession{
+		SessionID: "session-shop-delete-terminal",
+		AppID:     app.AppID,
+		OrderID:   order.OrderID,
+		TokenHash: strings.Repeat("b", 64),
+		ExpiresAt: now.Add(-time.Minute),
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopPaymentReceipt{
+		ReceiptID:        "receipt-shop-delete-terminal",
+		AppID:            app.AppID,
+		OrderID:          order.OrderID,
+		Provider:         "alipay",
+		PaymentChannelID: "channel-shop-delete-terminal",
+		ChannelScope:     "channel-shop-delete-terminal",
+		TradeNo:          "trade-shop-delete-terminal",
+		Currency:         "CNY",
+		AmountMinor:      100,
+		ReceiptKey:       "receipt-key-shop-delete-terminal",
+		Status:           models.ShopPaymentReceiptStatusVerified,
+	}).Error)
+	cardID := "card-shop-delete-terminal"
+	fulfillmentID := "fulfillment-shop-delete-terminal"
+	require.NoError(t, db.Create(&models.Card{CardID: cardID, AppID: app.AppID, Code: "CARD-SHOP-DELETE-TERMINAL", Type: models.ProductTypeTime, Status: models.CardStatusDisabled, Source: "shop", SourceFulfillmentID: &fulfillmentID}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{
+		FulfillmentID: fulfillmentID,
+		AppID:         app.AppID,
+		OrderID:       order.OrderID,
+		OrderNo:       order.OrderNo,
+		CardID:        &cardID,
+		Status:        models.OrderFulfillmentStatusCancelled,
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopNotificationDelivery{
+		DeliveryID:   "notification-shop-delete-terminal",
+		AppID:        app.AppID,
+		OrderID:      order.OrderID,
+		EventType:    "order.refunded",
+		GenerationID: "generation-shop-delete-terminal",
+		MessageID:    "message-shop-delete-terminal",
+		Status:       models.ShopNotificationDeliveryStatusSent,
+	}).Error)
+	require.NoError(t, db.Create(&models.Refund{
+		RefundID:          "refund-shop-delete-terminal",
+		RefundNo:          "REFUND-SHOP-DELETE-TERMINAL",
+		OrderID:           order.OrderID,
+		OrderNo:           order.OrderNo,
+		AppID:             app.AppID,
+		RefundAmount:      1,
+		Currency:          "CNY",
+		RefundAmountMinor: 100,
+		ShopOrderKey:      stringPointer(order.OrderID),
+		Status:            models.RefundStatusSuccess,
+	}).Error)
+
+	require.NoError(t, service.DeleteAppCascade(app))
+	for name, model := range map[string]interface{}{
+		"accesses":      &models.ShopOrderAccess{},
+		"sessions":      &models.ShopOrderSession{},
+		"receipts":      &models.ShopPaymentReceipt{},
+		"fulfillments":  &models.OrderFulfillment{},
+		"notifications": &models.ShopNotificationDelivery{},
+		"refunds":       &models.Refund{},
+		"orders":        &models.Order{},
+		"cards":         &models.Card{},
+	} {
+		var count int64
+		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)
+		require.Zero(t, count, name)
+	}
+}
+
+func TestAdminAppServiceDeletePathsBlockActiveTerminalRefundClaim(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	now := time.Now().UTC()
+	app := &models.App{
+		AppID: "app-shop-refund-claim", UserID: "owner-shop-refund-claim",
+		Name: "Refund Claim Shop", Status: "active", LifecycleState: "active",
+	}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	order := &models.Order{
+		OrderID: "order-shop-refund-claim", OrderNo: "ORDER-SHOP-REFUND-CLAIM",
+		AppID: app.AppID, Status: models.OrderStatusRefunded, Source: "shop",
+		ShopContractVersion: 1, PaymentInitStatus: "closed",
+	}
+	require.NoError(t, db.Create(order).Error)
+	claimExpiresAt := now.Add(time.Minute)
+	require.NoError(t, db.Create(&models.Refund{
+		RefundID: "refund-shop-active-claim", RefundNo: "REFUND-SHOP-ACTIVE-CLAIM",
+		OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: app.AppID,
+		RefundAmount: 1, Currency: "CNY", RefundAmountMinor: 100,
+		ShopOrderKey: stringPointer(order.OrderID), Status: models.RefundStatusSuccess,
+		ClaimToken: "active-refund-claim", ClaimExpiresAt: &claimExpiresAt,
+	}).Error)
+
+	for _, deleteApp := range []func() error{
+		func() error { return service.DeleteAppCascade(app) },
+		func() error { _, err := service.ForceDeleteAppCascade(app); return err },
+	} {
+		err := deleteApp()
+		var conflict *AppShopDeleteConflictError
+		require.ErrorAs(t, err, &conflict)
+		require.Equal(t, int64(1), conflict.Blockers.ActiveClaimCount)
+	}
+	var stored models.App
+	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
 }
 
 func TestAdminAppServiceCreateAndRead(t *testing.T) {

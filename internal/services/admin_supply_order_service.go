@@ -570,27 +570,53 @@ func writeSupplyOrderCancellationLog(tx *gorm.DB, order *models.SupplyOrder, use
 
 // DeleteSupplyOrder 删除供货订单。
 func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) error {
-	if order == nil || order.SnapshotStatus == models.SupplyOrderSnapshotManualReview || order.TotalPrice != 0 || order.ProductID != "" {
+	if order == nil {
 		return ErrSupplyOrderNotDeletable
 	}
-	if cancelled, err := hasSupplyOrderCancellationLog(s.db, order.OrderNo); err != nil {
-		return err
-	} else if cancelled {
-		return ErrSupplyOrderNotDeletable
-	}
-	deleteQuery := s.db.Model(&models.SupplyOrder{}).
-		Where("order_id = ? AND status IN ?", order.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed})
-	if order.ID != 0 {
-		deleteQuery = deleteQuery.Where(supplyOrderIDPredicate, order.ID)
-	}
-	result := deleteQuery.Delete(&models.SupplyOrder{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrSupplyOrderNotDeletable
-	}
-	return nil
+
+	// Re-read and lock the current row before checking compensation state.
+	// The handler may pass a stale snapshot while cancellation or processing is
+	// changing the same order; checking the caller's copy first would leave a
+	// window in which a refunded order could still be deleted.
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.SupplyOrder
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderNo)
+		if order.ID != 0 {
+			query = query.Where(supplyOrderIDPredicate, order.ID)
+		}
+		if order.UserID != "" {
+			query = query.Where("user_id = ?", order.UserID)
+		}
+		if err := query.First(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyOrderNotDeletable
+			}
+			return err
+		}
+		if current.Status != models.SupplyOrderStatusPending && current.Status != models.SupplyOrderStatusFailed {
+			return ErrSupplyOrderNotDeletable
+		}
+		if current.SnapshotStatus == models.SupplyOrderSnapshotManualReview ||
+			current.TotalPrice != 0 || current.ProductID != "" || len(current.Cards) > 0 {
+			return ErrSupplyOrderNotDeletable
+		}
+		if cancelled, err := hasSupplyOrderCancellationLog(tx, current.OrderNo); err != nil {
+			return err
+		} else if cancelled {
+			return ErrSupplyOrderNotDeletable
+		}
+
+		result := tx.Where(supplyOrderIDPredicate, current.ID).
+			Where("order_id = ? AND status IN ?", current.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
+			Delete(&models.SupplyOrder{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrSupplyOrderNotDeletable
+		}
+		return nil
+	})
 }
 
 // RepairSupplyOrderSnapshot freezes a valid same-application product onto a manual-review order.

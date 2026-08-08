@@ -18,9 +18,12 @@ type Refund struct {
 	RefundOrderKey *string `gorm:"type:varchar(36);column:refund_order_key" json:"-"`
 
 	// 退款信息
-	RefundNo     string  `gorm:"uniqueIndex;size:32;not null;column:refund_no" json:"refund_no"`
-	RefundAmount float64 `gorm:"type:decimal(10,2);not null;column:refund_amount" json:"refund_amount"`
-	RefundReason string  `gorm:"size:500;column:refund_reason" json:"refund_reason"`
+	RefundNo          string  `gorm:"uniqueIndex;size:32;not null;column:refund_no" json:"refund_no"`
+	RefundAmount      float64 `gorm:"type:decimal(10,2);not null;column:refund_amount" json:"refund_amount"`
+	RefundReason      string  `gorm:"size:500;column:refund_reason" json:"refund_reason"`
+	Currency          string  `gorm:"size:3;not null;default:'';column:currency" json:"currency,omitempty"`
+	RefundAmountMinor int64   `gorm:"not null;default:0;column:refund_amount_minor" json:"refund_amount_minor"`
+	ShopOrderKey      *string `gorm:"uniqueIndex:idx_refunds_shop_order_key;size:36;column:shop_order_key" json:"-"`
 
 	// 退款方式
 	RefundMethod string `gorm:"size:20;column:refund_method" json:"refund_method"`
@@ -34,10 +37,14 @@ type Refund struct {
 	Status string `gorm:"size:20;default:'pending';column:status;index;index:idx_refunds_status_next_retry_at,priority:1" json:"status"`
 
 	// 重试机制
-	RetryCount  int        `gorm:"default:0;column:retry_count" json:"retry_count"`                                                   // 已重试次数
-	MaxRetry    int        `gorm:"default:3;column:max_retry" json:"max_retry"`                                                       // 最大重试次数
-	NextRetryAt *time.Time `gorm:"column:next_retry_at;index;index:idx_refunds_status_next_retry_at,priority:2" json:"next_retry_at"` // 下次重试时间
-	LastError   string     `gorm:"size:500;column:last_error" json:"last_error"`                                                      // 最后错误信息
+	RetryCount     int        `gorm:"default:0;column:retry_count" json:"retry_count"`                                                   // 已重试次数
+	MaxRetry       int        `gorm:"default:3;column:max_retry" json:"max_retry"`                                                       // 最大重试次数
+	NextRetryAt    *time.Time `gorm:"column:next_retry_at;index;index:idx_refunds_status_next_retry_at,priority:2" json:"next_retry_at"` // 下次重试时间
+	LastError      string     `gorm:"size:500;column:last_error" json:"last_error"`                                                      // 最后错误信息
+	ClaimToken     string     `gorm:"size:64;not null;default:'';index:idx_refunds_claim_token;column:claim_token" json:"-"`
+	ClaimedAt      *time.Time `gorm:"column:claimed_at" json:"-"`
+	ClaimExpiresAt *time.Time `gorm:"index:idx_refunds_claim_expires_at;column:claim_expires_at" json:"-"`
+	LifecycleFence int64      `gorm:"not null;default:0;column:lifecycle_fence" json:"-"`
 
 	// 审批信息
 	ApplicantID    string     `gorm:"type:varchar(36);column:applicant_id" json:"applicant_id"`

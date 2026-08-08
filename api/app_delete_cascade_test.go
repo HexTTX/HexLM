@@ -74,6 +74,11 @@ func setupAppForceDeleteTestEnv(t *testing.T) *appForceDeleteTestEnv {
 		&models.Card{},
 		&models.Product{},
 		&models.Order{},
+		&models.ShopOrderAccess{},
+		&models.ShopOrderSession{},
+		&models.ShopPaymentReceipt{},
+		&models.OrderFulfillment{},
+		&models.ShopNotificationDelivery{},
 		&models.CloudConfig{},
 		&models.Announcement{},
 		&models.AnnouncementTask{},
@@ -177,6 +182,36 @@ func TestDeleteAppCascadesLinkedRecordsWhenBlockersExist(t *testing.T) {
 		var count int64
 		require.NoError(t, env.db.Model(model).Where("app_id = ?", env.app.AppID).Count(&count).Error, name)
 		require.Equal(t, int64(0), count, name)
+	}
+}
+
+func TestDeleteAppReturnsConflictForUnsettledShopOrderWithForceFlag(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%t", force), func(t *testing.T) {
+			env := setupAppForceDeleteTestEnv(t)
+			shopOrder := &models.Order{
+				OrderID: "force-shop-order", OrderNo: "FORCE-SHOP-ORDER",
+				AppID: env.app.AppID, Status: models.OrderStatusPending,
+				Source: "shop", ShopContractVersion: 1, PaymentInitStatus: "ready",
+			}
+			require.NoError(t, env.db.Create(shopOrder).Error)
+
+			response := invokeDeleteAppRequest(t, env.app.AppID, force, nil)
+			require.Equal(t, http.StatusConflict, response.Code)
+			var body struct {
+				Error    string                              `json:"error"`
+				Blockers services.AdminAppShopDeleteBlockers `json:"blockers"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			require.NotEmpty(t, body.Error)
+			require.Equal(t, int64(1), body.Blockers.OrderCount)
+
+			var appCount, orderCount int64
+			require.NoError(t, env.db.Model(&models.App{}).Where("app_id = ?", env.app.AppID).Count(&appCount).Error)
+			require.NoError(t, env.db.Model(&models.Order{}).Where("order_id = ?", shopOrder.OrderID).Count(&orderCount).Error)
+			require.Equal(t, int64(1), appCount)
+			require.Equal(t, int64(1), orderCount)
+		})
 	}
 }
 
