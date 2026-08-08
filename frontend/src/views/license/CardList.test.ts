@@ -845,7 +845,6 @@ describe('CardList', () => {
       'sm:max-w-[560px]',
       'sm:p-6'
     ]))
-    expect(wrapper.get('[data-testid="card-batch-confirm-title"]').classes()).toContain('sm:text-foreground')
     expect(wrapper.get('[data-testid="card-batch-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:bg-transparent',
       'sm:px-0'

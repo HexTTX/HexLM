@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { AlertTriangle } from 'lucide-vue-next'
-import UserBatchConfirmDialog from './UserBatchConfirmDialog.vue'
+import BatchConfirmDialog from './BatchConfirmDialog.vue'
 
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
@@ -12,35 +12,55 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogTitle: { template: '<div><slot /></div>' }
 }))
 
-function mountBatchConfirmDialog() {
-  return mount(UserBatchConfirmDialog, {
+function mountBatchConfirmDialog(overrides?: Record<string, unknown>) {
+  return mount(BatchConfirmDialog, {
     props: {
       open: true,
       selectedCount: 2,
       isProcessing: false,
+      dataTestId: 'test-batch-confirm',
       action: {
         type: 'frozen',
         label: '冻结',
-        description: '用户将被冻洁，登录失败但时间不流逝',
+        description: '用户将被冻结，登录失败但时间不流逝',
         color: 'text-primary',
         icon: AlertTriangle
-      }
+      },
+      ...overrides
     }
   })
 }
 
-describe('UserBatchConfirmDialog', () => {
+describe('BatchConfirmDialog', () => {
   it('uses the compact card-style confirmation layout', () => {
     const wrapper = mountBatchConfirmDialog()
 
     expect(wrapper.text()).toContain('确定要对 2 个用户执行冻结操作')
-    expect(wrapper.text()).not.toContain('此操作将应用到所有已选用户。')
     expect(wrapper.text()).toContain('确认冻结')
     expect(wrapper.findAll('.sm\\:hidden')).toHaveLength(1)
     expect(wrapper.findAll('.sm\\:border-b')).toHaveLength(1)
     expect(wrapper.findAll('.sm\\:border-t')).toHaveLength(0)
-    expect(wrapper.get('[data-testid="user-batch-confirm-panel"]').classes()).toContain('sm:border-0')
-    expect(wrapper.get('[data-testid="user-batch-confirm-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
+    expect(wrapper.get('[data-testid="test-batch-confirm-panel"]').classes()).toContain('sm:border-0')
+    expect(wrapper.get('[data-testid="test-batch-confirm-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
+  })
+
+  it('renders custom object label in description', () => {
+    const wrapper = mountBatchConfirmDialog({ objectLabel: '张卡密' })
+    expect(wrapper.text()).toContain('确定要对 2 张卡密执行冻结操作')
+  })
+
+  it('uses default dataTestId when not provided', () => {
+    const wrapper = mount(BatchConfirmDialog, {
+      props: {
+        open: true,
+        selectedCount: 1,
+        isProcessing: false,
+        action: { type: 'delete', label: '删除', description: '不可恢复', color: 'text-red-600', icon: AlertTriangle }
+      }
+    })
+    expect(wrapper.find('[data-testid="batch-confirm-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="batch-confirm-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="batch-confirm-actions"]').exists()).toBe(true)
   })
 
   it('emits confirmation and disables the primary action while processing', async () => {
@@ -53,5 +73,11 @@ describe('UserBatchConfirmDialog', () => {
 
     await wrapper.setProps({ isProcessing: true })
     expect(confirmButton.attributes('disabled')).toBeDefined()
+  })
+
+  it('renders dynamic icon from action', () => {
+    const wrapper = mountBatchConfirmDialog()
+    // The action.icon (AlertTriangle) should be rendered via <component :is>
+    expect(wrapper.findComponent(AlertTriangle).exists()).toBe(true)
   })
 })

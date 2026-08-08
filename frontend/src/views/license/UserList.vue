@@ -19,7 +19,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
-import UserBatchConfirmDialog from './components/UserBatchConfirmDialog.vue';
+import BatchConfirmDialog from '@/components/BatchConfirmDialog.vue';
 import UserBalanceAdjustDialog from './components/UserBalanceAdjustDialog.vue';
 import UserCreateDialog from './components/UserCreateDialog.vue';
 import UserDetailDialog from './components/UserDetailDialog.vue';
@@ -977,12 +977,14 @@ const exportUsers = async () => {
         @close-created-result="closeCreatedResult"
     />
 
-    <UserBatchConfirmDialog
+    <BatchConfirmDialog
         v-if="isOverlayOpen('batch-confirm')"
         :open="true"
         :action="batchAction"
         :selected-count="selectedCount"
         :is-processing="isProcessing"
+        object-label="个用户"
+        data-test-id="user-batch-confirm"
         @update:open="updateUserOverlayOpen('batch-confirm', $event)"
         @confirm="executeAction"
     />

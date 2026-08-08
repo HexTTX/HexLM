@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import UserList from './UserList.vue'
-import UserBatchConfirmDialog from './components/UserBatchConfirmDialog.vue'
+import BatchConfirmDialog from '@/components/BatchConfirmDialog.vue'
 import UserBalanceAdjustDialog from './components/UserBalanceAdjustDialog.vue'
 import UserCreateDialog from './components/UserCreateDialog.vue'
 import UserDetailDialog from './components/UserDetailDialog.vue'
@@ -803,7 +803,7 @@ describe('UserList', () => {
   })
 
   it('emits batch confirm dialog cancel and confirm events', async () => {
-    const wrapper = mount(UserBatchConfirmDialog, {
+    const wrapper = mount(BatchConfirmDialog, {
       props: {
         open: true,
         action: {
