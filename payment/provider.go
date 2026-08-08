@@ -12,6 +12,9 @@ type Provider interface {
 	// Code 提供商代码（用于路由）
 	Code() string
 
+	// Capabilities describes provider certainty and retry semantics.
+	Capabilities() ProviderCapabilities
+
 	// SupportedTypes 支持的支付类型
 	SupportedTypes() []PaymentType
 

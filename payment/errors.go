@@ -1,6 +1,9 @@
 package payment
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrorCode 状态码
 type ErrorCode string
@@ -60,7 +63,8 @@ func IsPaymentError(err error) bool {
 
 // GetErrorCode 获取状态码
 func GetErrorCode(err error) ErrorCode {
-	if pe, ok := err.(*PaymentError); ok {
+	var pe *PaymentError
+	if errors.As(err, &pe) {
 		return pe.Code
 	}
 	return ErrCodeRequestFailed

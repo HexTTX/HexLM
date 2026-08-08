@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +76,10 @@ func (p *Provider) Code() string {
 	return "wxpay"
 }
 
+func (p *Provider) Capabilities() payment.ProviderCapabilities {
+	return payment.DefaultProviderCapabilities("wxpay")
+}
+
 // SupportedTypes 返回支持的支付类型
 func (p *Provider) SupportedTypes() []payment.PaymentType {
 	return []payment.PaymentType{
@@ -101,6 +106,13 @@ func (p *Provider) CreatePayment(req *payment.CreatePaymentRequest) (*payment.Cr
 
 // createNativePay 扫码支付
 func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	currency, amountMinor, err := payment.CanonicalCreateAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
+	if currency != "CNY" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+	}
 	// 构建请求
 	path := "/v3/pay/transactions/native"
 	body := map[string]interface{}{
@@ -110,8 +122,8 @@ func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.
 		"out_trade_no": req.OrderNo,
 		"notify_url":   p.config.NotifyURL,
 		"amount": map[string]interface{}{
-			"total":    int(req.Amount * 100), // 转换为分
-			"currency": "CNY",
+			"total":    amountMinor,
+			"currency": currency,
 		},
 	}
 
@@ -137,6 +149,13 @@ func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.
 
 // createH5Pay H5支付
 func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	currency, amountMinor, err := payment.CanonicalCreateAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
+	if currency != "CNY" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+	}
 	path := "/v3/pay/transactions/h5"
 	body := map[string]interface{}{
 		"appid":        p.config.AppID,
@@ -145,8 +164,8 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 		"out_trade_no": req.OrderNo,
 		"notify_url":   p.config.NotifyURL,
 		"amount": map[string]interface{}{
-			"total":    int(req.Amount * 100),
-			"currency": "CNY",
+			"total":    amountMinor,
+			"currency": currency,
 		},
 		"scene_info": map[string]interface{}{
 			"payer_client_ip": req.ClientIP,
@@ -177,6 +196,13 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 
 // createJSAPIPay 公众号/小程序支付
 func (p *Provider) createJSAPIPay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	currency, amountMinor, err := payment.CanonicalCreateAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
+	if currency != "CNY" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+	}
 	// 需要 openid
 	openid, _ := req.Extra["openid"].(string)
 	if openid == "" {
@@ -191,8 +217,8 @@ func (p *Provider) createJSAPIPay(req *payment.CreatePaymentRequest) (*payment.C
 		"out_trade_no": req.OrderNo,
 		"notify_url":   p.config.NotifyURL,
 		"amount": map[string]interface{}{
-			"total":    int(req.Amount * 100),
-			"currency": "CNY",
+			"total":    amountMinor,
+			"currency": currency,
 		},
 		"payer": map[string]interface{}{
 			"openid": openid,
@@ -234,13 +260,23 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		return nil, err
 	}
 
+	status := parseTradeStatus(getString(resp, "trade_state"))
+	currency := strings.ToUpper(strings.TrimSpace(getString(resp, "amount.currency")))
+	amountRaw := getString(resp, "amount.total")
+	amountMinor, err := strconv.ParseInt(amountRaw, 10, 64)
+	if err != nil || amountMinor < 0 || currency == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat query amount or currency is invalid")
+	}
 	return &payment.QueryOrderResponse{
-		OrderNo: getString(resp, "out_trade_no"),
-		TradeNo: getString(resp, "transaction_id"),
-		Amount:  float64(getInt(resp, "amount.total")) / 100,
-		Status:  parseTradeStatus(getString(resp, "trade_state")),
-		BuyerID: getString(resp, "payer.openid"),
-		PaidAt:  parseTime(getString(resp, "success_time")),
+		OrderNo:     getString(resp, "out_trade_no"),
+		TradeNo:     getString(resp, "transaction_id"),
+		Amount:      float64(amountMinor) / 100,
+		Currency:    currency,
+		AmountMinor: amountMinor,
+		Status:      status,
+		Disposition: payment.QueryDispositionForStatus(status),
+		BuyerID:     getString(resp, "payer.openid"),
+		PaidAt:      parseTime(getString(resp, "success_time")),
 	}, nil
 }
 
@@ -334,27 +370,45 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse payment result", err)
 	}
 
+	status := parseTradeStatus(paymentResult.TradeState)
+	if paymentResult.TransactionID == "" || paymentResult.Amount.Currency == "" || paymentResult.Amount.Total < 0 {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat notification payment facts are incomplete")
+	}
 	return &payment.PaymentNotification{
-		OrderNo: paymentResult.OutTradeNo,
-		TradeNo: paymentResult.TransactionID,
-		Amount:  float64(paymentResult.Amount.Total) / 100,
-		Status:  parseTradeStatus(paymentResult.TradeState),
-		PaidAt:  parseTime(paymentResult.SuccessTime),
-		BuyerID: paymentResult.Payer.OpenID,
+		OrderNo:     paymentResult.OutTradeNo,
+		TradeNo:     paymentResult.TransactionID,
+		Amount:      float64(paymentResult.Amount.Total) / 100,
+		Currency:    paymentResult.Amount.Currency,
+		AmountMinor: int64(paymentResult.Amount.Total),
+		Status:      status,
+		Disposition: payment.QueryDispositionForStatus(status),
+		PaidAt:      parseTime(paymentResult.SuccessTime),
+		BuyerID:     paymentResult.Payer.OpenID,
 	}, nil
 }
 
 // Refund 退款
 func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	currency, amountMinor, err := payment.CanonicalRefundAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
+	if currency != "CNY" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat refund only supports CNY")
+	}
+	totalMinor := req.TotalAmountMinor
+	if totalMinor == 0 {
+		totalMinor = amountMinor
+	}
 	path := "/v3/refund/domestic/refunds"
 	body := map[string]interface{}{
 		"out_trade_no":  req.OrderNo,
 		"out_refund_no": req.RefundNo,
 		"reason":        req.Reason,
 		"amount": map[string]interface{}{
-			"refund":   int(req.RefundAmount * 100),
-			"total":    int(req.RefundAmount * 100), // 简化处理
-			"currency": "CNY",
+			"refund":   amountMinor,
+			"total":    totalMinor,
+			"currency": currency,
 		},
 	}
 
@@ -366,7 +420,9 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 	return &payment.RefundResponse{
 		RefundNo:      req.RefundNo,
 		RefundTradeNo: getString(resp, "refund_id"),
-		RefundAmount:  req.RefundAmount,
+		RefundAmount:  float64(amountMinor) / 100,
+		Currency:      currency,
+		AmountMinor:   amountMinor,
 		Status:        parseRefundStatus(getString(resp, "status")),
 	}, nil
 }

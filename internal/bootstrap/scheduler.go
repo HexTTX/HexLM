@@ -29,6 +29,8 @@ var appSchedulers = []appScheduler{
 	{name: "database_pool_guardrail", start: services.StartDatabasePoolGuardrailScheduler, stop: services.StopDatabasePoolGuardrailScheduler, wait: services.WaitDatabasePoolGuardrailScheduler},
 	{name: "usage_settlement", start: services.StartUsageSettlementScheduler, stop: services.StopUsageSettlementScheduler, wait: services.WaitUsageSettlementScheduler},
 	{name: "order_timeout", start: services.StartOrderTimeoutScheduler, stop: services.StopOrderTimeoutScheduler, wait: services.WaitOrderTimeoutScheduler},
+	{name: "shop_fulfillment", start: services.StartShopFulfillmentScheduler, stop: services.StopShopFulfillmentScheduler, wait: services.WaitShopFulfillmentScheduler},
+	{name: "shop_notification_delivery", start: services.StartShopNotificationDeliveryScheduler, stop: services.StopShopNotificationDeliveryScheduler, wait: services.WaitShopNotificationDeliveryScheduler},
 	{name: "refund_retry", start: services.StartRefundRetryScheduler, stop: services.StopRefundRetryScheduler, wait: services.WaitRefundRetryScheduler},
 	{name: "cloud_push", start: services.StartCloudPushScheduler, stop: services.StopCloudPushScheduler, wait: services.WaitCloudPushScheduler},
 	{name: "app_file_cleanup", start: services.StartAppFileCleanupScheduler, stop: services.StopAppFileCleanupScheduler, wait: services.WaitAppFileCleanupScheduler},

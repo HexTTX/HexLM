@@ -68,6 +68,11 @@ func AlipayCallback(c *gin.Context) {
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
+	channel, err := serviceProvider().PaymentCallback().ResolvePaymentChannel(channelCode)
+	if err != nil {
+		c.String(http.StatusBadRequest, "fail")
+		return
+	}
 
 	// 验证回调通知
 	headers := make(map[string]string)
@@ -90,7 +95,7 @@ func AlipayCallback(c *gin.Context) {
 
 	// 处理支付成功
 	if notification.Status == payment.PaymentStatusPaid {
-		err = handlePaymentSuccess(notification)
+		err = handlePaymentSuccessWithEvidence(notification, "alipay", channel.ID)
 		if err != nil {
 			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
 			if kit.Logger != nil {
@@ -161,6 +166,11 @@ func WxpayCallback(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "provider error"})
 		return
 	}
+	channel, err := serviceProvider().PaymentCallback().ResolvePaymentChannel(channelCode)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "channel not found"})
+		return
+	}
 
 	// 提取请求头
 	headers := make(map[string]string)
@@ -184,7 +194,7 @@ func WxpayCallback(c *gin.Context) {
 
 	// 处理支付成功
 	if notification.Status == payment.PaymentStatusPaid {
-		err = handlePaymentSuccess(notification)
+		err = handlePaymentSuccessWithEvidence(notification, "wxpay", channel.ID)
 		if err != nil {
 			fields := append(paymentCallbackLogFields(c, channelCode, notification, kit.CodePaymentFailed), zap.Error(err))
 			if kit.Logger != nil {
@@ -225,6 +235,10 @@ func getWxpayChannelConfig(idOrCode string) (*payment.WxpayConfig, error) {
 // handlePaymentSuccess 处理支付成功
 func handlePaymentSuccess(notification *payment.PaymentNotification) error {
 	return serviceProvider().PaymentCallback().HandlePaymentSuccess(notification)
+}
+
+func handlePaymentSuccessWithEvidence(notification *payment.PaymentNotification, providerCode, channelID string) error {
+	return serviceProvider().PaymentCallback().HandlePaymentSuccessWithProvider(notification, providerCode, channelID)
 }
 
 func paymentCallbackLogFields(c *gin.Context, channelCode string, notification *payment.PaymentNotification, code kit.ErrorCode) []zap.Field {

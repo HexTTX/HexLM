@@ -1,0 +1,229 @@
+package services
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+
+	"hexlm/database/models"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	ShopNotificationClaimTTL      = 2 * time.Minute
+	ShopNotificationMaxAttempts   = 5
+	ShopNotificationCheckInterval = 30 * time.Second
+	ShopNotificationBatchSize     = 50
+)
+
+var ErrShopNotificationClaimLost = errors.New("shop notification claim is no longer valid")
+
+type ShopNotificationDeliveryInput struct {
+	AppID            string
+	OrderID          string
+	EventType        string
+	GenerationID     string
+	TemplateID       string
+	RecipientPreview string
+	LifecycleFence   int64
+}
+
+type ShopNotificationDeliveryService struct {
+	db *gorm.DB
+}
+
+func NewShopNotificationDeliveryService(db ...*gorm.DB) *ShopNotificationDeliveryService {
+	return &ShopNotificationDeliveryService{db: selectServiceDB(db...)}
+}
+
+// Ensure creates one event generation. Repeated calls return the existing
+// task, preserving Message-ID for at-least-once delivery after a crash.
+func (s *ShopNotificationDeliveryService) Ensure(ctx context.Context, input ShopNotificationDeliveryInput) (*models.ShopNotificationDelivery, error) {
+	if s == nil || s.db == nil || strings.TrimSpace(input.AppID) == "" || strings.TrimSpace(input.OrderID) == "" || strings.TrimSpace(input.EventType) == "" || strings.TrimSpace(input.GenerationID) == "" {
+		return nil, ErrShopNotificationClaimLost
+	}
+	var delivery models.ShopNotificationDelivery
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", input.OrderID, input.EventType, input.GenerationID).First(&delivery)
+		if result.Error == nil {
+			if delivery.AppID != input.AppID {
+				return ErrShopNotificationClaimLost
+			}
+			return nil
+		}
+		if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return result.Error
+		}
+		delivery = models.ShopNotificationDelivery{
+			AppID: input.AppID, OrderID: input.OrderID, EventType: input.EventType,
+			GenerationID: input.GenerationID, MessageID: shopNotificationMessageID(input.OrderID, input.EventType, input.GenerationID),
+			TemplateID: input.TemplateID, RecipientPreview: input.RecipientPreview,
+			Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: input.LifecycleFence,
+		}
+		return tx.Create(&delivery).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &delivery, nil
+}
+
+func (s *ShopNotificationDeliveryService) ClaimNext(ctx context.Context, now time.Time, ttl time.Duration) (*models.ShopNotificationDelivery, error) {
+	if s == nil || s.db == nil {
+		return nil, ErrShopNotificationClaimLost
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if ttl <= 0 {
+		ttl = ShopNotificationClaimTTL
+	}
+	token, err := newShopClaimToken()
+	if err != nil {
+		return nil, err
+	}
+	var claimed *models.ShopNotificationDelivery
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var candidate models.ShopNotificationDelivery
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)", models.ShopNotificationDeliveryStatusPending, now, models.ShopNotificationDeliveryStatusFailed, now, models.ShopNotificationDeliveryStatusSending, now).
+			Order("COALESCE(next_attempt_at, created_at) ASC, delivery_id ASC").Limit(1).First(&candidate).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		expiresAt := now.Add(ttl)
+		if candidate.Status == models.ShopNotificationDeliveryStatusSending && candidate.ClaimToken != "" {
+			if err := releaseShopAppLifecycle(tx, candidate.AppID, candidate.ClaimToken); err != nil {
+				return err
+			}
+		}
+		if err := claimShopAppLifecycle(tx, candidate.AppID, candidate.LifecycleFence, token, now, expiresAt); err != nil {
+			return err
+		}
+		result := tx.Model(&models.ShopNotificationDelivery{}).
+			Where("delivery_id = ? AND ((status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?))", candidate.DeliveryID, models.ShopNotificationDeliveryStatusPending, now, models.ShopNotificationDeliveryStatusFailed, now, models.ShopNotificationDeliveryStatusSending, now).
+			Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusSending, "claim_token": token, "claimed_at": now, "claim_expires_at": expiresAt, "attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return nil
+		}
+		candidate.Status = models.ShopNotificationDeliveryStatusSending
+		candidate.ClaimToken = token
+		candidate.AttemptCount++
+		candidate.ClaimedAt = &now
+		expires := now.Add(ttl)
+		candidate.ClaimExpiresAt = &expires
+		claimed = &candidate
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+func (s *ShopNotificationDeliveryService) MarkSent(ctx context.Context, deliveryID, claimToken string, now time.Time) error {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var delivery models.ShopNotificationDelivery
+		if err := tx.Where("delivery_id = ?", deliveryID).First(&delivery).Error; err != nil {
+			return err
+		}
+		result := tx.Model(&models.ShopNotificationDelivery{}).
+			Where("delivery_id = ? AND status = ? AND claim_token = ? AND claim_expires_at > ?", deliveryID, models.ShopNotificationDeliveryStatusSending, claimToken, now).
+			Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusSent, "sent_at": now, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrShopNotificationClaimLost
+		}
+		return releaseShopAppLifecycle(tx, delivery.AppID, claimToken)
+	})
+}
+
+func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, deliveryID, claimToken string, now time.Time, cause error) error {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var current models.ShopNotificationDelivery
+	if err := s.db.WithContext(ctx).Where("delivery_id = ?", deliveryID).First(&current).Error; err != nil {
+		return err
+	}
+	message := "shop notification delivery failed"
+	if cause != nil {
+		message = cause.Error()
+	}
+	updates := map[string]interface{}{"error_message": message, "claim_token": "", "claim_expires_at": nil, "updated_at": now}
+	if current.AttemptCount >= ShopNotificationMaxAttempts {
+		updates["status"] = models.ShopNotificationDeliveryStatusManualReview
+		updates["next_attempt_at"] = nil
+	} else {
+		updates["status"] = models.ShopNotificationDeliveryStatusFailed
+		due := now.Add(time.Duration(1<<shopMaxInt(0, current.AttemptCount-1)) * time.Minute)
+		updates["next_attempt_at"] = due
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.ShopNotificationDelivery{}).
+			Where("delivery_id = ? AND status = ? AND claim_token = ?", deliveryID, models.ShopNotificationDeliveryStatusSending, claimToken).Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrShopNotificationClaimLost
+		}
+		return releaseShopAppLifecycle(tx, current.AppID, claimToken)
+	})
+}
+
+// RecoverExpiredClaims returns abandoned sends to the retry queue. It never
+// sends mail itself, so recovery is safe to run from every application node.
+func (s *ShopNotificationDeliveryService) RecoverExpiredClaims(ctx context.Context, now time.Time, limit int) (int64, error) {
+	if s == nil || s.db == nil || limit <= 0 {
+		return 0, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var deliveries []models.ShopNotificationDelivery
+	if err := s.db.WithContext(ctx).Where("status = ? AND claim_expires_at IS NOT NULL AND claim_expires_at <= ?", models.ShopNotificationDeliveryStatusSending, now).
+		Order("claim_expires_at ASC, delivery_id ASC").Limit(limit).Find(&deliveries).Error; err != nil {
+		return 0, err
+	}
+	var recovered int64
+	for _, delivery := range deliveries {
+		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			result := tx.Model(&models.ShopNotificationDelivery{}).
+				Where("delivery_id = ? AND status = ? AND claim_expires_at <= ?", delivery.DeliveryID, models.ShopNotificationDeliveryStatusSending, now).
+				Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusFailed, "next_attempt_at": now, "claim_token": "", "claim_expires_at": nil, "error_message": "sending lease expired", "updated_at": now})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 1 {
+				recovered++
+				return releaseShopAppLifecycle(tx, delivery.AppID, delivery.ClaimToken)
+			}
+			return nil
+		})
+		if err != nil {
+			return recovered, err
+		}
+	}
+	return recovered, nil
+}
+
+func shopNotificationMessageID(orderID, eventType, generationID string) string {
+	digest := sha256.Sum256([]byte(strings.Join([]string{orderID, eventType, generationID}, "|")))
+	return "<hexlm-shop-" + hex.EncodeToString(digest[:]) + "@localhost>"
+}

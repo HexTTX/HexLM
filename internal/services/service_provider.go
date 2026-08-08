@@ -90,6 +90,14 @@ func (p Provider) AppFileCleanup() *AppFileCleanupService {
 	return NewAppFileCleanupService(p.DB())
 }
 
+func (p Provider) ShopFulfillment() *ShopFulfillmentService {
+	return NewShopFulfillmentService(p.DB())
+}
+
+func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
+	return NewShopNotificationDeliveryService(p.DB())
+}
+
 // PasswordResetSupport creates a password reset support service with the provider DB.
 func (p Provider) PasswordResetSupport() *PasswordResetSupportService {
 	return NewPasswordResetSupportService(p.DB())

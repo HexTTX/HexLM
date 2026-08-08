@@ -251,12 +251,33 @@ func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 	}
 
 	// 执行退款
+	currency := strings.ToUpper(strings.TrimSpace(refund.Currency))
+	if currency == "" {
+		currency = strings.ToUpper(strings.TrimSpace(order.Currency))
+	}
+	if currency == "" {
+		currency = "CNY"
+	}
+	amountMinor := refund.RefundAmountMinor
+	if amountMinor == 0 {
+		_, amountMinor, err = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: refund.RefundAmount, Currency: currency})
+		if err != nil {
+			return s.handleRefundFailure(refund, err)
+		}
+	}
+	totalMinor := order.TotalAmountMinor
+	if totalMinor == 0 {
+		_, totalMinor, _ = payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: order.TotalAmount, Currency: currency})
+	}
 	req := &payment.RefundRequest{
-		OrderNo:      order.OrderNo,
-		TradeNo:      order.PaymentNo,
-		RefundNo:     refund.RefundNo,
-		RefundAmount: refund.RefundAmount,
-		Reason:       refund.RefundReason,
+		OrderNo:          order.OrderNo,
+		TradeNo:          order.PaymentNo,
+		RefundNo:         refund.RefundNo,
+		RefundAmount:     refund.RefundAmount,
+		Currency:         currency,
+		AmountMinor:      amountMinor,
+		TotalAmountMinor: totalMinor,
+		Reason:           refund.RefundReason,
 	}
 
 	resp, err := provider.Refund(req)
@@ -517,18 +538,28 @@ func (s *RefundRetryService) createRefundRequestInTransaction(tx *gorm.DB, order
 	}
 
 	key := order.OrderID
+	currency := strings.ToUpper(strings.TrimSpace(order.Currency))
+	if currency == "" {
+		currency = "CNY"
+	}
+	_, amountMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: currency})
+	if err != nil {
+		return nil, err
+	}
 	created := &models.Refund{
-		OrderID:        order.OrderID,
-		OrderNo:        order.OrderNo,
-		AppID:          order.AppID,
-		RefundNo:       generateRefundNo(),
-		RefundAmount:   amount,
-		RefundReason:   reason,
-		RefundMethod:   order.PaymentMethod,
-		Status:         models.RefundStatusPending,
-		MaxRetry:       3,
-		ApplicantID:    applicantID,
-		RefundOrderKey: &key,
+		OrderID:           order.OrderID,
+		OrderNo:           order.OrderNo,
+		AppID:             order.AppID,
+		RefundNo:          generateRefundNo(),
+		RefundAmount:      amount,
+		Currency:          currency,
+		RefundAmountMinor: amountMinor,
+		RefundReason:      reason,
+		RefundMethod:      order.PaymentMethod,
+		Status:            models.RefundStatusPending,
+		MaxRetry:          3,
+		ApplicantID:       applicantID,
+		RefundOrderKey:    &key,
 	}
 	if err := tx.Create(created).Error; err != nil {
 		return nil, err

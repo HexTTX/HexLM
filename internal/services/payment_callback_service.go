@@ -1,9 +1,11 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -76,6 +78,46 @@ func (s *PaymentCallbackService) resolveActivePaymentChannel(idOrCode string) (*
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &channels[0], nil
+}
+
+// ResolvePaymentChannel returns the immutable channel identity used by a
+// callback route. The caller may then pass the ID into shop confirmation.
+func (s *PaymentCallbackService) ResolvePaymentChannel(idOrCode string) (*models.PaymentChannel, error) {
+	return s.resolveActivePaymentChannel(idOrCode)
+}
+
+// HandlePaymentSuccessWithProvider preserves provider and channel evidence for
+// the guarded shop confirmation path. Historical non-contract orders retain
+// the existing compatibility handler.
+func (s *PaymentCallbackService) HandlePaymentSuccessWithProvider(notification *payment.PaymentNotification, providerCode, channelID string) error {
+	if notification == nil {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	order, err := s.findPaymentOrder(notification.OrderNo)
+	if err != nil {
+		return err
+	}
+	if order.ShopContractVersion <= 0 {
+		return s.HandlePaymentSuccess(notification)
+	}
+	disposition := notification.Disposition
+	if disposition == "" {
+		disposition = payment.QueryDispositionForStatus(notification.Status)
+	}
+	_, err = NewShopPaymentConfirmationService(s.db).ConfirmPaid(context.Background(), ShopPaymentConfirmationInput{
+		OrderID: order.OrderID, Provider: normalizeShopPaymentProvider(providerCode), PaymentChannelID: channelID,
+		ChannelScope: channelID, TradeNo: notification.TradeNo, Currency: notification.Currency,
+		AmountMinor: notification.AmountMinor, PaidAt: paymentTimeValue(notification.PaidAt),
+		Disposition: disposition,
+	})
+	return err
+}
+
+func paymentTimeValue(value *time.Time) time.Time {
+	if value == nil {
+		return time.Now().UTC()
+	}
+	return value.UTC()
 }
 
 // HandlePaymentSuccess 处理支付成功通知。
@@ -226,15 +268,43 @@ func (s *PaymentCallbackService) shouldProcessPaymentSuccess(notification *payme
 	if order.Status != models.OrderStatusPending {
 		return false, nil
 	}
-	if notification.Amount < order.TotalAmount {
-		logPaymentCallbackWarn("payment amount mismatch: order=%s, expected=%.2f, actual=%.2f",
-			order.OrderNo, order.TotalAmount, notification.Amount)
+	if order.Source == "shop" && strings.TrimSpace(notification.TradeNo) == "" {
 		return false, nil
 	}
-	if notification.TradeNo == "" {
-		return true, nil
+	if order.Source == "shop" {
+		expectedMinor, err := expectedShopOrderMinor(order)
+		if err != nil {
+			return false, err
+		}
+		actualMinor := notification.AmountMinor
+		if actualMinor == 0 {
+			_, actualMinor, err = payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: notification.Amount})
+			if err != nil {
+				return false, nil
+			}
+		}
+		currency := strings.ToUpper(strings.TrimSpace(notification.Currency))
+		if currency == "" {
+			currency = "CNY"
+		}
+		if currency != "CNY" || actualMinor != expectedMinor {
+			logPaymentCallbackWarn("shop payment canonical amount mismatch: order=%s expected_minor=%d actual_minor=%d currency=%s", order.OrderNo, expectedMinor, actualMinor, currency)
+			return false, nil
+		}
 	}
-
+	if order.Source != "shop" {
+		expectedMinor, err := expectedShopOrderMinor(order)
+		if err == nil {
+			actualMinor := notification.AmountMinor
+			if actualMinor == 0 {
+				_, actualMinor, err = payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: notification.Amount})
+			}
+			if err != nil || actualMinor != expectedMinor {
+				logPaymentCallbackWarn("payment amount mismatch: order=%s expected_minor=%d actual_minor=%d", order.OrderNo, expectedMinor, actualMinor)
+				return false, nil
+			}
+		}
+	}
 	var existingCount int64
 	if err := s.db.Model(&models.Order{}).
 		Where("payment_no = ? AND order_no <> ? AND status <> ?", notification.TradeNo, order.OrderNo, models.OrderStatusCancelled).

@@ -86,6 +86,10 @@ func (p *Provider) Code() string {
 	return "alipay"
 }
 
+func (p *Provider) Capabilities() payment.ProviderCapabilities {
+	return payment.DefaultProviderCapabilities("alipay")
+}
+
 // SupportedTypes 返回支持的支付类型
 func (p *Provider) SupportedTypes() []payment.PaymentType {
 	return []payment.PaymentType{
@@ -110,9 +114,13 @@ func (p *Provider) CreatePayment(req *payment.CreatePaymentRequest) (*payment.Cr
 
 // createPrecreate 扫码支付（当面付）
 func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	_, amountMinor, err := payment.CanonicalCreateAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
 	bizContent := map[string]interface{}{
 		"out_trade_no": req.OrderNo,
-		"total_amount": fmt.Sprintf("%.2f", req.Amount),
+		"total_amount": formatMinorAmount(amountMinor),
 		"subject":      req.Subject,
 	}
 
@@ -155,9 +163,13 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 
 // createWapPay H5支付
 func (p *Provider) createWapPay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	_, amountMinor, err := payment.CanonicalCreateAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
 	bizContent := map[string]interface{}{
 		"out_trade_no": req.OrderNo,
-		"total_amount": fmt.Sprintf("%.2f", req.Amount),
+		"total_amount": formatMinorAmount(amountMinor),
 		"subject":      req.Subject,
 		"product_code": "QUICK_WAP_WAY",
 	}
@@ -214,13 +226,23 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "order not found")
 	}
 
+	status := parseTradeStatus(getString(queryResp, "trade_status"))
+	amountText := getString(queryResp, "total_amount")
+	amountMinor, err := payment.ParseMinorAmount(amountText)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid query amount", err)
+	}
 	return &payment.QueryOrderResponse{
-		OrderNo:   getString(queryResp, "out_trade_no"),
-		TradeNo:   getString(queryResp, "trade_no"),
-		Amount:    getFloat(queryResp, "total_amount"),
-		Status:    parseTradeStatus(getString(queryResp, "trade_status")),
-		BuyerID:   getString(queryResp, "buyer_user_id"),
-		BuyerName: getString(queryResp, "buyer_logon_id"),
+		OrderNo:     getString(queryResp, "out_trade_no"),
+		TradeNo:     getString(queryResp, "trade_no"),
+		Amount:      float64(amountMinor) / 100,
+		Currency:    "CNY",
+		AmountMinor: amountMinor,
+		Status:      status,
+		Disposition: payment.QueryDispositionForStatus(status),
+		BuyerID:     getString(queryResp, "buyer_user_id"),
+		BuyerName:   getString(queryResp, "buyer_logon_id"),
+		PaidAt:      parseTime(getString(queryResp, "send_pay_date")),
 	}, nil
 }
 
@@ -241,25 +263,37 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 	}
 
 	// 解析通知内容
-	amount := parseFloat(values.Get("total_amount"))
+	amountText := values.Get("total_amount")
+	amountMinor, err := payment.ParseMinorAmount(amountText)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid notification amount", err)
+	}
 	paidAt := parseTime(values.Get("gmt_payment"))
+	status := parseTradeStatus(values.Get("trade_status"))
 
 	return &payment.PaymentNotification{
-		OrderNo:   values.Get("out_trade_no"),
-		TradeNo:   values.Get("trade_no"),
-		Amount:    amount,
-		Status:    parseTradeStatus(values.Get("trade_status")),
-		PaidAt:    paidAt,
-		BuyerID:   values.Get("buyer_id"),
-		BuyerName: values.Get("buyer_logon_id"),
+		OrderNo:     values.Get("out_trade_no"),
+		TradeNo:     values.Get("trade_no"),
+		Amount:      float64(amountMinor) / 100,
+		Currency:    "CNY",
+		AmountMinor: amountMinor,
+		Status:      status,
+		Disposition: payment.QueryDispositionForStatus(status),
+		PaidAt:      paidAt,
+		BuyerID:     values.Get("buyer_id"),
+		BuyerName:   values.Get("buyer_logon_id"),
 	}, nil
 }
 
 // Refund 退款
 func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, error) {
+	_, amountMinor, err := payment.CanonicalRefundAmount(req)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
+	}
 	bizContent := map[string]interface{}{
 		"out_trade_no":   req.OrderNo,
-		"refund_amount":  fmt.Sprintf("%.2f", req.RefundAmount),
+		"refund_amount":  formatMinorAmount(amountMinor),
 		"refund_reason":  req.Reason,
 		"out_request_no": req.RefundNo,
 	}
@@ -288,7 +322,9 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 	return &payment.RefundResponse{
 		RefundNo:      req.RefundNo,
 		RefundTradeNo: getString(refundResp, "trade_no"),
-		RefundAmount:  req.RefundAmount,
+		RefundAmount:  float64(amountMinor) / 100,
+		Currency:      "CNY",
+		AmountMinor:   amountMinor,
 		Status:        payment.RefundStatusSuccess,
 	}, nil
 }
@@ -416,6 +452,10 @@ func parseFloat(s string) float64 {
 		return 0
 	}
 	return f
+}
+
+func formatMinorAmount(amountMinor int64) string {
+	return fmt.Sprintf("%d.%02d", amountMinor/100, amountMinor%100)
 }
 
 // parseTime 解析时间

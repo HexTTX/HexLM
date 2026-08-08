@@ -117,6 +117,8 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 		"database_pool_guardrail",
 		"usage_settlement",
 		"order_timeout",
+		"shop_fulfillment",
+		"shop_notification_delivery",
 		"refund_retry",
 		"cloud_push",
 		"app_file_cleanup",

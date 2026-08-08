@@ -483,6 +483,10 @@ func applyOrderStatusUpdate(orderService *services.OrderService, order *models.O
 }
 
 func handleOrderStatusUpdateError(c *gin.Context, order *models.Order, targetStatus string, manualDelivery bool, err error) {
+	if errors.Is(err, services.ErrShopOrderStateManaged) || errors.Is(err, services.ErrShopOrderFulfillmentRequired) {
+		c.JSON(http.StatusConflict, gin.H{"error": "商城订单状态只能通过支付确认与履约流程变更"})
+		return
+	}
 	if manualDelivery {
 		kit.Logger.Error("订单发货失败",
 			zap.String("order_no", order.OrderID),
@@ -629,6 +633,10 @@ func DeleteOrder(c *gin.Context) {
 			zap.String("app_id", order.AppID),
 			zap.String("status", order.Status),
 			zap.Error(err))
+		if errors.Is(err, services.ErrShopOrderDeletionForbidden) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商城订单必须通过商城履约或退款流程处理"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除订单失败，请稍后再试"})
 		return
 	}
@@ -674,6 +682,10 @@ func DeliverOrder(c *gin.Context) {
 
 	// 执行发货
 	if err := orderService.DeliverOrder(order); err != nil {
+		if errors.Is(err, services.ErrShopOrderFulfillmentRequired) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商城订单必须通过商城履约流程发货"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "订单发货失败，请稍后再试"})
 		return
 	}

@@ -217,6 +217,10 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 // StartRecharging 开始充值处理（防止并发充值）
 // 使用 CAS 更新确保只有一个请求能成功
 func (s *OrderService) StartRecharging(orderID string) (bool, error) {
+	var current models.Order
+	if err := s.db.Select("order_id", "source", "shop_contract_version").Where("order_id = ?", orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
+		return false, ErrShopOrderStateManaged
+	}
 	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusPaid)
 	if err != nil {
 		return false, err
@@ -241,6 +245,10 @@ func (s *OrderService) StartRecharging(orderID string) (bool, error) {
 
 // FinishRecharging 完成充值处理
 func (s *OrderService) FinishRecharging(orderID string, success bool) error {
+	var current models.Order
+	if err := s.db.Select("order_id", "source", "shop_contract_version").Where("order_id = ?", orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
+		return ErrShopOrderStateManaged
+	}
 	var newStatus string
 	if success {
 		newStatus = models.OrderStatusDelivered
@@ -280,6 +288,9 @@ func (s *OrderService) DeliverOrderWithAdminRemark(order *models.Order, adminRem
 }
 
 func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) error {
+	if isManagedShopOrder(order) {
+		return ErrShopOrderFulfillmentRequired
+	}
 	if canDeliver, msg := s.CanDeliver(order); !canDeliver {
 		return fmt.Errorf("%s", msg)
 	}
@@ -423,6 +434,9 @@ func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order,
 
 // UpdateOrderStatus 更新订单状态
 func (s *OrderService) UpdateOrderStatus(order *models.Order, newStatus, adminRemark string) error {
+	if isManagedShopOrder(order) {
+		return ErrShopOrderStateManaged
+	}
 	if isRefundWorkflowStatus(order.Status) || isRefundWorkflowStatus(newStatus) {
 		return ErrRefundSettlementRequired
 	}
@@ -548,6 +562,9 @@ func (s *OrderService) FindApp(appID string) (*models.App, error) {
 
 // UpdateOrder 更新订单字段。
 func (s *OrderService) UpdateOrder(order *models.Order, updates map[string]interface{}) error {
+	if isManagedShopOrder(order) && hasShopControlledStatusUpdate(updates) {
+		return ErrShopOrderStateManaged
+	}
 	result := s.db.Model(order).Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -560,6 +577,9 @@ func (s *OrderService) UpdateOrder(order *models.Order, updates map[string]inter
 
 // UpdateOrderWithExpectedStatus updates an order only if its current status matches expectedStatus.
 func (s *OrderService) UpdateOrderWithExpectedStatus(order *models.Order, expectedStatus string, updates map[string]interface{}) error {
+	if isManagedShopOrder(order) && hasShopControlledStatusUpdate(updates) {
+		return ErrShopOrderStateManaged
+	}
 	result := s.db.Model(&models.Order{}).
 		Where("order_id = ? AND status = ?", order.OrderID, expectedStatus).
 		Updates(updates)
@@ -580,6 +600,9 @@ func (s *OrderService) UpdateOrderRemark(order *models.Order, remark string) err
 
 // DeleteOrder 删除订单。
 func (s *OrderService) DeleteOrder(order *models.Order) error {
+	if isManagedShopOrder(order) {
+		return ErrShopOrderDeletionForbidden
+	}
 	result := s.db.Delete(order)
 	if result.Error != nil {
 		return result.Error

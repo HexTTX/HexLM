@@ -1,6 +1,10 @@
 package payment
 
 import (
+	"errors"
+	"math"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,10 +32,170 @@ const (
 	PaymentStatusRefunded  PaymentStatus = "refunded"  // 已退款
 )
 
+// QueryDisposition preserves provider certainty for reconciliation decisions.
+type QueryDisposition string
+
+const (
+	QueryDispositionPaid               QueryDisposition = "paid"
+	QueryDispositionOpen               QueryDisposition = "open"
+	QueryDispositionDefinitivelyUnpaid QueryDisposition = "definitively_unpaid"
+	QueryDispositionUnknown            QueryDisposition = "unknown"
+)
+
+// ProviderCapabilities declares which external outcomes are safe to retry or
+// use to close a local payment intent.
+type ProviderCapabilities struct {
+	CreateIdempotent   bool
+	DefinitivelyUnpaid bool
+	SupportsQuery      bool
+	SupportsRefund     bool
+}
+
+func DefaultProviderCapabilities(code string) ProviderCapabilities {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "alipay", "wxpay", "wechat":
+		return ProviderCapabilities{CreateIdempotent: true, DefinitivelyUnpaid: true, SupportsQuery: true, SupportsRefund: true}
+	default:
+		return ProviderCapabilities{}
+	}
+}
+
+// ParseMinorAmount parses a decimal amount without passing through float64.
+// Values with more than two fractional digits are rejected as lossy facts.
+func ParseMinorAmount(raw string) (int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, errors.New("amount is empty")
+	}
+	negative := false
+	if raw[0] == '+' || raw[0] == '-' {
+		negative = raw[0] == '-'
+		raw = raw[1:]
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) > 2 || raw == "" || (len(parts) == 2 && len(parts[1]) > 2) {
+		return 0, errors.New("amount must have at most two fractional digits")
+	}
+	whole := parts[0]
+	if whole == "" {
+		whole = "0"
+	}
+	for _, r := range whole {
+		if r < '0' || r > '9' {
+			return 0, errors.New("amount contains invalid digits")
+		}
+	}
+	major, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil || major > math.MaxInt64/100 {
+		return 0, errors.New("amount overflows minor unit")
+	}
+	fraction := int64(0)
+	if len(parts) == 2 {
+		text := parts[1]
+		if len(text) == 1 {
+			text += "0"
+		}
+		if text != "" {
+			fraction, err = strconv.ParseInt(text, 10, 64)
+			if err != nil {
+				return 0, errors.New("amount contains invalid fraction")
+			}
+		}
+	}
+	if major > (math.MaxInt64-fraction)/100 {
+		return 0, errors.New("amount overflows minor unit")
+	}
+	minor := major*100 + fraction
+	if negative {
+		minor = -minor
+	}
+	return minor, nil
+}
+
+func QueryDispositionForStatus(status PaymentStatus) QueryDisposition {
+	switch status {
+	case PaymentStatusPaid:
+		return QueryDispositionPaid
+	case PaymentStatusPending:
+		return QueryDispositionOpen
+	case PaymentStatusCancelled:
+		return QueryDispositionDefinitivelyUnpaid
+	default:
+		return QueryDispositionUnknown
+	}
+}
+
+func CanonicalCreateAmount(req *CreatePaymentRequest) (string, int64, error) {
+	if req == nil {
+		return "", 0, errors.New("payment request is nil")
+	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = "CNY"
+	}
+	if len(currency) != 3 || !isCurrencyCode(currency) {
+		return "", 0, errors.New("currency must be a three-letter code")
+	}
+	if req.AmountMinor != 0 {
+		if req.AmountMinor < 0 {
+			return "", 0, errors.New("amount must not be negative")
+		}
+		return currency, req.AmountMinor, nil
+	}
+	if math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) || req.Amount < 0 {
+		return "", 0, errors.New("legacy payment amount is invalid")
+	}
+	scaled := req.Amount * 100
+	rounded := math.Round(scaled)
+	if math.Abs(scaled-rounded) > 1e-9 || rounded > math.MaxInt64 {
+		return "", 0, errors.New("legacy payment amount is invalid")
+	}
+	return currency, int64(rounded), nil
+}
+
+func CanonicalRefundAmount(req *RefundRequest) (string, int64, error) {
+	if req == nil {
+		return "", 0, errors.New("refund request is nil")
+	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = "CNY"
+	}
+	if len(currency) != 3 || !isCurrencyCode(currency) {
+		return "", 0, errors.New("currency must be a three-letter code")
+	}
+	if req.AmountMinor != 0 {
+		if req.AmountMinor <= 0 {
+			return "", 0, errors.New("refund amount must be positive")
+		}
+		return currency, req.AmountMinor, nil
+	}
+	if math.IsNaN(req.RefundAmount) || math.IsInf(req.RefundAmount, 0) || req.RefundAmount <= 0 {
+		return "", 0, errors.New("legacy refund amount is invalid")
+	}
+	scaled := req.RefundAmount * 100
+	rounded := math.Round(scaled)
+	if math.Abs(scaled-rounded) > 1e-9 || rounded > math.MaxInt64 || rounded <= 0 {
+		return "", 0, errors.New("legacy refund amount is invalid")
+	}
+	return currency, int64(rounded), nil
+}
+
+func isCurrencyCode(currency string) bool {
+	for _, r := range currency {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
 // CreatePaymentRequest 创建支付请求
 type CreatePaymentRequest struct {
 	OrderNo     string                 // 商户订单号
 	Amount      float64                // 支付金额
+	Currency    string                 // canonical currency for new callers
+	AmountMinor int64                  // canonical integer amount for new callers
 	Subject     string                 // 订单标题
 	Description string                 // 订单描述
 	PaymentType PaymentType            // 支付类型
@@ -59,35 +223,44 @@ type QueryOrderRequest struct {
 
 // QueryOrderResponse 查询订单响应
 type QueryOrderResponse struct {
-	OrderNo   string                 // 商户订单号
-	TradeNo   string                 // 第三方交易号
-	Amount    float64                // 订单金额
-	Status    PaymentStatus          // 支付状态
-	PaidAt    *time.Time             // 支付时间
-	BuyerID   string                 // 买家ID
-	BuyerName string                 // 买家名称
-	Extra     map[string]interface{} // 额外信息
+	OrderNo     string                 // 商户订单号
+	TradeNo     string                 // 第三方交易号
+	Amount      float64                // 订单金额
+	Currency    string                 // canonical currency when provided
+	AmountMinor int64                  // canonical integer amount when provided
+	Status      PaymentStatus          // 支付状态
+	Disposition QueryDisposition       // provider certainty for reconciliation
+	PaidAt      *time.Time             // 支付时间
+	BuyerID     string                 // 买家ID
+	BuyerName   string                 // 买家名称
+	Extra       map[string]interface{} // 额外信息
 }
 
 // PaymentNotification 支付回调通知
 type PaymentNotification struct {
-	OrderNo   string                 // 商户订单号
-	TradeNo   string                 // 第三方交易号
-	Amount    float64                // 实际支付金额
-	Status    PaymentStatus          // 支付状态
-	PaidAt    *time.Time             // 支付时间
-	BuyerID   string                 // 买家ID
-	BuyerName string                 // 买家名称
-	Extra     map[string]interface{} // 额外信息
+	OrderNo     string                 // 商户订单号
+	TradeNo     string                 // 第三方交易号
+	Amount      float64                // 实际支付金额
+	Currency    string                 // canonical currency when provided
+	AmountMinor int64                  // canonical integer amount when provided
+	Status      PaymentStatus          // 支付状态
+	Disposition QueryDisposition       // provider certainty for reconciliation
+	PaidAt      *time.Time             // 支付时间
+	BuyerID     string                 // 买家ID
+	BuyerName   string                 // 买家名称
+	Extra       map[string]interface{} // 额外信息
 }
 
 // RefundRequest 退款请求
 type RefundRequest struct {
-	OrderNo      string  // 商户订单号
-	TradeNo      string  // 第三方交易号
-	RefundNo     string  // 退款单号
-	RefundAmount float64 // 退款金额
-	Reason       string  // 退款原因
+	OrderNo          string  // 商户订单号
+	TradeNo          string  // 第三方交易号
+	RefundNo         string  // 退款单号
+	RefundAmount     float64 // 退款金额
+	Currency         string  // canonical currency for new callers
+	AmountMinor      int64   // canonical integer amount for new callers
+	TotalAmountMinor int64   // original order total for provider refund APIs
+	Reason           string  // 退款原因
 }
 
 // RefundResponse 退款响应
@@ -95,6 +268,8 @@ type RefundResponse struct {
 	RefundNo      string       // 退款单号
 	RefundTradeNo string       // 第三方退款单号
 	RefundAmount  float64      // 退款金额
+	Currency      string       // canonical currency when provided
+	AmountMinor   int64        // canonical integer amount when provided
 	Status        RefundStatus // 退款状态
 }
 

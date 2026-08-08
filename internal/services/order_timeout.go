@@ -148,6 +148,12 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 
 // expireOrder 将单个订单标记为过期
 func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
+	// A contract order whose payment initialization/query outcome is not
+	// definitive must remain pending for reconciliation; cancelling it here
+	// could race a provider callback and release a valid reservation.
+	if isManagedShopOrder(order) && order.PaymentInitStatus != "ready" {
+		return nil
+	}
 	changed := false
 	// 使用事务保证原子性
 	err := s.db.Transaction(func(tx *gorm.DB) error {

@@ -531,7 +531,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -1685,19 +1685,25 @@ func BuildApiDocs() gin.H {
 					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
 					{"name": "return_url", "type": "string", "required": false, "desc": "支付完成后跳转地址"},
 					{"name": "client_ip", "type": "string", "required": false, "desc": "客户端 IP，未传时使用请求来源 IP"},
-				}, `{"order_no":"ORD202604211000000001","total_amount":"25.50","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expire_at":"2026-04-21 10:30:00"}`, []gin.H{
+				}, `{"order_no":"ORD202604211000000001","total_amount":"25.50","currency":"CNY","amount_minor":2550,"payment_init_status":"ready","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expire_at":"2026-04-21 10:30:00"}`, []gin.H{
 					schemaField("order_no", "string", true),
 					schemaField("total_amount", "string", true),
+					schemaField("currency", "string", true),
+					schemaField("amount_minor", "number", true),
+					schemaField("payment_init_status", "string", true),
 					schemaField("pay_url", "string", true),
 					schemaField("qr_code", "string", true),
 					schemaField("expire_at", "string", true),
 				}),
 				endpointWithSchema("GET", "/api/shop/orders/:order_no", "查询商城订单", "根据商城订单号查询支付状态和商品摘要", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
-				}, `{"order_no":"ORD202604211000000001","status":"paid","total_amount":25.5,"payment_method":"wxpay","product_name":"月卡","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00"}`, []gin.H{
+				}, `{"order_no":"ORD202604211000000001","status":"paid","total_amount":25.5,"currency":"CNY","amount_minor":2550,"payment_init_status":"ready","payment_method":"wxpay","product_name":"月卡","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00"}`, []gin.H{
 					schemaField("order_no", "string", true),
 					schemaField("status", "string", true),
 					schemaField("total_amount", "number", true),
+					schemaField("currency", "string", true),
+					schemaField("amount_minor", "number", true),
+					schemaField("payment_init_status", "string", true),
 					schemaField("payment_method", "string", true),
 					schemaField("product_name", "string", true),
 					schemaField("created_at", "string", true),

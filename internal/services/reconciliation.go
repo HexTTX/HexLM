@@ -244,28 +244,43 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 		Action:      "ignored",
 	}
 
-	// 获取支付渠道。新订单使用不可变 ID，旧订单只允许唯一 code 回退。
-	var app models.App
-	if err := s.db.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
-		result.Action = "error"
-		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
-		return result
-	}
 	var channel models.PaymentChannel
 	var channelErr error
-	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
-		channelErr = s.db.Where("id = ? AND user_id = ? AND status = ?", *order.PaymentChannelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error
+	if order.ShopContractVersion > 0 && strings.TrimSpace(order.PaymentChannelSnapshotEncrypted) != "" {
+		plaintext, decryptErr := kit.DecryptShopSecret(order.PaymentChannelSnapshotEncrypted, shopPaymentSnapshotDomain)
+		if decryptErr == nil {
+			var snapshot shopPaymentChannelSnapshot
+			if json.Unmarshal([]byte(plaintext), &snapshot) == nil && order.PaymentChannelID != nil && snapshot.ID == strings.TrimSpace(*order.PaymentChannelID) {
+				channel = models.PaymentChannel{ID: snapshot.ID, Code: snapshot.Code, Name: snapshot.Name, Type: snapshot.Type, Config: snapshot.Config, Status: models.PaymentChannelStatusActive}
+			} else {
+				channelErr = ErrShopPaymentEvidenceInvalid
+			}
+		} else {
+			channelErr = decryptErr
+		}
 	} else {
-		var channels []models.PaymentChannel
-		channelErr = s.db.Where("code = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).
-			Limit(2).Find(&channels).Error
-		if channelErr == nil && len(channels) == 1 {
-			channel = channels[0]
-		} else if channelErr == nil {
-			channelErr = gorm.ErrRecordNotFound
+		// 获取支付渠道。旧订单只允许唯一 code 回退。
+		var app models.App
+		if err := s.db.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+			channelErr = err
+		} else if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
+			channelErr = s.db.Where("id = ? AND user_id = ? AND status = ?", *order.PaymentChannelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error
+		} else {
+			var channels []models.PaymentChannel
+			channelErr = s.db.Where("code = ? AND user_id = ? AND status = ?", order.PaymentMethod, app.UserID, models.PaymentChannelStatusActive).Limit(2).Find(&channels).Error
+			if channelErr == nil && len(channels) == 1 {
+				channel = channels[0]
+			} else if channelErr == nil {
+				channelErr = gorm.ErrRecordNotFound
+			}
 		}
 	}
 	if channelErr != nil {
+		if order.ShopContractVersion > 0 {
+			result.Action = "manual_review"
+			result.Message = "商城支付渠道快照不可用；订单保持原状态"
+			return result
+		}
 		result.Action = "error"
 		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
 		return result
@@ -284,6 +299,11 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 		OrderNo: order.OrderNo,
 	})
 	if err != nil {
+		if order.ShopContractVersion > 0 {
+			result.Action = "manual_review"
+			result.Message = "渠道查询结果未知；订单保持原状态"
+			return result
+		}
 		result.Action = "error"
 		result.Message = fmt.Sprintf("query order failed: %v", err)
 		return result
@@ -291,6 +311,39 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 
 	result.ChannelOrderNo = queryResp.TradeNo
 	result.ChannelStatus = string(queryResp.Status)
+	if order.ShopContractVersion > 0 {
+		disposition := queryResp.Disposition
+		if disposition == "" {
+			disposition = payment.QueryDispositionForStatus(queryResp.Status)
+		}
+		switch disposition {
+		case payment.QueryDispositionPaid:
+			_, err := NewShopPaymentConfirmationService(s.db).ConfirmPaid(context.Background(), ShopPaymentConfirmationInput{
+				OrderID: order.OrderID, Provider: normalizeShopPaymentProvider(channel.Code), PaymentChannelID: channel.ID,
+				ChannelScope: channel.ID, TradeNo: queryResp.TradeNo, Currency: queryResp.Currency,
+				AmountMinor: queryResp.AmountMinor, PaidAt: paymentTimeValue(queryResp.PaidAt), Disposition: disposition,
+			})
+			if err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("confirm shop payment failed: %v", err)
+			} else {
+				result.Action = "fixed"
+				result.Message = "shop order confirmed through canonical payment service"
+			}
+		case payment.QueryDispositionDefinitivelyUnpaid:
+			if err := s.markOrderClosed(order, "渠道订单已明确未支付"); err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("mark order closed failed: %v", err)
+			} else {
+				result.Action = "fixed"
+				result.Message = "shop order closed after definitive unpaid evidence"
+			}
+		default:
+			result.Action = "manual_review"
+			result.Message = "shop payment outcome is not definitive; no order state change"
+		}
+		return result
+	}
 
 	// 根据渠道状态处理
 	switch queryResp.Status {
@@ -340,6 +393,17 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 	return result
 }
 
+func normalizeShopPaymentProvider(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "wechat", "wxpay":
+		return "wxpay"
+	case "alipay":
+		return "alipay"
+	default:
+		return strings.ToLower(strings.TrimSpace(code))
+	}
+}
+
 // getProvider 获取支付提供商
 func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (payment.Provider, error) {
 	switch channel.Code {
@@ -368,6 +432,9 @@ func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (pay
 
 // markOrderPaid 标记订单已支付
 func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *payment.QueryOrderResponse) error {
+	if isManagedShopOrder(order) {
+		return ErrShopPaymentEvidenceInvalid
+	}
 	updated := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var paidAt time.Time

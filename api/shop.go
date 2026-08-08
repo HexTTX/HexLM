@@ -89,11 +89,14 @@ type CreateShopOrderRequest struct {
 
 // CreateShopOrderResponse 创建销售订单响应
 type CreateShopOrderResponse struct {
-	OrderNo     string `json:"order_no"`
-	TotalAmount string `json:"total_amount"`
-	PayURL      string `json:"pay_url"`   // H5支付跳转URL
-	QRCode      string `json:"qr_code"`   // Native支付二维码
-	ExpireAt    string `json:"expire_at"` // 过期时间
+	OrderNo           string `json:"order_no"`
+	TotalAmount       string `json:"total_amount"`
+	Currency          string `json:"currency"`
+	AmountMinor       int64  `json:"amount_minor"`
+	PaymentInitStatus string `json:"payment_init_status"`
+	PayURL            string `json:"pay_url"`   // H5支付跳转URL
+	QRCode            string `json:"qr_code"`   // Native支付二维码
+	ExpireAt          string `json:"expire_at"` // 过期时间
 }
 
 // ShopPrecheckResponse 销售页面预检响应
@@ -409,6 +412,10 @@ func CreateShopOrder(c *gin.Context) {
 		Source:            "shop",
 		IP:                c.ClientIP(),
 	}
+	if err := services.PrepareShopPaymentOrder(&order, channel, time.Now().UTC()); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
+		return
+	}
 
 	if req.PromotionID != "" {
 		err = shopService.CreateOrderAndReserveProductWithPromotion(&order, req.PromotionID, time.Now(), channel)
@@ -444,7 +451,7 @@ func CreateShopOrder(c *gin.Context) {
 	finalAmount = order.TotalAmount
 
 	// 发起支付
-	payURL, qrCode, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
+	paymentResponse, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
 	if err != nil {
 		fields := append(kit.LogRequestFields(c, order.OrderNo),
 			zap.String(kit.LogFieldAppID, app.AppID),
@@ -457,27 +464,47 @@ func CreateShopOrder(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("shop order payment initiation failed", fields...)
 		}
-		if releaseErr := shopService.CancelPendingOrderAndReleaseReservations(&order); releaseErr != nil && kit.Logger != nil {
-			kit.Logger.Warn("shop order reservation release failed",
-				zap.String(kit.LogFieldAppID, app.AppID),
-				zap.String(kit.LogFieldProductID, product.ProductID),
-				zap.String(kit.LogFieldOrderNo, order.OrderNo),
-				zap.Error(releaseErr))
+		if isDefinitiveShopPaymentInitError(err) {
+			_ = services.MarkShopPaymentInitializationFailed(serviceProvider().DB(), order.OrderID, err, time.Now().UTC())
+			if releaseErr := shopService.CancelPendingOrderAndReleaseReservations(&order); releaseErr != nil && kit.Logger != nil {
+				kit.Logger.Warn("shop order reservation release failed", zap.String(kit.LogFieldAppID, app.AppID), zap.String(kit.LogFieldProductID, product.ProductID), zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(releaseErr))
+			}
+		} else {
+			if stateErr := services.MarkShopPaymentInitializationUnknown(serviceProvider().DB(), order.OrderID, err, time.Now().UTC()); stateErr != nil && kit.Logger != nil {
+				kit.Logger.Warn("shop payment unknown state persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
+			}
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发起支付失败"})
 		return
 	}
+	if err := services.MarkShopPaymentInitialized(serviceProvider().DB(), order.OrderID, paymentResponse, time.Now().UTC()); err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("shop payment initialization persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(err))
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "支付初始化状态保存失败"})
+		return
+	}
+	order.PaymentInitStatus = "ready"
+	if paymentResponse.ExpireAt != nil {
+		order.ExpiresAt = paymentResponse.ExpireAt
+	}
 
-	// 计算过期时间
-	expireAt := time.Now().Add(30 * time.Minute)
+	// ExpiresAt was fixed before insertion and is not client-controlled.
+	expireText := ""
+	if order.ExpiresAt != nil {
+		expireText = order.ExpiresAt.Format("2006-01-02 15:04:05")
+	}
 
 	c.JSON(http.StatusOK, CreateShopOrderResponse{
-		OrderNo:     order.OrderNo,
-		TotalAmount: fmt.Sprintf("%.2f", finalAmount),
-		PayURL:      payURL,
-		QRCode:      qrCode,
-		ExpireAt:    expireAt.Format("2006-01-02 15:04:05"),
+		OrderNo: order.OrderNo, TotalAmount: fmt.Sprintf("%.2f", finalAmount), Currency: order.Currency,
+		AmountMinor: order.TotalAmountMinor, PaymentInitStatus: order.PaymentInitStatus,
+		PayURL: paymentResponse.PayURL, QRCode: paymentResponse.QRCode, ExpireAt: expireText,
 	})
+}
+
+func isDefinitiveShopPaymentInitError(err error) bool {
+	code := payment.GetErrorCode(err)
+	return code == payment.ErrCodeConfigInvalid || code == payment.ErrCodeChannelNotSupport
 }
 
 var errShopNotifyURLUntrustedHost = errors.New("untrusted shop payment notify host")
@@ -534,24 +561,27 @@ func GetShopOrderStatus(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"order_no":       order.OrderNo,
-		"status":         order.Status,
-		"total_amount":   order.TotalAmount,
-		"payment_method": order.PaymentMethod,
-		"product_name":   order.ProductName,
-		"created_at":     order.CreatedAt.Format("2006-01-02 15:04:05"),
-		"paid_at":        formatTime(order.PaidAt),
+		"order_no":            order.OrderNo,
+		"status":              order.Status,
+		"total_amount":        order.TotalAmount,
+		"currency":            order.Currency,
+		"amount_minor":        order.TotalAmountMinor,
+		"payment_init_status": order.PaymentInitStatus,
+		"payment_method":      order.PaymentMethod,
+		"product_name":        order.ProductName,
+		"created_at":          order.CreatedAt.Format("2006-01-02 15:04:05"),
+		"paid_at":             formatTime(order.PaidAt),
 	})
 }
 
 // initiatePayment 发起支付
-func initiatePayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (payURL, qrCode string, err error) {
+func initiatePayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (*payment.CreatePaymentResponse, error) {
 	switch channel.Code {
 	case "alipay":
 		alipayConfig := &payment.AlipayConfig{}
 		if channel.Config != "" {
 			if err := json.Unmarshal([]byte(channel.Config), alipayConfig); err != nil {
-				return "", "", fmt.Errorf("parse alipay config: %w", err)
+				return nil, fmt.Errorf("parse alipay config: %w", err)
 			}
 		}
 		alipayConfig.NotifyURL = notifyURLBase + "/alipay/" + channel.ID
@@ -562,6 +592,8 @@ func initiatePayment(order *models.Order, channel *models.PaymentChannel, notify
 		req := &payment.CreatePaymentRequest{
 			OrderNo:     order.OrderNo,
 			Amount:      order.TotalAmount,
+			Currency:    order.Currency,
+			AmountMinor: order.TotalAmountMinor,
 			Subject:     order.ProductName,
 			Description: fmt.Sprintf("购买: %s", order.ProductName),
 			PaymentType: payment.PaymentTypeNative,
@@ -572,21 +604,21 @@ func initiatePayment(order *models.Order, channel *models.PaymentChannel, notify
 
 		provider, err := alipay.New(alipayConfig)
 		if err != nil {
-			return "", "", fmt.Errorf("create provider: %w", err)
+			return nil, fmt.Errorf("create provider: %w", err)
 		}
 
 		resp, err := provider.CreatePayment(req)
 		if err != nil {
-			return "", "", fmt.Errorf("create payment: %w", err)
+			return nil, fmt.Errorf("create payment: %w", err)
 		}
 
-		return resp.PayURL, resp.QRCode, nil
+		return resp, nil
 
 	case "wxpay", "wechat":
 		wxpayConfig := &payment.WxpayConfig{}
 		if channel.Config != "" {
 			if err := json.Unmarshal([]byte(channel.Config), wxpayConfig); err != nil {
-				return "", "", fmt.Errorf("parse wxpay config: %w", err)
+				return nil, fmt.Errorf("parse wxpay config: %w", err)
 			}
 		}
 		wxpayConfig.NotifyURL = notifyURLBase + "/wxpay/" + channel.ID
@@ -594,6 +626,8 @@ func initiatePayment(order *models.Order, channel *models.PaymentChannel, notify
 		req := &payment.CreatePaymentRequest{
 			OrderNo:     order.OrderNo,
 			Amount:      order.TotalAmount,
+			Currency:    order.Currency,
+			AmountMinor: order.TotalAmountMinor,
 			Subject:     order.ProductName,
 			Description: fmt.Sprintf("购买: %s", order.ProductName),
 			PaymentType: payment.PaymentTypeNative,
@@ -604,18 +638,18 @@ func initiatePayment(order *models.Order, channel *models.PaymentChannel, notify
 
 		provider, err := wxpay.New(wxpayConfig)
 		if err != nil {
-			return "", "", fmt.Errorf("create provider: %w", err)
+			return nil, fmt.Errorf("create provider: %w", err)
 		}
 
 		resp, err := provider.CreatePayment(req)
 		if err != nil {
-			return "", "", fmt.Errorf("create payment: %w", err)
+			return nil, fmt.Errorf("create payment: %w", err)
 		}
 
-		return resp.PayURL, resp.QRCode, nil
+		return resp, nil
 
 	default:
-		return "", "", fmt.Errorf("unsupported payment channel: %s", channel.Code)
+		return nil, fmt.Errorf("unsupported payment channel: %s", channel.Code)
 	}
 }
 
