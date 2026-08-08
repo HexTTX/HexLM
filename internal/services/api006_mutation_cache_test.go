@@ -159,7 +159,7 @@ func TestAPI006ShopMutationsInvalidateOrderAndProductScopeCachesAfterSuccess(t *
 	requireAPI006CacheMissing(t, "order_stats:"+directOrder.AppID)
 	requireAPI006CacheMissing(t, "order_stats:scope:shop-direct")
 
-	product := &models.Product{ProductID: "api006-shop-product", AppID: "api006-shop-app", Name: "Shop Product", Type: models.ProductTypeTime, Price: 10, Stock: 10, Status: models.ProductStatusActive}
+	product := &models.Product{ProductID: "api006-shop-product", AppID: "api006-shop-app", Name: "Shop Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Stock: 10, Status: models.ProductStatusActive}
 	reservedOrder := &models.Order{OrderID: "api006-shop-reserved", OrderNo: "API006-SHOP-RESERVED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 2, Status: models.OrderStatusPending}
 	require.NoError(t, db.Create(product).Error)
 	seedAPI006OrderStatsCache(t, reservedOrder.AppID, "shop-reserved")
@@ -318,7 +318,7 @@ func TestAPI006AdminProductServiceZeroRowWritesPreserveListCache(t *testing.T) {
 	setupAPI006MutationCache(t)
 	service := NewAdminProductService(db)
 	const appID = "api006-product-zero-row-app"
-	existing := &models.Product{ProductID: "api006-product-zero-row-existing", AppID: appID, Name: "Existing", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}
+	existing := &models.Product{ProductID: "api006-product-zero-row-existing", AppID: appID, Name: "Existing", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}
 	require.NoError(t, db.Create(existing).Error)
 
 	updatedName := "Updated"
@@ -377,6 +377,7 @@ func TestAPI006UpdateProductInvalidatesScopedCacheWhenReloadFailsAfterUpdate(t *
 		AppID:     "api006-product-reload-failure-app",
 		Name:      "Before reload failure",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 	}

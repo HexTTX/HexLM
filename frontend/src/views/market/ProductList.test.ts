@@ -612,6 +612,114 @@ describe('ProductList', () => {
     }))
   })
 
+  it('keeps combo permanent and unlimited entitlements independent', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+    await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
+    await nextTick()
+
+    const comboTimePreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-combo-time-preset')
+    const comboPointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-combo-points-preset')
+    if (!comboTimePreset || !comboPointsPreset) throw new Error('Combo entitlement presets not found')
+
+    comboTimePreset.vm.$emit('update:modelValue', 'permanent')
+    comboPointsPreset.vm.$emit('update:modelValue', '512')
+    await nextTick()
+    expect(wrapper.get<HTMLInputElement>('#market-product-combo-time-value').element.value).toBe('∞')
+    expect(wrapper.get<HTMLInputElement>('#market-product-combo-points-value').element.value).toBe('512')
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('永久套餐')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      type: 'combo',
+      is_permanent: true,
+      is_unlimited_points: false,
+      time_value: 0,
+      points_value: 512
+    }))
+
+    mockedApiPost.mockClear()
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+    await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
+    await nextTick()
+    const secondComboPointsPreset = wrapper.findAllComponents({ name: 'Select' }).find(select => select.attributes('id') === 'market-product-combo-points-preset')
+    if (!secondComboPointsPreset) throw new Error('Combo points preset not found')
+    secondComboPointsPreset.vm.$emit('update:modelValue', 'supreme')
+    await nextTick()
+    expect(wrapper.get<HTMLInputElement>('#market-product-combo-points-value').element.value).toBe('∞')
+    expect(wrapper.get<HTMLInputElement>('#market-product-combo-time-value').element.value).not.toBe('∞')
+  })
+
+  it('locks unbind products to positive unbind-only benefits without replacing the scroll area', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+
+    const scrollArea = wrapper.get('[data-testid="market-product-edit-scroll-area"]').element
+    expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-4'
+    ]))
+
+    await wrapper.get('[data-testid="market-product-type-unbind"]').trigger('click')
+    await nextTick()
+
+    const usageSelect = wrapper.findAllComponents({ name: 'Select' })
+      .find(select => select.attributes('id') === 'market-product-card-usage-type')
+    if (!usageSelect) throw new Error('Product card usage select not found')
+    expect(usageSelect.props('modelValue')).toBe('unbind')
+    expect(wrapper.get('#market-product-card-usage-type-trigger').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').element).toBe(scrollArea)
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('三次换绑卡')
+    await wrapper.get<HTMLInputElement>('#market-product-unbind-quota').setValue('3')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      name: '三次换绑卡',
+      type: 'unbind',
+      card_usage_type: 'unbind',
+      unbind_quota: 3,
+      time_value: 0,
+      points_value: 0,
+      is_permanent: false,
+      is_unlimited_points: false
+    }))
+  })
+
+  it('allows regular products to choose login or recharge usage', async () => {
+    setupCurrentApp()
+    const wrapper = await mountProductList()
+
+    teleportedButtonByText('添加').click()
+    await flushPromises()
+
+    const usageSelect = wrapper.findAllComponents({ name: 'Select' })
+      .find(select => select.attributes('id') === 'market-product-card-usage-type')
+    if (!usageSelect) throw new Error('Product card usage select not found')
+    usageSelect.vm.$emit('update:modelValue', 'recharge')
+    await nextTick()
+
+    await wrapper.get<HTMLInputElement>('#market-product-name').setValue('月卡充值卡')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('market/products', expect.objectContaining({
+      type: 'time',
+      card_usage_type: 'recharge',
+      unbind_quota: 0
+    }))
+  })
+
   it('associates product editor labels with controls and keeps benefit IDs unique', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
@@ -632,6 +740,7 @@ describe('ProductList', () => {
     expect(wrapper.findAll('[id="market-product-time-only-value"]')).toHaveLength(1)
 
     const scrollArea = wrapper.get('[data-testid="market-product-edit-scroll-area"]').element
+    expect(wrapper.get('[data-testid="market-product-benefit-transition"]').classes()).toContain('min-h-[58px]')
 
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
 
@@ -817,7 +926,10 @@ describe('ProductList', () => {
     expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').classes()).toContain('sm:hidden')
     expect(wrapper.get('[data-testid="market-product-edit-sales-title"]').classes()).toContain('sm:hidden')
     expect(wrapper.get('[data-testid="market-product-edit-benefit-title"]').classes()).toContain('sm:hidden')
-    expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toContain('grid-cols-3')
+    expect(wrapper.get('[data-testid="market-product-edit-types"]').classes()).toEqual(expect.arrayContaining([
+      'grid-cols-2',
+      'sm:grid-cols-4'
+    ]))
     expect(wrapper.get('[data-testid="market-product-sales-fields"]').classes()).toEqual(expect.arrayContaining([
       'grid-cols-2',
       'sm:grid-cols-4'

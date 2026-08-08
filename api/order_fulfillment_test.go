@@ -98,7 +98,7 @@ func TestFUL023PendingManualOrderStillUsesControlledFulfillmentPath(t *testing.T
 		"app_id":       appID,
 		"user_id":      userID,
 		"product_name": "FUL023 Manual Product",
-		"product_type": models.ProductTypeTime,
+		"product_type": models.ProductTypeCombo,
 		"time_value":   7,
 		"points_value": 3,
 	}, withAPI006User(ownerID))

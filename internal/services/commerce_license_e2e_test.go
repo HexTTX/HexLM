@@ -79,7 +79,7 @@ func TestCommerceLicenseE2EPathAutoDeliversAndSupportsClientDeduct(t *testing.T)
 		ProductID:   "product-commerce-e2e",
 		AppID:       app.AppID,
 		Name:        "Point Pack",
-		Type:        models.ProductTypePoints,
+		Type:        models.ProductTypeCombo,
 		Price:       49.9,
 		Status:      models.ProductStatusActive,
 		PointsValue: 20,

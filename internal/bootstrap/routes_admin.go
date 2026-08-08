@@ -143,6 +143,7 @@ func registerAdminRoutes(r *gin.Engine) {
 			supply.GET("/:id", api.GetSupplyOrder)
 			supply.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSupplyOrder)
 			supply.POST("/:id/process", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.ProcessSupplyOrder)
+			supply.POST("/:id/snapshot", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RepairSupplyOrderSnapshot)
 			supply.POST("/:id/cancel", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CancelSupplyOrder)
 			supply.POST("/:id/retry", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RetrySupplyOrder)
 			supply.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSupplyOrder)

@@ -50,10 +50,11 @@ func TestCreateProductWritesOperationLog(t *testing.T) {
 	require.NoError(t, db.Create(&models.App{AppID: "app-product-audit", UserID: "owner-product", Name: "Owned App"}).Error)
 
 	resp := invokeJSONHandler(t, CreateProduct, http.MethodPost, "/api/v1/market/products", map[string]any{
-		"app_id": "app-product-audit",
-		"name":   "Audit Product",
-		"type":   models.ProductTypeTime,
-		"price":  10,
+		"app_id":     "app-product-audit",
+		"name":       "Audit Product",
+		"type":       models.ProductTypeTime,
+		"price":      10,
+		"time_value": 43200,
 	}, withProductAPIUser("owner-product"))
 	require.Equal(t, http.StatusOK, resp.Code)
 
@@ -61,6 +62,63 @@ func TestCreateProductWritesOperationLog(t *testing.T) {
 	require.NoError(t, db.Where("user_id = ? AND app_id = ? AND module = ? AND action = ?", "owner-product", "app-product-audit", "product", "create").First(&log).Error)
 	require.Contains(t, log.Detail, "Audit Product")
 	require.True(t, log.Success)
+}
+
+func TestCreateProductValidatesCardContractBeforeWrite(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-product-contract", UserID: "owner-product", Name: "Owned App"}).Error)
+
+	invalid := invokeJSONHandler(t, CreateProduct, http.MethodPost, "/api/v1/market/products", map[string]any{
+		"app_id":          "app-product-contract",
+		"name":            "Broken Unbind",
+		"type":            models.ProductTypeUnbind,
+		"card_usage_type": models.CardUsageUnbind,
+		"unbind_quota":    0,
+	}, withProductAPIUser("owner-product"))
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+
+	valid := invokeJSONHandler(t, CreateProduct, http.MethodPost, "/api/v1/market/products", map[string]any{
+		"app_id":          "app-product-contract",
+		"name":            "Two Rebinds",
+		"type":            models.ProductTypeUnbind,
+		"card_usage_type": models.CardUsageUnbind,
+		"unbind_quota":    2,
+	}, withProductAPIUser("owner-product"))
+	require.Equal(t, http.StatusOK, valid.Code)
+
+	var products []models.Product
+	require.NoError(t, db.Order("created_at ASC").Find(&products).Error)
+	require.Len(t, products, 1)
+	require.Equal(t, models.CardUsageUnbind, products[0].CardUsageType)
+	require.Equal(t, 2, products[0].UnbindQuota)
+	require.Zero(t, products[0].TimeValue)
+	require.Zero(t, products[0].PointsValue)
+}
+
+func TestUpdateProductRejectsAmbiguousCardContract(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-product-update-contract", UserID: "owner-product", Name: "Owned App"}).Error)
+	product := models.Product{
+		ProductID:     "product-update-contract",
+		AppID:         "app-product-update-contract",
+		Name:          "Month",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Status:        models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(&product).Error)
+
+	resp := invokeJSONHandler(t, UpdateProduct, http.MethodPut, "/api/v1/market/products/"+product.ProductID, map[string]any{
+		"card_usage_type": models.CardUsageUnbind,
+		"unbind_quota":    1,
+	}, withProductAPIUser("owner-product", gin.Param{Key: "id", Value: product.ProductID}))
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+
+	var stored models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, models.CardUsageLogin, stored.CardUsageType)
+	require.Zero(t, stored.UnbindQuota)
 }
 
 func withProductAPIUser(userID string, params ...gin.Param) func(*gin.Context, *http.Request) {

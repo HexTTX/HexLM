@@ -24,10 +24,12 @@ type Product struct {
 	OriginalPrice float64 `gorm:"type:decimal(10,2);default:0;column:original_price" json:"original_price"`
 
 	// 充值值
-	TimeValue         int  `gorm:"default:0;column:time_value" json:"time_value"`
-	PointsValue       int  `gorm:"default:0;column:points_value" json:"points_value"`
-	IsPermanent       bool `gorm:"default:false;column:is_permanent" json:"is_permanent"`
-	IsUnlimitedPoints bool `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
+	TimeValue         int    `gorm:"default:0;column:time_value" json:"time_value"`
+	PointsValue       int    `gorm:"default:0;column:points_value" json:"points_value"`
+	IsPermanent       bool   `gorm:"default:false;column:is_permanent" json:"is_permanent"`
+	IsUnlimitedPoints bool   `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
+	CardUsageType     string `gorm:"size:20;not null;default:'login';column:card_usage_type" json:"card_usage_type"`
+	UnbindQuota       int    `gorm:"not null;default:0;column:unbind_quota" json:"unbind_quota"`
 
 	// 库存
 	Stock int `gorm:"default:-1;column:stock" json:"stock"`
@@ -68,4 +70,5 @@ const (
 	ProductTypeTime   = "time"
 	ProductTypePoints = "points"
 	ProductTypeCombo  = "combo"
+	ProductTypeUnbind = "unbind"
 )

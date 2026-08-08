@@ -62,7 +62,7 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderDeductsBalanceAndWritesLog(t *t
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-1"}, DiscountRate: 80, Balance: 500}).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 30, PointsValue: 5, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 30, Status: models.ProductStatusActive}).Error)
 
 	order, err := service.CreateSupplyOrder("owner-1", AdminCreateSupplyOrderInput{
 		AppID:     "app-1",
@@ -126,6 +126,7 @@ func TestReviewFUL030SupplyDebitLogUsesOrderIdentifier(t *testing.T) {
 		Name:      "Month",
 		Type:      models.ProductTypeTime,
 		Price:     100,
+		TimeValue: 43200,
 		Status:    models.ProductStatusActive,
 	}).Error)
 
@@ -207,10 +208,12 @@ func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffec
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful002", UserID: "owner-ful002", Name: "Agent FUL-002", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-ful002"}, DiscountRate: 100, Balance: 50}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful002", AppID: "app-ful002", Name: "Manual", Type: models.ProductTypeTime, TimeValue: 43200, Price: 60, Status: models.ProductStatusActive}).Error)
 
 	order, err := service.CreateSupplyOrder("owner-ful002", AdminCreateSupplyOrderInput{
 		AppID:       "app-ful002",
 		AgentID:     "agent-ful002",
+		ProductID:   "product-ful002",
 		ProductName: "Manual",
 		ProductType: models.ProductTypeTime,
 		Quantity:    1,
@@ -235,11 +238,13 @@ func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffect
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-ful017"}, DiscountRate: 100, Balance: 2000}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful017", AppID: "app-ful017", Name: "Manual", Type: models.ProductTypeTime, TimeValue: 43200, Price: 1, Status: models.ProductStatusActive}).Error)
 
 	for _, quantity := range []int{1001, 0} {
 		order, err := service.CreateSupplyOrder("owner-ful017", AdminCreateSupplyOrderInput{
 			AppID:       "app-ful017",
 			AgentID:     "agent-ful017",
+			ProductID:   "product-ful017",
 			ProductName: "Manual",
 			ProductType: models.ProductTypeTime,
 			Quantity:    quantity,
@@ -262,6 +267,7 @@ func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffect
 	order, err := service.CreateSupplyOrder("owner-ful017", AdminCreateSupplyOrderInput{
 		AppID:       "app-ful017",
 		AgentID:     "agent-ful017",
+		ProductID:   "product-ful017",
 		ProductName: "Manual",
 		ProductType: models.ProductTypeTime,
 		Quantity:    1000,
@@ -288,10 +294,12 @@ func TestAdminSupplyOrderServiceCreateSupplyOrderRetriesDuplicateOrderNo(t *test
 	})
 
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-DUPLICATE-01", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Existing", Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-duplicate", AppID: "app-1", Name: "Manual", Type: models.ProductTypeTime, TimeValue: 43200, Price: 50, Status: models.ProductStatusActive}).Error)
 
 	order, err := service.CreateSupplyOrder("owner-1", AdminCreateSupplyOrderInput{
 		AppID:       "app-1",
 		AgentID:     "agent-1",
+		ProductID:   "product-duplicate",
 		ProductName: "Manual",
 		ProductType: models.ProductTypeTime,
 		Quantity:    1,
@@ -316,8 +324,8 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	service := NewAdminSupplyOrderService(db)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, IsPermanent: true, Price: 100}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-PROCESS", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductID: "product-1", ProductName: "Month", ProductType: models.ProductTypeTime, TimeValue: 30, PointsValue: 5, IsPermanent: true, Quantity: 2, TotalPrice: 160, Status: models.SupplyOrderStatusPending}
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Lifetime Bundle", Type: models.ProductTypeCombo, PointsValue: 5, IsPermanent: true, Price: 100}).Error)
+	order := &models.SupplyOrder{OrderNo: "SUP-PROCESS", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductID: "product-1", ProductName: "Lifetime Bundle", ProductType: models.ProductTypeCombo, PointsValue: 5, IsPermanent: true, Quantity: 2, TotalPrice: 160, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-CODE-000001", "CARD-CODE-000002"}, now)
@@ -328,7 +336,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderCreatesCardsAuditAndStats(t *t
 	require.NoError(t, db.Order("code ASC").Find(&storedCards).Error)
 	require.Len(t, storedCards, 2)
 	require.Equal(t, "CARD-CODE-000001", storedCards[0].Code)
-	require.Equal(t, 30, storedCards[0].TimeValue)
+	require.Zero(t, storedCards[0].TimeValue)
 	require.Equal(t, 5, storedCards[0].PointsValue)
 	require.True(t, storedCards[0].IsPermanent)
 	require.Equal(t, "SUP-PROCESS", storedCards[0].BatchNo)
@@ -411,7 +419,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderRejectsAlreadyClaimedOrder(t *
 	service := NewAdminSupplyOrderService(db)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-CLAIM", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
+	order := &models.SupplyOrder{OrderNo: "SUP-CLAIM", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	cards, err := service.ProcessSupplyOrder(order, []string{"CARD-CLAIM-0001"}, now)
@@ -441,7 +449,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderRejectsAlreadyClaimedOrder(t *
 func TestAdminSupplyOrderServiceProcessSupplyOrderMarksFailedOnCardCreateError(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	order := &models.SupplyOrder{OrderNo: "SUP-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}
+	order := &models.SupplyOrder{OrderNo: "SUP-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(&models.Card{CardID: "card-existing", AppID: "app-1", Code: "DUPLICATE-CARD", Type: models.ProductTypeTime}).Error)
 
@@ -460,7 +468,7 @@ func TestAdminSupplyOrderServiceProcessSupplyOrderRollsBackCardsOnAuditCreateErr
 	service := NewAdminSupplyOrderService(serviceDB)
 	now := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent One", Status: models.AgentStatusActive}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-AUDIT-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
+	order := &models.SupplyOrder{OrderNo: "SUP-AUDIT-FAIL", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Agent One", ProductName: "Month", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalPrice: 80, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	auditErr := errors.New("audit insert failed")
@@ -527,10 +535,9 @@ func TestAdminSupplyOrderServiceCancelDeleteAndRetry(t *testing.T) {
 	require.Equal(t, models.SupplyOrderStatusFailed, reloaded.Status)
 
 	require.ErrorIs(t, service.RetrySupplyOrder(reloaded), ErrSupplyOrderRetryNotAllowed)
-	require.NoError(t, service.DeleteSupplyOrder(reloaded))
+	require.ErrorIs(t, service.DeleteSupplyOrder(reloaded), ErrSupplyOrderNotDeletable)
 	_, err = service.GetSupplyOrderByOrderNo("owner-1", "SUP-CANCEL")
-	require.Error(t, err)
-	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
+	require.NoError(t, err)
 }
 
 func TestReviewFUL026CancelSupplyOrderRejectsStaleOrder(t *testing.T) {
@@ -544,7 +551,7 @@ func TestReviewFUL026CancelSupplyOrderRejectsStaleOrder(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&staleOrder).Error)
 
 	require.NoError(t, service.CancelSupplyOrder(order, "owner-ful026"))
-	require.ErrorIs(t, service.CancelSupplyOrder(&staleOrder, "owner-ful026"), ErrSupplyOrderNotPending)
+	require.NoError(t, service.CancelSupplyOrder(&staleOrder, "owner-ful026"))
 
 	agent, err := service.FindAgentForUser("agent-ful026", "owner-ful026")
 	require.NoError(t, err)
@@ -562,7 +569,7 @@ func TestReviewFUL026CancelSupplyOrderRejectsAfterProcessing(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful026-process", UserID: "owner-ful026-process", Name: "Agent FUL-026 Process", Balance: 100}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-FUL026-PROCESS", UserID: "owner-ful026-process", AppID: "app-ful026-process", AgentID: "agent-ful026-process", AgentName: "Agent FUL-026 Process", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL026-PROCESS", UserID: "owner-ful026-process", AppID: "app-ful026-process", AgentID: "agent-ful026-process", AgentName: "Agent FUL-026 Process", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	var staleOrder models.SupplyOrder
@@ -591,7 +598,7 @@ func TestReviewFUL027DeleteSupplyOrderRejectsStaleCompletedOrder(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful027", UserID: "owner-ful027", Name: "Agent FUL-027"}).Error)
-	order := &models.SupplyOrder{OrderNo: "SUP-FUL027", UserID: "owner-ful027", AppID: "app-ful027", AgentID: "agent-ful027", AgentName: "Agent FUL-027", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL027", UserID: "owner-ful027", AppID: "app-ful027", AgentID: "agent-ful027", AgentName: "Agent FUL-027", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusPending}
 	require.NoError(t, db.Create(order).Error)
 
 	var staleOrder models.SupplyOrder
@@ -646,7 +653,7 @@ func TestReviewFUL028RetrySupplyOrderRejectsRefundedCancellation(t *testing.T) {
 func TestReviewFUL028RetrySupplyOrderAllowsProcessingFailure(t *testing.T) {
 	db := setupAdminSupplyOrderServiceTestDB(t)
 	service := NewAdminSupplyOrderService(db)
-	order := &models.SupplyOrder{OrderNo: "SUP-FUL028-RETRY", UserID: "owner-ful028-retry", AppID: "app-ful028-retry", AgentID: "agent-ful028-retry", AgentName: "Agent FUL-028 Retry", Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusFailed, AdminRemark: "生成卡密失败"}
+	order := &models.SupplyOrder{OrderNo: "SUP-FUL028-RETRY", UserID: "owner-ful028-retry", AppID: "app-ful028-retry", AgentID: "agent-ful028-retry", AgentName: "Agent FUL-028 Retry", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalPrice: 60, Status: models.SupplyOrderStatusFailed, AdminRemark: "生成卡密失败"}
 	require.NoError(t, db.Create(order).Error)
 
 	require.NoError(t, service.RetrySupplyOrder(order))
@@ -689,4 +696,188 @@ func TestReviewFUL029CreateSupplyOrderRejectsUnauthorizedAgentApp(t *testing.T) 
 	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
 	require.Zero(t, orderCount)
 	require.Zero(t, balanceLogCount)
+}
+
+func TestAdminSupplyOrderServiceFreezesProductSnapshotBeforeDebitAndProcessing(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "agent-snapshot",
+		UserID:         "owner-snapshot",
+		Name:           "Snapshot Agent",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-snapshot"},
+		DiscountRate:   100,
+		Balance:        500,
+	}).Error)
+	product := models.Product{
+		ProductID:     "product-snapshot",
+		AppID:         "app-snapshot",
+		Name:          "Standard",
+		Type:          models.ProductTypePoints,
+		Price:         20,
+		PointsValue:   64,
+		CardUsageType: models.CardUsageRecharge,
+		Status:        models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(&product).Error)
+
+	order, err := service.CreateSupplyOrder("owner-snapshot", AdminCreateSupplyOrderInput{
+		AppID:     product.AppID,
+		AgentID:   "agent-snapshot",
+		ProductID: product.ProductID,
+		Quantity:  1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderSnapshotReady, order.SnapshotStatus)
+	require.Equal(t, models.SupplyOrderSnapshotSourceSelf, order.SnapshotSource)
+	require.Equal(t, models.CardUsageRecharge, order.CardUsageType)
+	require.Equal(t, 64, order.PointsValue)
+
+	require.NoError(t, db.Model(&models.Product{}).Where("product_id = ?", product.ProductID).Updates(map[string]interface{}{
+		"name":            "Mutated",
+		"points_value":    512,
+		"card_usage_type": models.CardUsageLogin,
+	}).Error)
+
+	_, err = service.ProcessSupplyOrder(order, []string{"SNAPSHOT-CARD"}, time.Now())
+	require.NoError(t, err)
+	var card models.Card
+	require.NoError(t, db.Where("batch_no = ?", order.OrderNo).First(&card).Error)
+	require.Equal(t, models.CardUsageRecharge, card.UsageType)
+	require.Equal(t, 64, card.PointsValue)
+}
+
+func TestAdminSupplyOrderServiceRejectsInvalidProductBeforeDebit(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "agent-invalid-contract",
+		UserID:         "owner-invalid-contract",
+		Name:           "Invalid Contract Agent",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-invalid-contract"},
+		DiscountRate:   100,
+		Balance:        100,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-invalid-contract",
+		AppID:     "app-invalid-contract",
+		Name:      "Zero Entitlement",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+	}).Error)
+
+	order, err := service.CreateSupplyOrder("owner-invalid-contract", AdminCreateSupplyOrderInput{
+		AppID:     "app-invalid-contract",
+		AgentID:   "agent-invalid-contract",
+		ProductID: "product-invalid-contract",
+		Quantity:  1,
+	})
+	require.Nil(t, order)
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", "agent-invalid-contract").First(&agent).Error)
+	require.Equal(t, 100.0, agent.Balance)
+	var orderCount, logCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&logCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, logCount)
+}
+
+func TestAdminSupplyOrderServiceRepairsManualReviewSnapshotFromSameApp(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	order := models.SupplyOrder{
+		OrderNo:        "SUP-MANUAL-REVIEW",
+		UserID:         "owner-manual-review",
+		AppID:          "app-manual-review",
+		AgentID:        "agent-manual-review",
+		AgentName:      "Manual Review Agent",
+		Quantity:       1,
+		Status:         models.SupplyOrderStatusFailed,
+		SnapshotStatus: models.SupplyOrderSnapshotManualReview,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&[]models.Product{
+		{ProductID: "product-repair", AppID: order.AppID, Name: "Two Rebinds", Type: models.ProductTypeUnbind, CardUsageType: models.CardUsageUnbind, UnbindQuota: 2, Status: models.ProductStatusActive},
+		{ProductID: "product-foreign", AppID: "app-other", Name: "Foreign", Type: models.ProductTypeTime, TimeValue: 43200, Status: models.ProductStatusActive},
+		{ProductID: "product-invalid", AppID: order.AppID, Name: "Invalid", Type: models.ProductTypeTime, Status: models.ProductStatusActive},
+	}).Error)
+
+	_, err := service.RepairSupplyOrderSnapshot(&order, order.UserID, "product-foreign")
+	require.ErrorIs(t, err, ErrSupplyOrderProductUnavailable)
+	_, err = service.RepairSupplyOrderSnapshot(&order, order.UserID, "product-invalid")
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
+	require.ErrorIs(t, service.DeleteSupplyOrder(&order), ErrSupplyOrderNotDeletable)
+	var preserved models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&preserved).Error)
+	require.Equal(t, models.SupplyOrderSnapshotManualReview, preserved.SnapshotStatus)
+
+	repaired, err := service.RepairSupplyOrderSnapshot(&order, order.UserID, "product-repair")
+	require.NoError(t, err)
+	require.Equal(t, models.SupplyOrderSnapshotReady, repaired.SnapshotStatus)
+	require.Equal(t, models.SupplyOrderSnapshotSourceAdminProduct, repaired.SnapshotSource)
+	require.Equal(t, models.ProductTypeUnbind, repaired.ProductType)
+	require.Equal(t, models.CardUsageUnbind, repaired.CardUsageType)
+	require.Equal(t, 2, repaired.UnbindQuota)
+	require.NoError(t, service.RetrySupplyOrder(repaired))
+
+	_, err = service.ProcessSupplyOrder(repaired, []string{"UNBIND-CARD"}, time.Now())
+	require.NoError(t, err)
+	var card models.Card
+	require.NoError(t, db.Where("batch_no = ?", repaired.OrderNo).First(&card).Error)
+	require.Equal(t, models.CardUsageUnbind, card.UsageType)
+	require.Equal(t, 2, card.UnbindQuota)
+	require.Zero(t, card.TimeValue)
+	require.Zero(t, card.PointsValue)
+}
+
+func TestAdminSupplyOrderServiceManualReviewCannotProcessOrRetryAndCancelIsIdempotent(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-review-cancel", UserID: "owner-review-cancel", Name: "Review Agent", Balance: 40}).Error)
+	pending := models.SupplyOrder{
+		OrderNo:        "SUP-REVIEW-PENDING",
+		UserID:         "owner-review-cancel",
+		AppID:          "app-review-cancel",
+		AgentID:        "agent-review-cancel",
+		AgentName:      "Review Agent",
+		Quantity:       1,
+		Status:         models.SupplyOrderStatusPending,
+		SnapshotStatus: models.SupplyOrderSnapshotManualReview,
+	}
+	require.NoError(t, db.Create(&pending).Error)
+	_, err := service.ProcessSupplyOrder(&pending, []string{"SHOULD-NOT-EXIST"}, time.Now())
+	require.ErrorIs(t, err, ErrSupplyOrderSnapshotNotReady)
+
+	failed := models.SupplyOrder{
+		OrderNo:        "SUP-REVIEW-FAILED",
+		UserID:         "owner-review-cancel",
+		AppID:          "app-review-cancel",
+		AgentID:        "agent-review-cancel",
+		AgentName:      "Review Agent",
+		Quantity:       1,
+		TotalPrice:     60,
+		Status:         models.SupplyOrderStatusFailed,
+		SnapshotStatus: models.SupplyOrderSnapshotManualReview,
+	}
+	require.NoError(t, db.Create(&failed).Error)
+	require.ErrorIs(t, service.RetrySupplyOrder(&failed), ErrSupplyOrderRetryNotAllowed)
+	require.NoError(t, service.CancelSupplyOrder(&failed, failed.UserID))
+	require.NoError(t, service.CancelSupplyOrder(&failed, failed.UserID))
+
+	var agent models.Agent
+	require.NoError(t, db.Where("agent_id = ?", failed.AgentID).First(&agent).Error)
+	require.Equal(t, 100.0, agent.Balance)
+	var cancelLogs, cards int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_type = ? AND related_id = ?", "supply_order_cancel", failed.OrderNo).Count(&cancelLogs).Error)
+	require.NoError(t, db.Model(&models.Card{}).Count(&cards).Error)
+	require.Equal(t, int64(1), cancelLogs)
+	require.Zero(t, cards)
+	_, err = service.RepairSupplyOrderSnapshot(&failed, failed.UserID, "any-product")
+	require.ErrorIs(t, err, ErrSupplyOrderSnapshotRepairDenied)
 }

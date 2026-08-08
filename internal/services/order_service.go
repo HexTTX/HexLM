@@ -526,13 +526,10 @@ func (s *OrderService) CreateOrder(order *models.Order) error {
 	if order.PaidAt != nil || order.DeliveredAt != nil || order.CompletedAt != nil || order.RefundedAt != nil || order.CancelledAt != nil {
 		return ErrManualOrderTimestamps
 	}
-	timeValue, pointsValue, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue)
-	if err != nil {
+	if err := PrepareOrderCardContract(order); err != nil {
 		return err
 	}
 	order.Status = status
-	order.TimeValue = timeValue
-	order.PointsValue = pointsValue
 	if err := createOrderWithRetry(s.db, order); err != nil {
 		return err
 	}

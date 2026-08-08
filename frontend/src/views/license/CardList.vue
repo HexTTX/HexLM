@@ -113,7 +113,8 @@ const generateDialogOpen = ref(false);
 const generating = ref(false);
 const generateForm = ref({
     type: 'month',
-    usage_type: 'login', // 登录卡或充值卡
+    usage_type: 'login',
+    unbind_quota: 1,
     count: 10,
     prefix: 'HEXLM',
     expires_days: 365
@@ -188,7 +189,8 @@ const createDialogOpen = ref(false);
 const createForm = ref({
     code: '',
     type: 'month',
-    usage_type: 'login', // 登录卡或充值卡
+    usage_type: 'login',
+    unbind_quota: 1,
     expires_days: 365
 });
 const isCreating = ref(false);
@@ -206,10 +208,19 @@ const detailEditForm = ref({
     usage_type: 'login',
     time_value: 0,
     points_value: 0,
+    is_permanent: false,
+    is_unlimited_points: false,
     unbind_quota: 0,
     expires_at: '',
     remark: ''
 });
+const detailNormalContractBeforeUnbind = ref<{
+    type: string;
+    time_value: number;
+    points_value: number;
+    is_permanent: boolean;
+    is_unlimited_points: boolean;
+} | null>(null);
 
 const cardDateValue = (value?: string) => {
     if (!value) return '';
@@ -227,11 +238,66 @@ const syncDetailEditForm = (card: CardItem) => {
         usage_type: card.usage_type || 'login',
         time_value: card.time_value || 0,
         points_value: card.points_value || 0,
+        is_permanent: Boolean(card.is_permanent),
+        is_unlimited_points: Boolean(card.is_unlimited_points),
         unbind_quota: card.unbind_quota || 0,
         expires_at: cardDateValue(card.expires_at),
         remark: card.remark || ''
     };
+    detailNormalContractBeforeUnbind.value = detailEditForm.value.usage_type === 'unbind'
+        ? null
+        : {
+            type: detailEditForm.value.type,
+            time_value: detailEditForm.value.time_value,
+            points_value: detailEditForm.value.points_value,
+            is_permanent: detailEditForm.value.is_permanent,
+            is_unlimited_points: detailEditForm.value.is_unlimited_points
+        };
 };
+
+const normalizeDetailUsageType = () => {
+    const form = detailEditForm.value;
+    if (form.usage_type === 'unbind') {
+        if (form.type !== 'unbind' && !detailNormalContractBeforeUnbind.value) {
+            detailNormalContractBeforeUnbind.value = {
+                type: form.type || 'time',
+                time_value: form.time_value,
+                points_value: form.points_value,
+                is_permanent: form.is_permanent,
+                is_unlimited_points: form.is_unlimited_points
+            };
+        }
+        form.type = 'unbind';
+        form.time_value = 0;
+        form.points_value = 0;
+        form.is_permanent = false;
+        form.is_unlimited_points = false;
+        form.unbind_quota = Math.max(1, Number(form.unbind_quota || 1));
+        return;
+    }
+
+    if (form.type === 'unbind') {
+        const restored = detailNormalContractBeforeUnbind.value;
+        form.type = restored?.type && restored.type !== 'unbind' ? restored.type : 'time';
+        form.time_value = restored?.time_value || 0;
+        form.points_value = restored?.points_value || 0;
+        form.is_permanent = Boolean(restored?.is_permanent);
+        form.is_unlimited_points = Boolean(restored?.is_unlimited_points);
+    }
+    form.unbind_quota = 0;
+    if (form.type === 'unbind') form.type = 'time';
+    detailNormalContractBeforeUnbind.value = {
+        type: form.type,
+        time_value: form.time_value,
+        points_value: form.points_value,
+        is_permanent: form.is_permanent,
+        is_unlimited_points: form.is_unlimited_points
+    };
+};
+
+watch(() => detailEditForm.value.usage_type, () => {
+    normalizeDetailUsageType();
+});
 
 const openCardDetail = (card: CardItem) => {
     detailCard.value = card;
@@ -279,6 +345,7 @@ const openCreateDialog = () => {
         code: '',
         type: 'month',
         usage_type: 'login',
+        unbind_quota: 1,
         expires_days: 365
     };
     generateCardCode();
@@ -302,17 +369,24 @@ const handleCreateCard = async () => {
 
     isCreating.value = true;
     try {
-        const cardType = cardTypes.find(t => t.value === createForm.value.type);
+        const isUnbindCard = createForm.value.usage_type === 'unbind';
+        const unbindQuota = Number(createForm.value.unbind_quota || 0);
+        if (isUnbindCard && (!Number.isFinite(unbindQuota) || unbindQuota < 1)) {
+            toast.warning('换绑次数必须大于 0');
+            return;
+        }
+        const cardType = isUnbindCard ? undefined : cardTypes.find(t => t.value === createForm.value.type);
         const expiresAt = new Date(Date.now() + createForm.value.expires_days * 24 * 60 * 60 * 1000)
             .toISOString().slice(0, 10);
 
         const res = await api.post(apiBase.value, {
             app_id: appStore.currentAppId,
             code: createForm.value.code.trim(),
-            type: cardType?.label || createForm.value.type,
+            type: isUnbindCard ? 'unbind' : cardType?.label || createForm.value.type,
             usage_type: createForm.value.usage_type,
-            time_value: cardType?.time || 0,
-            points_value: cardType?.points || 0,
+            time_value: isUnbindCard ? 0 : cardType?.time || 0,
+            points_value: isUnbindCard ? 0 : cardType?.points || 0,
+            ...(isUnbindCard ? { unbind_quota: unbindQuota } : {}),
             expires_at: expiresAt
         });
 
@@ -462,11 +536,12 @@ const nextPage = () => {
 
 const usageTypeLabel = (usageType?: string) => {
     if (usageType === 'recharge') return '充值卡';
-    if (usageType === 'unbind') return '解绑卡';
+    if (usageType === 'unbind') return '换绑卡';
     return '登录卡';
 };
 
 const cardBenefitLabel = (card: CardItem) => {
+    if (card.usage_type === 'unbind') return `${card.unbind_quota || 0} 次换绑`;
     if (card.is_permanent) return '永久';
     if (card.is_unlimited_points) return '无上';
     const parts: string[] = [];
@@ -477,6 +552,7 @@ const cardBenefitLabel = (card: CardItem) => {
 };
 
 const mobileCardTypeLabel = (card: CardItem) => {
+    if (card.usage_type === 'unbind') return '换绑卡';
     if (card.is_unlimited_points) return '点卡';
     if (card.points_value > 0 && card.time_value <= 0) return '点卡';
     return '时卡';
@@ -496,13 +572,23 @@ const saveDetailEdit = async () => {
         return;
     }
 
+    normalizeDetailUsageType();
+    const isUnbindCard = detailEditForm.value.usage_type === 'unbind';
+    const unbindQuota = Number(detailEditForm.value.unbind_quota || 0);
+    if (isUnbindCard && (!Number.isFinite(unbindQuota) || unbindQuota < 1)) {
+        toast.warning('换绑次数必须大于 0');
+        return;
+    }
+
     const payload = {
         code: detailEditForm.value.code.trim(),
-        type: detailEditForm.value.type.trim(),
+        type: isUnbindCard ? 'unbind' : detailEditForm.value.type.trim(),
         usage_type: detailEditForm.value.usage_type,
-        time_value: detailEditForm.value.time_value,
-        points_value: detailEditForm.value.points_value,
-        unbind_quota: detailEditForm.value.unbind_quota,
+        time_value: isUnbindCard ? 0 : detailEditForm.value.time_value,
+        points_value: isUnbindCard ? 0 : detailEditForm.value.points_value,
+        is_permanent: isUnbindCard ? false : Boolean(detailEditForm.value.is_permanent),
+        is_unlimited_points: isUnbindCard ? false : Boolean(detailEditForm.value.is_unlimited_points),
+        unbind_quota: isUnbindCard ? unbindQuota : 0,
         expires_at: detailEditForm.value.expires_at,
         remark: detailEditForm.value.remark.trim()
     };
@@ -588,18 +674,25 @@ const handleGenerate = async () => {
 
     generating.value = true;
     try {
-        const cardType = cardTypes.find(t => t.value === generateForm.value.type);
+        const isUnbindCard = generateForm.value.usage_type === 'unbind';
+        const unbindQuota = Number(generateForm.value.unbind_quota || 0);
+        if (isUnbindCard && (!Number.isFinite(unbindQuota) || unbindQuota < 1)) {
+            toast.warning('换绑次数必须大于 0');
+            return;
+        }
+        const cardType = isUnbindCard ? undefined : cardTypes.find(t => t.value === generateForm.value.type);
         const expiresAt = new Date(Date.now() + generateForm.value.expires_days * 24 * 60 * 60 * 1000)
             .toISOString().slice(0, 10);
 
         const generateEndpoint = `${apiBase.value}/generate`;
         const generatePayload = {
             app_id: appStore.currentAppId,
-            type: cardType?.label || generateForm.value.type,
+            type: isUnbindCard ? 'unbind' : cardType?.label || generateForm.value.type,
             usage_type: generateForm.value.usage_type,
             count: generateForm.value.count,
-            time_value: cardType?.time || 0,
-            points_value: cardType?.points || 0,
+            time_value: isUnbindCard ? 0 : cardType?.time || 0,
+            points_value: isUnbindCard ? 0 : cardType?.points || 0,
+            ...(isUnbindCard ? { unbind_quota: unbindQuota } : {}),
             prefix: generateForm.value.prefix,
             expires_at: expiresAt
         };
@@ -1290,21 +1383,24 @@ const exportCards = async () => {
                 </DialogTitle>
                 <DialogDescription class="hidden sm:block">按统一规则一次性生成多张卡密。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+            <div data-testid="card-batch-generate-scroll-area" class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">批量设置</p>
                     <div class="space-y-3">
                         <div class="grid gap-2 sm:grid-cols-2">
                             <div class="space-y-1.5">
                                 <Label id="license-card-generate-type-label" for="license-card-generate-type" :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Select id="license-card-generate-type" v-model="generateForm.type">
-                                    <SelectTrigger id="license-card-generate-type-trigger" aria-labelledby="license-card-generate-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Select id="license-card-generate-type" :model-value="generateForm.usage_type === 'unbind' ? 'unbind' : generateForm.type" :disabled="generateForm.usage_type === 'unbind'" @update:model-value="generateForm.type = String($event)">
+                                    <SelectTrigger id="license-card-generate-type-trigger" aria-labelledby="license-card-generate-type-label" :disabled="generateForm.usage_type === 'unbind'" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem v-for="opt in cardTypes" :key="opt.value" :value="opt.value">
-                                            {{ opt.label }} ({{ formatTime(opt.time, '-') }}{{ opt.points > 0 ? ` + ${opt.points}点` : '' }})
-                                        </SelectItem>
+                                        <SelectItem v-if="generateForm.usage_type === 'unbind'" value="unbind">换绑卡</SelectItem>
+                                        <template v-else>
+                                            <SelectItem v-for="opt in cardTypes" :key="opt.value" :value="opt.value">
+                                                {{ opt.label }} ({{ formatTime(opt.time, '-') }}{{ opt.points > 0 ? ` + ${opt.points}点` : '' }})
+                                            </SelectItem>
+                                        </template>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -1317,8 +1413,15 @@ const exportCards = async () => {
                                     <SelectContent>
                                         <SelectItem value="login">登录卡</SelectItem>
                                         <SelectItem value="recharge">充值卡</SelectItem>
+                                        <SelectItem value="unbind">换绑卡</SelectItem>
                                     </SelectContent>
                                 </Select>
+                            </div>
+                        </div>
+                        <div class="min-h-[58px]" data-testid="card-generate-unbind-field-slot">
+                            <div v-if="generateForm.usage_type === 'unbind'" class="max-w-[132px] space-y-1.5">
+                                <Label for="license-card-generate-unbind-quota" :class="dialogFieldLabelClass">换绑次数</Label>
+                                <Input id="license-card-generate-unbind-quota" type="number" v-model.number="generateForm.unbind_quota" min="1" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                         <div class="grid gap-2 sm:grid-cols-[132px_minmax(0,1fr)_132px]">
@@ -1397,7 +1500,7 @@ const exportCards = async () => {
                 </DialogTitle>
                 <DialogDescription class="hidden sm:block">创建单张卡密并配置其权益与有效期。</DialogDescription>
             </DialogHeader>
-            <div class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
+            <div data-testid="card-create-scroll-area" class="max-h-[72vh] space-y-3 overflow-y-auto pr-1 sm:space-y-5">
                 <div class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:space-y-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                     <p class="hidden text-xs font-semibold text-muted-foreground sm:block">卡密信息</p>
                     <div class="space-y-3">
@@ -1414,14 +1517,17 @@ const exportCards = async () => {
                         <div data-testid="card-create-fields" class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_132px]">
                             <div class="space-y-1.5">
                                 <Label id="license-card-create-type-label" for="license-card-create-type" :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Select id="license-card-create-type" v-model="createForm.type">
-                                    <SelectTrigger id="license-card-create-type-trigger" aria-labelledby="license-card-create-type-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                                <Select id="license-card-create-type" :model-value="createForm.usage_type === 'unbind' ? 'unbind' : createForm.type" :disabled="createForm.usage_type === 'unbind'" @update:model-value="createForm.type = String($event)">
+                                    <SelectTrigger id="license-card-create-type-trigger" aria-labelledby="license-card-create-type-label" :disabled="createForm.usage_type === 'unbind'" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem v-for="opt in cardTypes" :key="opt.value" :value="opt.value">
-                                            {{ opt.label }}
-                                        </SelectItem>
+                                        <SelectItem v-if="createForm.usage_type === 'unbind'" value="unbind">换绑卡</SelectItem>
+                                        <template v-else>
+                                            <SelectItem v-for="opt in cardTypes" :key="opt.value" :value="opt.value">
+                                                {{ opt.label }}
+                                            </SelectItem>
+                                        </template>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -1434,12 +1540,19 @@ const exportCards = async () => {
                                     <SelectContent>
                                         <SelectItem value="login">登录卡</SelectItem>
                                         <SelectItem value="recharge">充值卡</SelectItem>
+                                        <SelectItem value="unbind">换绑卡</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
                             <div data-testid="card-create-expiry-field" class="space-y-1.5">
                                 <Label for="license-card-create-expires-days" :class="dialogFieldLabelClass">有效期（天）</Label>
                                 <Input id="license-card-create-expires-days" type="number" v-model.number="createForm.expires_days" min="1" max="3650" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                        </div>
+                        <div class="min-h-[58px]" data-testid="card-create-unbind-field-slot">
+                            <div v-if="createForm.usage_type === 'unbind'" class="max-w-[132px] space-y-1.5">
+                                <Label for="license-card-create-unbind-quota" :class="dialogFieldLabelClass">换绑次数</Label>
+                                <Input id="license-card-create-unbind-quota" type="number" v-model.number="createForm.unbind_quota" min="1" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
                         </div>
                     </div>
@@ -1545,7 +1658,7 @@ const exportCards = async () => {
                                 <div class="shrink-0 text-right font-medium">{{ detailCard.is_unlimited_points ? '无上' : detailCard.points_value > 0 ? `${detailCard.points_value} 点` : '-' }}</div>
                             </div>
                             <div data-testid="card-detail-summary-item" class="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:flex sm:justify-between sm:gap-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-3 sm:py-2">
-                                <div class="min-w-0 text-xs text-muted-foreground sm:pr-3">解绑配额</div>
+                                <div class="min-w-0 text-xs text-muted-foreground sm:pr-3">换绑次数</div>
                                 <div class="shrink-0 text-right font-medium">{{ detailCard.unbind_quota || 0 }} 次</div>
                             </div>
                         </div>
@@ -1577,7 +1690,7 @@ const exportCards = async () => {
                             </div>
                             <div class="space-y-1.5">
                                 <Label for="license-card-detail-type" :class="dialogFieldLabelClass">卡密类型</Label>
-                                <Input id="license-card-detail-type" v-model="detailEditForm.type" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                                <Input id="license-card-detail-type" :model-value="detailEditForm.usage_type === 'unbind' ? '换绑卡' : detailEditForm.type" :disabled="detailEditForm.usage_type === 'unbind'" placeholder="卡密类型" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" @update:model-value="detailEditForm.type = String($event)" />
                             </div>
                             <div class="space-y-1.5">
                                 <Label id="license-card-detail-usage-type-label" for="license-card-detail-usage-type" :class="dialogFieldLabelClass">用途类型</Label>
@@ -1588,22 +1701,23 @@ const exportCards = async () => {
                                     <SelectContent>
                                         <SelectItem value="login">登录卡</SelectItem>
                                         <SelectItem value="recharge">充值卡</SelectItem>
-                                        <SelectItem value="unbind">解绑卡</SelectItem>
+                                        <SelectItem value="unbind">换绑卡</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
-                            <div class="space-y-1.5">
+                            <div v-if="detailEditForm.usage_type !== 'unbind'" class="space-y-1.5">
                                 <Label for="license-card-detail-time-value" :class="dialogFieldLabelClass">时长（分钟）</Label>
                                 <Input id="license-card-detail-time-value" type="number" v-model.number="detailEditForm.time_value" min="0" placeholder="0 分钟" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="space-y-1.5">
+                            <div v-else class="space-y-1.5">
+                                <Label for="license-card-detail-unbind-quota" :class="dialogFieldLabelClass">换绑次数</Label>
+                                <Input id="license-card-detail-unbind-quota" type="number" v-model.number="detailEditForm.unbind_quota" min="1" placeholder="1 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                            </div>
+                            <div v-if="detailEditForm.usage_type !== 'unbind'" class="space-y-1.5">
                                 <Label for="license-card-detail-points-value" :class="dialogFieldLabelClass">点数</Label>
                                 <Input id="license-card-detail-points-value" type="number" v-model.number="detailEditForm.points_value" min="0" placeholder="0 点" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
                             </div>
-                            <div class="space-y-1.5">
-                                <Label for="license-card-detail-unbind-quota" :class="dialogFieldLabelClass">解绑配额</Label>
-                                <Input id="license-card-detail-unbind-quota" type="number" v-model.number="detailEditForm.unbind_quota" min="0" placeholder="0 次" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                            </div>
+                            <div v-else class="min-h-[58px]" aria-hidden="true" />
                             <div class="space-y-1.5">
                                 <Label for="license-card-detail-expires-at" :class="dialogFieldLabelClass">有效期</Label>
                                 <Input id="license-card-detail-expires-at" type="date" v-model="detailEditForm.expires_at" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" />

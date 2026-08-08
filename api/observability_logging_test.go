@@ -73,6 +73,7 @@ func TestCreateShopOrderLogsCorrelationFieldsWhenPaymentStartFails(t *testing.T)
 		AppID:     "shop-limit-app",
 		Name:      "Observable Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 	}).Error)

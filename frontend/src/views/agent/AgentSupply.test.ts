@@ -121,6 +121,16 @@ const orders: SupplyOrder[] = [
   }
 ]
 
+const manualReviewOrder = {
+  ...orders[0]!,
+  id: 'order-manual-review',
+  order_no: 'SUP-20260517-MANUAL',
+  status: 'failed' as const,
+  cards: [],
+  snapshot_status: 'manual_review' as const,
+  snapshot_source: 'self' as const,
+}
+
 const supplyAgents: Agent[] = [
   {
     id: 'agent-1',
@@ -584,14 +594,49 @@ describe('AgentSupply', () => {
     await exactButtonByText(wrapper, '处理').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-1/process')
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-0001/process')
     expect(toast.processing).toHaveBeenCalledWith('开始处理订单...')
 
     await exactButtonByText(wrapper, '重试').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-2/retry')
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-0002/retry')
     expect(toast.info).toHaveBeenCalledWith('订单已重置')
+  })
+
+  it('repairs or cancels manual-review snapshots without exposing normal order actions', async () => {
+    setupAppStore()
+    mockSupplyResponses([manualReviewOrder])
+    const wrapper = await mountAgentSupply()
+
+    const row = wrapper.get('[data-testid="agent-supply-desktop-row"]')
+    const actions = row.get('[data-testid="agent-supply-desktop-actions"]')
+    expect(row.text()).toContain('快照待处理')
+    expect(actions.findAll('button').map(button => button.text().trim())).toEqual(['修复', '取消'])
+    expect(actions.text()).not.toContain('处理')
+    expect(actions.text()).not.toContain('重试')
+
+    await exactButtonByText(wrapper, '修复').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
+      params: { app_id: 'app-1', status: 'active', page_size: 100 }
+    })
+    expect(wrapper.get('[data-testid="agent-supply-snapshot-repair-dialog"]').text()).toContain('修复供货快照')
+    expect(wrapper.get('[data-testid="agent-supply-snapshot-repair-dialog"]').text()).not.toContain('下架商品')
+
+    await buttonByText(wrapper, '月度会员').trigger('click')
+    await exactButtonByText(wrapper, '确认修复').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-MANUAL/snapshot', {
+      product_id: 'product-1'
+    })
+
+    await exactButtonByText(wrapper, '取消').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-MANUAL/cancel')
   })
 
   it('shows process error and keeps pending order unchanged when process fails', async () => {
@@ -602,7 +647,7 @@ describe('AgentSupply', () => {
     await exactButtonByText(wrapper, '处理').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-1/process')
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-0001/process')
     expect(toast.error).toHaveBeenCalledWith('处理供货失败')
     expect(wrapper.text()).toContain('待处理')
     expect(exactButtonByText(wrapper, '处理')).toBeTruthy()
@@ -616,7 +661,7 @@ describe('AgentSupply', () => {
     await exactButtonByText(wrapper, '重试').trigger('click')
     await flushPromises()
 
-    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/order-2/retry')
+    expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-0002/retry')
     expect(toast.error).toHaveBeenCalledWith('重试供货失败')
     expect(wrapper.text()).toContain('失败')
     expect(exactButtonByText(wrapper, '重试')).toBeTruthy()

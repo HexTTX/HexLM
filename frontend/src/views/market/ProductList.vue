@@ -31,7 +31,7 @@ import { useListViewport } from '@/composables/useListViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { formatTime } from '@/utils/formatters';
-import type { Product, ProductType } from '@/types';
+import type { Product, ProductCardUsageType, ProductType } from '@/types';
 import { productTypeConfig, productStatusConfig } from '@/types';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
@@ -94,13 +94,14 @@ const managementButtonClass = 'app-control-panel h-8 w-full shrink-0 border-prim
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 
 // 商品类型图标映射
-const typeIcons = { time: Clock, points: Zap, combo: Package };
+const typeIcons = { time: Clock, points: Zap, combo: Package, unbind: RefreshCw };
 
 // 商品类型卡片数据
 const typeCards = [
     { code: 'time' as ProductType, name: '时长卡', icon: Clock, color: productTypeConfig.time.color, bg: productTypeConfig.time.bg, border: productTypeConfig.time.border, description: '按时长发放权益，适合订阅时长或时段包' },
     { code: 'points' as ProductType, name: '点数卡', icon: Zap, color: productTypeConfig.points.color, bg: productTypeConfig.points.bg, border: productTypeConfig.points.border, description: '按点数发放权益，适合次数、额度或点数消费' },
     { code: 'combo' as ProductType, name: '套餐卡', icon: Package, color: productTypeConfig.combo.color, bg: productTypeConfig.combo.bg, border: productTypeConfig.combo.border, description: '同时发放时长和点数，适合组合套餐商品' },
+    { code: 'unbind' as ProductType, name: '换绑卡', icon: RefreshCw, color: productTypeConfig.unbind.color, bg: productTypeConfig.unbind.bg, border: productTypeConfig.unbind.border, description: '发放设备换绑次数，不附带时长或点数权益' },
 ];
 
 const timeProductPresets = [
@@ -203,10 +204,21 @@ const isAllSelected = computed(() => (
 
 const selectProductType = (type: ProductType) => {
     editingProduct.value.type = type;
-    if (type !== 'time') {
+    if (type === 'unbind') {
+        editingProduct.value.card_usage_type = 'unbind';
+        editingProduct.value.unbind_quota = Math.max(1, Number(editingProduct.value.unbind_quota || 1));
+        editingProduct.value.time_value = 0;
+        editingProduct.value.points_value = 0;
+    } else {
+        if (editingProduct.value.card_usage_type === 'unbind') {
+            editingProduct.value.card_usage_type = 'login';
+        }
+        editingProduct.value.unbind_quota = 0;
+    }
+    if (type !== 'time' && type !== 'combo') {
         editingProduct.value.is_permanent = false;
     }
-    if (type !== 'points') {
+    if (type !== 'points' && type !== 'combo') {
         editingProduct.value.is_unlimited_points = false;
     }
 };
@@ -226,6 +238,9 @@ const selectTimeProductPreset = (value: string) => {
     if (value === 'permanent') {
         editingProduct.value.is_permanent = true;
         editingProduct.value.time_value = 0;
+        if (currentProductType.value === 'combo') {
+            editingProduct.value.is_unlimited_points = false;
+        }
         return;
     }
     const preset = timeProductPresets.find(item => item.value === value);
@@ -247,6 +262,9 @@ const selectPointsProductPreset = (value: string) => {
     if (value === 'supreme') {
         editingProduct.value.is_unlimited_points = true;
         editingProduct.value.points_value = 0;
+        if (currentProductType.value === 'combo') {
+            editingProduct.value.is_permanent = false;
+        }
         return;
     }
     editingProduct.value.is_unlimited_points = false;
@@ -256,7 +274,8 @@ const selectPointsProductPreset = (value: string) => {
     }
 };
 
-const productBenefitLabel = (product: Pick<Product, 'is_permanent' | 'is_unlimited_points' | 'time_value' | 'points_value'>) => {
+const productBenefitLabel = (product: Pick<Product, 'is_permanent' | 'is_unlimited_points' | 'time_value' | 'points_value' | 'unbind_quota'>) => {
+    if ((product.unbind_quota || 0) > 0) return `${product.unbind_quota}次换绑`;
     if (product.is_permanent) return '永久';
     if (product.is_unlimited_points) return '无上';
     if (product.time_value > 0) return formatTime(product.time_value, '-');
@@ -316,6 +335,8 @@ const materializeProduct = (
         points_value: Number(candidate.points_value ?? 0),
         is_permanent: Boolean(candidate.is_permanent),
         is_unlimited_points: Boolean(candidate.is_unlimited_points),
+        card_usage_type: (candidate.type === 'unbind' ? 'unbind' : candidate.card_usage_type || 'login') as ProductCardUsageType,
+        unbind_quota: Number(candidate.unbind_quota ?? 0),
         stock: Number(candidate.stock ?? 0),
         sold: Number(candidate.sold ?? 0),
         status: (candidate.status || 'active') as Product['status'],
@@ -453,7 +474,11 @@ const moveProduct = async (index: number, direction: 'up' | 'down') => {
 
 const openEditDialog = (product?: Product) => {
     if (product) {
-        editingProduct.value = { ...product };
+        editingProduct.value = {
+            ...product,
+            card_usage_type: product.type === 'unbind' ? 'unbind' : product.card_usage_type || 'login',
+            unbind_quota: product.type === 'unbind' ? Math.max(1, Number(product.unbind_quota || 1)) : 0,
+        };
         isNewProduct.value = false;
     } else {
         editingProduct.value = {
@@ -465,6 +490,8 @@ const openEditDialog = (product?: Product) => {
             points_value: 0,
             is_permanent: false,
             is_unlimited_points: false,
+            card_usage_type: 'login',
+            unbind_quota: 0,
             stock: 999,
             status: 'active',
             description: ''
@@ -489,12 +516,23 @@ const saveProduct = async () => {
     }
 
     const productType = currentProductType.value;
+    const isUnbindProduct = productType === 'unbind';
+    const unbindQuota = isUnbindProduct ? Number(editingProduct.value.unbind_quota || 0) : 0;
+    if (isUnbindProduct && (!Number.isFinite(unbindQuota) || unbindQuota < 1)) {
+        toast.warning('换绑次数必须大于 0');
+        return;
+    }
+    const cardUsageType: ProductCardUsageType = isUnbindProduct
+        ? 'unbind'
+        : editingProduct.value.card_usage_type === 'recharge' ? 'recharge' : 'login';
     const payload = {
         ...editingProduct.value,
-        is_permanent: productType === 'time' && Boolean(editingProduct.value.is_permanent),
-        is_unlimited_points: productType === 'points' && Boolean(editingProduct.value.is_unlimited_points),
-        time_value: productType === 'points' ? 0 : editingProduct.value.is_permanent ? 0 : Number(editingProduct.value.time_value || 0),
-        points_value: productType === 'time' || editingProduct.value.is_unlimited_points ? 0 : Number(editingProduct.value.points_value || 0),
+        card_usage_type: cardUsageType,
+        unbind_quota: unbindQuota,
+        is_permanent: (productType === 'time' || productType === 'combo') && Boolean(editingProduct.value.is_permanent),
+        is_unlimited_points: (productType === 'points' || productType === 'combo') && Boolean(editingProduct.value.is_unlimited_points),
+        time_value: productType === 'points' || isUnbindProduct || editingProduct.value.is_permanent ? 0 : Number(editingProduct.value.time_value || 0),
+        points_value: productType === 'time' || isUnbindProduct || editingProduct.value.is_unlimited_points ? 0 : Number(editingProduct.value.points_value || 0),
         stock: Number(editingProduct.value.stock || 0),
         price: Number(editingProduct.value.price || 0),
         original_price: Number(editingProduct.value.original_price || 0),
@@ -658,7 +696,7 @@ const showHelp = () => {
         open: true,
         title: '商品管理说明',
         content: [
-            '【商品类型】\n• 时长卡：按使用时间计费\n• 点数卡：按功能次数计费\n• 套餐卡：时长+点数组合',
+            '【商品类型】\n• 时长卡：按使用时间计费\n• 点数卡：按功能次数计费\n• 套餐卡：时长+点数组合\n• 换绑卡：发放设备换绑次数',
             '【定价策略】设置原价和现价，系统自动计算折扣率并展示。',
             '【库存管理】库存为0时自动变为售罄状态，可手动补充库存。',
             '【上下架】下架商品不会在商城展示，但已购买的用户不受影响。'
@@ -901,8 +939,8 @@ const showHelp = () => {
                                 <p v-if="product.original_price > product.price" class="truncate text-[10px] text-muted-foreground line-through">{{ formatPrice(product.original_price) }}</p>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">
-                                <p class="truncate">{{ product.is_permanent ? '永久' : product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
-                                <p class="truncate text-[10px]">{{ product.is_unlimited_points ? '无上' : product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
+                                <p class="truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0} 次换绑` : product.is_permanent ? '永久' : product.time_value > 0 ? formatTime(product.time_value, '-') : '-' }}</p>
+                                <p class="truncate text-[10px]">{{ product.type === 'unbind' ? '换绑权益' : product.is_unlimited_points ? '无上' : product.points_value > 0 ? `${product.points_value} 点` : '无点数权益' }}</p>
                             </div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center">
                                 <p class="truncate text-sm font-semibold text-foreground">{{ product.sold || 0 }}</p>
@@ -1059,6 +1097,9 @@ const showHelp = () => {
 
                     <div data-testid="product-card-footer" class="flex min-w-0 items-center justify-between gap-3 border-t-0 pt-1 text-xs text-muted-foreground sm:border-t sm:pt-3">
                         <div class="flex min-w-0 items-center space-x-3">
+                            <span v-if="product.type === 'unbind'" class="flex min-w-0 items-center truncate">
+                                <RefreshCw class="w-3 h-3 mr-1" /> {{ product.unbind_quota || 0 }}次换绑
+                            </span>
                             <span v-if="product.is_permanent || product.time_value > 0" class="flex min-w-0 items-center truncate">
                                 <Clock class="w-3 h-3 mr-1" /> {{ product.is_permanent ? '永久' : formatTime(product.time_value, '-') }}
                             </span>
@@ -1093,7 +1134,7 @@ const showHelp = () => {
             </DialogHeader>
             <div data-testid="market-product-edit-scroll-area" class="max-h-[74vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[60vh] sm:space-y-2">
                 <!-- 商品类型 -->
-                <div data-testid="market-product-edit-types" class="grid grid-cols-3 gap-2">
+                <div data-testid="market-product-edit-types" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <button v-for="card in typeCards" :key="card.code" type="button" :data-testid="`market-product-type-${card.code}`"
                         @click="selectProductType(card.code)"
                         :class="cn(
@@ -1186,19 +1227,81 @@ const showHelp = () => {
 
                     </div>
 
-                    <div data-testid="market-product-edit-benefit-section" class="rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:flex sm:items-end sm:justify-between sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                    <div data-testid="market-product-edit-benefit-section" class="min-h-[64px] rounded-lg border border-border/60 bg-muted/10 p-2.5 sm:flex sm:items-end sm:justify-between sm:gap-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                             <div data-testid="market-product-edit-benefit-title" class="mb-2 sm:hidden">
                                 <p class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">商品权益</p>
                             </div>
-                            <Transition name="field-fade" mode="out-in">
-                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[calc((100%-0.5rem)/2)] sm:max-w-none sm:grid-cols-2">
+                            <div data-testid="market-product-card-usage-field" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[calc((100%-1.5rem)/4)] sm:max-w-none">
+                                <Label id="market-product-card-usage-type-label" for="market-product-card-usage-type" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">卡密用途</Label>
+                                <Select
+                                    id="market-product-card-usage-type"
+                                    :model-value="editingProduct.card_usage_type || 'login'"
+                                    :disabled="currentProductType === 'unbind'"
+                                    @update:model-value="editingProduct.card_usage_type = String($event) as ProductCardUsageType"
+                                >
+                                    <SelectTrigger
+                                        id="market-product-card-usage-type-trigger"
+                                        aria-labelledby="market-product-card-usage-type-label"
+                                        :disabled="currentProductType === 'unbind'"
+                                        :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem v-if="currentProductType === 'unbind'" value="unbind">换绑卡</SelectItem>
+                                        <template v-else>
+                                            <SelectItem value="login">登录卡</SelectItem>
+                                            <SelectItem value="recharge">充值卡</SelectItem>
+                                        </template>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div data-testid="market-product-benefit-transition" class="min-h-[58px]">
+                                <Transition name="field-fade" mode="out-in">
+                                <div v-if="currentProductType === 'combo'" key="combo" data-testid="market-product-benefit-combo" class="grid min-h-[142px] max-w-[168px] gap-2 max-sm:grid-cols-2 max-sm:max-w-none sm:w-[calc((100%-0.5rem)/2)] sm:max-w-none sm:grid-cols-2">
                                     <div class="space-y-1.5">
-                                        <Label for="market-product-combo-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长 (分钟)</Label>
-                                        <Input id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
+                                        <Label id="market-product-combo-time-preset-label" for="market-product-combo-time-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">时长方案</Label>
+                                        <Select id="market-product-combo-time-preset" :model-value="timeProductPreset" @update:model-value="selectTimeProductPreset(String($event))">
+                                            <SelectTrigger id="market-product-combo-time-preset-trigger" aria-labelledby="market-product-combo-time-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem v-for="preset in timeProductPresets" :key="`combo-${preset.value}`" :value="preset.value">{{ preset.label }}</SelectItem>
+                                                <SelectItem value="permanent">永久</SelectItem>
+                                                <SelectItem value="custom">自定义</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <Label for="market-product-combo-time-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_permanent ? '永久权益' : '时长 (分钟)' }}</Label>
+                                        <Input
+                                            v-if="editingProduct.is_permanent"
+                                            id="market-product-combo-time-value"
+                                            type="text"
+                                            model-value="∞"
+                                            aria-label="永久权益"
+                                            disabled
+                                            :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                        />
+                                        <Input v-else id="market-product-combo-time-value" type="number" v-model.number="editingProduct.time_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="43200" />
                                     </div>
                                     <div class="space-y-1.5">
-                                        <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数</Label>
-                                        <Input id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
+                                        <Label id="market-product-combo-points-preset-label" for="market-product-combo-points-preset" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">点数方案</Label>
+                                        <Select id="market-product-combo-points-preset" :model-value="pointsProductPreset" @update:model-value="selectPointsProductPreset(String($event))">
+                                            <SelectTrigger id="market-product-combo-points-preset-trigger" aria-labelledby="market-product-combo-points-preset-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem v-for="preset in pointsProductPresets" :key="`combo-${preset.value}`" :value="String(preset.value)">{{ preset.label }}</SelectItem>
+                                                <SelectItem value="supreme">无上</SelectItem>
+                                                <SelectItem value="custom">自定义</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <Label for="market-product-combo-points-value" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">{{ editingProduct.is_unlimited_points ? '无限点数' : '点数' }}</Label>
+                                        <Input
+                                            v-if="editingProduct.is_unlimited_points"
+                                            id="market-product-combo-points-value"
+                                            type="text"
+                                            model-value="∞"
+                                            aria-label="无限点数"
+                                            disabled
+                                            :class="['h-9 w-full min-w-0 rounded-md text-center text-lg font-semibold', dialogInputClass]"
+                                        />
+                                        <Input v-else id="market-product-combo-points-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                     </div>
                                 </div>
                                 <div v-else-if="currentProductType === 'time'" key="time" data-testid="market-product-benefit-time" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[calc((100%-1.5rem)/4)] sm:max-w-none">
@@ -1227,7 +1330,12 @@ const showHelp = () => {
                                     />
                                     <Input v-else id="market-product-points-only-value" type="number" v-model.number="editingProduct.points_value" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="100" />
                                 </div>
-                            </Transition>
+                                <div v-else key="unbind" data-testid="market-product-benefit-unbind" class="max-w-[168px] space-y-1.5 max-sm:max-w-none sm:w-[calc((100%-1.5rem)/4)] sm:max-w-none">
+                                    <Label for="market-product-unbind-quota" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">换绑次数</Label>
+                                    <Input id="market-product-unbind-quota" type="number" v-model.number="editingProduct.unbind_quota" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="1" placeholder="1" />
+                                </div>
+                                </Transition>
+                            </div>
                         <div
                             data-testid="market-product-edit-desktop-footer"
                             class="hidden shrink-0 items-center justify-end gap-2 sm:flex"

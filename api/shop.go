@@ -38,6 +38,8 @@ type ShopProductResponse struct {
 	PointsValue       int     `json:"points_value"`
 	IsPermanent       bool    `json:"is_permanent"`
 	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	CardUsageType     string  `json:"card_usage_type"`
+	UnbindQuota       int     `json:"unbind_quota"`
 	Stock             int     `json:"stock"`
 	Sold              int     `json:"sold"`
 	SortOrder         int     `json:"sort_order"`
@@ -214,6 +216,8 @@ func buildShopProductResponse(product models.Product, promotion models.Promotion
 		PointsValue:       product.PointsValue,
 		IsPermanent:       product.IsPermanent,
 		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		CardUsageType:     product.CardUsageType,
+		UnbindQuota:       product.UnbindQuota,
 		Stock:             product.Stock,
 		Sold:              product.Sold,
 		SortOrder:         product.SortOrder,
@@ -337,6 +341,10 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
 		return
 	}
+	if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效"})
+		return
+	}
 
 	// 检查库存
 	if product.Stock > 0 && product.Sold >= product.Stock {
@@ -352,6 +360,10 @@ func CreateShopOrder(c *gin.Context) {
 			Username:  req.Username,
 		}, req.PromotionID, time.Now())
 		if err != nil {
+			if isProductCardContractError(err) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "商品或优惠活动的制卡配置无效"})
+				return
+			}
 			if writeShopPromotionCheckoutError(c, err) {
 				return
 			}
@@ -386,6 +398,8 @@ func CreateShopOrder(c *gin.Context) {
 		PointsValue:       product.PointsValue,
 		IsPermanent:       product.IsPermanent,
 		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		CardUsageType:     product.CardUsageType,
+		UnbindQuota:       product.UnbindQuota,
 		Quantity:          1,
 		UnitPrice:         product.Price,
 		TotalAmount:       finalAmount,
@@ -412,6 +426,10 @@ func CreateShopOrder(c *gin.Context) {
 		}
 		if errors.Is(err, services.ErrShopProductPurchaseLimit) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "已达到商品限购数量"})
+			return
+		}
+		if isProductCardContractError(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品或优惠活动的制卡配置无效"})
 			return
 		}
 		if writeShopPromotionCheckoutError(c, err) {

@@ -63,11 +63,13 @@ func TestCreateSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *testing.
 	withFixedSupplyOrderNo(t, "SUP-CONFLICT")
 	require.NoError(t, db.Create(&models.App{AppID: "app-supply-conflict", UserID: "owner-supply-conflict", Name: "App"}).Error)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-supply-conflict", UserID: "owner-supply-conflict", Name: "Agent One", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-supply-conflict"}, DiscountRate: 100, Balance: 500}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-supply-conflict", AppID: "app-supply-conflict", Name: "Manual", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-CONFLICT", UserID: "owner-supply-conflict", AppID: "app-supply-conflict", AgentID: "agent-supply-conflict", AgentName: "Agent One", ProductName: "Manual", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 10, Status: models.SupplyOrderStatusPending}).Error)
 
 	resp := invokeJSONHandler(t, CreateSupplyOrder, http.MethodPost, "/api/v1/agents/supply", map[string]any{
 		"app_id":       "app-supply-conflict",
 		"agent_id":     "agent-supply-conflict",
+		"product_id":   "product-supply-conflict",
 		"product_name": "Manual",
 		"product_type": models.ProductTypeTime,
 		"quantity":     1,
@@ -78,6 +80,53 @@ func TestCreateSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *testing.
 
 	require.Equal(t, http.StatusConflict, resp.Code)
 	require.Contains(t, resp.Body.String(), "订单号冲突")
+}
+
+func TestRepairSupplyOrderSnapshotFreezesSameAppProductAndAudits(t *testing.T) {
+	db := setupSupplyOrderConflictAPITest(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-snapshot-api", UserID: "owner-snapshot-api", Name: "App"}).Error)
+	order := models.SupplyOrder{
+		OrderNo:        "SUP-SNAPSHOT-API",
+		UserID:         "owner-snapshot-api",
+		AppID:          "app-snapshot-api",
+		AgentID:        "agent-snapshot-api",
+		AgentName:      "Agent",
+		Quantity:       1,
+		Status:         models.SupplyOrderStatusFailed,
+		SnapshotStatus: models.SupplyOrderSnapshotManualReview,
+	}
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&[]models.Product{
+		{ProductID: "product-snapshot-api", AppID: order.AppID, Name: "Two Rebinds", Type: models.ProductTypeUnbind, CardUsageType: models.CardUsageUnbind, UnbindQuota: 2, Status: models.ProductStatusActive},
+		{ProductID: "product-snapshot-api-foreign", AppID: "app-other", Name: "Foreign", Type: models.ProductTypeTime, TimeValue: 43200, Status: models.ProductStatusActive},
+	}).Error)
+
+	foreign := invokeJSONHandler(t, RepairSupplyOrderSnapshot, http.MethodPost, "/api/v1/agents/supply/"+order.OrderNo+"/snapshot", map[string]any{
+		"product_id": "product-snapshot-api-foreign",
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", order.UserID)
+		c.Params = gin.Params{{Key: "id", Value: order.OrderNo}}
+	})
+	require.Equal(t, http.StatusBadRequest, foreign.Code)
+
+	valid := invokeJSONHandler(t, RepairSupplyOrderSnapshot, http.MethodPost, "/api/v1/agents/supply/"+order.OrderNo+"/snapshot", map[string]any{
+		"product_id": "product-snapshot-api",
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", order.UserID)
+		c.Params = gin.Params{{Key: "id", Value: order.OrderNo}}
+	})
+	require.Equal(t, http.StatusOK, valid.Code)
+
+	var stored models.SupplyOrder
+	require.NoError(t, db.Where("order_id = ?", order.OrderNo).First(&stored).Error)
+	require.Equal(t, models.SupplyOrderSnapshotReady, stored.SnapshotStatus)
+	require.Equal(t, models.SupplyOrderSnapshotSourceAdminProduct, stored.SnapshotSource)
+	require.Equal(t, models.CardUsageUnbind, stored.CardUsageType)
+	require.Equal(t, 2, stored.UnbindQuota)
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", "supply_order", "repair_snapshot", order.OrderNo).First(&log).Error)
+	require.True(t, log.Success)
 }
 
 func TestCreateAgentSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *testing.T) {
@@ -94,7 +143,7 @@ func TestCreateAgentSupplyOrderReturnsConflictWhenOrderNoRetriesExhausted(t *tes
 	}
 	require.NoError(t, db.Create(&models.App{AppID: "app-portal-conflict", UserID: "owner-portal-conflict", Name: "App", Status: "active"}).Error)
 	require.NoError(t, db.Create(&agent).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-portal-conflict", AppID: "app-portal-conflict", Name: "Month", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-portal-conflict", AppID: "app-portal-conflict", Name: "Month", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-AGENT-CONFLICT", UserID: "owner-portal-conflict", AppID: "app-portal-conflict", AgentID: "agent-portal-conflict", AgentName: "Agent Portal", ProductID: "product-portal-conflict", ProductName: "Month", ProductType: models.ProductTypeTime, Quantity: 1, TotalPrice: 10, Status: models.SupplyOrderStatusPending}).Error)
 
 	resp := invokeJSONHandler(t, CreateAgentSupplyOrder, http.MethodPost, "/api/v1/agent/supply", map[string]any{

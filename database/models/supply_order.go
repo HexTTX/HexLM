@@ -26,11 +26,15 @@ type SupplyOrder struct {
 	// 商品信息
 	ProductID         string `gorm:"index;type:varchar(36)" json:"product_id"`
 	ProductName       string `gorm:"size:100" json:"product_name"`
-	ProductType       string `gorm:"size:20" json:"product_type"` // time, points, combo
+	ProductType       string `gorm:"size:20" json:"product_type"` // time, points, combo, unbind
 	TimeValue         int    `gorm:"default:0" json:"time_value"`
 	PointsValue       int    `gorm:"default:0" json:"points_value"`
 	IsPermanent       bool   `gorm:"default:false" json:"is_permanent"`
 	IsUnlimitedPoints bool   `gorm:"default:false" json:"is_unlimited_points"`
+	CardUsageType     string `gorm:"size:20;not null;default:'login';column:card_usage_type" json:"card_usage_type"`
+	UnbindQuota       int    `gorm:"not null;default:0;column:unbind_quota" json:"unbind_quota"`
+	SnapshotStatus    string `gorm:"size:20;not null;default:'ready';column:snapshot_status" json:"snapshot_status"`
+	SnapshotSource    string `gorm:"size:32;not null;default:'self';column:snapshot_source" json:"snapshot_source"`
 
 	// 数量和价格
 	Quantity   int     `gorm:"default:1" json:"quantity"`
@@ -65,6 +69,15 @@ const (
 	SupplyOrderStatusProcessing = "processing"
 	SupplyOrderStatusCompleted  = "completed"
 	SupplyOrderStatusFailed     = "failed"
+)
+
+const (
+	SupplyOrderSnapshotReady        = "ready"
+	SupplyOrderSnapshotManualReview = "manual_review"
+
+	SupplyOrderSnapshotSourceSelf                  = "self"
+	SupplyOrderSnapshotSourceLegacyProductBackfill = "legacy_product_backfill"
+	SupplyOrderSnapshotSourceAdminProduct          = "admin_product"
 )
 
 // GenerateSupplyOrderNo 生成供货订单号

@@ -127,6 +127,7 @@ func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
 		AppID:     "shop-legacy",
 		Name:      "Legacy Visible",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 	}).Error)
@@ -160,6 +161,7 @@ func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 		AppID:     "shop-ful009",
 		Name:      "Promotion Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     100,
 		Status:    models.ProductStatusActive,
 	}).Error)
@@ -208,6 +210,58 @@ func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 	require.Equal(t, 20.0, order.DiscountAmount)
 }
 
+func TestCreateShopOrderRejectsGiftAdjustedInvalidProductContract(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.App{
+		AppID:         "shop-gift-contract",
+		UserID:        "owner-gift-contract",
+		Name:          "Gift Contract Shop",
+		Status:        "active",
+		MarketEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:     "product-gift-contract",
+		AppID:         "shop-gift-contract",
+		Name:          "Unbind Product",
+		Type:          models.ProductTypeUnbind,
+		CardUsageType: models.CardUsageUnbind,
+		UnbindQuota:   1,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-gift-contract",
+		AppID:           "shop-gift-contract",
+		UserID:          "owner-gift-contract",
+		Name:            "Gift Contract Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		GiftTime:        1,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
+		"app_id":       "shop-gift-contract",
+		"product_id":   "product-gift-contract",
+		"payment_code": "unused-channel",
+		"promotion_id": "promotion-gift-contract",
+	}, nil)
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	require.Equal(t, "商品或优惠活动的制卡配置无效", decodeJSONBody(t, resp)["error"])
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+	require.Zero(t, orderCount)
+}
+
 func TestFUL010CreateShopOrderRejectsPromotionOutsideProductScope(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
@@ -227,6 +281,7 @@ func TestFUL010CreateShopOrderRejectsPromotionOutsideProductScope(t *testing.T) 
 		AppID:     "shop-ful010",
 		Name:      "Scoped Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -291,6 +346,7 @@ func TestFUL010CreateShopOrderRejectsMalformedPromotionProductScope(t *testing.T
 		AppID:     "shop-ful010-malformed-scope",
 		Name:      "Promotion Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -347,6 +403,7 @@ func TestFUL010CreateShopOrderRejectsUnavailablePromotion(t *testing.T) {
 		AppID:     "shop-ful010-unavailable",
 		Name:      "Promotion Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -399,6 +456,7 @@ func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {
 		AppID:     "shop-order-app",
 		Name:      "Shop Key Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 	}).Error)

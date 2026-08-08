@@ -71,6 +71,39 @@ func TestAdminCardServiceListCardsStatsAndUsernames(t *testing.T) {
 	require.Equal(t, int64(1), stats.Expired)
 }
 
+func TestAdminCardServiceValidatesUnbindUsageWithoutRestrictingLegacyTypes(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+
+	legacy := models.Card{CardID: "card-legacy-contract", AppID: "app-card-contract", Code: "LEGACY-MONTH", Type: "month", TimeValue: 43200, Status: models.CardStatusUnused}
+	require.NoError(t, service.CreateCard(&legacy))
+	require.Equal(t, models.CardUsageLogin, legacy.UsageType)
+
+	unbind := models.Card{CardID: "card-unbind-contract", AppID: "app-card-contract", Code: "UNBIND-TWO", Type: models.ProductTypeUnbind, UsageType: models.CardUsageUnbind, UnbindQuota: 2, Status: models.CardStatusUnused}
+	require.NoError(t, service.CreateCard(&unbind))
+
+	invalid := models.Card{CardID: "card-invalid-unbind", AppID: "app-card-contract", Code: "UNBIND-ZERO", Type: models.ProductTypeUnbind, UsageType: models.CardUsageUnbind, Status: models.CardStatusUnused}
+	require.ErrorIs(t, service.CreateCard(&invalid), ErrInvalidCardUsageContract)
+
+	require.NoError(t, service.UpdateCard(&legacy, map[string]interface{}{
+		"type":         models.ProductTypeUnbind,
+		"usage_type":   models.CardUsageUnbind,
+		"time_value":   0,
+		"points_value": 0,
+		"unbind_quota": 3,
+	}))
+	require.Equal(t, models.CardUsageUnbind, legacy.UsageType)
+	require.Equal(t, 3, legacy.UnbindQuota)
+	require.Zero(t, legacy.TimeValue)
+
+	require.ErrorIs(t, service.UpdateCard(&unbind, map[string]interface{}{
+		"unbind_quota": 0,
+	}), ErrInvalidCardUsageContract)
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", unbind.CardID).First(&stored).Error)
+	require.Equal(t, 2, stored.UnbindQuota)
+}
+
 func TestAdminCardServiceCreateExportAndDelete(t *testing.T) {
 	db := setupAdminCardServiceTestDB(t)
 	oldGlobalCache := kit.GlobalCache

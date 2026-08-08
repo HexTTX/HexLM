@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
     Truck, Plus, Package, Clock, CheckCircle, XCircle,
     AlertTriangle, Eye,
-    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, User, Hash, RefreshCw
+    Lightbulb, HelpCircle, ChevronLeft, ChevronRight, User, Hash, RefreshCw, Wrench
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyles';
@@ -167,11 +167,23 @@ onUpdated(() => {
 const productTypeConfig: Record<string, { label: string; color: string; bg: string }> = {
     time: { label: '时长卡', color: 'text-blue-500', bg: 'bg-blue-500/10' },
     points: { label: '点数卡', color: 'text-green-500', bg: 'bg-green-500/10' },
-    combo: { label: '套餐卡', color: 'text-purple-500', bg: 'bg-purple-500/10' }
+    combo: { label: '套餐卡', color: 'text-purple-500', bg: 'bg-purple-500/10' },
+    unbind: { label: '换绑卡', color: 'text-amber-500', bg: 'bg-amber-500/10' }
 };
 
 // 状态图标映射
 const statusIcons = { pending: Clock, processing: AlertTriangle, completed: CheckCircle, failed: XCircle };
+const snapshotReviewStatusConfig = { label: '快照待处理', color: 'text-amber-500', bg: 'bg-amber-500/10' };
+
+const supplyStatusConfigFor = (order: SupplyOrder) => (
+    order.snapshot_status === 'manual_review'
+        ? snapshotReviewStatusConfig
+        : supplyOrderStatusConfig[order.status]
+);
+
+const supplyStatusIconFor = (order: SupplyOrder) => (
+    order.snapshot_status === 'manual_review' ? AlertTriangle : statusIcons[order.status]
+);
 
 const filteredOrders = computed(() => orders.value);
 
@@ -292,6 +304,81 @@ const loadAllOptionPages = async <T>(fetchPage: (page?: number) => Promise<Paged
     return firstItems.concat(...remainingResponses.map(response => response.data.items || []));
 };
 
+const snapshotRepairDialogOpen = ref(false);
+const snapshotRepairOrder = ref<SupplyOrder | null>(null);
+const snapshotRepairProductId = ref('');
+const snapshotRepairProducts = ref<Product[]>([]);
+const snapshotRepairLoading = ref(false);
+const snapshotRepairSaving = ref(false);
+const snapshotActionOrderId = ref<SupplyOrder['id'] | null>(null);
+
+const openSnapshotRepairDialog = async (order: SupplyOrder) => {
+    if (!appStore.currentAppId) {
+        toast.warning('请先选择应用');
+        return;
+    }
+
+    snapshotRepairOrder.value = order;
+    snapshotRepairProductId.value = '';
+    snapshotRepairProducts.value = [];
+    snapshotRepairDialogOpen.value = true;
+    snapshotRepairLoading.value = true;
+    try {
+        const items = await loadAllOptionPages<Product>(page => api.get('/market/products', {
+            params: {
+                app_id: appStore.currentAppId!,
+                status: 'active',
+                ...(page ? { page } : {}),
+                page_size: createOptionsPageSize
+            }
+        }));
+        snapshotRepairProducts.value = items.filter(product => (
+            product.app_id === appStore.currentAppId && product.status === 'active'
+        ));
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '加载可用商品失败'));
+    } finally {
+        snapshotRepairLoading.value = false;
+    }
+};
+
+const repairSnapshot = async () => {
+    if (!snapshotRepairOrder.value || snapshotRepairSaving.value) return;
+    if (!snapshotRepairProductId.value) {
+        toast.warning('请选择用于修复快照的商品');
+        return;
+    }
+
+    snapshotRepairSaving.value = true;
+    try {
+        await api.post(`/agents/supply/${snapshotRepairOrder.value.order_no}/snapshot`, {
+            product_id: snapshotRepairProductId.value
+        });
+        toast.success('供货快照已修复');
+        snapshotRepairDialogOpen.value = false;
+        snapshotRepairOrder.value = null;
+        await loadOrders();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '修复供货快照失败'));
+    } finally {
+        snapshotRepairSaving.value = false;
+    }
+};
+
+const cancelManualReviewOrder = async (order: SupplyOrder) => {
+    if (snapshotActionOrderId.value !== null) return;
+    snapshotActionOrderId.value = order.id;
+    try {
+        await api.post(`/agents/supply/${order.order_no}/cancel`);
+        toast.success('供货订单已取消');
+        await loadOrders();
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '取消供货订单失败'));
+    } finally {
+        snapshotActionOrderId.value = null;
+    }
+};
+
 const viewDetail = (order: SupplyOrder) => {
     viewingOrder.value = order;
     detailDialogOpen.value = true;
@@ -385,7 +472,7 @@ const createOrder = async () => {
 
 const processOrder = async (order: SupplyOrder) => {
     try {
-        await api.post(`/agents/supply/${order.id}/process`);
+        await api.post(`/agents/supply/${order.order_no}/process`);
         order.status = 'processing';
         toast.processing('开始处理订单...');
         loadOrders();
@@ -396,7 +483,7 @@ const processOrder = async (order: SupplyOrder) => {
 
 const retryOrder = async (order: SupplyOrder) => {
     try {
-        await api.post(`/agents/supply/${order.id}/retry`);
+        await api.post(`/agents/supply/${order.order_no}/retry`);
         order.status = 'pending';
         toast.info('订单已重置');
         loadOrders();
@@ -547,7 +634,7 @@ const showHelp = () => {
 
             <div v-if="!isDesktopListViewport" class="space-y-3 sm:hidden">
                 <Card v-for="order in filteredOrders" :key="order.id" data-testid="agent-supply-mobile-card" class="app-content-panel overflow-hidden border-muted shadow-none sm:hidden">
-                    <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)">{{ supplyOrderStatusConfig[order.status].label }}</Badge></div><div class="mt-3 flex justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><Button size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
+                    <CardContent class="p-3"><div class="flex min-w-0 items-start justify-between gap-3"><div class="min-w-0 flex-1"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><p class="mt-1 truncate text-xs text-muted-foreground">{{ order.agent_name }} · {{ order.product_name }}</p><div class="mt-2 flex items-center justify-between text-xs"><span>数量 {{ order.quantity }}</span><b>{{ formatMoney(order.total_price) }}</b></div></div><Badge :class="cn('shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)">{{ supplyStatusConfigFor(order).label }}</Badge></div><div class="mt-3 flex items-center justify-between border-t pt-2 text-xs text-muted-foreground"><span>{{ formatDateTime(order.created_at) }}</span><div v-if="order.snapshot_status === 'manual_review'" class="flex items-center gap-1"><Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="openSnapshotRepairDialog(order)">修复</Button><Button size="sm" variant="destructive" class="h-7 px-2 text-xs" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)">取消</Button></div><Button v-else size="sm" variant="ghost" class="h-7" @click="viewDetail(order)">详情</Button></div></CardContent>
                 </Card>
             </div>
             <Card v-if="isDesktopListViewport" class="app-content-panel hidden shadow-none border-muted sm:block">
@@ -579,11 +666,17 @@ const showHelp = () => {
                         </div>
                         <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold tabular-nums">{{ order.quantity }}</p><p class="text-[10px] text-muted-foreground">数量</p></div>
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoney(order.total_price) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p></div>
-                        <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', supplyOrderStatusConfig[order.status].bg, supplyOrderStatusConfig[order.status].color)"><component :is="statusIcons[order.status]" class="mr-1 h-3 w-3" />{{ supplyOrderStatusConfig[order.status].label }}</Badge></div>
+                        <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)"><component :is="supplyStatusIconFor(order)" class="mr-1 h-3 w-3" />{{ supplyStatusConfigFor(order).label }}</Badge></div>
                         <div data-testid="agent-supply-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
-                            <Button v-if="order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
-                            <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
-                            <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)"><Eye class="h-4 w-4" /></TooltipButton>
+                            <template v-if="order.snapshot_status === 'manual_review'">
+                                <Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="openSnapshotRepairDialog(order)"><Wrench class="mr-1 h-3 w-3" />修复</Button>
+                                <Button size="sm" variant="destructive" class="h-7 px-2 text-xs" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)">取消</Button>
+                            </template>
+                            <template v-else>
+                                <Button v-if="order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
+                                <Button v-if="order.status === 'failed'" size="sm" variant="outline" class="h-7 px-2 text-xs" @click="retryOrder(order)">重试</Button>
+                                <TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(order)"><Eye class="h-4 w-4" /></TooltipButton>
+                            </template>
                         </div>
                         <div v-if="expandedDesktopOrderId === order.id" data-testid="agent-supply-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px]" :style="supplyDesktopGridStyle">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ order.remark || '-' }}</p>
@@ -697,8 +790,8 @@ const showHelp = () => {
             <div data-testid="agent-supply-detail-desktop-grid" class="hidden text-sm sm:block">
                 <div class="mb-3 flex min-w-0 items-center gap-2">
                     <p class="min-w-0 truncate font-mono font-semibold">{{ viewingOrder.order_no }}</p>
-                    <Badge :class="cn('h-5 shrink-0 text-[10px]', supplyOrderStatusConfig[viewingOrder.status].bg, supplyOrderStatusConfig[viewingOrder.status].color)">
-                        <component :is="statusIcons[viewingOrder.status]" class="mr-1 h-3 w-3" />{{ supplyOrderStatusConfig[viewingOrder.status].label }}
+                    <Badge :class="cn('h-5 shrink-0 text-[10px]', supplyStatusConfigFor(viewingOrder).bg, supplyStatusConfigFor(viewingOrder).color)">
+                        <component :is="supplyStatusIconFor(viewingOrder)" class="mr-1 h-3 w-3" />{{ supplyStatusConfigFor(viewingOrder).label }}
                     </Badge>
                 </div>
                 <div class="divide-y border-y border-border/60">
@@ -733,6 +826,38 @@ const showHelp = () => {
             </div>
             <DialogFooter>
                 <Button variant="outline" @click="detailDialogOpen = false">关闭</Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+
+    <!-- 历史供货快照修复弹窗 -->
+    <Dialog :open="snapshotRepairDialogOpen" @update:open="v => snapshotRepairDialogOpen = v">
+        <DialogContent v-if="snapshotRepairOrder" data-testid="agent-supply-snapshot-repair-dialog" class="max-w-[620px] sm:max-w-[520px] sm:gap-3">
+            <DialogHeader>
+                <DialogTitle class="flex items-center">
+                    <Wrench class="mr-2 h-5 w-5 text-primary" />
+                    修复供货快照
+                </DialogTitle>
+                <DialogDescription>选择当前应用的在售商品，为该供货单冻结一份新的制卡快照。</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-2">
+                <Label id="agent-supply-snapshot-product-label" for="agent-supply-snapshot-product">商品</Label>
+                <Select id="agent-supply-snapshot-product" v-model="snapshotRepairProductId" :disabled="snapshotRepairLoading">
+                    <SelectTrigger id="agent-supply-snapshot-product-trigger" aria-labelledby="agent-supply-snapshot-product-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]">
+                        <SelectValue placeholder="选择在售商品" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem v-for="product in snapshotRepairProducts" :key="product.id" :value="product.id">
+                            {{ product.name }} - {{ formatMoney(product.price) }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+                <p v-if="snapshotRepairLoading" class="text-xs text-muted-foreground">正在加载商品...</p>
+                <p v-else-if="snapshotRepairProducts.length === 0" class="text-xs text-muted-foreground">当前应用暂无可用的在售商品</p>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" :disabled="snapshotRepairSaving" @click="snapshotRepairDialogOpen = false">关闭</Button>
+                <Button :disabled="snapshotRepairLoading || snapshotRepairSaving || !snapshotRepairProductId" @click="repairSnapshot">确认修复</Button>
             </DialogFooter>
         </DialogContent>
     </Dialog>

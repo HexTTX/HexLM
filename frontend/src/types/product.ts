@@ -3,7 +3,10 @@
  */
 
 // 商品类型
-export type ProductType = 'time' | 'points' | 'combo';
+export type ProductType = 'time' | 'points' | 'combo' | 'unbind';
+
+// 商品生成卡密的用途
+export type ProductCardUsageType = 'login' | 'recharge' | 'unbind';
 
 // 商品状态
 export type ProductStatus = 'active' | 'inactive' | 'soldout';
@@ -20,6 +23,8 @@ export interface Product {
     points_value: number;
     is_permanent?: boolean;
     is_unlimited_points?: boolean;
+    card_usage_type?: ProductCardUsageType;
+    unbind_quota?: number;
     stock: number;
     sold: number;
     status: ProductStatus;
@@ -34,7 +39,8 @@ export interface Product {
 export const productTypeConfig: Record<ProductType, { label: string; color: string; bg: string; border: string }> = {
     time: { label: '时长卡', color: 'text-blue-600', bg: 'bg-blue-500/10', border: 'border-blue-500' },
     points: { label: '点数卡', color: 'text-green-600', bg: 'bg-green-500/10', border: 'border-green-500' },
-    combo: { label: '套餐卡', color: 'text-purple-600', bg: 'bg-purple-500/10', border: 'border-purple-500' }
+    combo: { label: '套餐卡', color: 'text-purple-600', bg: 'bg-purple-500/10', border: 'border-purple-500' },
+    unbind: { label: '换绑卡', color: 'text-amber-600', bg: 'bg-amber-500/10', border: 'border-amber-500' }
 };
 
 // 商品状态配置

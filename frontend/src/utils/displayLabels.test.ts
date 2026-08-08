@@ -13,6 +13,7 @@ describe('display labels', () => {
     expect(getCardTypeLabel('time')).toBe('时卡')
     expect(getCardTypeLabel('points')).toBe('点卡')
     expect(getCardTypeLabel('month')).toBe('月卡')
+    expect(getCardTypeLabel('unbind')).toBe('换绑卡')
     expect(getCardTypeLabel('自定义套餐')).toBe('自定义套餐')
   })
 

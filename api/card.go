@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -172,6 +173,7 @@ type GenerateCardsRequest struct {
 	PointsValue       int    `json:"points_value"`
 	IsPermanent       bool   `json:"is_permanent"`
 	IsUnlimitedPoints bool   `json:"is_unlimited_points"`
+	UnbindQuota       int    `json:"unbind_quota"`
 	ExpiresAt         string `json:"expires_at"` // 可选，格式 "2025-12-31"
 	Prefix            string `json:"prefix"`     // 可选，卡密前缀
 	Remark            string `json:"remark"`
@@ -226,6 +228,22 @@ func GenerateCards(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
 		return
 	}
+	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
+		CardType:          req.Type,
+		UsageType:         usageType,
+		TimeValue:         timeValue,
+		PointsValue:       pointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		UnbindQuota:       req.UnbindQuota,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	timeValue = cardContract.TimeValue
+	pointsValue = cardContract.PointsValue
+	usageType = cardContract.UsageType
 
 	// 解析过期时间
 	var expiresAt *time.Time
@@ -291,8 +309,9 @@ func GenerateCards(c *gin.Context) {
 				UsageType:         usageType,
 				TimeValue:         timeValue,
 				PointsValue:       pointsValue,
-				IsPermanent:       req.IsPermanent,
-				IsUnlimitedPoints: req.IsUnlimitedPoints,
+				IsPermanent:       cardContract.IsPermanent,
+				IsUnlimitedPoints: cardContract.IsUnlimitedPoints,
+				UnbindQuota:       cardContract.UnbindQuota,
 				Status:            models.CardStatusUnused,
 				ExpiresAt:         expiresAt,
 				BatchNo:           batchNo,
@@ -577,6 +596,7 @@ type CreateCardRequest struct {
 	PointsValue       int    `json:"points_value"`
 	IsPermanent       bool   `json:"is_permanent"`
 	IsUnlimitedPoints bool   `json:"is_unlimited_points"`
+	UnbindQuota       int    `json:"unbind_quota"`
 	ExpiresAt         string `json:"expires_at"` // 格式 "2025-12-31"
 }
 
@@ -645,6 +665,22 @@ func CreateCard(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
 		return
 	}
+	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
+		CardType:          req.Type,
+		UsageType:         usageType,
+		TimeValue:         timeValue,
+		PointsValue:       pointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		UnbindQuota:       req.UnbindQuota,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	timeValue = cardContract.TimeValue
+	pointsValue = cardContract.PointsValue
+	usageType = cardContract.UsageType
 
 	// 解析过期时间
 	var expiresAt *time.Time
@@ -663,14 +699,19 @@ func CreateCard(c *gin.Context) {
 		UsageType:         usageType,
 		TimeValue:         timeValue,
 		PointsValue:       pointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		IsPermanent:       cardContract.IsPermanent,
+		IsUnlimitedPoints: cardContract.IsUnlimitedPoints,
+		UnbindQuota:       cardContract.UnbindQuota,
 		Status:            models.CardStatusUnused,
 		ExpiresAt:         expiresAt,
 		BatchNo:           "M" + time.Now().Format("20060102150405"), // M = Manual
 	}
 
 	if err := cardService.CreateCard(&card); err != nil {
+		if errors.Is(err, services.ErrInvalidCardUsageContract) || errors.Is(err, services.ErrInvalidProductCardContract) || errors.Is(err, services.ErrEntitlementKindsConflict) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		kit.Logger.Error("创建卡密失败",
 			zap.String("card_code", card.Code),
 			zap.String("app_id", card.AppID),
@@ -728,10 +769,12 @@ func UpdateCard(c *gin.Context) {
 
 	updates := make(map[string]interface{})
 	cardType := card.Type
+	usageType := card.UsageType
 	isPermanent := card.IsPermanent
 	isUnlimitedPoints := card.IsUnlimitedPoints
 	requestedTimeValue := card.TimeValue
 	requestedPointsValue := card.PointsValue
+	unbindQuota := card.UnbindQuota
 	if req.Code != nil {
 		code := strings.TrimSpace(*req.Code)
 		if code == "" {
@@ -760,7 +803,7 @@ func UpdateCard(c *gin.Context) {
 		updates["type"] = cardType
 	}
 	if req.UsageType != nil {
-		usageType := strings.TrimSpace(*req.UsageType)
+		usageType = strings.TrimSpace(*req.UsageType)
 		if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
 			return
@@ -804,10 +847,34 @@ func UpdateCard(c *gin.Context) {
 	}
 	if req.UnbindQuota != nil {
 		if *req.UnbindQuota < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "解绑配额不能小于 0"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "换绑次数不能小于 0"})
 			return
 		}
+		unbindQuota = *req.UnbindQuota
 		updates["unbind_quota"] = *req.UnbindQuota
+	}
+	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
+		CardType:          cardType,
+		UsageType:         usageType,
+		TimeValue:         normalizedTimeValue,
+		PointsValue:       normalizedPointsValue,
+		IsPermanent:       isPermanent,
+		IsUnlimitedPoints: isUnlimitedPoints,
+		UnbindQuota:       unbindQuota,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	normalizedTimeValue = cardContract.TimeValue
+	normalizedPointsValue = cardContract.PointsValue
+	usageType = cardContract.UsageType
+	if services.IsModernProductCardType(cardType) {
+		updates["time_value"] = cardContract.TimeValue
+		updates["points_value"] = cardContract.PointsValue
+		updates["is_permanent"] = cardContract.IsPermanent
+		updates["is_unlimited_points"] = cardContract.IsUnlimitedPoints
+		updates["unbind_quota"] = cardContract.UnbindQuota
 	}
 	if req.ExpiresAt != nil {
 		expiresAtText := strings.TrimSpace(*req.ExpiresAt)
@@ -834,6 +901,10 @@ func UpdateCard(c *gin.Context) {
 
 	if len(updates) > 0 {
 		if err := cardService.UpdateCard(card, updates); err != nil {
+			if errors.Is(err, services.ErrInvalidCardUsageContract) || errors.Is(err, services.ErrInvalidProductCardContract) || errors.Is(err, services.ErrEntitlementKindsConflict) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
 			kit.Logger.Error("更新卡密失败",
 				zap.String("card_id", card.CardID),
 				zap.String("app_id", card.AppID),

@@ -66,6 +66,12 @@ func TestInitializeDatabaseSchemaMakesEmptySQLiteReadyForProductionStartup(t *te
 
 	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
 	require.True(t, db.Migrator().HasTable(&models.User{}))
+	require.True(t, db.Migrator().HasColumn(&models.Product{}, "card_usage_type"))
+	require.True(t, db.Migrator().HasColumn(&models.Product{}, "unbind_quota"))
+	require.True(t, db.Migrator().HasColumn(&models.Order{}, "card_usage_type"))
+	require.True(t, db.Migrator().HasColumn(&models.Order{}, "unbind_quota"))
+	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status"))
+	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source"))
 	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
 }
 

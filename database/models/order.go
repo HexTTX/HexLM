@@ -32,6 +32,8 @@ type Order struct {
 	PointsValue       int    `gorm:"column:points_value" json:"points_value"`
 	IsPermanent       bool   `gorm:"default:false;column:is_permanent" json:"is_permanent"`
 	IsUnlimitedPoints bool   `gorm:"default:false;column:is_unlimited_points" json:"is_unlimited_points"`
+	CardUsageType     string `gorm:"size:20;not null;default:'login';column:card_usage_type" json:"card_usage_type"`
+	UnbindQuota       int    `gorm:"not null;default:0;column:unbind_quota" json:"unbind_quota"`
 
 	// 金额
 	Quantity       float64 `gorm:"default:1;column:quantity" json:"quantity"`

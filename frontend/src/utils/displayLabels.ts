@@ -17,6 +17,7 @@ export function getCardTypeLabel(value: string | null | undefined): string {
     year: '年卡',
     points_100: '100点数卡',
     points_500: '500点数卡',
+    unbind: '换绑卡',
     none: '不赠送卡密'
   }, '其他卡密')
 }

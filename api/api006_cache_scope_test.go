@@ -116,6 +116,7 @@ func TestAPI006OrderWritesInvalidateScopedStatsCache(t *testing.T) {
 		"app_id":       appID,
 		"product_name": "API006 Manual Product",
 		"product_type": models.ProductTypeTime,
+		"time_value":   43200,
 		"unit_price":   10,
 	}, withAPI006User(ownerID))
 	require.Equal(t, http.StatusOK, createResponse.Code)

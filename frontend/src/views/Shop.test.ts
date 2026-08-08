@@ -159,6 +159,29 @@ describe('Shop', () => {
     expect(wrapper.get('[data-testid="shop-product-card"]').text()).toContain('永久')
   })
 
+  it('renders unbind products with their own visual theme and quota benefit', async () => {
+    mockedPublicGet.mockResolvedValueOnce({
+      data: {
+        products: [{
+          id: 'product-unbind',
+          name: '三次换绑卡',
+          type: 'unbind',
+          card_usage_type: 'unbind',
+          unbind_quota: 3,
+          price: 18,
+          time_value: 0,
+          points_value: 0,
+        }],
+      },
+    })
+
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-product-visual"]').attributes('data-product-visual-theme')).toBe('unbind')
+    expect(wrapper.get('[data-testid="shop-product-card"]').text()).toContain('3次换绑')
+  })
+
   it('maps standard time and point benefits to stable visual themes', async () => {
     mockedPublicGet.mockResolvedValueOnce({
       data: {

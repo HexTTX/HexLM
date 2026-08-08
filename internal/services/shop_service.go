@@ -11,6 +11,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -141,6 +142,9 @@ func (s *ShopService) GetActivePaymentChannel(channelID, userID string) (*models
 
 // CreateOrder 创建商城订单。
 func (s *ShopService) CreateOrder(order *models.Order) error {
+	if err := PrepareOrderCardContract(order); err != nil {
+		return err
+	}
 	if err := createOrderWithRetry(s.db, order); err != nil {
 		return err
 	}
@@ -152,6 +156,9 @@ func (s *ShopService) CreateOrder(order *models.Order) error {
 func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product *models.Product, paymentChannels ...*models.PaymentChannel) error {
 	if product == nil {
 		return gorm.ErrRecordNotFound
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(product)); err != nil {
+		return err
 	}
 	quantity := normalizeOrderQuantity(order.Quantity)
 	if product.LimitPerUser > 0 {
@@ -174,6 +181,18 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 
 func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		var currentProduct models.Product
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("product_id = ? AND app_id = ? AND status = ?", product.ProductID, order.AppID, models.ProductStatusActive).
+			First(&currentProduct).Error; err != nil {
+			return err
+		}
+		if err := ValidateProductCardContract(ProductCardContractFromProduct(&currentProduct)); err != nil {
+			return err
+		}
+		applyProductCardSnapshotToOrder(order, &currentProduct)
+		*reservedProduct = currentProduct
+
 		validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel)
 		if err != nil {
 			return err
@@ -184,7 +203,7 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 		if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
 			return err
 		}
-		if err := checkProductPurchaseLimit(tx, order, product); err != nil {
+		if err := checkProductPurchaseLimit(tx, order, &currentProduct); err != nil {
 			return err
 		}
 		if err := createOrderWithRetry(tx, order); err != nil {
@@ -246,6 +265,9 @@ func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID 
 		if err != nil {
 			return err
 		}
+		if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+			return err
+		}
 		quantity := normalizeOrderQuantity(order.Quantity)
 		if err := reservePromotionProduct(tx, order, &product, quantity); err != nil {
 			return err
@@ -254,7 +276,9 @@ func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID 
 		if err != nil {
 			return err
 		}
-		populatePromotionOrder(order, product, promotion, quantity, discountAmount)
+		if err := populatePromotionOrder(order, product, promotion, quantity, discountAmount); err != nil {
+			return err
+		}
 		if err := s.createPromotionOrder(tx, order, selectedChannel, now); err != nil {
 			return err
 		}
@@ -315,18 +339,27 @@ func checkPromotionBuyerUsageLimit(tx *gorm.DB, order *models.Order, promotion m
 	return nil
 }
 
-func populatePromotionOrder(order *models.Order, product models.Product, promotion models.Promotion, quantity int, discountAmount float64) {
-	order.ProductID = product.ProductID
-	order.ProductName = product.Name
-	order.ProductType = product.Type
+func populatePromotionOrder(order *models.Order, product models.Product, promotion models.Promotion, quantity int, discountAmount float64) error {
+	applyProductCardSnapshotToOrder(order, &product)
 	order.Quantity = float64(quantity)
 	order.UnitPrice = product.Price
 	order.DiscountAmount = discountAmount
 	order.TotalAmount = math.Max(0, product.Price-discountAmount)
 	order.TimeValue = product.TimeValue + promotion.GiftTime
 	order.PointsValue = product.PointsValue + promotion.GiftPoints
+	return ValidateProductCardContract(ProductCardContractFromOrder(order))
+}
+
+func applyProductCardSnapshotToOrder(order *models.Order, product *models.Product) {
+	order.ProductID = product.ProductID
+	order.ProductName = product.Name
+	order.ProductType = product.Type
+	order.TimeValue = product.TimeValue
+	order.PointsValue = product.PointsValue
 	order.IsPermanent = product.IsPermanent
 	order.IsUnlimitedPoints = product.IsUnlimitedPoints
+	order.CardUsageType = product.CardUsageType
+	order.UnbindQuota = product.UnbindQuota
 }
 
 func (s *ShopService) createPromotionOrder(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel, now time.Time) error {
@@ -365,7 +398,18 @@ func (s *ShopService) QuotePromotionCheckout(order *models.Order, promotionID st
 	if err != nil {
 		return 0, err
 	}
-	return math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion)), nil
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		return 0, err
+	}
+
+	// Validate the same gift-adjusted snapshot that checkout will persist. A
+	// promotion gift must not turn a valid product into an impossible card
+	// contract (for example, adding time to an unbind card).
+	discountAmount := shopPromotionDiscountAmount(product.Price, promotion)
+	if err := populatePromotionOrder(&quote, product, promotion, normalizeOrderQuantity(quote.Quantity), discountAmount); err != nil {
+		return 0, err
+	}
+	return quote.TotalAmount, nil
 }
 
 func loadPromotionCheckoutContext(db *gorm.DB, order *models.Order, promotionID string, now time.Time) (models.Product, models.Promotion, error) {

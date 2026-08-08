@@ -1089,7 +1089,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/shop/products": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回该应用当前上架商品。"},
-		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.is_permanent": "是否为永久时长权益", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "app_icon": "商城所属应用图标", "total": "可购买商品总数"},
+		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.is_permanent": "是否为永久时长权益", "products.card_usage_type": "购买后生成卡密的用途", "products.unbind_quota": "换绑卡可用次数", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "app_icon": "商城所属应用图标", "total": "可购买商品总数"},
 		responseHelp:         map[string]string{"products": "服务端已过滤未上架、无库存或不适用商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；0 表示当前不可购买。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "单个用户名在该商品上的购买数量限制。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前可购买商品数量。"},
 	},
 	"/api/shop/channels": {
@@ -1156,7 +1156,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp: map[string]string{"success": "为 true 表示目录扫描及索引同步已完成。", "synced_at": "本次同步完成的服务端时间。", "files_added": "扫描后新增的索引记录数。", "files_removed": "扫描后移除的失效索引记录数。"},
 	},
 	"/api/v1/market/products": {
-		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.is_permanent": "是否为永久时长权益", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
+		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.is_permanent": "是否为永久时长权益", "items.card_usage_type": "生成卡密用途", "items.unbind_quota": "换绑卡可用次数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
 		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；永久商品固定为 0。", "items.points_value": "点数权益数值。", "items.is_permanent": "仅 time 商品可为 true；为 true 表示永久时长权益。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
 	},
 	"/api/v1/market/orders": {
@@ -1207,8 +1207,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:  map[string]string{"old_balance": "充值写入前的代理余额。", "amount": "本次成功入账金额。", "new_balance": "充值后的代理余额，应等于 old_balance 加 amount。"},
 	},
 	"/api/v1/agents/supply": {
-		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
+		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.card_usage_type": "冻结的卡密用途", "items.unbind_quota": "冻结的换绑次数", "items.snapshot_status": "制卡快照状态", "items.snapshot_source": "制卡快照来源", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
 		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", apiDocsItemsStatusPath: "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
+	},
+	"/api/v1/agents/supply/:id/snapshot": {
+		responseDescriptions: map[string]string{"id": "供货订单标识", "order_no": "供货订单号", "snapshot_status": "制卡快照状态", "snapshot_source": "制卡快照来源"},
+		responseHelp:         map[string]string{"id": "用于后续处理该供货订单。", "order_no": "可用于与代理余额流水和审计记录关联。", "snapshot_status": "ready 表示已可按冻结权益制卡；manual_review 表示仍需人工处理。", "snapshot_source": "admin_product 表示本次由管理员选择商品补全快照。"},
 	},
 	"/api/v1/agents/audit": {
 		responseDescriptions: map[string]string{"items": "代理提卡审计记录", "items.card_id": "卡密记录标识", "items.card_code": "卡密值", "items.supply_order_id": "关联供货订单标识", "items.supply_order": "关联供货订单号", "items.fetch_time": "提卡时间", "items.use_time": "使用时间", "items.use_user": "使用卡密的用户"},
@@ -1615,7 +1619,7 @@ func BuildApiDocs() gin.H {
 				}),
 				endpointWithSchema("GET", "/api/shop/products", "获取商城商品", "获取指定应用当前上架商品，并返回已应用促销后的展示价格", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
-				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1}`, []gin.H{
+				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"card_usage_type":"login","unbind_quota":0,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1}`, []gin.H{
 					schemaField("products", "array", true,
 						schemaField("id", "string", true),
 						schemaField("name", "string", true),
@@ -1627,6 +1631,8 @@ func BuildApiDocs() gin.H {
 						schemaField("points_value", "number", true),
 						schemaField("is_permanent", "boolean", true),
 						schemaField("is_unlimited_points", "boolean", true),
+						schemaField("card_usage_type", "string", true),
+						schemaField("unbind_quota", "number", true),
 						schemaField("stock", "number", true),
 						schemaField("sold", "number", true),
 						schemaField("sort_order", "number", true),
@@ -2492,13 +2498,15 @@ func BuildApiDocs() gin.H {
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "name", "type": "string", "required": true, "desc": "商品名称"},
 					{"name": "description", "type": "string", "required": false, "desc": "商品说明"},
-					{"name": "type", "type": "string", "required": true, "desc": "商品类型，支持 time/points/combo"},
+					{"name": "type", "type": "string", "required": true, "desc": "商品类型，支持 time/points/combo/unbind"},
 					{"name": "price", "type": "number", "required": false, "desc": "销售价"},
 					{"name": "original_price", "type": "number", "required": false, "desc": "原价"},
 					{"name": "time_value", "type": "number", "required": false, "desc": "购买后增加的时长"},
 					{"name": "points_value", "type": "number", "required": false, "desc": "购买后增加的点数"},
 					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅时长卡可为 true；为 true 时保存永久权益并将时长归零"},
 					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零"},
+					{"name": "card_usage_type", "type": "string", "required": false, "desc": "生成卡用途，支持 login/recharge/unbind；默认 login"},
+					{"name": "unbind_quota", "type": "number", "required": false, "desc": "换绑卡可用次数；换绑商品必须为正数"},
 					{"name": "stock", "type": "number", "required": false, "desc": "库存，-1 表示无限"},
 					{"name": "status", "type": "string", "required": false, "desc": "状态，支持 active/inactive/soldout"},
 					{"name": "sort_order", "type": "number", "required": false, "desc": "排序值"},
@@ -2514,6 +2522,8 @@ func BuildApiDocs() gin.H {
 					{"name": "points_value", "type": "number", "required": false, "desc": "新的点数值"},
 					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅时长卡可为 true；为 true 时保存永久权益并将时长归零"},
 					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅点数卡可为 true；为 true 时保存无限点数权益并将点数归零"},
+					{"name": "card_usage_type", "type": "string", "required": false, "desc": "新的生成卡用途"},
+					{"name": "unbind_quota", "type": "number", "required": false, "desc": "新的换绑次数"},
 					{"name": "stock", "type": "number", "required": false, "desc": "新的库存"},
 					{"name": "status", "type": "string", "required": false, "desc": "新的状态"},
 					{"name": "sort_order", "type": "number", "required": false, "desc": "新的排序值"},
@@ -2537,13 +2547,15 @@ func BuildApiDocs() gin.H {
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "user_id", "type": "string", "required": false, "desc": "关联用户 ID"},
 					{"name": "username", "type": "string", "required": false, "desc": "用户名；传 user_id 时可自动补全"},
-					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
+					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID；传入时完整制卡快照以商品为准"},
 					{"name": "product_name", "type": "string", "required": false, "desc": "商品名称"},
 					{"name": "product_type", "type": "string", "required": false, "desc": "商品类型"},
 					{"name": "time_value", "type": "number", "required": false, "desc": "时长值"},
 					{"name": "points_value", "type": "number", "required": false, "desc": "点数值"},
 					{"name": "is_permanent", "type": "boolean", "required": false, "desc": "仅未关联商品的时长订单可为 true；关联商品时以商品快照为准"},
 					{"name": "is_unlimited_points", "type": "boolean", "required": false, "desc": "仅未关联商品的点数订单可为 true；关联商品时以商品快照为准并将点数归零"},
+					{"name": "card_usage_type", "type": "string", "required": false, "desc": "生成卡用途；关联商品时以商品快照为准"},
+					{"name": "unbind_quota", "type": "number", "required": false, "desc": "换绑次数；关联商品时以商品快照为准"},
 					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
 					{"name": "unit_price", "type": "number", "required": false, "desc": "单价"},
 					{"name": "total_amount", "type": "number", "required": false, "desc": "总价，默认按单价乘数量"},
@@ -2738,7 +2750,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/agents/supply", "创建供货订单", "创建代理商供货订单并先扣减代理商余额", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "agent_id", "type": "string", "required": true, "desc": "代理商 ID"},
-					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
+					{"name": "product_id", "type": "string", "required": true, "desc": "同应用有效商品 ID，创建时冻结制卡快照"},
 					{"name": "product_name", "type": "string", "required": false, "desc": "商品名称"},
 					{"name": "product_type", "type": "string", "required": false, "desc": "商品类型"},
 					{"name": "quantity", "type": "number", "required": true, "desc": "数量，最小 1"},
@@ -2746,6 +2758,9 @@ func BuildApiDocs() gin.H {
 					{"name": "remark", "type": "string", "required": false, "desc": "订单备注"},
 				}), `{"id":1,"order_no":"SUP202604211000000001","app_id":"app_001","agent_id":"agent_001","agent_name":"华东总代","product_id":"prod_001","product_name":"月卡","product_type":"time","quantity":10,"unit_price":25.5,"total_price":255,"status":"pending","cards":[],"completed_at":null,"remark":"月度补货","admin_remark":"","user_id":"admin_001","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("POST", "/api/v1/agents/supply/:id/process", "处理供货订单", "将待处理供货订单转为处理中并生成卡密和审计记录", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"处理成功","cards":["ABCD-EFGH-IJKL-MNOP","QRST-UVWX-YZ12-3456"],"count":2}`),
+				endpoint("POST", "/api/v1/agents/supply/:id/snapshot", "修复供货快照", "为快照待核对的供货订单选择同应用有效商品并一次性冻结制卡快照", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "product_id", "type": "string", "required": true, "desc": "用于冻结快照的同应用有效商品 ID"},
+				}), `{"id":1,"order_no":"SUP202604211000000001","snapshot_status":"ready","snapshot_source":"admin_product"}`),
 				endpoint("POST", "/api/v1/agents/supply/:id/cancel", "取消供货订单", "取消待处理供货订单并退还代理商余额", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"订单已取消，余额已退还"}`),
 				endpoint("POST", "/api/v1/agents/supply/:id/retry", "重试供货订单", "将失败供货订单重新置为待处理", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已重新加入处理队列"}`),
 				endpoint("DELETE", "/api/v1/agents/supply/:id", "删除供货订单", "仅允许删除待处理或失败的供货订单", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),

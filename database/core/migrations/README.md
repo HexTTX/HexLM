@@ -59,9 +59,12 @@ Upgrade Flow). Backups are best-effort and never block startup.
 `migrations/<driver>/000001_baseline.sql` captures the initial schema.
 `000002_unique_order_payment_no.sql` is the first incremental migration and is
 present for SQLite, MySQL, and PostgreSQL. The current latest migration is
-`000027_paid_at_time_reconciliation.sql`. Migrations `000019` through `000027`
-cover cloud-storage uniqueness, cloud-config key integrity, cloud-push target
-contracts, cloud-function trigger contracts, payment-limit reservations,
+`000030_product_card_fulfillment_contract.sql`. Migrations `000019` through
+`000027` cover cloud-storage uniqueness, cloud-config key integrity, cloud-push
+target contracts, cloud-function trigger contracts, payment-limit reservations,
 refund reconciliation, payment-channel tenant scope, manual fulfillment
-reconciliation, and canonical paid-at timestamps. Keep the sequence and
-checksums aligned across supported drivers when adding the next migration.
+reconciliation, and canonical paid-at timestamps. Migrations `000028` through
+`000030` add permanent and unlimited entitlement storage, then freeze the
+product-to-card contract and reconcile legacy supply-order snapshots. Keep the
+sequence and checksums aligned across supported drivers when adding the next
+migration.

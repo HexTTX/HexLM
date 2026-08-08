@@ -5,13 +5,15 @@
 // 卡密状态
 export type CardStatus = 'unused' | 'bound' | 'recharged' | 'expired' | 'disabled';
 
+export type CardUsageType = 'login' | 'recharge' | 'unbind';
+
 // 卡密信息
 export interface Card {
     id: string;  // UUID
     app_id: string;
     code: string;
     type: string;
-    usage_type?: string; // 用途类型: login(登录卡), recharge(充值卡)
+    usage_type?: CardUsageType;
     status: CardStatus;
     time_value: number;
     points_value: number;

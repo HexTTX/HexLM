@@ -105,10 +105,11 @@ func TestAdminProductServiceCreateProductDefaults(t *testing.T) {
 	service := NewAdminProductService(db)
 
 	product, err := service.CreateProduct(AdminProductCreateInput{
-		AppID: "app-product-create",
-		Name:  "Month",
-		Type:  models.ProductTypeTime,
-		Price: 19.9,
+		AppID:     "app-product-create",
+		Name:      "Month",
+		Type:      models.ProductTypeTime,
+		Price:     19.9,
+		TimeValue: 43200,
 	})
 	require.NoError(t, err)
 	require.Equal(t, models.ProductStatusActive, product.Status)
@@ -199,6 +200,7 @@ func TestAdminProductServiceUpdateDeleteAndStatus(t *testing.T) {
 		AppID:     "app-product-update",
 		Name:      "Old Name",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 	}
@@ -244,10 +246,11 @@ func TestAdminProductServiceClearsProductListCacheAfterWrites(t *testing.T) {
 	require.NoError(t, core.MemoryCacheSet("products:app-product-cache:active::1:20", map[string]any{"total": 2}, time.Minute))
 
 	product, err := service.CreateProduct(AdminProductCreateInput{
-		AppID: appID,
-		Name:  "Month",
-		Type:  models.ProductTypeTime,
-		Price: 19.9,
+		AppID:     appID,
+		Name:      "Month",
+		Type:      models.ProductTypeTime,
+		Price:     19.9,
+		TimeValue: 43200,
 	})
 	require.NoError(t, err)
 
@@ -357,14 +360,14 @@ func TestAPI006ProductWritesInvalidateScopedListCache(t *testing.T) {
 	const ownerID = "api006-product-write-owner"
 	const appID = "api006-product-write-app"
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: ownerID, Name: "Write App"}).Error)
-	product := &models.Product{ProductID: "api006-product-write-existing", AppID: appID, Name: "API006 Old Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}
+	product := &models.Product{ProductID: "api006-product-write-existing", AppID: appID, Name: "API006 Old Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}
 	require.NoError(t, db.Create(product).Error)
 
 	createdFilter := AdminProductFilters{Keyword: "Created"}
 	beforeCreate, err := service.ListProductsWithCache(ownerID, createdFilter, 1, 20)
 	require.NoError(t, err)
 	require.Zero(t, beforeCreate.Total)
-	_, err = service.CreateProduct(AdminProductCreateInput{AppID: appID, Name: "API006 Created Product", Type: models.ProductTypeTime, Price: 10})
+	_, err = service.CreateProduct(AdminProductCreateInput{AppID: appID, Name: "API006 Created Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10})
 	require.NoError(t, err)
 	afterCreate, err := service.ListProductsWithCache(ownerID, createdFilter, 1, 20)
 	require.NoError(t, err)

@@ -263,6 +263,10 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "余额不足，请刷新后重试"})
 			return
 		}
+		if isProductCardContractError(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效，请联系管理员"})
+			return
+		}
 		if services.IsDuplicateSupplyOrderNoError(err) {
 			c.JSON(http.StatusConflict, gin.H{"error": "订单号冲突，请重试"})
 			return

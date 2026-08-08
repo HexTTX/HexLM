@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { setListViewport } from '@/test/listViewport'
 import CardList from './CardList.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
@@ -69,9 +69,23 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { props: ['id'], template: '<div :id="id"><slot /></div>' },
+  Select: {
+    name: 'Select',
+    props: ['id', 'modelValue'],
+    emits: ['update:modelValue'],
+    provide(this: { $emit: (event: string, value: string) => void }) {
+      return {
+        updateSelectValue: (value: string) => this.$emit('update:modelValue', value)
+      }
+    },
+    template: '<div :id="id"><slot /></div>'
+  },
   SelectContent: { template: '<div><slot /></div>' },
-  SelectItem: { template: '<button type="button"><slot /></button>' },
+  SelectItem: {
+    props: ['value'],
+    inject: ['updateSelectValue'],
+    template: '<button type="button" @click="updateSelectValue(value)"><slot /></button>'
+  },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
   SelectValue: { template: '<span><slot /></span>' }
 }))
@@ -156,6 +170,13 @@ function exactButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
   const button = wrapper.findAll('button').find(item => item.text().trim() === text)
   if (!button) throw new Error(`Exact button not found: ${text}`)
   return button
+}
+
+function selectById(wrapper: ReturnType<typeof mount>, id: string) {
+  const select = wrapper.findAllComponents({ name: 'Select' })
+    .find(item => item.attributes('id') === id)
+  if (!select) throw new Error(`Select not found: ${id}`)
+  return select
 }
 
 function headerButtonByText(text: string) {
@@ -682,6 +703,38 @@ describe('CardList', () => {
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
   })
 
+  it('creates a positive-quota unbind card without replacing the dialog scroll area', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPost.mockResolvedValueOnce({ data: { card: { code: 'HEXLM-1111-2222-3333' } } })
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('新建').click()
+    await flushPromises()
+
+    const scrollArea = wrapper.get('[data-testid="card-create-scroll-area"]').element
+    selectById(wrapper, 'license-card-create-usage-type').vm.$emit('update:modelValue', 'unbind')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('换绑卡')
+    expect(wrapper.get('label[for="license-card-create-unbind-quota"]').text()).toContain('换绑次数')
+    await wrapper.get<HTMLInputElement>('#license-card-create-unbind-quota').setValue('3')
+    expect(wrapper.get('[data-testid="card-create-scroll-area"]').element).toBe(scrollArea)
+
+    await wrapper.get<HTMLInputElement>('#license-card-create-code').setValue('HEXLM-1111-2222-3333')
+    await exactButtonByText(wrapper, '创建').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards', expect.objectContaining({
+      type: 'unbind',
+      usage_type: 'unbind',
+      time_value: 0,
+      points_value: 0,
+      unbind_quota: 3
+    }))
+  })
+
   it('uses Web Crypto to suggest a single-card code', async () => {
     setupStores('admin', 'app-1')
     const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
@@ -727,6 +780,36 @@ describe('CardList', () => {
     })
     expect(toast.success).toHaveBeenCalledWith('成功生成 10 张卡密')
     expect(mockedApiGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('batch generates unbind cards with a stable positive-quota field', async () => {
+    setupStores('admin', 'app-1')
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '管理').trigger('click')
+    await flushPromises()
+    manageActionButtonByText('批建').click()
+    await flushPromises()
+
+    const scrollArea = wrapper.get('[data-testid="card-batch-generate-scroll-area"]').element
+    selectById(wrapper, 'license-card-generate-usage-type').vm.$emit('update:modelValue', 'unbind')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('换绑卡')
+    expect(wrapper.get('label[for="license-card-generate-unbind-quota"]').text()).toContain('换绑次数')
+    await wrapper.get<HTMLInputElement>('#license-card-generate-unbind-quota').setValue('5')
+    expect(wrapper.get('[data-testid="card-batch-generate-scroll-area"]').element).toBe(scrollArea)
+
+    await exactButtonByText(wrapper, '生成').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/generate', expect.objectContaining({
+      type: 'unbind',
+      usage_type: 'unbind',
+      time_value: 0,
+      points_value: 0,
+      unbind_quota: 5
+    }))
   })
 
   it('runs batch disable action for selected cards', async () => {
@@ -912,13 +995,90 @@ describe('CardList', () => {
       usage_type: 'login',
       time_value: 43200,
       points_value: 25,
-      unbind_quota: 1,
+      is_permanent: false,
+      is_unlimited_points: false,
+      unbind_quota: 0,
       expires_at: '2026-02-01',
       remark: 'edited card'
     })
     expect(toast.success).toHaveBeenCalledWith('卡密信息已更新')
     expect(wrapper.text()).toContain('HEXLM-ZZZZ-BBBB-CCCC')
     expect(wrapper.text()).toContain('25 点')
+  })
+
+  it('edits an unused card into a positive-quota unbind card without replacing the scroll area', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPut.mockResolvedValueOnce({ data: {} })
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    const scrollArea = wrapper.get('[data-testid="card-detail-scroll-area"]').element
+    selectById(wrapper, 'license-card-detail-usage-type').vm.$emit('update:modelValue', 'unbind')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('换绑卡')
+    expect(wrapper.get('label[for="license-card-detail-unbind-quota"]').text()).toContain('换绑次数')
+    await wrapper.get<HTMLInputElement>('#license-card-detail-unbind-quota').setValue('4')
+    expect(wrapper.get('[data-testid="card-detail-scroll-area"]').element).toBe(scrollArea)
+
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenCalledWith('/license/cards/card-1', expect.objectContaining({
+      type: 'unbind',
+      usage_type: 'unbind',
+      time_value: 0,
+      points_value: 0,
+      is_permanent: false,
+      is_unlimited_points: false,
+      unbind_quota: 4
+    }))
+  })
+
+  it('canonicalizes both directions when switching detail usage type', async () => {
+    setupStores('admin', 'app-1')
+    mockedApiPut.mockResolvedValue({ data: {} })
+    const wrapper = await mountCardList()
+
+    await buttonByText(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+
+    selectById(wrapper, 'license-card-detail-usage-type').vm.$emit('update:modelValue', 'unbind')
+    await nextTick()
+    await wrapper.get<HTMLInputElement>('#license-card-detail-unbind-quota').setValue('2')
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenLastCalledWith('/license/cards/card-1', expect.objectContaining({
+      type: 'unbind',
+      usage_type: 'unbind',
+      time_value: 0,
+      points_value: 0,
+      is_permanent: false,
+      is_unlimited_points: false,
+      unbind_quota: 2
+    }))
+
+    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await flushPromises()
+    selectById(wrapper, 'license-card-detail-usage-type').vm.$emit('update:modelValue', 'recharge')
+    await nextTick()
+    await exactButtonByText(wrapper, '保存').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiPut).toHaveBeenLastCalledWith('/license/cards/card-1', expect.objectContaining({
+      usage_type: 'recharge',
+      type: expect.not.stringMatching(/^unbind$/),
+      is_permanent: false,
+      is_unlimited_points: false,
+      unbind_quota: 0
+    }))
   })
 
   it('confirms single card deletion and disables confirm while deleting', async () => {

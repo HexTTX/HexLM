@@ -2,7 +2,7 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useColorMode } from '@vueuse/core'
 import { useRoute } from 'vue-router'
-import { Clock, Hexagon, Megaphone, Moon, Package, ShoppingCart, Sun, Zap } from 'lucide-vue-next'
+import { Clock, Hexagon, Megaphone, Moon, Package, RefreshCw, ShoppingCart, Sun, Zap } from 'lucide-vue-next'
 import { TooltipButton } from '@/components/ui/button'
 import HexLMBrandMark from '@/components/HexLMBrandMark.vue'
 import ListErrorState from '@/components/ListErrorState.vue'
@@ -29,6 +29,8 @@ interface ShopProduct {
   points_value?: number
   is_permanent?: boolean
   is_unlimited_points?: boolean
+  card_usage_type?: 'login' | 'recharge' | 'unbind'
+  unbind_quota?: number
   stock?: number
   sold?: number
   has_discount?: boolean
@@ -191,7 +193,16 @@ const comboProductVisualTheme: ProductVisualTheme = {
   border: '#355875',
 }
 
+const unbindProductVisualTheme: ProductVisualTheme = {
+  id: 'unbind',
+  label: '换绑',
+  background: 'linear-gradient(135deg, #0F766E 0%, #155E75 100%)',
+  foreground: '#FFFFFF',
+  border: '#0E7490',
+}
+
 function productVisualTheme(product: ShopProduct): ProductVisualTheme {
+  if (product.type === 'unbind') return unbindProductVisualTheme
   if (product.type === 'time') {
     if (product.is_permanent) return permanentProductVisualTheme
     return timeProductVisualThemes[product.time_value ?? 0] ?? customTimeProductVisualTheme
@@ -217,6 +228,7 @@ function productVisualStyle(product: ShopProduct): Record<string, string> {
 function productVisualIcon(type?: string): Component {
   if (type === 'time') return Clock
   if (type === 'points') return Zap
+  if (type === 'unbind') return RefreshCw
   return Package
 }
 
@@ -355,7 +367,7 @@ function setDark(): void {
                       {{ product.sold ?? 0 }} 已售
                     </span>
                     <span class="shrink-0 truncate">
-                      {{ product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}
+                      {{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}
                     </span>
                   </div>
                 </div>

@@ -35,6 +35,8 @@ export interface Agent {
 
 // 供货订单状态
 export type SupplyOrderStatus = 'pending' | 'processing' | 'completed' | 'failed';
+export type SupplyOrderSnapshotStatus = 'ready' | 'manual_review';
+export type SupplyOrderSnapshotSource = 'self' | 'legacy_product_backfill' | 'admin_product';
 
 // 供货订单
 export interface SupplyOrder {
@@ -46,6 +48,14 @@ export interface SupplyOrder {
     product_id?: string;
     product_name: string;
     product_type: ProductType;
+    time_value?: number;
+    points_value?: number;
+    is_permanent?: boolean;
+    is_unlimited_points?: boolean;
+    card_usage_type?: 'login' | 'recharge' | 'unbind';
+    unbind_quota?: number;
+    snapshot_status?: SupplyOrderSnapshotStatus;
+    snapshot_source?: SupplyOrderSnapshotSource;
     quantity: number;
     unit_price: number;
     total_price: number;

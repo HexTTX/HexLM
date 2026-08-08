@@ -137,6 +137,7 @@ func TestShopServiceCreateOrderAndIncrementSold(t *testing.T) {
 		AppID:     "shop-app",
 		Name:      "Sold",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 		Sold:      3,
@@ -150,6 +151,7 @@ func TestShopServiceCreateOrderAndIncrementSold(t *testing.T) {
 		ProductID:     product.ProductID,
 		ProductName:   product.Name,
 		ProductType:   product.Type,
+		TimeValue:     product.TimeValue,
 		Quantity:      1,
 		UnitPrice:     product.Price,
 		TotalAmount:   product.Price,
@@ -166,6 +168,22 @@ func TestShopServiceCreateOrderAndIncrementSold(t *testing.T) {
 	require.Equal(t, 4, updatedProduct.Sold)
 }
 
+func TestShopServiceCreateOrderRejectsInvalidCardContract(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	order := &models.Order{
+		AppID:         "shop-contract-app",
+		ProductType:   models.ProductTypeTime,
+		CardUsageType: models.CardUsageLogin,
+		Status:        models.OrderStatusPending,
+	}
+
+	require.ErrorIs(t, service.CreateOrder(order), ErrInvalidProductCardContract)
+	var count int64
+	require.NoError(t, db.Model(&models.Order{}).Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
@@ -174,6 +192,7 @@ func TestShopServiceCreateOrderAndReserveProductRejectsSoldOut(t *testing.T) {
 		AppID:     "shop-app",
 		Name:      "Stock",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     10,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -224,7 +243,7 @@ func TestShopServiceCheckoutPersistsConcreteChannelAndRejectsForeignOwnerBeforeS
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
 	require.NoError(t, db.Create(&models.App{AppID: "shop-channel-app", UserID: "shop-owner-a", Name: "Channel App", Status: "active"}).Error)
-	product := &models.Product{ProductID: "shop-channel-product", AppID: "shop-channel-app", Name: "Channel Product", Type: models.ProductTypeTime, Price: 10, Stock: 2, Status: models.ProductStatusActive}
+	product := &models.Product{ProductID: "shop-channel-product", AppID: "shop-channel-app", Name: "Channel Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Stock: 2, Status: models.ProductStatusActive}
 	require.NoError(t, db.Create(product).Error)
 	validChannel := &models.PaymentChannel{ID: "shop-channel-a", UserID: "shop-owner-a", Name: "A Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive}
 	foreignChannel := &models.PaymentChannel{ID: "shop-channel-b", UserID: "shop-owner-b", Name: "B Alipay", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive}
@@ -288,7 +307,7 @@ func TestReviewFUL020ShopCheckoutRollsBackOrderAndStockWhenPaymentLimitIsReserve
 	require.NoError(t, db.Create(&models.App{AppID: "shop-app", UserID: "admin-shop", Name: "Shop App", Status: "active"}).Error)
 	product := &models.Product{
 		ProductID: "product-ful020-payment-limit", AppID: "shop-app", Name: "Payment Limit Product",
-		Type: models.ProductTypeTime, Price: 60, Status: models.ProductStatusActive,
+		Type: models.ProductTypeTime, TimeValue: 43200, Price: 60, Status: models.ProductStatusActive,
 	}
 	channel := &models.PaymentChannel{
 		ID: "channel-ful020-payment-limit", UserID: "admin-shop", Name: "Payment Limit Channel",
@@ -506,7 +525,7 @@ func TestShopServicePromotionCheckoutStoresUsageAndGifts(t *testing.T) {
 		ProductID:   "product-promotion-gift",
 		AppID:       "shop-app",
 		Name:        "Gift Product",
-		Type:        models.ProductTypeTime,
+		Type:        models.ProductTypeCombo,
 		Price:       20,
 		TimeValue:   30,
 		PointsValue: 10,
@@ -577,6 +596,7 @@ func TestShopServiceQuotePromotionCheckoutReturnsDiscountedTotal(t *testing.T) {
 		AppID:     "shop-app",
 		Name:      "Quoted Promotion Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 	}).Error)
@@ -601,6 +621,82 @@ func TestShopServiceQuotePromotionCheckoutReturnsDiscountedTotal(t *testing.T) {
 	}, "promotion-quote", now)
 	require.NoError(t, err)
 	require.Equal(t, 15.0, total)
+}
+
+func TestShopServiceQuotePromotionCheckoutRejectsInvalidProductContract(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-promotion-invalid-contract",
+		AppID:     "shop-app",
+		Name:      "Invalid Product",
+		Type:      models.ProductTypeTime,
+		Price:     20,
+		Status:    models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-invalid-contract",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Invalid Product Promo",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	_, err := service.QuotePromotionCheckout(&models.Order{
+		AppID:     "shop-app",
+		ProductID: "product-promotion-invalid-contract",
+	}, "promotion-invalid-contract", now)
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
+}
+
+func TestShopServiceQuotePromotionCheckoutRejectsGiftAdjustedInvalidContract(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now()
+	startAt := now.Add(-time.Hour)
+	endAt := now.Add(time.Hour)
+
+	require.NoError(t, db.Create(&models.Product{
+		ProductID:     "product-promotion-gift-invalid",
+		AppID:         "shop-app",
+		Name:          "Unbind Product",
+		Type:          models.ProductTypeUnbind,
+		CardUsageType: models.CardUsageUnbind,
+		UnbindQuota:   1,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID:       "promotion-gift-invalid",
+		AppID:           "shop-app",
+		UserID:          "admin-shop",
+		Name:            "Invalid Gift Promotion",
+		Type:            models.PromotionTypeDiscount,
+		DiscountType:    "fixed",
+		DiscountValue:   5,
+		GiftTime:        1,
+		ApplyToProducts: "all",
+		ApplyToUsers:    "all",
+		Status:          models.PromotionStatusActive,
+		StartAt:         &startAt,
+		EndAt:           &endAt,
+	}).Error)
+
+	_, err := service.QuotePromotionCheckout(&models.Order{
+		AppID:     "shop-app",
+		ProductID: "product-promotion-gift-invalid",
+	}, "promotion-gift-invalid", now)
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
 }
 
 func TestShopServicePromotionCheckoutRejectsNonVIPBuyer(t *testing.T) {
@@ -669,6 +765,7 @@ func TestShopServicePromotionCheckoutAllowsVIPBuyer(t *testing.T) {
 		AppID:     "shop-app",
 		Name:      "VIP Buyer Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -720,6 +817,7 @@ func TestShopServicePromotionCheckoutRejectsExistingPaidBuyerForNewScope(t *test
 		AppID:     "shop-app",
 		Name:      "New Buyer Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -781,6 +879,7 @@ func TestShopServicePromotionCheckoutAllowsBuyerWithOnlyCancelledShopOrdersForNe
 		AppID:     "shop-app",
 		Name:      "New Buyer Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     1,
@@ -943,6 +1042,7 @@ func TestShopServicePromotionCheckoutEnforcesPerBuyerUsageLimit(t *testing.T) {
 		AppID:     "shop-app",
 		Name:      "Per Buyer Limit Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     2,
@@ -1002,6 +1102,7 @@ func TestShopServicePromotionCheckoutAtomicallyEnforcesTotalUsageLimit(t *testin
 		AppID:     "shop-app",
 		Name:      "Total Limit Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     2,
@@ -1081,6 +1182,7 @@ func TestShopServicePromotionCheckoutAtomicallyEnforcesPerBuyerUsageLimit(t *tes
 		AppID:     "shop-app",
 		Name:      "Concurrent Buyer Limit Product",
 		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
 		Price:     20,
 		Status:    models.ProductStatusActive,
 		Stock:     2,
@@ -1240,6 +1342,7 @@ func TestShopServicePromotionCheckoutEnforcesProductBuyerLimit(t *testing.T) {
 		AppID:        "shop-app",
 		Name:         "Promotion Buyer Limit Product",
 		Type:         models.ProductTypeTime,
+		TimeValue:    43200,
 		Price:        20,
 		Status:       models.ProductStatusActive,
 		Stock:        3,

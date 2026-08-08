@@ -149,7 +149,7 @@ func TestAgentPortalOrderServiceCreateSupplyOrderRejectsInvalidInputs(t *testing
 	db := setupAgentPortalOrderServiceTestDB(t)
 	service := NewAgentPortalOrderService(db)
 	require.NoError(t, db.Create(&models.Product{ProductID: "product-inactive", AppID: "app-1", Name: "Inactive", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusInactive}).Error)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Active", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Active", Type: models.ProductTypeTime, Price: 100, TimeValue: 43200, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent1", Name: "Agent", Balance: 50, DiscountRate: 80}).Error)
 
 	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 50, DiscountRate: 80}
@@ -168,7 +168,7 @@ func TestAgentPortalOrderServiceCreateSupplyOrderRejectsInvalidInputs(t *testing
 func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *testing.T) {
 	db := setupAgentPortalOrderServiceTestDB(t)
 	service := NewAgentPortalOrderService(db)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 43200, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent1", Name: "Agent", Balance: 500, DiscountRate: 80}).Error)
 
 	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 500, DiscountRate: 80}
@@ -184,6 +184,10 @@ func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *te
 	require.Equal(t, 80.0, order.UnitPrice)
 	require.Equal(t, 160.0, order.TotalPrice)
 	require.Equal(t, models.SupplyOrderStatusPending, order.Status)
+	require.Equal(t, models.SupplyOrderSnapshotReady, order.SnapshotStatus)
+	require.Equal(t, models.SupplyOrderSnapshotSourceSelf, order.SnapshotSource)
+	require.Equal(t, models.CardUsageLogin, order.CardUsageType)
+	require.Equal(t, 43200, order.TimeValue)
 
 	var storedAgent models.Agent
 	require.NoError(t, db.Where("agent_id = ?", "agent-1").First(&storedAgent).Error)
@@ -198,10 +202,31 @@ func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *te
 	require.Equal(t, "agent_supply_order", balanceLog.RelatedType)
 }
 
+func TestAgentPortalOrderServiceRejectsInvalidProductContractBeforeDebit(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-invalid-contract", AppID: "app-invalid-contract", Name: "Invalid", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-invalid-contract", UserID: "owner-invalid-contract", Name: "Agent", Balance: 100, DiscountRate: 100}).Error)
+	agent := &models.Agent{AgentID: "agent-invalid-contract", UserID: "owner-invalid-contract", Name: "Agent", Balance: 100, DiscountRate: 100}
+
+	order, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{AppID: "app-invalid-contract", ProductID: "product-invalid-contract", Quantity: 1})
+	require.Nil(t, order)
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
+
+	var stored models.Agent
+	require.NoError(t, db.Where("agent_id = ?", agent.AgentID).First(&stored).Error)
+	require.Equal(t, 100.0, stored.Balance)
+	var orderCount, logCount int64
+	require.NoError(t, db.Model(&models.SupplyOrder{}).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&logCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, logCount)
+}
+
 func TestFUL017AgentPortalOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {
 	db := setupAgentPortalOrderServiceTestDB(t)
 	service := NewAgentPortalOrderService(db)
-	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful017", AppID: "app-ful017", Name: "Month", Type: models.ProductTypeTime, Price: 1, Status: models.ProductStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-ful017", AppID: "app-ful017", Name: "Month", Type: models.ProductTypeTime, Price: 1, TimeValue: 43200, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Balance: 2000, DiscountRate: 100}).Error)
 
 	agent := &models.Agent{AgentID: "agent-ful017", UserID: "owner-ful017", Name: "Agent FUL-017", Balance: 2000, DiscountRate: 100}

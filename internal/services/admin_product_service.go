@@ -18,7 +18,58 @@ var (
 	ErrPermanentEntitlementRequiresTimeProduct         = errors.New("永久权益仅支持时长卡")
 	ErrUnlimitedPointsEntitlementRequiresPointsProduct = errors.New("无限点数权益仅支持点数卡")
 	ErrEntitlementKindsConflict                        = errors.New("永久权益和无限点数权益不能同时设置")
+	ErrInvalidProductCardContract                      = errors.New("商品卡密契约无效")
 )
+
+// ProductCardContract describes the complete card snapshot produced by a product.
+type ProductCardContract struct {
+	ProductType       string
+	CardUsageType     string
+	TimeValue         int
+	PointsValue       int
+	IsPermanent       bool
+	IsUnlimitedPoints bool
+	UnbindQuota       int
+}
+
+// ProductCardContractFromProduct returns the immutable card fields carried by a product.
+func ProductCardContractFromProduct(product *models.Product) ProductCardContract {
+	return ProductCardContract{
+		ProductType:       product.Type,
+		CardUsageType:     product.CardUsageType,
+		TimeValue:         product.TimeValue,
+		PointsValue:       product.PointsValue,
+		IsPermanent:       product.IsPermanent,
+		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		UnbindQuota:       product.UnbindQuota,
+	}
+}
+
+// ProductCardContractFromSupplyOrder returns the frozen card fields carried by a supply order.
+func ProductCardContractFromSupplyOrder(order *models.SupplyOrder) ProductCardContract {
+	return ProductCardContract{
+		ProductType:       order.ProductType,
+		CardUsageType:     order.CardUsageType,
+		TimeValue:         order.TimeValue,
+		PointsValue:       order.PointsValue,
+		IsPermanent:       order.IsPermanent,
+		IsUnlimitedPoints: order.IsUnlimitedPoints,
+		UnbindQuota:       order.UnbindQuota,
+	}
+}
+
+// ProductCardContractFromOrder returns the frozen card fields carried by a sales order.
+func ProductCardContractFromOrder(order *models.Order) ProductCardContract {
+	return ProductCardContract{
+		ProductType:       order.ProductType,
+		CardUsageType:     order.CardUsageType,
+		TimeValue:         order.TimeValue,
+		PointsValue:       order.PointsValue,
+		IsPermanent:       order.IsPermanent,
+		IsUnlimitedPoints: order.IsUnlimitedPoints,
+		UnbindQuota:       order.UnbindQuota,
+	}
+}
 
 // AdminProductFilters 管理后台商品列表筛选条件。
 type AdminProductFilters struct {
@@ -54,6 +105,8 @@ type AdminProductCreateInput struct {
 	PointsValue       int
 	IsPermanent       bool
 	IsUnlimitedPoints bool
+	CardUsageType     string
+	UnbindQuota       int
 	Stock             int
 	Status            string
 	SortOrder         int
@@ -71,6 +124,8 @@ type AdminProductUpdateInput struct {
 	PointsValue       *int
 	IsPermanent       *bool
 	IsUnlimitedPoints *bool
+	CardUsageType     *string
+	UnbindQuota       *int
 	Stock             *int
 	Status            *string
 	SortOrder         *int
@@ -190,7 +245,15 @@ func (s *AdminProductService) GetProductByID(productID string) (*models.Product,
 
 // CreateProduct 创建商品。
 func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*models.Product, error) {
-	timeValue, pointsValue, err := NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, input.TimeValue, input.PointsValue)
+	contract, err := PrepareProductCardContract(ProductCardContract{
+		ProductType:       input.Type,
+		CardUsageType:     input.CardUsageType,
+		TimeValue:         input.TimeValue,
+		PointsValue:       input.PointsValue,
+		IsPermanent:       input.IsPermanent,
+		IsUnlimitedPoints: input.IsUnlimitedPoints,
+		UnbindQuota:       input.UnbindQuota,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -211,10 +274,12 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 		Type:              input.Type,
 		Price:             input.Price,
 		OriginalPrice:     input.OriginalPrice,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
-		IsPermanent:       input.IsPermanent,
-		IsUnlimitedPoints: input.IsUnlimitedPoints,
+		TimeValue:         contract.TimeValue,
+		PointsValue:       contract.PointsValue,
+		IsPermanent:       contract.IsPermanent,
+		IsUnlimitedPoints: contract.IsUnlimitedPoints,
+		CardUsageType:     contract.CardUsageType,
+		UnbindQuota:       contract.UnbindQuota,
 		Stock:             stock,
 		Status:            status,
 		SortOrder:         input.SortOrder,
@@ -253,15 +318,34 @@ func (s *AdminProductService) UpdateProduct(product *models.Product, input Admin
 	if input.PointsValue != nil {
 		requestedPointsValue = *input.PointsValue
 	}
-	timeValue, pointsValue, err := NormalizeProductEntitlements(productType, isPermanent, isUnlimitedPoints, requestedTimeValue, requestedPointsValue)
+	cardUsageType := product.CardUsageType
+	if input.CardUsageType != nil {
+		cardUsageType = *input.CardUsageType
+	}
+	unbindQuota := product.UnbindQuota
+	if input.UnbindQuota != nil {
+		unbindQuota = *input.UnbindQuota
+	}
+	contract, err := PrepareProductCardContract(ProductCardContract{
+		ProductType:       productType,
+		CardUsageType:     cardUsageType,
+		TimeValue:         requestedTimeValue,
+		PointsValue:       requestedPointsValue,
+		IsPermanent:       isPermanent,
+		IsUnlimitedPoints: isUnlimitedPoints,
+		UnbindQuota:       unbindQuota,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if isPermanent {
-		input.TimeValue = &timeValue
+	if contract.TimeValue != requestedTimeValue {
+		input.TimeValue = &contract.TimeValue
 	}
-	if isUnlimitedPoints {
-		input.PointsValue = &pointsValue
+	if contract.PointsValue != requestedPointsValue {
+		input.PointsValue = &contract.PointsValue
+	}
+	if input.CardUsageType == nil && product.CardUsageType == "" {
+		input.CardUsageType = &contract.CardUsageType
 	}
 
 	updates := buildAdminProductUpdates(input)
@@ -399,6 +483,12 @@ func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interfac
 	if input.IsUnlimitedPoints != nil {
 		updates["is_unlimited_points"] = *input.IsUnlimitedPoints
 	}
+	if input.CardUsageType != nil {
+		updates["card_usage_type"] = *input.CardUsageType
+	}
+	if input.UnbindQuota != nil {
+		updates["unbind_quota"] = *input.UnbindQuota
+	}
 	if input.Stock != nil {
 		updates["stock"] = *input.Stock
 	}
@@ -428,16 +518,109 @@ func NormalizeProductEntitlements(entitlementType string, isPermanent, isUnlimit
 		return 0, 0, ErrEntitlementKindsConflict
 	}
 	if isPermanent {
-		if entitlementType != models.ProductTypeTime {
+		if entitlementType != models.ProductTypeTime && entitlementType != models.ProductTypeCombo {
 			return 0, 0, ErrPermanentEntitlementRequiresTimeProduct
 		}
 		timeValue = 0
 	}
 	if isUnlimitedPoints {
-		if entitlementType != models.ProductTypePoints {
+		if entitlementType != models.ProductTypePoints && entitlementType != models.ProductTypeCombo {
 			return 0, 0, ErrUnlimitedPointsEntitlementRequiresPointsProduct
 		}
 		pointsValue = 0
 	}
 	return timeValue, pointsValue, nil
+}
+
+// PrepareProductCardContract applies the legacy zero-value normalization used by
+// product forms and then validates the complete product-to-card contract.
+func PrepareProductCardContract(contract ProductCardContract) (ProductCardContract, error) {
+	if contract.CardUsageType == "" {
+		contract.CardUsageType = models.CardUsageLogin
+	}
+	if contract.IsPermanent && contract.IsUnlimitedPoints {
+		return ProductCardContract{}, ErrEntitlementKindsConflict
+	}
+	if contract.IsPermanent {
+		if contract.ProductType != models.ProductTypeTime && contract.ProductType != models.ProductTypeCombo {
+			return ProductCardContract{}, ErrPermanentEntitlementRequiresTimeProduct
+		}
+		contract.TimeValue = 0
+	}
+	if contract.IsUnlimitedPoints {
+		if contract.ProductType != models.ProductTypePoints && contract.ProductType != models.ProductTypeCombo {
+			return ProductCardContract{}, ErrUnlimitedPointsEntitlementRequiresPointsProduct
+		}
+		contract.PointsValue = 0
+	}
+	if err := ValidateProductCardContract(contract); err != nil {
+		return ProductCardContract{}, err
+	}
+	return contract, nil
+}
+
+// ValidateProductCardContract rejects ambiguous product snapshots without
+// changing the legacy Card.Type entitlement normalizer.
+func ValidateProductCardContract(contract ProductCardContract) error {
+	if contract.TimeValue < 0 || contract.PointsValue < 0 || contract.UnbindQuota < 0 {
+		return fmt.Errorf("%w: 权益值不能为负数", ErrInvalidProductCardContract)
+	}
+	if contract.IsPermanent && contract.IsUnlimitedPoints {
+		return ErrEntitlementKindsConflict
+	}
+	if contract.CardUsageType != models.CardUsageLogin && contract.CardUsageType != models.CardUsageRecharge && contract.CardUsageType != models.CardUsageUnbind {
+		return fmt.Errorf("%w: 未知卡用途", ErrInvalidProductCardContract)
+	}
+
+	switch contract.ProductType {
+	case models.ProductTypeTime:
+		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.PointsValue != 0 || contract.IsUnlimitedPoints {
+			return fmt.Errorf("%w: 时长商品契约不匹配", ErrInvalidProductCardContract)
+		}
+		if contract.IsPermanent {
+			if contract.TimeValue != 0 {
+				return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
+			}
+			return nil
+		}
+		if contract.TimeValue <= 0 {
+			return fmt.Errorf("%w: 时长商品需要正数时长", ErrInvalidProductCardContract)
+		}
+		return nil
+	case models.ProductTypePoints:
+		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.TimeValue != 0 || contract.IsPermanent {
+			return fmt.Errorf("%w: 点数商品契约不匹配", ErrInvalidProductCardContract)
+		}
+		if contract.IsUnlimitedPoints {
+			if contract.PointsValue != 0 {
+				return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
+			}
+			return nil
+		}
+		if contract.PointsValue <= 0 {
+			return fmt.Errorf("%w: 点数商品需要正数点数", ErrInvalidProductCardContract)
+		}
+		return nil
+	case models.ProductTypeCombo:
+		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 {
+			return fmt.Errorf("%w: 套餐商品不能作为换绑卡", ErrInvalidProductCardContract)
+		}
+		if contract.IsPermanent && contract.TimeValue != 0 {
+			return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
+		}
+		if contract.IsUnlimitedPoints && contract.PointsValue != 0 {
+			return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
+		}
+		if contract.TimeValue == 0 && contract.PointsValue == 0 && !contract.IsPermanent && !contract.IsUnlimitedPoints {
+			return fmt.Errorf("%w: 套餐商品至少需要一种权益", ErrInvalidProductCardContract)
+		}
+		return nil
+	case models.ProductTypeUnbind:
+		if contract.CardUsageType != models.CardUsageUnbind || contract.UnbindQuota <= 0 || contract.TimeValue != 0 || contract.PointsValue != 0 || contract.IsPermanent || contract.IsUnlimitedPoints {
+			return fmt.Errorf("%w: 换绑商品只能携带正数换绑次数", ErrInvalidProductCardContract)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: 未知商品类型", ErrInvalidProductCardContract)
+	}
 }

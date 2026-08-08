@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -165,6 +166,9 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 		}
 		return nil, err
 	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		return nil, err
+	}
 
 	if agent.DiscountRate <= 0 || agent.DiscountRate > 100 {
 		return nil, ErrAgentPortalOrderInvalidDiscount
@@ -179,6 +183,18 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 	var order models.SupplyOrder
 	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
 		err := s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("product_id = ? AND app_id = ? AND status = ?", req.ProductID, req.AppID, models.ProductStatusActive).First(&product).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrAgentPortalOrderProductUnavailable
+				}
+				return err
+			}
+			if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+				return err
+			}
+			unitPrice = product.Price * agent.DiscountRate / 100
+			totalPrice = unitPrice * float64(req.Quantity)
+
 			result := tx.Model(&models.Agent{}).
 				Where("agent_id = ? AND balance >= ?", agent.AgentID, totalPrice).
 				Update("balance", gorm.Expr("balance - ?", totalPrice))
@@ -207,6 +223,10 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 				PointsValue:       product.PointsValue,
 				IsPermanent:       product.IsPermanent,
 				IsUnlimitedPoints: product.IsUnlimitedPoints,
+				CardUsageType:     product.CardUsageType,
+				UnbindQuota:       product.UnbindQuota,
+				SnapshotStatus:    models.SupplyOrderSnapshotReady,
+				SnapshotSource:    models.SupplyOrderSnapshotSourceSelf,
 				Quantity:          req.Quantity,
 				UnitPrice:         unitPrice,
 				TotalPrice:        totalPrice,

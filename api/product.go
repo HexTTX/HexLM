@@ -112,6 +112,8 @@ type CreateProductRequest struct {
 	PointsValue       int     `json:"points_value"`
 	IsPermanent       bool    `json:"is_permanent"`
 	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	CardUsageType     string  `json:"card_usage_type"`
+	UnbindQuota       int     `json:"unbind_quota"`
 	Stock             int     `json:"stock"`
 	Status            string  `json:"status"`
 	SortOrder         int     `json:"sort_order"`
@@ -132,6 +134,20 @@ func CreateProduct(c *gin.Context) {
 		return
 	}
 
+	contract, err := services.PrepareProductCardContract(services.ProductCardContract{
+		ProductType:       req.Type,
+		CardUsageType:     req.CardUsageType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		UnbindQuota:       req.UnbindQuota,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.CreateProduct(services.AdminProductCreateInput{
 		AppID:             req.AppID,
@@ -140,19 +156,19 @@ func CreateProduct(c *gin.Context) {
 		Type:              req.Type,
 		Price:             req.Price,
 		OriginalPrice:     req.OriginalPrice,
-		TimeValue:         req.TimeValue,
-		PointsValue:       req.PointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		TimeValue:         contract.TimeValue,
+		PointsValue:       contract.PointsValue,
+		IsPermanent:       contract.IsPermanent,
+		IsUnlimitedPoints: contract.IsUnlimitedPoints,
+		CardUsageType:     contract.CardUsageType,
+		UnbindQuota:       contract.UnbindQuota,
 		Stock:             req.Stock,
 		Status:            req.Status,
 		SortOrder:         req.SortOrder,
 		LimitPerUser:      req.LimitPerUser,
 	})
 	if err != nil {
-		if errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
-			errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
-			errors.Is(err, services.ErrEntitlementKindsConflict) {
+		if isProductCardContractError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -181,6 +197,8 @@ type UpdateProductRequest struct {
 	PointsValue       *int     `json:"points_value"`
 	IsPermanent       *bool    `json:"is_permanent"`
 	IsUnlimitedPoints *bool    `json:"is_unlimited_points"`
+	CardUsageType     *string  `json:"card_usage_type"`
+	UnbindQuota       *int     `json:"unbind_quota"`
 	Stock             *int     `json:"stock"`
 	Status            *string  `json:"status"`
 	SortOrder         *int     `json:"sort_order"`
@@ -209,6 +227,18 @@ func UpdateProduct(c *gin.Context) {
 		return
 	}
 
+	contract, err := prepareProductUpdateContract(product, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req.TimeValue = &contract.TimeValue
+	req.PointsValue = &contract.PointsValue
+	req.IsPermanent = &contract.IsPermanent
+	req.IsUnlimitedPoints = &contract.IsUnlimitedPoints
+	req.CardUsageType = &contract.CardUsageType
+	req.UnbindQuota = &contract.UnbindQuota
+
 	updatedProduct, err := productService.UpdateProduct(product, services.AdminProductUpdateInput{
 		Name:              req.Name,
 		Description:       req.Description,
@@ -219,15 +249,15 @@ func UpdateProduct(c *gin.Context) {
 		PointsValue:       req.PointsValue,
 		IsPermanent:       req.IsPermanent,
 		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		CardUsageType:     req.CardUsageType,
+		UnbindQuota:       req.UnbindQuota,
 		Stock:             req.Stock,
 		Status:            req.Status,
 		SortOrder:         req.SortOrder,
 		LimitPerUser:      req.LimitPerUser,
 	})
 	if err != nil {
-		if errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
-			errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
-			errors.Is(err, services.ErrEntitlementKindsConflict) {
+		if isProductCardContractError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -243,6 +273,47 @@ func UpdateProduct(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, updatedProduct)
+}
+
+func prepareProductUpdateContract(product *models.Product, req UpdateProductRequest) (services.ProductCardContract, error) {
+	contract := services.ProductCardContract{
+		ProductType:       product.Type,
+		CardUsageType:     product.CardUsageType,
+		TimeValue:         product.TimeValue,
+		PointsValue:       product.PointsValue,
+		IsPermanent:       product.IsPermanent,
+		IsUnlimitedPoints: product.IsUnlimitedPoints,
+		UnbindQuota:       product.UnbindQuota,
+	}
+	if req.Type != nil {
+		contract.ProductType = *req.Type
+	}
+	if req.CardUsageType != nil {
+		contract.CardUsageType = *req.CardUsageType
+	}
+	if req.TimeValue != nil {
+		contract.TimeValue = *req.TimeValue
+	}
+	if req.PointsValue != nil {
+		contract.PointsValue = *req.PointsValue
+	}
+	if req.IsPermanent != nil {
+		contract.IsPermanent = *req.IsPermanent
+	}
+	if req.IsUnlimitedPoints != nil {
+		contract.IsUnlimitedPoints = *req.IsUnlimitedPoints
+	}
+	if req.UnbindQuota != nil {
+		contract.UnbindQuota = *req.UnbindQuota
+	}
+	return services.PrepareProductCardContract(contract)
+}
+
+func isProductCardContractError(err error) bool {
+	return errors.Is(err, services.ErrPermanentEntitlementRequiresTimeProduct) ||
+		errors.Is(err, services.ErrUnlimitedPointsEntitlementRequiresPointsProduct) ||
+		errors.Is(err, services.ErrEntitlementKindsConflict) ||
+		errors.Is(err, services.ErrInvalidProductCardContract)
 }
 
 // DeleteProduct 删除商品

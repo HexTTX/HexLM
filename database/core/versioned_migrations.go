@@ -353,6 +353,29 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 30:
+		switch {
+		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column card_usage_type"):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "card_usage_type")
+		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column unbind_quota"):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "unbind_quota")
+		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column card_usage_type"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "card_usage_type")
+		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column unbind_quota"):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "unbind_quota")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column card_usage_type"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "card_usage_type")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column unbind_quota"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "unbind_quota")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column snapshot_status"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
+		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column snapshot_source"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
+		case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "legacy_product_backfill"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
+		case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "manual_review"):
+			return !db.Migrator().HasTable(&models.SupplyOrder{})
+		}
 	case 25:
 		if !db.Migrator().HasTable(&models.Order{}) ||
 			!db.Migrator().HasColumn(&models.Order{}, "order_no") ||

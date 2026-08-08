@@ -208,6 +208,22 @@ func TestFUL023OrderServiceCreateOrderEnforcesPendingInitialStatus(t *testing.T)
 		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
 		require.Zero(t, orderCount)
 	})
+
+	t.Run("allows combo permanent and canonicalizes its time value", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		order := &models.Order{
+			AppID:       "app-combo-contract",
+			ProductType: models.ProductTypeCombo,
+			TimeValue:   120,
+			PointsValue: 64,
+			IsPermanent: true,
+		}
+
+		require.NoError(t, service.CreateOrder(order))
+		require.Zero(t, order.TimeValue)
+		require.Equal(t, 64, order.PointsValue)
+	})
 }
 
 func TestOrderServiceUpdateAndDeleteOrder(t *testing.T) {

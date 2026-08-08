@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -21,11 +22,14 @@ var (
 	ErrSupplyOrderNotDeletable         = errors.New("supply order not deletable")
 	ErrSupplyOrderRetryNotAllowed      = errors.New("supply order retry not allowed")
 	ErrSupplyOrderAgentAppUnauthorized = errors.New("supply order agent app unauthorized")
+	ErrSupplyOrderSnapshotNotReady     = errors.New("supply order snapshot not ready")
+	ErrSupplyOrderSnapshotRepairDenied = errors.New("supply order snapshot repair not allowed")
 )
 
 const (
 	createSupplyOrderMaxAttempts = 5
 	MaxSupplyOrderQuantity       = 1000
+	supplyOrderCancellationNote  = "供货订单已取消并退款"
 )
 
 // ValidateSupplyOrderQuantity validates the permitted quantity for a single supply order.
@@ -183,6 +187,9 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	if err := ValidateSupplyOrderQuantity(input.Quantity); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(input.ProductID) == "" {
+		return nil, ErrSupplyOrderProductUnavailable
+	}
 
 	agent, err := s.FindAgentForUser(input.AgentID, userID)
 	if err != nil {
@@ -192,40 +199,30 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 		return nil, ErrSupplyOrderAgentAppUnauthorized
 	}
 
-	productName := input.ProductName
-	productType := input.ProductType
-	timeValue := 0
-	pointsValue := 0
-	isPermanent := false
-	isUnlimitedPoints := false
-	unitPrice := input.UnitPrice
-	if input.ProductID != "" {
-		product, err := s.FindActiveProductForApp(input.ProductID, input.AppID)
-		if err != nil {
-			return nil, err
-		}
-		if productName == "" {
-			productName = product.Name
-		}
-		if productType == "" {
-			productType = product.Type
-		}
-		isPermanent = product.IsPermanent
-		isUnlimitedPoints = product.IsUnlimitedPoints
-		timeValue = product.TimeValue
-		pointsValue = product.PointsValue
-		if unitPrice == 0 {
-			unitPrice = product.Price * agent.DiscountRate / 100
-		}
-	}
-
-	totalPrice := unitPrice * float64(input.Quantity)
-
 	var order models.SupplyOrder
 	for attempt := 0; attempt < createSupplyOrderMaxAttempts; attempt++ {
 		orderNo := GenerateSupplyOrderNoForService()
 		order = models.SupplyOrder{}
 		err = s.db.Transaction(func(tx *gorm.DB) error {
+			var product models.Product
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("product_id = ? AND app_id = ? AND status = ?", input.ProductID, input.AppID, models.ProductStatusActive).
+				First(&product).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrSupplyOrderProductUnavailable
+				}
+				return err
+			}
+			if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+				return err
+			}
+
+			unitPrice := input.UnitPrice
+			if unitPrice == 0 {
+				unitPrice = product.Price * agent.DiscountRate / 100
+			}
+			totalPrice := unitPrice * float64(input.Quantity)
+
 			result := tx.Model(&models.Agent{}).
 				Where("agent_id = ? AND user_id = ? AND balance >= ?", agent.AgentID, userID, totalPrice).
 				Update("balance", gorm.Expr("balance - ?", totalPrice))
@@ -266,13 +263,17 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 				AppID:             input.AppID,
 				AgentID:           input.AgentID,
 				AgentName:         agent.Name,
-				ProductID:         input.ProductID,
-				ProductName:       productName,
-				ProductType:       productType,
-				TimeValue:         timeValue,
-				PointsValue:       pointsValue,
-				IsPermanent:       isPermanent,
-				IsUnlimitedPoints: isUnlimitedPoints,
+				ProductID:         product.ProductID,
+				ProductName:       product.Name,
+				ProductType:       product.Type,
+				TimeValue:         product.TimeValue,
+				PointsValue:       product.PointsValue,
+				IsPermanent:       product.IsPermanent,
+				IsUnlimitedPoints: product.IsUnlimitedPoints,
+				CardUsageType:     product.CardUsageType,
+				UnbindQuota:       product.UnbindQuota,
+				SnapshotStatus:    models.SupplyOrderSnapshotReady,
+				SnapshotSource:    models.SupplyOrderSnapshotSourceSelf,
 				Quantity:          input.Quantity,
 				UnitPrice:         unitPrice,
 				TotalPrice:        totalPrice,
@@ -298,10 +299,34 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 		return nil, err
 	}
 
-	cards := make([]string, order.Quantity)
+	var cards []string
+	var processedOrder models.SupplyOrder
 	processErr := s.db.Transaction(func(tx *gorm.DB) error {
+		query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, order.UserID)
+		if order.ID != 0 {
+			query = query.Where(supplyOrderIDPredicate, order.ID)
+		}
+		if err := query.First(&processedOrder).Error; err != nil {
+			return err
+		}
+		if processedOrder.Status != models.SupplyOrderStatusPending {
+			return ErrSupplyOrderNotPending
+		}
+		if processedOrder.SnapshotStatus != models.SupplyOrderSnapshotReady {
+			return ErrSupplyOrderSnapshotNotReady
+		}
+		if err := ValidateSupplyOrderQuantity(processedOrder.Quantity); err != nil {
+			return err
+		}
+		if len(cardCodes) != processedOrder.Quantity {
+			return ErrSupplyOrderQuantityExceeded
+		}
+		if err := ValidateProductCardContract(ProductCardContractFromSupplyOrder(&processedOrder)); err != nil {
+			return err
+		}
+
 		claim := tx.Model(&models.SupplyOrder{}).
-			Where(supplyOrderIDPredicate+" AND order_id = ? AND status = ?", order.ID, order.OrderNo, models.SupplyOrderStatusPending).
+			Where(supplyOrderIDPredicate+" AND order_id = ? AND status = ? AND snapshot_status = ?", processedOrder.ID, processedOrder.OrderNo, models.SupplyOrderStatusPending, models.SupplyOrderSnapshotReady).
 			Update("status", models.SupplyOrderStatusProcessing)
 		if claim.Error != nil {
 			return claim.Error
@@ -310,32 +335,25 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			return ErrSupplyOrderNotPending
 		}
 
-		timeValue := order.TimeValue
-		pointsValue := order.PointsValue
-		if order.ProductID != "" && timeValue == 0 && pointsValue == 0 && !order.IsPermanent && !order.IsUnlimitedPoints {
-			var product models.Product
-			if err := tx.Where("product_id = ?", order.ProductID).First(&product).Error; err == nil {
-				timeValue = product.TimeValue
-				pointsValue = product.PointsValue
-			}
-		}
-
-		cardModels := make([]models.Card, order.Quantity)
-		for i := 0; i < order.Quantity; i++ {
+		cards = make([]string, processedOrder.Quantity)
+		cardModels := make([]models.Card, processedOrder.Quantity)
+		for i := 0; i < processedOrder.Quantity; i++ {
 			code := cardCodes[i]
 			cards[i] = code
 			cardModels[i] = models.Card{
-				AppID:             order.AppID,
-				AgentID:           order.AgentID,
+				AppID:             processedOrder.AppID,
+				AgentID:           processedOrder.AgentID,
 				Code:              code,
-				Type:              order.ProductType,
-				TimeValue:         timeValue,
-				PointsValue:       pointsValue,
-				IsPermanent:       order.IsPermanent,
-				IsUnlimitedPoints: order.IsUnlimitedPoints,
+				Type:              processedOrder.ProductType,
+				UsageType:         processedOrder.CardUsageType,
+				TimeValue:         processedOrder.TimeValue,
+				PointsValue:       processedOrder.PointsValue,
+				IsPermanent:       processedOrder.IsPermanent,
+				IsUnlimitedPoints: processedOrder.IsUnlimitedPoints,
+				UnbindQuota:       processedOrder.UnbindQuota,
 				Status:            models.CardStatusUnused,
-				BatchNo:           order.OrderNo,
-				Remark:            fmt.Sprintf("代理商供货: %s", order.AgentName),
+				BatchNo:           processedOrder.OrderNo,
+				Remark:            fmt.Sprintf("代理商供货: %s", processedOrder.AgentName),
 			}
 		}
 
@@ -343,19 +361,19 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			return err
 		}
 
-		auditRecords := make([]models.AgentAuditRecord, order.Quantity)
+		auditRecords := make([]models.AgentAuditRecord, processedOrder.Quantity)
 		for i, card := range cardModels {
 			auditRecords[i] = models.AgentAuditRecord{
 				RecordID:      uuid.New().String(),
-				UserID:        order.UserID,
+				UserID:        processedOrder.UserID,
 				CardID:        card.CardID,
 				CardCode:      card.Code,
-				AppID:         order.AppID,
-				AgentID:       order.AgentID,
-				AgentName:     order.AgentName,
-				ProductName:   order.ProductName,
-				SupplyOrderID: fmt.Sprintf("%d", order.ID),
-				SupplyOrder:   order.OrderNo,
+				AppID:         processedOrder.AppID,
+				AgentID:       processedOrder.AgentID,
+				AgentName:     processedOrder.AgentName,
+				ProductName:   processedOrder.ProductName,
+				SupplyOrderID: fmt.Sprintf("%d", processedOrder.ID),
+				SupplyOrder:   processedOrder.OrderNo,
 				FetchTime:     now,
 				Status:        models.AuditRecordStatusUnused,
 			}
@@ -364,16 +382,22 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 			return err
 		}
 
-		if err := tx.Model(order).Updates(map[string]interface{}{
-			"status":       models.SupplyOrderStatusCompleted,
-			"cards":        models.StringArray(cards),
-			"completed_at": now,
-		}).Error; err != nil {
-			return err
+		complete := tx.Model(&models.SupplyOrder{}).
+			Where(supplyOrderIDPredicate+" AND status = ?", processedOrder.ID, models.SupplyOrderStatusProcessing).
+			Updates(map[string]interface{}{
+				"status":       models.SupplyOrderStatusCompleted,
+				"cards":        models.StringArray(cards),
+				"completed_at": now,
+			})
+		if complete.Error != nil {
+			return complete.Error
+		}
+		if complete.RowsAffected == 0 {
+			return ErrSupplyOrderNotPending
 		}
 
-		if err := tx.Model(&models.Agent{}).Where("agent_id = ?", order.AgentID).Updates(map[string]interface{}{
-			"total_sales":  gorm.Expr("total_sales + ?", order.TotalPrice),
+		if err := tx.Model(&models.Agent{}).Where("agent_id = ?", processedOrder.AgentID).Updates(map[string]interface{}{
+			"total_sales":  gorm.Expr("total_sales + ?", processedOrder.TotalPrice),
 			"total_orders": gorm.Expr("total_orders + 1"),
 			"last_active":  now,
 		}).Error; err != nil {
@@ -383,19 +407,30 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 		return nil
 	})
 	if processErr != nil {
-		if !errors.Is(processErr, ErrSupplyOrderNotPending) {
-			_ = s.db.Model(order).Updates(map[string]interface{}{
-				"status":       models.SupplyOrderStatusFailed,
-				"admin_remark": "生成卡密失败",
-			}).Error
+		if !errors.Is(processErr, ErrSupplyOrderNotPending) && !isSupplyOrderSnapshotError(processErr) {
+			_ = s.db.Model(&models.SupplyOrder{}).
+				Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, order.UserID, models.SupplyOrderStatusPending).
+				Updates(map[string]interface{}{
+					"status":       models.SupplyOrderStatusFailed,
+					"admin_remark": "生成卡密失败",
+				}).Error
 		}
 		return nil, processErr
 	}
 
-	order.Status = models.SupplyOrderStatusCompleted
-	order.Cards = models.StringArray(cards)
-	order.CompletedAt = &now
+	processedOrder.Status = models.SupplyOrderStatusCompleted
+	processedOrder.Cards = models.StringArray(cards)
+	processedOrder.CompletedAt = &now
+	*order = processedOrder
 	return cards, nil
+}
+
+func isSupplyOrderSnapshotError(err error) bool {
+	return errors.Is(err, ErrSupplyOrderSnapshotNotReady) ||
+		errors.Is(err, ErrInvalidProductCardContract) ||
+		errors.Is(err, ErrEntitlementKindsConflict) ||
+		errors.Is(err, ErrPermanentEntitlementRequiresTimeProduct) ||
+		errors.Is(err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
 }
 
 func IsDuplicateSupplyOrderNoError(err error) bool {
@@ -420,33 +455,75 @@ func (s *AdminSupplyOrderService) CancelSupplyOrder(order *models.SupplyOrder, u
 }
 
 func cancelSupplyOrderInTransaction(tx *gorm.DB, order *models.SupplyOrder, userID string) error {
-	if err := claimSupplyOrderCancellation(tx, order, userID); err != nil {
-		return err
-	}
-
-	updatedAgent, err := refundSupplyOrderBalance(tx, order)
+	cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
 	if err != nil {
 		return err
 	}
-
-	return writeSupplyOrderCancellationLog(tx, order, userID, updatedAgent)
-}
-
-func claimSupplyOrderCancellation(tx *gorm.DB, order *models.SupplyOrder, userID string) error {
-	claimQuery := tx.Model(&models.SupplyOrder{}).
-		Where("order_id = ? AND user_id = ? AND status = ?", order.OrderNo, userID, models.SupplyOrderStatusPending)
-	if order.ID != 0 {
-		claimQuery = claimQuery.Where(supplyOrderIDPredicate, order.ID)
+	if cancelled {
+		order.Status = models.SupplyOrderStatusFailed
+		return nil
 	}
 
-	claim := claimQuery.Update("status", models.SupplyOrderStatusFailed)
+	var current models.SupplyOrder
+	query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, userID)
+	if order.ID != 0 {
+		query = query.Where(supplyOrderIDPredicate, order.ID)
+	}
+	if err := query.First(&current).Error; err != nil {
+		return err
+	}
+
+	claimQuery := tx.Model(&models.SupplyOrder{}).Where(supplyOrderIDPredicate+" AND user_id = ?", current.ID, userID)
+	switch {
+	case current.Status == models.SupplyOrderStatusPending:
+		claimQuery = claimQuery.Where("status = ?", models.SupplyOrderStatusPending)
+	case current.Status == models.SupplyOrderStatusFailed && current.SnapshotStatus == models.SupplyOrderSnapshotManualReview:
+		claimQuery = claimQuery.Where("status = ? AND snapshot_status = ? AND COALESCE(admin_remark, '') <> ?", models.SupplyOrderStatusFailed, models.SupplyOrderSnapshotManualReview, supplyOrderCancellationNote)
+	default:
+		return ErrSupplyOrderNotPending
+	}
+
+	claim := claimQuery.Updates(map[string]interface{}{
+		"status":       models.SupplyOrderStatusFailed,
+		"admin_remark": supplyOrderCancellationNote,
+	})
 	if claim.Error != nil {
 		return claim.Error
 	}
 	if claim.RowsAffected == 0 {
+		cancelled, err := hasSupplyOrderCancellationLog(tx, current.OrderNo)
+		if err != nil {
+			return err
+		}
+		if cancelled {
+			order.Status = models.SupplyOrderStatusFailed
+			return nil
+		}
 		return ErrSupplyOrderNotPending
 	}
+
+	updatedAgent, err := refundSupplyOrderBalance(tx, &current)
+	if err != nil {
+		return err
+	}
+
+	if err := writeSupplyOrderCancellationLog(tx, &current, userID, updatedAgent); err != nil {
+		return err
+	}
+	current.Status = models.SupplyOrderStatusFailed
+	current.AdminRemark = supplyOrderCancellationNote
+	*order = current
 	return nil
+}
+
+func hasSupplyOrderCancellationLog(tx *gorm.DB, orderNo string) (bool, error) {
+	var count int64
+	if err := tx.Model(&models.BalanceLog{}).
+		Where("related_type = ? AND related_id = ? AND type = ?", "supply_order_cancel", orderNo, models.BalanceLogTypeCompensate).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 func refundSupplyOrderBalance(tx *gorm.DB, order *models.SupplyOrder) (*models.Agent, error) {
@@ -493,6 +570,14 @@ func writeSupplyOrderCancellationLog(tx *gorm.DB, order *models.SupplyOrder, use
 
 // DeleteSupplyOrder 删除供货订单。
 func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) error {
+	if order == nil || order.SnapshotStatus == models.SupplyOrderSnapshotManualReview || order.TotalPrice != 0 || order.ProductID != "" {
+		return ErrSupplyOrderNotDeletable
+	}
+	if cancelled, err := hasSupplyOrderCancellationLog(s.db, order.OrderNo); err != nil {
+		return err
+	} else if cancelled {
+		return ErrSupplyOrderNotDeletable
+	}
 	deleteQuery := s.db.Model(&models.SupplyOrder{}).
 		Where("order_id = ? AND status IN ?", order.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed})
 	if order.ID != 0 {
@@ -508,21 +593,103 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 	return nil
 }
 
+// RepairSupplyOrderSnapshot freezes a valid same-application product onto a manual-review order.
+func (s *AdminSupplyOrderService) RepairSupplyOrderSnapshot(order *models.SupplyOrder, userID, productID string) (*models.SupplyOrder, error) {
+	var repaired models.SupplyOrder
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, userID)
+		if order.ID != 0 {
+			query = query.Where(supplyOrderIDPredicate, order.ID)
+		}
+		if err := query.First(&repaired).Error; err != nil {
+			return err
+		}
+		if repaired.SnapshotStatus != models.SupplyOrderSnapshotManualReview ||
+			(repaired.Status != models.SupplyOrderStatusPending && repaired.Status != models.SupplyOrderStatusFailed) {
+			return ErrSupplyOrderSnapshotRepairDenied
+		}
+
+		cancelled, err := hasSupplyOrderCancellationLog(tx, repaired.OrderNo)
+		if err != nil {
+			return err
+		}
+		if cancelled {
+			return ErrSupplyOrderSnapshotRepairDenied
+		}
+
+		var product models.Product
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("product_id = ? AND app_id = ? AND status = ?", productID, repaired.AppID, models.ProductStatusActive).
+			First(&product).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSupplyOrderProductUnavailable
+			}
+			return err
+		}
+		if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+			return err
+		}
+
+		updates := map[string]interface{}{
+			"product_id":          product.ProductID,
+			"product_name":        product.Name,
+			"product_type":        product.Type,
+			"time_value":          product.TimeValue,
+			"points_value":        product.PointsValue,
+			"is_permanent":        product.IsPermanent,
+			"is_unlimited_points": product.IsUnlimitedPoints,
+			"card_usage_type":     product.CardUsageType,
+			"unbind_quota":        product.UnbindQuota,
+			"snapshot_status":     models.SupplyOrderSnapshotReady,
+			"snapshot_source":     models.SupplyOrderSnapshotSourceAdminProduct,
+			"admin_remark":        "",
+		}
+		result := tx.Model(&models.SupplyOrder{}).
+			Where(supplyOrderIDPredicate+" AND user_id = ? AND snapshot_status = ? AND status IN ?", repaired.ID, userID, models.SupplyOrderSnapshotManualReview, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrSupplyOrderSnapshotRepairDenied
+		}
+		return tx.Where(supplyOrderIDPredicate, repaired.ID).First(&repaired).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	*order = repaired
+	return &repaired, nil
+}
+
 // RetrySupplyOrder 将失败供货订单重置为待处理。
 func (s *AdminSupplyOrderService) RetrySupplyOrder(order *models.SupplyOrder) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		var cancellationCount int64
-		if err := tx.Model(&models.BalanceLog{}).
-			Where("related_type = ? AND related_id = ? AND type = ?", "supply_order_cancel", order.OrderNo, models.BalanceLogTypeCompensate).
-			Count(&cancellationCount).Error; err != nil {
+		cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
+		if err != nil {
 			return err
 		}
-		if cancellationCount > 0 {
+		if cancelled {
 			return ErrSupplyOrderRetryNotAllowed
 		}
 
+		var current models.SupplyOrder
+		query := tx.Where("order_id = ?", order.OrderNo)
+		if order.ID != 0 {
+			query = query.Where(supplyOrderIDPredicate, order.ID)
+		}
+		if err := query.First(&current).Error; err != nil {
+			return err
+		}
+		if current.Status != models.SupplyOrderStatusFailed || current.SnapshotStatus != models.SupplyOrderSnapshotReady {
+			return ErrSupplyOrderRetryNotAllowed
+		}
+		if err := ValidateProductCardContract(ProductCardContractFromSupplyOrder(&current)); err != nil {
+			return err
+		}
+
 		retryQuery := tx.Model(&models.SupplyOrder{}).
-			Where("order_id = ? AND status = ?", order.OrderNo, models.SupplyOrderStatusFailed)
+			Where("order_id = ? AND status = ? AND snapshot_status = ?", order.OrderNo, models.SupplyOrderStatusFailed, models.SupplyOrderSnapshotReady)
 		if order.ID != 0 {
 			retryQuery = retryQuery.Where(supplyOrderIDPredicate, order.ID)
 		}
@@ -533,6 +700,7 @@ func (s *AdminSupplyOrderService) RetrySupplyOrder(order *models.SupplyOrder) er
 		if result.RowsAffected == 0 {
 			return ErrSupplyOrderRetryNotAllowed
 		}
+		order.Status = models.SupplyOrderStatusPending
 		return nil
 	})
 }

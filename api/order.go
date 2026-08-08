@@ -195,6 +195,8 @@ type CreateOrderRequest struct {
 	PointsValue       int     `json:"points_value"`
 	IsPermanent       bool    `json:"is_permanent"`
 	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
+	CardUsageType     string  `json:"card_usage_type"`
+	UnbindQuota       int     `json:"unbind_quota"`
 	Quantity          float64 `json:"quantity"`
 	UnitPrice         float64 `json:"unit_price"`
 	TotalAmount       float64 `json:"total_amount"`
@@ -241,36 +243,44 @@ func CreateOrder(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品失败，请稍后再试"})
 			return
 		}
-		if req.ProductName == "" {
-			req.ProductName = product.Name
+		if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效"})
+			return
 		}
-		if req.ProductType == "" {
-			req.ProductType = product.Type
-		}
-		if req.TimeValue == 0 {
-			req.TimeValue = product.TimeValue
-		}
-		if req.PointsValue == 0 {
-			req.PointsValue = product.PointsValue
-		}
+		// 指定商品后，制卡相关字段全部使用当前商品快照，拒绝客户端混入权益。
+		req.ProductName = product.Name
+		req.ProductType = product.Type
+		req.TimeValue = product.TimeValue
+		req.PointsValue = product.PointsValue
 		req.IsPermanent = product.IsPermanent
 		req.IsUnlimitedPoints = product.IsUnlimitedPoints
-		if product.IsPermanent || product.IsUnlimitedPoints {
-			// 特殊权益必须完整使用商品快照，不能被手工订单请求改写为有限权益。
-			req.ProductName = product.Name
-			req.ProductType = product.Type
-			req.TimeValue = product.TimeValue
-			req.PointsValue = product.PointsValue
-		}
+		req.CardUsageType = product.CardUsageType
+		req.UnbindQuota = product.UnbindQuota
 		if req.UnitPrice == 0 {
 			req.UnitPrice = product.Price
 		}
 	}
 
-	if req.TimeValue, req.PointsValue, err = services.NormalizeProductEntitlements(req.ProductType, req.IsPermanent, req.IsUnlimitedPoints, req.TimeValue, req.PointsValue); err != nil {
+	contractOrder := &models.Order{
+		ProductType:       req.ProductType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		CardUsageType:     req.CardUsageType,
+		UnbindQuota:       req.UnbindQuota,
+	}
+	if err := services.PrepareOrderCardContract(contractOrder); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	req.ProductType = contractOrder.ProductType
+	req.TimeValue = contractOrder.TimeValue
+	req.PointsValue = contractOrder.PointsValue
+	req.IsPermanent = contractOrder.IsPermanent
+	req.IsUnlimitedPoints = contractOrder.IsUnlimitedPoints
+	req.CardUsageType = contractOrder.CardUsageType
+	req.UnbindQuota = contractOrder.UnbindQuota
 
 	// 如果指定了用户 ID，获取用户名
 	if req.UserID != "" {
@@ -318,6 +328,8 @@ func CreateOrder(c *gin.Context) {
 		PointsValue:       req.PointsValue,
 		IsPermanent:       req.IsPermanent,
 		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		CardUsageType:     req.CardUsageType,
+		UnbindQuota:       req.UnbindQuota,
 		Quantity:          quantity,
 		UnitPrice:         req.UnitPrice,
 		TotalAmount:       totalAmount,

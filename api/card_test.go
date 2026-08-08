@@ -32,7 +32,7 @@ func setupCardAPITestEnv(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Card{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Card{}, &models.OperationLog{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -96,6 +96,126 @@ func TestUpdateCardAPIUpdatesUnusedCard(t *testing.T) {
 	require.Equal(t, 2, stored.UnbindQuota)
 	require.Equal(t, "manual update", stored.Remark)
 	require.NotNil(t, stored.ExpiresAt)
+}
+
+func TestGenerateCardsAPIValidatesUnbindContract(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-unbind-generate", UserID: "owner-card", Name: "Owned App"}).Error)
+
+	oldGenerate := generateAdminCardCode
+	generateAdminCardCode = func(string) (string, error) { return "UNBIND-GENERATED", nil }
+	t.Cleanup(func() { generateAdminCardCode = oldGenerate })
+
+	invalid := invokeJSONHandler(t, GenerateCards, http.MethodPost, "/api/v1/license/cards/generate", map[string]any{
+		"app_id":       "app-card-unbind-generate",
+		"type":         models.ProductTypeUnbind,
+		"usage_type":   models.CardUsageUnbind,
+		"unbind_quota": 0,
+		"count":        1,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+
+	valid := invokeJSONHandler(t, GenerateCards, http.MethodPost, "/api/v1/license/cards/generate", map[string]any{
+		"app_id":       "app-card-unbind-generate",
+		"type":         models.ProductTypeUnbind,
+		"usage_type":   models.CardUsageUnbind,
+		"unbind_quota": 2,
+		"count":        1,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusOK, valid.Code)
+
+	var card models.Card
+	require.NoError(t, db.Where("code = ?", "UNBIND-GENERATED").First(&card).Error)
+	require.Equal(t, models.CardUsageUnbind, card.UsageType)
+	require.Equal(t, models.ProductTypeUnbind, card.Type)
+	require.Equal(t, 2, card.UnbindQuota)
+	require.Zero(t, card.TimeValue)
+	require.Zero(t, card.PointsValue)
+}
+
+func TestCreateAndUpdateCardAPISupportUnbindContract(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-unbind", UserID: "owner-card", Name: "Owned App"}).Error)
+
+	created := invokeJSONHandler(t, CreateCard, http.MethodPost, "/api/v1/license/cards", map[string]any{
+		"app_id":       "app-card-unbind",
+		"code":         "UNBIND-MANUAL",
+		"type":         models.ProductTypeUnbind,
+		"usage_type":   models.CardUsageUnbind,
+		"unbind_quota": 3,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusOK, created.Code)
+
+	legacy := models.Card{CardID: "card-to-unbind", AppID: "app-card-unbind", Code: "LEGACY-TO-UNBIND", Type: "month", UsageType: models.CardUsageLogin, TimeValue: 43200, Status: models.CardStatusUnused}
+	require.NoError(t, db.Create(&legacy).Error)
+	updated := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/"+legacy.CardID, map[string]any{
+		"type":                models.ProductTypeUnbind,
+		"usage_type":          models.CardUsageUnbind,
+		"time_value":          0,
+		"points_value":        0,
+		"unbind_quota":        4,
+		"is_permanent":        false,
+		"is_unlimited_points": false,
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: legacy.CardID}))
+	require.Equal(t, http.StatusOK, updated.Code)
+
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", legacy.CardID).First(&stored).Error)
+	require.Equal(t, models.CardUsageUnbind, stored.UsageType)
+	require.Equal(t, 4, stored.UnbindQuota)
+	require.Zero(t, stored.TimeValue)
+
+	rejected := invokeJSONHandler(t, UpdateCard, http.MethodPut, "/api/v1/license/cards/"+legacy.CardID, map[string]any{
+		"unbind_quota": 0,
+	}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: legacy.CardID}))
+	require.Equal(t, http.StatusBadRequest, rejected.Code)
+}
+
+func TestCreateCardAPISupportComboPermanentEntitlement(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-combo", UserID: "owner-card", Name: "Combo App"}).Error)
+
+	permanent := invokeJSONHandler(t, CreateCard, http.MethodPost, "/api/v1/license/cards", map[string]any{
+		"app_id":       "app-card-combo",
+		"code":         "COMBO-PERMANENT",
+		"type":         models.ProductTypeCombo,
+		"usage_type":   models.CardUsageLogin,
+		"is_permanent": true,
+		"points_value": 512,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusOK, permanent.Code)
+
+	oldGenerate := generateAdminCardCode
+	generateAdminCardCode = func(string) (string, error) { return "COMBO-UNLIMITED", nil }
+	t.Cleanup(func() { generateAdminCardCode = oldGenerate })
+	unlimited := invokeJSONHandler(t, GenerateCards, http.MethodPost, "/api/v1/license/cards/generate", map[string]any{
+		"app_id":              "app-card-combo",
+		"type":                models.ProductTypeCombo,
+		"usage_type":          models.CardUsageRecharge,
+		"time_value":          1440,
+		"is_unlimited_points": true,
+		"count":               1,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusOK, unlimited.Code)
+
+	invalid := invokeJSONHandler(t, CreateCard, http.MethodPost, "/api/v1/license/cards", map[string]any{
+		"app_id":              "app-card-combo",
+		"code":                "COMBO-BOTH",
+		"type":                models.ProductTypeCombo,
+		"is_permanent":        true,
+		"is_unlimited_points": true,
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+
+	var cards []models.Card
+	require.NoError(t, db.Where("app_id = ?", "app-card-combo").Order("code").Find(&cards).Error)
+	require.Len(t, cards, 2)
+	require.True(t, cards[0].IsPermanent)
+	require.Zero(t, cards[0].TimeValue)
+	require.Equal(t, 512, cards[0].PointsValue)
+	require.True(t, cards[1].IsUnlimitedPoints)
+	require.Equal(t, 1440, cards[1].TimeValue)
+	require.Zero(t, cards[1].PointsValue)
 }
 
 func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {

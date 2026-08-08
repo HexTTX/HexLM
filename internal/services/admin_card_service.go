@@ -165,6 +165,20 @@ func (s *AdminCardService) CreateCards(cards []models.Card) error {
 	if len(cards) == 0 {
 		return nil
 	}
+	for i := range cards {
+		contract, err := PrepareCardEntitlementContract(cardUsageContractFromCard(&cards[i]))
+		if err != nil {
+			return err
+		}
+		cards[i].UsageType = contract.UsageType
+		if IsModernProductCardType(cards[i].Type) {
+			cards[i].TimeValue = contract.TimeValue
+			cards[i].PointsValue = contract.PointsValue
+			cards[i].IsPermanent = contract.IsPermanent
+			cards[i].IsUnlimitedPoints = contract.IsUnlimitedPoints
+			cards[i].UnbindQuota = contract.UnbindQuota
+		}
+	}
 	return s.db.CreateInBatches(cards, 100).Error
 }
 
@@ -269,6 +283,18 @@ func (s *AdminCardService) CardCodeExists(code string) (bool, error) {
 
 // CreateCard 创建单张卡密。
 func (s *AdminCardService) CreateCard(card *models.Card) error {
+	contract, err := PrepareCardEntitlementContract(cardUsageContractFromCard(card))
+	if err != nil {
+		return err
+	}
+	card.UsageType = contract.UsageType
+	if IsModernProductCardType(card.Type) {
+		card.TimeValue = contract.TimeValue
+		card.PointsValue = contract.PointsValue
+		card.IsPermanent = contract.IsPermanent
+		card.IsUnlimitedPoints = contract.IsUnlimitedPoints
+		card.UnbindQuota = contract.UnbindQuota
+	}
 	return s.db.Create(card).Error
 }
 
@@ -276,6 +302,22 @@ func (s *AdminCardService) CreateCard(card *models.Card) error {
 func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]interface{}) error {
 	if len(updates) == 0 {
 		return nil
+	}
+	next := *card
+	applyCardUsageUpdates(&next, updates)
+	contract, err := PrepareCardEntitlementContract(cardUsageContractFromCard(&next))
+	if err != nil {
+		return err
+	}
+	if next.UsageType == "" {
+		updates["usage_type"] = contract.UsageType
+	}
+	if IsModernProductCardType(next.Type) {
+		updates["time_value"] = contract.TimeValue
+		updates["points_value"] = contract.PointsValue
+		updates["is_permanent"] = contract.IsPermanent
+		updates["is_unlimited_points"] = contract.IsUnlimitedPoints
+		updates["unbind_quota"] = contract.UnbindQuota
 	}
 	oldCode := card.Code
 	if err := s.db.Model(card).Updates(updates).Error; err != nil {
@@ -287,6 +329,30 @@ func (s *AdminCardService) UpdateCard(card *models.Card, updates map[string]inte
 	invalidateClientQueryCardCache(card.AppID, oldCode)
 	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return nil
+}
+
+func applyCardUsageUpdates(card *models.Card, updates map[string]interface{}) {
+	if value, ok := updates["type"].(string); ok {
+		card.Type = value
+	}
+	if value, ok := updates["usage_type"].(string); ok {
+		card.UsageType = value
+	}
+	if value, ok := updates["time_value"].(int); ok {
+		card.TimeValue = value
+	}
+	if value, ok := updates["points_value"].(int); ok {
+		card.PointsValue = value
+	}
+	if value, ok := updates["is_permanent"].(bool); ok {
+		card.IsPermanent = value
+	}
+	if value, ok := updates["is_unlimited_points"].(bool); ok {
+		card.IsUnlimitedPoints = value
+	}
+	if value, ok := updates["unbind_quota"].(int); ok {
+		card.UnbindQuota = value
+	}
 }
 
 // GetCardsByIDs 读取卡密集合。
