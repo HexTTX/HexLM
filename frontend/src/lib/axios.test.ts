@@ -144,10 +144,10 @@ describe('api response errors', () => {
     )
   })
 
-  it('rejects concurrent request interceptors when an expiring token refresh fails', async () => {
+  it('rejects concurrent request interceptors without logging out when the backend is unreachable', async () => {
     mockStore.token = 'expired-token'
     mockStore.tokenExpiresAt = Date.now()
-    mockAxiosInstance.post.mockRejectedValue(new Error('refresh failed'))
+    mockAxiosInstance.post.mockRejectedValue(new Error('network down'))
 
     const redirectHandler = vi.fn()
     await import('./axios').then(mod => mod.setAuthRedirectHandler(redirectHandler))
@@ -158,9 +158,9 @@ describe('api response errors', () => {
     const leadingRequest = requestInterceptor({ headers: {}, method: 'get' })
     const waitingRequest = requestInterceptor({ headers: {}, method: 'get' })
     const expectedError = {
-      status: 401,
-      code: 'TOKEN_REFRESH_FAILED',
-      message: '登录已过期，请重新登录',
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: '网络错误，请检查连接',
     }
 
     await expect(Promise.all([
@@ -170,13 +170,41 @@ describe('api response errors', () => {
       { status: 'rejected', reason: expectedError },
       { status: 'rejected', reason: expectedError },
     ])
+    // 后端不可达不是认证失败：保留登录态，不登出、不跳转。
+    expect(mockLogout).not.toHaveBeenCalled()
+    expect(redirectHandler).not.toHaveBeenCalled()
+  })
+
+  it('logs out and redirects when the expiring token refresh fails with an auth error', async () => {
+    mockStore.token = 'expired-token'
+    mockStore.tokenExpiresAt = Date.now()
+    mockAxiosInstance.post.mockRejectedValue({
+      message: 'Request failed with status code 401',
+      response: { status: 401, data: { error: 'token expired' } },
+      config: {},
+    })
+
+    const redirectHandler = vi.fn()
+    await import('./axios').then(mod => mod.setAuthRedirectHandler(redirectHandler))
+    const requestInterceptorCalls = mockAxiosInstance.interceptors.request.use.mock.calls
+    const requestInterceptor = requestInterceptorCalls[requestInterceptorCalls.length - 1]?.[0]
+    if (!requestInterceptor) throw new Error('API request interceptor was not registered')
+
+    const expectedError = {
+      status: 401,
+      code: 'TOKEN_REFRESH_FAILED',
+      message: '登录已过期，请重新登录',
+    }
+
+    await expect(settleWithin(requestInterceptor({ headers: {}, method: 'get' })))
+      .resolves.toEqual({ status: 'rejected', reason: expectedError })
     expect(mockLogout).toHaveBeenCalledTimes(1)
     expect(redirectHandler).toHaveBeenCalledTimes(1)
   })
 
-  it('rejects concurrent 401 recoveries when the shared refresh fails', async () => {
+  it('rejects concurrent 401 recoveries without logging out when the backend is unreachable', async () => {
     mockStore.token = 'expired-token'
-    mockAxiosInstance.post.mockRejectedValue(new Error('refresh failed'))
+    mockAxiosInstance.post.mockRejectedValue(new Error('network down'))
 
     const redirectHandler = vi.fn()
     await import('./axios').then(mod => mod.setAuthRedirectHandler(redirectHandler))
@@ -191,9 +219,9 @@ describe('api response errors', () => {
     const leadingRecovery = responseInterceptor(requestError())
     const waitingRecovery = responseInterceptor(requestError())
     const expectedError = {
-      status: 401,
-      code: 'TOKEN_REFRESH_FAILED',
-      message: '登录已过期，请重新登录',
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: '网络错误，请检查连接',
     }
 
     await expect(Promise.all([
@@ -203,8 +231,36 @@ describe('api response errors', () => {
       { status: 'rejected', reason: expectedError },
       { status: 'rejected', reason: expectedError },
     ])
-    expect(mockLogout).toHaveBeenCalledTimes(1)
-    expect(redirectHandler).toHaveBeenCalledTimes(1)
+    // 后端不可达不是认证失败：保留登录态，不登出、不跳转。
+    expect(mockLogout).not.toHaveBeenCalled()
+    expect(redirectHandler).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session when session restore fails due to a network error', async () => {
+    mockAxiosInstance.post.mockRejectedValue(new Error('network down'))
+
+    const mod = await import('./axios')
+
+    await expect(mod.restoreAuthSession()).resolves.toBe(false)
+    expect(mockLogout).not.toHaveBeenCalled()
+  })
+
+  it('treats network failures and 5xx responses as backend down for pingBackend', async () => {
+    mockAxiosInstance.get.mockRejectedValueOnce(new Error('network down'))
+    const mod = await import('./axios')
+
+    // 网络层失败 → 不可达
+    await expect(mod.pingBackend()).resolves.toBe(false)
+
+    // 经反向代理 / 开发代理，后端不可达表现为 5xx → 不可达
+    mockAxiosInstance.get.mockRejectedValueOnce({ response: { status: 500, data: {} } })
+    await expect(mod.pingBackend()).resolves.toBe(false)
+    mockAxiosInstance.get.mockRejectedValueOnce({ response: { status: 502, data: {} } })
+    await expect(mod.pingBackend()).resolves.toBe(false)
+
+    // 后端有明确响应（4xx）→ 在线
+    mockAxiosInstance.get.mockRejectedValueOnce({ response: { status: 404, data: {} } })
+    await expect(mod.pingBackend()).resolves.toBe(true)
   })
 
   it('replays each concurrent 401 recovery once after a shared refresh succeeds', async () => {

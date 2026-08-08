@@ -1,6 +1,8 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useUserStore, type UserInfo } from '@/stores/user';
 import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';
+import { useToast } from '@/composables/useToast';
+import { backendDown } from '@/lib/backendHealth';
 
 // ==================== API 错误类型 ====================
 
@@ -89,6 +91,43 @@ function getResponseMessage(error: AxiosError<{ error?: string; message?: string
   return error.response?.data?.error || error.response?.data?.message || '';
 }
 
+// ==================== 网络错误统一提示 ====================
+
+const toast = useToast();
+
+let lastNetworkToastAt = 0;
+const NETWORK_TOAST_THROTTLE_MS = 3000;
+
+// 网络层失败（后端不可达 / 超时）时给用户统一反馈。节流避免并发请求
+// 同时失败弹出多个 toast；全局横幅已呈现连接中断时不再重复打扰。
+function notifyNetworkError(error: ApiError): void {
+  if (backendDown.value) return;
+  const now = Date.now();
+  if (now - lastNetworkToastAt < NETWORK_TOAST_THROTTLE_MS) return;
+  lastNetworkToastAt = now;
+  const message = error.code === 'TIMEOUT' ? '请求超时，请检查网络' : '网络错误，请检查连接';
+  toast.error(message, 3000);
+}
+
+function isNetworkError(error: ApiError): boolean {
+  return error.status === 0;
+}
+
+// 后端连通性探测实现：网络层失败（无响应 / 超时）或 5xx 响应视为不可达。
+// 5xx 之所以也算不可达，是因为经反向代理（生产 nginx / 开发 vite proxy）访问
+// 时，后端宕机会表现为 5xx（如 500/502/504）而不是网络错误；后端返回 4xx
+// 则说明服务在线（只是该路径有问题）。注入 lib/backendHealth 的轮询调度。
+export async function pingBackend(): Promise<boolean> {
+  try {
+    await publicApi.get('/ping');
+    return true;
+  } catch (error) {
+    const apiError = createApiErrorFromAxios(error);
+    if (apiError.status === 0) return false;
+    return apiError.status < 500;
+  }
+}
+
 function isInactiveAgentAuthError(error: AxiosError<{ error?: string; message?: string }>): boolean {
   if (error.response?.status !== 403) return false;
   const message = getResponseMessage(error);
@@ -129,9 +168,15 @@ async function refreshToken(): Promise<{ token: string; expiresIn: number }> {
     
     // 更新 Token 和过期时间
     userStore.updateAccessToken(newToken, expiresIn);
-    
+
     return { token: newToken, expiresIn };
   } catch (error) {
+    const apiError = createApiErrorFromAxios(error);
+    // 后端不可达（网络层失败）不是认证失败：保留登录态，不登出、不跳转，
+    // 由全局连接检测横幅呈现当前状态；后端恢复后下一次刷新可自动成功。
+    if (isNetworkError(apiError)) {
+      throw apiError;
+    }
     userStore.logout();
     await redirectToLogin();
     throw error;
@@ -149,7 +194,12 @@ async function refreshRequestToken(config: InternalAxiosRequestConfig): Promise<
     onRefreshed(token, expiresIn);
     config.headers.Authorization = `Bearer ${token}`;
     return config;
-  } catch {
+  } catch (error) {
+    const apiError = createApiErrorFromAxios(error);
+    if (isNetworkError(apiError)) {
+      onRefreshFailed(apiError);
+      throw apiError;
+    }
     const refreshError = createTokenRefreshError();
     onRefreshFailed(refreshError);
     throw refreshError;
@@ -207,7 +257,12 @@ export async function restoreAuthSession(): Promise<boolean> {
       const profileResponse = await authApi.get<UserInfo>('/auth/me');
       userStore.setLogin(accessToken, profileResponse.data, expiresIn);
       return true;
-    } catch {
+    } catch (error) {
+      const apiError = createApiErrorFromAxios(error);
+      // 后端不可达不是会话失效：保留现有登录态，由全局连接检测呈现状态。
+      if (isNetworkError(apiError)) {
+        return false;
+      }
       userStore.logout();
       return false;
     } finally {
@@ -251,7 +306,12 @@ async function refreshAndRetryRequest(originalRequest: InternalAxiosRequestConfi
     onRefreshed(token, expiresIn);
     originalRequest.headers.Authorization = `Bearer ${token}`;
     return api(originalRequest);
-  } catch {
+  } catch (error) {
+    const apiError = createApiErrorFromAxios(error);
+    if (isNetworkError(apiError)) {
+      onRefreshFailed(apiError);
+      throw apiError;
+    }
     const refreshError = createTokenRefreshError();
     onRefreshFailed(refreshError);
     throw refreshError;
@@ -322,7 +382,11 @@ api.interceptors.response.use(
     if (csrfResponse) return csrfResponse;
 
     // 统一错误格式
-    throw createApiErrorFromAxios(error);
+    const apiError = createApiErrorFromAxios(error);
+    if (isNetworkError(apiError)) {
+      notifyNetworkError(apiError);
+    }
+    throw apiError;
   }
 );
 
@@ -332,21 +396,22 @@ function createApiError(status: number, code: string | undefined, message: strin
   return { status, code, message };
 }
 
-function createApiErrorFromAxios(error: AxiosError<{ error?: string; message?: string }>): ApiError {
-  if (error.response) {
-    const { status, data } = error.response;
+function createApiErrorFromAxios(error: unknown): ApiError {
+  const axiosError = error as AxiosError<{ error?: string; message?: string }>;
+  if (axiosError.response) {
+    const { status, data } = axiosError.response;
     return {
       status,
       code: undefined,
-      message: data?.error || data?.message || error.message || '请求失败',
+      message: data?.error || data?.message || axiosError.message || '请求失败',
       data,
     };
   }
-  
-  if (error.code === 'ECONNABORTED') {
+
+  if (axiosError.code === 'ECONNABORTED') {
     return { status: 0, code: 'TIMEOUT', message: '请求超时，请检查网络' };
   }
-  
+
   return { status: 0, code: 'NETWORK_ERROR', message: '网络错误，请检查连接' };
 }
 
