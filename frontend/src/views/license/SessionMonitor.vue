@@ -16,6 +16,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import IPLocationText from '@/components/IPLocationText.vue';
 import {
@@ -845,35 +846,31 @@ const showHelp = () => {
     </Dialog>
 
     <!-- 踢出确认弹窗 -->
-    <Dialog :open="showKickDialog" @update:open="closeKickDialog">
-        <DialogContent class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center text-destructive">
-                    <AlertTriangle class="w-5 h-5 mr-2" />
-                    确认强制下线
-                </DialogTitle>
-                <DialogDescription class="hidden sm:block">该操作会立即使目标会话失效。</DialogDescription>
-            </DialogHeader>
-            <div class="space-y-4 text-sm text-muted-foreground sm:flex sm:items-end sm:gap-6 sm:space-y-0">
-                <div data-testid="session-kick-confirm-panel" class="rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-                    <div data-testid="session-kick-risk-section" class="relative sm:border-0 sm:bg-transparent">
-                        <p>会话将立即失效，用户需重新登录。</p>
-                        <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
-                            风险提示
-                        </span>
-                    </div>
-                    <div data-testid="session-kick-target-field" class="relative mt-3 flex items-center justify-between gap-4 border-t border-destructive/20 pt-3 sm:border-border/60">
-                        <span class="text-muted-foreground">目标用户</span>
-                        <span class="min-w-0 truncate text-right font-semibold text-foreground">{{ kickTarget?.username }}</span>
-                    </div>
-                </div>
-                <div data-testid="session-kick-confirm-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" :disabled="kickingSession" @click="closeKickDialog(false)">取消</Button>
-                    <Button variant="destructive" :disabled="kickingSession" @click="kickSession">确认下线</Button>
-                </div>
+    <ActionConfirmDialog
+        :open="showKickDialog"
+        title="确认强制下线"
+        description="该操作会立即使目标会话失效。"
+        confirm-text="确认下线"
+        confirm-variant="destructive"
+        :is-processing="kickingSession"
+        :icon="AlertTriangle"
+        icon-class="text-destructive"
+        @update:open="closeKickDialog"
+        @confirm="kickSession"
+    >
+        <div data-testid="session-kick-confirm-panel" class="rounded-lg border border-destructive/30 bg-destructive/5 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+            <div data-testid="session-kick-risk-section" class="relative sm:border-0 sm:bg-transparent">
+                <p>会话将立即失效，用户需重新登录。</p>
+                <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-destructive/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-destructive/80 sm:hidden">
+                    风险提示
+                </span>
             </div>
-        </DialogContent>
-    </Dialog>
+            <div data-testid="session-kick-target-field" class="relative mt-3 flex items-center justify-between gap-4 border-t border-destructive/20 pt-3 sm:border-border/60">
+                <span class="text-muted-foreground">目标用户</span>
+                <span class="min-w-0 truncate text-right font-semibold text-foreground">{{ kickTarget?.username }}</span>
+            </div>
+        </div>
+    </ActionConfirmDialog>
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">

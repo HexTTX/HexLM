@@ -34,6 +34,7 @@ import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue';
 import UserIdentity from '@/components/UserIdentity.vue';
 import { useAppStore } from '@/stores/app';
 import { getErrorMessage } from '@/utils/errors';
@@ -97,6 +98,9 @@ const decisionMessage = computed(() => {
     return '拒绝后用户仍会保留当前设备绑定，新设备不会获得登录权限。';
 });
 const decisionConfirmText = computed(() => decisionAction.value === 'approve' ? '确认通过' : '确认拒绝');
+const decisionIcon = computed(() => decisionAction.value === 'approve' ? CheckCircle : XCircle);
+const decisionIconClass = computed(() => decisionAction.value === 'approve' ? 'text-green-600' : 'text-red-600');
+const decisionConfirmVariant = computed(() => decisionAction.value === 'reject' ? 'destructive' as const : 'default' as const);
 const isRequestActing = (requestId: number) => {
     return decisionActing.value && decisionTarget.value?.id === requestId;
 };
@@ -483,35 +487,30 @@ const showHelp = () => {
     </Dialog>
 
     <!-- 审核确认弹窗 -->
-    <Dialog :open="showDecisionDialog" @update:open="closeDecisionDialog">
-        <DialogContent class="max-w-[520px] sm:p-6">
-            <DialogHeader class="sm:border-b sm:pb-4">
-                <DialogTitle class="flex items-center">
-                    <component :is="decisionAction === 'approve' ? CheckCircle : XCircle" class="w-5 h-5 mr-2" :class="decisionAction === 'approve' ? 'text-green-600' : 'text-red-600'" />
-                    {{ decisionTitle }}
-                </DialogTitle>
-            </DialogHeader>
-            <div v-if="decisionTarget" class="space-y-4 text-sm text-muted-foreground sm:flex sm:items-center sm:gap-6 sm:space-y-0">
-                <div data-testid="reset-decision-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-                    <p>{{ decisionMessage }}</p>
-                    <p class="mt-3 sm:mt-2">
-                        用户 <span class="font-bold text-foreground">{{ decisionTarget.username }}</span>
-                        将从 <span class="font-medium text-foreground">{{ decisionTarget.old_device }}</span>
-                        切换到 <span class="font-medium text-foreground">{{ decisionTarget.new_device }}</span>。
-                    </p>
-                    <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
-                        影响范围
-                    </span>
-                </div>
-                <div data-testid="reset-decision-actions" class="flex gap-2 sm:ml-auto sm:shrink-0">
-                    <Button variant="outline" :disabled="decisionActing" @click="closeDecisionDialog(false)">取消</Button>
-                    <Button :variant="decisionAction === 'reject' ? 'destructive' : 'default'" :disabled="decisionActing" @click="submitDecision">
-                        {{ decisionConfirmText }}
-                    </Button>
-                </div>
-            </div>
-        </DialogContent>
-    </Dialog>
+    <ActionConfirmDialog
+        v-if="decisionTarget"
+        :open="showDecisionDialog"
+        :title="decisionTitle"
+        :confirm-text="decisionConfirmText"
+        :confirm-variant="decisionConfirmVariant"
+        :is-processing="decisionActing"
+        :icon="decisionIcon"
+        :icon-class="decisionIconClass"
+        @update:open="closeDecisionDialog"
+        @confirm="submitDecision"
+    >
+        <div data-testid="reset-decision-panel" class="relative rounded-lg border border-border/60 bg-muted/10 px-3 pb-3 pt-6 sm:flex-1 sm:rounded-none sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+            <p>{{ decisionMessage }}</p>
+            <p class="mt-3 sm:mt-2">
+                用户 <span class="font-bold text-foreground">{{ decisionTarget.username }}</span>
+                将从 <span class="font-medium text-foreground">{{ decisionTarget.old_device }}</span>
+                切换到 <span class="font-medium text-foreground">{{ decisionTarget.new_device }}</span>。
+            </p>
+            <span class="pointer-events-none absolute right-3 top-2 inline-flex items-center rounded-md bg-primary/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-primary sm:hidden">
+                影响范围
+            </span>
+        </div>
+    </ActionConfirmDialog>
 
     <!-- 帮助弹窗 -->
     <Dialog :open="infoDialog.open" @update:open="v => infoDialog.open = v">

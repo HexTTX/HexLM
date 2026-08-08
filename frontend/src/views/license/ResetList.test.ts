@@ -35,6 +35,7 @@ vi.mock('@vueuse/core', async () => {
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
   DialogContent: { template: '<div><slot /></div>' },
+  DialogDescription: { template: '<div><slot /></div>' },
   DialogHeader: { template: '<div><slot /></div>' },
   DialogTitle: { template: '<div><slot /></div>' },
   DialogFooter: { template: '<div><slot /></div>' }
@@ -276,7 +277,7 @@ describe('ResetList', () => {
     expect(wrapper.text()).toContain('确认通过换机申请')
     expect(wrapper.text()).toContain('批准后旧设备绑定将被解除')
     expect(wrapper.get('[data-testid="reset-decision-panel"]').classes()).toContain('sm:border-0')
-    expect(wrapper.get('[data-testid="reset-decision-actions"]').classes()).toEqual(expect.arrayContaining(['sm:ml-auto', 'sm:shrink-0']))
+    expect(exactButtonByText(wrapper, '确认通过').exists()).toBe(true)
 
     await exactButtonByText(wrapper, '确认通过').trigger('click')
     await flushPromises()

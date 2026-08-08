@@ -546,9 +546,7 @@ describe('SessionMonitor', () => {
     expect(wrapper.get('[data-testid="session-kick-confirm-panel"]').classes()).toEqual(expect.arrayContaining([
       'sm:border-0', 'sm:bg-transparent'
     ]))
-    expect(wrapper.get('[data-testid="session-kick-confirm-actions"]').classes()).toEqual(expect.arrayContaining([
-      'sm:ml-auto', 'sm:shrink-0'
-    ]))
+    expect(exactButtonByText(wrapper, '确认下线').exists()).toBe(true)
     expect(wrapper.get('[data-testid="session-kick-target-field"]').classes()).toEqual(expect.arrayContaining([
       'flex', 'items-center', 'justify-between'
     ]))
