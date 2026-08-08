@@ -281,10 +281,15 @@ const syncCloudConfigDesktopGrid = () => {
         return;
     }
 
-    const listRect = cloudConfigDesktopGridContainerRef.value.getBoundingClientRect();
+    // 列宽基准用滚动容器（list-scroll）的可视宽度，而非行容器（grid-container）：
+    // 行容器位于 content 内层，content 有 scrollbar 负 margin 补偿（视觉延伸），
+    // 其宽度会偏大 scrollbarWidth，导致列宽超出滚动容器。滚动容器宽度不含
+    // 负 margin 影响，且滚动条出现时自动收窄（行不延伸到滚动条下）。
+    const scrollContainer = document.querySelector<HTMLElement>('[data-testid="cloud-config-list-scroll"]');
+    const listRect = (scrollContainer ?? cloudConfigDesktopGridContainerRef.value).getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 5;
     if (!controlsShareARow || listRect.width === 0) {
         return;
     }

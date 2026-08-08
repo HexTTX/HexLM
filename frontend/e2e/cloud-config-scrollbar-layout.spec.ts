@@ -15,6 +15,7 @@ test('aligns cloud config panels with header actions when the scrollbar consumes
   await expectScrollbarContentAlignment(page, {
     contentTestId: 'cloud-config-content',
     pageTestId: 'cloud-config-page',
+    scrollContainerTestId: 'cloud-config-list-scroll',
     path: '/cloud/config',
   })
 })
