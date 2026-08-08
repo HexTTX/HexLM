@@ -1,0 +1,5 @@
+# Versioned migrations are embedded and checksummed by content (migrationChecksum).
+# Line-ending normalization protects the migration baseline from EOL-only
+# checksum mismatches (see migration 28/29 CRLF incident). git will store and
+# check out these files as LF regardless of core.autocrlf.
+database/core/migrations/**/*.sql text eol=lf

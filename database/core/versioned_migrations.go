@@ -818,8 +818,15 @@ func parseMigrationFilename(filename string) (int64, string, error) {
 	return version, parts[1], nil
 }
 
+// migrationChecksum hashes the migration content so the versioned baseline can
+// detect drift. Line endings are normalized before hashing: an EOL-only change
+// (e.g. LF -> CRLF by a Windows tool) is not a content change and must not
+// invalidate an already applied migration. Migration statements themselves are
+// already EOL-agnostic (splitMigrationStatements splits on ';', comment
+// stripping trims whitespace).
 func migrationChecksum(sql string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(sql)))
+	normalized := strings.ReplaceAll(strings.TrimSpace(sql), "\r\n", "\n")
+	sum := sha256.Sum256([]byte(normalized))
 	return hex.EncodeToString(sum[:])
 }
 

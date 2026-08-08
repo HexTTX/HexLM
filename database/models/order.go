@@ -53,17 +53,17 @@ type Order struct {
 	Currency                          string     `gorm:"size:3;not null;default:'';column:currency" json:"currency,omitempty"`
 	TotalAmountMinor                  int64      `gorm:"not null;default:0;column:total_amount_minor" json:"total_amount_minor"`
 	PaymentProvider                   string     `gorm:"size:32;not null;default:'';column:payment_provider" json:"payment_provider,omitempty"`
-	PaymentChannelSnapshotEncrypted   string     `gorm:"type:text;not null;column:payment_channel_snapshot_encrypted" json:"-"`
+	PaymentChannelSnapshotEncrypted   string     `gorm:"type:text;not null;default:'';column:payment_channel_snapshot_encrypted" json:"-"`
 	PaymentChannelSnapshotFingerprint string     `gorm:"size:64;not null;default:'';column:payment_channel_snapshot_fingerprint" json:"-"`
 	CancelReason                      string     `gorm:"size:64;not null;default:'';column:cancel_reason" json:"cancel_reason,omitempty"`
 	PaymentInitStatus                 string     `gorm:"size:20;not null;default:'';column:payment_init_status;index:idx_orders_payment_init_status" json:"payment_init_status,omitempty"`
-	PaymentPayloadEncrypted           string     `gorm:"type:text;not null;column:payment_payload_encrypted" json:"-"`
+	PaymentPayloadEncrypted           string     `gorm:"type:text;not null;default:'';column:payment_payload_encrypted" json:"-"`
 	PaymentInitAttempts               int        `gorm:"not null;default:0;column:payment_init_attempts" json:"payment_init_attempts"`
 	PaymentNextCheckAt                *time.Time `gorm:"column:payment_next_check_at;index:idx_orders_payment_next_check_at" json:"-"`
 	PaymentClaimToken                 string     `gorm:"size:64;not null;default:'';column:payment_claim_token;index:idx_orders_payment_claim_token" json:"-"`
 	PaymentClaimedAt                  *time.Time `gorm:"column:payment_claimed_at" json:"-"`
 	PaymentClaimExpiresAt             *time.Time `gorm:"column:payment_claim_expires_at;index:idx_orders_payment_claim_expires_at" json:"-"`
-	PaymentInitError                  string     `gorm:"type:text;not null;column:payment_init_error" json:"-"`
+	PaymentInitError                  string     `gorm:"type:text;not null;default:'';column:payment_init_error" json:"-"`
 	LifecycleFence                    int64      `gorm:"not null;default:0;column:lifecycle_fence" json:"-"`
 
 	// 状态: pending, paid, delivered, completed, refunding, refunded, cancelled

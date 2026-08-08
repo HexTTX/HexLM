@@ -1088,6 +1088,18 @@ func TestCheckVersionedMigrationStatusDetectsChecksumMismatch(t *testing.T) {
 	require.Contains(t, err.Error(), "checksum mismatch")
 }
 
+func TestMigrationChecksumIgnoresLineEndings(t *testing.T) {
+	lf := "ALTER TABLE orders ADD COLUMN x TEXT NOT NULL DEFAULT '';\nALTER TABLE orders ADD COLUMN y INTEGER NOT NULL DEFAULT 0;\n"
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+
+	require.Equal(t, migrationChecksum(lf), migrationChecksum(crlf),
+		"an EOL-only change (e.g. LF -> CRLF by a Windows tool) must not alter the migration checksum")
+
+	altered := strings.Replace(lf, "NOT NULL DEFAULT ''", "NOT NULL DEFAULT 'changed'", 1)
+	require.NotEqual(t, migrationChecksum(lf), migrationChecksum(altered),
+		"a real content change must still be detected by the checksum")
+}
+
 func TestLoadVersionedMigrationsSupportsMySQLBaseline(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
