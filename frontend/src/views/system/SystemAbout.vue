@@ -12,6 +12,7 @@ import {
     Github, Mail, MessageCircle, FileText, Code2, Loader2, RefreshCw
 } from 'lucide-vue-next';
 import api from '@/lib/axios';
+import { getLoadErrorMessage } from '@/utils/errors';
 import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -86,7 +87,7 @@ async function fetchAboutInfo(refresh = false) {
         return true;
     } catch (error) {
         console.error('获取系统信息失败:', error);
-        loadError.value = '系统信息加载失败，请确认后端服务可用';
+        loadError.value = getLoadErrorMessage('系统信息');
         if (refresh && hadCachedContent) {
             toast.error(loadError.value);
         }

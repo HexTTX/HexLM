@@ -17,6 +17,7 @@ import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { docsApi } from '@/lib/axios';
+import { getLoadErrorMessage } from '@/utils/errors';
 import type { Component } from 'vue';
 import { useMediaQuery } from '@vueuse/core';
 
@@ -97,7 +98,7 @@ async function fetchSdkDocs(refresh = false) {
         return true;
     } catch (error) {
         console.error('获取 SDK 文档失败:', error);
-        loadError.value = 'SDK 文档加载失败，请确认后端服务与文档接口可用';
+        loadError.value = getLoadErrorMessage('SDK 文档');
         if (refresh && hadCachedContent) {
             toast.error(loadError.value);
         }

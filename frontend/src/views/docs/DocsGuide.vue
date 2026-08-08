@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { docsApi } from '@/lib/axios';
+import { getLoadErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 
@@ -83,7 +84,7 @@ async function fetchGuideDocs(refresh = false) {
         return true;
     } catch (error) {
         console.error('获取使用指南失败:', error);
-        loadError.value = '使用指南加载失败，请确认后端服务与文档接口可用';
+        loadError.value = getLoadErrorMessage('使用指南');
         if (refresh && hadCachedContent) {
             toast.error(loadError.value);
         }

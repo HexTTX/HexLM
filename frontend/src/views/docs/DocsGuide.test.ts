@@ -160,7 +160,7 @@ describe('DocsGuide', () => {
     const wrapper = await mountDocsGuide()
 
     expect(wrapper.text()).toContain('使用指南暂时不可用')
-    expect(wrapper.text()).toContain('使用指南加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('使用指南加载失败，请确认后端服务可用')
 
     await buttonByText(wrapper, '重新加载').trigger('click')
     await flushPromises()
@@ -176,10 +176,10 @@ describe('DocsGuide', () => {
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(toast.error).toHaveBeenCalledWith('使用指南加载失败，请确认后端服务与文档接口可用')
+    expect(toast.error).toHaveBeenCalledWith('使用指南加载失败，请确认后端服务可用')
     expect(wrapper.text()).toContain('创建应用')
     expect(wrapper.text()).toContain('当前显示的是上次成功加载的使用指南')
-    expect(wrapper.text()).toContain('使用指南加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('使用指南加载失败，请确认后端服务可用')
     expect(wrapper.text()).not.toContain('使用指南暂时不可用')
   })
 
@@ -207,7 +207,7 @@ describe('DocsGuide', () => {
     expect(wrapper.text()).toContain('更新后的接入步骤')
     expect(wrapper.text()).toContain('Go 接入示例')
     expect(wrapper.text()).not.toContain('当前显示的是上次成功加载的使用指南')
-    expect(wrapper.text()).not.toContain('使用指南加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).not.toContain('使用指南加载失败，请确认后端服务可用')
     expect(toast.success).toHaveBeenCalledWith('使用指南已刷新')
   })
 })

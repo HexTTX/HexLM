@@ -24,7 +24,7 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import api from '@/lib/axios';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useToast } from '@/composables/useToast';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getLoadErrorMessage } from '@/utils/errors';
 import type { Component } from 'vue';
 
 const toast = useToast();
@@ -136,7 +136,7 @@ const loadChangelog = async (loadMore = false): Promise<boolean> => {
         return true;
     } catch (err) {
         console.error('加载更新日志失败', err);
-        loadError.value = '更新日志加载失败，请确认后端服务可用';
+        loadError.value = getLoadErrorMessage('更新日志');
         if (loadMore) {
             toast.error('加载更早版本失败');
         } else if (hadCachedItems) {

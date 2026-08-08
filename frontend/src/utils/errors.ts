@@ -43,6 +43,10 @@ function responseMessage(data: ErrorResponseData | string | undefined): string |
     return undefined;
 }
 
+export function getLoadErrorMessage(resource: string): string {
+    return `${resource}加载失败，请确认后端服务可用`;
+}
+
 export function getErrorMessage(error: unknown, fallback: string): string {
     if (typeof error === 'string' && error.trim()) {
         return error;

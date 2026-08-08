@@ -756,7 +756,7 @@ describe('DocsApi', () => {
     const wrapper = await mountDocsApi()
 
     expect(wrapper.text()).toContain('接口文档暂时不可用')
-    expect(wrapper.text()).toContain('接口文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('接口文档加载失败，请确认后端服务可用')
 
     await buttonByText(wrapper, '重新加载').trigger('click')
     await flushPromises()
@@ -774,7 +774,7 @@ describe('DocsApi', () => {
 
     expect(wrapper.text()).toContain('获取应用配置')
     expect(wrapper.text()).toContain('当前显示的是上次成功加载的接口文档')
-    expect(wrapper.text()).toContain('接口文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('接口文档加载失败，请确认后端服务可用')
     expect(wrapper.text()).not.toContain('接口文档暂时不可用')
 
     mockedDocsGet.mockResolvedValueOnce({
@@ -804,7 +804,7 @@ describe('DocsApi', () => {
     expect(wrapper.text()).toContain('客户端健康检查')
     expect(wrapper.text()).toContain('/public/client/health')
     expect(wrapper.text()).not.toContain('当前显示的是上次成功加载的接口文档')
-    expect(wrapper.text()).not.toContain('接口文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).not.toContain('接口文档加载失败，请确认后端服务可用')
     expect(toast.success).toHaveBeenCalledWith('接口文档已刷新')
   })
 })

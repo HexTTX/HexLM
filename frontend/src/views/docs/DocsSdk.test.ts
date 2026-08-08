@@ -311,7 +311,7 @@ describe('DocsSdk', () => {
     const wrapper = await mountDocsSdk()
 
     expect(wrapper.text()).toContain('SDK 文档暂时不可用')
-    expect(wrapper.text()).toContain('SDK 文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('SDK 文档加载失败，请确认后端服务可用')
 
     await buttonByText(wrapper, '重新加载').trigger('click')
     await flushPromises()
@@ -327,10 +327,10 @@ describe('DocsSdk', () => {
     await buttonByText(wrapper, '刷新').trigger('click')
     await flushPromises()
 
-    expect(toast.error).toHaveBeenCalledWith('SDK 文档加载失败，请确认后端服务与文档接口可用')
+    expect(toast.error).toHaveBeenCalledWith('SDK 文档加载失败，请确认后端服务可用')
     expect(wrapper.text()).toContain('C# SDK')
     expect(wrapper.text()).toContain('当前显示的是上次成功加载的 SDK 文档')
-    expect(wrapper.text()).toContain('SDK 文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).toContain('SDK 文档加载失败，请确认后端服务可用')
     expect(wrapper.text()).not.toContain('SDK 文档暂时不可用')
   })
 
@@ -372,7 +372,7 @@ describe('DocsSdk', () => {
     expect(wrapper.text()).toContain('Go SDK')
     expect(wrapper.text()).toContain('go get HexLM/sdk')
     expect(wrapper.text()).not.toContain('当前显示的是上次成功加载的 SDK 文档')
-    expect(wrapper.text()).not.toContain('SDK 文档加载失败，请确认后端服务与文档接口可用')
+    expect(wrapper.text()).not.toContain('SDK 文档加载失败，请确认后端服务可用')
     expect(toast.success).toHaveBeenCalledWith('SDK 文档已刷新')
   })
 })

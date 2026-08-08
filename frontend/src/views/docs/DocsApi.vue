@@ -35,7 +35,7 @@ import { useToast } from '@/composables/useToast';
 import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import api, { docsApi } from '@/lib/axios';
-import { getErrorMessage } from '@/utils/errors';
+import { getErrorMessage, getLoadErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
 const { isWideDesktopViewport } = useAdminViewport();
@@ -395,7 +395,7 @@ async function fetchApiDocs(refresh = false) {
         return true;
     } catch (error) {
         console.error('获取接口文档失败:', error);
-        loadError.value = '接口文档加载失败，请确认后端服务与文档接口可用';
+        loadError.value = getLoadErrorMessage('接口文档');
         return false;
     } finally {
         loading.value = false;
