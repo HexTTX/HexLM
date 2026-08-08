@@ -24,6 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
+import { useConfirm } from '@/composables/useConfirm';
 import { useAppStore } from '@/stores/app';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
@@ -41,6 +42,7 @@ import api from '@/lib/axios';
 import { getErrorMessage } from '@/utils/errors';
 
 const toast = useToast();
+const { confirm } = useConfirm();
 const appStore = useAppStore();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const cloudConfigScrollbarAlignment = useScrollbarContentAlignment();
@@ -427,7 +429,13 @@ const deleteConfig = async (config: ConfigItem) => {
 };
 
 const resolveCloudConfigKeyReconciliation = async (key: string, configID: string) => {
-	if (!appStore.currentAppId || !window.confirm(`确认采用 ${key} 的此配置值吗？`)) return;
+	if (!appStore.currentAppId) return;
+	const confirmed = await confirm({
+		title: '采用云配置',
+		message: `确认采用 ${key} 的此配置值吗？`,
+		type: 'info'
+	});
+	if (!confirmed) return;
 
 	resolvingConfigID.value = configID;
 	try {

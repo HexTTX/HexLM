@@ -16,6 +16,8 @@ const toast = {
   processing: vi.fn()
 }
 
+const confirm = vi.hoisted(() => vi.fn())
+
 const moduleDisabled = ref(false)
 const moduleLoading = ref(false)
 const checkModuleStatus = vi.fn()
@@ -33,6 +35,10 @@ vi.mock('@/lib/axios', () => ({
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => toast
+}))
+
+vi.mock('@/composables/useConfirm', () => ({
+  useConfirm: () => ({ confirm })
 }))
 
 vi.mock('@/composables/useModuleGate', () => ({
@@ -272,7 +278,7 @@ describe('CloudConfig', () => {
       if (url === 'cloud/configs') return Promise.resolve({ data: { items: conflictingConfigs } })
       return Promise.resolve({ data: {} })
     })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    confirm.mockResolvedValue(true)
     setupCurrentApp()
     const wrapper = await mountCloudConfig()
 
