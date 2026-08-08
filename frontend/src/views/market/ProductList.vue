@@ -44,8 +44,11 @@ const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const productListScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+// Teleport 目标（#app-header-actions / #app-filter-actions）由 MainLayout 渲染，
+// 其中 #app-filter-actions 依赖 needsAppFilter（随路由变化），懒加载页面 setup 时可能
+// 尚未渲染——必须挂载后检查（响应式），否则 v-if 恒 false，移动端按钮永不渲染。
+const hasAppHeaderActions = ref(typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null);
+const hasAppFilterActions = ref(typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null);
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');
@@ -191,6 +194,8 @@ watch([statusFilter, searchQuery], () => {
 
 // 初始加载
 onMounted(() => {
+    hasAppHeaderActions.value = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+    hasAppFilterActions.value = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
     checkModuleStatus();
     loadProducts();
 });
