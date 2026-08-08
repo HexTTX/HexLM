@@ -1723,6 +1723,9 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 			if claim.RowsAffected == 0 {
 				return ErrRechargeCardAlreadyUsed
 			}
+			if err := completeShopOrderForCardTx(tx, input.Card.CardID, now); err != nil {
+				return err
+			}
 
 			if input.IsNewUser {
 				if err := tx.Create(input.User).Error; err != nil {

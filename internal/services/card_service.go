@@ -130,13 +130,18 @@ func (s *CardService) ValidateCardForLogin(appID, code string) *ValidateCardResu
 // MarkCardBound 标记卡密为已绑定
 func (s *CardService) MarkCardBound(card *models.Card, userID string) error {
 	now := time.Now()
-	if err := s.db.Model(card).Updates(map[string]interface{}{
-		"status":     models.CardStatusBound,
-		"used_by":    userID,
-		"bound_at":   &now,
-		"used_at":    &now,
-		"updated_at": now,
-	}).Error; err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
+			"status": models.CardStatusBound, "used_by": userID, "bound_at": &now, "used_at": &now, "updated_at": now,
+		})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrRechargeCardAlreadyUsed
+		}
+		return completeShopOrderForCardTx(tx, card.CardID, now)
+	}); err != nil {
 		return err
 	}
 	invalidateClientQueryCardCache(card.AppID, card.Code)
@@ -172,12 +177,22 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 
 		// 更新卡密状态
 		now := time.Now()
-		if err := tx.Model(card).Updates(map[string]interface{}{
+		claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
 			"status":     models.CardStatusRecharged,
 			"used_by":    user.UserID,
 			"used_at":    &now,
 			"updated_at": now,
-		}).Error; err != nil {
+		})
+		if claim.Error != nil {
+			return claim.Error
+		}
+		if claim.RowsAffected == 0 {
+			return ErrRechargeCardAlreadyUsed
+		}
+		card.Status = models.CardStatusRecharged
+		card.UsedBy = &user.UserID
+		card.UsedAt = &now
+		if err := completeShopOrderForCardTx(tx, card.CardID, now); err != nil {
 			return err
 		}
 

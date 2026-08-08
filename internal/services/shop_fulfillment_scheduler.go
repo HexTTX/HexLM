@@ -52,6 +52,7 @@ func (s *shopFulfillmentScheduler) run() {
 		}
 	}()
 	s.recoverExpired()
+	s.processDue()
 	for {
 		select {
 		case <-s.stopChan:
@@ -60,6 +61,7 @@ func (s *shopFulfillmentScheduler) run() {
 			if _, err := s.service.RecoverExpiredClaims(context.Background(), now.UTC(), ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
 				kit.Logger.Error("shop fulfillment lease recovery failed")
 			}
+			s.processDueAt(now.UTC())
 		}
 	}
 }
@@ -67,5 +69,15 @@ func (s *shopFulfillmentScheduler) run() {
 func (s *shopFulfillmentScheduler) recoverExpired() {
 	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop fulfillment lease recovery failed")
+	}
+}
+
+func (s *shopFulfillmentScheduler) processDue() {
+	s.processDueAt(time.Now().UTC())
+}
+
+func (s *shopFulfillmentScheduler) processDueAt(now time.Time) {
+	if _, err := NewShopCardFulfillmentService(s.service.db).ProcessDueTasks(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
+		kit.Logger.Error("shop fulfillment processing failed")
 	}
 }

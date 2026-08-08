@@ -55,6 +55,7 @@ func (s *ShopFulfillmentService) ClaimNext(ctx context.Context, now time.Time, t
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)",
 				models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
+			Where("EXISTS (SELECT 1 FROM apps WHERE apps.app_id = order_fulfillments.app_id AND apps.market_auto_deliver = ? AND apps.lifecycle_state = ?)", true, "active").
 			Order("COALESCE(next_attempt_at, created_at) ASC, fulfillment_id ASC").Limit(1)
 		if err := query.First(&candidate).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {

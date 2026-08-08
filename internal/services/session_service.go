@@ -1546,6 +1546,10 @@ func (s *SessionService) claimDeviceSwitchCard(tx *gorm.DB, app *models.App, use
 		tx.Rollback()
 		return nil, fmt.Errorf("解绑卡已使用或不可用")
 	}
+	if err := completeShopOrderForCardTx(tx, card.CardID, now); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
 	charge := newDeviceSwitchCharge(user, newDeviceID, now)
 	charge.method = "unbind_card"
 	return charge, nil

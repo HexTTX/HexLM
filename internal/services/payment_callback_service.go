@@ -126,6 +126,9 @@ func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.Paym
 	if err != nil {
 		return err
 	}
+	if order.ShopContractVersion > 0 {
+		return ErrShopPaymentEvidenceInvalid
+	}
 
 	shouldProcess, err := s.shouldProcessPaymentSuccess(notification, order)
 	if err != nil || !shouldProcess {

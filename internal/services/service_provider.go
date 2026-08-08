@@ -94,6 +94,10 @@ func (p Provider) ShopFulfillment() *ShopFulfillmentService {
 	return NewShopFulfillmentService(p.DB())
 }
 
+func (p Provider) ShopCardFulfillment() *ShopCardFulfillmentService {
+	return NewShopCardFulfillmentService(p.DB())
+}
+
 func (p Provider) ShopNotificationDelivery() *ShopNotificationDeliveryService {
 	return NewShopNotificationDeliveryService(p.DB())
 }

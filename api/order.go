@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -418,7 +419,7 @@ func UpdateOrderStatus(c *gin.Context) {
 		updates["delivered_at"] = now
 	}
 
-	manualDelivery, err := applyOrderStatusUpdate(orderService, order, req.Status, req.AdminRemark, updates)
+	manualDelivery, err := applyOrderStatusUpdate(c.Request.Context(), orderService, order, req.Status, req.AdminRemark, updates)
 	if err != nil {
 		handleOrderStatusUpdateError(c, order, req.Status, manualDelivery, err)
 		return
@@ -474,9 +475,12 @@ func isRefundWorkflowStatus(status string) bool {
 	}
 }
 
-func applyOrderStatusUpdate(orderService *services.OrderService, order *models.Order, targetStatus, adminRemark string, updates map[string]interface{}) (bool, error) {
+func applyOrderStatusUpdate(ctx context.Context, orderService *services.OrderService, order *models.Order, targetStatus, adminRemark string, updates map[string]interface{}) (bool, error) {
 	manualDelivery := order.Status == models.OrderStatusPaid && targetStatus == models.OrderStatusDelivered
 	if manualDelivery {
+		if order.ShopContractVersion > 0 || order.Source == "shop" {
+			return true, serviceProvider().ShopCardFulfillment().DeliverOrder(ctx, order.OrderID, adminRemark)
+		}
 		return true, orderService.DeliverOrderWithAdminRemark(order, adminRemark)
 	}
 	return false, orderService.UpdateOrderWithExpectedStatus(order, order.Status, updates)
@@ -677,6 +681,19 @@ func DeliverOrder(c *gin.Context) {
 	// 检查是否可以发货
 	if canDeliver, msg := orderService.CanDeliver(order); !canDeliver {
 		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return
+	}
+	if order.ShopContractVersion > 0 || order.Source == "shop" {
+		if err := serviceProvider().ShopCardFulfillment().DeliverOrder(c.Request.Context(), order.OrderID, ""); err != nil {
+			if errors.Is(err, services.ErrShopCardFulfillmentNotFound) {
+				c.JSON(http.StatusConflict, gin.H{"error": "商城订单暂无可履约任务"})
+				return
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "商城订单发卡失败，请稍后重试"})
+			return
+		}
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{AppID: order.AppID, Module: "order", Action: "deliver", TargetID: order.OrderID, Detail: "商城订单发卡: " + order.OrderID})
+		c.JSON(http.StatusOK, gin.H{"message": "发货成功"})
 		return
 	}
 
