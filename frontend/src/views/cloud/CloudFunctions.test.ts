@@ -419,6 +419,7 @@ describe('CloudFunctions', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
         'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -459,6 +460,7 @@ describe('CloudFunctions', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 667, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 751, y: 192, width: 220, height: 36 }),
+        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 }),
         'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()

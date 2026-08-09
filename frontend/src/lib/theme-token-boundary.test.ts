@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const styleSource = readFileSync(join(__dirname, '..', 'style.css'), 'utf8');
+const styleSource = readFileSync(join(__dirname, '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
 const paletteSource = readFileSync(join(__dirname, '..', 'theme-palettes.css'), 'utf8');
 const indexSource = readFileSync(join(__dirname, '..', '..', 'index.html'), 'utf8');
 
