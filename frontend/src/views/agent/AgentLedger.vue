@@ -227,7 +227,9 @@ const syncLedgerDesktopGrid = () => {
     const contentRect = firstDesktopRow.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+    const searchCenterY = searchRect.top + searchRect.height / 2;
+    const filterCenterY = filterRect.top + filterRect.height / 2;
+    if (Math.abs(searchCenterY - filterCenterY) > 2 || contentRect.width === 0) return;
 
     const typeDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
     const beforeMoneyWidth = 110;

@@ -52,18 +52,20 @@ test('aligns agent ledger panels with header actions when the scrollbar consumes
   await page.goto('/agent/ledger')
 
   const ledgerPage = page.getByTestId('agent-ledger-page')
+  const ledgerListScroll = page.getByTestId('agent-ledger-list-scroll')
   const ledgerContent = page.getByTestId('agent-ledger-content')
   const refreshButton = page.locator('#page-header-actions button').last()
   await expect(ledgerPage).toBeVisible()
+  await expect(ledgerListScroll).toBeVisible()
   await expect(ledgerContent).toBeVisible()
   await expect(refreshButton).toBeVisible()
 
-  await ledgerPage.evaluate(element => {
+  await ledgerListScroll.evaluate(element => {
     element.style.scrollbarGutter = 'stable'
     window.dispatchEvent(new Event('resize'))
   })
 
-  await expect.poll(() => ledgerPage.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
+  await expect.poll(() => ledgerListScroll.evaluate(element => element.offsetWidth - element.clientWidth)).toBeGreaterThan(0)
   await expect.poll(async () => {
     const [refreshBox, contentBox] = await Promise.all([
       refreshButton.boundingBox(),
@@ -76,4 +78,34 @@ test('aligns agent ledger panels with header actions when the scrollbar consumes
     const contentRight = (contentBox?.x ?? 0) + (contentBox?.width ?? 0)
     return Math.abs(refreshRight - contentRight)
   }).toBeLessThanOrEqual(0.5)
+})
+
+test('aligns the ledger type divider to the search and filter midpoint', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter for these layout assertions')
+
+  await page.setViewportSize({ width: 1440, height: 844 })
+  await page.goto('/agent/ledger')
+
+  const row = page.getByTestId('agent-ledger-desktop-row').first()
+  await expect(row).toBeVisible()
+  await expect.poll(() => row.getAttribute('data-grid-template')).toMatch(/px/)
+
+  const geometry = await page.evaluate(() => {
+    const search = document.querySelector<HTMLElement>('[data-testid="list-search-field"]')
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]')
+    const row = document.querySelector<HTMLElement>('[data-testid="agent-ledger-desktop-row"]')
+    const type = row?.children[5] as HTMLElement | undefined
+    if (!search || !filters || !row || !type) return null
+
+    const searchRect = search.getBoundingClientRect()
+    const filtersRect = filters.getBoundingClientRect()
+    const typeRect = type.getBoundingClientRect()
+    return {
+      toolbarMidpoint: (searchRect.right + filtersRect.left) / 2,
+      typeLeft: typeRect.left,
+    }
+  })
+
+  expect(geometry).not.toBeNull()
+  expect(Math.abs((geometry?.typeLeft ?? 0) - (geometry?.toolbarMidpoint ?? 0))).toBeLessThanOrEqual(1)
 })
