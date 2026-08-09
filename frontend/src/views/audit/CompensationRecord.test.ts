@@ -288,14 +288,14 @@ describe('CompensationRecord', () => {
     expect(warn.mock.calls.flat().join('\n')).not.toContain('Extraneous non-props attributes')
   })
 
-  it('aligns the desktop status action divider to the search and filter midpoint', async () => {
+  it('aligns the desktop audit status divider to the search and filter midpoint', async () => {
     setupCurrentApp('app-1')
     setAdminViewport(1280)
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'compensation-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'compensation-status-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'compensation-status-filters': DOMRect.fromRect({ x: 972, y: 123, width: 291, height: 32 }),
         'compensation-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 110 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -304,7 +304,7 @@ describe('CompensationRecord', () => {
     const wrapper = await mountCompensationRecord()
 
     expect(wrapper.get('[data-testid="compensation-desktop-main"]').attributes('style')).toContain(
-      'grid-template-columns: 314px 201px 301px 88px 295px;'
+      'grid-template-columns: 348px 223px 333px 88px 207px;'
     )
   })
 
@@ -441,6 +441,7 @@ describe('CompensationRecord', () => {
     ]))
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-status"]').classes()).toContain('sm:py-2')
     expect(desktopCards[0]!.get('[data-testid="compensation-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
+      'justify-center',
       'sm:w-full',
       'sm:justify-self-stretch',
       'sm:py-2'

@@ -375,16 +375,16 @@ const syncCompensationDesktopGrid = () => {
     const listRect = compensationDesktopGridContainerRef.value.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2;
     if (!controlsShareARow || listRect.width === 0) {
         compensationDesktopGridStyle.value = {};
         return;
     }
 
-    const statusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const auditStatusDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
     const statusWidth = 88;
-    const informationWidth = statusDivider - statusWidth;
-    const actionsWidth = listRect.width - statusDivider;
+    const informationWidth = auditStatusDivider;
+    const actionsWidth = listRect.width - auditStatusDivider - statusWidth;
     if (informationWidth < 700 || actionsWidth < 132) {
         compensationDesktopGridStyle.value = {};
         return;
@@ -595,7 +595,7 @@ onUnmounted(() => {
                                     {{ statusConfig[record.status as StatusType]?.label || record.status }}
                                 </Badge>
                             </div>
-                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 p-2 sm:w-full sm:justify-self-stretch sm:py-2 xl:p-3">
+                            <div data-testid="compensation-desktop-actions" class="flex min-w-0 items-center justify-center gap-1 p-2 sm:w-full sm:justify-self-stretch sm:py-2 xl:p-3">
                                 <template v-if="record.status === 'pending'">
                                     <TooltipButton label="通过" size="icon" class="h-7 w-6 p-0 xl:hidden" @click="approveRecord(record)">
                                         <CheckCircle class="h-3.5 w-3.5" />
