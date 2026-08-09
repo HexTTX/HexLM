@@ -41,7 +41,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const cloudPushScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
@@ -305,7 +305,7 @@ const toggleDesktopMessage = (messageId: string) => {
 };
 
 const syncCloudPushDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudPushDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || (!isWideDesktopViewport.value && !isDesktopPortraitViewport.value) || !cloudPushDesktopGridContainerRef.value) {
         cloudPushDesktopGridStyle.value = {};
         return;
     }
@@ -323,9 +323,12 @@ const syncCloudPushDesktopGrid = () => {
 
     const statsDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
     const actionDivider = (filterRect.right + configRect.left) / 2 - listRect.left;
-    const compactInformationWidth = 200;
-    const compactStatusWidth = 88;
-    const compactTargetWidth = 110;
+    // Keep narrow portrait rails usable when the browser leaves less room for
+    // the content panel, while preserving the established desktop widths.
+    const isNarrowPortrait = isDesktopPortraitViewport.value && listRect.width < 800;
+    const compactInformationWidth = isNarrowPortrait ? 120 : 200;
+    const compactStatusWidth = isNarrowPortrait ? 70 : 88;
+    const compactTargetWidth = isNarrowPortrait ? 80 : 110;
     const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactTargetWidth;
     const remainingWidth = statsDivider - compactColumnsWidth;
     const actionsWidth = listRect.width - actionDivider;
@@ -351,7 +354,7 @@ const scheduleCloudPushDesktopGridSync = () => {
 };
 
 const observeCloudPushDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudPushDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || (!isWideDesktopViewport.value && !isDesktopPortraitViewport.value) || typeof ResizeObserver === 'undefined' || !cloudPushDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     const configButton = document.querySelector<HTMLElement>('[data-testid="cloud-push-config-button"]');

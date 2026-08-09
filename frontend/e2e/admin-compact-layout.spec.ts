@@ -973,6 +973,22 @@ test('aligns compact push details to the message grid', async ({ page }) => {
 
   const row = page.getByTestId('cloud-push-desktop-row');
   await expect(row).toBeVisible();
+  const [filtersBox, configBox, portraitRowBox, actionsBox, portraitColumns] = await Promise.all([
+    page.getByTestId('list-search-filters').boundingBox(),
+    page.getByTestId('cloud-push-config-button').boundingBox(),
+    row.boundingBox(),
+    row.getByTestId('cloud-push-desktop-actions').boundingBox(),
+    row.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+  ]);
+  expect(filtersBox).not.toBeNull();
+  expect(configBox).not.toBeNull();
+  expect(portraitRowBox).not.toBeNull();
+  expect(actionsBox).not.toBeNull();
+  expect(portraitColumns).toHaveLength(8);
+  const expectedActionDivider = (filtersBox!.x + filtersBox!.width + configBox!.x) / 2;
+  const actualActionDivider = portraitRowBox!.x + portraitColumns.slice(0, 7).reduce((sum, width) => sum + width, 0);
+  expect(actualActionDivider).toBeCloseTo(expectedActionDivider, 0);
+  expect(actionsBox!.x).toBeCloseTo(expectedActionDivider, 0);
   await row.click({ position: { x: 16, y: 16 } });
 
   const details = row.getByTestId('cloud-push-desktop-details');
@@ -988,7 +1004,18 @@ test('aligns compact push details to the message grid', async ({ page }) => {
   expect(sentAtBox).not.toBeNull();
   expect(rowColumns).toHaveLength(8);
   expect(detailColumns).toEqual(rowColumns);
-  expect(sentAtBox!.x).toBeCloseTo(rowBox!.x + rowColumns.slice(0, 3).reduce((sum, width) => sum + width, 0), 0);
+  expect(sentAtBox!.x).toBeCloseTo(rowBox!.x + rowColumns.slice(0, 2).reduce((sum, width) => sum + width, 0), 0);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/cloud/push');
+  await expect(page.getByTestId('cloud-push-desktop-row').first()).toBeVisible();
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cloud/push');
+  await expect(page.getByTestId('cloud-push-card').first()).toBeVisible();
+  await expect(page.getByTestId('cloud-push-desktop-row').first()).toBeHidden();
   await expectNoPageHorizontalOverflow(page);
 });
 

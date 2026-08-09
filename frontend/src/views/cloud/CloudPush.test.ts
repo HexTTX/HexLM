@@ -565,6 +565,27 @@ describe('CloudPush', () => {
     expect(rows[1]!.get('[data-testid="cloud-push-desktop-details"]').text()).toContain('计划时间')
   })
 
+  it('uses the toolbar action divider for portrait desktop rows', async () => {
+    setListViewport(true, 640, 990, 1560)
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 164, width: 470.8, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 542.8, y: 166, width: 344, height: 32 }),
+        'cloud-push-config-button': DOMRect.fromRect({ x: 894.8, y: 166, width: 79.6, height: 32 }),
+        'cloud-push-desktop-grid-container': DOMRect.fromRect({ x: 64.8, y: 216.8, width: 908.8, height: 106.8 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudPush()
+    const row = wrapper.get('[data-testid="cloud-push-desktop-row"]')
+
+    expect(row.attributes('style')).toContain(
+      'grid-template-columns: 245.6px 140.4px 88px 88px 88px 88px 88px 82.8px;'
+    )
+  })
+
   it('aligns compact desktop accordion details to the message grid', async () => {
     setListViewport(true, 640, 990)
     setupCurrentApp()
