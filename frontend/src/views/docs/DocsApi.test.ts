@@ -374,21 +374,28 @@ describe('DocsApi', () => {
       'px-3',
       'md:contents'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
+    expect(wrapper.get('[data-testid="docs-api-mobile-scope-switch"]').classes()).toEqual(expect.arrayContaining([
       'grid',
       'w-28',
       'sm:w-36',
-      'xl:hidden'
+      'md:hidden'
     ]))
-    expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).not.toContain('order-last')
     const toolbarControls = wrapper.get('[data-testid="docs-api-search-toolbar"]').element.firstElementChild
     if (!toolbarControls) {
       throw new Error('Search toolbar controls not found')
     }
     const toolbarChildren = Array.from(toolbarControls.children)
     expect(toolbarChildren.indexOf(statusCodeButton(wrapper).element)).toBeLessThan(
-      toolbarChildren.indexOf(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').element)
+      toolbarChildren.indexOf(refreshDocsButton(wrapper).element)
     )
+    expect(wrapper.get('[data-testid="docs-api-inline-scope-switch"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'w-36',
+      'md:col-start-2',
+      'md:row-start-1',
+      'md:justify-self-end',
+      'xl:hidden'
+    ]))
     const desktopScopeSwitch = document.querySelector('[data-testid="docs-api-desktop-scope-switch"]')
     expect(desktopScopeSwitch).toBeNull()
     expect(wrapper.get('[data-testid="docs-api-sidebar"]').classes()).toEqual(expect.arrayContaining([
@@ -441,7 +448,11 @@ describe('DocsApi', () => {
       'py-3',
       'md:min-h-0',
       'md:overflow-y-auto',
-      'md:p-4'
+      'md:pb-4',
+      'md:pl-4',
+      'md:pr-4',
+      'md:pt-0',
+      'xl:p-4'
     ]))
 
     await buttonByText(wrapper, '客户端登录').trigger('click')

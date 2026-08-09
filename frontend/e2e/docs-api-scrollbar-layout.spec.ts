@@ -141,7 +141,7 @@ test('keeps scope tabs after the status code control and hides refresh on mobile
 
   const searchInput = page.locator('#docs-api-search')
   const searchToolbar = page.getByTestId('docs-api-search-toolbar')
-  const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const inlineScopeSwitch = page.getByTestId('docs-api-mobile-scope-switch')
   const statusCodeButton = page.getByRole('button', { name: '状态码' })
   const refreshButton = searchToolbar.locator('button').filter({ has: page.locator('svg.lucide-refresh-cw') })
   const navCard = page.getByTestId('docs-api-nav-card')
@@ -254,7 +254,7 @@ test('keeps the API reader stacked in the compact scroll layout at 659px', async
 
   const pageRoot = page.getByTestId('docs-api-page')
   const desktopScopeSwitch = page.getByTestId('docs-api-desktop-scope-switch')
-  const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const inlineScopeSwitch = page.getByTestId('docs-api-mobile-scope-switch')
   const contentScroll = page.getByTestId('docs-api-content-scroll')
   const sidebar = page.getByTestId('docs-api-sidebar')
   const detailPane = page.getByTestId('docs-api-detail-pane')
@@ -416,4 +416,52 @@ test('aligns the desktop scope switch with the API detail card', async ({ page, 
     expect(cardBox).not.toBeNull()
     return Math.abs((scopeBox?.x ?? 0) + (scopeBox?.width ?? 0) - ((cardBox?.x ?? 0) + (cardBox?.width ?? 0)))
   }).toBeLessThanOrEqual(0.5)
+})
+
+test('aligns compact portrait API detail card with the navigation card', async ({ page }) => {
+  await page.unroute('**/api/docs/api')
+  await page.route('**/api/docs/api', route => route.fulfill({ json: portraitDocsApiFixture }))
+  await page.setViewportSize({ width: 935, height: 1568 })
+  await page.goto('/docs/api')
+
+  const searchToolbar = page.getByTestId('docs-api-search-toolbar')
+  const search = searchToolbar.locator('#docs-api-search')
+  const statusCodeButton = page.getByRole('button', { name: '状态码' })
+  const inlineScopeSwitch = page.getByTestId('docs-api-inline-scope-switch')
+  const refreshButton = searchToolbar.locator('button').filter({ has: page.locator('svg.lucide-refresh-cw') })
+  const sidebar = page.getByTestId('docs-api-sidebar')
+  const navCard = page.getByTestId('docs-api-nav-card')
+  const detailPane = page.getByTestId('docs-api-detail-pane')
+  const detailCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
+  await expect(navCard).toBeVisible()
+  await expect(detailCard).toBeVisible()
+  const [toolbarBox, searchBox, statusCodeBox, scopeBox, refreshBox, sidebarBox, navCardBox, detailPaneBox, detailCardBox] = await Promise.all([
+    searchToolbar.boundingBox(),
+    search.boundingBox(),
+    statusCodeButton.boundingBox(),
+    inlineScopeSwitch.boundingBox(),
+    refreshButton.boundingBox(),
+    sidebar.boundingBox(),
+    navCard.boundingBox(),
+    detailPane.boundingBox(),
+    detailCard.boundingBox(),
+  ])
+  expect(toolbarBox).not.toBeNull()
+  expect(searchBox).not.toBeNull()
+  expect(statusCodeBox).not.toBeNull()
+  expect(scopeBox).not.toBeNull()
+  expect(refreshBox).not.toBeNull()
+  expect(sidebarBox).not.toBeNull()
+  expect(detailPaneBox).not.toBeNull()
+  expect(detailCardBox).not.toBeNull()
+  expect(searchBox!.x).toBeCloseTo(toolbarBox!.x + 16, 0)
+  expect(searchBox!.width).toBeGreaterThan(220)
+  expect(statusCodeBox!.x).toBeGreaterThan(searchBox!.x + searchBox!.width)
+  expect(refreshBox!.x).toBeGreaterThan(statusCodeBox!.x + statusCodeBox!.width)
+  expect(statusCodeBox!.y).toBeCloseTo(searchBox!.y, 0)
+  expect(scopeBox!.y).toBeCloseTo(statusCodeBox!.y, 0)
+  expect(refreshBox!.y).toBeCloseTo(statusCodeBox!.y, 0)
+  expect(scopeBox!.x + scopeBox!.width).toBeCloseTo(detailCardBox!.x + detailCardBox!.width, 0)
+  expect(detailCardBox!.y).toBeCloseTo(navCardBox!.y, 0)
+  expect(detailPaneBox!.y).toBeCloseTo(sidebarBox!.y, 0)
 })
