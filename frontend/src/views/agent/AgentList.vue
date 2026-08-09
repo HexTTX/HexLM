@@ -197,17 +197,17 @@ const syncAgentDesktopGrid = () => {
     const contentRect = firstDesktopRow.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+    if (Math.abs(searchRect.top - filterRect.top) > 2 || contentRect.width === 0) return;
 
-    const balanceDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const statusDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
     const levelWidth = 72;
     const discountWidth = 76;
     const commissionWidth = 76;
     const balanceWidth = 104;
     const statusWidth = 76;
-    const primaryWidth = balanceDivider - levelWidth - discountWidth - commissionWidth;
-    const actionsWidth = contentRect.width - balanceDivider - balanceWidth - statusWidth;
-    if (primaryWidth < 180 || actionsWidth < 56) return;
+    const primaryWidth = statusDivider - levelWidth - discountWidth - commissionWidth - balanceWidth;
+    const actionsWidth = contentRect.width - statusDivider - statusWidth;
+    if (primaryWidth < 180 || actionsWidth < 120) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     agentDesktopGridStyle.value = {
@@ -621,7 +621,7 @@ const showHelp = () => {
                             data-testid="agent-desktop-row"
                             :data-grid-template="agentDesktopGridStyle.gridTemplateColumns || ''"
                             :aria-expanded="expandedDesktopAgentId === agent.id"
-                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
+                            :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_128px] sm:py-0', agent.status === 'inactive' && 'opacity-60')"
                             :style="agentDesktopGridStyle"
                             @click="toggleDesktopAgent(agent.id)"
                         >
@@ -642,17 +642,17 @@ const showHelp = () => {
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoneyShort(agent.balance || 0) }}</p><p class="text-[10px] text-muted-foreground">余额</p></div>
                             <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', agentStatusConfig[agent.status]?.bg, agentStatusConfig[agent.status]?.color)">{{ agentStatusConfig[agent.status]?.label || agent.status }}</Badge></div>
                             <div data-testid="agent-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <TooltipButton data-testid="agent-desktop-detail-button" label="详情" variant="ghost" size="icon" class="h-8 w-8" @click="viewDetail(agent)"><Eye class="h-3.5 w-3.5" /></TooltipButton>
+                                <TooltipButton data-testid="agent-desktop-edit-button" label="编辑" variant="ghost" size="icon" class="h-8 w-8" @click="openEditDialog(agent)"><Edit class="h-3.5 w-3.5" /></TooltipButton>
                                 <DropdownMenu>
                                     <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
-                                        <DropdownMenuItem @click="viewDetail(agent)"><Eye class="mr-2 h-4 w-4" /> 详情</DropdownMenuItem>
-                                        <DropdownMenuItem @click="openEditDialog(agent)"><Edit class="mr-2 h-4 w-4" /> 编辑</DropdownMenuItem>
                                         <DropdownMenuItem @click="toggleStatus(agent)"><component :is="agent.status === 'active' ? UserX : UserCheck" class="mr-2 h-4 w-4" /> {{ agent.status === 'pending' ? '审核通过' : agent.status === 'active' ? '停用' : '启用' }}</DropdownMenuItem>
                                         <DropdownMenuItem class="text-destructive" @click="confirmDelete(agent)"><Trash2 class="mr-2 h-4 w-4" /> 删除</DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
-                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_94px]" :style="agentDesktopGridStyle">
+                            <div v-if="expandedDesktopAgentId === agent.id" data-testid="agent-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.65fr)_72px_76px_76px_104px_76px_128px]" :style="agentDesktopGridStyle">
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">账号</span>{{ agent.username || '-' }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">应用</span>{{ agent.authorized_apps?.length || 0 }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">订单</span>{{ agent.total_orders || 0 }}</p>

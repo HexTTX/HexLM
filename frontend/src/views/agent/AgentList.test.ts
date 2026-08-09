@@ -258,10 +258,34 @@ describe('AgentList', () => {
     const desktopRows = wrapper.findAll('[data-testid="agent-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
-    expect(desktopRows[0]!.get('[data-testid="agent-desktop-actions"]').classes()).toContain('border-l')
+    const actions = desktopRows[0]!.get('[data-testid="agent-desktop-actions"]')
+    expect(actions.classes()).toContain('border-l')
+    expect(actions.get('[data-testid="agent-desktop-detail-button"]').attributes('aria-label')).toBe('详情')
+    expect(actions.get('[data-testid="agent-desktop-edit-button"]').attributes('aria-label')).toBe('编辑')
+    expect(actions.text()).not.toContain('详情')
+    expect(actions.text()).not.toContain('编辑')
     expect(desktopRows[0]!.find('[data-testid="agent-desktop-details"]').exists()).toBe(false)
     expect(desktopRows[0]!.getComponent(IdenticonAvatar).props('kind')).toBe('agent')
     expect(wrapper.find('[data-testid="agent-mobile-card"]').exists()).toBe(false)
+  })
+
+  it('aligns the status divider when the search and filter controls differ by two pixels', async () => {
+    setupAppStore()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 120, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 122, width: 291, height: 32 }),
+        'agent-desktop-row': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 56 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountAgentList()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="agent-desktop-row"]').attributes('data-grid-template')).toBe(
+      '576px 72px 76px 76px 104px 76px 219px'
+    )
   })
 
   it('associates agent filters and editor controls with accessible labels', async () => {
@@ -280,7 +304,7 @@ describe('AgentList', () => {
 
     expectSelectLabel('agent-status-filter-label', 'agent-status-filter')
 
-    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
     await flushPromises()
 
     expectLabelFor('agent-name-label', 'agent-name')
@@ -614,7 +638,7 @@ describe('AgentList', () => {
     setupAppStore()
     const wrapper = await mountAgentList()
 
-    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('编辑代理商')
@@ -644,7 +668,7 @@ describe('AgentList', () => {
     setupAppStore()
     const wrapper = await mountAgentList()
 
-    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-testid="agent-edit-dialog"]').classes()).toContain('max-sm:grid-rows-[auto_minmax(0,1fr)_auto]')
@@ -675,7 +699,7 @@ describe('AgentList', () => {
     setupAppStore()
     const wrapper = await mountAgentList()
 
-    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="留空则不修改"]').setValue('secret123')
@@ -691,7 +715,7 @@ describe('AgentList', () => {
     const wrapper = await mountAgentList()
     mockedApiPut.mockRejectedValueOnce({ response: { data: { message: '代理保存失败' } } })
 
-    await exactButtonByText(wrapper, '编辑').trigger('click')
+    await wrapper.get('[data-testid="agent-desktop-edit-button"]').trigger('click')
     await flushPromises()
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('Gold Agent Failed')
