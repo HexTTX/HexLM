@@ -387,6 +387,25 @@ describe('CloudStorage', () => {
     )
   })
 
+  it('aligns the portrait storage category divider to the toolbar midpoint', async () => {
+    setListViewport(true, 640, 935, 1568)
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 164, width: 551.2, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 623.2, y: 166, width: 296, height: 32 }),
+        'cloud-storage-desktop-grid-container': DOMRect.fromRect({ x: 64.8, y: 216.8, width: 853.6, height: 106.8 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudStorage()
+
+    expect(wrapper.get('[data-testid="cloud-storage-desktop-row"]').attributes('style')).toContain(
+      'grid-template-columns: 280px 80px 194.4px 64px 64px 90px 81.2px;'
+    )
+  })
+
   it('reapplies the desktop grid after the wide viewport becomes available', async () => {
     let wideViewport = false
     const wideViewportListeners = new Set<(event: MediaQueryListEvent) => void>()

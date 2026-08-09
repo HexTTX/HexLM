@@ -22,7 +22,11 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
-import { useAdminViewport, WIDE_DESKTOP_VIEWPORT_QUERY } from '@/composables/useAdminViewport';
+import {
+    DESKTOP_PORTRAIT_VIEWPORT_QUERY,
+    useAdminViewport,
+    WIDE_DESKTOP_VIEWPORT_QUERY,
+} from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
@@ -40,7 +44,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const cloudStorageScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
@@ -111,7 +115,12 @@ let cloudStorageDesktopGridObserver: ResizeObserver | null = null;
 let cloudStorageDesktopGridObservedTargets: HTMLElement[] = [];
 const expandedMobileFileId = ref<string | null>(null);
 
-const hasWideDesktopGridViewport = () => isWideDesktopViewport.value || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches);
+const hasDesktopGridViewport = () => (
+    isWideDesktopViewport.value
+    || isDesktopPortraitViewport.value
+    || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches)
+    || Boolean(window.matchMedia?.(DESKTOP_PORTRAIT_VIEWPORT_QUERY).matches)
+);
 
 const toggleMobileFile = (fileId: string) => {
     expandedMobileFileId.value = expandedMobileFileId.value === fileId ? null : fileId;
@@ -255,7 +264,7 @@ const filteredFiles = computed(() => {
 });
 
 const syncCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || !hasWideDesktopGridViewport() || !cloudStorageDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !hasDesktopGridViewport() || !cloudStorageDesktopGridContainerRef.value) {
         cloudStorageDesktopGridStyle.value = {};
         return;
     }
@@ -266,16 +275,30 @@ const syncCloudStorageDesktopGrid = () => {
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     if (listRect.width === 0) return;
-    const sizeDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
-    const fileWidth = 320;
-    const typeWidth = 140;
-    const categoryWidth = 70;
-    const sizeWidth = 74;
-    const updatedWidth = 122;
-    const pathWidth = sizeDivider - fileWidth - typeWidth - categoryWidth;
-    const actionsWidth = listRect.width - sizeDivider - sizeWidth - updatedWidth;
-    if (pathWidth < 180 || actionsWidth < 56) return;
-    cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${actionsWidth}px` };
+    const toolbarMidpoint = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    if (!isDesktopPortraitViewport.value) {
+        const fileWidth = 320;
+        const typeWidth = 140;
+        const categoryWidth = 70;
+        const sizeWidth = 74;
+        const updatedWidth = 122;
+        const pathWidth = toolbarMidpoint - fileWidth - typeWidth - categoryWidth;
+        const actionsWidth = listRect.width - toolbarMidpoint - sizeWidth - updatedWidth;
+        if (pathWidth < 180 || actionsWidth < 56) return;
+        cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${actionsWidth}px` };
+        return;
+    }
+
+    const isNarrowPortrait = listRect.width < 800;
+    const fileWidth = isNarrowPortrait ? 120 : 280;
+    const typeWidth = isNarrowPortrait ? 64 : 80;
+    const categoryWidth = 64;
+    const sizeWidth = 64;
+    const updatedWidth = 90;
+    const pathWidth = toolbarMidpoint - fileWidth - typeWidth;
+    const actionsWidth = listRect.width - toolbarMidpoint - categoryWidth - sizeWidth - updatedWidth;
+    if (pathWidth < (isNarrowPortrait ? 80 : 180) || actionsWidth < 56) return;
+    cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${Math.round(actionsWidth * 100) / 100}px` };
 };
 
 const scheduleCloudStorageDesktopGridSync = () => {
@@ -287,7 +310,7 @@ const scheduleCloudStorageDesktopGridSync = () => {
 };
 
 const observeCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || !hasWideDesktopGridViewport() || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !hasDesktopGridViewport() || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;
@@ -455,7 +478,7 @@ watch(() => appStore.currentAppId, () => {
 watch(files, () => {
     void nextTick(syncAndObserveCloudStorageDesktopGrid);
 }, { flush: 'post' });
-watch(isWideDesktopViewport, () => {
+watch([isWideDesktopViewport, isDesktopPortraitViewport], () => {
     void nextTick(syncAndObserveCloudStorageDesktopGrid);
 }, { flush: 'post' });
 watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
