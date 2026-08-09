@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     Truck, Plus, Package, Clock, CheckCircle, XCircle,
-    AlertTriangle, Eye,
+    AlertTriangle, Eye, X,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, User, Hash, RefreshCw, Wrench
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -173,7 +173,7 @@ const productTypeConfig: Record<string, { label: string; color: string; bg: stri
 
 // 状态图标映射
 const statusIcons = { pending: Clock, processing: AlertTriangle, completed: CheckCircle, failed: XCircle };
-const snapshotReviewStatusConfig = { label: '快照待处理', color: 'text-amber-500', bg: 'bg-amber-500/10' };
+const snapshotReviewStatusConfig = { label: '待处理', color: 'text-amber-500', bg: 'bg-amber-500/10' };
 
 const supplyStatusConfigFor = (order: SupplyOrder) => (
     order.snapshot_status === 'manual_review'
@@ -215,15 +215,15 @@ const syncSupplyDesktopGrid = () => {
     const contentRect = firstDesktopRow.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+    if (Math.abs(searchRect.top - filterRect.top) > 2 || contentRect.width === 0) return;
 
-    const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
     const quantityWidth = 64;
     const amountWidth = 104;
     const statusWidth = 76;
+    const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
     const flexibleWidth = amountDivider - quantityWidth;
     const actionsWidth = contentRect.width - amountDivider - amountWidth - statusWidth;
-    if (flexibleWidth < 360 || actionsWidth < 88) return;
+    if (flexibleWidth < 360 || actionsWidth < 76) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     supplyDesktopGridStyle.value = {
@@ -667,10 +667,10 @@ const showHelp = () => {
                         <div class="min-w-0 border-l border-border/60 px-1 py-2 text-center"><p class="text-sm font-semibold tabular-nums">{{ order.quantity }}</p><p class="text-[10px] text-muted-foreground">数量</p></div>
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold tabular-nums">{{ formatMoney(order.total_price) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ formatMoney(order.unit_price) }}/张</p></div>
                         <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', supplyStatusConfigFor(order).bg, supplyStatusConfigFor(order).color)"><component :is="supplyStatusIconFor(order)" class="mr-1 h-3 w-3" />{{ supplyStatusConfigFor(order).label }}</Badge></div>
-                        <div data-testid="agent-supply-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                        <div data-testid="agent-supply-desktop-actions" class="flex min-w-0 items-center justify-around gap-0 border-l border-border py-2" @click.stop>
                             <template v-if="order.snapshot_status === 'manual_review'">
-                                <Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="openSnapshotRepairDialog(order)"><Wrench class="mr-1 h-3 w-3" />修复</Button>
-                                <Button size="sm" variant="destructive" class="h-7 px-2 text-xs" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)">取消</Button>
+                                <TooltipButton label="修复快照" variant="outline" size="icon" class="h-7 w-7" @click="openSnapshotRepairDialog(order)"><Wrench class="h-3.5 w-3.5" /></TooltipButton>
+                                <TooltipButton label="取消供货订单" variant="destructive" size="icon" class="h-7 w-7" :disabled="snapshotActionOrderId !== null" @click="cancelManualReviewOrder(order)"><X class="h-3.5 w-3.5" /></TooltipButton>
                             </template>
                             <template v-else>
                                 <Button v-if="order.status === 'pending'" size="sm" class="h-7 px-2 text-xs" @click="processOrder(order)">处理</Button>
@@ -681,11 +681,11 @@ const showHelp = () => {
                         <div v-if="expandedDesktopOrderId === order.id" data-testid="agent-supply-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_64px_104px_76px_108px]" :style="supplyDesktopGridStyle">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">备注</span>{{ order.remark || '-' }}</p>
                             <p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">商品类型</span>{{ productTypeConfig[order.product_type]?.label || order.product_type }}</p>
+                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">完成</span>{{ order.completed_at ? formatDateTime(order.completed_at) : '-' }}</p>
+                            <div aria-hidden="true" />
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">卡密</span>{{ order.cards.length }} 张</p>
                             <div aria-hidden="true" />
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">单价</span>{{ formatMoney(order.unit_price) }}</p>
-                            <div aria-hidden="true" />
-                            <p class="min-w-0 truncate px-2 text-right"><span class="mr-1 text-muted-foreground/70">完成</span>{{ order.completed_at ? formatDateTime(order.completed_at) : '-' }}</p>
                         </div>
                     </div>
                 </div>

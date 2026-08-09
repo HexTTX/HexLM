@@ -365,9 +365,34 @@ describe('AgentSupply', () => {
     ])
 
     await desktopRows[0]!.trigger('click')
-    expect(desktopRows[0]!.get('[data-testid="agent-supply-desktop-details"]').text()).toContain('单价')
+    const details = desktopRows[0]!.get('[data-testid="agent-supply-desktop-details"]')
+    const fields = details.findAll(':scope > *').slice(0, 7)
+    expect(fields[2]!.text()).toContain('完成')
+    expect(fields[4]!.text()).toContain('卡密')
+    expect(fields[6]!.text()).toContain('单价')
+    expect(fields[6]!.classes()).toContain('text-center')
 
     expect(wrapper.find('[data-testid="agent-supply-mobile-card"]').exists()).toBe(false)
+  })
+
+  it('aligns the desktop quantity and amount divider to the search and filter midpoint', async () => {
+    setListViewport(true, 640, 1280)
+    setupAppStore()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 120, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 122, width: 291, height: 32 }),
+        'agent-supply-desktop-row': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 56 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountAgentSupply()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="agent-supply-desktop-row"]').attributes('data-grid-template')).toBe(
+      '373.33px 233.33px 233.33px 64px 104px 76px 115px'
+    )
   })
 
   it('mounts supply cards only below the desktop breakpoint', async () => {
@@ -611,12 +636,13 @@ describe('AgentSupply', () => {
 
     const row = wrapper.get('[data-testid="agent-supply-desktop-row"]')
     const actions = row.get('[data-testid="agent-supply-desktop-actions"]')
-    expect(row.text()).toContain('快照待处理')
-    expect(actions.findAll('button').map(button => button.text().trim())).toEqual(['修复', '取消'])
+    expect(row.text()).toContain('待处理')
+    expect(actions.classes()).toContain('justify-around')
+    expect(actions.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['修复快照', '取消供货订单'])
     expect(actions.text()).not.toContain('处理')
     expect(actions.text()).not.toContain('重试')
 
-    await exactButtonByText(wrapper, '修复').trigger('click')
+    await actions.get('[aria-label="修复快照"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/market/products', {
@@ -633,7 +659,7 @@ describe('AgentSupply', () => {
       product_id: 'product-1'
     })
 
-    await exactButtonByText(wrapper, '取消').trigger('click')
+    await actions.get('[aria-label="取消供货订单"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/agents/supply/SUP-20260517-MANUAL/cancel')
