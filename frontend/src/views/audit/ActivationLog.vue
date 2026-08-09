@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -74,7 +74,9 @@ const isRefreshing = ref(false);
 const total = ref(0);
 const searchQuery = ref('');
 const sourceFilter = ref('all');
-const sourceOptions = [
+type ActivationSourceOption = { value: string; label: string };
+
+const sourceOptions: ActivationSourceOption[] = [
     { value: 'all', label: '全部' },
     { value: 'admin', label: '后台' },
     { value: 'shop', label: '商城' },
@@ -84,6 +86,28 @@ const sourceOptions = [
     { value: 'manual', label: '手动激活' },
     { value: 'card', label: '卡密激活' },
 ];
+const activationQuickSourceOptions: ActivationSourceOption[] = [
+    { value: 'all', label: '全部' },
+    { value: 'admin', label: '后台' },
+    { value: 'shop', label: '商城' },
+    { value: 'client', label: '客户端' },
+];
+const activationAdditionalSourceOptions: ActivationSourceOption[] = [
+    { value: 'payment_callback', label: '支付回调' },
+    { value: 'auto_deliver', label: '自动发货' },
+    { value: 'manual', label: '手动激活' },
+    { value: 'card', label: '卡密激活' },
+];
+const additionalSourceFilter = computed<string | undefined>(() => (
+    activationAdditionalSourceOptions.some(option => option.value === sourceFilter.value)
+        ? sourceFilter.value
+        : undefined
+));
+const updateAdditionalSource = (value: unknown) => {
+    if (typeof value === 'string' && activationAdditionalSourceOptions.some(option => option.value === value)) {
+        sourceFilter.value = value;
+    }
+};
 
 
 // 加载数据
@@ -287,7 +311,7 @@ onMounted(() => {
                 </Select>
                 <FilterTabs
                     :model-value="sourceFilter"
-                    :options="sourceOptions"
+                    :options="activationQuickSourceOptions"
                     ariaLabel="筛选激活来源"
                     test-id="activation-source-filter-tabs"
                     option-test-id-prefix="activation-source-filter-chip"
@@ -295,6 +319,27 @@ onMounted(() => {
                     :disabled="!appStore.currentAppId"
                     @update:model-value="value => sourceFilter = value"
                 />
+                <label id="activation-additional-source-filter-label" for="activation-additional-source-filter-trigger" class="sr-only">更多激活来源</label>
+                <Select
+                    data-testid="activation-additional-source-filter"
+                    :model-value="additionalSourceFilter"
+                    :disabled="!appStore.currentAppId"
+                    @update:model-value="updateAdditionalSource"
+                >
+                    <SelectTrigger
+                        id="activation-additional-source-filter-trigger"
+                        data-testid="activation-additional-source-filter-trigger"
+                        class="app-control-panel hidden h-9 w-28 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 xl:flex"
+                        aria-labelledby="activation-additional-source-filter-label"
+                    >
+                        <SelectValue placeholder="更多来源" />
+                    </SelectTrigger>
+                    <SelectContent align="end" class="min-w-28">
+                        <SelectItem v-for="opt in activationAdditionalSourceOptions" :key="opt.value" :value="opt.value" class="whitespace-nowrap">
+                            {{ opt.label }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
             </div>
         </div>
 

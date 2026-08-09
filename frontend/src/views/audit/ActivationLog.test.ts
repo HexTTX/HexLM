@@ -39,7 +39,12 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: {
+    name: 'Select',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div><slot /></div>'
+  },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { template: '<div><slot /></div>' },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
@@ -296,10 +301,19 @@ describe('ActivationLog', () => {
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="activation-source-filter-chip-client"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="activation-source-filter-chip-all"]').attributes('data-state')).toBe('active')
+    expect(wrapper.findAll('[data-testid^="activation-source-filter-chip-"]')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="activation-source-filter-chip-payment_callback"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="activation-source-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
     expect(wrapper.get('[data-testid="activation-source-filter-tabs"]').element.parentElement?.classList.contains('xl:inline-flex')).toBe(true)
     expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
     expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')
+    const additionalSourceFilter = wrapper.get('[data-testid="activation-additional-source-filter"]')
+    expect(additionalSourceFilter.text()).toContain('支付回调')
+    expect(additionalSourceFilter.text()).toContain('卡密激活')
+    expect(wrapper.get('[data-testid="activation-additional-source-filter-trigger"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'xl:flex'
+    ]))
   })
 
   it('keeps search and source filter on one row for compact desktop', async () => {
@@ -356,6 +370,24 @@ describe('ActivationLog', () => {
         app_id: 'app-1',
         keyword: 'CARD',
         source: 'client'
+      }
+    })
+  })
+
+  it('reloads records through the additional desktop source filter', async () => {
+    setupCurrentApp()
+    const wrapper = await mountActivationLog()
+    mockedApiGet.mockClear()
+
+    const selectComponents = wrapper.findAllComponents({ name: 'Select' })
+    expect(selectComponents).toHaveLength(2)
+    selectComponents[1]!.vm.$emit('update:modelValue', 'auto_deliver')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenLastCalledWith('logs/activation', {
+      params: {
+        app_id: 'app-1',
+        source: 'auto_deliver'
       }
     })
   })
