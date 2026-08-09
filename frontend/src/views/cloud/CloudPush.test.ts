@@ -552,8 +552,13 @@ describe('CloudPush', () => {
     const details = rows[0]!.get('[data-testid="cloud-push-desktop-details"]')
     expect(details.text()).toContain('创建时间')
     expect(details.text()).toContain('附加数据')
+    expect(details.classes()).toContain(
+      'sm:grid-cols-[minmax(180px,1.5fr)_minmax(120px,1fr)_70px_48px_48px_48px_48px_112px]'
+    )
     expect(Array.from(details.element.children).indexOf(details.get('[data-testid="cloud-push-desktop-created-at"]').element)).toBe(1)
-    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).toEqual(expect.arrayContaining(['col-span-2', '-translate-x-1/4']))
+    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).toContain('col-span-3')
+    expect(details.get('[data-testid="cloud-push-desktop-data"]').classes()).toContain('col-span-3')
+    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).not.toContain('-translate-x-1/4')
 
     await rows[1]!.trigger('click')
     expect(rows[0]!.find('[data-testid="cloud-push-desktop-details"]').exists()).toBe(false)
@@ -572,7 +577,7 @@ describe('CloudPush', () => {
     expect(details.classes()).toContain(
       'sm:grid-cols-[minmax(180px,1.5fr)_minmax(120px,1fr)_70px_48px_48px_48px_48px_112px]'
     )
-    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).not.toContain('-translate-x-1/4')
+    expect(details.get('[data-testid="cloud-push-desktop-sent-at"]').classes()).toContain('col-span-3')
   })
 
   it('places an icon-only create action after the app selector on mobile', async () => {

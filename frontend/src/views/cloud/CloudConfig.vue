@@ -281,12 +281,9 @@ const syncCloudConfigDesktopGrid = () => {
         return;
     }
 
-    // 列宽基准用滚动容器（list-scroll）的可视宽度，而非行容器（grid-container）：
-    // 行容器位于 content 内层，content 有 scrollbar 负 margin 补偿（视觉延伸），
-    // 其宽度会偏大 scrollbarWidth，导致列宽超出滚动容器。滚动容器宽度不含
-    // 负 margin 影响，且滚动条出现时自动收窄（行不延伸到滚动条下）。
-    const scrollContainer = document.querySelector<HTMLElement>('[data-testid="cloud-config-list-scroll"]');
-    const listRect = (scrollContainer ?? cloudConfigDesktopGridContainerRef.value).getBoundingClientRect();
+    // Grid rows live inside the scroll container padding. Use their containing
+    // grid as the width boundary so the final action column cannot overflow it.
+    const listRect = cloudConfigDesktopGridContainerRef.value.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 5;
@@ -301,7 +298,7 @@ const syncCloudConfigDesktopGrid = () => {
         const statusWidth = 72;
         const informationWidth = toolbarMidpoint - typeWidth;
         const actionsWidth = listRect.width - toolbarMidpoint - statusWidth;
-        if (informationWidth < 420 || actionsWidth < 88) {
+        if (informationWidth < 420 || actionsWidth < 120) {
             return;
         }
 
@@ -319,7 +316,7 @@ const syncCloudConfigDesktopGrid = () => {
     const typeWidth = 88;
     const informationWidth = typeDivider - statusWidth - typeWidth;
     const actionsWidth = listRect.width - typeDivider;
-    if (informationWidth < 420 || actionsWidth < 64) {
+    if (informationWidth < 420 || actionsWidth < 120) {
         return;
     }
 
@@ -685,7 +682,7 @@ onUnmounted(() => {
                         :key="config.id"
                         data-testid="cloud-config-row"
                         :style="cloudConfigDesktopGridStyle"
-                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px] sm:items-center sm:gap-0 sm:p-0 xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]"
+                        class="group relative flex flex-col items-stretch justify-between gap-2 p-3 pr-11 transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_120px] sm:items-center sm:gap-0 sm:p-0 xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_120px]"
                     >
                         <div class="min-w-0 space-y-1.5 sm:hidden">
                             <div data-testid="cloud-config-mobile-header" class="flex min-w-0 items-start justify-between gap-3">
@@ -730,14 +727,14 @@ onUnmounted(() => {
                                 {{ statusConfig[config.status].label }}
                             </Badge>
                         </div>
-                        <div data-testid="cloud-config-desktop-actions" class="hidden min-w-0 items-center justify-end gap-1 border-l border-border px-2 sm:flex sm:py-[5px]">
-                            <TooltipButton data-testid="cloud-config-desktop-copy-button" label="复制键名" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="copyKey(config.key)">
+                        <div data-testid="cloud-config-desktop-actions" class="hidden min-w-[120px] items-center justify-end gap-1 border-l border-border px-2 sm:flex sm:py-[5px]">
+                            <TooltipButton data-testid="cloud-config-desktop-copy-button" label="复制键名" variant="ghost" size="icon" class="hidden h-8 w-8 shrink-0 sm:inline-flex" @click="copyKey(config.key)">
                                 <Copy class="w-3 h-3" />
                             </TooltipButton>
-                            <TooltipButton data-testid="cloud-config-desktop-edit-button" label="编辑配置" variant="ghost" size="icon" class="hidden h-8 w-8 sm:inline-flex" @click="openEditDialog(config)">
+                            <TooltipButton data-testid="cloud-config-desktop-edit-button" label="编辑配置" variant="ghost" size="icon" class="hidden h-8 w-8 shrink-0 sm:inline-flex" @click="openEditDialog(config)">
                                 <Edit class="w-4 h-4" />
                             </TooltipButton>
-                            <TooltipButton data-testid="cloud-config-desktop-delete-button" label="删除配置" variant="ghost" size="icon" class="hidden h-8 w-8 text-destructive sm:inline-flex" @click="deleteConfig(config)">
+                            <TooltipButton data-testid="cloud-config-desktop-delete-button" label="删除配置" variant="ghost" size="icon" class="hidden h-8 w-8 shrink-0 text-destructive sm:inline-flex" @click="deleteConfig(config)">
                                 <Trash2 class="w-4 h-4" />
                             </TooltipButton>
                         </div>

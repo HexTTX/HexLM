@@ -353,8 +353,8 @@ describe('CloudConfig', () => {
       'sm:grid',
       'sm:p-0'
     ]))
-    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_80px]')
-    expect(rows[0]!.classes()).toContain('xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_80px]')
+    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(170px,1.25fr)_minmax(120px,1fr)_minmax(140px,0.75fr)_72px_72px_120px]')
+    expect(rows[0]!.classes()).toContain('xl:grid-cols-[minmax(260px,1.25fr)_minmax(200px,1fr)_minmax(180px,0.75fr)_88px_88px_120px]')
     expect(rows[0]!.get('[data-testid="cloud-config-mobile-header"]').classes()).toEqual(expect.arrayContaining([
       'justify-between'
     ]))
@@ -389,7 +389,7 @@ describe('CloudConfig', () => {
     expect(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-config-desktop-type"]').element))
       .toBeLessThan(Array.from(rows[0]!.element.children).indexOf(rows[0]!.get('[data-testid="cloud-config-desktop-status"]').element))
     expect(rows[0]!.get('[data-testid="cloud-config-desktop-actions"]').classes()).toEqual(expect.arrayContaining([
-      'hidden', 'sm:flex', 'border-l', 'justify-end', 'sm:py-[5px]'
+      'hidden', 'min-w-[120px]', 'sm:flex', 'border-l', 'justify-end', 'sm:py-[5px]'
     ]))
     const actionButtons = rows[0]!.findAll('[data-testid^="cloud-config-desktop-"]')
       .filter(item => {
@@ -399,6 +399,7 @@ describe('CloudConfig', () => {
     expect(actionButtons.map(item => item.attributes('data-testid') ?? '')).toEqual([
       'cloud-config-desktop-copy-button', 'cloud-config-desktop-edit-button', 'cloud-config-desktop-delete-button'
     ])
+    expect(actionButtons.every(button => button.classes().includes('shrink-0'))).toBe(true)
     expect(mockedApiGet).toHaveBeenCalledWith('cloud/configs', {
       params: {
         page: 1,
@@ -421,7 +422,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 48, y: 174, width: 1231, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -441,7 +442,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 695, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 779, y: 192, width: 192, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 58, y: 248, width: 930, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -462,7 +463,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 20, y: 121, width: 630, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 658, y: 169, width: 222, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 20, y: 174, width: 860, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 4, y: 174, width: 892, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 20, y: 174, width: 860, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -496,7 +497,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: controlsShareARow ? 121 : 169, width: 291, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 48, y: 174, width: 1231, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -540,7 +541,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: controlsShareARow ? 121 : 169, width: 291, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 48, y: 174, width: 1231, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -565,7 +566,7 @@ describe('CloudConfig', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'cloud-config-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'cloud-config-list-scroll': DOMRect.fromRect({ x: 48, y: 174, width: 1231, height: 96 }),
         'cloud-config-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()

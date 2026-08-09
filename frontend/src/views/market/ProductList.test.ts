@@ -736,11 +736,17 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="market-product-description"]').text()).toContain('商品描述')
     expect(wrapper.get('#market-product-description').element.tagName).toBe('TEXTAREA')
     expect(wrapper.get('[data-testid="market-product-edit-basic-title"]').find('label').exists()).toBe(false)
+    expect(wrapper.get('#market-product-time-preset-label').text()).toBe('时长方案')
     expect(wrapper.get('label[for="market-product-time-only-value"]').text()).toContain('时长')
     expect(wrapper.findAll('[id="market-product-time-only-value"]')).toHaveLength(1)
 
     const scrollArea = wrapper.get('[data-testid="market-product-edit-scroll-area"]').element
-    expect(wrapper.get('[data-testid="market-product-benefit-transition"]').classes()).toContain('min-h-[58px]')
+    expect(wrapper.get('[data-testid="market-product-benefit-transition"]').classes()).toEqual(expect.arrayContaining([
+      'min-h-[58px]',
+      'sm:min-w-0',
+      'sm:col-span-1'
+    ]))
+    expect(wrapper.get('[data-testid="market-product-benefit-time"]').classes()).toContain('sm:w-full')
 
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
 
@@ -748,6 +754,16 @@ describe('ProductList', () => {
     expect(wrapper.get('label[for="market-product-combo-points-value"]').text()).toContain('点数')
     expect(wrapper.findAll('[id="market-product-combo-time-value"]')).toHaveLength(1)
     expect(wrapper.findAll('[id="market-product-combo-points-value"]')).toHaveLength(1)
+    const basicFields = wrapper.get('[data-testid="market-product-basic-fields"]')
+    const basicFieldElements = Array.from(basicFields.element.children)
+    expect(basicFieldElements.indexOf(wrapper.get('[data-testid="market-product-combo-time-preset-field"]').element))
+      .toBeLessThan(basicFieldElements.indexOf(wrapper.get('#market-product-name').element.parentElement!))
+    expect(basicFieldElements.indexOf(wrapper.get('[data-testid="market-product-combo-points-preset-field"]').element))
+      .toBeLessThan(basicFieldElements.indexOf(wrapper.get('#market-product-name').element.parentElement!))
+    expect(wrapper.get('[data-testid="market-product-benefit-combo"]').text()).not.toContain('时长方案')
+    expect(wrapper.get('[data-testid="market-product-benefit-combo"]').text()).not.toContain('点数方案')
+    expect(wrapper.get('[data-testid="market-product-benefit-transition"]').classes()).toContain('sm:col-span-2')
+    expect(wrapper.get('[data-testid="market-product-benefit-combo"]').classes()).toContain('sm:w-full')
     expect(wrapper.get('[data-testid="market-product-edit-scroll-area"]').element).toBe(scrollArea)
   })
 
@@ -940,10 +956,14 @@ describe('ProductList', () => {
       'sm:min-h-[58px]'
     ]))
     expect(wrapper.get('[data-testid="market-product-benefit-time"]').classes()).toContain('max-sm:max-w-none')
+    expect(wrapper.get('[data-testid="market-product-benefit-time"]').classes()).toContain('sm:w-full')
+    await wrapper.get('[data-testid="market-product-type-points"]').trigger('click')
+    expect(wrapper.get('#market-product-points-preset-label').text()).toBe('点数方案')
     await wrapper.get('[data-testid="market-product-type-combo"]').trigger('click')
     expect(wrapper.get('[data-testid="market-product-benefit-combo"]').classes()).toEqual(expect.arrayContaining([
       'max-sm:grid-cols-2',
       'max-sm:max-w-none',
+      'sm:w-full',
       'sm:grid-cols-2',
       'sm:max-w-none'
     ]))
@@ -956,10 +976,11 @@ describe('ProductList', () => {
     expect(wrapper.get('[data-testid="market-product-edit-desktop-footer"]').classes()).toEqual(expect.arrayContaining([
       'hidden',
       'sm:flex',
-      'shrink-0'
+      'sm:col-span-1'
     ]))
     expect(wrapper.get('[data-testid="market-product-edit-benefit-section"]').classes()).toEqual(expect.arrayContaining([
-      'sm:flex',
+      'sm:grid',
+      'sm:grid-cols-4',
       'sm:border-t'
     ]))
     expect(exactButtonByText(wrapper, '保存').classes()).toContain('max-sm:order-1')

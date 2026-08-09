@@ -419,7 +419,7 @@ describe('CloudFunctions', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 48, y: 174, width: 1231, height: 96 }),
         'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -430,10 +430,15 @@ describe('CloudFunctions', () => {
 
     expect(rows).toHaveLength(2)
     expect(rows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(rows[0]!.classes()).toContain('sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]')
     expect(rows[0]!.attributes('style')).toContain(
       'grid-template-columns: 298.68px 126.64px 144.16px 121.26px 125.26px 88px 295px;'
     )
-    expect(rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').classes()).toContain('border-l')
+    expect(rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['border-l', 'min-w-[120px]']))
+    const actionButtons = rows[0]!.get('[data-testid="cloud-function-desktop-actions"]').findAll('button')
+      .filter(button => button.classes().includes('h-8'))
+    expect(actionButtons).toHaveLength(3)
+    expect(actionButtons.every(button => button.classes().includes('shrink-0'))).toBe(true)
     expect(rows[0]!.find('[data-testid="cloud-function-desktop-details"]').exists()).toBe(false)
 
     await rows[0]!.trigger('click')
@@ -460,7 +465,7 @@ describe('CloudFunctions', () => {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 667, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 751, y: 192, width: 220, height: 36 }),
-        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 }),
+        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 58, y: 248, width: 930, height: 96 }),
         'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()

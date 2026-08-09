@@ -323,12 +323,9 @@ const syncCloudFunctionsDesktopGrid = () => {
         return;
     }
 
-    // 列宽基准用滚动容器（list-scroll）的可视宽度，而非行容器（grid-container）：
-    // 行容器位于 content 内层，content 有 scrollbar 负 margin 补偿（视觉延伸），
-    // 其宽度会偏大 scrollbarWidth，导致列宽超出滚动容器。滚动容器宽度不含
-    // 负 margin 影响，且滚动条出现时自动收窄（行不延伸到滚动条下）。
-    const scrollContainer = document.querySelector<HTMLElement>('[data-testid="cloud-functions-list-scroll"]');
-    const listRect = (scrollContainer ?? cloudFunctionsDesktopGridContainerRef.value).getBoundingClientRect();
+    // Grid rows live inside the scroll container padding. Use their containing
+    // grid as the width boundary so the final action column cannot overflow it.
+    const listRect = cloudFunctionsDesktopGridContainerRef.value.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 5;
@@ -352,7 +349,7 @@ const syncCloudFunctionsDesktopGrid = () => {
         const statusWidth = 72;
         const informationWidth = toolbarMidpoint - runtimeWidth - triggerWidth - callsWidth - durationWidth;
         const actionsWidth = listRect.width - toolbarMidpoint - statusWidth;
-        if (informationWidth < 200 || actionsWidth < 112) {
+        if (informationWidth < 200 || actionsWidth < 120) {
             cloudFunctionsDesktopGridStyle.value = {};
             return;
         }
@@ -367,7 +364,7 @@ const syncCloudFunctionsDesktopGrid = () => {
     const compactColumnsWidth = compactInformationWidth + compactStatusWidth + compactRuntimeWidth + compactTriggerWidth + compactCallsWidth + compactDurationWidth;
     const remainingInformationWidth = actionDivider - compactColumnsWidth;
     const actionsWidth = listRect.width - actionDivider;
-    if (remainingInformationWidth < -20 || actionsWidth < 104) {
+    if (remainingInformationWidth < -20 || actionsWidth < 120) {
         return;
     }
 
@@ -946,7 +943,7 @@ onUnmounted(() => {
                             :style="cloudFunctionsDesktopGridStyle"
                             :aria-expanded="expandedDesktopFunctionId === func.id"
                             :class="cn(
-                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_112px] sm:py-0',
+                                'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px] sm:py-0',
                                 func.status === 'inactive' && 'opacity-60'
                             )"
                             @click="toggleDesktopFunction(func.id)"
@@ -977,12 +974,12 @@ onUnmounted(() => {
                                     {{ statusConfig[func.status].label }}
                                 </Badge>
                             </div>
-                            <div data-testid="cloud-function-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
-                                <TooltipButton label="执行函数" variant="ghost" size="icon" class="h-8 w-8" :disabled="func.status !== 'active'" @click="runFunction(func)">
+                            <div data-testid="cloud-function-desktop-actions" class="flex min-w-[120px] items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop>
+                                <TooltipButton label="执行函数" variant="ghost" size="icon" class="h-8 w-8 shrink-0" :disabled="func.status !== 'active'" @click="runFunction(func)">
                                     <Play class="h-3.5 w-3.5" />
                                 </TooltipButton>
                                 <DropdownMenu>
-                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 text-muted-foreground hover:text-foreground">
+                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground">
                                         <MoreHorizontal class="w-4 h-4" />
                                     </TooltipDropdownMenuTriggerButton>
                                     <DropdownMenuContent align="end">
@@ -1001,7 +998,7 @@ onUnmounted(() => {
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
-                                <TooltipButton :label="expandedDesktopFunctionId === func.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopFunction(func.id)">
+                                <TooltipButton :label="expandedDesktopFunctionId === func.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8 shrink-0" @click="toggleDesktopFunction(func.id)">
                                     <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopFunctionId === func.id && 'rotate-180')" />
                                 </TooltipButton>
                             </div>
