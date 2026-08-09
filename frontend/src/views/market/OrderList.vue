@@ -145,21 +145,21 @@
             <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="getOrderTypeStyle(order.product_type).bg"><component :is="getOrderTypeStyle(order.product_type).icon" class="h-4 w-4" :class="getOrderTypeStyle(order.product_type).text" /></div>
             <div class="min-w-0 flex-1"><div class="flex min-w-0 items-center justify-between gap-2"><p class="truncate font-mono text-sm font-medium">{{ order.order_no }}</p><Badge class="shrink-0" :class="getStatusStyle(order.status)">{{ getStatusLabel(order.status) }}</Badge></div><div class="mt-2 flex items-center justify-end text-xs"><b>¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</b></div></div>
           </div>
-          <div v-if="expandedMobileOrderId === order.id" class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span class="truncate">{{ order.product_name }} x{{ order.quantity }}</span><span class="truncate text-right">{{ getPaymentLabel(order.payment_method) }}</span><span class="truncate">来源 {{ getOrderSourceLabel(order.source) }}</span><span class="truncate text-right">{{ formatDateTime(order.created_at) }}</span><span v-if="isShopOrder(order)" class="col-span-2 truncate">履约 {{ getFulfillmentLabel(order) }} · 邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</span><span v-if="(order.discount ?? order.discount_amount ?? 0) > 0" class="text-green-500">优惠 ¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</span></div>
+          <div v-if="expandedMobileOrderId === order.id" class="mt-3 grid grid-cols-2 gap-2 rounded-md bg-background/35 px-2.5 py-2 text-xs text-muted-foreground"><span class="truncate">{{ order.product_name }} x{{ order.quantity }}</span><span class="truncate text-right">{{ getPaymentLabel(order.payment_method) }}</span><span class="truncate">来源 {{ getOrderSourceLabel(order.source) }}</span><span class="truncate text-right">{{ formatDateTime(order.created_at) }}</span><span v-if="isShopOrder(order) && (order.fulfillment?.status || order.notifications?.delivery)" class="col-span-2 truncate"><template v-if="order.fulfillment?.status">履约 {{ getFulfillmentLabel(order) }}</template><template v-if="order.fulfillment?.status && order.notifications?.delivery"> · </template><template v-if="order.notifications?.delivery">邮件 {{ getNotificationLabel(order.notifications.delivery) }}</template></span><span v-if="(order.discount ?? order.discount_amount ?? 0) > 0" class="text-green-500">优惠 ¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</span></div>
         </div>
       </div>
       <div v-if="isDesktopListViewport" class="app-content-panel hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
         <div ref="orderDesktopGridContainerRef" data-testid="order-desktop-grid-container" class="divide-y">
-        <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" :style="orderDesktopGridStyle" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
+        <div v-for="order in orders" :key="order.id" data-testid="order-desktop-row" :aria-expanded="expandedDesktopOrderId === order.id" :style="orderDesktopGridStyle" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.35fr)_120px_minmax(130px,.8fr)_92px_128px_84px_110px_112px] sm:py-0" @click="toggleDesktopOrder(order.id)">
           <div class="min-w-0 px-3 py-2"><p class="truncate font-mono text-sm font-semibold text-foreground">{{ order.order_no }}</p><p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ getOrderSourceLabel(order.source) }}</p></div>
-          <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-sm text-foreground">{{ order.username }}</div>
+          <div class="min-w-0 truncate border-l border-border/60 px-2 py-2 text-center text-sm text-foreground">{{ order.username }}</div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm text-foreground">{{ order.product_name }}</p><p class="text-[10px] text-muted-foreground">{{ order.is_unlimited_points ? '无上 · ' : order.is_permanent ? '永久 · ' : '' }}x{{ order.quantity }}</p></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">¥{{ (order.amount ?? order.total_amount ?? 0).toFixed(2) }}</p><p class="truncate text-[10px] text-muted-foreground">{{ (order.discount ?? order.discount_amount ?? 0) > 0 ? `优惠 ¥${(order.discount ?? order.discount_amount ?? 0).toFixed(2)}` : '实付' }}</p></div>
-          <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
-          <div data-testid="order-desktop-status" class="flex min-w-0 flex-col items-center justify-center gap-1 border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge><template v-if="isShopOrder(order) && isWideDesktopViewport"><span class="max-w-full truncate text-[10px] text-muted-foreground">{{ getFulfillmentLabel(order) }}</span><span class="max-w-full truncate text-[10px] text-muted-foreground">邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</span></template></div>
+          <div class="flex min-w-0 items-center justify-center gap-1 border-l border-border/60 px-2 py-2 text-xs text-muted-foreground"><component :is="getPaymentIcon(order.payment_method)" class="h-3.5 w-3.5 shrink-0" /><span class="min-w-0 truncate">{{ getPaymentLabel(order.payment_method) }}</span></div>
+          <div data-testid="order-desktop-status" class="flex min-w-0 flex-col items-center justify-center gap-1 border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', getStatusStyle(order.status))">{{ getStatusLabel(order.status) }}</Badge><template v-if="isShopOrder(order) && isWideDesktopViewport"><span v-if="order.fulfillment?.status" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">{{ getFulfillmentLabel(order) }}</span><span v-if="order.notifications?.delivery" class="block w-full max-w-full truncate text-center text-[10px] text-muted-foreground">邮件 {{ getNotificationLabel(order.notifications.delivery) }}</span></template></div>
           <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center text-[10px] text-muted-foreground">{{ formatDateTime(order.created_at) }}</div>
           <div data-testid="order-desktop-actions" class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2" @click.stop><DropdownMenu><TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8"><MoreHorizontal class="w-4 h-4" /></TooltipDropdownMenuTriggerButton><DropdownMenuContent align="end"><DropdownMenuItem @click="viewOrderDetail(order)"><Eye class="w-4 h-4 mr-2" /> 查看详情</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && order.status === 'paid'" :disabled="isDeliveringOrder(order.id)" @click="deliverOrder(order)"><Loader2 v-if="isDeliveringOrder(order.id)" class="w-4 h-4 mr-2 animate-spin" /><Send v-else class="w-4 h-4 mr-2" />{{ deliveryActionLabel(order) }}</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.delivered')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.delivered')"><RefreshCw class="w-4 h-4 mr-2" />重发发货通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refunded')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refunded')"><RefreshCw class="w-4 h-4 mr-2" />重发退款通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canResendNotification(order, 'order.refund_failed')" :disabled="isResendingNotification(order.id)" @click="resendShopNotification(order, 'order.refund_failed')"><RefreshCw class="w-4 h-4 mr-2" />重发退款异常通知</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && canReconcileReceipt(order)" :disabled="isReconcilingReceipt(order.id)" @click="reconcileShopReceipt(order)"><RefreshCw class="w-4 h-4 mr-2" />核对付款收据</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="revealShopOrderCard(order, 'view')"><Eye class="w-4 h-4 mr-2" />查看商城卡密</DropdownMenuItem><DropdownMenuItem v-if="!isAgent && isShopOrder(order) && order.fulfillment?.card_id" @click="revealShopOrderCard(order, 'copy')"><Copy class="w-4 h-4 mr-2" />复制商城卡密</DropdownMenuItem><DropdownMenuItem @click="copyOrderNo(order.order_no)"><Copy class="w-4 h-4 mr-2" />复制订单号</DropdownMenuItem></DropdownMenuContent></DropdownMenu><TooltipButton :label="expandedDesktopOrderId === order.id ? '收起详情' : '展开详情'" variant="ghost" size="icon" class="h-8 w-8" @click="toggleDesktopOrder(order.id)"><ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopOrderId === order.id && 'rotate-180')" /></TooltipButton></div>
-          <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_minmax(90px,.6fr)_minmax(130px,.8fr)_92px_110px_76px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><p v-if="isShopOrder(order) && !isWideDesktopViewport" class="min-w-0 truncate px-2 text-center">履约 {{ getFulfillmentLabel(order) }} · 邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</p><div v-else aria-hidden="true" /><p v-if="isShopOrder(order)" class="min-w-0 truncate px-2 text-center">退款邮件 {{ getNotificationLabel(order.notifications?.refund) }}</p><div v-else aria-hidden="true" /><div aria-hidden="true" /></div>
+          <div v-if="expandedDesktopOrderId === order.id" data-testid="order-desktop-details" :style="orderDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.35fr)_120px_minmax(130px,.8fr)_92px_128px_84px_110px_112px]"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">来源</span>{{ getOrderSourceLabel(order.source) }}</p><div aria-hidden="true" /><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">数量</span>{{ order.quantity }}</p><p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">优惠</span>¥{{ (order.discount ?? order.discount_amount ?? 0).toFixed(2) }}</p><div aria-hidden="true" /><p v-if="isShopOrder(order) && !isWideDesktopViewport" class="min-w-0 truncate px-2 text-center">履约 {{ getFulfillmentLabel(order) }} · 邮件 {{ getNotificationLabel(order.notifications?.delivery) }}</p><div v-else aria-hidden="true" /><p v-if="isShopOrder(order)" class="min-w-0 truncate px-2 text-center">退款邮件 {{ getNotificationLabel(order.notifications?.refund) }}</p><div v-else aria-hidden="true" /><div aria-hidden="true" /></div>
         </div>
       </div>
 
@@ -425,27 +425,33 @@ const syncOrderDesktopGrid = () => {
 
   const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
   const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-  if (!searchField || !filters) return;
+  const statusTabs = document.querySelector<HTMLElement>('[data-testid="order-status-filter-tabs"]');
+  const additionalStatusTrigger = document.querySelector<HTMLElement>('[data-testid="order-additional-status-filter-trigger"]');
+  if (!searchField || !filters || !statusTabs || !additionalStatusTrigger) return;
 
   const listRect = orderDesktopGridContainerRef.value.getBoundingClientRect();
   const firstDesktopRow = orderDesktopGridContainerRef.value.querySelector<HTMLElement>('[data-testid="order-desktop-row"]');
   const gridRect = firstDesktopRow?.getBoundingClientRect();
   const searchRect = searchField.getBoundingClientRect();
   const filterRect = filters.getBoundingClientRect();
-  const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+  const statusTabsRect = statusTabs.getBoundingClientRect();
+  const additionalStatusRect = additionalStatusTrigger.getBoundingClientRect();
+  const controlsShareARow = [searchRect, filterRect, statusTabsRect, additionalStatusRect]
+    .every(rect => Math.abs(searchRect.top - rect.top) <= 2);
   const contentRect = gridRect && gridRect.width > 0 ? gridRect : listRect;
   if (!controlsShareARow || contentRect.width === 0) return;
 
   const statusDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
-  const userWidth = 90;
+  const actionsDivider = (statusTabsRect.right + additionalStatusRect.left) / 2 - contentRect.left;
+  const userWidth = 120;
   const productWidth = 130;
   const amountWidth = 92;
-  const paymentWidth = 110;
-  const statusWidth = 76;
-  const dateWidth = 110;
+  const paymentWidth = 128;
+  const statusWidth = 84;
   const primaryWidth = statusDivider - userWidth - productWidth - amountWidth - paymentWidth;
-  const actionsWidth = contentRect.width - statusDivider - statusWidth - dateWidth;
-  if (primaryWidth < 180 || actionsWidth < 96) return;
+  const dateWidth = actionsDivider - statusDivider - statusWidth;
+  const actionsWidth = contentRect.width - actionsDivider;
+  if (primaryWidth < 180 || dateWidth < 96 || actionsWidth < 84) return;
 
   const roundWidth = (width: number) => Math.round(width * 100) / 100;
   orderDesktopGridStyle.value = {
@@ -466,9 +472,11 @@ const observeOrderDesktopGrid = () => {
 
   const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
   const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
-  if (!searchField || !filters) return;
+  const statusTabs = document.querySelector<HTMLElement>('[data-testid="order-status-filter-tabs"]');
+  const additionalStatusTrigger = document.querySelector<HTMLElement>('[data-testid="order-additional-status-filter-trigger"]');
+  if (!searchField || !filters || !statusTabs || !additionalStatusTrigger) return;
 
-  const targets = [orderDesktopGridContainerRef.value, searchField, filters];
+  const targets = [orderDesktopGridContainerRef.value, searchField, filters, statusTabs, additionalStatusTrigger];
   if (orderDesktopGridObserver && targets.every(target => orderDesktopGridObservedTargets.includes(target))) return;
 
   orderDesktopGridObserver?.disconnect();

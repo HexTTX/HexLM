@@ -394,13 +394,15 @@ describe('OrderList', () => {
     expect(wrapper.findAll('.app-content-panel.rounded-xl.border.border-border.p-3')).toHaveLength(2)
   })
 
-  it('aligns the desktop order status divider to the search and filter midpoint', async () => {
+  it('aligns desktop order dividers to their toolbar gaps', async () => {
     setupCurrentApp()
     setListViewport(true)
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
         'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'order-status-filter-tabs': DOMRect.fromRect({ x: 972, y: 123, width: 180, height: 32 }),
+        'order-additional-status-filter-trigger': DOMRect.fromRect({ x: 1160, y: 121, width: 103, height: 36 }),
         'order-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
@@ -410,8 +412,29 @@ describe('OrderList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="order-desktop-row"]').attributes('style')).toContain(
-      'grid-template-columns: 482px 90px 130px 92px 110px 76px 110px 109px;'
+      'grid-template-columns: 434px 120px 130px 92px 128px 84px 104px 107px;'
     )
+  })
+
+  it('hides missing shop fulfillment and notification placeholders while keeping real states visible', async () => {
+    setupCurrentApp()
+    setListViewport(true)
+    const fulfilledOrder: Order = {
+      ...orders[0]!,
+      id: 'order-fulfilled',
+      order_no: 'ORD-FULFILLED',
+      fulfillment: { status: 'delivered' },
+      notifications: { delivery: 'sent' }
+    }
+    mockOrderResponses([orders[0]!, fulfilledOrder], 2)
+
+    const wrapper = await mountOrderList()
+    const statuses = wrapper.findAll('[data-testid="order-desktop-status"]')
+
+    expect(statuses[0]!.text()).not.toContain('邮件 -')
+    expect(statuses[0]!.text()).not.toContain('\n-')
+    expect(statuses[1]!.text()).toContain('已发货')
+    expect(statuses[1]!.text()).toContain('邮件 已发送')
   })
 
   it('uses agent endpoints and hides deliver action for agent user', async () => {
