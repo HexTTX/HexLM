@@ -119,6 +119,27 @@ func TestSystemWebhookServicePublishesVersionedBusinessEvent(t *testing.T) {
 	require.Empty(t, event.Data["email"])
 }
 
+func TestPublishShopOrderEventContainsOnlyOperationalIdentifiers(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	channel := models.WebhookChannel{ChannelID: "webhook-shop-order", Name: "Shop Order", Provider: models.WebhookProviderGeneric, Enabled: true, Status: models.WebhookChannelStatusActive, MinLevel: models.WebhookLevelInfo, EventTypes: `["order.delivered"]`, ConfigJSON: `{"url":"https://example.test"}`}
+	require.NoError(t, db.Create(&channel).Error)
+
+	order := &models.Order{OrderID: "shop-order-001", AppID: "shop-app-001", OrderNo: "ORD-SENSITIVE", UserID: "guest@example.test", Remark: "SHOP-CARD-SECRET"}
+	require.NoError(t, PublishShopOrderEvent(db, SystemWebhookEventShopDelivered, order, models.OrderStatusDelivered))
+
+	var delivery models.WebhookDelivery
+	require.NoError(t, db.Where("channel_id = ?", channel.ChannelID).First(&delivery).Error)
+	var event SystemWebhookEvent
+	require.NoError(t, json.Unmarshal([]byte(delivery.PayloadJSON), &event))
+	require.Equal(t, SystemWebhookEventShopDelivered, event.Type)
+	require.Equal(t, "shop-order:shop-order-001", event.Subject)
+	require.Equal(t, map[string]string{"app_id": "shop-app-001", "order_id": "shop-order-001", "order_status": models.OrderStatusDelivered}, event.Data)
+	require.Equal(t, event.Data, event.Fields)
+	require.NotContains(t, delivery.PayloadJSON, order.OrderNo)
+	require.NotContains(t, delivery.PayloadJSON, order.UserID)
+	require.NotContains(t, delivery.PayloadJSON, order.Remark)
+}
+
 func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

@@ -19,9 +19,22 @@ const (
 	ShopNotificationMaxAttempts   = 5
 	ShopNotificationCheckInterval = 30 * time.Second
 	ShopNotificationBatchSize     = 50
+
+	ShopRecoveryNotificationEvent        = "order.recovery"
+	ShopRecoveryNotificationTemplate     = "shop-order-recovery"
+	ShopDeliveryNotificationEvent        = "order.delivered"
+	ShopDeliveryNotificationTemplate     = "shop.order.delivered"
+	ShopRefundedNotificationEvent        = "order.refunded"
+	ShopRefundedNotificationTemplate     = "shop.order.refunded"
+	ShopRefundFailedNotificationEvent    = "order.refund_failed"
+	ShopRefundFailedNotificationTemplate = "shop.order.refund_failed"
 )
 
-var ErrShopNotificationClaimLost = errors.New("shop notification claim is no longer valid")
+var (
+	ErrShopNotificationClaimLost       = errors.New("shop notification claim is no longer valid")
+	ErrShopNotificationResendForbidden = errors.New("shop notification event cannot be resent")
+	ErrShopNotificationStateInvalid    = errors.New("shop notification event is not valid for the order state")
+)
 
 type ShopNotificationDeliveryInput struct {
 	AppID            string
@@ -37,12 +50,83 @@ type ShopNotificationDeliveryService struct {
 	db *gorm.DB
 }
 
+func IsShopOrderMailNotificationEvent(eventType string) bool {
+	switch eventType {
+	case ShopRecoveryNotificationEvent, ShopDeliveryNotificationEvent, ShopRefundedNotificationEvent, ShopRefundFailedNotificationEvent:
+		return true
+	default:
+		return false
+	}
+}
+
+func shopNotificationTemplate(eventType string) (string, bool) {
+	switch eventType {
+	case ShopRecoveryNotificationEvent:
+		return ShopRecoveryNotificationTemplate, true
+	case ShopDeliveryNotificationEvent:
+		return ShopDeliveryNotificationTemplate, true
+	case ShopRefundedNotificationEvent:
+		return ShopRefundedNotificationTemplate, true
+	case ShopRefundFailedNotificationEvent:
+		return ShopRefundFailedNotificationTemplate, true
+	default:
+		return "", false
+	}
+}
+
+func isShopNotificationResendable(eventType string) bool {
+	return eventType == ShopDeliveryNotificationEvent || eventType == ShopRefundedNotificationEvent || eventType == ShopRefundFailedNotificationEvent
+}
+
 // ShopNotificationSender delivers one claimed notification. Callers must not
 // retain plaintext recipient data after this function returns.
 type ShopNotificationSender func(context.Context, *models.ShopNotificationDelivery) error
 
 func NewShopNotificationDeliveryService(db ...*gorm.DB) *ShopNotificationDeliveryService {
 	return &ShopNotificationDeliveryService{db: selectServiceDB(db...)}
+}
+
+// Resend starts a distinct, auditable delivery generation for a terminal
+// customer event. Recovery messages are intentionally excluded because their
+// current generation carries a security code.
+func (s *ShopNotificationDeliveryService) Resend(ctx context.Context, appID, orderID, eventType string, now time.Time) (*models.ShopNotificationDelivery, error) {
+	if s == nil || s.db == nil || !isShopNotificationResendable(eventType) {
+		return nil, ErrShopNotificationResendForbidden
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var order models.Order
+	if err := s.db.WithContext(ctx).Where("order_id = ? AND app_id = ?", orderID, appID).First(&order).Error; err != nil {
+		return nil, err
+	}
+	switch eventType {
+	case ShopDeliveryNotificationEvent:
+		if order.Status != models.OrderStatusDelivered && order.Status != models.OrderStatusCompleted {
+			return nil, ErrShopNotificationStateInvalid
+		}
+	case ShopRefundedNotificationEvent:
+		if order.Status != models.OrderStatusRefunded {
+			return nil, ErrShopNotificationStateInvalid
+		}
+	case ShopRefundFailedNotificationEvent:
+		if order.Status != models.OrderStatusRefundFailed {
+			return nil, ErrShopNotificationStateInvalid
+		}
+	}
+	generation, err := newShopClaimToken()
+	if err != nil {
+		return nil, err
+	}
+	templateID, ok := shopNotificationTemplate(eventType)
+	if !ok {
+		return nil, ErrShopNotificationResendForbidden
+	}
+	return s.Ensure(ctx, ShopNotificationDeliveryInput{
+		AppID: order.AppID, OrderID: order.OrderID, EventType: eventType,
+		GenerationID: "admin-resend:" + generation, TemplateID: templateID,
+		LifecycleFence: order.LifecycleFence,
+	})
 }
 
 // Ensure creates one event generation. Repeated calls return the existing
@@ -200,7 +284,8 @@ func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, delive
 		message = cause.Error()
 	}
 	updates := map[string]interface{}{"error_message": message, "claim_token": "", "claim_expires_at": nil, "updated_at": now}
-	if current.AttemptCount >= ShopNotificationMaxAttempts {
+	manualReview := current.AttemptCount >= ShopNotificationMaxAttempts
+	if manualReview {
 		updates["status"] = models.ShopNotificationDeliveryStatusManualReview
 		updates["next_attempt_at"] = nil
 	} else {
@@ -208,7 +293,7 @@ func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, delive
 		due := now.Add(time.Duration(1<<shopMaxInt(0, current.AttemptCount-1)) * time.Minute)
 		updates["next_attempt_at"] = due
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.ShopNotificationDelivery{}).
 			Where("delivery_id = ? AND status = ? AND claim_token = ?", deliveryID, models.ShopNotificationDeliveryStatusSending, claimToken).Updates(updates)
 		if result.Error != nil {
@@ -219,6 +304,13 @@ func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, delive
 		}
 		return releaseShopAppLifecycle(tx, current.AppID, claimToken)
 	})
+	if err != nil {
+		return err
+	}
+	if manualReview {
+		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopNotificationFailed, &models.Order{AppID: current.AppID, OrderID: current.OrderID}, current.EventType)
+	}
+	return nil
 }
 
 // RecoverExpiredClaims returns abandoned sends to the retry queue. It never

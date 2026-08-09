@@ -716,6 +716,7 @@ import {
   Lightbulb,
   HelpCircle,
   Database,
+  Copy,
 } from 'lucide-vue-next';
 
 interface OperationLog {
@@ -924,6 +925,7 @@ const getModuleLabel = (module: string) => {
     error_code_mapping: '错误码映射',
     license_user: '授权用户',
     order: '订单管理',
+    shop_order: '商城订单',
     payment_channel: '收款渠道',
     product: '商品管理',
     promotion: '促销管理',
@@ -979,6 +981,7 @@ const getModuleStyle = (module: string) => {
     error_code_mapping: 'border-slate-500/50 text-slate-500',
     license_user: 'border-emerald-500/50 text-emerald-500',
     order: 'border-pink-500/50 text-pink-500',
+    shop_order: 'border-pink-500/50 text-pink-500',
     payment_channel: 'border-purple-500/50 text-purple-500',
     product: 'border-fuchsia-500/50 text-fuchsia-500',
     promotion: 'border-fuchsia-500/50 text-fuchsia-500',
@@ -1054,6 +1057,10 @@ const getActionIcon = (action: string) => {
     refresh_cert: RefreshCw,
     delete_deliveries: Trash2,
     replay_delivery: RefreshCw,
+		reconcile_receipt: CheckCircle,
+		resend_notification: Activity,
+		reveal: Eye,
+		copy: Copy,
 			reconcile_key: CheckCircle,
   };
   return icons[action] || Activity;
@@ -1115,6 +1122,10 @@ const getActionLabel = (action: string) => {
     refresh_cert: '刷新证书',
     delete_deliveries: '删除投递日志',
     replay_delivery: '重放投递',
+		reconcile_receipt: '核对付款收据',
+		resend_notification: '重发通知',
+		reveal: '查看',
+		copy: '复制',
 			reconcile_key: '处理配置键冲突',
     batch_ban: '批量封禁',
     batch_unban: '批量解封',

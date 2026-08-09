@@ -21,8 +21,8 @@ import (
 
 // OrderListResponse 订单列表响应
 type OrderListResponse struct {
-	Total int64          `json:"total"`
-	Items []models.Order `json:"items"`
+	Total int64                    `json:"total"`
+	Items []adminShopOrderResponse `json:"items"`
 }
 
 var validOrderStatusTransitions = map[string][]string{
@@ -69,7 +69,7 @@ func GetOrders(c *gin.Context) {
 			return
 		}
 		if len(appIDs) == 0 {
-			c.JSON(http.StatusOK, OrderListResponse{Total: 0, Items: []models.Order{}})
+			c.JSON(http.StatusOK, OrderListResponse{Total: 0, Items: []adminShopOrderResponse{}})
 			return
 		}
 	}
@@ -89,10 +89,12 @@ func GetOrders(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, OrderListResponse{
-		Total: total,
-		Items: orders,
-	})
+	items, err := buildAdminShopOrderResponses(serviceProvider().DB(), orders)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商城订单状态失败，请稍后再试"})
+		return
+	}
+	c.JSON(http.StatusOK, OrderListResponse{Total: total, Items: items})
 }
 
 // GetOrderStats 获取订单统计
@@ -181,7 +183,12 @@ func GetOrder(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, *order)
+	items, err := buildAdminShopOrderResponses(serviceProvider().DB(), []models.Order{*order})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商城订单状态失败，请稍后再试"})
+		return
+	}
+	c.JSON(http.StatusOK, items[0])
 }
 
 // CreateOrderRequest 创建订单请求（管理员手动创建）

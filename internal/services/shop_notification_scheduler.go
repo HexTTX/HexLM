@@ -69,16 +69,24 @@ func (s *shopNotificationScheduler) processDue() {
 	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop notification lease recovery failed")
 	}
-	for range ShopNotificationBatchSize {
-		processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), ShopRecoveryNotificationEvent, s.mailer.Send)
-		if err != nil {
-			if kit.Logger != nil {
-				kit.Logger.Error("shop recovery notification delivery failed")
+	events := []string{
+		ShopRecoveryNotificationEvent,
+		ShopDeliveryNotificationEvent,
+		ShopRefundedNotificationEvent,
+		ShopRefundFailedNotificationEvent,
+	}
+	for _, eventType := range events {
+		for range ShopNotificationBatchSize {
+			processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), eventType, s.mailer.Send)
+			if err != nil {
+				if kit.Logger != nil {
+					kit.Logger.Error("shop notification delivery failed")
+				}
+				break
 			}
-			return
-		}
-		if !processed {
-			return
+			if !processed {
+				break
+			}
 		}
 	}
 }

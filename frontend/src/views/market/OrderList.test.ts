@@ -8,6 +8,7 @@ import ListEmptyState from '@/components/ListEmptyState.vue'
 import api from '@/lib/axios'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+import type { Order } from '@/types/order'
 
 const toast = {
   success: vi.fn(),
@@ -76,7 +77,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 
-const orders = [
+const orders: Order[] = [
   {
     id: 'order-1',
     order_no: 'ORD-001',
@@ -503,6 +504,53 @@ describe('OrderList', () => {
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ORD-001')
     expect(toast.success).toHaveBeenCalledWith('已复制订单号')
+  })
+
+  it('runs shop delivery operations through audited endpoints', async () => {
+    setupCurrentApp()
+    const shopBaseOrder = orders[0]!
+    const shopOrders: Order[] = [
+      {
+        ...shopBaseOrder,
+        is_shop_order: true,
+        fulfillment: { status: 'failed', card_id: 'shop-card-1' },
+        receipt: { status: 'manual_review' },
+        notifications: { delivery: 'failed', refund: 'failed' }
+      },
+      {
+        ...shopBaseOrder,
+        id: 'order-3',
+        order_no: 'ORD-003',
+        status: 'delivered',
+        fulfillment: { status: 'delivered', card_id: 'shop-card-3' },
+        receipt: { status: 'verified' },
+        notifications: { delivery: 'sent', refund: 'pending' }
+      }
+    ]
+    mockOrderResponses(shopOrders)
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === '/license/cards/shop-card-3/reveal') return Promise.resolve({ data: { code: 'SHOP-CARD-SECRET' } })
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = await mountOrderList()
+
+    const failedRow = orderRow(wrapper, 'ORD-001')
+    expect(failedRow.text()).toContain('重试发货')
+    await rowButton(failedRow, '重试发货').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/market/orders/order-1/deliver')
+
+    await rowButton(orderRow(wrapper, 'ORD-003'), '重发发货通知').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/market/orders/order-3/notifications/resend', { event_type: 'order.delivered' })
+
+    await rowButton(orderRow(wrapper, 'ORD-001'), '核对付款收据').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/market/orders/order-1/receipt/reconcile')
+
+    await rowButton(orderRow(wrapper, 'ORD-003'), '查看商城卡密').trigger('click')
+    await flushPromises()
+    expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/shop-card-3/reveal', { purpose: 'view' })
   })
 
   it('shows deliver error and keeps paid status when delivery fails', async () => {

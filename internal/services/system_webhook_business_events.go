@@ -4,14 +4,21 @@ import (
 	"time"
 
 	"hexlm/database/models"
+
+	"gorm.io/gorm"
 )
 
 const SystemWebhookBusinessEventVersion = "v1"
 
 const (
-	SystemWebhookEventUserRegistered   = "user.registered"
-	SystemWebhookEventUserDisabled     = "user.disabled"
-	SystemWebhookEventPaymentSucceeded = "payment.succeeded"
+	SystemWebhookEventUserRegistered         = "user.registered"
+	SystemWebhookEventUserDisabled           = "user.disabled"
+	SystemWebhookEventPaymentSucceeded       = "payment.succeeded"
+	SystemWebhookEventShopDelivered          = "order.delivered"
+	SystemWebhookEventShopFulfillmentFailed  = "order.fulfillment_failed"
+	SystemWebhookEventShopNotificationFailed = "order.notification_failed"
+	SystemWebhookEventShopRefunded           = "order.refunded"
+	SystemWebhookEventShopRefundFailed       = "order.refund_failed"
 )
 
 func NewSystemWebhookBusinessEvent(eventType, subject, title, message string, data map[string]string) SystemWebhookEvent {
@@ -49,4 +56,21 @@ func (s *SystemWebhookService) PublishBusinessEvent(event SystemWebhookEvent) er
 	}
 	_, err := s.EnqueueEvent(event)
 	return err
+}
+
+// PublishShopOrderEvent deliberately contains operational identifiers and
+// state only. Guest contact data, access credentials, and card codes stay
+// inside the dedicated SMTP/authorized-order boundaries.
+func PublishShopOrderEvent(db *gorm.DB, eventType string, order *models.Order, state string) error {
+	if db == nil || order == nil || order.AppID == "" || order.OrderID == "" {
+		return nil
+	}
+	event := NewSystemWebhookBusinessEvent(
+		eventType,
+		"shop-order:"+order.OrderID,
+		"商城订单状态更新",
+		"商城订单状态已更新，请在后台订单管理中查看。",
+		map[string]string{"app_id": order.AppID, "order_id": order.OrderID, "order_status": state},
+	)
+	return NewSystemWebhookService(db).PublishBusinessEvent(event)
 }

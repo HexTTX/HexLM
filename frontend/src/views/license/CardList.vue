@@ -203,6 +203,8 @@ const detailDialogOpen = ref(false);
 const detailCard = ref<CardItem | null>(null);
 const isDetailEditMode = ref(false);
 const isDetailSaving = ref(false);
+const revealedShopCardCodes = ref<Record<string, string>>({});
+const revealingShopCardId = ref('');
 const detailEditForm = ref({
     code: '',
     type: '',
@@ -229,7 +231,7 @@ const cardDateValue = (value?: string) => {
 };
 
 const canEditCard = (card: CardItem | null) => {
-    return !isAgent.value && !!card && (card.status === 'unused' || card.status === 'disabled');
+    return !isAgent.value && !!card && card.source !== 'shop' && (card.status === 'unused' || card.status === 'disabled');
 };
 
 const syncDetailEditForm = (card: CardItem) => {
@@ -305,6 +307,30 @@ const openCardDetail = (card: CardItem) => {
     isDetailEditMode.value = false;
     syncDetailEditForm(card);
     detailDialogOpen.value = true;
+};
+
+const displayedCardCode = (card: CardItem) => {
+    if (!card.is_code_masked) return card.code;
+    return revealedShopCardCodes.value[card.id] || '••••••••';
+};
+
+const revealShopCardCode = async (card: CardItem, purpose: 'view' | 'copy') => {
+    if (isAgent.value || revealingShopCardId.value) return;
+    revealingShopCardId.value = card.id;
+    try {
+        const response = await api.post(`/license/cards/${card.id}/reveal`, { purpose });
+        const code = String(response.data?.code || '');
+        if (!code) throw new Error('商城卡密读取失败');
+        revealedShopCardCodes.value = { ...revealedShopCardCodes.value, [card.id]: code };
+        if (purpose === 'copy') {
+            await copy(code);
+            toast.success('卡密已复制');
+        }
+    } catch (err: unknown) {
+        toast.error(getErrorMessage(err, '读取商城卡密失败'));
+    } finally {
+        revealingShopCardId.value = '';
+    }
 };
 
 const handleDetailDialogOpenChange = (open: boolean) => {
@@ -1630,9 +1656,34 @@ const exportCards = async () => {
                     >
                         <div data-testid="card-detail-code-row" class="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 p-3 max-sm:p-2.5 sm:flex sm:items-center sm:justify-between sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b sm:bg-transparent sm:px-0 sm:py-1.5">
                             <div class="shrink-0 text-xs font-bold uppercase text-muted-foreground">卡密码</div>
-                            <code class="min-w-0 truncate text-right font-mono text-base font-semibold text-foreground sm:ml-auto sm:block sm:break-all sm:overflow-visible sm:text-clip sm:text-right sm:whitespace-normal">
-                                {{ detailCard.code }}
-                            </code>
+                            <div class="ml-auto flex min-w-0 items-center gap-1.5">
+                                <code class="min-w-0 truncate text-right font-mono text-base font-semibold text-foreground sm:block sm:break-all sm:overflow-visible sm:text-clip sm:text-right sm:whitespace-normal">
+                                    {{ displayedCardCode(detailCard) }}
+                                </code>
+                                <TooltipButton
+                                    v-if="detailCard.is_code_masked && !revealedShopCardCodes[detailCard.id] && !isAgent"
+                                    label="查看商城卡密"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 shrink-0"
+                                    :disabled="revealingShopCardId === detailCard.id"
+                                    @click="revealShopCardCode(detailCard, 'view')"
+                                >
+                                    <Loader2 v-if="revealingShopCardId === detailCard.id" class="h-4 w-4 animate-spin" />
+                                    <Eye v-else class="h-4 w-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    v-if="detailCard.is_code_masked && !isAgent"
+                                    label="复制商城卡密"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 shrink-0"
+                                    :disabled="revealingShopCardId === detailCard.id"
+                                    @click="revealShopCardCode(detailCard, 'copy')"
+                                >
+                                    <Copy class="h-4 w-4" />
+                                </TooltipButton>
+                            </div>
                         </div>
 
                         <div data-testid="card-detail-summary-grid" class="grid grid-cols-2 gap-2 max-sm:gap-2 sm:grid-cols-3 sm:gap-0 sm:border-b sm:border-border/60">
@@ -1674,6 +1725,10 @@ const exportCards = async () => {
                                     {{ detailCard.expires_at ? formatDateTime(detailCard.expires_at) : '永久' }}
                                 </template>
                             </div>
+                        </div>
+                        <div v-if="detailCard.source === 'shop'" class="flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-border/60 p-3 max-sm:px-2.5 max-sm:py-2 sm:flex sm:items-center sm:justify-between sm:rounded-none sm:border-x-0 sm:border-b-0 sm:border-t sm:border-border/60 sm:bg-transparent sm:px-0 sm:py-1">
+                            <div class="shrink-0 text-xs text-muted-foreground">商城来源</div>
+                            <div class="min-w-0 truncate text-right font-medium">{{ detailCard.order_no || '-' }}{{ detailCard.delivered_at ? ` · ${formatDateTime(detailCard.delivered_at)}` : '' }}</div>
                         </div>
                     </div>
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"hexlm/config"
 	"hexlm/database/core"
@@ -216,6 +217,31 @@ func TestCreateCardAPISupportComboPermanentEntitlement(t *testing.T) {
 	require.True(t, cards[1].IsUnlimitedPoints)
 	require.Equal(t, 1440, cards[1].TimeValue)
 	require.Zero(t, cards[1].PointsValue)
+}
+
+func TestShopCardsAreMaskedUntilExplicitlyRevealedAndAudited(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.OrderFulfillment{}))
+	app := &models.App{AppID: "shop-card-app", UserID: "owner-card", Name: "Shop Card App"}
+	require.NoError(t, db.Create(app).Error)
+	order := &models.Order{OrderID: "shop-card-order", OrderNo: "ORD-SHOP-CARD", AppID: app.AppID, Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1}
+	require.NoError(t, db.Create(order).Error)
+	fulfillmentID := "shop-card-fulfillment"
+	deliveredAt := time.Now().UTC()
+	require.NoError(t, db.Create(&models.OrderFulfillment{FulfillmentID: fulfillmentID, AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, DeliveredAt: &deliveredAt}).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "shop-card", AppID: app.AppID, Code: "SHOP-CARD-SECRET", Type: models.ProductTypeTime, UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillmentID}).Error)
+
+	listed := invokeJSONHandler(t, GetCards, http.MethodGet, "/api/v1/license/cards?app_id="+app.AppID, nil, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusOK, listed.Code)
+	require.NotContains(t, listed.Body.String(), "SHOP-CARD-SECRET")
+	require.Contains(t, listed.Body.String(), "ORD-SHOP-CARD")
+
+	revealed := invokeJSONHandler(t, RevealShopCardCode, http.MethodPost, "/api/v1/license/cards/shop-card/reveal", map[string]any{"purpose": "copy"}, withCardAPIUser("owner-card", gin.Param{Key: "id", Value: "shop-card"}))
+	require.Equal(t, http.StatusOK, revealed.Code)
+	require.Equal(t, "no-store", revealed.Header().Get("Cache-Control"))
+	require.Contains(t, revealed.Body.String(), "SHOP-CARD-SECRET")
+	var audit models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", "card", "copy", "shop-card").First(&audit).Error)
 }
 
 func TestUpdateCardAPIRejectsUsedAndDuplicateCards(t *testing.T) {

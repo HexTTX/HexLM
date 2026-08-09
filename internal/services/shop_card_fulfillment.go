@@ -150,7 +150,8 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 	if claimToken == "" {
 		return ErrShopFulfillmentClaimLost
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var publishedOrder *models.Order
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var task models.OrderFulfillment
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("fulfillment_id = ?", fulfillmentID).First(&task).Error; err != nil {
 			return err
@@ -200,11 +201,23 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 		if err := tx.Create(&models.OrderAuditLog{OrderID: order.OrderID, OrderNo: order.OrderNo, Action: models.OrderAuditDelivered, Detail: "商城履约发卡成功", BeforeStatus: models.OrderStatusPaid, AfterStatus: models.OrderStatusDelivered, OperatorID: "system", OperatorName: "商城履约", OperatorType: "system", Source: "shop_fulfillment", IP: paymentCallbackLoopbackHost, AppID: order.AppID}).Error; err != nil {
 			return err
 		}
-		if err := ensureShopDeliveryNotificationTx(tx, &order, task.LifecycleFence, now); err != nil {
+		createdNotification, err := ensureShopDeliveryNotificationTx(tx, &order, task.LifecycleFence, now)
+		if err != nil {
 			return err
+		}
+		if createdNotification {
+			published := order
+			publishedOrder = &published
 		}
 		return releaseShopAppLifecycle(tx, task.AppID, claimToken)
 	})
+	if err != nil {
+		return err
+	}
+	if publishedOrder != nil {
+		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered)
+	}
+	return nil
 }
 
 func (s *ShopCardFulfillmentService) findOrCreateShopCard(tx *gorm.DB, order *models.Order, task *models.OrderFulfillment, now time.Time) (*models.Card, error) {
@@ -255,15 +268,18 @@ func releaseShopClaimAndMarkDelivered(tx *gorm.DB, task *models.OrderFulfillment
 
 func shopPtrTimeValue(value time.Time) *time.Time { return &value }
 
-func ensureShopDeliveryNotificationTx(tx *gorm.DB, order *models.Order, lifecycleFence int64, now time.Time) error {
+func ensureShopDeliveryNotificationTx(tx *gorm.DB, order *models.Order, lifecycleFence int64, now time.Time) (bool, error) {
 	var existing models.ShopNotificationDelivery
 	if err := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", order.OrderID, "order.delivered", "fulfillment:"+order.OrderID).First(&existing).Error; err == nil {
-		return nil
+		return false, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+		return false, err
 	}
-	delivery := &models.ShopNotificationDelivery{AppID: order.AppID, OrderID: order.OrderID, EventType: "order.delivered", GenerationID: "fulfillment:" + order.OrderID, MessageID: shopNotificationMessageID(order.OrderID, "order.delivered", "fulfillment:"+order.OrderID), TemplateID: "shop.order.delivered", Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: lifecycleFence, CreatedAt: now, UpdatedAt: now}
-	return tx.Create(delivery).Error
+	delivery := &models.ShopNotificationDelivery{AppID: order.AppID, OrderID: order.OrderID, EventType: ShopDeliveryNotificationEvent, GenerationID: "fulfillment:" + order.OrderID, MessageID: shopNotificationMessageID(order.OrderID, ShopDeliveryNotificationEvent, "fulfillment:"+order.OrderID), TemplateID: ShopDeliveryNotificationTemplate, Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: lifecycleFence, CreatedAt: now, UpdatedAt: now}
+	if err := tx.Create(delivery).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func completeShopOrderForCardTx(tx *gorm.DB, cardID string, now time.Time) error {

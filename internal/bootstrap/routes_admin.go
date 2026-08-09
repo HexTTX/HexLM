@@ -89,6 +89,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		cards.POST("/generate", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateCards)
 		cards.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateCards)
 		cards.GET("/export", api.ExportCards)
+		cards.POST("/:id/reveal", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevealShopCardCode)
 		cards.PUT("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateCard)
 		cards.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCard)
 		cards.POST("/batch-delete", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteCards)
@@ -117,8 +118,10 @@ func registerAdminRoutes(r *gin.Engine) {
 		orders.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderStatus)
 		orders.POST("/:id/refund", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.RequestOrderRefund)
 		orders.POST("/:id/refund/reconcile", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ReconcileOrderRefund)
+		orders.POST("/:id/receipt/reconcile", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ReconcileShopOrderReceipt)
 		orders.PUT("/:id/remark", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderRemark)
 		orders.POST("/:id/deliver", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.DeliverOrder)
+		orders.POST("/:id/notifications/resend", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResendShopOrderNotification)
 		orders.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteOrder)
 	}
 

@@ -27,6 +27,10 @@ export interface Card {
     updated_at: string;
     expires_at?: string;
     batch_no?: string;
+    source?: string;
+    is_code_masked?: boolean;
+    order_no?: string;
+    delivered_at?: string;
     remark?: string;
     disabled_at?: string; // 禁用时间
     disabled_reason?: string; // 禁用原因

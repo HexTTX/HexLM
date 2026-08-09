@@ -142,7 +142,8 @@ func (s *ShopFulfillmentService) Fail(ctx context.Context, fulfillmentID, claimT
 		return err
 	}
 	updates := map[string]interface{}{"last_error": message, "claim_token": "", "claim_expires_at": nil, "updated_at": now}
-	if task.AttemptCount >= ShopFulfillmentMaxAttempts {
+	manualReview := task.AttemptCount >= ShopFulfillmentMaxAttempts
+	if manualReview {
 		updates["status"] = models.OrderFulfillmentStatusManualReview
 		updates["review_reason"] = "retry_exhausted"
 		updates["next_attempt_at"] = nil
@@ -151,7 +152,7 @@ func (s *ShopFulfillmentService) Fail(ctx context.Context, fulfillmentID, claimT
 		due := now.Add(time.Duration(1<<shopMaxInt(0, task.AttemptCount-1)) * time.Minute)
 		updates["next_attempt_at"] = due
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.OrderFulfillment{}).
 			Where("fulfillment_id = ? AND status = ? AND claim_token = ?", fulfillmentID, models.OrderFulfillmentStatusProcessing, claimToken).
 			Updates(updates)
@@ -163,6 +164,13 @@ func (s *ShopFulfillmentService) Fail(ctx context.Context, fulfillmentID, claimT
 		}
 		return releaseShopAppLifecycle(tx, task.AppID, claimToken)
 	})
+	if err != nil {
+		return err
+	}
+	if manualReview {
+		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopFulfillmentFailed, &models.Order{AppID: task.AppID, OrderID: task.OrderID}, models.OrderFulfillmentStatusManualReview)
+	}
+	return nil
 }
 
 // RecoverExpiredClaims makes abandoned leases retryable without performing

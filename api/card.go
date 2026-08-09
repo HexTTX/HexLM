@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
@@ -22,6 +23,11 @@ import (
 type CardListResponse struct {
 	Total int64         `json:"total"`
 	Items []models.Card `json:"items"`
+}
+
+type shopCardFulfillmentMetadata struct {
+	OrderNo     string
+	DeliveredAt *time.Time
 }
 
 // GetCards 获取卡密列表
@@ -83,14 +89,23 @@ func GetCards(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户信息失败"})
 		return
 	}
+	shopMetadata, err := loadShopCardFulfillmentMetadata(serviceProvider().DB(), result.Items)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取商城卡密来源失败"})
+		return
+	}
 
 	// 填充使用者用户名
 	cardItems := make([]gin.H, len(result.Items))
 	for i, card := range result.Items {
+		code := card.Code
+		if card.Source == "shop" {
+			code = "••••••••"
+		}
 		cardItems[i] = gin.H{
 			"id":                  card.CardID,
 			"app_id":              card.AppID,
-			"code":                card.Code,
+			"code":                code,
 			"type":                card.Type,
 			"usage_type":          card.UsageType,
 			"time_value":          card.TimeValue,
@@ -103,6 +118,14 @@ func GetCards(c *gin.Context) {
 			"used_at":             card.UsedAt,
 			"expires_at":          card.ExpiresAt,
 			"batch_no":            card.BatchNo,
+			"source":              card.Source,
+			"is_code_masked":      card.Source == "shop",
+		}
+		if card.SourceFulfillmentID != nil {
+			if metadata, ok := shopMetadata[*card.SourceFulfillmentID]; ok {
+				cardItems[i]["order_no"] = metadata.OrderNo
+				cardItems[i]["delivered_at"] = metadata.DeliveredAt
+			}
 		}
 
 		// 从 Map 中获取用户名
@@ -117,6 +140,79 @@ func GetCards(c *gin.Context) {
 		"total": result.Total,
 		"items": cardItems,
 	})
+}
+
+func loadShopCardFulfillmentMetadata(db *gorm.DB, cards []models.Card) (map[string]shopCardFulfillmentMetadata, error) {
+	fulfillmentIDs := make([]string, 0)
+	for _, card := range cards {
+		if card.Source != "shop" || card.SourceFulfillmentID == nil || *card.SourceFulfillmentID == "" {
+			continue
+		}
+		fulfillmentIDs = append(fulfillmentIDs, *card.SourceFulfillmentID)
+	}
+	metadata := make(map[string]shopCardFulfillmentMetadata, len(fulfillmentIDs))
+	if len(fulfillmentIDs) == 0 {
+		return metadata, nil
+	}
+	var fulfillments []models.OrderFulfillment
+	if err := db.Where("fulfillment_id IN ?", fulfillmentIDs).Find(&fulfillments).Error; err != nil {
+		return nil, err
+	}
+	orderIDs := make([]string, 0, len(fulfillments))
+	for _, fulfillment := range fulfillments {
+		orderIDs = append(orderIDs, fulfillment.OrderID)
+	}
+	var orders []models.Order
+	if len(orderIDs) > 0 {
+		if err := db.Select("order_id", "order_no").Where("order_id IN ?", orderIDs).Find(&orders).Error; err != nil {
+			return nil, err
+		}
+	}
+	orderNos := make(map[string]string, len(orders))
+	for _, order := range orders {
+		orderNos[order.OrderID] = order.OrderNo
+	}
+	for _, fulfillment := range fulfillments {
+		metadata[fulfillment.FulfillmentID] = shopCardFulfillmentMetadata{OrderNo: orderNos[fulfillment.OrderID], DeliveredAt: fulfillment.DeliveredAt}
+	}
+	return metadata, nil
+}
+
+type revealShopCardCodeRequest struct {
+	Purpose string `json:"purpose"`
+}
+
+// RevealShopCardCode exposes one shop-issued code only after an explicit,
+// auditable administrator action. Listing endpoints never return that value.
+func RevealShopCardCode(c *gin.Context) {
+	card, err := serviceProvider().AdminCard().GetCardByID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "卡密不存在"})
+		return
+	}
+	if !verifyAppOwnershipByAppID(c, card.AppID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此卡密"})
+		return
+	}
+	if card.Source != "shop" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "仅商城来源卡密需要单独查看"})
+		return
+	}
+	var request revealShopCardCodeRequest
+	_ = c.ShouldBindJSON(&request)
+	action := "reveal"
+	detail := "查看商城来源卡密"
+	if request.Purpose == "copy" {
+		action = "copy"
+		detail = "复制商城来源卡密"
+	}
+	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
+		AppID: card.AppID, Module: "card", Action: action, TargetID: card.CardID, Detail: detail,
+	})
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.JSON(http.StatusOK, gin.H{"code": card.Code})
 }
 
 // GetCardStats 获取卡密统计

@@ -8,7 +8,18 @@ import type { ProductType } from './product';
 export type PaymentMethod = 'alipay' | 'wechat' | 'balance' | 'card';
 
 // 订单状态
-export type OrderStatus = 'pending' | 'paid' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'cancelled';
+export type OrderStatus = 'pending' | 'paid' | 'recharging' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
+
+export interface OrderFulfillment {
+    status: string;
+    review_reason?: string;
+    card_id?: string;
+    delivered_at?: string;
+}
+
+export interface OrderReceipt {
+    status: string;
+}
 
 // 订单信息
 export interface Order {
@@ -45,16 +56,22 @@ export interface Order {
     completed_at: string | null;
     refunded_at: string | null;
     cancelled_at: string | null;
+    is_shop_order?: boolean;
+    fulfillment?: OrderFulfillment;
+    receipt?: OrderReceipt;
+    notifications?: Record<string, string>;
 }
 
 // 订单状态配置
 export const orderStatusConfig: Record<OrderStatus, { label: string; color: string; bg: string }> = {
     pending: { label: '待支付', color: 'text-amber-600', bg: 'bg-amber-500/10' },
     paid: { label: '已支付', color: 'text-blue-600', bg: 'bg-blue-500/10' },
+    recharging: { label: '处理中', color: 'text-blue-600', bg: 'bg-blue-500/10' },
     delivered: { label: '已发货', color: 'text-cyan-600', bg: 'bg-cyan-500/10' },
     completed: { label: '已完成', color: 'text-green-600', bg: 'bg-green-500/10' },
     refunding: { label: '退款中', color: 'text-orange-600', bg: 'bg-orange-500/10' },
     refunded: { label: '已退款', color: 'text-muted-foreground', bg: 'bg-muted' },
+    refund_failed: { label: '退款异常', color: 'text-red-600', bg: 'bg-red-500/10' },
     cancelled: { label: '已取消', color: 'text-muted-foreground', bg: 'bg-muted' }
 };
 
