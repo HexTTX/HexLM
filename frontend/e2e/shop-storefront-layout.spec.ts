@@ -102,6 +102,14 @@ for (const viewport of viewports) {
       await page.screenshot({ path: testInfo.outputPath(`${viewport.name}-${mode}.png`), fullPage: true })
 
       if (viewport.name === 'mobile') {
+        const mobileProductGeometry = await page.evaluate(() => {
+          const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')!
+          const card = document.querySelector<HTMLElement>('[data-testid="shop-product-card"]')!
+          return { cardHeight: card.getBoundingClientRect().height, scrollHeight: grid.scrollHeight, clientHeight: grid.clientHeight }
+        })
+        expect(mobileProductGeometry.cardHeight).toBeGreaterThanOrEqual(150)
+        expect(mobileProductGeometry.scrollHeight).toBeGreaterThan(mobileProductGeometry.clientHeight)
+
         await page.getByTestId('shop-product-buy').first().click()
         const dialog = page.getByTestId('shop-checkout-dialog')
         await expect(dialog).toBeVisible()

@@ -858,6 +858,12 @@ onBeforeUnmount(() => {
   color: var(--shop-product-visual-foreground);
 }
 
+@media (max-width: 639px) {
+  .shop-products-grid {
+    grid-auto-rows: 10rem;
+  }
+}
+
 @media (min-width: 1024px) {
   .shop-products-grid {
     grid-template-rows: repeat(var(--shop-product-grid-rows), minmax(0, 1fr));

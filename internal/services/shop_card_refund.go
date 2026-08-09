@@ -55,6 +55,14 @@ func (s *ShopCardRefundService) request(orderID, currency string, amountMinor in
 		} else if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
 			return result.Error
 		}
+		claimToken, err := newShopClaimToken()
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		if err := claimShopAppLifecycle(tx, order.AppID, order.LifecycleFence, claimToken, now, now.Add(RefundRetryLeaseDuration)); err != nil {
+			return err
+		}
 		currency, amountMinor, amount, err = canonicalShopRefundAmount(order, currency, amountMinor, amount)
 		if err != nil {
 			return err
@@ -78,7 +86,7 @@ func (s *ShopCardRefundService) request(orderID, currency string, amountMinor in
 			models.OrderStatusRefunding, applicantID, "", "admin", "api", ""); err != nil {
 			return err
 		}
-		return nil
+		return releaseShopAppLifecycle(tx, order.AppID, claimToken)
 	})
 	if err != nil {
 		return nil, err
@@ -355,6 +363,9 @@ func (s *ShopCardRefundService) failure(refund *models.Refund, cause error) erro
 		if err := tx.Where("order_id = ?", current.OrderID).First(&order).Error; err != nil {
 			return err
 		}
+		if err := verifyShopRefundAppClaim(tx, &order, &current, time.Now().UTC()); err != nil {
+			return err
+		}
 		now := time.Now().UTC()
 		updates := map[string]interface{}{"status": models.RefundStatusFailed, "last_error": message, "updated_at": now}
 		if current.RetryCount < current.MaxRetry {
@@ -425,10 +436,13 @@ func (s *ShopCardRefundService) success(refund *models.Refund, response *payment
 		if err := tx.Where("order_id = ?", current.OrderID).First(&order).Error; err != nil {
 			return err
 		}
+		now := time.Now().UTC()
+		if err := verifyShopRefundAppClaim(tx, &order, &current, now); err != nil {
+			return err
+		}
 		if err := s.validateReady(tx, &order, &current); err != nil {
 			return err
 		}
-		now := time.Now().UTC()
 		before := order.Status
 		updates := map[string]interface{}{"status": models.RefundStatusSuccess, "third_party_no": tradeNo, "third_party_status": "success", "completed_at": now, "last_error": "", "next_retry_at": nil, "refund_order_key": order.OrderID, "shop_order_key": order.OrderID, "approver_id": operatorID, "approved_at": now, "approval_remark": ""}
 		query := tx.Model(&models.Refund{}).Where("refund_id = ? AND status IN ?", current.RefundID, []string{models.RefundStatusPending, models.RefundStatusProcessing, models.RefundStatusFailed})
@@ -492,6 +506,20 @@ func validateShopRefundClaim(db *gorm.DB, order *models.Order, refund *models.Re
 	return nil
 }
 
+func verifyShopRefundAppClaim(tx *gorm.DB, order *models.Order, refund *models.Refund, now time.Time) error {
+	if tx == nil || order == nil || refund == nil || refund.ClaimToken == "" {
+		return ErrShopRefundBusy
+	}
+	var app models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		return err
+	}
+	if app.LifecycleState != "active" || app.LifecycleFence != order.LifecycleFence || app.LifecycleClaimToken != refund.ClaimToken || app.LifecycleClaimExpiresAt == nil || !app.LifecycleClaimExpiresAt.After(now) {
+		return ErrShopRefundBusy
+	}
+	return nil
+}
+
 // reconcile settles a shop refund from an administrator-provided external
 // reference. The caller owns the surrounding transaction.
 func (s *ShopCardRefundService) reconcile(refund *models.Refund, order *models.Order, externalReference, reason, operatorID string) (*models.Refund, error) {
@@ -508,13 +536,26 @@ func (s *ShopCardRefundService) reconcile(refund *models.Refund, order *models.O
 	if refund.Status == models.RefundStatusCancelled {
 		return nil, ErrRefundNotEligible
 	}
+	now := time.Now().UTC()
+	if refund.ClaimToken != "" && (refund.ClaimExpiresAt == nil || refund.ClaimExpiresAt.After(now)) {
+		return nil, ErrShopRefundBusy
+	}
+	claimToken, err := newShopClaimToken()
+	if err != nil {
+		return nil, err
+	}
+	if err := claimShopAppLifecycle(s.db, order.AppID, order.LifecycleFence, claimToken, now, now.Add(RefundRetryLeaseDuration)); err != nil {
+		if errors.Is(err, ErrShopAppClaimBusy) || errors.Is(err, ErrShopFulfillmentClaimLost) {
+			return nil, ErrShopRefundBusy
+		}
+		return nil, err
+	}
 	if err := s.validateReady(s.db, order, refund); err != nil {
 		return nil, err
 	}
 	if order.Status != models.OrderStatusRefunding && order.Status != models.OrderStatusRefundFailed {
 		return nil, ErrRefundNotEligible
 	}
-	now := time.Now().UTC()
 	updates := map[string]interface{}{
 		"status": models.RefundStatusSuccess, "third_party_no": externalReference, "third_party_status": "manual_reconciled", "completed_at": now,
 		"last_error": "", "next_retry_at": nil, "refund_order_key": order.OrderID, "shop_order_key": order.OrderID,
@@ -529,11 +570,6 @@ func (s *ShopCardRefundService) reconcile(refund *models.Refund, order *models.O
 		return nil, result.Error
 	} else if result.RowsAffected != 1 {
 		return nil, ErrRefundAlreadySettled
-	}
-	if refund.ClaimToken != "" {
-		if err := releaseShopAppLifecycle(s.db, order.AppID, refund.ClaimToken); err != nil {
-			return nil, err
-		}
 	}
 	before := order.Status
 	if result := s.db.Model(&models.Order{}).Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now, "updated_at": now}); result.Error != nil {
@@ -556,6 +592,9 @@ func (s *ShopCardRefundService) reconcile(refund *models.Refund, order *models.O
 		return nil, err
 	}
 	if err := ensureShopRefundNotificationTx(s.db, order, refund, ShopRefundedNotificationEvent, ShopRefundedNotificationTemplate, now); err != nil {
+		return nil, err
+	}
+	if err := releaseShopAppLifecycle(s.db, order.AppID, claimToken); err != nil {
 		return nil, err
 	}
 	completed := *refund
