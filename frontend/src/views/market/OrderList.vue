@@ -78,7 +78,7 @@
         </Select>
         <FilterTabs
           :model-value="statusFilter"
-          :options="statusOptions"
+          :options="orderQuickStatusOptions"
           ariaLabel="筛选订单状态"
           test-id="order-status-filter-tabs"
           option-test-id-prefix="order-status-filter-chip"
@@ -86,6 +86,27 @@
           :disabled="!appStore.currentAppId"
           @update:model-value="value => statusFilter = value as OrderStatusFilter"
         />
+        <Label id="order-additional-status-filter-label" for="order-additional-status-filter-trigger" class="sr-only">更多订单状态</Label>
+        <Select
+          data-testid="order-additional-status-filter"
+          :model-value="additionalStatusFilter"
+          :disabled="!appStore.currentAppId"
+          @update:model-value="updateAdditionalStatus"
+        >
+          <SelectTrigger
+            id="order-additional-status-filter-trigger"
+            aria-labelledby="order-additional-status-filter-label"
+            data-testid="order-additional-status-filter-trigger"
+            class="app-control-panel hidden h-9 w-28 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:flex"
+          >
+            <SelectValue placeholder="更多状态" />
+          </SelectTrigger>
+          <SelectContent align="end" class="min-w-28">
+            <SelectItem v-for="opt in orderAdditionalStatusOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </template>
     </ListSearchToolbar>
 
@@ -329,7 +350,9 @@ type QueryParams = Record<string, QueryParamValue>;
 
 // 筛选
 type OrderStatusFilter = 'all' | 'pending' | 'paid' | 'recharging' | 'delivered' | 'completed' | 'refunding' | 'refunded' | 'refund_failed' | 'cancelled';
-const statusOptions: Array<{ value: OrderStatusFilter; label: string }> = [
+type OrderStatusOption = { value: OrderStatusFilter; label: string };
+
+const statusOptions: OrderStatusOption[] = [
   { value: 'all', label: '全部' },
   { value: 'pending', label: '待支付' },
   { value: 'paid', label: '待发货' },
@@ -341,8 +364,32 @@ const statusOptions: Array<{ value: OrderStatusFilter; label: string }> = [
   { value: 'refund_failed', label: '退款异常' },
   { value: 'cancelled', label: '已取消' },
 ];
+const orderQuickStatusOptions: OrderStatusOption[] = [
+  { value: 'all', label: '全部' },
+  { value: 'paid', label: '待发货' },
+  { value: 'refunding', label: '退款中' },
+  { value: 'refund_failed', label: '退款异常' },
+];
+const orderAdditionalStatusOptions: OrderStatusOption[] = [
+  { value: 'pending', label: '待支付' },
+  { value: 'recharging', label: '处理中' },
+  { value: 'delivered', label: '已发货' },
+  { value: 'completed', label: '已完成' },
+  { value: 'refunded', label: '已退款' },
+  { value: 'cancelled', label: '已取消' },
+];
 const searchQuery = ref('');
 const statusFilter = ref<OrderStatusFilter>('all');
+const additionalStatusFilter = computed<OrderStatusFilter | undefined>(() => (
+  orderAdditionalStatusOptions.some(option => option.value === statusFilter.value)
+    ? statusFilter.value
+    : undefined
+));
+const updateAdditionalStatus = (value: unknown) => {
+  if (typeof value === 'string' && orderAdditionalStatusOptions.some(option => option.value === value)) {
+    statusFilter.value = value as OrderStatusFilter;
+  }
+};
 const expandedMobileOrderId = ref<string | null>(null);
 const toggleMobileOrder = (orderId: string) => {
   expandedMobileOrderId.value = expandedMobileOrderId.value === orderId ? null : orderId;

@@ -59,7 +59,12 @@ vi.mock('@/components/ui/dialog', () => ({
 }))
 
 vi.mock('@/components/ui/select', () => ({
-  Select: { template: '<div><slot /></div>' },
+  Select: {
+    name: 'Select',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<div><slot /></div>'
+  },
   SelectContent: { template: '<div><slot /></div>' },
   SelectItem: { template: '<div><slot /></div>' },
   SelectTrigger: { template: '<button type="button"><slot /></button>' },
@@ -341,6 +346,15 @@ describe('OrderList', () => {
     expect(wrapper.get('[data-testid="order-status-filter-chip-paid"]').attributes('role')).toBe('tab')
     expect(wrapper.get('[data-testid="order-status-filter-tabs"]').element.parentElement?.classList.contains('hidden')).toBe(true)
     expect(wrapper.get('[data-testid="order-status-filter-tabs"]').element.parentElement?.classList.contains('sm:inline-flex')).toBe(true)
+    expect(wrapper.findAll('[data-testid^="order-status-filter-chip-"]')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="order-status-filter-chip-pending"]').exists()).toBe(false)
+    const additionalStatusFilter = wrapper.get('[data-testid="order-additional-status-filter"]')
+    expect(additionalStatusFilter.text()).toContain('待支付')
+    expect(additionalStatusFilter.text()).toContain('已取消')
+    expect(wrapper.get('[data-testid="order-additional-status-filter-trigger"]').classes()).toEqual(expect.arrayContaining([
+      'hidden',
+      'sm:flex'
+    ]))
     const desktopRows = wrapper.findAll('[data-testid="order-desktop-row"]')
     expect(desktopRows).toHaveLength(2)
     expect(desktopRows[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
@@ -504,6 +518,26 @@ describe('OrderList', () => {
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ORD-001')
     expect(toast.success).toHaveBeenCalledWith('已复制订单号')
+  })
+
+  it('filters by an additional desktop status without changing the request contract', async () => {
+    setupCurrentApp()
+    const wrapper = await mountOrderList()
+    mockedApiGet.mockClear()
+
+    const selectComponents = wrapper.findAllComponents({ name: 'Select' })
+    expect(selectComponents).toHaveLength(2)
+    selectComponents[1]!.vm.$emit('update:modelValue', 'cancelled')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/orders', {
+      params: {
+        page: 1,
+        page_size: 20,
+        app_id: 'app-1',
+        status: 'cancelled'
+      }
+    })
   })
 
   it('runs shop delivery operations through audited endpoints', async () => {
