@@ -14,6 +14,7 @@ const shopNotificationSchedulerName = "shop_notification_delivery"
 
 type shopNotificationScheduler struct {
 	service  *ShopNotificationDeliveryService
+	mailer   *ShopRecoveryMailer
 	ticker   *time.Ticker
 	stopChan chan struct{}
 	stopOnce sync.Once
@@ -21,7 +22,7 @@ type shopNotificationScheduler struct {
 
 func StartShopNotificationDeliveryScheduler() {
 	scheduler := &shopNotificationScheduler{
-		service: NewProvider(nil).ShopNotificationDelivery(), ticker: time.NewTicker(ShopNotificationCheckInterval), stopChan: make(chan struct{}),
+		service: NewProvider(nil).ShopNotificationDelivery(), mailer: NewShopRecoveryMailer(), ticker: time.NewTicker(ShopNotificationCheckInterval), stopChan: make(chan struct{}),
 	}
 	if !serviceSchedulerWaits.begin(shopNotificationSchedulerName, scheduler.stop) {
 		return
@@ -53,21 +54,31 @@ func (s *shopNotificationScheduler) run() {
 				alert.Field{Key: "scheduler", Value: shopNotificationSchedulerName}, alert.Field{Key: "panic", Value: fmt.Sprint(recovered)})
 		}
 	}()
-	s.recoverExpired()
+	s.processDue()
 	for {
 		select {
 		case <-s.stopChan:
 			return
-		case now := <-s.ticker.C:
-			if _, err := s.service.RecoverExpiredClaims(context.Background(), now.UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
-				kit.Logger.Error("shop notification lease recovery failed")
-			}
+		case <-s.ticker.C:
+			s.processDue()
 		}
 	}
 }
 
-func (s *shopNotificationScheduler) recoverExpired() {
+func (s *shopNotificationScheduler) processDue() {
 	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop notification lease recovery failed")
+	}
+	for range ShopNotificationBatchSize {
+		processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), ShopRecoveryNotificationEvent, s.mailer.Send)
+		if err != nil {
+			if kit.Logger != nil {
+				kit.Logger.Error("shop recovery notification delivery failed")
+			}
+			return
+		}
+		if !processed {
+			return
+		}
 	}
 }

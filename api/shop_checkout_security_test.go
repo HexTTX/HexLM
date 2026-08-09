@@ -26,12 +26,13 @@ import (
 
 func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	oldDB, oldConfig, oldGate, oldLimiter, oldCheckoutLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, kit.GlobalRateLimiter, shopCheckoutRateLimiter
+	oldDB, oldConfig, oldGate, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	guestCardCheckoutV1Enabled = false
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
+	shopRecoveryRateLimiter = kit.NewDisabledRateLimiter()
 	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-checkout-security-test-salt")))
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
@@ -47,6 +48,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 		core.DB = oldDB
 		kit.GlobalRateLimiter = oldLimiter
 		shopCheckoutRateLimiter = oldCheckoutLimiter
+		shopRecoveryRateLimiter = oldRecoveryLimiter
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
 		}
@@ -108,6 +110,58 @@ func TestGuestCheckoutReleaseGateDoesNotCreateOrderOrAccess(t *testing.T) {
 	require.NoError(t, db.Model(&models.ShopOrderAccess{}).Count(&accesses).Error)
 	require.Zero(t, orders)
 	require.Zero(t, accesses)
+}
+
+func TestShopRecoveryUsesNonEnumerableAcceptedResponseAndCreatesDurableTask(t *testing.T) {
+	db := setupShopCheckoutSecurityTestDB(t)
+	order := &models.Order{OrderID: "shop-recovery-api-order", OrderNo: "ORD-RECOVERY-API", AppID: "shop-recovery-api-app", Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	require.NoError(t, db.Create(order).Error)
+	security := services.NewShopOrderSecurityService(db)
+	_, err := security.CreateOrderAccess(services.ShopOrderAccessInput{OrderID: order.OrderID, AppID: order.AppID, BuyerEmail: "buyer@example.test", QueryPassword: "strong-pass-1"})
+	require.NoError(t, err)
+	setup := func(c *gin.Context, _ *http.Request) { c.Params = gin.Params{{Key: "order_no", Value: order.OrderNo}} }
+	matched := invokeJSONHandler(t, RecoverShopOrder, http.MethodPost, "/api/shop/orders/"+order.OrderNo+"/recover", map[string]any{"email": "buyer@example.test"}, setup)
+	unknown := invokeJSONHandler(t, RecoverShopOrder, http.MethodPost, "/api/shop/orders/UNKNOWN/recover", map[string]any{"email": "nobody@example.test"}, func(c *gin.Context, _ *http.Request) {
+		c.Params = gin.Params{{Key: "order_no", Value: "UNKNOWN"}}
+	})
+	require.Equal(t, http.StatusAccepted, matched.Code)
+	require.Equal(t, http.StatusAccepted, unknown.Code)
+	matchedBody := decodeJSONBody(t, matched)
+	unknownBody := decodeJSONBody(t, unknown)
+	require.NotEmpty(t, matchedBody["recovery_id"])
+	require.NotEmpty(t, unknownBody["recovery_id"])
+	require.Equal(t, matchedBody["message"], unknownBody["message"])
+	require.NotContains(t, matched.Body.String(), "buyer@example.test")
+	var delivery models.ShopNotificationDelivery
+	require.NoError(t, db.Where("order_id = ? AND event_type = ?", order.OrderID, services.ShopRecoveryNotificationEvent).First(&delivery).Error)
+	require.Equal(t, matchedBody["recovery_id"], delivery.GenerationID)
+	require.Equal(t, models.ShopNotificationDeliveryStatusPending, delivery.Status)
+}
+
+func TestShopRecoveryResetRevokesAllExistingOrderSessions(t *testing.T) {
+	db := setupShopCheckoutSecurityTestDB(t)
+	order := &models.Order{OrderID: "shop-recovery-reset-order", OrderNo: "ORD-RECOVERY-RESET", AppID: "shop-recovery-reset-app", Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	require.NoError(t, db.Create(order).Error)
+	security := services.NewShopOrderSecurityService(db)
+	_, err := security.CreateOrderAccess(services.ShopOrderAccessInput{OrderID: order.OrderID, AppID: order.AppID, BuyerEmail: "reset@example.test", QueryPassword: "old-pass-1"})
+	require.NoError(t, err)
+	_, _, err = security.IssueOrderSession(order.OrderID, order.AppID, time.Now().UTC(), time.Hour)
+	require.NoError(t, err)
+	access, err := security.BeginRecovery(order.OrderID, "reset@example.test", time.Now().UTC().Add(time.Minute))
+	require.NoError(t, err)
+	require.NotNil(t, access)
+	code, err := security.RecoveryCode(access)
+	require.NoError(t, err)
+	resp := invokeJSONHandler(t, ResetShopOrderQueryPassword, http.MethodPost, "/api/shop/orders/"+order.OrderNo+"/reset-query-password", map[string]any{
+		"recovery_id": access.RecoveryGenerationID, "code": code, "password": "new-pass-1",
+	}, func(c *gin.Context, _ *http.Request) { c.Params = gin.Params{{Key: "order_no", Value: order.OrderNo}} })
+	require.Equal(t, http.StatusOK, resp.Code)
+	var activeSessions int64
+	require.NoError(t, db.Model(&models.ShopOrderSession{}).Where("order_id = ? AND revoked_at IS NULL", order.OrderID).Count(&activeSessions).Error)
+	require.Zero(t, activeSessions)
+	verified, err := security.VerifyOrderPassword(order.OrderID, "new-pass-1")
+	require.NoError(t, err)
+	require.NotNil(t, verified)
 }
 
 func TestGuestCheckoutCreatesAccessAndSessionBeforePaymentOutcome(t *testing.T) {

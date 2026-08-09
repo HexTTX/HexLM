@@ -37,6 +37,10 @@ type ShopNotificationDeliveryService struct {
 	db *gorm.DB
 }
 
+// ShopNotificationSender delivers one claimed notification. Callers must not
+// retain plaintext recipient data after this function returns.
+type ShopNotificationSender func(context.Context, *models.ShopNotificationDelivery) error
+
 func NewShopNotificationDeliveryService(db ...*gorm.DB) *ShopNotificationDeliveryService {
 	return &ShopNotificationDeliveryService{db: selectServiceDB(db...)}
 }
@@ -74,6 +78,16 @@ func (s *ShopNotificationDeliveryService) Ensure(ctx context.Context, input Shop
 }
 
 func (s *ShopNotificationDeliveryService) ClaimNext(ctx context.Context, now time.Time, ttl time.Duration) (*models.ShopNotificationDelivery, error) {
+	return s.claimNext(ctx, now, ttl, "")
+}
+
+// ClaimNextByEvent limits a worker to one event family. This prevents a
+// partially released worker from claiming notification types it cannot send.
+func (s *ShopNotificationDeliveryService) ClaimNextByEvent(ctx context.Context, now time.Time, ttl time.Duration, eventType string) (*models.ShopNotificationDelivery, error) {
+	return s.claimNext(ctx, now, ttl, strings.TrimSpace(eventType))
+}
+
+func (s *ShopNotificationDeliveryService) claimNext(ctx context.Context, now time.Time, ttl time.Duration, eventType string) (*models.ShopNotificationDelivery, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrShopNotificationClaimLost
 	}
@@ -90,7 +104,11 @@ func (s *ShopNotificationDeliveryService) ClaimNext(ctx context.Context, now tim
 	var claimed *models.ShopNotificationDelivery
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var candidate models.ShopNotificationDelivery
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		candidateQuery := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+		if eventType != "" {
+			candidateQuery = candidateQuery.Where("event_type = ?", eventType)
+		}
+		if err := candidateQuery.
 			Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)", models.ShopNotificationDeliveryStatusPending, now, models.ShopNotificationDeliveryStatusFailed, now, models.ShopNotificationDeliveryStatusSending, now).
 			Order("COALESCE(next_attempt_at, created_at) ASC, delivery_id ASC").Limit(1).First(&candidate).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -129,6 +147,22 @@ func (s *ShopNotificationDeliveryService) ClaimNext(ctx context.Context, now tim
 		return nil, err
 	}
 	return claimed, nil
+}
+
+// ProcessNextByEvent claims, dispatches, and finalizes one delivery. A sender
+// failure is persisted with its retry schedule before the worker continues.
+func (s *ShopNotificationDeliveryService) ProcessNextByEvent(ctx context.Context, now time.Time, eventType string, sender ShopNotificationSender) (bool, error) {
+	if sender == nil {
+		return false, ErrShopNotificationClaimLost
+	}
+	delivery, err := s.ClaimNextByEvent(ctx, now, ShopNotificationClaimTTL, eventType)
+	if err != nil || delivery == nil {
+		return false, err
+	}
+	if err := sender(ctx, delivery); err != nil {
+		return true, s.MarkFailed(ctx, delivery.DeliveryID, delivery.ClaimToken, now, err)
+	}
+	return true, s.MarkSent(ctx, delivery.DeliveryID, delivery.ClaimToken, now)
 }
 
 func (s *ShopNotificationDeliveryService) MarkSent(ctx context.Context, deliveryID, claimToken string, now time.Time) error {

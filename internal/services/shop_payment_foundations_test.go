@@ -2,6 +2,9 @@ package services
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ func setupShopPaymentFoundationsDB(t *testing.T) *gorm.DB {
 		&models.App{}, &models.Order{}, &models.Refund{}, &models.Card{},
 		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{},
+		&models.SystemConfig{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{},
 		&models.PromotionUsage{}, &models.OrderAuditLog{},
 	))
@@ -136,6 +140,73 @@ func TestShopNotificationDeliveryEnsureAndExpiredRecoveryPreserveMessageID(t *te
 	require.NoError(t, db.First(&stored, "delivery_id = ?", claimed.DeliveryID).Error)
 	require.Equal(t, models.ShopNotificationDeliveryStatusFailed, stored.Status)
 	require.Equal(t, "", stored.ClaimToken)
+}
+
+func TestShopRecoveryNotificationProcessRetriesTheSameGenerationAndMessageID(t *testing.T) {
+	db := setupShopPaymentFoundationsDB(t)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.App{AppID: "shop-recovery-worker-app", UserID: "owner", LifecycleState: "active"}).Error)
+	service := NewShopNotificationDeliveryService(db)
+	delivery, err := service.Ensure(context.Background(), ShopNotificationDeliveryInput{
+		AppID: "shop-recovery-worker-app", OrderID: "recovery-order", EventType: ShopRecoveryNotificationEvent,
+		GenerationID: "recovery-generation", TemplateID: ShopRecoveryNotificationTemplate, LifecycleFence: 0,
+	})
+	require.NoError(t, err)
+	messageID := delivery.MessageID
+	sendErr := errors.New("smtp unavailable")
+	processed, err := service.ProcessNextByEvent(context.Background(), now, ShopRecoveryNotificationEvent, func(context.Context, *models.ShopNotificationDelivery) error {
+		return sendErr
+	})
+	require.True(t, processed)
+	require.NoError(t, err)
+	var failed models.ShopNotificationDelivery
+	require.NoError(t, db.First(&failed, "delivery_id = ?", delivery.DeliveryID).Error)
+	require.Equal(t, models.ShopNotificationDeliveryStatusFailed, failed.Status)
+	require.Equal(t, messageID, failed.MessageID)
+	require.Equal(t, 1, failed.AttemptCount)
+	require.NoError(t, db.Model(&failed).Updates(map[string]interface{}{"next_attempt_at": now.Add(-time.Second)}).Error)
+	processed, err = service.ProcessNextByEvent(context.Background(), now.Add(time.Minute), ShopRecoveryNotificationEvent, func(context.Context, *models.ShopNotificationDelivery) error {
+		return nil
+	})
+	require.True(t, processed)
+	require.NoError(t, err)
+	var sent models.ShopNotificationDelivery
+	require.NoError(t, db.First(&sent, "delivery_id = ?", delivery.DeliveryID).Error)
+	require.Equal(t, models.ShopNotificationDeliveryStatusSent, sent.Status)
+	require.Equal(t, messageID, sent.MessageID)
+}
+
+func TestShopRecoveryMailerDecryptsRecipientOnlyAtSendBoundary(t *testing.T) {
+	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-recovery-mailer-test-salt")))
+	db := setupShopPaymentFoundationsDB(t)
+	security := NewShopOrderSecurityService(db)
+	access, err := security.CreateOrderAccess(ShopOrderAccessInput{OrderID: "recovery-mail-order", AppID: "recovery-mail-app", BuyerEmail: "buyer@example.test", QueryPassword: "strong-pass-1"})
+	require.NoError(t, err)
+	require.NoError(t, NewSystemConfigService(db).SaveCategoryConfigs("email", map[string]string{
+		models.ConfigEmailSMTPHost: "smtp.example.test", models.ConfigEmailSMTPPort: "587",
+		models.ConfigEmailUsername: "sender@example.test", models.ConfigEmailPassword: "smtp-secret",
+	}))
+	recovery, err := security.BeginRecovery("recovery-mail-order", "buyer@example.test", time.Now().UTC())
+	require.NoError(t, err)
+	require.NotNil(t, recovery)
+	delivery, err := NewShopNotificationDeliveryService(db).Ensure(context.Background(), ShopNotificationDeliveryInput{
+		AppID: "recovery-mail-app", OrderID: "recovery-mail-order", EventType: ShopRecoveryNotificationEvent,
+		GenerationID: recovery.RecoveryGenerationID, TemplateID: ShopRecoveryNotificationTemplate,
+	})
+	require.NoError(t, err)
+	mailer := NewShopRecoveryMailer(db)
+	var recipient, body string
+	mailer.sendMail = func(_ context.Context, _ string, _ string, _ string, _ string, to string, message []byte) error {
+		recipient = to
+		body = string(message)
+		return nil
+	}
+	require.NoError(t, mailer.Send(context.Background(), delivery))
+	require.Equal(t, "buyer@example.test", recipient)
+	require.Contains(t, body, delivery.MessageID)
+	require.Contains(t, body, "验证码")
+	require.NotContains(t, body, access.EmailCiphertext)
+	require.True(t, strings.Contains(body, "To: buyer@example.test"))
 }
 
 func TestOrderServiceBlocksShopStateAndDeleteBypasses(t *testing.T) {

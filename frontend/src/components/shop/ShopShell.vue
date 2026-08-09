@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { Hexagon } from 'lucide-vue-next'
 import ShopHeader from '@/components/shop/ShopHeader.vue'
+import ShopOrderQueryDialog from '@/components/shop/ShopOrderQueryDialog.vue'
 import {
   hasStoredAppearancePreferences,
   readAppearancePreferences,
@@ -48,6 +49,7 @@ const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
   duration: Math.random() * 10 + 15,
   rotation: Math.random() * 360,
 })))
+const orderQueryOpen = ref(false)
 </script>
 
 <template>
@@ -77,9 +79,12 @@ const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
       :brand-clickable="brandClickable"
       :style="surfaceStyle"
       @brand-click="emit('brandClick')"
+      @query-orders="orderQueryOpen = true"
     >
       <template #actions><slot name="header-actions" /></template>
     </ShopHeader>
+
+    <ShopOrderQueryDialog :open="orderQueryOpen" @update:open="orderQueryOpen = $event" />
 
     <main
       data-testid="shop-content"

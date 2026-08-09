@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useColorMode } from '@vueuse/core'
-import { Moon, Sun } from 'lucide-vue-next'
+import { Moon, Search, Sun } from 'lucide-vue-next'
 import HexLMBrandMark from '@/components/HexLMBrandMark.vue'
-import { TooltipButton } from '@/components/ui/button'
+import { Button, TooltipButton } from '@/components/ui/button'
 import { SHOP_COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-scheme'
 import { runThemeTransition } from '@/lib/theme-transition'
 
@@ -16,6 +16,7 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{
   brandClick: []
+  queryOrders: []
 }>()
 
 const mode = useColorMode({ storageKey: SHOP_COLOR_SCHEME_STORAGE_KEY })
@@ -51,6 +52,17 @@ function setMode(value: 'light' | 'dark'): void {
           <span class="truncate">在线商城</span>
         </div>
         <div class="flex shrink-0 items-center gap-1">
+          <Button
+            data-testid="shop-order-query-entry"
+            variant="ghost"
+            size="sm"
+            class="h-9 gap-1.5 px-2 max-sm:h-11 max-sm:w-11 max-sm:px-0"
+            aria-label="查询订单"
+            @click="emit('queryOrders')"
+          >
+            <Search class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span class="max-sm:sr-only">查询订单</span>
+          </Button>
           <slot name="actions" />
           <TooltipButton v-if="mode === 'light'" label="切换到暗色模式" variant="ghost" size="icon" @click="setMode('dark')">
             <Moon class="h-[1.2rem] w-[1.2rem]" />

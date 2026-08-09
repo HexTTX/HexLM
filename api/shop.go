@@ -119,6 +119,9 @@ var shopPaymentInitiator = initiatePayment
 var shopCheckoutRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
 	Enabled: true, Algorithm: "token_bucket", Capacity: 100, Rate: 100,
 })
+var shopRecoveryRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+	Enabled: true, Algorithm: "token_bucket", Capacity: 100, Rate: 100,
+})
 
 const maxShopCheckoutRequestBytes int64 = 16 << 10
 const shopCheckoutOrderCreateAttempts = 5
@@ -126,6 +129,7 @@ const shopCheckoutOrderCreateAttempts = 5
 var (
 	errShopCheckoutRateLimited            = errors.New("shop checkout rate limit exceeded")
 	errShopCheckoutRateLimiterUnavailable = errors.New("shop checkout rate limiter unavailable")
+	errShopRecoveryRateLimited            = errors.New("shop recovery rate limit exceeded")
 )
 
 type shopCheckoutRatePolicy struct {
@@ -174,6 +178,40 @@ func enforceShopCheckoutRateLimitsWithPolicies(ctx context.Context, sourceIP, ap
 			}
 			if !allowed {
 				return errShopCheckoutRateLimited
+			}
+		}
+	}
+	return nil
+}
+
+func enforceShopRecoveryRateLimit(ctx context.Context, sourceIP, orderID, generationID string, reset bool) error {
+	if shopRecoveryRateLimiter == nil {
+		return errShopRecoveryRateLimited
+	}
+	parts := []string{sourceIP, orderID}
+	if reset {
+		parts = append(parts, generationID)
+	}
+	for index, value := range parts {
+		digest, err := kit.ShopDomainDigest(strings.TrimSpace(value), fmt.Sprintf("shop-recovery-rate-%d", index))
+		if err != nil {
+			return errShopRecoveryRateLimited
+		}
+		burst := 10
+		if index > 0 {
+			burst = 5
+		}
+		for _, window := range []struct {
+			name     string
+			interval time.Duration
+			burst    int
+		}{
+			{name: "minute", interval: time.Minute, burst: burst},
+			{name: "day", interval: 24 * time.Hour, burst: burst * 5},
+		} {
+			allowed, err := shopRecoveryRateLimiter.AllowWithLimit(ctx, fmt.Sprintf("shop-recovery:%t:%d:%s:%s", reset, index, window.name, digest), window.interval, window.burst)
+			if err != nil || !allowed {
+				return errShopRecoveryRateLimited
 			}
 		}
 	}
@@ -971,6 +1009,16 @@ type shopOrderAccessRequest struct {
 	QueryPassword string `json:"query_password" binding:"required"`
 }
 
+type shopOrderRecoveryRequest struct {
+	Email string `json:"email" binding:"required"`
+}
+
+type shopOrderResetQueryPasswordRequest struct {
+	RecoveryID string `json:"recovery_id" binding:"required"`
+	Code       string `json:"code" binding:"required"`
+	Password   string `json:"password" binding:"required"`
+}
+
 // CreateShopOrderAccess authorizes a guest with the query password and issues
 // a new session without revoking other payment-page sessions.
 func CreateShopOrderAccess(c *gin.Context) {
@@ -1006,6 +1054,79 @@ func CreateShopOrderAccess(c *gin.Context) {
 	}
 	writeShopSensitiveResponseHeaders(c)
 	c.JSON(http.StatusOK, gin.H{"order_no": orderNo, "order_token": token, "expires_at": session.ExpiresAt.UTC().Format(time.RFC3339)})
+}
+
+// RecoverShopOrder creates an email recovery task without revealing whether
+// an order number or buyer email exists. The opaque recovery ID is always
+// returned so response shape cannot become an enumeration oracle.
+func RecoverShopOrder(c *gin.Context) {
+	orderNo := strings.TrimSpace(c.Param("order_no"))
+	var req shopOrderRecoveryRequest
+	if orderNo == "" || c.ShouldBindJSON(&req) != nil {
+		writeShopRecoveryAccepted(c, newShopRecoveryResponseID())
+		return
+	}
+
+	recoveryID := newShopRecoveryResponseID()
+	if enforceShopRecoveryRateLimit(c.Request.Context(), c.ClientIP(), orderNo, "", false) == nil {
+		shopService := serviceProvider().Shop()
+		if order, err := shopService.GetOrderByNo(orderNo); err == nil {
+			security := services.NewShopOrderSecurityService(serviceProvider().DB())
+			if access, err := security.BeginRecoveryContext(c.Request.Context(), order.OrderID, req.Email, time.Now().UTC()); err == nil && access != nil {
+				recoveryID = access.RecoveryGenerationID
+				_, _ = serviceProvider().ShopNotificationDelivery().Ensure(c.Request.Context(), services.ShopNotificationDeliveryInput{
+					AppID: order.AppID, OrderID: order.OrderID, EventType: services.ShopRecoveryNotificationEvent,
+					GenerationID: access.RecoveryGenerationID, TemplateID: services.ShopRecoveryNotificationTemplate,
+					RecipientPreview: access.EmailPreview, LifecycleFence: order.LifecycleFence,
+				})
+			}
+		}
+	}
+	writeShopRecoveryAccepted(c, recoveryID)
+}
+
+// ResetShopOrderQueryPassword consumes one recovery generation and revokes
+// every existing order session before the buyer can authorize again.
+func ResetShopOrderQueryPassword(c *gin.Context) {
+	orderNo := strings.TrimSpace(c.Param("order_no"))
+	var req shopOrderResetQueryPasswordRequest
+	if orderNo == "" || c.ShouldBindJSON(&req) != nil || enforceShopRecoveryRateLimit(c.Request.Context(), c.ClientIP(), orderNo, req.RecoveryID, true) != nil {
+		writeShopRecoveryResetInvalid(c)
+		return
+	}
+	order, err := serviceProvider().Shop().GetOrderByNo(orderNo)
+	if err != nil {
+		writeShopRecoveryResetInvalid(c)
+		return
+	}
+	security := services.NewShopOrderSecurityService(serviceProvider().DB())
+	if err := security.ResetQueryPasswordContext(c.Request.Context(), order.OrderID, req.RecoveryID, req.Code, req.Password, time.Now().UTC()); err != nil {
+		writeShopRecoveryResetInvalid(c)
+		return
+	}
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusOK, gin.H{"message": "查询密码已更新"})
+}
+
+func newShopRecoveryResponseID() string {
+	id, err := kit.GenerateShopGenerationID()
+	if err != nil {
+		return "pending"
+	}
+	return id
+}
+
+func writeShopRecoveryAccepted(c *gin.Context, recoveryID string) {
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusAccepted, gin.H{
+		"message":     "如订单信息匹配，验证码将发送至预留邮箱。",
+		"recovery_id": recoveryID,
+	})
+}
+
+func writeShopRecoveryResetInvalid(c *gin.Context) {
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusBadRequest, gin.H{"error": "验证码或新密码无效"})
 }
 
 func shopOrderBearerToken(c *gin.Context) (string, bool) {
@@ -1310,6 +1431,8 @@ func RegisterShopRoutes(r *gin.Engine) {
 		shop.GET("/promotions", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPromotions)
 		shop.POST("/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), CreateShopOrder)
 		shop.POST("/orders/:order_no/access", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), CreateShopOrderAccess)
+		shop.POST("/orders/:order_no/recover", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), RecoverShopOrder)
+		shop.POST("/orders/:order_no/reset-query-password", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), ResetShopOrderQueryPassword)
 		shop.GET("/orders/:order_no", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), GetShopOrderStatus)
 	}
 }

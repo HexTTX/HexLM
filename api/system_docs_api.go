@@ -1108,6 +1108,16 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"order_no": "新创建的商城订单号", "shop_key": "商城公开标识", "order_token": "短期订单访问令牌", "order_token_expires_at": "短期订单访问令牌到期时间", "total_amount": "实际应支付金额", "total_amount_minor": "实际应支付的整数最小货币单位金额", "pay_url": "支付跳转地址", "qr_code": "支付二维码内容", "expires_at": "订单支付截止时间"},
 		responseHelp:         map[string]string{"order_no": "查询支付状态时作为路径参数使用。", "order_token": "仅通过 Authorization Bearer 传递，不应写入 URL 或日志。", "order_token_expires_at": "令牌到期后需使用查询密码重新授权。", "total_amount": "已按商品和有效促销计算；前端不能自行修改金额。", "total_amount_minor": "支付和回调对账使用的规范整数金额。", "pay_url": "浏览器支付场景跳转到该地址；使用前应按支付渠道规则处理。", "qr_code": "扫码支付场景将该内容编码为二维码；为空时优先使用 pay_url。", "expires_at": "超过该 RFC3339 时间不得继续使用原支付入口。"},
 	},
+	"/api/shop/orders/:order_no/recover": {
+		parameterHelp:        map[string]string{"order_no": "填写需要找回的商城订单号。", "email": "填写下单时预留的邮箱地址。"},
+		responseDescriptions: map[string]string{"message": "统一的找回受理提示", "recovery_id": "本次找回申请的短期代次标识"},
+		responseHelp:         map[string]string{"message": "无论订单或邮箱是否匹配，接口均返回相同的 202 受理响应。", "recovery_id": "仅在当前浏览器内存中配合验证码提交，不应写入 URL、日志或持久化存储。"},
+	},
+	"/api/shop/orders/:order_no/reset-query-password": {
+		parameterHelp:        map[string]string{"order_no": "填写找回申请对应的商城订单号。", "recovery_id": "填写 recover 接口返回的代次标识。", "code": "填写邮件中的一次性六位验证码。", "password": "填写新的 8-64 Unicode 标量查询密码。"},
+		responseDescriptions: map[string]string{"message": "查询密码更新结果"},
+		responseHelp:         map[string]string{"message": "成功后所有旧订单访问会话都会被撤销，需用新密码重新授权。"},
+	},
 	"/api/shop/orders/:order_no": {
 		parameterHelp:        map[string]string{"order_no": "填写创建订单接口返回的商城订单号。"},
 		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", "notifications.delivery": "订单交付通知状态", "notifications.refund": "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": "卡密当前状态", "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": "卡密当前状态", "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
@@ -1718,6 +1728,21 @@ func BuildApiDocs() gin.H {
 					schemaField("order_no", "string", true),
 					schemaField("order_token", "string", true),
 					schemaField("expires_at", "string", true),
+				}),
+				endpointWithSchema("POST", "/api/shop/orders/:order_no/recover", "申请找回商城订单", "使用订单号和预留邮箱申请一次性查询密码验证码；无论是否匹配均返回 202", false, []gin.H{
+					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
+					{"name": "email", "type": "string", "required": true, "desc": "下单时预留邮箱"},
+				}, `{"message":"如订单信息匹配，验证码将发送至预留邮箱。","recovery_id":"opaque-generation-id"}`, []gin.H{
+					schemaField("message", "string", true),
+					schemaField("recovery_id", "string", true),
+				}),
+				endpointWithSchema("POST", "/api/shop/orders/:order_no/reset-query-password", "重置商城订单查询密码", "验证找回验证码后更新查询密码并撤销全部旧订单会话", false, []gin.H{
+					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
+					{"name": "recovery_id", "type": "string", "required": true, "desc": "找回申请返回的代次标识"},
+					{"name": "code", "type": "string", "required": true, "desc": "邮箱验证码"},
+					{"name": "password", "type": "string", "required": true, "desc": "新的订单查询密码"},
+				}, `{"message":"查询密码已更新"}`, []gin.H{
+					schemaField("message", "string", true),
 				}),
 				endpointWithSchema("GET", "/api/shop/orders/:order_no", "查询商城订单", "根据商城订单号查询支付状态和商品摘要", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
