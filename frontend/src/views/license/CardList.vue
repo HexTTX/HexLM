@@ -48,7 +48,7 @@ const toast = useToast();
 const { copy } = useClipboard();
 const appStore = useAppStore();
 const userStore = useUserStore();
-const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const licenseCardScrollbarAlignment = useScrollbarContentAlignment();
 
 // 判断是否为代理商
@@ -147,15 +147,16 @@ const syncCardDesktopGrid = () => {
         const benefitWidth = 120;
         const statusWidth = 72;
         const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
+        const portraitBenefitWidth = isDesktopPortraitViewport.value ? 144 : benefitWidth;
         const actionsWidth = listRect.width - actionDivider;
-        const lifecycleWidth = actionDivider - toolbarMidpoint - benefitWidth - statusWidth;
+        const lifecycleWidth = actionDivider - toolbarMidpoint - portraitBenefitWidth - statusWidth;
         if (toolbarMidpoint < 190 || lifecycleWidth < 140 || actionsWidth < cardActionRailWidth) {
             cardDesktopGridStyle.value = {};
             return;
         }
 
         cardDesktopGridStyle.value = {
-            gridTemplateColumns: `${toolbarMidpoint}px ${benefitWidth}px ${statusWidth}px ${lifecycleWidth}px ${actionsWidth}px`
+            gridTemplateColumns: `${toolbarMidpoint}px ${portraitBenefitWidth}px ${statusWidth}px ${lifecycleWidth}px ${actionsWidth}px`
         };
         return;
     }
@@ -1278,7 +1279,7 @@ const exportCards = async () => {
                                 </div>
                                 <div class="min-w-0"><code class="block truncate font-mono text-sm font-semibold">{{ card.code }}</code><p class="mt-0.5 truncate text-xs text-muted-foreground">{{ usageTypeLabel(card.usage_type) }}</p></div>
                             </div>
-                            <div data-testid="card-desktop-benefit" class="hidden min-w-0 space-y-1 p-3 sm:flex sm:items-center sm:justify-between sm:space-y-0 sm:py-[5px]"><Badge variant="outline" class="h-5 text-[10px]">{{ mobileCardTypeLabel(card) }}</Badge><p class="shrink-0 truncate text-xs text-primary sm:leading-[14px] sm:text-foreground">{{ cardBenefitLabel(card) }}</p></div>
+                            <div data-testid="card-desktop-benefit" class="hidden min-w-0 space-y-1 p-3 sm:flex sm:items-center sm:justify-between sm:space-y-0 sm:py-[5px]"><Badge variant="outline" :class="cn('h-5 text-[10px]', isDesktopPortraitViewport && 'shrink-0 whitespace-nowrap')">{{ mobileCardTypeLabel(card) }}</Badge><p :class="cn('truncate text-xs text-primary sm:leading-[14px] sm:text-foreground', isDesktopPortraitViewport ? 'min-w-0 flex-1 text-right' : 'shrink-0')">{{ cardBenefitLabel(card) }}</p></div>
                             <div data-testid="card-desktop-status" class="hidden min-w-0 space-y-1 p-3 sm:flex sm:items-center sm:justify-center sm:space-y-0 sm:px-2 sm:py-[5px]"><Badge :class="cn('h-5 text-[10px]', cardStatusConfig[card.status]?.bg, cardStatusConfig[card.status]?.color)">{{ cardStatusConfig[card.status]?.label || card.status }}</Badge></div>
                             <div data-testid="card-desktop-lifecycle" class="hidden min-w-0 space-y-1 p-3 sm:block sm:space-y-0.5 sm:py-[5px]"><p class="truncate text-xs text-muted-foreground sm:leading-[14px]">{{ card.used_by_name ? `使用者 ${card.used_by_name}` : '未使用' }}</p><p class="truncate text-xs text-muted-foreground sm:leading-[14px]">{{ card.expires_at ? `有效期至 ${formatDateTime(card.expires_at)}` : '无到期时间' }}</p></div>
 

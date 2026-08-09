@@ -1,13 +1,17 @@
-export function setListViewport(isDesktop: boolean, breakpoint = 640, viewportWidth?: number) {
+export function setListViewport(isDesktop: boolean, breakpoint = 640, viewportWidth?: number, viewportHeight?: number) {
   const desktopQuery = `(min-width: ${breakpoint}px)`
   const mobileQuery = `(max-width: ${breakpoint - 1}px)`
   const width = viewportWidth ?? (isDesktop ? 1280 : breakpoint - 1)
+  const height = viewportHeight ?? (isDesktop ? 900 : 844)
 
   function matchesViewportQuery(query: string) {
     if (query === desktopQuery) return width >= breakpoint
     if (query === mobileQuery) return width < breakpoint
     if (query === '(min-width: 640px) and (max-width: 1279px)') return width >= 640 && width < 1280
     if (query === '(min-width: 1280px)') return width >= 1280
+    if (query === '(min-width: 640px) and (max-width: 1279px) and (orientation: portrait)') {
+      return width >= 640 && width < 1280 && height > width
+    }
     return false
   }
 

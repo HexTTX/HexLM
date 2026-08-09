@@ -501,6 +501,30 @@ describe('CardList', () => {
     )
   })
 
+  it('reserves a wider benefit column for compact desktop portrait cards', async () => {
+    setupStores('admin', 'app-1')
+    setListViewport(true, 640, 990, 1600)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 333, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 415, y: 192, width: 456, height: 36 }),
+        'card-desktop-manage-button': DOMRect.fromRect({ x: 880, y: 192, width: 91, height: 36 }),
+        'card-list-rows': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCardList()
+
+    expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 337px 144px 72px 248.5px 96.5px;'
+    )
+    expect(wrapper.get('[data-testid="card-desktop-benefit"]').get('div').classes()).toEqual(expect.arrayContaining([
+      'shrink-0',
+      'whitespace-nowrap'
+    ]))
+  })
+
   it('reserves a wide desktop action rail when toolbar controls leave too little space', async () => {
     setupStores('admin', 'app-1')
     setListViewport(true)

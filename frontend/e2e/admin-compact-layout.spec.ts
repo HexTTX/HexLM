@@ -564,7 +564,7 @@ test('aligns the compact card type divider and preserves card detail key-value s
         usage_type: 'login',
         status: 'unused',
         time_value: 43200,
-        points_value: 0,
+        points_value: 60,
         created_at: '2026-07-24T00:00:00Z',
         updated_at: '2026-07-24T00:00:00Z',
         expires_at: '2027-07-24T00:00:00Z',
@@ -601,7 +601,7 @@ test('aligns the compact card type divider and preserves card detail key-value s
     (searchBox!.x + searchBox!.width + filtersBox!.x) / 2,
     0,
   );
-  expect(gridColumns[1]).toBeCloseTo(120, 0);
+  expect(gridColumns[1]).toBeCloseTo(144, 0);
   expect(gridColumns[2]).toBeCloseTo(72, 0);
   expect(rowGridBox!.x + gridColumns.slice(0, 4).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
     (filtersBox!.x + filtersBox!.width + manageButtonBox!.x) / 2,
@@ -715,6 +715,56 @@ test('aligns the compact card type divider and preserves card detail key-value s
     0,
   );
   expect(targetRowBorderTop).toBe('0px');
+});
+
+test('keeps compact portrait card benefits on one line without changing wide desktop columns', async ({ page }) => {
+  await page.route('**/api/v1/apps/e2e-app', route => route.fulfill({
+    json: { login_mode: 'card', cloud_enabled: true },
+  }));
+  await page.route('**/api/v1/license/cards*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-card-portrait-benefit',
+        app_id: 'e2e-app',
+        code: 'E2E-CARD-PORTRAIT',
+        type: 'time',
+        usage_type: 'login',
+        status: 'unused',
+        time_value: 86400,
+        points_value: 60,
+        created_at: '2026-07-24T00:00:00Z',
+        updated_at: '2026-07-24T00:00:00Z',
+        expires_at: '2027-07-24T00:00:00Z',
+      }],
+      total: 1,
+    },
+  }));
+
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.goto('/license/cards');
+
+  const rowGrid = page.getByTestId('card-row-grid');
+  const benefitCell = rowGrid.getByTestId('card-desktop-benefit');
+  const benefitBadge = benefitCell.locator('div').first();
+  const benefitValue = benefitCell.locator('p');
+  const [portraitColumns, badgeBox, valueBox, badgeWhiteSpace] = await Promise.all([
+    rowGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+    benefitBadge.boundingBox(),
+    benefitValue.boundingBox(),
+    benefitBadge.evaluate(element => getComputedStyle(element).whiteSpace),
+  ]);
+
+  expect(portraitColumns[1]).toBeCloseTo(144, 0);
+  expect(badgeBox).not.toBeNull();
+  expect(valueBox).not.toBeNull();
+  expect(badgeBox!.height).toBeLessThanOrEqual(20);
+  expect(valueBox!.x).toBeGreaterThanOrEqual(badgeBox!.x + badgeBox!.width);
+  expect(badgeWhiteSpace).toBe('nowrap');
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => benefitBadge.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('normal');
+  await expectNoPageHorizontalOverflow(page);
 });
 
 test('keeps compact desktop page commands beside the app selector when space permits', async ({ page }) => {

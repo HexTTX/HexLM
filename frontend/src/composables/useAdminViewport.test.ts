@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import {
   COMPACT_DESKTOP_VIEWPORT_QUERY,
+  DESKTOP_PORTRAIT_VIEWPORT_QUERY,
   WIDE_DESKTOP_VIEWPORT_QUERY,
   useAdminViewport,
 } from './useAdminViewport'
@@ -67,8 +68,21 @@ describe('useAdminViewport', () => {
 
     expect(window.matchMedia).toHaveBeenCalledWith(COMPACT_DESKTOP_VIEWPORT_QUERY)
     expect(window.matchMedia).toHaveBeenCalledWith(WIDE_DESKTOP_VIEWPORT_QUERY)
+    expect(window.matchMedia).toHaveBeenCalledWith(DESKTOP_PORTRAIT_VIEWPORT_QUERY)
     expect(isCompactDesktopViewport.value).toBe(true)
     expect(isWideDesktopViewport.value).toBe(false)
+  })
+
+  it('distinguishes compact desktop portrait from compact landscape', () => {
+    installMatchMedia({
+      [COMPACT_DESKTOP_VIEWPORT_QUERY]: true,
+      [WIDE_DESKTOP_VIEWPORT_QUERY]: false,
+      [DESKTOP_PORTRAIT_VIEWPORT_QUERY]: true,
+    })
+
+    const { isDesktopPortraitViewport } = useAdminViewport()
+
+    expect(isDesktopPortraitViewport.value).toBe(true)
   })
 
   it('updates the viewport density when the width crosses the wide desktop boundary', async () => {
