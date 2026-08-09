@@ -437,6 +437,7 @@ describe('OperationLog', () => {
     expect(compactCards).toHaveLength(logs.length)
     expect(compactCards[0]!.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block', 'xl:hidden']))
     expect(compactCards[0]!.text()).toContain('内容')
+    expect(compactWrapper.get('[data-testid="operation-log-mobile-actions"]').classes()).toContain('sm:hidden')
     expect(compactWrapper.findAll('tbody tr')).toHaveLength(0)
     compactWrapper.unmount()
 

@@ -292,7 +292,7 @@
               </div>
             </button>
 
-            <div data-testid="operation-log-mobile-actions" class="absolute right-3 top-3 flex shrink-0 flex-col items-center gap-1">
+            <div data-testid="operation-log-mobile-actions" class="absolute right-3 top-3 flex shrink-0 flex-col items-center gap-1 sm:hidden">
               <ChevronDown aria-hidden="true" class="h-4 w-4 text-muted-foreground transition-transform" :class="{ 'rotate-180': expandedLogId === log.log_id }" />
               <TooltipButton
                 data-testid="operation-log-mobile-detail-button"
