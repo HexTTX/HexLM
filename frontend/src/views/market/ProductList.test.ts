@@ -312,6 +312,25 @@ describe('ProductList', () => {
     expect(desktopRows[0]!.get('[data-testid="product-desktop-details"]').text()).toContain('库存')
   })
 
+  it('aligns desktop sales and action dividers to the toolbar midpoint anchors', async () => {
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 123, width: 200, height: 32 }),
+        'product-desktop-manage-button': DOMRect.fromRect({ x: 1180, y: 123, width: 83, height: 32 }),
+        'product-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountProductList()
+
+    expect(wrapper.get('[data-testid="product-desktop-row"]').attributes('style')).toContain(
+      'grid-template-columns: 429.42px 72px 187.87px 214.71px 136px 72px 87px;'
+    )
+  })
+
   it('places an icon-only add action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()

@@ -31,7 +31,7 @@ import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import ModuleDisabledState from '@/components/ModuleDisabledState.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { useModuleGate } from '@/composables/useModuleGate';
-import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useAdminViewport, WIDE_DESKTOP_VIEWPORT_QUERY } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 
@@ -94,6 +94,8 @@ let promotionDesktopGridObserver: ResizeObserver | null = null;
 let promotionDesktopGridObservedTargets: HTMLElement[] = [];
 let promotionDesktopGridFrame: number | null = null;
 
+const hasWidePromotionDesktopViewport = () => isWideDesktopViewport.value || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches);
+
 const toggleMobilePromotion = (promotionId: string) => {
     expandedMobilePromotionId.value = expandedMobilePromotionId.value === promotionId ? null : promotionId;
 };
@@ -124,7 +126,7 @@ const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: 
 const filteredPromotions = computed(() => promotions.value);
 
 const syncPromotionDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !promotionDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !hasWidePromotionDesktopViewport() || !promotionDesktopGridContainerRef.value) {
         promotionDesktopGridStyle.value = {};
         return;
     }
@@ -138,7 +140,7 @@ const syncPromotionDesktopGrid = () => {
     const gridRect = firstDesktopCard?.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2;
     const contentRect = gridRect && gridRect.width > 0 ? gridRect : listRect;
     if (!controlsShareARow || contentRect.width === 0) return;
 
@@ -151,7 +153,7 @@ const syncPromotionDesktopGrid = () => {
     const statusWidth = 76;
     const primaryWidth = amountDivider - typeWidth - ruleWidth - periodWidth - usageWidth;
     const actionsWidth = contentRect.width - amountDivider - amountWidth - statusWidth;
-    if (primaryWidth < 180 || actionsWidth < 96) return;
+    if (primaryWidth < 180 || actionsWidth < 84) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     promotionDesktopGridStyle.value = {
@@ -169,7 +171,7 @@ const schedulePromotionDesktopGridSync = () => {
 };
 
 const observePromotionDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !promotionDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !hasWidePromotionDesktopViewport() || typeof ResizeObserver === 'undefined' || !promotionDesktopGridContainerRef.value) return;
 
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
@@ -342,6 +344,10 @@ watch([statusFilter, searchQuery], () => {
 });
 
 watch(promotions, () => {
+    void nextTick(syncAndObservePromotionDesktopGrid);
+}, { flush: 'post' });
+
+watch(isWideDesktopViewport, () => {
     void nextTick(syncAndObservePromotionDesktopGrid);
 }, { flush: 'post' });
 

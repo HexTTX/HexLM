@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +28,7 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
+import { useAdminViewport, WIDE_DESKTOP_VIEWPORT_QUERY } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { formatTime } from '@/utils/formatters';
@@ -42,6 +43,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
+const { isWideDesktopViewport } = useAdminViewport();
 const productListScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
 // Teleport 目标（#app-header-actions / #app-filter-actions）由 MainLayout 渲染，
@@ -67,6 +69,11 @@ const products = ref<Product[]>([]);
 const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
+const productDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const productDesktopGridStyle = ref<Record<string, string>>({});
+let productDesktopGridFrame: number | null = null;
+let productDesktopGridObserver: ResizeObserver | null = null;
+let productDesktopGridObservedTargets: HTMLElement[] = [];
 
 
 type ProductStatusFilter = 'all' | Product['status'];
@@ -92,6 +99,75 @@ const isSorting = ref(false);
 const isBatchDeleting = ref(false);
 const isPreparingManageMode = ref(false);
 let suppressNextFilterReload = false;
+
+const hasWideProductDesktopViewport = () => isWideDesktopViewport.value || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches);
+
+const syncProductDesktopGrid = () => {
+    if (typeof window === 'undefined' || !hasWideProductDesktopViewport() || !productDesktopGridContainerRef.value) {
+        productDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const manageButton = document.querySelector<HTMLElement>('[data-testid="product-desktop-manage-button"]');
+    if (!searchField || !filters || !manageButton) return;
+
+    const listRect = productDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = filters.getBoundingClientRect();
+    const manageRect = manageButton.getBoundingClientRect();
+    if (listRect.width === 0 || Math.abs(searchRect.top - filterRect.top) > 2 || Math.abs(filterRect.top - manageRect.top) > 2) return;
+
+    const salesDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const actionDivider = (filterRect.right + manageRect.left) / 2 - listRect.left;
+    const typeWidth = 72;
+    const statusWidth = 72;
+    const actionWidth = listRect.width - actionDivider;
+    const salesWidth = actionDivider - salesDivider - statusWidth;
+    const distributableWidth = salesDivider - typeWidth;
+    if (distributableWidth < 420 || salesWidth < 64 || actionWidth < 80) return;
+
+    const gridWidth = (value: number) => Math.round(value * 100) / 100;
+    const informationWidth = distributableWidth * 1.6 / 3.1;
+    const priceWidth = distributableWidth * 0.7 / 3.1;
+    const benefitWidth = distributableWidth - informationWidth - priceWidth;
+    productDesktopGridStyle.value = {
+        gridTemplateColumns: `${gridWidth(informationWidth)}px ${typeWidth}px ${gridWidth(priceWidth)}px ${gridWidth(benefitWidth)}px ${gridWidth(salesWidth)}px ${statusWidth}px ${gridWidth(actionWidth)}px`
+    };
+};
+
+const scheduleProductDesktopGridSync = () => {
+    if (typeof window === 'undefined' || productDesktopGridFrame !== null) return;
+    productDesktopGridFrame = window.requestAnimationFrame(() => {
+        productDesktopGridFrame = null;
+        syncProductDesktopGrid();
+    });
+};
+
+const observeProductDesktopGrid = () => {
+    if (typeof window === 'undefined' || !hasWideProductDesktopViewport() || typeof ResizeObserver === 'undefined' || !productDesktopGridContainerRef.value) return;
+    const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
+    const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
+    const manageButton = document.querySelector<HTMLElement>('[data-testid="product-desktop-manage-button"]');
+    if (!searchField || !filters || !manageButton) return;
+
+    const targets = [productDesktopGridContainerRef.value, searchField, filters, manageButton];
+    if (productDesktopGridObserver && targets.every(target => productDesktopGridObservedTargets.includes(target))) return;
+    productDesktopGridObserver?.disconnect();
+    productDesktopGridObservedTargets = targets;
+    productDesktopGridObserver = new ResizeObserver(() => {
+        syncProductDesktopGrid();
+        scheduleProductDesktopGridSync();
+    });
+    targets.forEach(target => productDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveProductDesktopGrid = () => {
+    observeProductDesktopGrid();
+    syncProductDesktopGrid();
+    scheduleProductDesktopGridSync();
+};
 
 const managementButtonClass = 'app-control-panel h-8 w-full shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary sm:w-20';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
@@ -191,6 +267,17 @@ watch([statusFilter, searchQuery], () => {
     }
     debouncedLoadProducts();
 });
+watch(products, () => {
+    void nextTick(syncAndObserveProductDesktopGrid);
+}, { flush: 'post' });
+watch(isWideDesktopViewport, () => {
+    void nextTick(syncAndObserveProductDesktopGrid);
+}, { flush: 'post' });
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObserveProductDesktopGrid);
+    }
+});
 
 // 初始加载
 onMounted(() => {
@@ -198,6 +285,18 @@ onMounted(() => {
     hasAppFilterActions.value = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
     checkModuleStatus();
     loadProducts();
+    window.addEventListener('resize', syncAndObserveProductDesktopGrid);
+    void nextTick(syncAndObserveProductDesktopGrid);
+});
+onUnmounted(() => {
+    window.removeEventListener('resize', syncAndObserveProductDesktopGrid);
+    productDesktopGridObserver?.disconnect();
+    productDesktopGridObserver = null;
+    productDesktopGridObservedTargets = [];
+    if (productDesktopGridFrame !== null) {
+        window.cancelAnimationFrame(productDesktopGridFrame);
+        productDesktopGridFrame = null;
+    }
 });
 
 const filteredProducts = computed(() => products.value);
@@ -915,11 +1014,12 @@ const showHelp = () => {
 
             <Card v-if="isDesktopListViewport" class="app-content-panel hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
-                    <div class="divide-y">
+                    <div ref="productDesktopGridContainerRef" data-testid="product-desktop-grid-container" class="divide-y">
                         <div
                             v-for="(product, index) in filteredProducts"
                             :key="product.id"
                             data-testid="product-desktop-row"
+                            :style="productDesktopGridStyle"
                             :aria-expanded="!isManageMode && expandedDesktopProductId === product.id"
                             :class="cn(
                                 'group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px] sm:py-0',
@@ -1005,6 +1105,7 @@ const showHelp = () => {
                             <div
                                 v-if="!isManageMode && expandedDesktopProductId === product.id"
                                 data-testid="product-desktop-details"
+                                :style="productDesktopGridStyle"
                                 class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_72px_minmax(100px,.7fr)_minmax(120px,.8fr)_64px_72px_94px]"
                             >
                                 <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">商品 ID</span>{{ product.id }}</p>

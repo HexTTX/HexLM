@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { setListViewport } from '@/test/listViewport'
@@ -339,8 +339,9 @@ describe('PromotionList', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
-        'promotion-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 123, width: 291, height: 32 }),
+        'promotion-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'promotion-desktop-card': DOMRect.fromRect({ x: 80, y: 190, width: 1168, height: 56 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
     })
@@ -349,7 +350,52 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 443px 72px 150px 155px 84px 104px 76px 115px;'
+      'grid-template-columns: 427px 72px 150px 155px 84px 104px 76px 100px;'
+    )
+  })
+
+  it('reapplies the desktop grid after the wide viewport becomes available', async () => {
+    let wideViewport = false
+    const wideViewportListeners = new Set<(event: MediaQueryListEvent) => void>()
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === '(min-width: 1280px)' ? wideViewport : query === '(min-width: 640px)',
+        media: query,
+        onchange: null,
+        addEventListener: (event: string, listener: (event: MediaQueryListEvent) => void) => {
+          if (query === '(min-width: 1280px)' && event === 'change') wideViewportListeners.add(listener)
+        },
+        removeEventListener: (event: string, listener: (event: MediaQueryListEvent) => void) => {
+          if (query === '(min-width: 1280px)' && event === 'change') wideViewportListeners.delete(listener)
+        },
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      })
+    })
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 123, width: 291, height: 32 }),
+        'promotion-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 }),
+        'promotion-desktop-card': DOMRect.fromRect({ x: 80, y: 190, width: 1168, height: 56 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountPromotionList()
+    expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toBeUndefined()
+
+    wideViewport = true
+    wideViewportListeners.forEach(listener => listener({ matches: true, media: '(min-width: 1280px)' } as MediaQueryListEvent))
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
+      'grid-template-columns: 427px 72px 150px 155px 84px 104px 76px 100px;'
     )
   })
 
