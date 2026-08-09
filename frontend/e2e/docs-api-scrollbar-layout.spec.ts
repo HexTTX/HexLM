@@ -465,3 +465,27 @@ test('aligns compact portrait API detail card with the navigation card', async (
   expect(detailCardBox!.y).toBeCloseTo(navCardBox!.y, 0)
   expect(detailPaneBox!.y).toBeCloseTo(sidebarBox!.y, 0)
 })
+
+test('aligns wide desktop API detail card with the navigation card', async ({ page }) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 1366, height: 768 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await page.goto('/docs/api')
+
+    const navCard = page.getByTestId('docs-api-nav-card')
+    const detailCard = page.getByTestId('docs-api-unified-detail').locator('.app-content-panel').first()
+    await expect(navCard).toBeVisible()
+    await expect(detailCard).toBeVisible()
+
+    const [navCardBox, detailCardBox] = await Promise.all([
+      navCard.boundingBox(),
+      detailCard.boundingBox(),
+    ])
+    expect(navCardBox).not.toBeNull()
+    expect(detailCardBox).not.toBeNull()
+    expect(detailCardBox!.y).toBeCloseTo(navCardBox!.y, 0)
+  }
+})

@@ -452,7 +452,10 @@ describe('DocsApi', () => {
       'md:pl-4',
       'md:pr-4',
       'md:pt-0',
-      'xl:p-4'
+      'xl:pb-4',
+      'xl:pl-4',
+      'xl:pr-4',
+      'xl:pt-0'
     ]))
 
     await buttonByText(wrapper, '客户端登录').trigger('click')

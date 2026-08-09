@@ -957,7 +957,7 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 右侧详情 -->
-            <div :ref="setDocsApiDetailPane" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:col-start-2 md:row-start-2 md:min-h-0 md:overflow-y-auto md:pb-4 md:pl-4 md:pr-4 md:pt-0 xl:p-4">
+            <div :ref="setDocsApiDetailPane" data-testid="docs-api-detail-pane" class="min-w-0 flex-1 overflow-visible px-0 py-3 md:col-start-2 md:row-start-2 md:min-h-0 md:overflow-y-auto md:pb-4 md:pl-4 md:pr-4 md:pt-0 xl:pb-4 xl:pl-4 xl:pr-4 xl:pt-0">
                 <div :ref="docsApiScrollbarAlignment.setContentContainer" class="min-w-0">
                 <StaleDataAlert
                     v-if="loadError"
