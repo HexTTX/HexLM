@@ -319,7 +319,7 @@ const syncCloudPushDesktopGrid = () => {
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     const configRect = configButton.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || Math.abs(filterRect.top - configRect.top) >= 2 || listRect.width === 0) return;
+    if (Math.abs(searchRect.top - filterRect.top) > 2 || Math.abs(filterRect.top - configRect.top) > 2 || listRect.width === 0) return;
 
     const statsDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
     const actionDivider = (filterRect.right + configRect.left) / 2 - listRect.left;

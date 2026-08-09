@@ -22,7 +22,7 @@ import { dialogInputClass, dialogSelectTriggerClass } from '@/lib/dialogFormStyl
 import { useToast } from '@/composables/useToast';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
-import { useAdminViewport } from '@/composables/useAdminViewport';
+import { useAdminViewport, WIDE_DESKTOP_VIEWPORT_QUERY } from '@/composables/useAdminViewport';
 import { useLatestAppRequest } from '@/composables/useLatestAppRequest';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { formatDateTime } from '@/utils/formatters';
@@ -110,6 +110,8 @@ let cloudStorageDesktopGridFrame: number | null = null;
 let cloudStorageDesktopGridObserver: ResizeObserver | null = null;
 let cloudStorageDesktopGridObservedTargets: HTMLElement[] = [];
 const expandedMobileFileId = ref<string | null>(null);
+
+const hasWideDesktopGridViewport = () => isWideDesktopViewport.value || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches);
 
 const toggleMobileFile = (fileId: string) => {
     expandedMobileFileId.value = expandedMobileFileId.value === fileId ? null : fileId;
@@ -253,7 +255,7 @@ const filteredFiles = computed(() => {
 });
 
 const syncCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || !cloudStorageDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !hasWideDesktopGridViewport() || !cloudStorageDesktopGridContainerRef.value) {
         cloudStorageDesktopGridStyle.value = {};
         return;
     }
@@ -264,21 +266,20 @@ const syncCloudStorageDesktopGrid = () => {
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
     if (listRect.width === 0) return;
-    const categoryDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const sizeDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
     const fileWidth = 320;
     const typeWidth = 140;
     const categoryWidth = 70;
     const sizeWidth = 74;
     const updatedWidth = 122;
-    const pathWidth = categoryDivider - fileWidth - typeWidth;
-    const actionsWidth = listRect.width - categoryDivider - categoryWidth - sizeWidth - updatedWidth;
+    const pathWidth = sizeDivider - fileWidth - typeWidth - categoryWidth;
+    const actionsWidth = listRect.width - sizeDivider - sizeWidth - updatedWidth;
     if (pathWidth < 180 || actionsWidth < 56) return;
     cloudStorageDesktopGridStyle.value = { gridTemplateColumns: `${fileWidth}px ${typeWidth}px ${Math.round(pathWidth * 100) / 100}px ${categoryWidth}px ${sizeWidth}px ${updatedWidth}px ${actionsWidth}px` };
 };
 
 const scheduleCloudStorageDesktopGridSync = () => {
     if (typeof window === 'undefined' || cloudStorageDesktopGridFrame !== null) return;
-    observeCloudStorageDesktopGrid();
     cloudStorageDesktopGridFrame = window.requestAnimationFrame(() => {
         cloudStorageDesktopGridFrame = null;
         syncCloudStorageDesktopGrid();
@@ -286,7 +287,7 @@ const scheduleCloudStorageDesktopGridSync = () => {
 };
 
 const observeCloudStorageDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !hasWideDesktopGridViewport() || typeof ResizeObserver === 'undefined' || !cloudStorageDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     if (!searchField || !filters) return;
@@ -299,6 +300,12 @@ const observeCloudStorageDesktopGrid = () => {
         scheduleCloudStorageDesktopGridSync();
     });
     targets.forEach(target => cloudStorageDesktopGridObserver?.observe(target));
+};
+
+const syncAndObserveCloudStorageDesktopGrid = () => {
+    observeCloudStorageDesktopGrid();
+    syncCloudStorageDesktopGrid();
+    scheduleCloudStorageDesktopGridSync();
 };
 
 const detailDialogOpen = ref(false);
@@ -446,18 +453,26 @@ watch(() => appStore.currentAppId, () => {
 });
 
 watch(files, () => {
-    void nextTick(scheduleCloudStorageDesktopGridSync);
+    void nextTick(syncAndObserveCloudStorageDesktopGrid);
 }, { flush: 'post' });
+watch(isWideDesktopViewport, () => {
+    void nextTick(syncAndObserveCloudStorageDesktopGrid);
+}, { flush: 'post' });
+watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {
+    if (!isLoading && !isDisabled) {
+        void nextTick(syncAndObserveCloudStorageDesktopGrid);
+    }
+});
 
 onMounted(() => {
     checkModuleStatus();
     loadFiles();
-    window.addEventListener('resize', scheduleCloudStorageDesktopGridSync);
-    void nextTick(scheduleCloudStorageDesktopGridSync);
+    window.addEventListener('resize', syncAndObserveCloudStorageDesktopGrid);
+    void nextTick(syncAndObserveCloudStorageDesktopGrid);
 });
 
 onUnmounted(() => {
-    window.removeEventListener('resize', scheduleCloudStorageDesktopGridSync);
+    window.removeEventListener('resize', syncAndObserveCloudStorageDesktopGrid);
     cloudStorageDesktopGridObserver?.disconnect();
     cloudStorageDesktopGridObserver = null;
     cloudStorageDesktopGridObservedTargets = [];
@@ -659,7 +674,7 @@ onUnmounted(() => {
 
             <Card v-if="isDesktopListViewport" data-testid="cloud-storage-desktop-table" class="app-content-panel hidden border-muted shadow-none sm:block">
             <CardContent class="p-0">
-                <div ref="cloudStorageDesktopGridContainerRef" class="divide-y">
+                <div ref="cloudStorageDesktopGridContainerRef" data-testid="cloud-storage-desktop-grid-container" class="divide-y">
                         <div v-for="file in filteredFiles" :key="file.id" data-testid="cloud-storage-desktop-row" :style="cloudStorageDesktopGridStyle" class="grid items-center transition-colors hover:bg-muted/30 sm:grid-cols-[minmax(200px,1.4fr)_80px_minmax(160px,1fr)_64px_64px_90px_56px] xl:grid-cols-[320px_140px_minmax(180px,1fr)_70px_74px_122px_76px]">
                             <div class="min-w-0 px-3 py-2">
                                 <div class="flex min-w-0 items-center gap-2.5">

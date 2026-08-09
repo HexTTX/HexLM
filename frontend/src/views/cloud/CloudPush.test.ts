@@ -526,8 +526,8 @@ describe('CloudPush', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 200, height: 36 }),
-        'cloud-push-config-button': DOMRect.fromRect({ x: 1180, y: 121, width: 83, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 123, width: 200, height: 32 }),
+        'cloud-push-config-button': DOMRect.fromRect({ x: 1180, y: 123, width: 83, height: 32 }),
         'cloud-push-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()
