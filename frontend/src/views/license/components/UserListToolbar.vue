@@ -327,6 +327,7 @@ function toggleManageMode() {
                 <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                     id="user-search"
+                    data-testid="user-search-field"
                     :model-value="searchQuery"
                     aria-label="搜索用户"
                     placeholder="搜索用户名、邮箱或设备ID..."

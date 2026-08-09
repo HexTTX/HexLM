@@ -182,7 +182,7 @@ const syncSessionDesktopGrid = () => {
     const listRect = sessionDesktopGridContainerRef.value.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) < 2;
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2;
     if (!controlsShareARow || listRect.width === 0) {
         sessionDesktopGridStyle.value = {};
         return;

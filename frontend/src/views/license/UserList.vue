@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { ref, computed, onMounted, watch, type Component } from 'vue';
+import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -61,6 +61,8 @@ const isRefreshing = ref(false);
 const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
+const userDesktopGridContainerRef = ref<HTMLElement | null>(null);
+const userDesktopGridStyle = ref<Record<string, string>>({});
 
 // 筛选状态
 const searchQuery = ref('');
@@ -80,6 +82,46 @@ const initialPrefetchedList = initialPrefetchAppId
     ? takeAdminRoutePrefetch('/license/users', initialPrefetchAppId)?.list
     : undefined;
 const selectedUser = ref<LicenseUser | null>(null);
+
+const syncUserDesktopGrid = () => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024 || !userDesktopGridContainerRef.value) {
+        userDesktopGridStyle.value = {};
+        return;
+    }
+
+    const searchField = document.querySelector<HTMLElement>('[data-testid="user-search-field"]');
+    const statusFilters = document.querySelector<HTMLElement>('[data-testid="user-status-segmented-filters"]');
+    if (!searchField || !statusFilters) {
+        userDesktopGridStyle.value = {};
+        return;
+    }
+
+    const listRect = userDesktopGridContainerRef.value.getBoundingClientRect();
+    const searchRect = searchField.getBoundingClientRect();
+    const filterRect = statusFilters.getBoundingClientRect();
+    const controlsShareARow = Math.abs(searchRect.top - filterRect.top) <= 2;
+    if (!controlsShareARow || listRect.width === 0) {
+        userDesktopGridStyle.value = {};
+        return;
+    }
+
+    const activityDivider = (searchRect.right + filterRect.left) / 2 - listRect.left;
+    const regionWidth = 140;
+    const statusWidth = 68;
+    const actionsWidth = 83;
+    const identityAndBenefitsWidth = activityDivider - regionWidth - statusWidth;
+    const activityWidth = listRect.width - activityDivider - actionsWidth;
+    if (identityAndBenefitsWidth < 360 || activityWidth < 190) {
+        userDesktopGridStyle.value = {};
+        return;
+    }
+
+    const identityWidth = Math.round(identityAndBenefitsWidth / 2);
+    const benefitsWidth = identityAndBenefitsWidth - identityWidth;
+    userDesktopGridStyle.value = {
+        gridTemplateColumns: `${identityWidth}px ${regionWidth}px ${benefitsWidth}px ${statusWidth}px ${activityWidth}px ${actionsWidth}px`
+    };
+};
 
 interface ConfirmAction {
     type: 'delete' | 'hide' | 'unhide' | 'active' | 'expired' | 'banned' | 'frozen' | 'unfreeze';
@@ -388,9 +430,18 @@ const applyInitialPrefetchedUsers = () => {
 
 // 初始加载
 onMounted(() => {
-    if (applyInitialPrefetchedUsers()) return;
-    loadUsers();
+    window.addEventListener('resize', syncUserDesktopGrid);
+    if (!applyInitialPrefetchedUsers()) loadUsers();
+    void nextTick(syncUserDesktopGrid);
 });
+
+onUnmounted(() => {
+    window.removeEventListener('resize', syncUserDesktopGrid);
+});
+
+watch(users, () => {
+    void nextTick(syncUserDesktopGrid);
+}, { flush: 'post' });
 
 const viewUserDetail = async (user: LicenseUser) => {
     // 从后端重新获取最新的用户数据
@@ -907,7 +958,7 @@ const exportUsers = async () => {
 
             <Card v-else class="app-content-panel shadow-none border-muted">
             <CardContent class="p-0">
-                <div class="divide-y">
+                <div ref="userDesktopGridContainerRef" data-testid="user-desktop-grid-container" class="divide-y">
                     <UserListRowItem
                         v-for="user in users"
                         :key="user.id"
@@ -915,6 +966,7 @@ const exportUsers = async () => {
                         :is-manage-mode="isManageMode"
                         :is-selected="isUserSelected(user.id)"
                         :is-mobile-summary-expanded="expandedMobileUserId === user.id"
+                        :desktop-grid-style="userDesktopGridStyle"
                         @select="toggleSelectUser"
                         @toggle-mobile-summary="toggleMobileUserSummary"
                         @view-detail="viewUserDetail"

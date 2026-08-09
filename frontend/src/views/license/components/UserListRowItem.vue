@@ -14,6 +14,7 @@ const props = defineProps<{
     isManageMode: boolean;
     isSelected: boolean;
     isMobileSummaryExpanded?: boolean;
+    desktopGridStyle?: Record<string, string>;
 }>();
 
 const emit = defineEmits<{
@@ -46,7 +47,7 @@ const handleRowClick = () => {
             isManageMode && isSelected && 'bg-primary/5 border-l-4 border-l-primary first:rounded-tl-xl last:rounded-bl-xl'
         )"
     >
-        <div data-testid="user-row-grid" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 text-sm lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:divide-x lg:divide-border/60 lg:gap-0 max-lg:items-start max-lg:gap-y-2">
+        <div data-testid="user-row-grid" :style="desktopGridStyle" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 text-sm lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:divide-x lg:divide-border/60 lg:gap-0 max-lg:items-start max-lg:gap-y-2">
             <div data-testid="user-desktop-identity" class="hidden min-w-0 items-center gap-2 p-3 lg:flex lg:py-2">
                 <IdenticonAvatar :seed="user.id" size="sm" :label="`${user.username || user.id}头像`" />
                 <div class="min-w-0">

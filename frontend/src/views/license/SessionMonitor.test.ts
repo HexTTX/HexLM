@@ -337,7 +337,7 @@ describe('SessionMonitor', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const rects: Record<string, DOMRect> = {
         'list-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
-        'list-search-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 123, width: 291, height: 32 }),
         'session-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 88 })
       }
       return rects[this.dataset.testid || ''] || DOMRect.fromRect()

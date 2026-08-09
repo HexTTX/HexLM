@@ -87,6 +87,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
+const defaultInnerWidth = window.innerWidth
 
 const users: LicenseUser[] = [
   {
@@ -207,6 +208,7 @@ describe('UserList', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: defaultInnerWidth })
     vi.restoreAllMocks()
   })
 
@@ -288,6 +290,48 @@ describe('UserList', () => {
 
     expect(wrapper.get('[data-testid="user-pagination-previous"]').attributes('aria-label')).toBe('上一页')
     expect(wrapper.get('[data-testid="user-pagination-next"]').attributes('aria-label')).toBe('下一页')
+  })
+
+  it('aligns the desktop activity divider to the search and status filter midpoint', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 900, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 972, y: 121, width: 291, height: 36 }),
+        'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountUserList()
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 348px 140px 348px 68px 212px 83px;'
+    )
+  })
+
+  it('keeps the activity divider aligned on compact desktop', async () => {
+    setupStores('admin', 'app-1')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1080 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'user-search-field': DOMRect.fromRect({ x: 64, y: 121, width: 600, height: 36 }),
+        'user-status-segmented-filters': DOMRect.fromRect({ x: 672, y: 121, width: 291, height: 36 }),
+        'user-desktop-grid-container': DOMRect.fromRect({ x: 64, y: 174, width: 899, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountUserList()
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 198px 140px 198px 68px 212px 83px;'
+    )
   })
 
   it('keeps the newer app users when an earlier app request resolves late', async () => {
