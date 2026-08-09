@@ -2,7 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 import { collectBrowserFailures, expectNoBrowserFailures } from './helpers/visual-fixtures'
 
-async function mockProductEntitlementApi(page: Page, createdPayload: { value?: unknown }) {
+async function mockProductEntitlementApi(
+  page: Page,
+  createdPayload: { value?: unknown },
+  products: unknown[] = [],
+) {
   await mockAuthenticatedAdminSession(page)
   await page.route('**/api/**', async route => {
     const request = route.request()
@@ -35,7 +39,7 @@ async function mockProductEntitlementApi(page: Page, createdPayload: { value?: u
         })
         return
       }
-      await route.fulfill({ json: { items: [] } })
+      await route.fulfill({ json: { items: products } })
       return
     }
     if (path === '/api/v1/license/users') {
@@ -64,6 +68,50 @@ async function mockProductEntitlementApi(page: Page, createdPayload: { value?: u
     await route.fulfill({ json: {} })
   })
 }
+
+test('aligns the compact product action divider to the filter and manage midpoint', async ({ page }) => {
+  await mockProductEntitlementApi(page, {}, [{
+    id: 'product-alignment',
+    app_id: 'app-entitlement',
+    name: '竖屏对齐商品',
+    type: 'time',
+    price: 29.9,
+    original_price: 39.9,
+    time_value: 43200,
+    points_value: 0,
+    stock: 10,
+    sold: 2,
+    limit_per_user: 0,
+    status: 'active',
+    description: '验证操作列分隔线',
+    sort_order: 1,
+    created_at: '2026-08-10T00:00:00Z',
+    updated_at: '2026-08-10T00:00:00Z',
+  }])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/market/products')
+
+  const row = page.getByTestId('product-desktop-row')
+  await expect(row).toBeVisible()
+  await page.setViewportSize({ width: 1010, height: 570 })
+  const [filtersBox, manageBox, rowBox, columns, actionsBox] = await Promise.all([
+    page.getByTestId('list-search-filters').boundingBox(),
+    page.getByTestId('product-desktop-manage-button').boundingBox(),
+    row.boundingBox(),
+    row.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').map(parseFloat)),
+    row.getByTestId('product-desktop-actions').boundingBox(),
+  ])
+  expect(filtersBox).not.toBeNull()
+  expect(manageBox).not.toBeNull()
+  expect(rowBox).not.toBeNull()
+  expect(actionsBox).not.toBeNull()
+  expect(columns).toHaveLength(7)
+
+  const expectedActionDivider = (filtersBox!.x + filtersBox!.width + manageBox!.x) / 2
+  const actualActionDivider = rowBox!.x + columns.slice(0, 6).reduce((sum, width) => sum + width, 0)
+  expect(actualActionDivider).toBeCloseTo(expectedActionDivider, 0)
+  expect(actionsBox!.x).toBeCloseTo(expectedActionDivider, 0)
+})
 
 test('creates the supreme points product as an unlimited entitlement', async ({ page }) => {
   const createdPayload: { value?: unknown } = {}

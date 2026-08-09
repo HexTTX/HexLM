@@ -28,7 +28,12 @@ import ListErrorState from '@/components/ListErrorState.vue';
 import StaleDataAlert from '@/components/StaleDataAlert.vue';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
-import { useAdminViewport, WIDE_DESKTOP_VIEWPORT_QUERY } from '@/composables/useAdminViewport';
+import {
+    COMPACT_DESKTOP_VIEWPORT_QUERY,
+    DESKTOP_PORTRAIT_VIEWPORT_QUERY,
+    useAdminViewport,
+    WIDE_DESKTOP_VIEWPORT_QUERY,
+} from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { useUserStore } from '@/stores/user';
 import { formatTime } from '@/utils/formatters';
@@ -43,7 +48,7 @@ import { getErrorMessage, getErrorStatus } from '@/utils/errors';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const productListScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
 // Teleport 目标（#app-header-actions / #app-filter-actions）由 MainLayout 渲染，
@@ -100,10 +105,17 @@ const isBatchDeleting = ref(false);
 const isPreparingManageMode = ref(false);
 let suppressNextFilterReload = false;
 
-const hasWideProductDesktopViewport = () => isWideDesktopViewport.value || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches);
+const hasProductDesktopGridViewport = () => (
+    isCompactDesktopViewport.value
+    || isWideDesktopViewport.value
+    || isDesktopPortraitViewport.value
+    || Boolean(window.matchMedia?.(COMPACT_DESKTOP_VIEWPORT_QUERY).matches)
+    || Boolean(window.matchMedia?.(WIDE_DESKTOP_VIEWPORT_QUERY).matches)
+    || Boolean(window.matchMedia?.(DESKTOP_PORTRAIT_VIEWPORT_QUERY).matches)
+);
 
 const syncProductDesktopGrid = () => {
-    if (typeof window === 'undefined' || !hasWideProductDesktopViewport() || !productDesktopGridContainerRef.value) {
+    if (typeof window === 'undefined' || !hasProductDesktopGridViewport() || !productDesktopGridContainerRef.value) {
         productDesktopGridStyle.value = {};
         return;
     }
@@ -146,7 +158,7 @@ const scheduleProductDesktopGridSync = () => {
 };
 
 const observeProductDesktopGrid = () => {
-    if (typeof window === 'undefined' || !hasWideProductDesktopViewport() || typeof ResizeObserver === 'undefined' || !productDesktopGridContainerRef.value) return;
+    if (typeof window === 'undefined' || !hasProductDesktopGridViewport() || typeof ResizeObserver === 'undefined' || !productDesktopGridContainerRef.value) return;
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     const manageButton = document.querySelector<HTMLElement>('[data-testid="product-desktop-manage-button"]');
@@ -270,7 +282,7 @@ watch([statusFilter, searchQuery], () => {
 watch(products, () => {
     void nextTick(syncAndObserveProductDesktopGrid);
 }, { flush: 'post' });
-watch(isWideDesktopViewport, () => {
+watch([isCompactDesktopViewport, isWideDesktopViewport, isDesktopPortraitViewport], () => {
     void nextTick(syncAndObserveProductDesktopGrid);
 }, { flush: 'post' });
 watch([moduleLoading, moduleDisabled], ([isLoading, isDisabled]) => {

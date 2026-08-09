@@ -331,6 +331,26 @@ describe('ProductList', () => {
     )
   })
 
+  it('aligns portrait desktop action divider to the filter and manage midpoint', async () => {
+    setListViewport(true, 640, 935, 1568)
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 18, y: 188, width: 560, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 590, y: 188, width: 220, height: 36 }),
+        'product-desktop-manage-button': DOMRect.fromRect({ x: 828, y: 188, width: 88, height: 36 }),
+        'product-desktop-grid-container': DOMRect.fromRect({ x: 18, y: 248, width: 899, height: 186 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountProductList()
+
+    expect(wrapper.get('[data-testid="product-desktop-row"]').attributes('style')).toContain(
+      'grid-template-columns: 254.97px 72px 111.55px 127.48px 163px 72px 98px;'
+    )
+  })
+
   it('places an icon-only add action after the app selector on mobile', async () => {
     setupCurrentApp()
     const wrapper = await mountProductList()
