@@ -200,6 +200,7 @@
           </template>
         </div>
         <DialogFooter>
+          <Button v-if="selectedOrder && canRequestRefund(selectedOrder)" :disabled="isRefundingOrder(selectedOrder.id)" @click="requestShopRefund(selectedOrder)"><Loader2 v-if="isRefundingOrder(selectedOrder.id)" class="mr-1.5 h-4 w-4 animate-spin" /><RotateCcw v-else class="mr-1.5 h-4 w-4" />申请退款</Button>
           <Button variant="outline" @click="showDetailDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
@@ -269,7 +270,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMen
 import {
   ShoppingCart, RefreshCw, MoreHorizontal,
   Eye, Send, Copy, ChevronDown, ChevronLeft, ChevronRight, CreditCard, Wallet, Smartphone, Timer, Coins, Package,
-  Download, Lightbulb, HelpCircle, Loader2
+  Download, Lightbulb, HelpCircle, Loader2, RotateCcw
 } from 'lucide-vue-next';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
@@ -362,6 +363,7 @@ const selectedOrder = ref<Order | null>(null);
 const deliveringOrderIds = ref<Set<string>>(new Set());
 const resendingNotificationOrderIds = ref<Set<string>>(new Set());
 const reconcilingReceiptOrderIds = ref<Set<string>>(new Set());
+const refundingOrderIds = ref<Set<string>>(new Set());
 const revealedCardCode = ref('');
 const revealedCardOrderNo = ref('');
 const showRevealedCardDialog = ref(false);
@@ -562,6 +564,7 @@ const getNotificationLabel = (status?: string): string => {
   const labels: Record<string, string> = { pending: '待发送', sending: '发送中', sent: '已发送', failed: '待重试', manual_review: '发送异常' };
   return status ? labels[status] || status : '-';
 };
+const canRequestRefund = (order: Order): boolean => isShopOrder(order) && (order.status === 'paid' || order.status === 'delivered');
 const canResendNotification = (order: Order, eventType: string): boolean => {
   if (!isShopOrder(order)) return false;
   if (eventType === 'order.delivered') return order.status === 'delivered' || order.status === 'completed';
@@ -586,6 +589,7 @@ const setOrderDelivery = (orderID: string, active: boolean) => {
 const isDeliveringOrder = (orderID: string) => deliveringOrderIds.value.has(orderID);
 const isResendingNotification = (orderID: string) => resendingNotificationOrderIds.value.has(orderID);
 const isReconcilingReceipt = (orderID: string) => reconcilingReceiptOrderIds.value.has(orderID);
+const isRefundingOrder = (orderID: string) => refundingOrderIds.value.has(orderID);
 
 const setPendingOrderAction = (target: typeof resendingNotificationOrderIds | typeof reconcilingReceiptOrderIds, orderID: string, active: boolean) => {
   const next = new Set(target.value);
@@ -633,6 +637,27 @@ const reconcileShopReceipt = async (order: Order) => {
     toast.error(getErrorMessage(err, '付款收据核对失败'));
   } finally {
     setPendingOrderAction(reconcilingReceiptOrderIds, order.id, false);
+  }
+};
+
+const requestShopRefund = async (order: Order) => {
+  if (isRefundingOrder(order.id) || !canRequestRefund(order)) return;
+  const reason = typeof window !== 'undefined' && typeof window.prompt === 'function' ? window.prompt('请输入退款原因', '管理员申请商城全额退款') : '管理员申请商城全额退款';
+  if (reason === null || !reason.trim()) return;
+  const next = new Set(refundingOrderIds.value);
+  next.add(order.id);
+  refundingOrderIds.value = next;
+  try {
+    await api.post(`/market/orders/${order.id}/refund`, { amount: order.total_amount, currency: order.currency, amount_minor: order.total_amount_minor, reason: reason.trim() });
+    order.status = 'refunding';
+    toast.success('退款申请已提交');
+    await loadOrders(true);
+  } catch (err: unknown) {
+    toast.error(getErrorMessage(err, '退款申请失败'));
+  } finally {
+    const updated = new Set(refundingOrderIds.value);
+    updated.delete(order.id);
+    refundingOrderIds.value = updated;
   }
 };
 

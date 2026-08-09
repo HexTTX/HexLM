@@ -112,9 +112,9 @@ type CreateShopOrderResponse struct {
 	ExpiresAt           string `json:"expires_at"` // 过期时间
 }
 
-// The release gate is deliberately process-internal. It remains disabled
-// until the full payment, fulfillment and refund path is released together.
-var guestCardCheckoutV1Enabled = false
+// The release gate is deliberately process-internal. It is enabled only after
+// payment, fulfillment, notification, and refund paths are released together.
+var guestCardCheckoutV1Enabled = true
 var shopPaymentInitiator = initiatePayment
 var shopCheckoutRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
 	Enabled: true, Algorithm: "token_bucket", Capacity: 100, Rate: 100,

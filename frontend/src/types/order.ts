@@ -38,6 +38,8 @@ export interface Order {
     quantity: number;
     unit_price: number;
     total_amount: number;
+    currency?: string;
+    total_amount_minor?: number;
     discount_amount: number;
     amount?: number;
     discount?: number;

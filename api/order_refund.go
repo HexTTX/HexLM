@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"hexlm/database/models"
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
@@ -12,8 +13,10 @@ import (
 )
 
 type requestOrderRefundRequest struct {
-	Amount float64 `json:"amount"`
-	Reason string  `json:"reason" binding:"required"`
+	Amount      float64 `json:"amount"`
+	Currency    string  `json:"currency"`
+	AmountMinor int64   `json:"amount_minor"`
+	Reason      string  `json:"reason" binding:"required"`
 }
 
 // RequestOrderRefund starts the audited refund workflow for an eligible order.
@@ -34,7 +37,12 @@ func RequestOrderRefund(c *gin.Context) {
 		return
 	}
 	applicantID, _ := getUserID(c)
-	refund, err := serviceProvider().RefundRetry().RequestRefund(orderID, req.Amount, req.Reason, applicantID)
+	var refund *models.Refund
+	if (order.Source == "shop" || order.ShopContractVersion > 0) && (req.AmountMinor != 0 || strings.TrimSpace(req.Currency) != "") {
+		refund, err = serviceProvider().RefundRetry().RequestRefundCanonical(orderID, req.Currency, req.AmountMinor, req.Reason, applicantID)
+	} else {
+		refund, err = serviceProvider().RefundRetry().RequestRefund(orderID, req.Amount, req.Reason, applicantID)
+	}
 	if err != nil {
 		writeRefundWorkflowError(c, err)
 		return
@@ -93,6 +101,12 @@ func writeRefundWorkflowError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, services.ErrShopOrderStateManaged):
 		c.JSON(http.StatusConflict, gin.H{"error": "商城订单退款需等待卡密撤销流程完成"})
+	case errors.Is(err, services.ErrShopRefundCardConsumed):
+		c.JSON(http.StatusConflict, gin.H{"error": "商城卡密已被使用，需人工处理退款"})
+	case errors.Is(err, services.ErrShopRefundBusy):
+		c.JSON(http.StatusConflict, gin.H{"error": "商城订单正在发货，请稍后重试退款"})
+	case errors.Is(err, services.ErrShopRefundEvidence):
+		c.JSON(http.StatusConflict, gin.H{"error": "商城订单缺少可验证的支付或卡密事实，需人工核对"})
 	case errors.Is(err, services.ErrRefundNotAllowed), errors.Is(err, services.ErrRefundNotEligible), errors.Is(err, services.ErrRefundEvidenceRequired), errors.Is(err, services.ErrRefundAmountInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, services.ErrRefundRecordRequired), errors.Is(err, gorm.ErrRecordNotFound):

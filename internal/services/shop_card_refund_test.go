@@ -1,0 +1,148 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"hexlm/payment"
+)
+
+func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{},
+		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.RefundReconciliationCase{},
+	))
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return db
+}
+
+func TestShopCardRefundSuccessSettlesFrozenFactsAndNotification(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app := models.App{AppID: "refund-success-app", UserID: "refund-success-owner", Name: "Refund shop", MarketAllowRefund: true}
+	require.NoError(t, db.Create(&app).Error)
+	order := models.Order{OrderID: "refund-success-order", OrderNo: "ORD-REFUND-SUCCESS", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, Status: models.OrderStatusDelivered}
+	require.NoError(t, db.Create(&order).Error)
+	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-success-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-success-card")}
+	require.NoError(t, db.Create(&fulfillment).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "refund-success-card", AppID: app.AppID, Code: "REFUND-SUCCESS-CARD", Type: models.ProductTypeTime, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}).Error)
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 10, "customer request", "admin")
+	require.NoError(t, err)
+	claimExpires := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Updates(map[string]interface{}{
+		"lifecycle_claim_token": "refund-success-claim", "lifecycle_claim_expires_at": claimExpires,
+	}).Error)
+	require.NoError(t, db.Model(&models.Refund{}).Where("refund_id = ?", refund.RefundID).Updates(map[string]interface{}{
+		"status": models.RefundStatusProcessing, "retry_count": 1, "claim_token": "refund-success-claim", "claim_expires_at": claimExpires,
+	}).Error)
+	require.NoError(t, service.handleRefundSuccess(refund, &payment.RefundResponse{RefundTradeNo: "provider-refund-1"}))
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunded, storedOrder.Status)
+	var storedTask models.OrderFulfillment
+	require.NoError(t, db.First(&storedTask, "fulfillment_id = ?", fulfillment.FulfillmentID).Error)
+	require.Equal(t, models.OrderFulfillmentStatusRevoked, storedTask.Status)
+	var notificationCount int64
+	require.NoError(t, db.Model(&models.ShopNotificationDelivery{}).Where("order_id = ? AND event_type = ?", order.OrderID, ShopRefundedNotificationEvent).Count(&notificationCount).Error)
+	require.EqualValues(t, 1, notificationCount)
+	var storedApp models.App
+	require.NoError(t, db.Select("lifecycle_claim_token").First(&storedApp, "app_id = ?", app.AppID).Error)
+	require.Empty(t, storedApp.LifecycleClaimToken)
+}
+
+func TestShopCardRefundRequestFreezesUnusedCardAndIsIdempotent(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app := models.App{AppID: "refund-shop-app", UserID: "refund-shop-owner", Name: "Refund shop", MarketAllowRefund: true}
+	require.NoError(t, db.Create(&app).Error)
+	order := models.Order{OrderID: "refund-shop-order", OrderNo: "ORD-REFUND-SHOP", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 12.34, TotalAmountMinor: 1234, Status: models.OrderStatusDelivered, PaymentNo: "trade-1"}
+	require.NoError(t, db.Create(&order).Error)
+	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered}
+	require.NoError(t, db.Create(&fulfillment).Error)
+	card := models.Card{CardID: "refund-shop-card", AppID: app.AppID, Code: "REFUND-SHOP-CARD", Type: models.ProductTypeTime, Status: models.CardStatusUnused, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}
+	require.NoError(t, db.Create(&card).Error)
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ?", fulfillment.FulfillmentID).Update("card_id", card.CardID).Error)
+
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 12.34, "customer request", "admin")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusPending, refund.Status)
+	require.NotNil(t, refund.ShopOrderKey)
+	require.Equal(t, order.OrderID, *refund.ShopOrderKey)
+
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+	var storedCard models.Card
+	require.NoError(t, db.First(&storedCard, "card_id = ?", card.CardID).Error)
+	require.Equal(t, models.CardStatusDisabled, storedCard.Status)
+	var storedTask models.OrderFulfillment
+	require.NoError(t, db.First(&storedTask, "fulfillment_id = ?", fulfillment.FulfillmentID).Error)
+	require.Equal(t, models.OrderFulfillmentStatusRevoking, storedTask.Status)
+	require.Equal(t, refund.RefundID, *storedTask.RefundFreezeID)
+
+	repeated, err := service.RequestRefund(order.OrderID, 12.34, "duplicate", "admin")
+	require.NoError(t, err)
+	require.Equal(t, refund.RefundID, repeated.RefundID)
+	var count int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
+func TestShopCardRefundRejectsPartialAmountAndConsumedCardWithoutMutation(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app := models.App{AppID: "refund-shop-partial-app", UserID: "refund-shop-partial-owner", Name: "Refund shop", MarketAllowRefund: true}
+	require.NoError(t, db.Create(&app).Error)
+	order := models.Order{OrderID: "refund-shop-partial-order", OrderNo: "ORD-REFUND-SHOP-PARTIAL", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, Status: models.OrderStatusDelivered}
+	require.NoError(t, db.Create(&order).Error)
+	fulfillment := models.OrderFulfillment{FulfillmentID: "refund-shop-partial-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusDelivered, CardID: strPtr("refund-shop-partial-card")}
+	require.NoError(t, db.Create(&fulfillment).Error)
+	require.NoError(t, db.Create(&models.Card{CardID: "refund-shop-partial-card", AppID: app.AppID, Code: "REFUND-PARTIAL-CARD", Type: models.ProductTypeTime, Status: models.CardStatusBound, Source: "shop", SourceFulfillmentID: &fulfillment.FulfillmentID}).Error)
+
+	service := NewRefundRetryService(db)
+	_, err := service.RequestRefund(order.OrderID, 9.99, "partial", "admin")
+	require.ErrorIs(t, err, ErrRefundAmountInvalid)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
+
+	_, err = service.RequestRefund(order.OrderID, 10, "used", "admin")
+	require.ErrorIs(t, err, ErrShopRefundCardConsumed)
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+}
+
+func TestShopCardRefundCancelsExpiredUnshippedFulfillment(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app := models.App{AppID: "refund-expired-app", UserID: "refund-expired-owner", Name: "Refund shop", MarketAllowRefund: true}
+	require.NoError(t, db.Create(&app).Error)
+	order := models.Order{OrderID: "refund-expired-order", OrderNo: "ORD-REFUND-EXPIRED", AppID: app.AppID, Source: "shop", ShopContractVersion: 1, Currency: "CNY", TotalAmount: 8, TotalAmountMinor: 800, Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(&order).Error)
+	expiredAt := time.Now().UTC().Add(-time.Minute)
+	task := models.OrderFulfillment{FulfillmentID: "refund-expired-fulfillment", AppID: app.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo, Status: models.OrderFulfillmentStatusProcessing, ClaimToken: "expired-claim", ClaimExpiresAt: &expiredAt}
+	require.NoError(t, db.Create(&task).Error)
+
+	refund, err := NewRefundRetryService(db).RequestRefund(order.OrderID, 8, "expired delivery", "admin")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusPending, refund.Status)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+	var storedTask models.OrderFulfillment
+	require.NoError(t, db.First(&storedTask, "fulfillment_id = ?", task.FulfillmentID).Error)
+	require.Equal(t, models.OrderFulfillmentStatusCancelled, storedTask.Status)
+	require.Equal(t, refund.RefundID, *storedTask.RefundFreezeID)
+	require.Empty(t, storedTask.ClaimToken)
+}

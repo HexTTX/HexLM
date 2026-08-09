@@ -2665,6 +2665,8 @@ func BuildApiDocs() gin.H {
 				}), `{"message":"状态更新成功"}`),
 				endpoint("POST", "/api/v1/market/orders/:id/refund", "申请退款", "应用开启退款且订单可退款时创建唯一退款记录并进入 refunding；不会直接完成退款", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "amount", "type": "number", "required": false, "desc": "退款金额，省略或为 0 时使用订单总额"},
+					{"name": "currency", "type": "string", "required": false, "desc": "规范三位币种；商城订单必须与订单快照一致"},
+					{"name": "amount_minor", "type": "number", "required": false, "desc": "规范整数最小单位；商城订单必须等于订单实付总额"},
 					{"name": "reason", "type": "string", "required": true, "desc": "退款原因"},
 				}), `{"message":"退款申请已提交","refund":{"status":"pending"}}`),
 				endpoint("POST", "/api/v1/market/orders/:id/refund/reconcile", "人工退款对账", "使用外部结算参考和原因完成退款；要求已有退款记录，不调用通用状态接口", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
