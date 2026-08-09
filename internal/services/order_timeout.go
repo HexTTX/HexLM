@@ -108,15 +108,20 @@ func ExpirePendingOrders() error {
 
 // ExpirePendingOrders 处理过期订单。
 func (s *OrderTimeoutService) ExpirePendingOrders() error {
-	// 计算过期时间点（当前时间 - 默认过期时长）
-	expireThreshold := time.Now().Add(-DefaultOrderExpireDuration)
+	now := time.Now()
+	shopNow := now.UTC()
+	expireThreshold := now.Add(-DefaultOrderExpireDuration)
 
-	// 查询过期订单
+	// Contract shop orders persist one authoritative expiry. Legacy shop orders
+	// with NULL expiry are deliberately left to the evidence-gated migration
+	// scan instead of being treated as immediately or implicitly expired.
 	var orders []models.Order
-	result := s.db.Where("status = ? AND created_at < ?",
-		models.OrderStatusPending, expireThreshold).
+	result := s.db.Where(`status = ? AND (
+		(source = ? AND shop_contract_version > 0 AND expires_at IS NOT NULL AND expires_at <= ?)
+		OR (COALESCE(source, '') <> ? AND created_at < ?)
+	)`, models.OrderStatusPending, "shop", shopNow, "shop", expireThreshold).
 		Limit(OrderExpireBatchSize).
-		Order("created_at ASC").
+		Order("created_at ASC, order_id ASC").
 		Find(&orders)
 
 	if result.Error != nil {
@@ -148,10 +153,11 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 
 // expireOrder 将单个订单标记为过期
 func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
-	// A contract order whose payment initialization/query outcome is not
-	// definitive must remain pending for reconciliation; cancelling it here
-	// could race a provider callback and release a valid reservation.
-	if isManagedShopOrder(order) && order.PaymentInitStatus != "ready" {
+	if order != nil && order.Source == "shop" && order.ShopContractVersion > 0 {
+		result := NewReconciliationService(s.db).reconcileOrderWithMode(order, false)
+		if result.Action == "error" {
+			return errors.New(result.Message)
+		}
 		return nil
 	}
 	changed := false
@@ -241,7 +247,7 @@ func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
 func (s *OrderTimeoutService) findOrderForCancellation(orderID string) (*models.Order, error) {
 	var order models.Order
 	err := s.db.Model(&models.Order{}).
-		Select("order_id", "app_id", "product_id", "quantity", "source").
+		Select("order_id", "app_id", "product_id", "quantity", "source", "shop_contract_version").
 		Where("order_id = ?", orderID).
 		First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -264,6 +270,9 @@ func (s *OrderTimeoutService) cancelPendingOrder(order *models.Order, orderID, r
 }
 
 func (s *OrderTimeoutService) cancelPendingOrderInTransaction(tx *gorm.DB, order *models.Order, orderID, reason string) (bool, error) {
+	if isManagedShopOrder(order) {
+		return false, ErrShopOrderStateManaged
+	}
 	now := time.Now()
 	result := tx.Model(&models.Order{}).
 		Where("order_id = ? AND status = ?", orderID, models.OrderStatusPending).
@@ -322,7 +331,7 @@ func (s *OrderTimeoutService) CancelOrderByUser(orderID, userID string) error {
 func (s *OrderTimeoutService) findPendingOrderForUserCancellation(orderID, userID string) (*models.Order, error) {
 	var order models.Order
 	err := s.db.Model(&models.Order{}).
-		Select("order_id", "app_id", "product_id", "quantity", "source").
+		Select("order_id", "app_id", "product_id", "quantity", "source", "shop_contract_version").
 		Where("order_id = ? AND user_id = ? AND status = ?", orderID, userID, models.OrderStatusPending).
 		First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -345,6 +354,9 @@ func (s *OrderTimeoutService) cancelPendingOrderByUser(order *models.Order, orde
 }
 
 func (s *OrderTimeoutService) cancelPendingOrderByUserInTransaction(tx *gorm.DB, order *models.Order, orderID, userID string) (bool, error) {
+	if isManagedShopOrder(order) {
+		return false, ErrShopOrderStateManaged
+	}
 	now := time.Now()
 	result := tx.Model(&models.Order{}).
 		Where("order_id = ? AND user_id = ? AND status = ?", orderID, userID, models.OrderStatusPending).

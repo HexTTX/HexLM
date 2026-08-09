@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +88,206 @@ func (s *PaymentCallbackService) ResolvePaymentChannel(idOrCode string) (*models
 	return s.resolveActivePaymentChannel(idOrCode)
 }
 
+// ResolvePaymentCallbackChannels returns the provider configurations that may
+// verify a callback. Contract shop orders are resolved from their immutable
+// encrypted channel snapshot; historical orders retain the active-channel
+// compatibility path. When the provider cannot reveal an order number before
+// verification (for example, encrypted WeChat notifications), snapshots
+// matching the callback route are returned as bounded candidates.
+func (s *PaymentCallbackService) ResolvePaymentCallbackChannels(orderNo, idOrCode, providerCode string) ([]models.PaymentChannel, error) {
+	route := strings.TrimSpace(idOrCode)
+	providerCode = normalizeShopPaymentProvider(providerCode)
+	if route == "" || providerCode == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	if strings.TrimSpace(orderNo) != "" {
+		order, err := s.findPaymentOrder(strings.TrimSpace(orderNo))
+		if err == nil {
+			if order.ShopContractVersion > 0 {
+				channel, snapshotErr := shopPaymentCallbackChannelFromSnapshot(order, providerCode, route)
+				if snapshotErr != nil {
+					return nil, snapshotErr
+				}
+				return []models.PaymentChannel{*channel}, nil
+			}
+			channel, channelErr := s.resolveActivePaymentChannel(route)
+			if channelErr != nil {
+				return nil, channelErr
+			}
+			return []models.PaymentChannel{*channel}, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		// Providers that expose the merchant order number must not fan out over
+		// unrelated shop snapshots when that untrusted number is unknown.
+		return s.resolveActivePaymentCallbackChannel(route)
+	}
+
+	if providerCode != "wxpay" {
+		return s.resolveActivePaymentCallbackChannel(route)
+	}
+
+	// Some providers encrypt the merchant order number in the notification.
+	// Try persisted snapshots first so a disabled/deleted live channel does not
+	// prevent verification of an already-created shop order.
+	active, activeErr := s.resolveActivePaymentChannel(route)
+	snapshotLimit := paymentCallbackProviderCandidateLimit
+	if activeErr == nil {
+		// Keep the live compatibility candidate inside the same hard limit.
+		snapshotLimit--
+	}
+	candidates, err := s.shopPaymentCallbackSnapshotCandidates(route, providerCode, snapshotLimit)
+	if err != nil {
+		return nil, err
+	}
+	if activeErr == nil {
+		candidates = appendUniquePaymentCallbackChannel(candidates, *active)
+	}
+	if len(candidates) > 0 {
+		return candidates, nil
+	}
+	if activeErr != nil {
+		return nil, activeErr
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+
+func (s *PaymentCallbackService) resolveActivePaymentCallbackChannel(route string) ([]models.PaymentChannel, error) {
+	channel, err := s.resolveActivePaymentChannel(route)
+	if err != nil {
+		return nil, err
+	}
+	return []models.PaymentChannel{*channel}, nil
+}
+
+// BindVerifiedPaymentCallbackChannel verifies that the provider configuration
+// which authenticated an encrypted callback is the exact configuration bound
+// to the now-trusted merchant order number.
+func (s *PaymentCallbackService) BindVerifiedPaymentCallbackChannel(orderNo, route, providerCode string, verified *models.PaymentChannel) (*models.PaymentChannel, error) {
+	orderNo = strings.TrimSpace(orderNo)
+	route = strings.TrimSpace(route)
+	providerCode = normalizeShopPaymentProvider(providerCode)
+	if orderNo == "" || route == "" || providerCode == "" || verified == nil {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+
+	order, err := s.findPaymentOrder(orderNo)
+	if err != nil {
+		return nil, err
+	}
+	var expected *models.PaymentChannel
+	if order.ShopContractVersion > 0 {
+		expected, err = shopPaymentCallbackChannelFromSnapshot(order, providerCode, route)
+	} else {
+		expected, err = s.resolveActivePaymentChannel(route)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if expected.ID != verified.ID || normalizeShopPaymentProvider(expected.Code) != normalizeShopPaymentProvider(verified.Code) ||
+		expected.Config != verified.Config {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	if order.Source == "shop" && order.ShopContractVersion <= 0 {
+		if normalizeShopPaymentProvider(order.PaymentMethod) != providerCode ||
+			order.PaymentChannelID == nil || strings.TrimSpace(*order.PaymentChannelID) != expected.ID {
+			return nil, ErrShopPaymentEvidenceInvalid
+		}
+	}
+	return expected, nil
+}
+
+const paymentCallbackProviderCandidateLimit = 32
+
+type paymentCallbackSnapshotOrder struct {
+	models.Order
+	CallbackSnapshotRank int `gorm:"column:callback_snapshot_rank"`
+}
+
+func (s *PaymentCallbackService) shopPaymentCallbackSnapshotCandidates(route, providerCode string, limit int) ([]models.PaymentChannel, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+
+	// Rank one representative order per immutable fingerprint before applying
+	// the cap. Limiting raw orders would let a busy new key version evict every
+	// older version even though an old encrypted WeChat callback still needs it.
+	ranked := s.db.Model(&models.Order{}).
+		Select("orders.*, ROW_NUMBER() OVER (PARTITION BY payment_channel_snapshot_fingerprint ORDER BY created_at DESC, order_id DESC) AS callback_snapshot_rank").
+		Where(
+			"source = ? AND shop_contract_version > 0 AND payment_channel_snapshot_encrypted <> '' AND payment_channel_snapshot_fingerprint <> '' AND payment_channel_id = ? AND payment_provider = ?",
+			"shop", route, providerCode,
+		)
+	var orders []paymentCallbackSnapshotOrder
+	if err := s.db.Table("(?) AS ranked_payment_callback_orders", ranked).
+		Where("callback_snapshot_rank = ?", 1).
+		Order("created_at DESC, order_id DESC").
+		Limit(limit).
+		Scan(&orders).Error; err != nil {
+		return nil, err
+	}
+
+	channels := make([]models.PaymentChannel, 0, len(orders))
+	for index := range orders {
+		channel, err := shopPaymentCallbackChannelFromSnapshot(&orders[index].Order, providerCode, route)
+		if err != nil || channel == nil {
+			continue
+		}
+		channels = appendUniquePaymentCallbackChannel(channels, *channel)
+	}
+	return channels, nil
+}
+
+func appendUniquePaymentCallbackChannel(channels []models.PaymentChannel, candidate models.PaymentChannel) []models.PaymentChannel {
+	for _, existing := range channels {
+		if existing.ID == candidate.ID && normalizeShopPaymentProvider(existing.Code) == normalizeShopPaymentProvider(candidate.Code) &&
+			existing.Config == candidate.Config {
+			return channels
+		}
+	}
+	return append(channels, candidate)
+}
+
+func shopPaymentCallbackChannelFromSnapshot(order *models.Order, providerCode, route string) (*models.PaymentChannel, error) {
+	if order == nil || order.Source != "shop" || order.ShopContractVersion <= 0 || strings.TrimSpace(order.PaymentChannelSnapshotEncrypted) == "" ||
+		strings.TrimSpace(order.PaymentChannelSnapshotFingerprint) == "" || order.PaymentChannelID == nil {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	plaintext, err := kit.DecryptShopSecret(order.PaymentChannelSnapshotEncrypted, shopPaymentSnapshotDomain)
+	if err != nil {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	var snapshot shopPaymentChannelSnapshot
+	if err := json.Unmarshal([]byte(plaintext), &snapshot); err != nil {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	canonicalSnapshot, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	fingerprint := sha256.Sum256(canonicalSnapshot)
+	if !kit.ConstantTimeStringEqual(strings.ToLower(strings.TrimSpace(order.PaymentChannelSnapshotFingerprint)), hex.EncodeToString(fingerprint[:])) {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+
+	snapshot.ID = strings.TrimSpace(snapshot.ID)
+	snapshot.Code = strings.TrimSpace(snapshot.Code)
+	if snapshot.ID == "" || snapshot.Code == "" || strings.TrimSpace(*order.PaymentChannelID) != snapshot.ID ||
+		normalizeShopPaymentProvider(snapshot.Code) != providerCode || strings.TrimSpace(order.PaymentProvider) == "" ||
+		normalizeShopPaymentProvider(order.PaymentProvider) != providerCode {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	if route != snapshot.ID {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	return &models.PaymentChannel{
+		ID: snapshot.ID, Code: snapshot.Code, Name: snapshot.Name, Type: snapshot.Type,
+		Config: snapshot.Config, Status: models.PaymentChannelStatusActive,
+	}, nil
+}
+
 // HandlePaymentSuccessWithProvider preserves provider and channel evidence for
 // the guarded shop confirmation path. Historical non-contract orders retain
 // the existing compatibility handler.
@@ -97,25 +299,41 @@ func (s *PaymentCallbackService) HandlePaymentSuccessWithProvider(notification *
 	if err != nil {
 		return err
 	}
-	if order.ShopContractVersion <= 0 {
+	if order.ShopContractVersion <= 0 && order.Source != "shop" {
 		return s.HandlePaymentSuccess(notification)
+	}
+	providerCode = normalizeShopPaymentProvider(providerCode)
+	channelID = strings.TrimSpace(channelID)
+	if providerCode == "" || channelID == "" {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	if order.ShopContractVersion <= 0 {
+		if normalizeShopPaymentProvider(order.PaymentMethod) != providerCode ||
+			order.PaymentChannelID == nil || strings.TrimSpace(*order.PaymentChannelID) != channelID ||
+			(strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) != providerCode) {
+			return ErrShopPaymentEvidenceInvalid
+		}
 	}
 	disposition := notification.Disposition
 	if disposition == "" {
 		disposition = payment.QueryDispositionForStatus(notification.Status)
 	}
+	receivedAt := time.Now().UTC()
 	_, err = NewShopPaymentConfirmationService(s.db).ConfirmPaid(context.Background(), ShopPaymentConfirmationInput{
-		OrderID: order.OrderID, Provider: normalizeShopPaymentProvider(providerCode), PaymentChannelID: channelID,
+		OrderID: order.OrderID, Provider: providerCode, PaymentChannelID: channelID,
 		ChannelScope: channelID, TradeNo: notification.TradeNo, Currency: notification.Currency,
 		AmountMinor: notification.AmountMinor, PaidAt: paymentTimeValue(notification.PaidAt),
-		Disposition: disposition,
+		ReceivedAt: receivedAt, Disposition: disposition,
+		AllowLatePayment:        order.ShopContractVersion > 0 && notification.PaidAt != nil,
+		AllowReceivedAtFallback: notification.PaidAt == nil,
+		VerifiedBy:              "payment_callback",
 	})
 	return err
 }
 
 func paymentTimeValue(value *time.Time) time.Time {
 	if value == nil {
-		return time.Now().UTC()
+		return time.Time{}
 	}
 	return value.UTC()
 }

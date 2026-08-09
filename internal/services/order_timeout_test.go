@@ -72,6 +72,27 @@ func TestOrderTimeoutServiceExpirePendingOrders(t *testing.T) {
 	require.Nil(t, paid.CancelledAt)
 }
 
+func TestOrderTimeoutServiceUsesPersistedShopExpiryInsteadOfCreatedAtThreshold(t *testing.T) {
+	db := setupOrderTimeoutServiceTestDB(t)
+	service := NewOrderTimeoutService(db)
+	now := time.Now().UTC()
+	futureExpiry := now.Add(10 * time.Minute)
+	order := models.Order{
+		OrderID: "order-shop-expiry-authoritative", OrderNo: "ORD-SHOP-EXPIRY-AUTHORITATIVE",
+		AppID: "app-shop-expiry-authoritative", Source: "shop", ShopContractVersion: 1,
+		Status: models.OrderStatusPending, PaymentInitStatus: "ready",
+		CreatedAt: now.Add(-DefaultOrderExpireDuration - time.Minute), ExpiresAt: &futureExpiry,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	require.NoError(t, service.ExpirePendingOrders())
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Nil(t, stored.CancelledAt)
+}
+
 func TestScheduledOrderAndCloudPushQueriesUseCompositeIndexes(t *testing.T) {
 	orderDB := setupOrderTimeoutServiceTestDB(t)
 	var orderPlan []struct{ Detail string }
@@ -102,7 +123,7 @@ func queryPlanDetails(plan []struct{ Detail string }) string {
 	return strings.Join(details, " ")
 }
 
-func TestFUL006TimeoutAndCancellationReleaseReservedStock(t *testing.T) {
+func TestFUL006LegacyShopTimeoutAndCancellationKeepUnverifiedReservations(t *testing.T) {
 	db := setupOrderTimeoutServiceTestDB(t)
 	service := NewOrderTimeoutService(db)
 	expiredAt := time.Now().Add(-DefaultOrderExpireDuration - time.Minute)
@@ -116,7 +137,7 @@ func TestFUL006TimeoutAndCancellationReleaseReservedStock(t *testing.T) {
 		Sold:      3,
 	}
 	orders := []models.Order{
-		{OrderID: "order-ful006-expired", OrderNo: "ORD-FUL006-EXPIRED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, Status: models.OrderStatusPending, Source: "shop", CreatedAt: expiredAt},
+		{OrderID: "order-ful006-expired", OrderNo: "ORD-FUL006-EXPIRED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, Status: models.OrderStatusPending, Source: "shop", PaymentInitStatus: "ready", CreatedAt: expiredAt},
 		{OrderID: "order-ful006-cancelled", OrderNo: "ORD-FUL006-CANCELLED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, Status: models.OrderStatusPending, Source: "shop"},
 		{OrderID: "order-ful006-user-cancelled", OrderNo: "ORD-FUL006-USER-CANCELLED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UserID: "user-ful006", Status: models.OrderStatusPending, Source: "shop"},
 	}
@@ -124,17 +145,24 @@ func TestFUL006TimeoutAndCancellationReleaseReservedStock(t *testing.T) {
 	require.NoError(t, db.Create(&orders).Error)
 
 	require.NoError(t, service.ExpirePendingOrders())
-	require.NoError(t, service.CancelOrder("order-ful006-cancelled", "cancelled"))
-	require.NoError(t, service.CancelOrderByUser("order-ful006-user-cancelled", "user-ful006"))
+	require.ErrorIs(t, service.CancelOrder("order-ful006-cancelled", "cancelled"), ErrShopOrderStateManaged)
+	require.ErrorIs(t, service.CancelOrderByUser("order-ful006-user-cancelled", "user-ful006"), ErrShopOrderStateManaged)
 
 	var stored models.Product
 	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
-	require.Equal(t, 0, stored.Sold)
+	require.Equal(t, 3, stored.Sold)
+	var legacyOrders []models.Order
+	require.NoError(t, db.Where("order_id IN ?", []string{orders[0].OrderID, orders[1].OrderID, orders[2].OrderID}).Find(&legacyOrders).Error)
+	require.Len(t, legacyOrders, 3)
+	for _, order := range legacyOrders {
+		require.Equal(t, models.OrderStatusPending, order.Status)
+		require.Nil(t, order.CancelledAt)
+	}
 
 	require.NoError(t, service.ExpirePendingOrders())
-	require.NoError(t, service.CancelOrder("order-ful006-cancelled", "repeat cancel"))
+	require.ErrorIs(t, service.CancelOrder("order-ful006-cancelled", "repeat cancel"), ErrShopOrderStateManaged)
 	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
-	require.Equal(t, 0, stored.Sold)
+	require.Equal(t, 3, stored.Sold)
 }
 
 func TestOrderTimeoutServiceCancelOrder(t *testing.T) {
@@ -159,6 +187,77 @@ func TestOrderTimeoutServiceCancelOrder(t *testing.T) {
 	require.Equal(t, models.OrderStatusPaid, storedPaid.Status)
 	require.Empty(t, storedPaid.Remark)
 	require.Nil(t, storedPaid.CancelledAt)
+}
+
+func TestOrderTimeoutServiceManualCancellationRejectsShopOrders(t *testing.T) {
+	db := setupOrderTimeoutServiceTestDB(t)
+	service := NewOrderTimeoutService(db)
+	product := models.Product{
+		ProductID: "managed-timeout-cancel-product", AppID: "managed-timeout-cancel-app", Name: "Managed Reserved Stock",
+		Type: models.ProductTypeTime, TimeValue: 30, CardUsageType: models.CardUsageLogin,
+		Status: models.ProductStatusActive, Stock: 2, Sold: 2,
+	}
+	orders := []models.Order{
+		{
+			OrderID: "managed-timeout-cancel-admin", OrderNo: "ORD-MANAGED-TIMEOUT-ADMIN",
+			AppID: product.AppID, ProductID: product.ProductID, Quantity: 1,
+			Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending,
+		},
+		{
+			OrderID: "managed-timeout-cancel-user", OrderNo: "ORD-MANAGED-TIMEOUT-USER",
+			AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UserID: "managed-timeout-user",
+			Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending,
+		},
+		{
+			OrderID: "legacy-timeout-cancel-admin", OrderNo: "ORD-LEGACY-TIMEOUT-ADMIN",
+			AppID: product.AppID, ProductID: product.ProductID, Quantity: 1,
+			Source: "shop", Status: models.OrderStatusPending,
+		},
+		{
+			OrderID: "legacy-timeout-cancel-user", OrderNo: "ORD-LEGACY-TIMEOUT-USER",
+			AppID: product.AppID, ProductID: product.ProductID, Quantity: 1, UserID: "legacy-timeout-user",
+			Source: "shop", Status: models.OrderStatusPending,
+		},
+	}
+	require.NoError(t, db.Create(&product).Error)
+	require.NoError(t, db.Create(&orders).Error)
+	reservations := []models.PaymentLimitReservation{
+		{
+			OrderID: orders[0].OrderID, OrderNo: orders[0].OrderNo, BusinessDate: "2026-08-09",
+			BuyerScopeKey: "buyer:managed-timeout-admin", ChannelScopeKey: "channel:managed-timeout",
+			PlatformScopeKey: "platform", AmountFen: 1000, Status: models.PaymentLimitReservationStatusReserved,
+		},
+		{
+			OrderID: orders[1].OrderID, OrderNo: orders[1].OrderNo, BusinessDate: "2026-08-09",
+			BuyerScopeKey: "buyer:managed-timeout-user", ChannelScopeKey: "channel:managed-timeout",
+			PlatformScopeKey: "platform", AmountFen: 1000, Status: models.PaymentLimitReservationStatusReserved,
+		},
+	}
+	require.NoError(t, db.Create(&reservations).Error)
+
+	require.ErrorIs(t, service.CancelOrder(orders[0].OrderID, "must use reconciliation"), ErrShopOrderStateManaged)
+	require.ErrorIs(t, service.CancelOrderByUser(orders[1].OrderID, orders[1].UserID), ErrShopOrderStateManaged)
+	require.ErrorIs(t, service.CancelOrder(orders[2].OrderID, "legacy must use reconciliation"), ErrShopOrderStateManaged)
+	require.ErrorIs(t, service.CancelOrderByUser(orders[3].OrderID, orders[3].UserID), ErrShopOrderStateManaged)
+
+	var storedOrders []models.Order
+	require.NoError(t, db.Where("order_id IN ?", []string{orders[0].OrderID, orders[1].OrderID, orders[2].OrderID, orders[3].OrderID}).Order("order_id ASC").Find(&storedOrders).Error)
+	require.Len(t, storedOrders, 4)
+	for _, order := range storedOrders {
+		require.Equal(t, models.OrderStatusPending, order.Status)
+		require.Nil(t, order.CancelledAt)
+	}
+	var storedProduct models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&storedProduct).Error)
+	require.Equal(t, 2, storedProduct.Sold)
+	var storedReservations []models.PaymentLimitReservation
+	require.NoError(t, db.Where("order_id IN ?", []string{orders[0].OrderID, orders[1].OrderID}).Order("order_id ASC").Find(&storedReservations).Error)
+	require.Len(t, storedReservations, 2)
+	for _, reservation := range storedReservations {
+		require.Equal(t, models.PaymentLimitReservationStatusReserved, reservation.Status)
+		require.EqualValues(t, 1000, reservation.AmountFen)
+		require.Empty(t, reservation.FailureReason)
+	}
 }
 
 func TestOrderTimeoutServiceCancelOrderByUser(t *testing.T) {

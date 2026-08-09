@@ -69,33 +69,39 @@ func TestCreateShopOrderLogsCorrelationFieldsWhenPaymentStartFails(t *testing.T)
 	logs := withObservedAPILogger(t, zapcore.ErrorLevel)
 
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-observable-failure",
-		AppID:     "shop-limit-app",
-		Name:      "Observable Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     10,
-		Status:    models.ProductStatusActive,
+		ProductID:     "product-observable-failure",
+		AppID:         "shop-limit-app",
+		Name:          "Observable Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         10,
+		Status:        models.ProductStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:     "channel-observable-failure",
-		UserID: "admin-shop-limit",
-		Name:   "Unsupported Channel",
-		Code:   "unsupported",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		Config: `{}`,
+		ID:           "channel-observable-failure",
+		UserID:       "admin-shop-limit",
+		Name:         "Broken Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		Config:       `{"app_id":""}`,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-observable-failure",
-		"payment_code": "channel-observable-failure",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-observable-failure",
+		"payment_channel_id":   "channel-observable-failure",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(1000),
 	}, func(c *gin.Context, _ *http.Request) {
 		c.Set("request_id", "req-shop-payment-start")
 	})
 
-	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Equal(t, http.StatusCreated, resp.Code)
 	entry := requireObservedAPILog(t, logs, "shop order payment initiation failed")
 	require.Equal(t, "req-shop-payment-start", observedAPILogString(entry, "request_id"))
 	require.NotEmpty(t, observedAPILogString(entry, "operation_id"))

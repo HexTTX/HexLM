@@ -146,3 +146,85 @@ func TestCSRFMiddlewareUsesConfiguredSameSiteNoneSecureCookie(t *testing.T) {
 	require.Contains(t, rec.Header().Values("Set-Cookie")[0], "SameSite=None")
 	require.Contains(t, rec.Header().Values("Set-Cookie")[0], "Secure")
 }
+
+func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	routes := []struct {
+		name    string
+		path    string
+		pattern string
+	}{
+		{name: "login", path: "/auth/login", pattern: "/auth/login"},
+		{name: "register", path: "/auth/register", pattern: "/auth/register"},
+		{name: "shop order", path: "/api/shop/orders", pattern: "/api/shop/orders"},
+		{name: "shop access", path: "/api/shop/orders/ORD-123/access", pattern: "/api/shop/orders/:order_no/access"},
+		{name: "shop recovery", path: "/api/shop/orders/ORD-123/recover", pattern: "/api/shop/orders/:order_no/recover"},
+		{name: "shop password reset", path: "/api/shop/orders/ORD-123/reset-query-password", pattern: "/api/shop/orders/:order_no/reset-query-password"},
+		{name: "alipay callback", path: "/payment/callback/alipay", pattern: "/payment/callback/alipay"},
+		{name: "alipay channel callback", path: "/payment/callback/alipay/channel-a", pattern: "/payment/callback/alipay/:channel_code"},
+		{name: "wxpay callback", path: "/payment/callback/wxpay", pattern: "/payment/callback/wxpay"},
+		{name: "wxpay channel callback", path: "/payment/callback/wxpay/channel-a", pattern: "/payment/callback/wxpay/:channel_code"},
+	}
+
+	for _, route := range routes {
+		route := route
+		t.Run(route.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(CSRFMiddleware())
+			handlerCalled := false
+			router.POST(route.pattern, func(c *gin.Context) {
+				handlerCalled = true
+				require.Equal(t, route.pattern, c.FullPath())
+				c.Status(http.StatusNoContent)
+			})
+
+			req := httptest.NewRequest(http.MethodPost, route.path, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusNoContent, rec.Code)
+			require.True(t, handlerCalled)
+		})
+	}
+}
+
+func TestCSRFMiddlewareDoesNotBroadenPublicPostExemption(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	routes := []struct {
+		name    string
+		method  string
+		path    string
+		pattern string
+	}{
+		{name: "admin write", method: http.MethodPost, path: "/api/v1/apps", pattern: "/api/v1/apps"},
+		{name: "shop sibling", method: http.MethodPost, path: "/api/shop/orders-extra", pattern: "/api/shop/orders-extra"},
+		{name: "shop extra segment", method: http.MethodPost, path: "/api/shop/orders/ORD-123/access/extra", pattern: "/api/shop/orders/:order_no/access/extra"},
+		{name: "shop order detail write", method: http.MethodPost, path: "/api/shop/orders/ORD-123", pattern: "/api/shop/orders/:order_no"},
+		{name: "shop order wrong method", method: http.MethodPut, path: "/api/shop/orders", pattern: "/api/shop/orders"},
+		{name: "callback sibling", method: http.MethodPost, path: "/payment/callback/alipay-extra", pattern: "/payment/callback/alipay-extra"},
+		{name: "callback wrong method", method: http.MethodPut, path: "/payment/callback/alipay/channel-a", pattern: "/payment/callback/alipay/:channel_code"},
+	}
+
+	for _, route := range routes {
+		route := route
+		t.Run(route.name, func(t *testing.T) {
+			router := gin.New()
+			router.Use(CSRFMiddleware())
+			handlerCalled := false
+			handler := func(c *gin.Context) {
+				handlerCalled = true
+				t.Fatalf("protected route reached handler")
+			}
+			router.Handle(route.method, route.pattern, handler)
+
+			req := httptest.NewRequest(route.method, route.path, nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.False(t, handlerCalled)
+		})
+	}
+}

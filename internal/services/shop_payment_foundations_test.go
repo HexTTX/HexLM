@@ -72,6 +72,19 @@ func TestPrepareShopPaymentOrderPersistsCanonicalSnapshotAndInitPayload(t *testi
 	require.NotEmpty(t, stored.PaymentPayloadEncrypted)
 }
 
+func TestPrepareShopPaymentOrderPrefersCanonicalMinorAmount(t *testing.T) {
+	now := time.Now().UTC()
+	channel := &models.PaymentChannel{ID: "channel-canonical", Code: "alipay", Name: "支付宝", Type: "online", Config: `{}`}
+	order := &models.Order{
+		OrderID: "order-canonical", OrderNo: "ORD-CANONICAL", AppID: "app-canonical", Source: "shop",
+		TotalAmount: 12.34, TotalAmountMinor: 1235, Currency: "cny", Status: models.OrderStatusPending,
+	}
+
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, now))
+	require.Equal(t, int64(1235), order.TotalAmountMinor)
+	require.Equal(t, "CNY", order.Currency)
+}
+
 func shopPtrTime(value time.Time) *time.Time { return &value }
 
 func TestShopFulfillmentClaimsAreSingleUseAndRecoverExpiredLeases(t *testing.T) {

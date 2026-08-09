@@ -337,8 +337,8 @@ var endpointExamplesByPath = map[string]endpointExamples{
 		FailureCode: 800,
 	},
 	"/api/shop/orders": {
-		Request:     `{"app_id":"app_demo","product_id":"product_demo","payment_code":"wxpay","username":"demo_user"}`,
-		Success:     `{"code":100,"data":{"order_no":"ORD202604211000000001","total_amount":25.5,"pay_url":"https://pay.example.com/order"}}`,
+		Request:     `{"shop_key":"demo-shop","product_id":"product_demo","payment_channel_id":"channel_demo","buyer_email":"buyer@example.com","query_password":"DemoPass456"}`,
+		Success:     `{"code":100,"data":{"order_no":"ORD202604211000000001","order_token":"short-lived-token","total_amount":25.5,"pay_url":"https://pay.example.com/order"}}`,
 		Failure:     `{"code":750,"message":"支付金额低于限制"}`,
 		FailureCode: 750,
 	},
@@ -531,7 +531,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -930,8 +930,9 @@ var endpointFieldConstraintsByPath = map[string]endpointFieldConstraints{
 		"duration": {Format: "duration"},
 	}},
 	"/api/shop/orders": {response: map[string]apiDocFieldConstraint{
-		"total_amount": {Unit: "货币金额"},
-		"expire_at":    {Format: "datetime"},
+		"total_amount":       {Unit: "货币金额"},
+		"total_amount_minor": {Unit: "最小货币单位"},
+		"expires_at":         {Format: "datetime"},
 	}},
 }
 
@@ -1084,18 +1085,18 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/shop/precheck": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID；应用不存在时不应继续加载商品或创建订单。"},
-		responseDescriptions: map[string]string{"exists": "应用是否存在", "active": "应用是否处于启用状态", "market_enabled": "应用是否开放商城"},
-		responseHelp:         map[string]string{"exists": "为 false 时应用 ID 无效，商城应展示不可用状态。", "active": "为 false 时应用已停用，不应继续提供购买流程。", "market_enabled": "为 false 时即使应用存在也不应展示商品或支付入口。"},
+		responseDescriptions: map[string]string{"exists": "应用是否存在", "active": "应用是否处于启用状态", "market_enabled": "应用是否开放商城", "checkout_available": "公开商城购买发布门是否开启"},
+		responseHelp:         map[string]string{"exists": "为 false 时应用 ID 无效，商城应展示不可用状态。", "active": "为 false 时应用已停用，不应继续提供购买流程。", "market_enabled": "为 false 时即使应用存在也不应展示商品或支付入口。", "checkout_available": "为 false 时只允许浏览公开商品，不应提交下单请求。"},
 	},
 	"/api/shop/products": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回该应用当前上架商品。"},
-		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.is_permanent": "是否为永久时长权益", "products.card_usage_type": "购买后生成卡密的用途", "products.unbind_quota": "换绑卡可用次数", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "app_name": "商城应用名称", "app_icon": "商城所属应用图标", "total": "可购买商品总数"},
-		responseHelp:         map[string]string{"products": "服务端已过滤未上架、无库存或不适用商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；0 表示当前不可购买。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "单个用户名在该商品上的购买数量限制。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前可购买商品数量。"},
+		responseDescriptions: map[string]string{"products": "可购买商品列表", "products.original_price": "优惠前原价", "products.time_value": "购买后增加的时长", "products.points_value": "购买后增加的点数", "products.is_permanent": "是否为永久时长权益", "products.card_usage_type": "购买后生成卡密的用途", "products.unbind_quota": "换绑卡可用次数", "products.stock": "当前库存", "products.limit_per_user": "单用户限购数", "products.has_discount": "当前是否已应用优惠", "products.discount_rate": "优惠折扣比例", "products.promotion_id": "服务端选定的公开优惠活动", "products.display_amount_minor": "服务端报价的整数最小货币单位金额", "products.currency": "报价币种", "products.quote_expires_at": "报价有效截止时间", "products.checkout_available": "该商品当前是否允许公开购买", "products.checkout_unavailable_code": "商品不可购买的稳定原因代码", "app_name": "商城应用名称", "app_icon": "商城所属应用图标", "total": "可购买商品总数", "checkout_available": "公开商城购买发布门是否开启"},
+		responseHelp:         map[string]string{"products": "服务端已过滤未上架商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；库存状态仍以创建订单时服务端复验为准。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.limit_per_user": "该商品若需用户身份则公开游客购买会被关闭。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "products.promotion_id": "创建订单时原样提交，服务端会在锁定商品后重算。", "products.display_amount_minor": "创建订单时必须原样提交，服务端用它检测报价是否过期或变化。", "products.currency": "创建订单时由服务端固定，不接受客户端覆盖。", "products.quote_expires_at": "仅供展示；最终报价仍以服务端锁定事务为准。", "products.checkout_available": "为 false 时购买按钮必须禁用。", "products.checkout_unavailable_code": "仅用于稳定的 UI 提示，不可替代服务端校验。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前商品数量。", "checkout_available": "为 false 时商城只读，公开 POST 会被发布门拒绝。"},
 	},
 	"/api/shop/channels": {
-		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回可用支付渠道。"},
+		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的商品 ID；服务端按该商品的当前报价筛选渠道。"},
 		responseDescriptions: map[string]string{"channels": "当前可用支付渠道列表", "channels.code": "创建订单使用的支付渠道代码", "channels.fee_rate": "支付手续费率", "channels.min_amount": "单笔最小支付金额", "channels.max_amount": "单笔最大支付金额", "channels.daily_limit": "当日支付限额", "channels.health_status": "支付渠道健康状态", "channels.latency_ms": "最近支付通道延迟", "total": "可用支付渠道数量"},
-		responseHelp:         map[string]string{"channels": "服务端已排除未启用或不健康渠道，客户端无需自行探测。", "channels.id": "支付渠道内部标识，仅作展示或诊断。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "创建商城订单时作为 payment_code 提交。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。"},
+		responseHelp:         map[string]string{"channels": "服务端已按商品当前报价排除未启用、不健康、金额范围或当日额度不适用的渠道；创建订单时仍会事务内复验。", "channels.id": "创建订单时作为 payment_channel_id 提交。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "渠道类型代码，仅用于展示和诊断。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。"},
 	},
 	"/api/shop/promotions": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回当前时间有效且公开的促销活动。"},
@@ -1103,14 +1104,14 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"promotions": "仅包含当前有效活动；创建订单时仍应提交 promotion_id 让服务端重新校验。", "promotions.id": "创建订单时作为 promotion_id 提交。", "promotions.name": "商城展示的促销名称。", "promotions.description": "商城展示的促销规则说明。", "promotions.banner": "可作为商城促销区域的图片来源。", "promotions.type": "促销业务类型，用于选择展示样式。", "promotions.discount_type": "例如 percent 或 fixed，决定 discount_value 的计算方式。", "promotions.discount_value": "percent 通常表示百分比数值；fixed 表示固定减免金额。", "promotions.min_purchase": "订单金额未达到该值时不应承诺优惠生效。", "promotions.end_at": "超过该服务端时间后活动不再适用。", "total": "当前可选择的促销活动数量。"},
 	},
 	"/api/shop/orders": {
-		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID。", "product_id": "填写 products 接口返回的可购买商品 ID。", "payment_code": "填写 channels 接口返回的 code。", "username": "可选权益接收用户名；留空时按商城流程处理匿名或后续绑定。", "promotion_id": "可选 promotions 接口返回的促销 ID，服务端会再次校验其有效性。", "return_url": "可选支付完成后的跳转地址，必须由商城前端可信地生成。", "client_ip": "可选客户端 IP；未提供时服务端使用实际请求来源 IP。"},
-		responseDescriptions: map[string]string{"order_no": "新创建的商城订单号", "total_amount": "实际应支付金额", "pay_url": "支付跳转地址", "qr_code": "支付二维码内容", "expire_at": "订单支付截止时间"},
-		responseHelp:         map[string]string{"order_no": "应持久化到订单查询页；查询支付状态时作为路径参数使用。", "total_amount": "已按商品、数量和有效促销计算；前端不能自行修改金额。", "pay_url": "浏览器支付场景跳转到该地址；使用前应按支付渠道规则处理。", "qr_code": "扫码支付场景将该内容编码为二维码；为空时优先使用 pay_url。", "expire_at": "超过该时间未支付的订单不能再继续支付，应重新创建订单。"},
+		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的可购买商品 ID。", "payment_channel_id": "填写 channels 接口返回的收款渠道 ID。", "buyer_email": "用于订单找回的邮箱。", "query_password": "8-64 个 Unicode 字符的订单查询密码。", "promotion_id": "填写 products 接口返回的服务端促销 ID。", "display_amount_minor": "填写 products 接口返回的整数报价；服务端会在事务内重算，变化时返回 409。"},
+		responseDescriptions: map[string]string{"order_no": "新创建的商城订单号", "shop_key": "商城公开标识", "order_token": "短期订单访问令牌", "order_token_expires_at": "短期订单访问令牌到期时间", "total_amount": "实际应支付金额", "total_amount_minor": "实际应支付的整数最小货币单位金额", "pay_url": "支付跳转地址", "qr_code": "支付二维码内容", "expires_at": "订单支付截止时间"},
+		responseHelp:         map[string]string{"order_no": "查询支付状态时作为路径参数使用。", "order_token": "仅通过 Authorization Bearer 传递，不应写入 URL 或日志。", "order_token_expires_at": "令牌到期后需使用查询密码重新授权。", "total_amount": "已按商品和有效促销计算；前端不能自行修改金额。", "total_amount_minor": "支付和回调对账使用的规范整数金额。", "pay_url": "浏览器支付场景跳转到该地址；使用前应按支付渠道规则处理。", "qr_code": "扫码支付场景将该内容编码为二维码；为空时优先使用 pay_url。", "expires_at": "超过该 RFC3339 时间不得继续使用原支付入口。"},
 	},
 	"/api/shop/orders/:order_no": {
 		parameterHelp:        map[string]string{"order_no": "填写创建订单接口返回的商城订单号。"},
-		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
-		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
+		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", "notifications.delivery": "订单交付通知状态", "notifications.refund": "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": "卡密当前状态", "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": "卡密当前状态", "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
+		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "total_amount_minor": "支付与退款边界使用的规范整数金额。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "fulfillment_status": "paid 不等于已发货，必须等待 delivered/completed。", "notifications": "delivery 与 refund 分别表示最新一代交付/退款邮件任务，不混用 recovery。", "notifications.delivery": "订单交付通知的当前状态。", "notifications.refund": "订单退款结果通知的当前状态。", "notification_status": "兼容交付通知轮询；新客户端优先读取 notifications.delivery。", "card": "只在有效订单 Token、履约成功且卡密已关联时出现；响应禁止缓存。", "card.id": "卡密标识，仅在有效授权后返回。", "card.code": "卡密内容，仅在有效授权且履约成功后返回。", "card.usage_type": "卡密使用类型。", "card.type": "卡密权益类型。", "card.time_value": "时长权益秒数。", "card.points_value": "点数权益数量。", "card.is_permanent": "是否为永久权益。", "card.is_unlimited_points": "是否为无限点数权益。", "card.unbind_quota": "换绑权益次数。", "card.status": "卡密当前状态。", "card.expires_at": "卡密过期时间。", "card_code": "兼容旧客户端的卡密内容字段，仅在有效授权且履约成功后返回。", "card_status": "兼容旧客户端的卡密状态字段。", "card_expires_at": "兼容旧客户端的卡密过期时间字段。", "card_usage_type": "兼容旧客户端的卡密使用类型字段。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
 		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", apiDocsItemsTypePath: "配置值类型", "items.version": "配置修订版本", apiDocsItemsStatusPath: "配置启用状态"},
@@ -1612,14 +1613,15 @@ func BuildApiDocs() gin.H {
 			"endpoints": []gin.H{
 				endpointWithSchema("GET", "/api/shop/precheck", "商城访问预检", "检查应用是否存在、是否启用以及是否开放商城购买", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
-				}, `{"exists":true,"active":true,"market_enabled":true}`, []gin.H{
+				}, `{"exists":true,"active":true,"market_enabled":true,"checkout_available":false}`, []gin.H{
 					schemaField("exists", "boolean", true),
 					schemaField("active", "boolean", true),
 					schemaField("market_enabled", "boolean", true),
+					schemaField("checkout_available", "boolean", true),
 				}),
 				endpointWithSchema("GET", "/api/shop/products", "获取商城商品", "获取指定应用当前上架商品，并返回已应用促销后的展示价格", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
-				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"card_usage_type":"login","unbind_quota":0,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1}`, []gin.H{
+				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"card_usage_type":"login","unbind_quota":0,"stock":100,"sold":18,"sort_order":10,"limit_per_user":1,"has_discount":true,"discount_rate":0.85,"promotion_id":"promo_001","display_amount_minor":2550,"currency":"CNY","quote_expires_at":"2026-05-01T00:00:00Z","checkout_available":false,"checkout_unavailable_code":"checkout_unavailable"}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1,"checkout_available":false}`, []gin.H{
 					schemaField("products", "array", true,
 						schemaField("id", "string", true),
 						schemaField("name", "string", true),
@@ -1639,13 +1641,22 @@ func BuildApiDocs() gin.H {
 						schemaField("limit_per_user", "number", true),
 						schemaField("has_discount", "boolean", true),
 						schemaField("discount_rate", "number", true),
+						schemaField("promotion_id", "string", true),
+						schemaField("display_amount_minor", "number", true),
+						schemaField("currency", "string", true),
+						schemaField("quote_expires_at", "string", true),
+						schemaField("checkout_available", "boolean", true),
+						schemaField("checkout_unavailable_code", "string", false),
 					),
 					schemaField("app_name", "string", true),
 					schemaField("app_icon", "string", true),
 					schemaField("total", "number", true),
+					schemaField("checkout_available", "boolean", true),
 				}),
-				endpointWithSchema("GET", "/api/shop/channels", "获取商城支付渠道", "获取指定应用所属管理员可用且健康的支付渠道", false, []gin.H{
-					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
+				endpointWithSchema("GET", "/api/shop/channels", "获取商城支付渠道", "按指定商品的服务端报价获取可用且健康的支付渠道", false, []gin.H{
+					{"name": "shop_key", "type": "query", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "query", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "product_id", "type": "query", "required": true, "desc": "用于计算服务端报价的商品 ID"},
 				}, `{"channels":[{"id":"pay_001","name":"微信支付","code":"wxpay","icon":"wechat","fee_rate":"0.60%","min_amount":"0.01","max_amount":"5000.00","daily_limit":"50000.00","health_status":"healthy","latency_ms":35}],"total":1}`, []gin.H{
 					schemaField("channels", "array", true,
 						schemaField("id", "string", true),
@@ -1677,37 +1688,78 @@ func BuildApiDocs() gin.H {
 					),
 					schemaField("total", "number", true),
 				}),
-				endpointWithSchema("POST", "/api/shop/orders", "创建商城订单", "按商品、支付渠道和可选用户名创建公开商城订单并发起支付", false, []gin.H{
-					{"name": "app_id", "type": "string", "required": true, "desc": "应用 ID"},
+				endpointWithSchema("POST", "/api/shop/orders", "创建商城订单", "按商品、收款渠道、游客邮箱和查询密码创建公开商城订单并发起支付", false, []gin.H{
+					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
-					{"name": "payment_code", "type": "string", "required": true, "desc": "支付渠道代码，如 wxpay/alipay"},
-					{"name": "username", "type": "string", "required": false, "desc": "购买绑定的终端用户名"},
+					{"name": "payment_channel_id", "type": "string", "required": true, "desc": "收款渠道 ID"},
+					{"name": "buyer_email", "type": "string", "required": true, "desc": "订单找回邮箱"},
+					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
-					{"name": "return_url", "type": "string", "required": false, "desc": "支付完成后跳转地址"},
-					{"name": "client_ip", "type": "string", "required": false, "desc": "客户端 IP，未传时使用请求来源 IP"},
-				}, `{"order_no":"ORD202604211000000001","total_amount":"25.50","currency":"CNY","amount_minor":2550,"payment_init_status":"ready","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expire_at":"2026-04-21 10:30:00"}`, []gin.H{
+					{"name": "display_amount_minor", "type": "number", "required": true, "desc": "商品接口返回的服务端整数报价"},
+				}, `{"order_no":"ORD202604211000000001","shop_key":"demo-shop","order_token":"short-lived-token","order_token_expires_at":"2026-04-21T12:00:00Z","status":"pending","total_amount":"25.50","currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expires_at":"2026-04-21T10:30:00Z"}`, []gin.H{
 					schemaField("order_no", "string", true),
+					schemaField("shop_key", "string", true),
+					schemaField("order_token", "string", true),
+					schemaField("order_token_expires_at", "string", true),
+					schemaField("status", "string", true),
 					schemaField("total_amount", "string", true),
 					schemaField("currency", "string", true),
-					schemaField("amount_minor", "number", true),
+					schemaField("total_amount_minor", "number", true),
 					schemaField("payment_init_status", "string", true),
 					schemaField("pay_url", "string", true),
 					schemaField("qr_code", "string", true),
-					schemaField("expire_at", "string", true),
+					schemaField("expires_at", "string", true),
+				}),
+				endpointWithSchema("POST", "/api/shop/orders/:order_no/access", "授权商城订单", "使用订单查询密码签发短期订单访问令牌", false, []gin.H{
+					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
+					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
+				}, `{"order_no":"ORD202604211000000001","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}`, []gin.H{
+					schemaField("order_no", "string", true),
+					schemaField("order_token", "string", true),
+					schemaField("expires_at", "string", true),
 				}),
 				endpointWithSchema("GET", "/api/shop/orders/:order_no", "查询商城订单", "根据商城订单号查询支付状态和商品摘要", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
-				}, `{"order_no":"ORD202604211000000001","status":"paid","total_amount":25.5,"currency":"CNY","amount_minor":2550,"payment_init_status":"ready","payment_method":"wxpay","product_name":"月卡","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00"}`, []gin.H{
+				}, `{"order_no":"ORD202604211000000001","status":"paid","total_amount":25.5,"currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","payment_method":"wxpay","product_name":"月卡","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00","delivered_at":"2026-04-21 10:06:00","completed_at":"","expires_at":"2026-04-21T11:00:00Z","fulfillment_status":"delivered","notifications":{"delivery":"sent","refund":""},"notification_status":"sent","card_code":"masked-until-authorized","card_status":"unused","card_expires_at":"2026-05-21 10:05:00","card_usage_type":"login","card":{"id":"card_001","code":"masked-until-authorized","usage_type":"login","type":"month","time_value":2592000,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"unbind_quota":0,"status":"unused","expires_at":"2026-05-21 10:05:00"}}`, []gin.H{
 					schemaField("order_no", "string", true),
 					schemaField("status", "string", true),
 					schemaField("total_amount", "number", true),
 					schemaField("currency", "string", true),
-					schemaField("amount_minor", "number", true),
+					schemaField("total_amount_minor", "number", true),
 					schemaField("payment_init_status", "string", true),
 					schemaField("payment_method", "string", true),
 					schemaField("product_name", "string", true),
+					schemaField("pay_url", "string", false),
+					schemaField("qr_code", "string", false),
 					schemaField("created_at", "string", true),
 					schemaField("paid_at", "string", true),
+					schemaField("delivered_at", "string", true),
+					schemaField("completed_at", "string", true),
+					schemaField("expires_at", "string", true),
+					schemaField("fulfillment_status", "string", true),
+					schemaField("notifications", "object", true,
+						schemaField("delivery", "string", false),
+						schemaField("refund", "string", false),
+					),
+					schemaField("notification_status", "string", false),
+					schemaField("card_code", "string", false),
+					schemaField("card_status", "string", false),
+					schemaField("card_expires_at", "string", false),
+					schemaField("card_usage_type", "string", false),
+					schemaField("card", "object", false,
+						schemaField("id", "string", true),
+						schemaField("code", "string", true),
+						schemaField("usage_type", "string", true),
+						schemaField("type", "string", true),
+						schemaField("time_value", "number", true),
+						schemaField("points_value", "number", true),
+						schemaField("is_permanent", "boolean", true),
+						schemaField("is_unlimited_points", "boolean", true),
+						schemaField("unbind_quota", "number", true),
+						schemaField("status", "string", true),
+						schemaField("expires_at", "string", true),
+					),
 				}),
 			},
 		},

@@ -17,6 +17,8 @@ import (
 	"gorm.io/gorm"
 )
 
+func shopTestStringPtr(value string) *string { return &value }
+
 func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -24,10 +26,13 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	oldConfig := config.ConfigData
 	oldLimiter := kit.GlobalRateLimiter
+	oldCheckoutLimiter := shopCheckoutRateLimiter
+	oldGate := guestCardCheckoutV1Enabled
 
 	config.ConfigData = config.DefaultConfig()
 	require.NoError(t, kit.InitLogger("", "error", false))
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
@@ -39,10 +44,13 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.Order{},
+		&models.ShopOrderAccess{},
+		&models.ShopOrderSession{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
 	))
 	core.DB = db
+	guestCardCheckoutV1Enabled = true
 
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -51,6 +59,8 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 		core.DB = oldDB
 		config.ConfigData = oldConfig
 		kit.GlobalRateLimiter = oldLimiter
+		shopCheckoutRateLimiter = oldCheckoutLimiter
+		guestCardCheckoutV1Enabled = oldGate
 	})
 
 	return db
@@ -72,7 +82,8 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 		{ProductID: "product-hidden", AppID: "shop-active", Name: "Hidden", Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusInactive},
 	}).Error)
 	require.NoError(t, db.Create(&[]models.PaymentChannel{
-		{ID: "channel-visible", UserID: "owner-shop", Name: "Visible Channel", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy"},
+		{ID: "channel-visible", UserID: "owner-shop", Name: "Visible Channel", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", Config: `{"app_id":""}`},
+		{ID: "channel-amount-inapplicable", UserID: "owner-shop", Name: "Too Small", Code: "wxpay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", MaxAmount: 5, Config: `{"app_id":""}`},
 		{ID: "channel-hidden", UserID: "owner-shop", Name: "Hidden Channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusInactive, HealthStatus: "healthy"},
 	}).Error)
 
@@ -91,7 +102,9 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	require.Equal(t, "product-visible", products[0].(map[string]any)["id"])
 	require.Equal(t, true, products[0].(map[string]any)["is_permanent"])
 
-	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001", nil, nil)
+	missingProductChannels := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001", nil, nil)
+	require.Equal(t, http.StatusBadRequest, missingProductChannels.Code)
+	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001&product_id=product-visible", nil, nil)
 	require.Equal(t, http.StatusOK, channelsResp.Code)
 	channelsBody := decodeJSONBody(t, channelsResp)
 	channels := channelsBody["channels"].([]any)
@@ -146,24 +159,26 @@ func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
 func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
-	now := time.Now()
+	now := time.Now().UTC()
 	startAt := now.Add(-time.Hour)
 	endAt := now.Add(time.Hour)
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-ful009",
 		UserID:        "owner-ful009",
+		ShopKey:       shopTestStringPtr("shop-ful009-key"),
 		Name:          "Promotion Shop",
 		Status:        "active",
 		MarketEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-ful009",
-		AppID:     "shop-ful009",
-		Name:      "Promotion Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     100,
-		Status:    models.ProductStatusActive,
+		ProductID:     "product-ful009",
+		AppID:         "shop-ful009",
+		Name:          "Promotion Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         100,
+		Status:        models.ProductStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-ful009",
@@ -179,13 +194,14 @@ func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 		Status:          models.PromotionStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:     "channel-ful009",
-		UserID: "owner-ful009",
-		Name:   "Broken Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		Config: `{"app_id":""}`,
+		ID:           "channel-ful009",
+		UserID:       "owner-ful009",
+		Name:         "Broken Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		Config:       `{"app_id":""}`,
 	}).Error)
 
 	router := gin.New()
@@ -197,12 +213,15 @@ func TestFUL009PercentPromotionDisplaysTheCheckoutAmount(t *testing.T) {
 	require.Equal(t, float64(80), products[0].(map[string]any)["price"])
 
 	orderResponse := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-ful009",
-		"product_id":   "product-ful009",
-		"payment_code": "channel-ful009",
-		"promotion_id": "promotion-ful009",
+		"app_id":               "shop-ful009",
+		"product_id":           "product-ful009",
+		"payment_channel_id":   "channel-ful009",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "promotion-ful009",
+		"display_amount_minor": int64(8000),
 	}, nil)
-	require.Equal(t, http.StatusInternalServerError, orderResponse.Code)
+	require.Equal(t, http.StatusCreated, orderResponse.Code)
 
 	var order models.Order
 	require.NoError(t, db.Where("product_id = ?", "product-ful009").First(&order).Error)
@@ -218,6 +237,7 @@ func TestCreateShopOrderRejectsGiftAdjustedInvalidProductContract(t *testing.T) 
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-gift-contract",
 		UserID:        "owner-gift-contract",
+		ShopKey:       shopTestStringPtr("shop-gift-contract-key"),
 		Name:          "Gift Contract Shop",
 		Status:        "active",
 		MarketEnabled: true,
@@ -249,13 +269,15 @@ func TestCreateShopOrderRejectsGiftAdjustedInvalidProductContract(t *testing.T) 
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-gift-contract",
-		"product_id":   "product-gift-contract",
-		"payment_code": "unused-channel",
-		"promotion_id": "promotion-gift-contract",
+		"app_id":             "shop-gift-contract",
+		"product_id":         "product-gift-contract",
+		"payment_channel_id": "unused-channel",
+		"buyer_email":        "buyer@example.com",
+		"query_password":     "password123",
+		"promotion_id":       "promotion-gift-contract",
 	}, nil)
-	require.Equal(t, http.StatusBadRequest, resp.Code)
-	require.Equal(t, "商品或优惠活动的制卡配置无效", decodeJSONBody(t, resp)["error"])
+	require.Equal(t, http.StatusConflict, resp.Code)
+	require.Equal(t, "price_changed", decodeJSONBody(t, resp)["code"])
 
 	var orderCount int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
@@ -272,19 +294,21 @@ func TestFUL010CreateShopOrderRejectsPromotionOutsideProductScope(t *testing.T) 
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-ful010",
 		UserID:        "owner-ful010",
+		ShopKey:       shopTestStringPtr("shop-ful010-key"),
 		Name:          "Promotion Eligibility Shop",
 		Status:        "active",
 		MarketEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-ful010",
-		AppID:     "shop-ful010",
-		Name:      "Scoped Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     1,
+		ProductID:     "product-ful010",
+		AppID:         "shop-ful010",
+		Name:          "Scoped Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         1,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-ful010",
@@ -310,13 +334,16 @@ func TestFUL010CreateShopOrderRejectsPromotionOutsideProductScope(t *testing.T) 
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-ful010",
-		"product_id":   "product-ful010",
-		"payment_code": "channel-ful010",
-		"promotion_id": "promotion-ful010",
+		"app_id":               "shop-ful010",
+		"product_id":           "product-ful010",
+		"payment_channel_id":   "channel-ful010",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "promotion-ful010",
+		"display_amount_minor": int64(2000),
 	}, nil)
-	require.Equal(t, http.StatusBadRequest, resp.Code)
-	require.Equal(t, "优惠活动不适用于当前商品", decodeJSONBody(t, resp)["error"])
+	require.Equal(t, http.StatusConflict, resp.Code)
+	require.Equal(t, "price_changed", decodeJSONBody(t, resp)["code"])
 
 	var orderCount int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
@@ -337,19 +364,21 @@ func TestFUL010CreateShopOrderRejectsMalformedPromotionProductScope(t *testing.T
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-ful010-malformed-scope",
 		UserID:        "owner-ful010-malformed-scope",
+		ShopKey:       shopTestStringPtr("shop-ful010-malformed-key"),
 		Name:          "Malformed Promotion Scope Shop",
 		Status:        "active",
 		MarketEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-ful010-malformed-scope",
-		AppID:     "shop-ful010-malformed-scope",
-		Name:      "Promotion Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     1,
+		ProductID:     "product-ful010-malformed-scope",
+		AppID:         "shop-ful010-malformed-scope",
+		Name:          "Promotion Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         1,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-ful010-malformed-scope",
@@ -375,13 +404,16 @@ func TestFUL010CreateShopOrderRejectsMalformedPromotionProductScope(t *testing.T
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-ful010-malformed-scope",
-		"product_id":   "product-ful010-malformed-scope",
-		"payment_code": "channel-ful010-malformed-scope",
-		"promotion_id": "promotion-ful010-malformed-scope",
+		"app_id":               "shop-ful010-malformed-scope",
+		"product_id":           "product-ful010-malformed-scope",
+		"payment_channel_id":   "channel-ful010-malformed-scope",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "promotion-ful010-malformed-scope",
+		"display_amount_minor": int64(2000),
 	}, nil)
-	require.Equal(t, http.StatusBadRequest, resp.Code)
-	require.Equal(t, "优惠活动商品范围配置无效", decodeJSONBody(t, resp)["error"])
+	require.Equal(t, http.StatusConflict, resp.Code)
+	require.Equal(t, "price_changed", decodeJSONBody(t, resp)["code"])
 
 	var orderCount int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
@@ -394,19 +426,21 @@ func TestFUL010CreateShopOrderRejectsUnavailablePromotion(t *testing.T) {
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-ful010-unavailable",
 		UserID:        "owner-ful010-unavailable",
+		ShopKey:       shopTestStringPtr("shop-ful010-unavailable-key"),
 		Name:          "Unavailable Promotion Shop",
 		Status:        "active",
 		MarketEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-ful010-unavailable",
-		AppID:     "shop-ful010-unavailable",
-		Name:      "Promotion Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     1,
+		ProductID:     "product-ful010-unavailable",
+		AppID:         "shop-ful010-unavailable",
+		Name:          "Promotion Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         1,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:     "channel-ful010-unavailable",
@@ -419,13 +453,16 @@ func TestFUL010CreateShopOrderRejectsUnavailablePromotion(t *testing.T) {
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-ful010-unavailable",
-		"product_id":   "product-ful010-unavailable",
-		"payment_code": "channel-ful010-unavailable",
-		"promotion_id": "promotion-not-found",
+		"app_id":               "shop-ful010-unavailable",
+		"product_id":           "product-ful010-unavailable",
+		"payment_channel_id":   "channel-ful010-unavailable",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "promotion-not-found",
+		"display_amount_minor": int64(2000),
 	}, nil)
-	require.Equal(t, http.StatusBadRequest, resp.Code)
-	require.Equal(t, "优惠活动不存在或当前不可用", decodeJSONBody(t, resp)["error"])
+	require.Equal(t, http.StatusConflict, resp.Code)
+	require.Equal(t, "price_changed", decodeJSONBody(t, resp)["code"])
 
 	var orderCount int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
@@ -438,6 +475,7 @@ func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-order-app",
 		UserID:        "owner-shop-order",
+		ShopKey:       shopTestStringPtr("shop-order-key"),
 		Name:          "Shop Order App",
 		Status:        "active",
 		MarketEnabled: true,
@@ -452,37 +490,43 @@ func TestCreateShopOrderUsesShopKeyWithoutPublicAppID(t *testing.T) {
 		Status:     models.ShopLinkStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-shop-key",
-		AppID:     "shop-order-app",
-		Name:      "Shop Key Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     10,
-		Status:    models.ProductStatusActive,
+		ProductID:     "product-shop-key",
+		AppID:         "shop-order-app",
+		Name:          "Shop Key Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         10,
+		Status:        models.ProductStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:           "channel-shop-key",
 		UserID:       "owner-shop-order",
 		Name:         "Shop Key Channel",
-		Code:         "manual",
-		Type:         "offline",
+		Code:         "alipay",
+		Type:         "online",
 		Status:       models.PaymentChannelStatusActive,
 		HealthStatus: "healthy",
+		Config:       `{"app_id":""}`,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"shop_key":     "ordr-k001",
-		"product_id":   "product-shop-key",
-		"payment_code": "channel-shop-key",
+		"shop_key":             "ordr-k001",
+		"product_id":           "product-shop-key",
+		"payment_channel_id":   "channel-shop-key",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(1000),
 	}, nil)
 
-	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Equal(t, http.StatusCreated, resp.Code)
 	var order models.Order
 	require.NoError(t, db.Where("product_id = ?", "product-shop-key").First(&order).Error)
 	require.Equal(t, "shop-order-app", order.AppID)
 }
 
-func TestShopOrderStatusResponseStaysMinimal(t *testing.T) {
+func TestShopOrderStatusRequiresOrderBearerToken(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:       "order-public-status",
@@ -506,12 +550,10 @@ func TestShopOrderStatusResponseStaysMinimal(t *testing.T) {
 	RegisterShopRoutes(router)
 
 	resp := performJSONRequest(t, router, http.MethodGet, "/api/shop/orders/ORD-PUBLIC-STATUS", nil, nil)
-	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, http.StatusUnauthorized, resp.Code)
 
 	body := decodeJSONBody(t, resp)
-	require.Equal(t, "ORD-PUBLIC-STATUS", body["order_no"])
-	require.Equal(t, models.OrderStatusPaid, body["status"])
-	require.Equal(t, "Status Product", body["product_name"])
+	require.Equal(t, "订单凭证无效", body["error"])
 
 	for _, forbiddenField := range []string{
 		"user_id",

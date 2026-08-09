@@ -1,14 +1,20 @@
 package api
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,10 +24,12 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 	"gorm.io/gorm"
 )
 
@@ -192,6 +200,7 @@ func TestPaymentCallbackRoutesUseDefaultChannelCodes(t *testing.T) {
 func TestAlipayCallbackAlertsWhenProviderCreationFails(t *testing.T) {
 	db := setupPaymentCallbackAPITestEnv(t)
 	capture := setupPaymentCallbackAlertCapture(t)
+	logs := withObservedAPILogger(t, zapcore.ErrorLevel)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:     "channel-alipay-provider-bad",
 		UserID: "owner-payment",
@@ -217,11 +226,16 @@ func TestAlipayCallbackAlertsWhenProviderCreationFails(t *testing.T) {
 	require.Contains(t, payloads[0].Message, "支付渠道配置可能损坏")
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "channel_code", Value: "alipay-bad-provider"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "provider", Value: "alipay"})
+	requireObservedAPILog(t, logs, "payment callback provider creation failed")
+	for _, entry := range logs.All() {
+		require.NotEqual(t, "payment callback verification failed", entry.Message)
+	}
 }
 
 func TestAlipayCallbackAlertsWhenVerificationFails(t *testing.T) {
 	db := setupPaymentCallbackAPITestEnv(t)
 	capture := setupPaymentCallbackAlertCapture(t)
+	logs := withObservedAPILogger(t, zapcore.ErrorLevel)
 	privatePEM, publicPEM := generatePaymentCallbackAlipayTestKeys(t)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:     "channel-alipay-verify-fail",
@@ -251,6 +265,55 @@ func TestAlipayCallbackAlertsWhenVerificationFails(t *testing.T) {
 	require.Contains(t, payloads[0].Message, "可能是渠道密钥不匹配或异常回调")
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "channel_code", Value: "alipay-verify-fail"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "provider", Value: "alipay"})
+	requireObservedAPILog(t, logs, "payment callback verification failed")
+	for _, entry := range logs.All() {
+		require.NotEqual(t, "payment callback provider creation failed", entry.Message)
+	}
+}
+
+func TestAlipayCallbackUsesShopOrderSnapshotAfterChannelKeyRotation(t *testing.T) {
+	db := setupPaymentCallbackAPITestEnv(t)
+	oldPrivatePEM, oldPublicPEM := generatePaymentCallbackAlipayTestKeys(t)
+	newPrivatePEM, newPublicPEM := generatePaymentCallbackAlipayTestKeys(t)
+	channelID := "channel-alipay-snapshot"
+	channel := &models.PaymentChannel{
+		ID: channelID, UserID: "owner-payment", Name: "Alipay Snapshot", Code: "alipay", Type: "online",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"alipay-app","private_key":` + quoteJSON(t, oldPrivatePEM) + `,"public_key":` + quoteJSON(t, oldPublicPEM) + `}`,
+	}
+	require.NoError(t, db.Create(channel).Error)
+	order := &models.Order{
+		OrderID: "order-alipay-snapshot", OrderNo: "ORD-ALIPAY-SNAPSHOT", AppID: "app-alipay-snapshot",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 12.34,
+		PaymentMethod: channel.Code, PaymentChannelID: &channelID,
+	}
+	require.NoError(t, services.PrepareShopPaymentOrder(order, channel, time.Now().UTC()))
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Model(&models.PaymentChannel{}).Where("id = ?", channelID).Update("config",
+		`{"app_id":"alipay-app","private_key":`+quoteJSON(t, newPrivatePEM)+`,"public_key":`+quoteJSON(t, newPublicPEM)+`}`).Error)
+
+	privateBlock, _ := pem.Decode([]byte(oldPrivatePEM))
+	require.NotNil(t, privateBlock)
+	oldPrivateKey, err := x509.ParsePKCS1PrivateKey(privateBlock.Bytes)
+	require.NoError(t, err)
+	values := url.Values{
+		"out_trade_no": {order.OrderNo},
+		"trade_no":     {"TRADE-ALIPAY-SNAPSHOT"},
+		"total_amount": {"12.34"},
+		"trade_status": {"WAIT_BUYER_PAY"},
+		"sign_type":    {"RSA2"},
+	}
+	values.Set("sign", signPaymentCallbackAlipayValues(t, values, oldPrivateKey))
+
+	router := gin.New()
+	RegisterPaymentCallbackRoutes(router)
+	request := httptest.NewRequest(http.MethodPost, "/payment/callback/alipay/"+channelID, strings.NewReader(values.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "success", response.Body.String())
 }
 
 func generatePaymentCallbackAlipayTestKeys(t *testing.T) (string, string) {
@@ -270,4 +333,24 @@ func quoteJSON(t *testing.T, value string) string {
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
 	return string(encoded)
+}
+
+func signPaymentCallbackAlipayValues(t *testing.T, values url.Values, privateKey *rsa.PrivateKey) string {
+	t.Helper()
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		if key == "sign" || key == "sign_type" || values.Get(key) == "" {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+values.Get(key))
+	}
+	digest := sha256.Sum256([]byte(strings.Join(parts, "&")))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, digest[:])
+	require.NoError(t, err)
+	return base64.StdEncoding.EncodeToString(signature)
 }

@@ -225,6 +225,11 @@ const routes: RouteRecordRaw[] = [
   },
   { path: '/shop/result', component: () => import('@/views/ShopResult.vue'), meta: { public: true } },
   {
+    path: '/shop/:shopKey/orders/:orderNo',
+    component: () => import('@/views/ShopResult.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/shop/:shopKey',
     component: () => import('@/views/Shop.vue'),
     meta: { public: true },

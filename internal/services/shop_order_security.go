@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -21,27 +22,71 @@ import (
 )
 
 const (
-	ShopQueryPasswordHashPrefix = "bcrypt-sha256-v1$"
-	ShopQueryPasswordMinRunes   = 8
-	ShopQueryPasswordMaxRunes   = 64
-	ShopOrderSessionLimit       = 5
-	ShopOrderSessionTTL         = 2 * time.Hour
-	ShopRecoveryCodeTTL         = 10 * time.Minute
-	ShopRecoveryMaxFailures     = 5
-	ShopRecoveryMaxSends        = 5
-	ShopRecoverySendWindow      = 24 * time.Hour
-	ShopRecoverySendCooldown    = time.Minute
+	ShopQueryPasswordHashPrefix   = "bcrypt-sha256-v1$"
+	ShopQueryPasswordMinRunes     = 8
+	ShopQueryPasswordMaxRunes     = 64
+	ShopOrderSessionLimit         = 5
+	ShopOrderSessionTTL           = 2 * time.Hour
+	ShopOrderSessionTouchInterval = time.Minute
+	ShopRecoveryCodeTTL           = 10 * time.Minute
+	ShopRecoveryMaxFailures       = 5
+	ShopRecoveryMaxSends          = 5
+	ShopRecoverySendWindow        = 24 * time.Hour
+	ShopRecoverySendCooldown      = time.Minute
+
+	// ShopOrderPasswordMaxFailures bounds consecutive failed query-password
+	// attempts for one source and order fingerprint.
+	ShopOrderPasswordMaxFailures = 5
+	// ShopOrderPasswordFailureWindow is the period in which failed attempts
+	// contribute to one consecutive-attempt streak.
+	ShopOrderPasswordFailureWindow = 15 * time.Minute
+	// ShopOrderPasswordCooldown is applied after the failed-attempt limit.
+	ShopOrderPasswordCooldown = 15 * time.Minute
 )
 
 var (
-	ErrShopQueryPasswordInvalid = errors.New("invalid shop query password")
-	ErrShopQueryPasswordBusy    = errors.New("shop query password verifier is busy")
-	ErrShopOrderSessionInvalid  = errors.New("invalid shop order session")
-	ErrShopRecoveryInvalid      = errors.New("invalid shop order recovery request")
-	ErrShopRecoveryRateLimited  = errors.New("shop order recovery is rate limited")
+	ErrShopQueryPasswordInvalid     = errors.New("invalid shop query password")
+	ErrShopQueryPasswordBusy        = errors.New("shop query password verifier is busy")
+	ErrShopQueryPasswordRateLimited = errors.New("shop query password attempts are rate limited")
+	ErrShopOrderSessionInvalid      = errors.New("invalid shop order session")
+	ErrShopRecoveryInvalid          = errors.New("invalid shop order recovery request")
+	ErrShopRecoveryRateLimited      = errors.New("shop order recovery is rate limited")
 )
 
 var shopBcryptSemaphore = make(chan struct{}, 16)
+
+const shopOrderPasswordFailureMaxEntries = 4096
+
+// shopOrderPasswordFailureState intentionally contains only counters and
+// timestamps. Its map key is made from domain-separated HMAC digests, so raw
+// order identifiers, source IPs, and passwords never enter process state.
+type shopOrderPasswordFailureState struct {
+	failedAttempts int
+	windowStarted  time.Time
+	cooldownUntil  time.Time
+	lastSeen       time.Time
+}
+
+// shopOrderPasswordFailureStore is a small in-process fallback for failed
+// guest order password checks. It is deliberately bounded because this public
+// endpoint may receive arbitrary order IDs.
+type shopOrderPasswordFailureStore struct {
+	mu         sync.Mutex
+	entries    map[string]shopOrderPasswordFailureState
+	maxEntries int
+}
+
+func newShopOrderPasswordFailureStore(maxEntries int) *shopOrderPasswordFailureStore {
+	if maxEntries <= 0 {
+		maxEntries = shopOrderPasswordFailureMaxEntries
+	}
+	return &shopOrderPasswordFailureStore{
+		entries:    make(map[string]shopOrderPasswordFailureState),
+		maxEntries: maxEntries,
+	}
+}
+
+var globalShopOrderPasswordFailureStore = newShopOrderPasswordFailureStore(shopOrderPasswordFailureMaxEntries)
 
 var (
 	shopDummyHashOnce    sync.Once
@@ -155,13 +200,137 @@ func getShopDefaultDummyHash() (string, error) {
 	return shopDefaultDummyHash, shopDefaultDummyErr
 }
 
+func normalizeShopOrderPasswordSourceIP(sourceIP string) string {
+	if address, err := netip.ParseAddr(strings.TrimSpace(sourceIP)); err == nil {
+		return address.Unmap().String()
+	}
+	return "unknown"
+}
+
+func shopOrderPasswordFailureKey(sourceIP, orderID string) (string, error) {
+	orderID = strings.TrimSpace(orderID)
+	if orderID == "" {
+		orderID = "missing-order"
+	}
+	sourceDigest, err := kit.ShopDomainDigest(normalizeShopOrderPasswordSourceIP(sourceIP), "shop-order-password-failure-source")
+	if err != nil {
+		return "", err
+	}
+	orderDigest, err := kit.ShopDomainDigest(orderID, "shop-order-password-failure-order")
+	if err != nil {
+		return "", err
+	}
+	return sourceDigest + ":" + orderDigest, nil
+}
+
+func (store *shopOrderPasswordFailureStore) isCoolingDown(key string, now time.Time) bool {
+	if store == nil || key == "" {
+		return false
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	state, ok := store.currentStateLocked(key, now)
+	if !ok || state.cooldownUntil.IsZero() || !now.Before(state.cooldownUntil) {
+		return false
+	}
+	state.lastSeen = now
+	store.entries[key] = state
+	return true
+}
+
+// recordFailure returns true when this failed attempt starts or observes a
+// cooldown. It never stores the source IP, order ID, or password.
+func (store *shopOrderPasswordFailureStore) recordFailure(key string, now time.Time) bool {
+	if store == nil || key == "" {
+		return false
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	state, exists := store.currentStateLocked(key, now)
+	if !state.cooldownUntil.IsZero() && now.Before(state.cooldownUntil) {
+		state.lastSeen = now
+		store.entries[key] = state
+		return true
+	}
+	if state.windowStarted.IsZero() || !now.Before(state.windowStarted.Add(ShopOrderPasswordFailureWindow)) {
+		state = shopOrderPasswordFailureState{windowStarted: now}
+	}
+	state.failedAttempts++
+	state.lastSeen = now
+	if state.failedAttempts >= ShopOrderPasswordMaxFailures {
+		state.cooldownUntil = now.Add(ShopOrderPasswordCooldown)
+	}
+	store.putLocked(key, state, exists, now)
+	return !state.cooldownUntil.IsZero()
+}
+
+func (store *shopOrderPasswordFailureStore) clear(key string) {
+	if store == nil || key == "" {
+		return
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.entries, key)
+}
+
+func (store *shopOrderPasswordFailureStore) pruneExpiredLocked(now time.Time) {
+	for key, state := range store.entries {
+		if shopOrderPasswordFailureStateExpired(state, now) {
+			delete(store.entries, key)
+		}
+	}
+}
+
+func (store *shopOrderPasswordFailureStore) currentStateLocked(key string, now time.Time) (shopOrderPasswordFailureState, bool) {
+	state, exists := store.entries[key]
+	if exists && shopOrderPasswordFailureStateExpired(state, now) {
+		delete(store.entries, key)
+		return shopOrderPasswordFailureState{}, false
+	}
+	return state, exists
+}
+
+func shopOrderPasswordFailureStateExpired(state shopOrderPasswordFailureState, now time.Time) bool {
+	if !state.cooldownUntil.IsZero() {
+		return !now.Before(state.cooldownUntil)
+	}
+	return state.windowStarted.IsZero() || !now.Before(state.windowStarted.Add(ShopOrderPasswordFailureWindow))
+}
+
+func (store *shopOrderPasswordFailureStore) putLocked(key string, state shopOrderPasswordFailureState, exists bool, now time.Time) {
+	if store.entries == nil {
+		store.entries = make(map[string]shopOrderPasswordFailureState)
+	}
+	if !exists && len(store.entries) >= store.maxEntries {
+		store.pruneExpiredLocked(now)
+	}
+	if !exists && len(store.entries) >= store.maxEntries {
+		var oldestKey string
+		var oldestSeen time.Time
+		for candidate, current := range store.entries {
+			if oldestKey == "" || current.lastSeen.Before(oldestSeen) {
+				oldestKey = candidate
+				oldestSeen = current.lastSeen
+			}
+		}
+		if oldestKey != "" {
+			delete(store.entries, oldestKey)
+		}
+	}
+	store.entries[key] = state
+}
+
 // ShopOrderSecurityService owns persistence for guest order credentials.
 type ShopOrderSecurityService struct {
-	db *gorm.DB
+	db                   *gorm.DB
+	passwordFailureStore *shopOrderPasswordFailureStore
 }
 
 func NewShopOrderSecurityService(db ...*gorm.DB) *ShopOrderSecurityService {
-	return &ShopOrderSecurityService{db: selectServiceDB(db...)}
+	return &ShopOrderSecurityService{
+		db:                   selectServiceDB(db...),
+		passwordFailureStore: globalShopOrderPasswordFailureStore,
+	}
 }
 
 type ShopOrderAccessInput struct {
@@ -211,27 +380,63 @@ func (s *ShopOrderSecurityService) CreateOrderAccessContext(ctx context.Context,
 	return access, nil
 }
 
-// VerifyOrderPassword checks a known order and returns the access row only on
-// success. Callers should invoke DummyShopQueryPasswordCheck for unknown IDs.
+// VerifyOrderPassword checks an order and returns the access row only on
+// success. Unknown IDs use the same dummy bcrypt and failure limiter path.
 func (s *ShopOrderSecurityService) VerifyOrderPassword(orderID, password string) (*models.ShopOrderAccess, error) {
 	return s.VerifyOrderPasswordContext(context.Background(), orderID, password)
 }
 
 func (s *ShopOrderSecurityService) VerifyOrderPasswordContext(ctx context.Context, orderID, password string) (*models.ShopOrderAccess, error) {
+	return s.VerifyOrderPasswordFromIPAtContext(ctx, orderID, password, "", time.Now().UTC())
+}
+
+// VerifyOrderPasswordFromIP applies the public guest password-failure limit
+// using the request source IP and an HMAC/domain-separated order fingerprint.
+// The source IP is used only to select the in-memory failure bucket.
+func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIP(orderID, password, sourceIP string) (*models.ShopOrderAccess, error) {
+	return s.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, password, sourceIP, time.Now().UTC())
+}
+
+// VerifyOrderPasswordFromIPAtContext is the deterministic-time form used by
+// API callers that already carry a request context and by service tests.
+func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx context.Context, orderID, password, sourceIP string, now time.Time) (*models.ShopOrderAccess, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	key, err := shopOrderPasswordFailureKey(sourceIP, orderID)
+	if err != nil {
+		return nil, err
+	}
+	failureStore := globalShopOrderPasswordFailureStore
+	if s != nil && s.passwordFailureStore != nil {
+		failureStore = s.passwordFailureStore
+	}
+	if failureStore.isCoolingDown(key, now) {
+		return nil, ErrShopQueryPasswordRateLimited
+	}
+
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" {
 		if err := DummyShopQueryPasswordCheck(password); err != nil {
 			return nil, err
 		}
+		if failureStore.recordFailure(key, now) {
+			return nil, ErrShopQueryPasswordRateLimited
+		}
 		return nil, ErrShopQueryPasswordInvalid
 	}
 	var access models.ShopOrderAccess
-	err := s.db.WithContext(ctx).
+	err = s.db.WithContext(ctx).
 		Select("access_id", "order_id", "app_id", "email_ciphertext", "email_digest", "email_preview", "query_password_hash", "recovery_generation_id", "recovery_code_expires_at", "recovery_code_consumed_at", "recovery_code_send_count", "recovery_code_failed_attempts", "created_at", "updated_at").
 		Where("order_id = ?", orderID).
 		First(&access).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		if dummyErr := DummyShopQueryPasswordCheck(password); dummyErr != nil {
 			return nil, dummyErr
+		}
+		if failureStore.recordFailure(key, now) {
+			return nil, ErrShopQueryPasswordRateLimited
 		}
 		return nil, ErrShopQueryPasswordInvalid
 	}
@@ -243,8 +448,12 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordContext(ctx context.Contex
 		return nil, verifyErr
 	}
 	if !valid {
+		if failureStore.recordFailure(key, now) {
+			return nil, ErrShopQueryPasswordRateLimited
+		}
 		return nil, ErrShopQueryPasswordInvalid
 	}
+	failureStore.clear(key)
 	return &access, nil
 }
 
@@ -344,16 +553,28 @@ func (s *ShopOrderSecurityService) ValidateOrderSessionContext(ctx context.Conte
 	if session == nil {
 		return nil, ErrShopOrderSessionInvalid
 	}
-	result := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
-		Where("session_id = ? AND revoked_at IS NULL AND expires_at > ?", session.SessionID, now).
-		Update("last_used_at", now)
-	if result.Error != nil {
-		return nil, result.Error
+	touchCutoff := now.Add(-ShopOrderSessionTouchInterval)
+	if session.LastUsedAt == nil || session.LastUsedAt.Before(touchCutoff) {
+		result := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
+			Where("session_id = ? AND revoked_at IS NULL AND expires_at > ? AND (last_used_at IS NULL OR last_used_at < ?)", session.SessionID, now, touchCutoff).
+			Update("last_used_at", now)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		if result.RowsAffected == 0 {
+			var activeCount int64
+			if err := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
+				Where("session_id = ? AND revoked_at IS NULL AND expires_at > ?", session.SessionID, now).
+				Count(&activeCount).Error; err != nil {
+				return nil, err
+			}
+			if activeCount != 1 {
+				return nil, ErrShopOrderSessionInvalid
+			}
+		} else {
+			session.LastUsedAt = &now
+		}
 	}
-	if result.RowsAffected != 1 {
-		return nil, ErrShopOrderSessionInvalid
-	}
-	session.LastUsedAt = &now
 	return session, nil
 }
 

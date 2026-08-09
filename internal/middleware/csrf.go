@@ -34,8 +34,9 @@ func GenerateCSRFToken() (string, error) {
 // 使用 Double Submit Cookie 模式
 func CSRFMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// 登录接口和注册接口不需要 CSRF 验证
-		if c.Request.URL.Path == "/auth/login" || c.Request.URL.Path == "/auth/register" {
+		// 登录、公开商城和支付提供方回调不会携带管理端的 CSRF token。
+		// 按已匹配路由模板精确豁免，避免新加的相邻写路由意外绕过保护。
+		if isCSRFExemptPostRoute(c) {
 			c.Next()
 			return
 		}
@@ -127,6 +128,28 @@ func CSRFMiddleware() gin.HandlerFunc {
 		}
 
 		c.Next()
+	}
+}
+
+func isCSRFExemptPostRoute(c *gin.Context) bool {
+	if c.Request.Method != http.MethodPost {
+		return false
+	}
+
+	switch c.FullPath() {
+	case "/auth/login",
+		"/auth/register",
+		"/api/shop/orders",
+		"/api/shop/orders/:order_no/access",
+		"/api/shop/orders/:order_no/recover",
+		"/api/shop/orders/:order_no/reset-query-password",
+		"/payment/callback/alipay",
+		"/payment/callback/alipay/:channel_code",
+		"/payment/callback/wxpay",
+		"/payment/callback/wxpay/:channel_code":
+		return true
+	default:
+		return false
 	}
 }
 

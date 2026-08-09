@@ -460,6 +460,68 @@ func (s *PaymentLimitService) validateCheckoutAmount(channel *models.PaymentChan
 	return nil
 }
 
+// checkCheckoutAvailability is the read-only counterpart to ReserveCheckout.
+// It lets the public channel list omit options that cannot accept the current
+// server quote; ReserveCheckout remains the authoritative concurrent guard.
+func (s *PaymentLimitService) checkCheckoutAvailability(channel *models.PaymentChannel, amount Amount, now time.Time) error {
+	if s == nil || s.db == nil || channel == nil || channel.Status != models.PaymentChannelStatusActive || strings.TrimSpace(channel.ID) == "" {
+		return ErrPaymentChannelMissing
+	}
+	if err := s.ensureNoPendingChannelReconciliation(s.db, channel.UserID, channel.Code, now); err != nil {
+		return err
+	}
+	if err := s.validateCheckoutAmount(channel, amount); err != nil {
+		return err
+	}
+	businessDate := biztime.ToBizDateStr(now)
+	channelLimit, err := s.parseChannelDailyLimit(channel)
+	if err != nil {
+		return err
+	}
+	if channelLimit > 0 {
+		limit, err := paymentLimitAmountFromYuan(channelLimit)
+		if err != nil {
+			return ErrPaymentChannelInvalid
+		}
+		if err := s.checkScopeAvailability(businessDate, paymentLimitScope{models.PaymentLimitScopeChannel, channel.ID, limit}, amount); err != nil {
+			return err
+		}
+	}
+	if s.config.PlatformDailyLimit > 0 {
+		limit, err := paymentLimitAmountFromYuan(s.config.PlatformDailyLimit)
+		if err != nil {
+			return ErrPaymentChannelInvalid
+		}
+		if err := s.checkScopeAvailability(businessDate, paymentLimitScope{models.PaymentLimitScopePlatform, models.PaymentLimitPlatformScopeKey, limit}, amount); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *PaymentLimitService) checkScopeAvailability(businessDate string, scope paymentLimitScope, amount Amount) error {
+	var bucket models.PaymentLimitBucket
+	err := s.db.Where("business_date = ? AND scope_type = ? AND scope_key = ?", businessDate, scope.scopeType, scope.scopeKey).First(&bucket).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	used := bucket.ReservedAmount + bucket.SettledAmount
+	if used < 0 || scope.limit.Fen() < used || amount.Fen() > scope.limit.Fen()-used {
+		switch scope.scopeType {
+		case models.PaymentLimitScopeBuyer:
+			return ErrDailyLimitExceeded
+		case models.PaymentLimitScopeChannel:
+			return ErrChannelLimitExceeded
+		default:
+			return ErrPlatformLimitExceeded
+		}
+	}
+	return nil
+}
+
 func (s *PaymentLimitService) checkoutReservationScopes(order *models.Order, channel *models.PaymentChannel) ([]paymentLimitScope, error) {
 	scopes := make([]paymentLimitScope, 0, 3)
 	if s.config.UserDailyLimit > 0 {

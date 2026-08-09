@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/payment"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -17,6 +19,7 @@ import (
 const (
 	createOrderMaxAttempts               = 5
 	promotionCheckoutTransactionAttempts = 5
+	guestShopQuoteTTL                    = 5 * time.Minute
 )
 
 var generateOrderNo = models.GenerateOrderNo
@@ -34,7 +37,23 @@ var (
 	ErrShopPromotionUsageLimit          = errors.New("shop promotion usage limit reached")
 	ErrShopPromotionTotalUsageLimit     = fmt.Errorf("shop promotion total usage limit reached: %w", ErrShopPromotionUsageLimit)
 	ErrShopPromotionBuyerUsageLimit     = fmt.Errorf("shop promotion buyer usage limit reached: %w", ErrShopPromotionUsageLimit)
+	ErrShopQuoteChanged                 = errors.New("shop checkout quote changed")
+	ErrShopAppUnavailable               = errors.New("shop application is unavailable for checkout")
+	ErrShopOrderNoConflict              = errors.New("managed shop order number already exists")
 )
+
+// ShopGuestQuote is the authoritative anonymous checkout quote. The amount is
+// represented in both legacy display units and exact integer minor units so a
+// checkout transaction can reject a stale client quote before reserving stock.
+type ShopGuestQuote struct {
+	PromotionID       string
+	Amount            float64
+	AmountMinor       int64
+	Currency          string
+	ExpiresAt         time.Time
+	CheckoutAvailable bool
+	UnavailableCode   string
+}
 
 // ShopService 管理公开商城 DB 访问。
 type ShopService struct {
@@ -90,13 +109,145 @@ func (s *ShopService) ListActiveProducts(appID string) ([]models.Product, error)
 // ListActivePromotions 获取当前有效优惠活动。
 func (s *ShopService) ListActivePromotions(appID string, now time.Time) ([]models.Promotion, error) {
 	var promotions []models.Promotion
-	if err := s.db.Where("app_id = ? AND status = ? AND start_at <= ? AND end_at >= ?",
+	if err := s.db.Where("app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?)",
 		appID, models.PromotionStatusActive, now, now).
-		Order("created_at DESC").
+		Order("end_at ASC, channel_id ASC").
 		Find(&promotions).Error; err != nil {
 		return nil, err
 	}
 	return promotions, nil
+}
+
+// QuoteGuestCheckout selects the one public-safe promotion a guest may use.
+// Anonymous quotes may include deterministic discount and gift entitlements,
+// but never depend on buyer state or coupon redemption input.
+func (s *ShopService) QuoteGuestCheckout(product *models.Product, now time.Time) (ShopGuestQuote, error) {
+	if product == nil || strings.TrimSpace(product.AppID) == "" || strings.TrimSpace(product.ProductID) == "" {
+		return ShopGuestQuote{}, gorm.ErrRecordNotFound
+	}
+	return quoteGuestCheckout(s.db, *product, now)
+}
+
+func quoteGuestCheckout(db *gorm.DB, product models.Product, now time.Time) (ShopGuestQuote, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	quote := ShopGuestQuote{
+		Amount:            product.Price,
+		Currency:          "CNY",
+		ExpiresAt:         now.Add(guestShopQuoteTTL),
+		CheckoutAvailable: true,
+	}
+	if product.LimitPerUser > 0 {
+		quote.CheckoutAvailable = false
+		quote.UnavailableCode = "buyer_identity_required"
+		return quote, nil
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		quote.CheckoutAvailable = false
+		quote.UnavailableCode = "invalid_product_contract"
+		return quote, nil
+	}
+
+	_, baseMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: product.Price, Currency: quote.Currency})
+	if err != nil {
+		return ShopGuestQuote{}, err
+	}
+	quote.AmountMinor = baseMinor
+	quote.Amount = float64(baseMinor) / 100
+
+	var promotions []models.Promotion
+	if err := db.Where("app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?)",
+		product.AppID, models.PromotionStatusActive, now, now).
+		Find(&promotions).Error; err != nil {
+		return ShopGuestQuote{}, err
+	}
+
+	for _, promotion := range promotions {
+		if !isGuestEligiblePromotion(promotion, product) {
+			continue
+		}
+		amount := math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion))
+		_, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: amount, Currency: quote.Currency})
+		if err != nil {
+			return ShopGuestQuote{}, err
+		}
+		candidate := ShopGuestQuote{
+			PromotionID:       promotion.ChannelID,
+			Amount:            float64(amountMinor) / 100,
+			AmountMinor:       amountMinor,
+			Currency:          quote.Currency,
+			ExpiresAt:         guestQuoteExpiresAt(now, promotion.EndAt),
+			CheckoutAvailable: true,
+		}
+		if shouldSelectGuestQuote(candidate, quote) {
+			quote = candidate
+		}
+	}
+
+	if quote.AmountMinor <= 0 {
+		quote.CheckoutAvailable = false
+		quote.UnavailableCode = "zero_amount_checkout"
+	}
+	return quote, nil
+}
+
+func isGuestEligiblePromotion(promotion models.Promotion, product models.Product) bool {
+	switch promotion.Type {
+	case models.PromotionTypeDiscount, models.PromotionTypeGift, models.PromotionTypeBundle:
+	default:
+		return false
+	}
+	if scope := strings.TrimSpace(promotion.ApplyToUsers); scope != "" && scope != "all" {
+		return false
+	}
+	if promotion.MaxUsageUser > 0 || (promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal) {
+		return false
+	}
+	if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
+		return false
+	}
+	applies, err := promotionAppliesToProduct(promotion, product.ProductID)
+	if err != nil || !applies {
+		return false
+	}
+
+	// Keep public quote eligibility identical to the snapshot persisted by the
+	// checkout transaction. This rejects incompatible gifts, including every
+	// time or points gift applied to an unbind product.
+	var quoteOrder models.Order
+	discountAmount := shopPromotionDiscountAmount(product.Price, promotion)
+	return populatePromotionOrder(&quoteOrder, product, promotion, 1, discountAmount) == nil
+}
+
+func guestQuoteExpiresAt(now time.Time, promotionEnd *time.Time) time.Time {
+	if promotionEnd != nil && !promotionEnd.IsZero() {
+		return promotionEnd.UTC()
+	}
+	return now.Add(guestShopQuoteTTL)
+}
+
+func shouldSelectGuestQuote(candidate, current ShopGuestQuote) bool {
+	if candidate.AmountMinor != current.AmountMinor {
+		return candidate.AmountMinor < current.AmountMinor
+	}
+	if candidate.PromotionID == "" {
+		return false
+	}
+	if current.PromotionID == "" {
+		return true
+	}
+	if !candidate.ExpiresAt.Equal(current.ExpiresAt) {
+		return candidate.ExpiresAt.Before(current.ExpiresAt)
+	}
+	return candidate.PromotionID < current.PromotionID
+}
+
+func guestQuoteMatches(expected, actual ShopGuestQuote) bool {
+	return expected.CheckoutAvailable && actual.CheckoutAvailable &&
+		expected.PromotionID == actual.PromotionID &&
+		expected.AmountMinor == actual.AmountMinor &&
+		expected.Currency == actual.Currency
 }
 
 // ListActivePaymentChannels 获取管理员可用支付渠道。
@@ -108,6 +259,61 @@ func (s *ShopService) ListActivePaymentChannels(userID string) ([]models.Payment
 		return nil, err
 	}
 	return channels, nil
+}
+
+// ListPublicShopPaymentChannels returns only channels the public checkout can
+// actually initialize. Keeping this filter beside the order-side validation
+// prevents a visible option from failing later as an unsupported provider.
+func (s *ShopService) ListPublicShopPaymentChannels(userID string) ([]models.PaymentChannel, error) {
+	channels, err := s.ListActivePaymentChannels(userID)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]models.PaymentChannel, 0, len(channels))
+	for _, channel := range channels {
+		if isPublicShopPaymentChannel(channel) {
+			filtered = append(filtered, channel)
+		}
+	}
+	return filtered, nil
+}
+
+// ListApplicablePublicShopPaymentChannels filters public channels against the
+// server quote and the currently reserved/settled channel limits. Checkout
+// repeats the same checks transactionally before committing an order.
+func (s *ShopService) ListApplicablePublicShopPaymentChannels(userID string, amountMinor int64) ([]models.PaymentChannel, error) {
+	channels, err := s.ListPublicShopPaymentChannels(userID)
+	if err != nil {
+		return nil, err
+	}
+	limitService := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db)
+	now := time.Now()
+	filtered := make([]models.PaymentChannel, 0, len(channels))
+	for index := range channels {
+		channel := &channels[index]
+		err := limitService.checkCheckoutAvailability(channel, NewAmountFromFen(amountMinor), now)
+		if err == nil {
+			filtered = append(filtered, *channel)
+			continue
+		}
+		if isPublicChannelUnavailableForAmount(err) {
+			continue
+		}
+		return nil, err
+	}
+	return filtered, nil
+}
+
+func isPublicChannelUnavailableForAmount(err error) bool {
+	return errors.Is(err, ErrAmountTooSmall) ||
+		errors.Is(err, ErrAmountTooLarge) ||
+		errors.Is(err, ErrDailyLimitExceeded) ||
+		errors.Is(err, ErrChannelLimitExceeded) ||
+		errors.Is(err, ErrPlatformLimitExceeded) ||
+		errors.Is(err, ErrPaymentChannelMissing) ||
+		errors.Is(err, ErrPaymentChannelReconciliationPending) ||
+		errors.Is(err, ErrPaymentChannelInvalid) ||
+		errors.Is(err, ErrPaymentAmountInvalid)
 }
 
 // GetActiveProduct 获取上架商品。
@@ -140,6 +346,29 @@ func (s *ShopService) GetActivePaymentChannel(channelID, userID string) (*models
 	return &channel, nil
 }
 
+// GetPublicShopPaymentChannel applies the exact same availability rules used
+// by the public channel list before a reservation can be created.
+func (s *ShopService) GetPublicShopPaymentChannel(channelID, userID string) (*models.PaymentChannel, error) {
+	channel, err := s.GetActivePaymentChannel(channelID, userID)
+	if err != nil || !isPublicShopPaymentChannel(*channel) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return channel, nil
+}
+
+func isPublicShopPaymentChannel(channel models.PaymentChannel) bool {
+	health := strings.TrimSpace(strings.ToLower(channel.HealthStatus))
+	if health != "" && health != "healthy" {
+		return false
+	}
+	switch strings.TrimSpace(strings.ToLower(channel.Code)) {
+	case "alipay", "wxpay", "wechat":
+		return true
+	default:
+		return false
+	}
+}
+
 // CreateOrder 创建商城订单。
 func (s *ShopService) CreateOrder(order *models.Order) error {
 	if err := PrepareOrderCardContract(order); err != nil {
@@ -154,6 +383,40 @@ func (s *ShopService) CreateOrder(order *models.Order) error {
 
 // CreateOrderAndReserveProduct 在同一事务内预占商品库存并创建商城订单。
 func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product *models.Product, paymentChannels ...*models.PaymentChannel) error {
+	return s.createOrderAndReserveProduct(order, product, nil, nil, paymentChannels...)
+}
+
+// CreateOrderAndReserveProductWithGuestAccess creates the guest credentials
+// in the same transaction as the order and every checkout reservation.
+func (s *ShopService) CreateOrderAndReserveProductWithGuestAccess(order *models.Order, product *models.Product, access ShopOrderAccessInput, paymentChannels ...*models.PaymentChannel) error {
+	return s.createOrderAndReserveProduct(order, product, nil, guestAccessAfterCreate(order, access), paymentChannels...)
+}
+
+// CreateGuestOrderAndReserveProduct creates an order only when the quote seen
+// by the guest still matches the locked product and promotion state.
+func (s *ShopService) CreateGuestOrderAndReserveProduct(order *models.Order, product *models.Product, quote ShopGuestQuote, access ShopOrderAccessInput, now time.Time, paymentChannels ...*models.PaymentChannel) error {
+	if !quote.CheckoutAvailable {
+		return ErrShopQuoteChanged
+	}
+	if quote.PromotionID == "" {
+		return s.createOrderAndReserveProduct(order, product, &quote, guestAccessAfterCreate(order, access), paymentChannels...)
+	}
+	return s.createOrderAndReserveProductWithPromotion(order, quote.PromotionID, now, &quote, guestAccessAfterCreate(order, access), paymentChannels...)
+}
+
+func guestAccessAfterCreate(order *models.Order, access ShopOrderAccessInput) func(*gorm.DB) error {
+	return func(tx *gorm.DB) error {
+		access.OrderID = order.OrderID
+		access.AppID = order.AppID
+		_, err := NewShopOrderSecurityService(tx).CreateOrderAccessContext(context.Background(), access)
+		return err
+	}
+}
+
+func (s *ShopService) createOrderAndReserveProduct(order *models.Order, product *models.Product, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels ...*models.PaymentChannel) error {
+	if order == nil {
+		return gorm.ErrRecordNotFound
+	}
 	if product == nil {
 		return gorm.ErrRecordNotFound
 	}
@@ -170,7 +433,7 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	reservedProduct := *product
 	selectedChannel := selectedPaymentChannel(paymentChannels)
 
-	if err := s.reserveProductCheckout(order, product, &reservedProduct, quantity, selectedChannel); err != nil {
+	if err := s.reserveProductCheckout(order, product, &reservedProduct, quantity, selectedChannel, expectedQuote, afterCreate); err != nil {
 		return err
 	}
 	product.Sold = reservedProduct.Sold
@@ -179,8 +442,11 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	return nil
 }
 
-func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel) error {
+func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+			return err
+		}
 		var currentProduct models.Product
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("product_id = ? AND app_id = ? AND status = ?", product.ProductID, order.AppID, models.ProductStatusActive).
@@ -190,10 +456,22 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 		if err := ValidateProductCardContract(ProductCardContractFromProduct(&currentProduct)); err != nil {
 			return err
 		}
+		if expectedQuote != nil {
+			actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			if !guestQuoteMatches(*expectedQuote, actualQuote) {
+				return ErrShopQuoteChanged
+			}
+			order.TotalAmount = actualQuote.Amount
+			order.TotalAmountMinor = actualQuote.AmountMinor
+			order.Currency = actualQuote.Currency
+		}
 		applyProductCardSnapshotToOrder(order, &currentProduct)
 		*reservedProduct = currentProduct
 
-		validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel)
+		validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel, expectedQuote != nil)
 		if err != nil {
 			return err
 		}
@@ -209,15 +487,20 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 		if err := createOrderWithRetry(tx, order); err != nil {
 			return err
 		}
+		if afterCreate != nil {
+			if err := afterCreate(tx); err != nil {
+				return err
+			}
+		}
 		return s.reserveCheckoutPaymentLimit(tx, order, selectedChannel)
 	})
 }
 
-func (s *ShopService) prepareCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel) (*models.PaymentChannel, error) {
+func (s *ShopService) prepareCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel, requirePublic bool) (*models.PaymentChannel, error) {
 	if requested == nil {
 		return nil, nil
 	}
-	return s.validateCheckoutPaymentChannel(tx, order, requested)
+	return s.validateCheckoutPaymentChannel(tx, order, requested, requirePublic)
 }
 
 func (s *ShopService) reserveCheckoutPaymentLimit(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel) error {
@@ -230,12 +513,22 @@ func (s *ShopService) reserveCheckoutPaymentLimit(tx *gorm.DB, order *models.Ord
 // CreateOrderAndReserveProductWithPromotion validates the requested promotion
 // before the promotional checkout flow reserves stock and creates an order.
 func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time, paymentChannels ...*models.PaymentChannel) error {
+	return s.createOrderAndReserveProductWithPromotion(order, promotionID, now, nil, nil, paymentChannels...)
+}
+
+// CreateOrderAndReserveProductWithPromotionAndGuestAccess persists guest
+// credentials atomically with a promotional checkout and all reservations.
+func (s *ShopService) CreateOrderAndReserveProductWithPromotionAndGuestAccess(order *models.Order, promotionID string, now time.Time, access ShopOrderAccessInput, paymentChannels ...*models.PaymentChannel) error {
+	return s.createOrderAndReserveProductWithPromotion(order, promotionID, now, nil, guestAccessAfterCreate(order, access), paymentChannels...)
+}
+
+func (s *ShopService) createOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels ...*models.PaymentChannel) error {
 	if order == nil {
 		return gorm.ErrRecordNotFound
 	}
 	order.Username = strings.TrimSpace(order.Username)
 
-	if err := s.retryPromotionCheckout(order, promotionID, now, paymentChannels); err != nil {
+	if err := s.retryPromotionCheckout(order, promotionID, now, expectedQuote, afterCreate, paymentChannels); err != nil {
 		return err
 	}
 	NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
@@ -243,10 +536,10 @@ func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Or
 	return nil
 }
 
-func (s *ShopService) retryPromotionCheckout(order *models.Order, promotionID string, now time.Time, paymentChannels []*models.PaymentChannel) error {
+func (s *ShopService) retryPromotionCheckout(order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels []*models.PaymentChannel) error {
 	var err error
 	for attempt := 0; attempt < promotionCheckoutTransactionAttempts; attempt++ {
-		err = s.reservePromotionCheckout(order, promotionID, now, paymentChannels)
+		err = s.reservePromotionCheckout(order, promotionID, now, expectedQuote, afterCreate, paymentChannels)
 		if err == nil || !isShopSQLiteLockError(err) || attempt == promotionCheckoutTransactionAttempts-1 {
 			break
 		}
@@ -255,9 +548,12 @@ func (s *ShopService) retryPromotionCheckout(order *models.Order, promotionID st
 	return err
 }
 
-func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID string, now time.Time, paymentChannels []*models.PaymentChannel) error {
+func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels []*models.PaymentChannel) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels)
+		if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+			return err
+		}
+		selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels, expectedQuote != nil)
 		if err != nil {
 			return err
 		}
@@ -267,6 +563,15 @@ func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID 
 		}
 		if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
 			return err
+		}
+		if expectedQuote != nil {
+			actualQuote, err := quoteGuestCheckout(tx, product, now)
+			if err != nil {
+				return err
+			}
+			if !guestQuoteMatches(*expectedQuote, actualQuote) {
+				return ErrShopQuoteChanged
+			}
 		}
 		quantity := normalizeOrderQuantity(order.Quantity)
 		if err := reservePromotionProduct(tx, order, &product, quantity); err != nil {
@@ -279,19 +584,49 @@ func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID 
 		if err := populatePromotionOrder(order, product, promotion, quantity, discountAmount); err != nil {
 			return err
 		}
-		if err := s.createPromotionOrder(tx, order, selectedChannel, now); err != nil {
+		if expectedQuote != nil {
+			order.TotalAmount = expectedQuote.Amount
+			order.TotalAmountMinor = expectedQuote.AmountMinor
+			order.Currency = expectedQuote.Currency
+		}
+		if err := s.createPromotionOrder(tx, order, selectedChannel, now, afterCreate); err != nil {
 			return err
 		}
 		return createPromotionUsage(tx, order, promotion, discountAmount)
 	})
 }
 
-func (s *ShopService) preparePromotionCheckoutChannel(tx *gorm.DB, order *models.Order, paymentChannels []*models.PaymentChannel) (*models.PaymentChannel, error) {
+func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error {
+	if !required {
+		return nil
+	}
+	if tx == nil || order == nil || strings.TrimSpace(order.AppID) == "" {
+		return ErrShopAppUnavailable
+	}
+	var app models.App
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("app_id", "status", "market_enabled", "lifecycle_state", "lifecycle_fence").
+		Where("app_id = ?", order.AppID).
+		First(&app).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrShopAppUnavailable
+		}
+		return err
+	}
+	if app.Status != "active" || !app.MarketEnabled || app.LifecycleState != "active" {
+		return ErrShopAppUnavailable
+	}
+	order.LifecycleFence = app.LifecycleFence
+	return nil
+}
+
+func (s *ShopService) preparePromotionCheckoutChannel(tx *gorm.DB, order *models.Order, paymentChannels []*models.PaymentChannel, requirePublic bool) (*models.PaymentChannel, error) {
 	requested := selectedPaymentChannel(paymentChannels)
 	if requested == nil {
 		return nil, nil
 	}
-	return s.validateCheckoutPaymentChannel(tx, order, requested)
+	return s.validateCheckoutPaymentChannel(tx, order, requested, requirePublic)
 }
 
 func reservePromotionProduct(tx *gorm.DB, order *models.Order, product *models.Product, quantity int) error {
@@ -362,9 +697,14 @@ func applyProductCardSnapshotToOrder(order *models.Order, product *models.Produc
 	order.UnbindQuota = product.UnbindQuota
 }
 
-func (s *ShopService) createPromotionOrder(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel, now time.Time) error {
+func (s *ShopService) createPromotionOrder(tx *gorm.DB, order *models.Order, selectedChannel *models.PaymentChannel, now time.Time, afterCreate func(*gorm.DB) error) error {
 	if err := createOrderWithRetry(tx, order); err != nil {
 		return err
+	}
+	if afterCreate != nil {
+		if err := afterCreate(tx); err != nil {
+			return err
+		}
 	}
 	if selectedChannel == nil {
 		return nil
@@ -584,6 +924,17 @@ func (s *ShopService) ReleaseReservedProductStock(product *models.Product, quant
 // CancelPendingOrderAndReleaseReservations cancels a still-pending shop order
 // and releases its product and promotion reservations in one transaction.
 func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Order) error {
+	return s.cancelPendingOrderAndReleaseReservations(order, "")
+}
+
+// CancelPendingOrderAndReleaseReservationsWithReason records the trusted
+// cancellation reason required by the late-payment guard before releasing
+// stock, promotion and payment-limit reservations.
+func (s *ShopService) CancelPendingOrderAndReleaseReservationsWithReason(order *models.Order, reason string) error {
+	return s.cancelPendingOrderAndReleaseReservations(order, reason)
+}
+
+func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Order, reason string) error {
 	if order == nil || order.OrderID == "" {
 		return gorm.ErrRecordNotFound
 	}
@@ -591,12 +942,20 @@ func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Ord
 	cancelled := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
+		updates := map[string]interface{}{
+			"status":       models.OrderStatusCancelled,
+			"cancelled_at": now,
+		}
+		if normalizedReason := strings.TrimSpace(reason); normalizedReason != "" {
+			updates["cancel_reason"] = normalizedReason
+			if normalizedReason == "payment_init_failed" {
+				updates["payment_init_status"] = "failed"
+				updates["payment_next_check_at"] = nil
+			}
+		}
 		result := tx.Model(&models.Order{}).
 			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
-			Updates(map[string]interface{}{
-				"status":       models.OrderStatusCancelled,
-				"cancelled_at": now,
-			})
+			Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -630,6 +989,12 @@ func (s *ShopService) CancelPendingOrderAndReleaseReservations(order *models.Ord
 	}
 	if cancelled {
 		order.Status = models.OrderStatusCancelled
+		if normalizedReason := strings.TrimSpace(reason); normalizedReason != "" {
+			order.CancelReason = normalizedReason
+			if normalizedReason == "payment_init_failed" {
+				order.PaymentInitStatus = "failed"
+			}
+		}
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 		invalidateScopedProductListCache()
 	}
@@ -643,7 +1008,7 @@ func selectedPaymentChannel(channels []*models.PaymentChannel) *models.PaymentCh
 	return channels[0]
 }
 
-func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel) (*models.PaymentChannel, error) {
+func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel, requirePublic bool) (*models.PaymentChannel, error) {
 	if order == nil || requested == nil || strings.TrimSpace(requested.ID) == "" {
 		return nil, ErrPaymentChannelMissing
 	}
@@ -654,6 +1019,9 @@ func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.
 	var channel models.PaymentChannel
 	if err := tx.Where("id = ? AND user_id = ? AND status = ?", requested.ID, app.UserID, models.PaymentChannelStatusActive).
 		First(&channel).Error; err != nil {
+		return nil, ErrPaymentChannelMissing
+	}
+	if requirePublic && !isPublicShopPaymentChannel(channel) {
 		return nil, ErrPaymentChannelMissing
 	}
 	channelID := channel.ID
@@ -761,6 +1129,7 @@ func (s *ShopService) GetOrderByNo(orderNo string) (*models.Order, error) {
 }
 
 func createOrderWithRetry(db *gorm.DB, order *models.Order) error {
+	pinnedManagedOrderNo := order.OrderNo != "" && isManagedShopOrder(order)
 	for attempt := 0; attempt < createOrderMaxAttempts; attempt++ {
 		if order.OrderNo == "" {
 			order.OrderNo = generateOrderNo()
@@ -771,6 +1140,9 @@ func createOrderWithRetry(db *gorm.DB, order *models.Order) error {
 		}
 		if !isDuplicateOrderNoError(err) {
 			return err
+		}
+		if pinnedManagedOrderNo {
+			return fmt.Errorf("%w: %v", ErrShopOrderNoConflict, err)
 		}
 		order.OrderID = ""
 		order.OrderNo = ""

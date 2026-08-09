@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -94,6 +96,212 @@ func TestFUL021RequestRefundHonorsPolicyAndCreatesSingleWorkflow(t *testing.T) {
 	var refundCount int64
 	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
 	require.EqualValues(t, 1, refundCount)
+}
+
+func TestShopRefundTemporaryGuardRejectsRequestWithoutMutation(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "app-refund").Update("market_allow_refund", true).Error)
+
+	order := models.Order{
+		OrderID:             "shop-refund-request-guard",
+		OrderNo:             "ORD-SHOP-REFUND-REQUEST-GUARD",
+		AppID:               "app-refund",
+		Source:              "shop",
+		ShopContractVersion: 1,
+		Status:              models.OrderStatusPaid,
+		TotalAmount:         20,
+	}
+	require.NoError(t, db.Create(&order).Error)
+
+	refund, err := service.RequestRefund(order.OrderID, 20, "must wait for card revocation", "admin-refund")
+	require.ErrorIs(t, err, ErrShopOrderStateManaged)
+	require.Nil(t, refund)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusPaid, storedOrder.Status)
+
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestShopRefundTemporaryGuardRejectsExistingWorkflowMutationPaths(t *testing.T) {
+	type testCase struct {
+		name         string
+		orderStatus  string
+		refundStatus string
+		retryCount   int
+		invoke       func(*RefundRetryService, *models.Refund) error
+	}
+
+	tests := []testCase{
+		{
+			name:         "worker claim",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusPending,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				_, err := service.claimRefund(refund.RefundID, time.Now())
+				return err
+			},
+		},
+		{
+			name:         "worker dispatch",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusProcessing,
+			retryCount:   1,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				return service.retryRefund(refund)
+			},
+		},
+		{
+			name:         "worker failure writeback",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusProcessing,
+			retryCount:   1,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				return service.handleRefundFailure(refund, errors.New("temporary provider failure"))
+			},
+		},
+		{
+			name:         "worker success writeback",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusProcessing,
+			retryCount:   1,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				return service.handleRefundSuccess(refund, &payment.RefundResponse{RefundTradeNo: "shop-third-party-refund"})
+			},
+		},
+		{
+			name:         "manual retry",
+			orderStatus:  models.OrderStatusRefundFailed,
+			refundStatus: models.RefundStatusFailed,
+			retryCount:   3,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				return service.ManualRetryRefund(refund.RefundID)
+			},
+		},
+		{
+			name:         "manual cancel",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusPending,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				return service.CancelRefund(refund.RefundID, "unsafe cancellation")
+			},
+		},
+		{
+			name:         "manual reconciliation",
+			orderStatus:  models.OrderStatusRefunding,
+			refundStatus: models.RefundStatusPending,
+			invoke: func(service *RefundRetryService, refund *models.Refund) error {
+				_, err := service.ManualReconcileRefund(refund.RefundID, "external-ref", "unsafe reconciliation", "admin-refund")
+				return err
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			db := setupRefundRetryTestDB(t)
+			service := NewRefundRetryService(db)
+			suffix := strings.ReplaceAll(test.name, " ", "-")
+			nextRetry := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
+			order := models.Order{
+				OrderID:             "shop-refund-guard-order-" + suffix,
+				OrderNo:             "ORD-SHOP-REFUND-GUARD-" + suffix,
+				AppID:               "app-refund",
+				Source:              "shop",
+				ShopContractVersion: 1,
+				Status:              test.orderStatus,
+				TotalAmount:         20,
+				PaymentMethod:       "missing-shop-provider",
+			}
+			refund := models.Refund{
+				RefundID:     "shop-refund-guard-" + suffix,
+				OrderID:      order.OrderID,
+				OrderNo:      order.OrderNo,
+				AppID:        order.AppID,
+				RefundNo:     "REF-SHOP-GUARD-" + suffix,
+				RefundAmount: 20,
+				RefundReason: "temporary guard fixture",
+				Status:       test.refundStatus,
+				RetryCount:   test.retryCount,
+				MaxRetry:     3,
+				NextRetryAt:  &nextRetry,
+				LastError:    "original error",
+				ThirdPartyNo: "original-third-party-reference",
+				CompletedAt:  nil,
+			}
+			require.NoError(t, db.Create(&order).Error)
+			require.NoError(t, db.Create(&refund).Error)
+
+			err := test.invoke(service, &refund)
+			require.ErrorIs(t, err, ErrShopOrderStateManaged)
+
+			var storedRefund models.Refund
+			require.NoError(t, db.Where("refund_id = ?", refund.RefundID).First(&storedRefund).Error)
+			require.Equal(t, test.refundStatus, storedRefund.Status)
+			require.Equal(t, test.retryCount, storedRefund.RetryCount)
+			require.Equal(t, "original error", storedRefund.LastError)
+			require.Equal(t, "original-third-party-reference", storedRefund.ThirdPartyNo)
+			require.Nil(t, storedRefund.CompletedAt)
+			require.NotNil(t, storedRefund.NextRetryAt)
+			require.WithinDuration(t, nextRetry, *storedRefund.NextRetryAt, time.Millisecond)
+
+			var storedOrder models.Order
+			require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&storedOrder).Error)
+			require.Equal(t, test.orderStatus, storedOrder.Status)
+			require.Nil(t, storedOrder.RefundedAt)
+
+			var auditCount int64
+			require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&auditCount).Error)
+			require.Zero(t, auditCount)
+		})
+	}
+}
+
+func TestShopRefundTemporaryGuardDoesNotStarveOrdinaryRetryCandidates(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	now := time.Now().UTC()
+
+	for index := 0; index < RefundRetryBatchSize; index++ {
+		suffix := fmt.Sprintf("%02d", index)
+		order := models.Order{
+			OrderID: "shop-refund-starvation-order-" + suffix, OrderNo: "ORD-SHOP-STARVATION-" + suffix,
+			AppID: "app-refund", Source: "shop", ShopContractVersion: 1,
+			Status: models.OrderStatusRefunding, TotalAmount: 20,
+		}
+		refund := models.Refund{
+			RefundID: "shop-refund-starvation-" + suffix, RefundNo: "REF-SHOP-STARVATION-" + suffix,
+			OrderID: order.OrderID, OrderNo: order.OrderNo, AppID: order.AppID,
+			RefundAmount: 20, Status: models.RefundStatusPending, MaxRetry: 3,
+		}
+		require.NoError(t, db.Create(&order).Error)
+		require.NoError(t, db.Create(&refund).Error)
+	}
+
+	ordinaryOrder := models.Order{
+		OrderID: "ordinary-refund-starvation-order", OrderNo: "ORD-ORDINARY-STARVATION",
+		AppID: "app-refund", Status: models.OrderStatusRefunding, TotalAmount: 20,
+	}
+	ordinaryRefund := models.Refund{
+		RefundID: "ordinary-refund-starvation", RefundNo: "REF-ORDINARY-STARVATION",
+		OrderID: ordinaryOrder.OrderID, OrderNo: ordinaryOrder.OrderNo, AppID: ordinaryOrder.AppID,
+		RefundAmount: 20, Status: models.RefundStatusPending, MaxRetry: 3,
+	}
+	require.NoError(t, db.Create(&ordinaryOrder).Error)
+	require.NoError(t, db.Create(&ordinaryRefund).Error)
+
+	candidates, err := service.retryableRefunds(now, now.Add(-RefundRetryLeaseDuration))
+
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	require.Equal(t, ordinaryRefund.RefundID, candidates[0].RefundID)
 }
 
 func TestFUL021ManualReconcileRequiresEvidenceAndSettlesOnce(t *testing.T) {
@@ -291,6 +499,17 @@ func TestRefundRetryServiceCancelRefund(t *testing.T) {
 	require.Equal(t, models.RefundStatusSuccess, storedSuccess.Status)
 	require.Empty(t, storedSuccess.LastError)
 	require.NotNil(t, storedSuccess.NextRetryAt)
+}
+
+func TestRefundRetryServiceCancelMissingRefundIsIdempotent(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+
+	require.NoError(t, service.CancelRefund("missing-refund", "already absent"))
+
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
 }
 
 func TestRefundRetryServiceHandleRefundFailure(t *testing.T) {

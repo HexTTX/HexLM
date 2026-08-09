@@ -1,209 +1,355 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { publicApi } from '@/lib/axios';
-import { useAppearancePreferences } from '@/composables/useAppearancePreferences';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { CheckCircle, Copy, Eye, EyeOff, Home, Loader2, RefreshCw, XCircle } from 'lucide-vue-next'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import ShopPaymentQRCode from '@/components/shop/ShopPaymentQRCode.vue'
+import ShopShell from '@/components/shop/ShopShell.vue'
 import {
-    CheckCircle, XCircle, Loader2, Hexagon, Home, RefreshCw
-} from 'lucide-vue-next';
-import { useThemePalette, type ThemeSurface } from '@/composables/useThemePalette';
+  isSuccessfulShopOrder,
+  isTerminalShopOrder,
+  shopOrderStatusLabel,
+  shopOrderStatusMessage,
+} from '@/components/shop/shopOrderPresentation'
+import { publicApi } from '@/lib/axios'
+import { clearShopOrderToken, readShopOrderToken } from '@/composables/useShopOrderSession'
 
 interface ShopOrderResult {
-    order_no: string;
-    product_name?: string;
-    total_amount: number;
-    status: 'pending' | 'paid' | 'completed' | 'cancelled';
+  order_no: string
+  product_name?: string
+  total_amount?: number | string
+  currency?: string
+  status?: string
+  payment_init_status?: string
+  fulfillment_status?: string
+  notifications?: Record<string, string>
+  notification_status?: string
+  card_code?: string
+  card_status?: string
+  card_expires_at?: string
+  card_usage_type?: string
+  pay_url?: string
+  qr_code?: string
+  expires_at?: string
 }
 
-const route = useRoute();
-const router = useRouter();
-const shopSurface: ThemeSurface = 'admin-shop';
-useThemePalette(shopSurface);
-useAppearancePreferences(shopSurface);
+const POLL_INTERVAL_MS = 2000
+const DELIVERY_NOTIFICATION_POLL_INTERVAL_MS = 10000
+const DELIVERY_NOTIFICATION_POLL_MAX_DURATION_MS = 120000
+const POLL_MAX_BACKOFF_MS = 16000
+const route = useRoute()
+const router = useRouter()
 
-// 浮动图形
-const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([]);
+const loading = ref(true)
+const error = ref('')
+const orderInfo = ref<ShopOrderResult | null>(null)
+const cardVisible = ref(false)
+const copied = ref(false)
+let copiedTimer: number | undefined
+let pollTimer: number | undefined
+let notificationPollStartedAt = 0
+let pollFailures = 0
+let requestId = 0
+let requestInFlight = false
+let stopped = false
 
-const loading = ref(true);
-const orderInfo = ref<ShopOrderResult | null>(null);
-const status = computed(() => route.query.status as string);
+const shopKey = computed(() => typeof route.params?.shopKey === 'string' ? route.params.shopKey : '')
+const orderNo = computed(() => {
+  if (typeof route.params?.orderNo === 'string') return route.params.orderNo
+  return typeof route.query?.order_no === 'string' ? route.query.order_no : ''
+})
+const isLegacyRoute = computed(() => route.path === '/shop/result' || !shopKey.value)
+const token = computed(() => readShopOrderToken(orderNo.value))
 
-const isSuccess = computed(() => status.value === 'success' || orderInfo.value?.status === 'paid' || orderInfo.value?.status === 'completed');
-const isPending = computed(() => orderInfo.value?.status === 'pending');
+const statusTitle = computed(() => orderInfo.value ? shopOrderStatusLabel(orderInfo.value) : '订单查询')
 
-// 获取订单信息
-const loadOrder = async () => {
-    const orderNo = route.query.order_no as string;
-    if (!orderNo) {
-        loading.value = false;
-        return;
+const statusMessage = computed(() => {
+  return shopOrderStatusMessage(orderInfo.value, error.value || '请输入订单号和查询密码后查看订单详情。')
+})
+
+const success = computed(() => isSuccessfulShopOrder(orderInfo.value))
+const terminal = computed(() => isTerminalShopOrder(orderInfo.value))
+
+function requestStatus(requestError: unknown): number | undefined {
+  if (!requestError || typeof requestError !== 'object') return undefined
+  const status = (requestError as { response?: { status?: unknown } }).response?.status
+  return typeof status === 'number' ? status : undefined
+}
+
+function clearPollTimer(): void {
+  if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+  pollTimer = undefined
+}
+
+function stopPolling(): void {
+  stopped = true
+  clearPollTimer()
+  notificationPollStartedAt = 0
+  pollFailures = 0
+}
+
+function pendingOrderExpired(order: ShopOrderResult | null): boolean {
+  if (order?.status !== 'pending' || !order.expires_at) return false
+  const expiresAt = Date.parse(order.expires_at)
+  return Number.isFinite(expiresAt) && Date.now() >= expiresAt
+}
+
+function deliveryNotificationStatus(order: ShopOrderResult): string {
+  return order.notifications?.['order.delivered']
+    || order.notifications?.delivery
+    || order.notification_status
+    || ''
+}
+
+function deliveryNotificationComplete(order: ShopOrderResult): boolean {
+  return ['sent', 'manual_review'].includes(deliveryNotificationStatus(order))
+}
+
+function notificationPollingExpired(): boolean {
+  return notificationPollStartedAt > 0
+    && Date.now() - notificationPollStartedAt >= DELIVERY_NOTIFICATION_POLL_MAX_DURATION_MS
+}
+
+function clearPaymentPresentation(): void {
+  const order = orderInfo.value
+  if (!order || (!order.pay_url && !order.qr_code)) return
+  const withoutPaymentPresentation = { ...order }
+  delete withoutPaymentPresentation.pay_url
+  delete withoutPaymentPresentation.qr_code
+  orderInfo.value = withoutPaymentPresentation
+}
+
+function requiresManualRefresh(order: ShopOrderResult): boolean {
+  if (order.status === 'paid') {
+    return ['failed', 'manual_review'].includes(order.fulfillment_status || '')
+  }
+  return ['delivered', 'completed'].includes(order.status || '') && !isSuccessfulShopOrder(order)
+}
+
+function nextPollDelay(order: ShopOrderResult): number | undefined {
+  if (requiresManualRefresh(order)) {
+    notificationPollStartedAt = 0
+    return undefined
+  }
+  if (!isSuccessfulShopOrder(order)) {
+    notificationPollStartedAt = 0
+    return POLL_INTERVAL_MS
+  }
+  if (notificationPollStartedAt === 0) notificationPollStartedAt = Date.now()
+  if (deliveryNotificationComplete(order) || notificationPollingExpired()) return undefined
+  return DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
+}
+
+function schedulePoll(delay?: number): void {
+  const order = orderInfo.value
+  if (stopped || !orderNo.value || isLegacyRoute.value || !token.value || terminal.value) {
+    stopPolling()
+    return
+  }
+  if (order && pendingOrderExpired(order)) {
+    clearPaymentPresentation()
+    stopPolling()
+    return
+  }
+  const phaseDelay = order ? nextPollDelay(order) : POLL_INTERVAL_MS
+  if (phaseDelay === undefined) {
+    stopPolling()
+    return
+  }
+  const nextDelay = delay ?? phaseDelay
+  if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+  pollTimer = window.setTimeout(() => { void loadOrder(true) }, nextDelay)
+}
+
+function resetOrderState(): void {
+  stopPolling()
+  requestId += 1
+  requestInFlight = false
+  orderInfo.value = null
+  cardVisible.value = false
+  copied.value = false
+  error.value = ''
+  stopped = false
+  notificationPollStartedAt = 0
+  pollFailures = 0
+}
+
+function currentRouteKey(): string {
+  return `${shopKey.value}|${orderNo.value}|${isLegacyRoute.value}`
+}
+
+async function loadOrder(isPoll = false): Promise<void> {
+  const currentOrderNo = orderNo.value
+  const currentShopKey = shopKey.value
+  const currentIsLegacyRoute = isLegacyRoute.value
+  const currentToken = token.value
+  const routeKey = `${currentShopKey}|${currentOrderNo}|${currentIsLegacyRoute}`
+
+  if (!currentOrderNo || currentIsLegacyRoute || !currentToken) {
+    loading.value = false
+    orderInfo.value = null
+    cardVisible.value = false
+    if (currentIsLegacyRoute) error.value = '此订单链接已失效，请返回商城后使用订单号和查询密码查询。'
+    else error.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
+    stopPolling()
+    return
+  }
+  if (isPoll && requestInFlight) return
+
+  const currentRequestId = ++requestId
+  requestInFlight = true
+  if (!isPoll) loading.value = true
+  try {
+    const response = await publicApi.get<ShopOrderResult>(`/api/shop/orders/${encodeURIComponent(currentOrderNo)}`, {
+      headers: { Authorization: `Bearer ${currentToken}`, 'Cache-Control': 'no-store' },
+    })
+    if (currentRequestId !== requestId || currentRouteKey() !== routeKey || token.value !== currentToken) return
+
+    orderInfo.value = response.data
+    error.value = ''
+    pollFailures = 0
+    schedulePoll()
+  } catch (requestError: unknown) {
+    if (currentRequestId !== requestId || currentRouteKey() !== routeKey) return
+
+    const status = requestStatus(requestError)
+    if (status === 401) {
+      orderInfo.value = null
+      cardVisible.value = false
+      copied.value = false
+      clearShopOrderToken(currentOrderNo)
+      error.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
+      stopPolling()
+    } else {
+      error.value = '订单信息暂时不可用，请稍后重试。'
+      pollFailures += 1
+      const baseInterval = isSuccessfulShopOrder(orderInfo.value)
+        ? DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
+        : POLL_INTERVAL_MS
+      const retryDelay = Math.min(baseInterval * 2 ** pollFailures, POLL_MAX_BACKOFF_MS)
+      schedulePoll(retryDelay)
     }
-
-    try {
-        const res = await publicApi.get<ShopOrderResult>(`/api/shop/orders/${orderNo}`);
-        orderInfo.value = res.data;
-    } catch (error) {
-        console.error('获取订单信息失败', error);
-    } finally {
-        loading.value = false;
+  } finally {
+    if (currentRequestId === requestId) {
+      requestInFlight = false
+      loading.value = false
     }
-};
+  }
+}
 
-// 继续购买
-const continueShopping = () => {
-    router.push('/shop');
-};
+async function copyCard(): Promise<void> {
+  if (!orderInfo.value?.card_code) return
+  try {
+    await navigator.clipboard.writeText(orderInfo.value.card_code)
+    copied.value = true
+    if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => { copied.value = false }, 1600)
+  } catch {
+    copied.value = false
+  }
+}
 
-// 返回首页
-const goHome = () => {
-    router.push('/');
-};
+function continueShopping(): void { void router.push(shopKey.value ? `/shop/${encodeURIComponent(shopKey.value)}` : '/shop') }
+function goHome(): void { void router.push('/') }
+function hasActivePaymentPresentation(order: ShopOrderResult): boolean {
+  return order.status === 'pending'
+    && order.payment_init_status === 'ready'
+    && !pendingOrderExpired(order)
+    && !!(order.pay_url || order.qr_code)
+}
+
+function openPayment(): void {
+  const order = orderInfo.value
+  if (!order || !hasActivePaymentPresentation(order)) return
+  const payURL = order.pay_url
+  if (!payURL || !/^https:\/\//i.test(payURL)) return
+  window.open(payURL, '_blank', 'noopener,noreferrer')
+}
+
+function refreshOrder(): void {
+  stopped = false
+  notificationPollStartedAt = 0
+  pollFailures = 0
+  void loadOrder()
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'visible' && !stopped && !requestInFlight) void loadOrder(true)
+}
+
+watch([shopKey, orderNo, isLegacyRoute, token], () => {
+  resetOrderState()
+  void loadOrder()
+}, { immediate: true })
 
 onMounted(() => {
-    // 生成浮动图形
-    for (let i = 0; i < 10; i++) {
-        shapes.value.push({
-            id: i,
-            x: Math.random() * 100,
-            y: Math.random() * 100,
-            size: Math.random() * 50 + 20,
-            delay: Math.random() * 5,
-            duration: Math.random() * 10 + 15,
-            rotation: Math.random() * 360,
-        });
-    }
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
 
-    loadOrder();
-});
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  stopPolling()
+  if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
+})
 </script>
 
 <template>
-    <div data-testid="shop-result-page" class="shop-page app-shell public-entry-viewport relative overflow-hidden">
-        <!-- 动态渐变背景 -->
-        <div aria-hidden="true" class="shop-visual-backdrop absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-            <div class="absolute top-0 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-pulse"></div>
-            <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-        </div>
-
-        <!-- 浮动几何图形 -->
-        <div aria-hidden="true" class="shop-visual-decorations absolute inset-0 overflow-hidden pointer-events-none">
-            <div
-                v-for="shape in shapes"
-                :key="shape.id"
-                class="absolute opacity-10"
-                :style="{
-                    left: shape.x + '%',
-                    top: shape.y + '%',
-                    width: shape.size + 'px',
-                    height: shape.size + 'px',
-                    animation: `float ${shape.duration}s ease-in-out infinite`,
-                    animationDelay: shape.delay + 's',
-                }"
-            >
-                <Hexagon class="w-full h-full text-white" />
+  <ShopShell
+    page-test-id="shop-result-page"
+    header-test-id="shop-result-header"
+    brand-clickable
+    content-class="items-center justify-center p-4"
+    @brand-click="continueShopping"
+  >
+    <template #header-actions>
+      <Button variant="ghost" size="sm" @click="continueShopping">继续购买</Button>
+    </template>
+    <template #default="{ surfaceStyle }">
+      <Card :style="surfaceStyle" class="app-shell-panel w-full max-w-lg border-border/80 shadow-xl">
+        <CardContent class="p-6 sm:p-8">
+          <div v-if="loading" class="py-10 text-center">
+            <Loader2 class="mx-auto mb-4 h-10 w-10 animate-spin text-primary" />
+            <p class="text-sm text-muted-foreground">查询订单中...</p>
+          </div>
+          <div v-else-if="!orderInfo" class="py-6 text-center">
+            <XCircle class="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
+            <h1 class="text-xl font-semibold">{{ statusTitle }}</h1>
+            <p class="mt-2 text-sm text-muted-foreground">{{ statusMessage }}</p>
+            <div class="mt-6 flex justify-center gap-2"><Button variant="outline" @click="goHome"><Home class="mr-2 h-4 w-4" />返回首页</Button><Button @click="continueShopping">返回商城</Button></div>
+          </div>
+          <div v-else class="space-y-5">
+            <div class="text-center">
+              <CheckCircle v-if="success" class="mx-auto mb-3 h-12 w-12 text-emerald-500" />
+              <Loader2
+                v-else-if="['pending', 'paid', 'recharging', 'refunding'].includes(orderInfo.status || '')"
+                data-testid="shop-result-progress"
+                class="mx-auto mb-3 h-12 w-12 animate-spin text-amber-500"
+              />
+              <XCircle v-else class="mx-auto mb-3 h-12 w-12 text-muted-foreground" />
+              <h1 class="text-xl font-semibold">{{ statusTitle }}</h1>
+              <p class="mt-2 text-sm text-muted-foreground">{{ statusMessage }}</p>
+              <p v-if="error" data-testid="shop-result-refresh-error" class="mt-2 text-sm text-destructive">{{ error }}</p>
             </div>
-        </div>
-
-        <!-- 主内容 -->
-        <div class="relative z-10 min-h-full flex items-center justify-center p-4">
-            <Card class="w-full max-w-md bg-white/10 backdrop-blur-md border-white/20">
-                <CardContent class="p-8 text-center">
-                    <!-- 加载中 -->
-                    <div v-if="loading" class="py-8">
-                        <Loader2 class="w-12 h-12 text-white animate-spin mx-auto mb-4" />
-                        <p class="text-white/60">查询订单中...</p>
-                    </div>
-
-                    <!-- 成功状态 -->
-                    <div v-else-if="isSuccess" class="py-4">
-                        <div class="w-20 h-20 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-6">
-                            <CheckCircle class="w-10 h-10 text-green-400" />
-                        </div>
-                        <h2 class="text-2xl font-bold text-white mb-2">支付成功</h2>
-                        <p class="text-white/60 mb-6">您的订单已支付成功，商品已自动发放</p>
-
-                        <!-- 订单信息 -->
-                        <div v-if="orderInfo" class="bg-white/5 rounded-lg p-4 mb-6 text-left">
-                            <div class="flex justify-between text-sm mb-2">
-                                <span class="text-white/60">商品名称</span>
-                                <span class="text-white">{{ orderInfo.product_name }}</span>
-                            </div>
-                            <div class="flex justify-between text-sm mb-2">
-                                <span class="text-white/60">订单金额</span>
-                                <span class="text-white font-bold">¥{{ orderInfo.total_amount }}</span>
-                            </div>
-                            <div class="flex justify-between text-sm">
-                                <span class="text-white/60">订单号</span>
-                                <span class="text-white/80 text-xs">{{ orderInfo.order_no }}</span>
-                            </div>
-                        </div>
-
-                        <div class="flex gap-3">
-                            <Button variant="outline" class="flex-1 border-white/20 text-white hover:bg-white/10" @click="goHome">
-                                <Home class="w-4 h-4 mr-2" /> 返回首页
-                            </Button>
-                            <Button class="flex-1" @click="continueShopping">
-                                继续购买
-                            </Button>
-                        </div>
-                    </div>
-
-                    <!-- 等待支付 -->
-                    <div v-else-if="isPending" class="py-4">
-                        <div class="w-20 h-20 rounded-full bg-amber-500/20 flex items-center justify-center mx-auto mb-6">
-                            <Loader2 class="w-10 h-10 text-amber-400 animate-spin" />
-                        </div>
-                        <h2 class="text-2xl font-bold text-white mb-2">等待支付</h2>
-                        <p class="text-white/60 mb-6">订单已创建，请尽快完成支付</p>
-
-                        <div v-if="orderInfo" class="bg-white/5 rounded-lg p-4 mb-6 text-left">
-                            <div class="flex justify-between text-sm mb-2">
-                                <span class="text-white/60">订单金额</span>
-                                <span class="text-white font-bold text-lg">¥{{ orderInfo.total_amount }}</span>
-                            </div>
-                            <div class="flex justify-between text-sm">
-                                <span class="text-white/60">订单号</span>
-                                <span class="text-white/80 text-xs">{{ orderInfo.order_no }}</span>
-                            </div>
-                        </div>
-
-                        <Button class="w-full" @click="continueShopping">
-                            <RefreshCw class="w-4 h-4 mr-2" /> 重新购买
-                        </Button>
-                    </div>
-
-                    <!-- 失败状态 -->
-                    <div v-else class="py-4">
-                        <div class="w-20 h-20 rounded-full bg-red-500/20 flex items-center justify-center mx-auto mb-6">
-                            <XCircle class="w-10 h-10 text-red-400" />
-                        </div>
-                        <h2 class="text-2xl font-bold text-white mb-2">支付失败</h2>
-                        <p class="text-white/60 mb-6">支付遇到问题，请重新尝试</p>
-
-                        <div class="flex gap-3">
-                            <Button variant="outline" class="flex-1 border-white/20 text-white hover:bg-white/10" @click="goHome">
-                                <Home class="w-4 h-4 mr-2" /> 返回首页
-                            </Button>
-                            <Button class="flex-1" @click="continueShopping">
-                                重新购买
-                            </Button>
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
-        </div>
-    </div>
+            <div class="rounded-md border border-border bg-muted/30 p-4 text-sm">
+              <div class="flex justify-between gap-3"><span class="text-muted-foreground">订单号</span><span class="font-mono text-xs">{{ orderInfo.order_no }}</span></div>
+              <div v-if="orderInfo.product_name" class="mt-2 flex justify-between gap-3"><span class="text-muted-foreground">商品</span><span class="text-right">{{ orderInfo.product_name }}</span></div>
+              <div v-if="orderInfo.total_amount !== undefined" class="mt-2 flex justify-between gap-3"><span class="text-muted-foreground">金额</span><span class="font-semibold text-primary">{{ orderInfo.currency === 'CNY' || !orderInfo.currency ? '¥' : orderInfo.currency }}{{ orderInfo.total_amount }}</span></div>
+            </div>
+            <div v-if="success && orderInfo.card_code" data-testid="shop-card-credential" class="rounded-md border border-primary/30 bg-primary/5 p-4">
+              <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium">卡密</span><div class="flex gap-1"><Button variant="ghost" size="icon" class="h-8 w-8" :aria-label="cardVisible ? '隐藏卡密' : '显示卡密'" @click="cardVisible = !cardVisible"> <EyeOff v-if="cardVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" /></Button><Button variant="ghost" size="icon" class="h-8 w-8" aria-label="复制卡密" @click="copyCard"><Copy class="h-4 w-4" /></Button></div></div>
+              <code class="mt-3 block break-all rounded bg-background/70 p-3 text-center text-base tracking-wider">{{ cardVisible ? orderInfo.card_code : '•••• •••• •••• ••••' }}</code>
+              <p v-if="copied" class="mt-2 text-center text-xs text-emerald-600">已复制</p>
+            </div>
+            <div v-if="orderInfo.pay_url && hasActivePaymentPresentation(orderInfo)" class="flex justify-center"><Button @click="openPayment">打开支付入口</Button></div>
+            <div v-if="orderInfo.qr_code && hasActivePaymentPresentation(orderInfo)" data-testid="shop-result-payment-qr" class="rounded-md border border-border p-3 text-center text-xs text-muted-foreground">
+              <p>请使用支付应用扫描二维码完成支付</p>
+              <ShopPaymentQRCode class="mt-2" :value="orderInfo.qr_code" />
+            </div>
+            <div class="flex justify-center gap-2"><Button variant="outline" @click="goHome"><Home class="mr-2 h-4 w-4" />返回首页</Button><Button variant="ghost" @click="refreshOrder"><RefreshCw class="mr-2 h-4 w-4" />刷新状态</Button></div>
+          </div>
+        </CardContent>
+      </Card>
+    </template>
+  </ShopShell>
 </template>
-
-<style scoped>
-@keyframes float {
-    0%, 100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-20px);
-    }
-}
-</style>

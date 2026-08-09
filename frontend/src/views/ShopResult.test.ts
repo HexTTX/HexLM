@@ -1,180 +1,383 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import ShopResult from './ShopResult.vue'
 import { publicApi } from '@/lib/axios'
+import { toDataURL } from 'qrcode'
 
-const route = reactive<{
-  query: Record<string, string>
-}>({
-  query: { order_no: 'ORDER-1', app_id: 'shop-app' }
+const route = reactive<{ path: string; params: Record<string, string>; query: Record<string, string> }>({
+  path: '/shop/result', params: {}, query: { order_no: 'ORDER-1' },
 })
 const push = vi.fn()
 
 vi.mock('vue-router', () => ({
   useRoute: () => route,
-  useRouter: () => ({ push })
+  useRouter: () => ({ push }),
 }))
 
 vi.mock('@/lib/axios', () => ({
-  publicApi: {
-    get: vi.fn()
-  }
+  publicApi: { get: vi.fn() },
+}))
+
+vi.mock('qrcode', () => ({
+  toDataURL: vi.fn(),
 }))
 
 const mockedPublicGet = vi.mocked(publicApi.get)
-
-function mockOrder(status: 'pending' | 'paid' | 'completed' | 'cancelled' = 'paid') {
-  mockedPublicGet.mockResolvedValue({
-    data: {
-      order_no: 'ORDER-1',
-      product_name: '月卡套餐',
-      total_amount: 68,
-      status
-    }
-  })
-}
-
-async function mountShopResult() {
-  const wrapper = mount(ShopResult)
-  await flushPromises()
-  return wrapper
-}
-
-function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(item => item.text().includes(text))
-  if (!button) {
-    throw new Error(`Button not found: ${text}`)
-  }
-  return button
-}
+const mockedToDataURL = vi.mocked(toDataURL)
+const mountedWrappers: ReturnType<typeof mount>[] = []
 
 describe('ShopResult', () => {
-  let appearanceStorage: Map<string, string>
-
   beforeEach(() => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5)
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.clearAllMocks()
-    route.query = { order_no: 'ORDER-1', app_id: 'shop-app' }
-    appearanceStorage = new Map()
-    vi.stubGlobal('localStorage', {
-      getItem: vi.fn((key: string) => appearanceStorage.get(key) ?? null),
-      setItem: vi.fn((key: string, value: string) => appearanceStorage.set(key, value)),
-      removeItem: vi.fn((key: string) => appearanceStorage.delete(key)),
-      clear: vi.fn(() => appearanceStorage.clear()),
-      key: vi.fn((index: number) => Array.from(appearanceStorage.keys())[index] ?? null),
-      get length() {
-        return appearanceStorage.size
-      }
-    })
-    mockOrder('paid')
+    mockedPublicGet.mockReset()
+    mockedToDataURL.mockReset()
+    mockedToDataURL.mockImplementation((() => Promise.resolve('data:image/png;base64,result-qr')) as typeof toDataURL)
+    sessionStorage.clear()
+    localStorage.clear()
+    route.path = '/shop/result'
+    route.params = {}
+    route.query = { order_no: 'ORDER-1' }
   })
 
   afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.restoreAllMocks()
+    mountedWrappers.splice(0).forEach(wrapper => wrapper.unmount())
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+    localStorage.clear()
   })
 
-  it('loads paid order and renders success result with order details', async () => {
-    const wrapper = await mountShopResult()
+  function mountResult() {
+    const wrapper = mount(ShopResult)
+    mountedWrappers.push(wrapper)
+    return wrapper
+  }
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
-    expect(wrapper.text()).toContain('支付成功')
-    expect(wrapper.text()).toContain('您的订单已支付成功，商品已自动发放')
-    expect(wrapper.text()).toContain('商品名称')
-    expect(wrapper.text()).toContain('月卡套餐')
-    expect(wrapper.text()).toContain('订单金额')
-    expect(wrapper.text()).toContain('¥68')
-    expect(wrapper.text()).toContain('订单号')
-    expect(wrapper.text()).toContain('ORDER-1')
-  })
-
-  it('applies the admin-shop appearance state to the result root', async () => {
-    appearanceStorage.set('hexlm-appearance:admin-shop', JSON.stringify({ visualStyle: 'simple' }))
-
-    const wrapper = await mountShopResult()
-
-    expect(wrapper.get('[data-testid="shop-result-page"]').classes()).toContain('app-shell')
-    expect(document.documentElement.dataset.appearanceStyle).toBe('simple')
-    expect(wrapper.find('.shop-visual-backdrop').exists()).toBe(true)
-    expect(wrapper.find('.shop-visual-decorations').exists()).toBe(true)
-  })
-
-  it('treats status query success as success even without completed order status', async () => {
-    route.query = { order_no: 'ORDER-1', status: 'success' }
-    mockOrder('pending')
-
-    const wrapper = await mountShopResult()
-
-    expect(wrapper.text()).toContain('支付成功')
-    expect(wrapper.text()).not.toContain('等待支付')
-  })
-
-  it('keeps success result when status query is success but order request fails', async () => {
-    route.query = { order_no: 'ORDER-1', status: 'success', app_id: 'shop-app' }
-    mockedPublicGet.mockRejectedValueOnce(new Error('network error'))
-
-    const wrapper = await mountShopResult()
-
-    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
-    expect(console.error).toHaveBeenCalledWith('获取订单信息失败', expect.any(Error))
-    expect(wrapper.text()).toContain('支付成功')
-    expect(wrapper.text()).toContain('您的订单已支付成功，商品已自动发放')
-    expect(wrapper.text()).not.toContain('支付失败')
-    expect(wrapper.text()).not.toContain('等待支付')
-
-    await buttonByText(wrapper, '继续购买').trigger('click')
-
-    expect(push).toHaveBeenCalledWith('/shop')
-  })
-
-  it('renders pending result and returns to shop', async () => {
-    mockOrder('pending')
-    const wrapper = await mountShopResult()
-
-    expect(wrapper.text()).toContain('等待支付')
-    expect(wrapper.text()).toContain('订单已创建，请尽快完成支付')
-    expect(wrapper.text()).toContain('¥68')
-
-    await buttonByText(wrapper, '重新购买').trigger('click')
-
-    expect(push).toHaveBeenCalledWith('/shop')
-  })
-
-  it('renders failed result for cancelled order and supports navigation buttons', async () => {
-    mockOrder('cancelled')
-    const wrapper = await mountShopResult()
-
-    expect(wrapper.text()).toContain('支付失败')
-    expect(wrapper.text()).toContain('支付遇到问题，请重新尝试')
-
-    await buttonByText(wrapper, '返回首页').trigger('click')
-    expect(push).toHaveBeenCalledWith('/')
-
-    await buttonByText(wrapper, '重新购买').trigger('click')
-    expect(push).toHaveBeenCalledWith('/shop')
-  })
-
-  it('does not request order without order number and falls back to failed state', async () => {
-    route.query = {}
-
-    const wrapper = await mountShopResult()
+  it('does not enumerate the legacy result route without a token', async () => {
+    const wrapper = mountResult()
+    await flushPromises()
 
     expect(mockedPublicGet).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('支付失败')
-
-    await buttonByText(wrapper, '重新购买').trigger('click')
-    expect(push).toHaveBeenCalledWith('/shop')
+    expect(wrapper.text()).toContain('此订单链接已失效')
   })
 
-  it('falls back to failed state when order request fails', async () => {
-    mockedPublicGet.mockRejectedValueOnce(new Error('network error'))
+  it('reuses the storefront shell, header geometry, background, and independent theme state', async () => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
 
-    const wrapper = await mountShopResult()
+    const wrapper = mountResult()
+    await flushPromises()
 
-    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1')
-    expect(wrapper.text()).toContain('支付失败')
-    expect(wrapper.text()).toContain('支付遇到问题，请重新尝试')
+    expect(wrapper.get('[data-testid="shop-result-page"]').classes()).toEqual(expect.arrayContaining(['h-dvh', 'overflow-hidden']))
+    expect(wrapper.get('[data-testid="shop-result-header"]').classes()).toEqual(expect.arrayContaining(['app-shell-panel', 'backdrop-blur']))
+    expect(wrapper.get('[data-testid="shop-header-frame"]').classes()).toEqual(expect.arrayContaining(['max-w-[1320px]', 'px-4']))
+    expect(wrapper.get('[data-testid="shop-header-logo"]').classes()).toEqual(expect.arrayContaining(['h-9', 'w-9', 'animate-heartbeat']))
+    expect(wrapper.get('[data-testid="shop-content"]').classes()).toEqual(expect.arrayContaining(['custom-scrollbar', 'overflow-y-auto']))
+    expect(wrapper.find('[data-testid="shop-background"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="shop-background-shapes"]').exists()).toBe(true)
+
+    const themeButton = wrapper.get('button[aria-label^="切换到"]')
+    await themeButton.trigger('click')
+    await nextTick()
+
+    expect(localStorage.getItem('hexlm-color-scheme:admin-shop')).toBe('dark')
+    expect(localStorage.getItem('vueuse-color-scheme')).toBe('dark')
+  })
+
+  it('loads a protected order through the session token and masks delivered cards', async () => {
+    route.path = '/shop/store-a/orders/ORDER-1'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-1' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-1', 'short-lived-token')
+    mockedPublicGet.mockResolvedValueOnce({ data: {
+      order_no: 'ORDER-1', product_name: '月卡套餐', total_amount: 68, currency: 'CNY',
+      status: 'delivered', fulfillment_status: 'delivered', card_code: 'SECRET-CARD-001',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer short-lived-token' }),
+    }))
+    expect(wrapper.text()).toContain('支付成功，商品已发放')
+    expect(wrapper.get('[data-testid="shop-card-credential"]').text()).toContain('••••')
+    expect(wrapper.text()).not.toContain('SECRET-CARD-001')
+  })
+
+  it('does not treat paid as delivered before fulfillment completes', async () => {
+    route.path = '/shop/store-a/orders/ORDER-2'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-2' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-2', 'token-2')
+    mockedPublicGet.mockResolvedValueOnce({ data: {
+      order_no: 'ORDER-2', product_name: '月卡套餐', total_amount: 68,
+      status: 'paid', fulfillment_status: 'pending',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在发货')
+    expect(wrapper.find('[data-testid="shop-card-credential"]').exists()).toBe(false)
+  })
+
+  it('stops automatic polling when paid fulfillment needs manual review', async () => {
+    vi.useFakeTimers()
+    route.path = '/shop/store-a/orders/ORDER-FULFILLMENT-REVIEW'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-FULFILLMENT-REVIEW' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-FULFILLMENT-REVIEW', 'token-fulfillment-review')
+    mockedPublicGet.mockResolvedValue({ data: {
+      order_no: 'ORDER-FULFILLMENT-REVIEW', status: 'paid', fulfillment_status: 'manual_review',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+    expect(wrapper.text()).toContain('支付成功，发货待处理')
+
+    await vi.advanceTimersByTimeAsync(60000)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+
+    const refreshButton = wrapper.findAll('button').find(button => button.text().includes('刷新状态'))
+    expect(refreshButton).toBeDefined()
+    await refreshButton!.trigger('click')
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not report delivery success without a card credential', async () => {
+    vi.useFakeTimers()
+    route.path = '/shop/store-a/orders/ORDER-INCOMPLETE-DELIVERY'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-INCOMPLETE-DELIVERY' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-INCOMPLETE-DELIVERY', 'token-incomplete-delivery')
+    mockedPublicGet.mockResolvedValue({ data: {
+      order_no: 'ORDER-INCOMPLETE-DELIVERY', status: 'delivered', fulfillment_status: 'delivered',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+    expect(wrapper.text()).toContain('支付成功，发货待核对')
+    expect(wrapper.text()).not.toContain('支付成功，商品已发放')
+
+    await vi.advanceTimersByTimeAsync(60000)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders recharging as an in-progress state instead of a payment failure', async () => {
+    route.path = '/shop/store-a/orders/ORDER-RECHARGING'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-RECHARGING' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-RECHARGING', 'token-recharging')
+    mockedPublicGet.mockResolvedValueOnce({ data: {
+      order_no: 'ORDER-RECHARGING', status: 'recharging', payment_init_status: 'ready',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('充值中')
+    expect(wrapper.text()).toContain('系统正在处理充值')
+    expect(wrapper.find('[data-testid="shop-result-progress"]').exists()).toBe(true)
+  })
+
+  it('renders a real QR image for a QR-only pending order', async () => {
+    route.path = '/shop/store-a/orders/ORDER-QR'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-QR' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-QR', 'token-qr')
+    mockedPublicGet.mockResolvedValueOnce({ data: {
+      order_no: 'ORDER-QR', status: 'pending', payment_init_status: 'ready',
+      qr_code: 'weixin://pay/order-qr',
+    } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-result-payment-qr"]').text()).toContain('扫描二维码')
+    expect(wrapper.get('[data-testid="shop-result-payment-qr"] img').attributes('src')).toBe('data:image/png;base64,result-qr')
+    expect(mockedToDataURL).toHaveBeenCalledWith('weixin://pay/order-qr', expect.any(Object))
+  })
+
+  it('clears the previous credential immediately when the reused route changes orders', async () => {
+    route.path = '/shop/store-a/orders/ORDER-OLD'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-OLD' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-OLD', 'token-old')
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-NEW', 'token-new')
+    mockedPublicGet.mockImplementation((url) => {
+      if (url.endsWith('/ORDER-OLD')) return Promise.resolve({ data: {
+        order_no: 'ORDER-OLD', status: 'delivered', fulfillment_status: 'delivered', card_code: 'OLD-SECRET',
+      } }) as ReturnType<typeof publicApi.get>
+      return Promise.resolve({ data: { order_no: 'ORDER-NEW', status: 'paid', fulfillment_status: 'pending' } }) as ReturnType<typeof publicApi.get>
+    })
+
+    const wrapper = mountResult()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="shop-card-credential"]').text()).toContain('••••')
+
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-NEW' }
+    await nextTick()
+    expect(wrapper.find('[data-testid="shop-card-credential"]').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('正在发货')
+    expect(wrapper.text()).not.toContain('OLD-SECRET')
+  })
+
+  it('clears stale data and the session token after an unauthorized refresh', async () => {
+    route.path = '/shop/store-a/orders/ORDER-401'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-401' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-401', 'token-401')
+    mockedPublicGet.mockRejectedValueOnce({ response: { status: 401 } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-card-credential"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('订单访问已失效')
+    expect(sessionStorage.getItem('hexlm-shop-order-token:ORDER-401')).toBeNull()
+  })
+
+  it('keeps the last trusted order and card visible during a transient refresh failure', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-09T00:00:00Z'))
+    route.path = '/shop/store-a/orders/ORDER-OFFLINE'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-OFFLINE' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-OFFLINE', 'token-offline')
+    mockedPublicGet
+      .mockResolvedValueOnce({ data: {
+        order_no: 'ORDER-OFFLINE', status: 'delivered', fulfillment_status: 'delivered',
+        card_code: 'OFFLINE-SECRET', notifications: { 'order.delivered': 'pending' },
+      } })
+      .mockRejectedValueOnce(new Error('network down'))
+
+    const wrapper = mountResult()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="shop-card-credential"]').exists()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-card-credential"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="shop-result-refresh-error"]').text()).toContain('暂时不可用')
+    expect(wrapper.text()).not.toContain('OFFLINE-SECRET')
+  })
+
+  it('uses event-keyed delivery status and polls it every ten seconds until terminal', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-09T00:00:00Z'))
+    route.path = '/shop/store-a/orders/ORDER-NOTIFICATION'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-NOTIFICATION' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-NOTIFICATION', 'token-notification')
+    mockedPublicGet
+      .mockResolvedValueOnce({ data: {
+        order_no: 'ORDER-NOTIFICATION', status: 'delivered', fulfillment_status: 'delivered',
+        card_code: 'NOTIFICATION-SECRET', notifications: { 'order.delivered': 'pending' },
+      } })
+      .mockResolvedValueOnce({ data: {
+        order_no: 'ORDER-NOTIFICATION', status: 'delivered', fulfillment_status: 'delivered',
+        card_code: 'NOTIFICATION-SECRET', notifications: { 'order.delivered': 'sent' },
+      } })
+
+    mountResult()
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(9999)
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not apply the two-minute notification deadline while payment is still pending', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-09T00:00:00Z'))
+    route.path = '/shop/store-a/orders/ORDER-LONG-PAYMENT'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-LONG-PAYMENT' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-LONG-PAYMENT', 'token-long-payment')
+    mockedPublicGet.mockResolvedValue({ data: {
+      order_no: 'ORDER-LONG-PAYMENT', status: 'pending', payment_init_status: 'ready',
+      expires_at: '2026-08-09T01:00:00Z', pay_url: 'https://pay.example.test/long-payment',
+    } })
+
+    mountResult()
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date('2026-08-09T00:03:00Z'))
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops notification polling two minutes after delivery is first observed', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-09T00:00:00Z'))
+    route.path = '/shop/store-a/orders/ORDER-NOTIFICATION-TIMEOUT'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-NOTIFICATION-TIMEOUT' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-NOTIFICATION-TIMEOUT', 'token-notification-timeout')
+    mockedPublicGet.mockResolvedValue({ data: {
+      order_no: 'ORDER-NOTIFICATION-TIMEOUT', status: 'delivered', fulfillment_status: 'delivered',
+      card_code: 'TIMEOUT-SECRET', notifications: { 'order.delivered': 'failed' },
+    } })
+
+    mountResult()
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date('2026-08-09T00:02:00Z'))
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('refreshes every two seconds and backs off after a network failure', async () => {
+    vi.useFakeTimers()
+    route.path = '/shop/store-a/orders/ORDER-POLL'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-POLL' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-POLL', 'token-poll')
+    mockedPublicGet
+      .mockResolvedValueOnce({ data: { order_no: 'ORDER-POLL', status: 'pending', payment_init_status: 'ready' } })
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ data: { order_no: 'ORDER-POLL', status: 'delivered', fulfillment_status: 'delivered', card_code: 'POLL-SECRET', notification_status: 'sent' } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(mockedPublicGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(mockedPublicGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(mockedPublicGet).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('支付成功，商品已发放')
+  })
+
+  it('removes the visibility listener and pending poll timer on unmount', async () => {
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    route.path = '/shop/store-a/orders/ORDER-LIFECYCLE'
+    route.params = { shopKey: 'store-a', orderNo: 'ORDER-LIFECYCLE' }
+    sessionStorage.setItem('hexlm-shop-order-token:ORDER-LIFECYCLE', 'token-life')
+    mockedPublicGet.mockResolvedValueOnce({ data: { order_no: 'ORDER-LIFECYCLE', status: 'pending', payment_init_status: 'ready' } })
+
+    const wrapper = mountResult()
+    await flushPromises()
+    wrapper.unmount()
+
+    expect(addSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+    expect(removeSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+    addSpy.mockRestore()
+    removeSpy.mockRestore()
   })
 })

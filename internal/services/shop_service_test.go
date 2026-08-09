@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,7 @@ func setupShopServiceTestDB(t *testing.T) *gorm.DB {
 		&models.LicenseUser{},
 		&models.PaymentChannel{},
 		&models.Order{},
+		&models.ShopOrderAccess{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
 	))
@@ -265,6 +267,251 @@ func TestShopServiceCheckoutPersistsConcreteChannelAndRejectsForeignOwnerBeforeS
 	require.Equal(t, validChannel.ID, paymentChannelID)
 }
 
+func TestShopServiceGuestCheckoutRejectsDeletingAppBeforeWritingReservations(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	app := &models.App{
+		AppID: "shop-deleting-app", UserID: "shop-deleting-owner", Name: "Deleting Shop",
+		Status: "active", MarketEnabled: true, LifecycleState: "deleting", LifecycleFence: 4,
+	}
+	product := &models.Product{
+		ProductID: "shop-deleting-product", AppID: app.AppID, Name: "Deleting Product",
+		Type: models.ProductTypeTime, TimeValue: 60, CardUsageType: models.CardUsageLogin,
+		Price: 10, Stock: 5, Status: models.ProductStatusActive,
+	}
+	channel := &models.PaymentChannel{
+		ID: "shop-deleting-channel", UserID: app.UserID, Name: "Deleting Channel",
+		Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy",
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(channel).Error)
+	quote, err := service.QuoteGuestCheckout(product, time.Now().UTC())
+	require.NoError(t, err)
+	order := &models.Order{
+		AppID: app.AppID, ProductID: product.ProductID, Quantity: 1,
+		UnitPrice: product.Price, TotalAmount: product.Price,
+		PaymentMethod: channel.Code, Status: models.OrderStatusPending, Source: "shop",
+	}
+
+	err = service.createOrderAndReserveProduct(order, product, &quote, nil, channel)
+	require.ErrorIs(t, err, ErrShopAppUnavailable)
+
+	var orderCount, reservationCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("app_id = ?", app.AppID).Count(&orderCount).Error)
+	require.NoError(t, db.Model(&models.PaymentLimitReservation{}).Count(&reservationCount).Error)
+	require.Zero(t, orderCount)
+	require.Zero(t, reservationCount)
+	var storedProduct models.Product
+	require.NoError(t, db.First(&storedProduct, "product_id = ?", product.ProductID).Error)
+	require.Zero(t, storedProduct.Sold)
+}
+
+func TestShopServiceGuestCheckoutCopiesLockedAppLifecycleFence(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	app := &models.App{
+		AppID: "shop-fenced-app", UserID: "shop-fenced-owner", Name: "Fenced Shop",
+		Status: "active", MarketEnabled: true, LifecycleState: "active", LifecycleFence: 7,
+	}
+	product := &models.Product{
+		ProductID: "shop-fenced-product", AppID: app.AppID, Name: "Fenced Product",
+		Type: models.ProductTypeTime, TimeValue: 60, CardUsageType: models.CardUsageLogin,
+		Price: 10, Stock: 5, Status: models.ProductStatusActive,
+	}
+	channel := &models.PaymentChannel{
+		ID: "shop-fenced-channel", UserID: app.UserID, Name: "Fenced Channel",
+		Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy",
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(channel).Error)
+	quote, err := service.QuoteGuestCheckout(product, time.Now().UTC())
+	require.NoError(t, err)
+	order := &models.Order{
+		AppID: app.AppID, ProductID: product.ProductID, Quantity: 1,
+		UnitPrice: product.Price, TotalAmount: product.Price,
+		PaymentMethod: channel.Code, Status: models.OrderStatusPending, Source: "shop",
+	}
+
+	require.NoError(t, service.createOrderAndReserveProduct(order, product, &quote, nil, channel))
+	var stored models.Order
+	require.NoError(t, db.First(&stored, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, int64(7), stored.LifecycleFence)
+}
+
+func TestShopServiceGuestCheckoutPersistsCompatiblePromotionGifts(t *testing.T) {
+	testCases := []struct {
+		name          string
+		productType   string
+		promotionType string
+		timeValue     int
+		pointsValue   int
+		giftTime      int
+		giftPoints    int
+		wantTime      int
+		wantPoints    int
+	}{
+		{
+			name: "time gift", productType: models.ProductTypeTime, promotionType: models.PromotionTypeGift,
+			timeValue: 30, giftTime: 7, wantTime: 37,
+		},
+		{
+			name: "points gift", productType: models.ProductTypePoints, promotionType: models.PromotionTypeGift,
+			pointsValue: 10, giftPoints: 11, wantPoints: 21,
+		},
+		{
+			name: "combo bundle", productType: models.ProductTypeCombo, promotionType: models.PromotionTypeBundle,
+			timeValue: 30, pointsValue: 10, giftTime: 7, giftPoints: 11, wantTime: 37, wantPoints: 21,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			db := setupShopServiceTestDB(t)
+			service := NewShopService(db)
+			now := time.Now().UTC()
+			endAt := now.Add(time.Hour)
+			appID := "shop-promotion-gift-" + testCase.productType
+			productID := "product-promotion-gift-" + testCase.productType
+			promotionID := "promotion-gift-" + testCase.productType
+
+			require.NoError(t, db.Create(&models.App{
+				AppID: appID, UserID: "owner-" + appID, Name: "Gift Shop",
+				Status: "active", MarketEnabled: true, LifecycleState: "active",
+			}).Error)
+			product := &models.Product{
+				ProductID: productID, AppID: appID, Name: "Gift Product",
+				Type: testCase.productType, TimeValue: testCase.timeValue, PointsValue: testCase.pointsValue,
+				CardUsageType: models.CardUsageLogin, Price: 20, Stock: 1, Status: models.ProductStatusActive,
+			}
+			require.NoError(t, db.Create(product).Error)
+			require.NoError(t, db.Create(&models.Promotion{
+				ChannelID: promotionID, AppID: appID, UserID: "owner-" + appID, Name: "Guest Gift",
+				Type: testCase.promotionType, DiscountType: "fixed", DiscountValue: 5,
+				GiftTime: testCase.giftTime, GiftPoints: testCase.giftPoints,
+				ApplyToProducts: "all", ApplyToUsers: "all", Status: models.PromotionStatusActive, EndAt: &endAt,
+			}).Error)
+
+			quote, err := service.QuoteGuestCheckout(product, now)
+			require.NoError(t, err)
+			require.Equal(t, promotionID, quote.PromotionID)
+			require.Equal(t, int64(1500), quote.AmountMinor)
+
+			order := &models.Order{
+				AppID: appID, ProductID: productID, Quantity: 1,
+				PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop",
+			}
+			require.NoError(t, service.createOrderAndReserveProductWithPromotion(order, promotionID, now, &quote, nil))
+			require.Equal(t, testCase.wantTime, order.TimeValue)
+			require.Equal(t, testCase.wantPoints, order.PointsValue)
+			require.NoError(t, ValidateProductCardContract(ProductCardContractFromOrder(order)))
+
+			var stored models.Order
+			require.NoError(t, db.First(&stored, "order_id = ?", order.OrderID).Error)
+			require.Equal(t, testCase.wantTime, stored.TimeValue)
+			require.Equal(t, testCase.wantPoints, stored.PointsValue)
+			require.NoError(t, ValidateProductCardContract(ProductCardContractFromOrder(&stored)))
+		})
+	}
+}
+
+func TestShopServiceGuestCheckoutSelectsStableLowestBundleQuote(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	endAt := now.Add(time.Hour)
+	product := &models.Product{
+		ProductID: "product-stable-bundle", AppID: "shop-stable-bundle", Name: "Stable Bundle",
+		Type: models.ProductTypeCombo, TimeValue: 30, PointsValue: 10, CardUsageType: models.CardUsageLogin,
+		Price: 20, Stock: 1, Status: models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(&[]models.Promotion{
+		{
+			ChannelID: "promotion-z-gift", AppID: product.AppID, UserID: "owner-stable-bundle", Name: "Higher Gift",
+			Type: models.PromotionTypeGift, DiscountType: "fixed", DiscountValue: 4, GiftTime: 1,
+			ApplyToProducts: "all", ApplyToUsers: "all", Status: models.PromotionStatusActive, EndAt: &endAt,
+		},
+		{
+			ChannelID: "promotion-z-bundle", AppID: product.AppID, UserID: "owner-stable-bundle", Name: "Lowest Z",
+			Type: models.PromotionTypeBundle, DiscountType: "fixed", DiscountValue: 5, GiftTime: 2, GiftPoints: 2,
+			ApplyToProducts: "all", ApplyToUsers: "all", Status: models.PromotionStatusActive, EndAt: &endAt,
+		},
+		{
+			ChannelID: "promotion-a-bundle", AppID: product.AppID, UserID: "owner-stable-bundle", Name: "Lowest A",
+			Type: models.PromotionTypeBundle, DiscountType: "fixed", DiscountValue: 5, GiftTime: 3, GiftPoints: 3,
+			ApplyToProducts: "all", ApplyToUsers: "all", Status: models.PromotionStatusActive, EndAt: &endAt,
+		},
+	}).Error)
+
+	for range 3 {
+		quote, err := service.QuoteGuestCheckout(product, now)
+		require.NoError(t, err)
+		require.Equal(t, "promotion-a-bundle", quote.PromotionID)
+		require.Equal(t, int64(1500), quote.AmountMinor)
+	}
+}
+
+func TestShopServiceGuestCheckoutRejectsPromotionGiftsForUnbindProduct(t *testing.T) {
+	testCases := []struct {
+		name          string
+		promotionType string
+		giftTime      int
+		giftPoints    int
+	}{
+		{name: "gift time", promotionType: models.PromotionTypeGift, giftTime: 1},
+		{name: "gift points", promotionType: models.PromotionTypeGift, giftPoints: 1},
+		{name: "bundle gifts", promotionType: models.PromotionTypeBundle, giftTime: 1, giftPoints: 1},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			db := setupShopServiceTestDB(t)
+			service := NewShopService(db)
+			now := time.Now().UTC()
+			product := &models.Product{
+				ProductID: "product-unbind-gift", AppID: "shop-unbind-gift", Name: "Unbind Gift",
+				Type: models.ProductTypeUnbind, CardUsageType: models.CardUsageUnbind, UnbindQuota: 1,
+				Price: 20, Stock: 1, Status: models.ProductStatusActive,
+			}
+			require.NoError(t, db.Create(product).Error)
+			require.NoError(t, db.Create(&models.Promotion{
+				ChannelID: "promotion-unbind-gift", AppID: product.AppID, UserID: "owner-unbind-gift", Name: "Invalid Gift",
+				Type: testCase.promotionType, DiscountType: "fixed", DiscountValue: 5,
+				GiftTime: testCase.giftTime, GiftPoints: testCase.giftPoints,
+				ApplyToProducts: "all", ApplyToUsers: "all", Status: models.PromotionStatusActive,
+			}).Error)
+
+			quote, err := service.QuoteGuestCheckout(product, now)
+			require.NoError(t, err)
+			require.Empty(t, quote.PromotionID)
+			require.Equal(t, int64(2000), quote.AmountMinor)
+		})
+	}
+}
+
+func TestShopServiceListsOnlyChannelsApplicableToAuthoritativeAmount(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	channels := []models.PaymentChannel{
+		{ID: "channel-applicable", UserID: "shop-channel-owner", Name: "Applicable", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", MinAmount: 1, MaxAmount: 20},
+		{ID: "channel-too-small", UserID: "shop-channel-owner", Name: "Too Small", Code: "wxpay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", MinAmount: 1, MaxAmount: 5},
+		{ID: "channel-too-large", UserID: "shop-channel-owner", Name: "Too Large", Code: "wechat", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", MinAmount: 15, MaxAmount: 50},
+		{ID: "channel-daily-exhausted", UserID: "shop-channel-owner", Name: "Daily Exhausted", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy", MinAmount: 1, MaxAmount: 50, Config: `{"channel_daily_limit":15}`},
+	}
+	require.NoError(t, db.Create(&channels).Error)
+	require.NoError(t, db.Create(&models.PaymentLimitBucket{
+		BusinessDate: biztime.ToBizDateStr(time.Now()), ScopeType: models.PaymentLimitScopeChannel,
+		ScopeKey: "channel-daily-exhausted", ReservedAmount: 600,
+	}).Error)
+
+	applicable, err := service.ListApplicablePublicShopPaymentChannels("shop-channel-owner", 1000)
+	require.NoError(t, err)
+	require.Len(t, applicable, 1)
+	require.Equal(t, "channel-applicable", applicable[0].ID)
+}
+
 func TestReviewFUL020CancelPendingOrderReleasesPaymentLimitReservationOnlyOnce(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
@@ -396,6 +643,47 @@ func TestShopServiceCreateOrderRetriesDuplicateOrderNo(t *testing.T) {
 	require.NoError(t, service.CreateOrder(order))
 	require.Equal(t, "ORD-UNIQUE", order.OrderNo)
 	require.Equal(t, 2, attempt)
+}
+
+func TestShopServiceDoesNotRenumberManagedOrderWithPinnedOrderNo(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "existing-managed-order-number",
+		OrderNo: "ORD-MANAGED-PINNED",
+		AppID:   "shop-app",
+		Status:  models.OrderStatusPending,
+	}).Error)
+
+	previous := generateOrderNo
+	generated := 0
+	generateOrderNo = func() string {
+		generated++
+		return "ORD-MANAGED-MUST-NOT-USE"
+	}
+	t.Cleanup(func() { generateOrderNo = previous })
+
+	order := &models.Order{
+		OrderNo:             "ORD-MANAGED-PINNED",
+		AppID:               "shop-app",
+		ProductID:           "product-managed-pinned",
+		ProductName:         "Managed Pinned Product",
+		ProductType:         models.ProductTypeTime,
+		CardUsageType:       models.CardUsageLogin,
+		TimeValue:           60,
+		Status:              models.OrderStatusPending,
+		Source:              "shop",
+		ShopContractVersion: 1,
+	}
+
+	err := service.CreateOrder(order)
+	require.ErrorIs(t, err, ErrShopOrderNoConflict)
+	require.Equal(t, "ORD-MANAGED-PINNED", order.OrderNo)
+	require.Zero(t, generated)
+
+	var count int64
+	require.NoError(t, db.Model(&models.Order{}).Where("order_no = ?", "ORD-MANAGED-PINNED").Count(&count).Error)
+	require.EqualValues(t, 1, count)
 }
 
 func TestShopServiceGetOrderByNo(t *testing.T) {

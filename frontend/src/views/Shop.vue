@@ -1,22 +1,32 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
-import { useColorMode } from '@vueuse/core'
-import { useRoute } from 'vue-router'
-import { Clock, Hexagon, Megaphone, Moon, Package, RefreshCw, ShoppingCart, Sun, Zap } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Eye, EyeOff, Loader2, Megaphone, ShoppingCart } from 'lucide-vue-next'
 import { TooltipButton } from '@/components/ui/button'
-import HexLMBrandMark from '@/components/HexLMBrandMark.vue'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import ListErrorState from '@/components/ListErrorState.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
 import ListLoadingState from '@/components/ListLoadingState.vue'
-import {
-  hasStoredAppearancePreferences,
-  readAppearancePreferences,
-} from '@/composables/useAppearancePreferences'
-import type { ThemeSurface } from '@/composables/useThemePalette'
+import FilterTabs from '@/components/FilterTabs.vue'
 import { publicApi } from '@/lib/axios'
-import { runThemeTransition } from '@/lib/theme-transition'
-import { SHOP_COLOR_SCHEME_STORAGE_KEY } from '@/lib/color-scheme'
 import { formatMoney, formatTime } from '@/utils/formatters'
+import { clearShopOrderToken, readShopOrderToken, saveShopOrderToken } from '@/composables/useShopOrderSession'
+import ShopPaymentQRCode from '@/components/shop/ShopPaymentQRCode.vue'
+import ShopShell from '@/components/shop/ShopShell.vue'
+import {
+  isSuccessfulShopOrder,
+  isTerminalShopOrder,
+  shopOrderStatusLabel,
+} from '@/components/shop/shopOrderPresentation'
+import {
+  productVisualIcon,
+  productVisualStyle,
+  productVisualTheme,
+} from '@/components/shop/shopProductVisuals'
 
 interface ShopProduct {
   id: string
@@ -34,10 +44,98 @@ interface ShopProduct {
   stock?: number
   sold?: number
   has_discount?: boolean
+  promotion_id?: string
+  display_amount_minor?: number
+  currency?: string
+  quote_expires_at?: string
+  checkout_available?: boolean
+  checkout_unavailable_code?: string
 }
 
 interface ShopProductsResponse {
   products?: ShopProduct[]
+  checkout_available?: boolean
+}
+
+interface ShopChannel {
+  id: string
+  name: string
+  code: string
+  icon?: string
+  min_amount?: string
+  max_amount?: string
+}
+
+interface ShopChannelsResponse {
+  channels?: ShopChannel[]
+}
+
+interface ShopOrderCreateResponse {
+  order_no: string
+  shop_key?: string
+  currency?: string
+  total_amount_minor?: number
+  total_amount?: string
+  payment_init_status?: string
+  order_token?: string
+  token?: string
+  pay_url?: string
+  qr_code?: string
+  expires_at?: string
+  status?: string
+  fulfillment_status?: string
+  card_code?: string
+  notifications?: Record<string, string>
+  notification_status?: string
+}
+
+interface ShopQuoteChangedError {
+  error?: string
+  code?: string
+  promotion_id?: string
+  display_amount_minor?: number
+  currency?: string
+  quote_expires_at?: string
+  checkout_available?: boolean
+  checkout_unavailable_code?: string
+}
+
+type ProductTypeFilter = 'all' | 'time' | 'points' | 'combo' | 'unbind'
+
+const productTypeOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'time', label: '时长' },
+  { value: 'points', label: '点数' },
+  { value: 'combo', label: '套餐' },
+  { value: 'unbind', label: '换绑' },
+] as const
+
+function responseErrorMessage(error: unknown, fallback: string): string {
+  if (!error || typeof error !== 'object') return fallback
+  const response = (error as { response?: { data?: { error?: unknown } } }).response
+  const message = response?.data?.error
+  if (typeof message === 'string' && message) return message
+  if (error instanceof Error && error.message) return error.message
+  return fallback
+}
+
+function responseStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const status = (error as { response?: { status?: unknown } }).response?.status
+  return typeof status === 'number' ? status : undefined
+}
+
+function responseErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object') return ''
+  const code = (error as { response?: { data?: { code?: unknown } } }).response?.data?.code
+  return typeof code === 'string' ? code : ''
+}
+
+function responseErrorData(error: unknown): ShopQuoteChangedError | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const data = (error as { response?: { data?: unknown } }).response?.data
+  if (!data || typeof data !== 'object') return undefined
+  return data as ShopQuoteChangedError
 }
 
 type ShopParams = {
@@ -45,41 +143,34 @@ type ShopParams = {
   app_id?: string
 }
 
-const shopSurface: ThemeSurface = 'admin-shop'
-
-// 浮动几何图形（与登录页背景一致）
-const shapes = ref<Array<{ id: number; x: number; y: number; size: number; delay: number; duration: number; rotation: number }>>([])
-for (let i = 0; i < 15; i++) {
-  shapes.value.push({
-    id: i,
-    x: Math.random() * 100,
-    y: Math.random() * 100,
-    size: Math.random() * 60 + 20,
-    delay: Math.random() * 5,
-    duration: Math.random() * 10 + 15,
-    rotation: Math.random() * 360,
-  })
-}
-
-const shopAppearance = readAppearancePreferences(shopSurface)
-const isShopAppearanceConfigured = hasStoredAppearancePreferences(shopSurface)
-
-const shopSurfaceStyle = {
-  '--surface-opacity': isShopAppearanceConfigured ? String(shopAppearance.panelOpacity) : '0.9',
-  '--surface-blur': isShopAppearanceConfigured ? `${shopAppearance.blurIntensity}px` : '24px',
-  '--surface-backdrop-filter': isShopAppearanceConfigured
-    ? (shopAppearance.blurIntensity > 0 ? `blur(${shopAppearance.blurIntensity}px)` : 'none')
-    : 'blur(24px)',
-}
-
-const mode = useColorMode({ storageKey: SHOP_COLOR_SCHEME_STORAGE_KEY })
 const route = useRoute()
+const router = useRouter()
 const products = ref<ShopProduct[]>([])
 const loadingProducts = ref(true)
 const productsError = ref('')
-const hasProducts = computed(() => products.value.length > 0)
+const checkoutAvailable = ref(false)
+const channels = ref<ShopChannel[]>([])
+const loadingChannels = ref(false)
+const channelsError = ref('')
+const checkoutOpen = ref(false)
+const checkoutProduct = ref<ShopProduct | null>(null)
+const checkoutEmail = ref('')
+const checkoutPassword = ref('')
+const checkoutPasswordConfirm = ref('')
+const checkoutChannel = ref('')
+const checkoutError = ref('')
+const checkoutSubmitting = ref(false)
+const showCheckoutPassword = ref(false)
+const checkoutResult = ref<ShopOrderCreateResponse | null>(null)
+const checkoutOrderToken = ref('')
+const productTypeFilter = ref<ProductTypeFilter>('all')
+const visibleProducts = computed(() => {
+  if (productTypeFilter.value === 'all') return products.value
+  return products.value.filter(product => (product.type || 'combo') === productTypeFilter.value)
+})
+const hasProducts = computed(() => visibleProducts.value.length > 0)
 const productGridStyle = computed(() => ({
-  '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(products.value.length / 4), 2), 3)),
+  '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(visibleProducts.value.length / 4), 2), 3)),
 }))
 
 function readRouteValue(value: unknown): string {
@@ -96,15 +187,26 @@ const shopParams = computed<ShopParams | null>(() => {
   return appId ? { app_id: appId } : null
 })
 
+function shopParamsIdentity(params: ShopParams | null): string {
+  if (!params) return ''
+  if (params.shop_key) return `shop_key:${params.shop_key}`
+  return params.app_id ? `app_id:${params.app_id}` : ''
+}
+
+const shopParamsKey = computed(() => shopParamsIdentity(shopParams.value))
+
 let productsRequestId = 0
 
 async function loadProducts(): Promise<void> {
+  const params = shopParams.value
+  const paramsKey = shopParamsIdentity(params)
   const requestId = ++productsRequestId
   loadingProducts.value = true
   productsError.value = ''
   products.value = []
+  checkoutAvailable.value = false
 
-  if (!shopParams.value) {
+  if (!params) {
     loadingProducts.value = false
     productsError.value = '缺少商城参数'
     return
@@ -112,196 +214,458 @@ async function loadProducts(): Promise<void> {
 
   try {
     const response = await publicApi.get<ShopProductsResponse>('/api/shop/products', {
-      params: shopParams.value,
+      params,
       timeout: 15000,
     })
-    if (requestId !== productsRequestId) return
+    if (requestId !== productsRequestId || paramsKey !== shopParamsKey.value) return
     products.value = Array.isArray(response.data.products) ? response.data.products : []
+    checkoutAvailable.value = response.data.checkout_available === true
   } catch {
-    if (requestId === productsRequestId) {
+    if (requestId === productsRequestId && paramsKey === shopParamsKey.value) {
       productsError.value = '商品列表暂时不可用，请稍后重试'
     }
   } finally {
-    if (requestId === productsRequestId) loadingProducts.value = false
+    if (requestId === productsRequestId && paramsKey === shopParamsKey.value) loadingProducts.value = false
   }
 }
 
-type ProductVisualTheme = {
-  id: string
-  label: string
-  background: string
-  foreground: string
-  border: string
-  borderStyle?: 'solid' | 'dashed'
+const PAYMENT_POLL_INTERVAL_MS = 2000
+const DELIVERY_NOTIFICATION_POLL_INTERVAL_MS = 10000
+const DELIVERY_NOTIFICATION_POLL_MAX_DURATION_MS = 120000
+const PAYMENT_POLL_MAX_BACKOFF_MS = 16000
+
+let channelsRequestId = 0
+let checkoutSubmissionRequestId = 0
+let checkoutPollRequestId = 0
+let checkoutPollTimer: number | undefined
+let checkoutNotificationPollStartedAt = 0
+let checkoutPollFailures = 0
+let checkoutPollInFlight = false
+let checkoutPollingActive = false
+
+function isTerminalOrder(result: Pick<ShopOrderCreateResponse, 'status'> | null): boolean {
+  return isTerminalShopOrder(result)
 }
 
-const timeProductVisualThemes: Record<number, ProductVisualTheme> = {
-  1440: { id: 'day', label: '天卡', background: 'linear-gradient(135deg, #DCEEFF 0%, #A8C7F0 100%)', foreground: '#1D344C', border: '#A8C7F0' },
-  10080: { id: 'week', label: '周卡', background: 'linear-gradient(135deg, #FFD166 0%, #F4A261 100%)', foreground: '#3B2A1F', border: '#F4A261' },
-  43200: { id: 'month', label: '月卡', background: 'linear-gradient(135deg, #E54863 0%, #C9362B 100%)', foreground: '#FFFFFF', border: '#C9362B' },
-  129600: { id: 'quarter', label: '季卡', background: 'linear-gradient(135deg, #5B5BD6 0%, #6D3E98 100%)', foreground: '#FFFFFF', border: '#6D3E98' },
-  525600: { id: 'year', label: '年卡', background: 'linear-gradient(135deg, #111827 0%, #26465F 100%)', foreground: '#F5C84C', border: '#34556D' },
+function isSuccessfulOrder(result: ShopOrderCreateResponse | null): boolean {
+  return isSuccessfulShopOrder(result)
 }
 
-const pointsProductVisualThemes: Record<number, ProductVisualTheme> = {
-  64: { id: 'micro', label: '微型', background: 'linear-gradient(135deg, #20CFC3 0%, #20A899 100%)', foreground: '#0B2F32', border: '#20A899' },
-  128: { id: 'standard', label: '标准', background: 'linear-gradient(135deg, #298EEB 0%, #007FBE 100%)', foreground: '#FFFFFF', border: '#007FBE' },
-  256: { id: 'performance', label: '性能', background: 'linear-gradient(135deg, #08784A 0%, #146D55 100%)', foreground: '#FFFFFF', border: '#146D55' },
-  512: { id: 'professional', label: '专业', background: 'linear-gradient(135deg, #E05D2E 0%, #C9471D 100%)', foreground: '#FFFFFF', border: '#C9471D' },
-  1024: { id: 'peak', label: '巅峰', background: 'linear-gradient(135deg, #5D46D9 0%, #3E2A84 100%)', foreground: '#FFFFFF', border: '#3E2A84' },
+const checkoutPaymentStatus = computed(() => {
+  return checkoutResult.value ? shopOrderStatusLabel(checkoutResult.value) : ''
+})
+
+function stopCheckoutPolling(): void {
+  if (checkoutPollTimer !== undefined) window.clearTimeout(checkoutPollTimer)
+  checkoutPollTimer = undefined
+  checkoutNotificationPollStartedAt = 0
+  checkoutPollFailures = 0
+  checkoutPollInFlight = false
+  checkoutPollingActive = false
+  checkoutPollRequestId += 1
 }
 
-const permanentProductVisualTheme: ProductVisualTheme = {
-  id: 'permanent',
-  label: '永久',
-  background: 'linear-gradient(135deg, #F4F7FA 0%, #CBD5E1 100%)',
-  foreground: '#374151',
-  border: '#AEBBCB',
+function pendingOrderExpired(result: Pick<ShopOrderCreateResponse, 'status' | 'expires_at'>): boolean {
+  if (result.status !== 'pending' || !result.expires_at) return false
+  const expiresAt = Date.parse(result.expires_at)
+  return Number.isFinite(expiresAt) && Date.now() >= expiresAt
 }
 
-const supremePointsProductVisualTheme: ProductVisualTheme = {
-  id: 'supreme',
-  label: '无上',
-  background: 'linear-gradient(135deg, #21131A 0%, #0F090D 100%)',
-  foreground: '#E9C46A',
-  border: '#6B5630',
+function deliveryNotificationStatus(result: ShopOrderCreateResponse): string {
+  return result.notifications?.['order.delivered']
+    || result.notifications?.delivery
+    || result.notification_status
+    || ''
 }
 
-const customTimeProductVisualTheme: ProductVisualTheme = {
-  id: 'custom-time',
-  label: '自定义',
-  background: 'linear-gradient(135deg, #FDFBFB 0%, #EBEDEE 100%)',
-  foreground: '#5C6A79',
-  border: '#B8C6DB',
-  borderStyle: 'dashed',
+function deliveryNotificationComplete(result: ShopOrderCreateResponse): boolean {
+  return ['sent', 'manual_review'].includes(deliveryNotificationStatus(result))
 }
 
-const customPointsProductVisualTheme: ProductVisualTheme = {
-  id: 'custom-points',
-  label: '自定义',
-  background: 'linear-gradient(135deg, #2B2B2B 0%, #1E1E1E 100%)',
-  foreground: '#A9B7C6',
-  border: '#667085',
-  borderStyle: 'dashed',
+function checkoutNotificationPollingExpired(): boolean {
+  return checkoutNotificationPollStartedAt > 0
+    && Date.now() - checkoutNotificationPollStartedAt >= DELIVERY_NOTIFICATION_POLL_MAX_DURATION_MS
 }
 
-const comboProductVisualTheme: ProductVisualTheme = {
-  id: 'combo',
-  label: '套餐',
-  background: 'linear-gradient(135deg, #365B8C 0%, #24425F 100%)',
-  foreground: '#E5EDF7',
-  border: '#355875',
+function clearCheckoutPaymentPresentation(): void {
+  const result = checkoutResult.value
+  if (!result || (!result.pay_url && !result.qr_code)) return
+  const withoutPaymentPresentation = { ...result }
+  delete withoutPaymentPresentation.pay_url
+  delete withoutPaymentPresentation.qr_code
+  checkoutResult.value = withoutPaymentPresentation
 }
 
-const unbindProductVisualTheme: ProductVisualTheme = {
-  id: 'unbind',
-  label: '换绑',
-  background: 'linear-gradient(135deg, #0F766E 0%, #155E75 100%)',
-  foreground: '#FFFFFF',
-  border: '#0E7490',
+function hasActiveCheckoutPaymentPresentation(result: ShopOrderCreateResponse): boolean {
+  return result.status === 'pending'
+    && result.payment_init_status === 'ready'
+    && !pendingOrderExpired(result)
+    && !!(result.pay_url || result.qr_code)
 }
 
-function productVisualTheme(product: ShopProduct): ProductVisualTheme {
-  if (product.type === 'unbind') return unbindProductVisualTheme
-  if (product.type === 'time') {
-    if (product.is_permanent) return permanentProductVisualTheme
-    return timeProductVisualThemes[product.time_value ?? 0] ?? customTimeProductVisualTheme
+function checkoutRequiresManualRefresh(result: ShopOrderCreateResponse): boolean {
+  if (result.status === 'paid') {
+    return ['failed', 'manual_review'].includes(result.fulfillment_status || '')
   }
-  if (product.type === 'points') {
-    if (product.is_unlimited_points) return supremePointsProductVisualTheme
-    const points = product.points_value ?? 0
-    return pointsProductVisualThemes[points] ?? customPointsProductVisualTheme
+  return ['delivered', 'completed'].includes(result.status || '') && !isSuccessfulOrder(result)
+}
+
+const checkoutPaymentPresentationAvailable = computed(() => {
+  const result = checkoutResult.value
+  return !!result && hasActiveCheckoutPaymentPresentation(result)
+})
+
+function nextCheckoutPollDelay(result: ShopOrderCreateResponse): number | undefined {
+  if (checkoutRequiresManualRefresh(result)) {
+    checkoutNotificationPollStartedAt = 0
+    return undefined
   }
-  return comboProductVisualTheme
+  if (!isSuccessfulOrder(result)) {
+    checkoutNotificationPollStartedAt = 0
+    return PAYMENT_POLL_INTERVAL_MS
+  }
+  if (checkoutNotificationPollStartedAt === 0) checkoutNotificationPollStartedAt = Date.now()
+  if (deliveryNotificationComplete(result) || checkoutNotificationPollingExpired()) return undefined
+  return DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
 }
 
-function productVisualStyle(product: ShopProduct): Record<string, string> {
-  const theme = productVisualTheme(product)
-  return {
-    '--shop-product-visual-background': theme.background,
-    '--shop-product-visual-foreground': theme.foreground,
-    '--shop-product-visual-border': theme.border,
-    '--shop-product-visual-border-style': theme.borderStyle ?? 'solid',
+function scheduleCheckoutPoll(delay?: number): void {
+  const result = checkoutResult.value
+  if (!checkoutPollingActive || !checkoutOpen.value || !result || isTerminalOrder(result)) {
+    stopCheckoutPolling()
+    return
+  }
+  if (pendingOrderExpired(result)) {
+    clearCheckoutPaymentPresentation()
+    stopCheckoutPolling()
+    return
+  }
+  if (!checkoutOrderToken.value && !readShopOrderToken(result.order_no)) {
+    stopCheckoutPolling()
+    return
+  }
+  const phaseDelay = nextCheckoutPollDelay(result)
+  if (phaseDelay === undefined) {
+    stopCheckoutPolling()
+    return
+  }
+  const nextDelay = delay ?? phaseDelay
+  if (checkoutPollTimer !== undefined) window.clearTimeout(checkoutPollTimer)
+  checkoutPollTimer = window.setTimeout(() => { void refreshCheckoutOrder() }, nextDelay)
+}
+
+function startCheckoutPolling(): void {
+  stopCheckoutPolling()
+  if (!checkoutResult.value || !checkoutOrderToken.value || !checkoutOpen.value) return
+  checkoutPollingActive = true
+  scheduleCheckoutPoll()
+}
+
+async function refreshCheckoutOrder(): Promise<void> {
+  const result = checkoutResult.value
+  const currentToken = checkoutOrderToken.value || (result ? readShopOrderToken(result.order_no) : '')
+  if (!checkoutPollingActive || !result || !currentToken) {
+    stopCheckoutPolling()
+    return
+  }
+
+  const currentOrderNo = result.order_no
+  const requestId = ++checkoutPollRequestId
+  checkoutPollInFlight = true
+  try {
+    const response = await publicApi.get<ShopOrderCreateResponse>(`/api/shop/orders/${encodeURIComponent(currentOrderNo)}`, {
+      headers: { Authorization: `Bearer ${currentToken}`, 'Cache-Control': 'no-store' },
+    })
+    const currentResult = checkoutResult.value
+    if (requestId !== checkoutPollRequestId || !checkoutOpen.value || currentResult?.order_no !== currentOrderNo) return
+
+    const currentWithoutPaymentPresentation = { ...currentResult }
+    delete currentWithoutPaymentPresentation.pay_url
+    delete currentWithoutPaymentPresentation.qr_code
+    checkoutResult.value = { ...currentWithoutPaymentPresentation, ...response.data, order_no: currentOrderNo }
+    checkoutPollFailures = 0
+    checkoutError.value = ''
+    scheduleCheckoutPoll()
+  } catch (error: unknown) {
+    if (requestId !== checkoutPollRequestId || checkoutResult.value?.order_no !== currentOrderNo) return
+
+    if (responseStatus(error) === 401) {
+      clearShopOrderToken(currentOrderNo)
+      checkoutOrderToken.value = ''
+      checkoutError.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
+      stopCheckoutPolling()
+      return
+    }
+
+    checkoutPollFailures += 1
+    checkoutError.value = '支付状态暂时不可用，正在重试。'
+    const baseInterval = isSuccessfulOrder(checkoutResult.value)
+      ? DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
+      : PAYMENT_POLL_INTERVAL_MS
+    const retryDelay = Math.min(baseInterval * 2 ** checkoutPollFailures, PAYMENT_POLL_MAX_BACKOFF_MS)
+    scheduleCheckoutPoll(retryDelay)
+  } finally {
+    if (requestId === checkoutPollRequestId) checkoutPollInFlight = false
   }
 }
 
-function productVisualIcon(type?: string): Component {
-  if (type === 'time') return Clock
-  if (type === 'points') return Zap
-  if (type === 'unbind') return RefreshCw
-  return Package
+function resetCheckoutForShopChange(): void {
+  checkoutSubmissionRequestId += 1
+  channelsRequestId += 1
+  stopCheckoutPolling()
+  checkoutOpen.value = false
+  checkoutSubmitting.value = false
+  checkoutProduct.value = null
+  checkoutEmail.value = ''
+  checkoutPassword.value = ''
+  checkoutPasswordConfirm.value = ''
+  checkoutChannel.value = ''
+  checkoutError.value = ''
+  checkoutResult.value = null
+  checkoutOrderToken.value = ''
+  showCheckoutPassword.value = false
+  channels.value = []
+  channelsError.value = ''
+  loadingChannels.value = false
 }
 
-watch(shopParams, () => {
+async function loadChannels(product: ShopProduct | null = checkoutProduct.value): Promise<void> {
+  const params = shopParams.value
+  const paramsKey = shopParamsIdentity(params)
+  const productID = product?.id || ''
+  const requestId = ++channelsRequestId
+
+  if (!params || !productID) {
+    channels.value = []
+    checkoutChannel.value = ''
+    loadingChannels.value = false
+    return
+  }
+
+  loadingChannels.value = true
+  channelsError.value = ''
+  try {
+    const response = await publicApi.get<ShopChannelsResponse>('/api/shop/channels', {
+      params: { ...params, product_id: productID },
+      timeout: 10000,
+    })
+    if (requestId !== channelsRequestId || paramsKey !== shopParamsKey.value || checkoutProduct.value?.id !== productID) return
+
+    const nextChannels = Array.isArray(response.data.channels) ? response.data.channels : []
+    channels.value = nextChannels
+    if (!nextChannels.some(channel => channel.id === checkoutChannel.value)) {
+      checkoutChannel.value = nextChannels[0]?.id || ''
+    }
+  } catch {
+    if (requestId !== channelsRequestId || paramsKey !== shopParamsKey.value || checkoutProduct.value?.id !== productID) return
+    channelsError.value = '收款渠道暂时不可用，请稍后重试'
+    channels.value = []
+    checkoutChannel.value = ''
+  } finally {
+    if (requestId === channelsRequestId && paramsKey === shopParamsKey.value && checkoutProduct.value?.id === productID) loadingChannels.value = false
+  }
+}
+
+function openCheckout(product: ShopProduct): void {
+  if (!isProductCheckoutAvailable(product)) return
+  checkoutProduct.value = product
+  checkoutEmail.value = ''
+  checkoutPassword.value = ''
+  checkoutPasswordConfirm.value = ''
+  checkoutError.value = ''
+  checkoutResult.value = null
+  checkoutOrderToken.value = ''
+  showCheckoutPassword.value = false
+  channels.value = []
+  checkoutChannel.value = ''
+  checkoutOpen.value = true
+  void loadChannels(product)
+}
+
+function isProductCheckoutAvailable(product: ShopProduct): boolean {
+  return checkoutAvailable.value && product.checkout_available !== false
+}
+
+function productDisplayAmountMinor(product: ShopProduct): number | undefined {
+  if (typeof product.display_amount_minor === 'number' && Number.isSafeInteger(product.display_amount_minor) && product.display_amount_minor >= 0) {
+    return product.display_amount_minor
+  }
+  if (!Number.isFinite(product.price) || product.price < 0) return undefined
+  const fallback = Math.round(product.price * 100)
+  return Number.isSafeInteger(fallback) && fallback >= 0 ? fallback : undefined
+}
+
+function unicodeScalarLength(value: string): number {
+  return Array.from(value).length
+}
+
+function closeCheckout(): void {
+  if (checkoutSubmitting.value) return
+  stopCheckoutPolling()
+  checkoutOpen.value = false
+}
+
+async function submitCheckout(): Promise<void> {
+  const params = shopParams.value
+  if (!checkoutProduct.value || !params || checkoutSubmitting.value) return
+  if (!isProductCheckoutAvailable(checkoutProduct.value)) {
+    checkoutError.value = '商城购买功能暂未开放'
+    return
+  }
+  checkoutError.value = ''
+  const email = checkoutEmail.value.trim()
+  if (!email || !email.includes('@')) {
+    checkoutError.value = '请输入有效的邮箱地址'
+    return
+  }
+  const passwordLength = unicodeScalarLength(checkoutPassword.value)
+  if (passwordLength < 8 || passwordLength > 64) {
+    checkoutError.value = '查询密码需为 8-64 个字符'
+    return
+  }
+  if (checkoutPassword.value !== checkoutPasswordConfirm.value) {
+    checkoutError.value = '两次输入的查询密码不一致'
+    return
+  }
+  if (!checkoutChannel.value) {
+    checkoutError.value = '请选择收款渠道'
+    return
+  }
+  const paramsKey = shopParamsIdentity(params)
+  const requestId = ++checkoutSubmissionRequestId
+  const displayAmountMinor = productDisplayAmountMinor(checkoutProduct.value)
+  if (displayAmountMinor === undefined) {
+    checkoutError.value = '商品报价暂不可用，请刷新商品列表后重试'
+    return
+  }
+  checkoutSubmitting.value = true
+  try {
+    const product = checkoutProduct.value
+    const response = await publicApi.post<ShopOrderCreateResponse>('/api/shop/orders', {
+      ...params,
+      product_id: product.id,
+      buyer_email: email,
+      query_password: checkoutPassword.value,
+      payment_channel_id: checkoutChannel.value,
+      promotion_id: product.promotion_id || '',
+      display_amount_minor: displayAmountMinor,
+    }, { timeout: 15000, headers: { 'Cache-Control': 'no-store' } })
+    if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
+
+    checkoutResult.value = response.data
+    const orderToken = response.data.order_token || response.data.token || ''
+    if (orderToken) {
+      checkoutOrderToken.value = orderToken
+      saveShopOrderToken(response.data.order_no, orderToken)
+      startCheckoutPolling()
+    }
+  } catch (error: unknown) {
+    if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
+    if (responseStatus(error) === 503 && responseErrorCode(error) === 'checkout_unavailable') {
+      checkoutAvailable.value = false
+      checkoutError.value = '商城购买功能暂未开放'
+      return
+    }
+    if (responseStatus(error) === 409 && responseErrorCode(error) === 'price_changed') {
+      const productID = checkoutProduct.value?.id
+      const latestQuote = responseErrorData(error)
+      checkoutError.value = '商品价格已变化，正在刷新最新报价，请重新提交'
+      await loadProducts()
+      if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
+      const refreshedProduct = productID ? products.value.find(product => product.id === productID) : undefined
+      if (refreshedProduct) {
+        checkoutProduct.value = latestQuote
+          ? {
+              ...refreshedProduct,
+              promotion_id: latestQuote.promotion_id ?? refreshedProduct.promotion_id,
+              display_amount_minor: typeof latestQuote.display_amount_minor === 'number'
+                ? latestQuote.display_amount_minor
+                : refreshedProduct.display_amount_minor,
+              currency: latestQuote.currency ?? refreshedProduct.currency,
+              quote_expires_at: latestQuote.quote_expires_at ?? refreshedProduct.quote_expires_at,
+              checkout_available: latestQuote.checkout_available ?? refreshedProduct.checkout_available,
+              checkout_unavailable_code: latestQuote.checkout_unavailable_code ?? refreshedProduct.checkout_unavailable_code,
+            }
+          : refreshedProduct
+        checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
+        await loadChannels(checkoutProduct.value)
+      } else {
+        if (latestQuote && checkoutProduct.value) {
+          checkoutProduct.value = {
+            ...checkoutProduct.value,
+            promotion_id: latestQuote.promotion_id,
+            display_amount_minor: latestQuote.display_amount_minor,
+            currency: latestQuote.currency,
+            quote_expires_at: latestQuote.quote_expires_at,
+            checkout_available: latestQuote.checkout_available,
+            checkout_unavailable_code: latestQuote.checkout_unavailable_code,
+            price: typeof latestQuote.display_amount_minor === 'number'
+              ? latestQuote.display_amount_minor / 100
+              : checkoutProduct.value.price,
+          }
+          checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
+          await loadChannels(checkoutProduct.value)
+        } else {
+          checkoutProduct.value = null
+          checkoutError.value = '商品已下架，请重新选择商品'
+        }
+      }
+      return
+    }
+    checkoutError.value = responseErrorMessage(error, '暂时无法创建订单，请稍后重试')
+  } finally {
+    if (requestId === checkoutSubmissionRequestId) checkoutSubmitting.value = false
+  }
+}
+
+function openPayment(): void {
+  const result = checkoutResult.value
+  if (!result || !hasActiveCheckoutPaymentPresentation(result)) return
+  const payURL = result.pay_url
+  if (!payURL || !/^https:\/\//i.test(payURL)) return
+  window.open(payURL, '_blank', 'noopener,noreferrer')
+}
+
+function viewCheckoutOrder(): void {
+  if (!checkoutResult.value?.order_no) return
+  const shopKey = checkoutResult.value.shop_key || shopParams.value?.shop_key
+  if (!shopKey) return
+  stopCheckoutPolling()
+  checkoutOpen.value = false
+  void router.push(`/shop/${encodeURIComponent(shopKey)}/orders/${encodeURIComponent(checkoutResult.value.order_no)}`)
+}
+
+watch(shopParamsKey, () => {
+  resetCheckoutForShopChange()
   void loadProducts()
 }, { immediate: true })
 
-function setLight(): void {
-  runThemeTransition(() => {
-    mode.value = 'light'
-  })
+watch(checkoutOpen, isOpen => {
+  if (!isOpen) stopCheckoutPolling()
+})
+
+function handleCheckoutVisibilityChange(): void {
+  if (document.visibilityState !== 'visible' || !checkoutPollingActive || checkoutPollInFlight) return
+  if (checkoutPollTimer !== undefined) window.clearTimeout(checkoutPollTimer)
+  checkoutPollTimer = undefined
+  void refreshCheckoutOrder()
 }
 
-function setDark(): void {
-  runThemeTransition(() => {
-    mode.value = 'dark'
-  })
-}
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleCheckoutVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleCheckoutVisibilityChange)
+  stopCheckoutPolling()
+})
 </script>
 
 <template>
-  <div data-testid="shop-page" class="app-shell flex h-dvh flex-col overflow-hidden bg-background font-sans text-foreground">
-    <!-- 静态渐变背景 -->
-    <div data-testid="shop-background" class="public-entry-visual-backdrop fixed inset-0 pointer-events-none bg-gradient-to-br from-background via-background to-muted"></div>
-
-    <!-- 浮动几何图形 -->
-    <div data-testid="shop-background-shapes" class="public-entry-visual-decorations fixed inset-0 overflow-hidden pointer-events-none">
-      <div
-        v-for="shape in shapes"
-        :key="shape.id"
-        class="shop-background-shape absolute opacity-10"
-        :style="{
-          left: shape.x + '%',
-          top: shape.y + '%',
-          width: shape.size + 'px',
-          height: shape.size + 'px',
-          animation: `float ${shape.duration}s ease-in-out infinite`,
-          animationDelay: shape.delay + 's',
-          transform: `rotate(${shape.rotation}deg)`,
-        }"
-      >
-        <Hexagon class="w-full h-full text-slate-400 dark:text-white" />
-      </div>
-    </div>
-
-    <header
-      data-testid="shop-header"
-      class="app-shell-panel relative z-navigation min-h-12 shrink-0 border-b border-border bg-card backdrop-blur md:h-12"
-      :style="shopSurfaceStyle"
-    >
-      <div data-testid="shop-header-frame" class="mx-auto flex min-h-12 w-full max-w-[1320px] items-stretch px-4 md:h-full">
-        <div data-testid="shop-header-brand-zone" class="app-shell-divider flex h-12 w-12 shrink-0 items-center justify-center md:h-full">
-          <HexLMBrandMark data-testid="shop-header-logo" class="h-9 w-9 shrink-0 animate-heartbeat" />
-        </div>
-        <div data-testid="shop-header-content" class="flex min-w-0 flex-1 items-center justify-between gap-2 pl-0 pr-0 py-1.5 md:pl-0 md:py-0 md:pr-0">
-          <div data-testid="shop-header-module" class="flex min-w-0 items-center text-base font-bold tracking-tight text-foreground md:text-lg">
-            <span class="truncate">在线商城</span>
-          </div>
-          <TooltipButton v-if="mode === 'light'" label="切换到暗色模式" variant="ghost" size="icon" @click="setDark">
-            <Moon class="h-[1.2rem] w-[1.2rem]" />
-            <span class="sr-only">切换到暗色模式</span>
-          </TooltipButton>
-          <TooltipButton v-else label="切换到亮色模式" variant="ghost" size="icon" @click="setLight">
-            <Sun class="h-[1.2rem] w-[1.2rem]" />
-            <span class="sr-only">切换到亮色模式</span>
-          </TooltipButton>
-        </div>
-      </div>
-    </header>
-
-    <main data-testid="shop-content" class="custom-scrollbar relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto py-4">
+  <ShopShell content-class="flex-col py-4">
+    <template #default="{ surfaceStyle }">
       <div class="mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 flex-col gap-4 px-4">
-      <div data-testid="shop-card-top" :style="shopSurfaceStyle" class="app-shell-panel flex min-h-0 flex-[3] flex-col overflow-hidden rounded-lg border border-border">
+      <div data-testid="shop-card-top" :style="surfaceStyle" class="app-shell-panel flex min-h-0 flex-[3] flex-col overflow-hidden rounded-lg border border-border">
         <div data-testid="shop-card-top-header" class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
           <div class="flex min-w-0 items-center text-sm font-bold tracking-tight text-foreground">
             <Megaphone class="mr-2 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -317,12 +681,25 @@ function setDark(): void {
           />
         </div>
       </div>
-      <div data-testid="shop-card-bottom" :style="shopSurfaceStyle" class="app-shell-panel flex min-h-0 flex-[7] flex-col overflow-hidden rounded-lg border border-border">
-        <div data-testid="shop-card-bottom-header" class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
-          <div class="flex min-w-0 items-center text-sm font-bold tracking-tight text-foreground">
-            <ShoppingCart class="mr-2 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <span class="truncate">商品</span>
+      <div data-testid="shop-card-bottom" :style="surfaceStyle" class="app-shell-panel flex min-h-0 flex-[7] flex-col overflow-hidden rounded-lg border border-border">
+        <div data-testid="shop-card-bottom-header" class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+          <div class="flex min-w-0 items-center gap-2">
+            <div class="flex shrink-0 items-center text-sm font-bold tracking-tight text-foreground">
+              <ShoppingCart class="mr-2 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>商品</span>
+            </div>
+            <FilterTabs
+              v-model="productTypeFilter"
+              :options="productTypeOptions"
+              ariaLabel="商品类型"
+              test-id="shop-product-type-tabs"
+              option-test-id-prefix="shop-product-type"
+              class="min-w-0"
+              list-class="h-7 max-w-full overflow-x-auto rounded-md p-0.5"
+              trigger-class="h-6 shrink-0 px-2 py-0 text-[11px]"
+            />
           </div>
+          <span v-if="!loadingProducts && !productsError && !checkoutAvailable" data-testid="shop-checkout-unavailable" class="hidden shrink-0 text-xs text-muted-foreground md:block">商城购买功能暂未开放</span>
         </div>
         <div data-testid="shop-card-bottom-body" class="flex min-h-0 flex-1 items-center justify-center">
           <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
@@ -336,7 +713,7 @@ function setDark(): void {
           />
           <div v-else-if="hasProducts" data-testid="shop-products-grid" :style="productGridStyle" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
             <article
-              v-for="product in products"
+              v-for="product in visibleProducts"
               :key="product.id"
               data-testid="shop-product-card"
               class="group flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40"
@@ -370,6 +747,16 @@ function setDark(): void {
                       {{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}
                     </span>
                   </div>
+                  <Button
+                    data-testid="shop-product-buy"
+                    class="mt-3 h-8 w-full text-xs"
+                    size="sm"
+                    :disabled="loadingChannels || !isProductCheckoutAvailable(product)"
+                    @click="openCheckout(product)"
+                  >
+                    <ShoppingCart class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    {{ isProductCheckoutAvailable(product) ? '立即购买' : '暂未开放' }}
+                  </Button>
                 </div>
               </div>
             </article>
@@ -384,26 +771,87 @@ function setDark(): void {
         </div>
       </div>
       </div>
-    </main>
-  </div>
+    </template>
+  </ShopShell>
+
+  <Dialog :open="checkoutOpen" @update:open="value => value ? (checkoutOpen = true) : closeCheckout()">
+      <DialogContent
+        data-testid="shop-checkout-dialog"
+        class="max-w-[520px] max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:-translate-y-0 max-sm:rounded-t-lg max-sm:rounded-b-none sm:max-w-[560px]"
+      >
+        <DialogHeader>
+          <DialogTitle>购买商品</DialogTitle>
+          <DialogDescription>一单一件，支付后自动发放卡密。订单号和查询密码请妥善保存。</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="checkoutResult" data-testid="shop-checkout-result" class="space-y-4">
+            <div class="rounded-md border border-border bg-muted/30 p-4 text-sm">
+              <div class="flex items-center justify-between"><span class="text-muted-foreground">订单号</span><span class="font-mono">{{ checkoutResult.order_no }}</span></div>
+            <div class="mt-2 flex items-center justify-between gap-3"><span class="text-muted-foreground">支付状态</span><span class="text-right">{{ checkoutPaymentStatus }}</span></div>
+            <div v-if="checkoutResult.total_amount" class="mt-2 flex items-center justify-between"><span class="text-muted-foreground">应付金额</span><span class="font-semibold text-primary">¥{{ checkoutResult.total_amount }}</span></div>
+          </div>
+          <div v-if="checkoutPaymentPresentationAvailable" class="space-y-3">
+            <Button v-if="checkoutResult.pay_url" class="w-full" @click="openPayment">打开支付入口</Button>
+            <div v-if="checkoutResult.qr_code" data-testid="shop-checkout-payment-qr" class="rounded-md border border-border p-3 text-center text-xs text-muted-foreground">
+              <p>请使用支付应用扫描二维码完成支付</p>
+              <ShopPaymentQRCode class="mt-2" :value="checkoutResult.qr_code" />
+            </div>
+          </div>
+          <p v-else-if="checkoutResult.status === 'pending' && !pendingOrderExpired(checkoutResult)" class="text-sm text-muted-foreground">支付入口确认中，请稍后在订单结果页查看。</p>
+          <p v-if="checkoutError" data-testid="shop-checkout-result-error" class="text-sm text-destructive">{{ checkoutError }}</p>
+          <DialogFooter>
+            <Button variant="outline" @click="checkoutOpen = false">关闭</Button>
+            <Button @click="viewCheckoutOrder">查看订单</Button>
+          </DialogFooter>
+        </div>
+
+        <form v-else class="space-y-4" @submit.prevent="submitCheckout">
+          <div v-if="checkoutProduct" class="rounded-md border border-border bg-muted/30 p-3 text-sm">
+            <div class="flex items-center justify-between gap-3"><span class="truncate font-medium">{{ checkoutProduct.name }}</span><span class="shrink-0 font-semibold text-primary">{{ formatMoney(checkoutProduct.price) }}</span></div>
+            <p class="mt-1 text-xs text-muted-foreground">{{ checkoutProduct.description || '数字授权卡，支付后自动发货' }}</p>
+          </div>
+          <div class="space-y-2">
+            <Label for="shop-checkout-email">邮箱</Label>
+            <Input id="shop-checkout-email" v-model="checkoutEmail" type="email" autocomplete="email" placeholder="用于接收订单找回信息" />
+          </div>
+          <div class="space-y-2">
+            <Label for="shop-checkout-password">查询密码</Label>
+            <div class="relative">
+              <Input id="shop-checkout-password" v-model="checkoutPassword" :type="showCheckoutPassword ? 'text' : 'password'" autocomplete="new-password" placeholder="8-64 个字符" class="pr-10" />
+              <TooltipButton :label="showCheckoutPassword ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-9" type="button" @click="showCheckoutPassword = !showCheckoutPassword">
+                <EyeOff v-if="showCheckoutPassword" class="h-4 w-4" /><Eye v-else class="h-4 w-4" />
+              </TooltipButton>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <Label for="shop-checkout-password-confirm">确认查询密码</Label>
+            <Input id="shop-checkout-password-confirm" v-model="checkoutPasswordConfirm" :type="showCheckoutPassword ? 'text' : 'password'" autocomplete="new-password" placeholder="再次输入查询密码" />
+          </div>
+          <div class="space-y-2">
+            <Label for="shop-checkout-channel">收款渠道</Label>
+            <Select id="shop-checkout-channel" v-model="checkoutChannel" :disabled="loadingChannels || channels.length === 0">
+              <SelectTrigger id="shop-checkout-channel-trigger"><SelectValue :placeholder="loadingChannels ? '加载中...' : '请选择收款渠道'" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="channel in channels" :key="channel.id" :value="channel.id">{{ channel.name }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p v-if="channelsError" class="text-xs text-destructive">{{ channelsError }}</p>
+            <p v-else-if="!loadingChannels && channels.length === 0" class="text-xs text-muted-foreground">暂无可用收款渠道</p>
+          </div>
+          <p v-if="checkoutError" data-testid="shop-checkout-error" class="text-sm text-destructive">{{ checkoutError }}</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="closeCheckout">取消</Button>
+            <Button type="submit" :disabled="checkoutSubmitting || loadingChannels || channels.length === 0 || !checkoutProduct || !isProductCheckoutAvailable(checkoutProduct)">
+              <Loader2 v-if="checkoutSubmitting" class="mr-2 h-4 w-4 animate-spin" />
+              {{ checkoutSubmitting ? '提交中...' : '立即支付' }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+  </Dialog>
 </template>
 
 <style scoped>
-.custom-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: hsl(var(--muted-foreground) / 0.2) transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar { width: 3px; }
-.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.2);
-  border-radius: 2px;
-}
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.4);
-}
-
 .shop-product-visual {
   background: var(--shop-product-visual-background);
   border-right: 1px var(--shop-product-visual-border-style) var(--shop-product-visual-border);
@@ -417,44 +865,4 @@ function setDark(): void {
   }
 }
 
-.animate-heartbeat {
-  animation: heartbeat 2s ease-in-out infinite;
-  transform-origin: center;
-}
-
-@keyframes heartbeat {
-  0%, 100% { transform: scale(1); }
-  14% { transform: scale(1.15); }
-  28% { transform: scale(1); }
-  42% { transform: scale(1.1); }
-  56% { transform: scale(1); }
-}
-</style>
-
-<style>
-/* 浮动几何图形动画（全局，供模板内联 animation 引用，与登录页一致） */
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0) rotate(0deg);
-    opacity: 0.1;
-  }
-  25% {
-    transform: translateY(-20px) rotate(90deg);
-    opacity: 0.15;
-  }
-  50% {
-    transform: translateY(-10px) rotate(180deg);
-    opacity: 0.1;
-  }
-  75% {
-    transform: translateY(-30px) rotate(270deg);
-    opacity: 0.2;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shop-background-shape {
-    animation: none !important;
-  }
-}
 </style>

@@ -166,10 +166,16 @@ func (s *RefundRetryService) ProcessRefundRetries() error {
 }
 
 func (s *RefundRetryService) retryableRefunds(now, leaseExpiredAt time.Time) ([]models.Refund, error) {
+	const excludeManagedShopOrders = `NOT EXISTS (
+		SELECT 1 FROM orders
+		WHERE orders.order_id = refunds.order_id
+			AND orders.source = ?
+			AND orders.shop_contract_version > 0
+	)`
 	queries := []*gorm.DB{
-		s.db.Where("status = ? AND retry_count < max_retry", models.RefundStatusPending),
-		s.db.Where("status = ? AND next_retry_at <= ? AND retry_count < max_retry", models.RefundStatusFailed, now),
-		s.db.Where("status = ? AND updated_at <= ? AND retry_count < max_retry", models.RefundStatusProcessing, leaseExpiredAt),
+		s.db.Where("status = ? AND retry_count < max_retry", models.RefundStatusPending).Where(excludeManagedShopOrders, "shop"),
+		s.db.Where("status = ? AND next_retry_at <= ? AND retry_count < max_retry", models.RefundStatusFailed, now).Where(excludeManagedShopOrders, "shop"),
+		s.db.Where("status = ? AND updated_at <= ? AND retry_count < max_retry", models.RefundStatusProcessing, leaseExpiredAt).Where(excludeManagedShopOrders, "shop"),
 	}
 
 	refunds := make([]models.Refund, 0, len(queries)*RefundRetryBatchSize)
@@ -205,6 +211,9 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 	var claimed models.Refund
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := rejectManagedShopRefundByRefundID(tx, refundID); err != nil {
+			return err
+		}
 		result := tx.Model(&models.Refund{}).
 			Where("refund_id = ? AND retry_count < max_retry AND (status = ? OR (status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
 				refundID, models.RefundStatusPending, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt).
@@ -238,6 +247,9 @@ func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 	var order models.Order
 	if err := s.db.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 		return s.handleRefundFailure(refund, fmt.Errorf("order not found: %w", err))
+	}
+	if isManagedShopOrder(&order) {
+		return ErrShopOrderStateManaged
 	}
 
 	// 获取支付渠道配置
@@ -292,6 +304,12 @@ func (s *RefundRetryService) retryRefund(refund *models.Refund) error {
 
 // handleRefundFailure 处理退款失败
 func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err error) error {
+	if refund == nil {
+		return gorm.ErrRecordNotFound
+	}
+	if guardErr := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); guardErr != nil {
+		return guardErr
+	}
 	refund.Status = models.RefundStatusFailed
 	refund.RefundOrderKey = nil
 	refund.LastError = err.Error()
@@ -320,6 +338,12 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 
 // handleRefundSuccess 处理退款成功
 func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *payment.RefundResponse) error {
+	if refund == nil {
+		return gorm.ErrRecordNotFound
+	}
+	if guardErr := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); guardErr != nil {
+		return guardErr
+	}
 	current, err := s.loadRefundForSuccess(refund.RefundID)
 	if err != nil {
 		return err
@@ -532,6 +556,9 @@ func (s *RefundRetryService) createRefundRequestInTransaction(tx *gorm.DB, order
 	if err != nil {
 		return nil, err
 	}
+	if isManagedShopOrder(order) {
+		return nil, ErrShopOrderStateManaged
+	}
 	amount, err = validateRefundRequest(tx, order, amount)
 	if err != nil {
 		return nil, err
@@ -658,6 +685,9 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 		refund, order, err := loadManualReconciliationContext(tx, orderID, refundID)
 		if err != nil {
 			return err
+		}
+		if isManagedShopOrder(order) {
+			return ErrShopOrderStateManaged
 		}
 		settled, err := resolveSettledManualRefund(refund, externalReference)
 		if err != nil {
@@ -849,6 +879,9 @@ func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	if err := s.db.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
 		return err
 	}
+	if err := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); err != nil {
+		return err
+	}
 
 	if refund.Status == models.RefundStatusSuccess {
 		return fmt.Errorf("refund already completed")
@@ -875,12 +908,40 @@ func CancelRefund(refundID, reason string) error {
 
 // CancelRefund 取消退款。
 func (s *RefundRetryService) CancelRefund(refundID, reason string) error {
-	return s.db.Model(&models.Refund{}).
-		Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
-		Updates(map[string]interface{}{
-			"status":           models.RefundStatusCancelled,
-			"refund_order_key": nil,
-			"last_error":       reason,
-			"next_retry_at":    nil,
-		}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := rejectManagedShopRefundByRefundID(tx, refundID); err != nil {
+			return err
+		}
+		return tx.Model(&models.Refund{}).
+			Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
+			Updates(map[string]interface{}{
+				"status":           models.RefundStatusCancelled,
+				"refund_order_key": nil,
+				"last_error":       reason,
+				"next_retry_at":    nil,
+			}).Error
+	})
+}
+
+func rejectManagedShopRefundByRefundID(db *gorm.DB, refundID string) error {
+	var refund models.Refund
+	if err := db.Select("order_id").Where(refundIDPredicate, refundID).First(&refund).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return rejectManagedShopRefundByOrderID(db, refund.OrderID)
+}
+
+func rejectManagedShopRefundByOrderID(db *gorm.DB, orderID string) error {
+	var order models.Order
+	if err := db.Select("order_id", "source", "shop_contract_version").Where(refundOrderIDPredicate, orderID).First(&order).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if isManagedShopOrder(&order) {
+		return ErrShopOrderStateManaged
+	}
+	return nil
 }

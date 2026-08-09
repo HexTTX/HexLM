@@ -1,8 +1,11 @@
 package services
 
 import (
+	"context"
 	"encoding/base64"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,6 +114,38 @@ func TestShopOrderSecurityPersistsProtectedEmailAndRotatesSessions(t *testing.T)
 	require.ErrorIs(t, err, ErrShopOrderSessionInvalid)
 }
 
+func TestShopOrderSessionLastUsedTouchIsThrottled(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID: "shop-order-session-touch", AppID: "shop-app-session-touch",
+		BuyerEmail: "buyer@example.com", QueryPassword: "QueryPass123",
+	})
+	require.NoError(t, err)
+	session, token, err := service.IssueOrderSession("shop-order-session-touch", "shop-app-session-touch", now, time.Hour)
+	require.NoError(t, err)
+
+	_, err = service.ValidateOrderSession(session.OrderID, token, now)
+	require.NoError(t, err)
+	var firstTouch models.ShopOrderSession
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&firstTouch).Error)
+	require.NotNil(t, firstTouch.LastUsedAt)
+
+	_, err = service.ValidateOrderSession(session.OrderID, token, now.Add(ShopOrderSessionTouchInterval/2))
+	require.NoError(t, err)
+	var throttledTouch models.ShopOrderSession
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&throttledTouch).Error)
+	require.WithinDuration(t, *firstTouch.LastUsedAt, *throttledTouch.LastUsedAt, time.Millisecond)
+
+	lastTouch := now.Add(ShopOrderSessionTouchInterval + time.Second)
+	_, err = service.ValidateOrderSession(session.OrderID, token, lastTouch)
+	require.NoError(t, err)
+	var refreshedTouch models.ShopOrderSession
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&refreshedTouch).Error)
+	require.WithinDuration(t, lastTouch, *refreshedTouch.LastUsedAt, time.Millisecond)
+}
+
 func TestShopOrderRecoveryInvalidatesOldGenerationAndLocksAfterFailures(t *testing.T) {
 	db := setupShopOrderSecurityTestDB(t)
 	service := NewShopOrderSecurityService(db)
@@ -181,4 +216,110 @@ func TestShopOrderRecoverySendLimitResetsAfterWindow(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, access)
 	require.Equal(t, 1, access.RecoveryCodeSendCount)
+}
+
+func TestShopOrderPasswordFailureKeyUsesOpaqueDomainSeparatedDigests(t *testing.T) {
+	setupShopOrderSecurityTestDB(t)
+	orderID := "raw-order-identifier"
+	sourceIP := "203.0.113.42"
+	key, err := shopOrderPasswordFailureKey(sourceIP, orderID)
+	require.NoError(t, err)
+	require.NotContains(t, key, orderID)
+	require.NotContains(t, key, sourceIP)
+
+	otherIPKey, err := shopOrderPasswordFailureKey("203.0.113.43", orderID)
+	require.NoError(t, err)
+	require.NotEqual(t, key, otherIPKey)
+	otherOrderKey, err := shopOrderPasswordFailureKey(sourceIP, "another-order")
+	require.NoError(t, err)
+	require.NotEqual(t, key, otherOrderKey)
+}
+
+func TestShopOrderPasswordFailureLimitCoversUnknownOrdersAndSeparatesSources(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	service.passwordFailureStore = newShopOrderPasswordFailureStore(16)
+	now := time.Now().UTC().Truncate(time.Second)
+	orderID := "missing-order-for-password-limit"
+	sourceIP := "203.0.113.50"
+
+	for attempt := 0; attempt < ShopOrderPasswordMaxFailures; attempt++ {
+		_, err := service.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "WrongPass123", sourceIP, now.Add(time.Duration(attempt)*time.Second))
+		if attempt == ShopOrderPasswordMaxFailures-1 {
+			require.ErrorIs(t, err, ErrShopQueryPasswordRateLimited)
+		} else {
+			require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+		}
+	}
+
+	// A locked bucket rejects both the same unknown order and a correct-looking
+	// password without revealing whether the order exists.
+	_, err := service.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "AnotherPass123", sourceIP, now.Add(6*time.Second))
+	require.ErrorIs(t, err, ErrShopQueryPasswordRateLimited)
+
+	// The same source may still query a different order, and another source may
+	// still query this order.
+	_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), "different-missing-order", "WrongPass123", sourceIP, now.Add(7*time.Second))
+	require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+	_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "WrongPass123", "203.0.113.51", now.Add(8*time.Second))
+	require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+
+	// Cooldown expiry starts a fresh streak.
+	_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "WrongPass123", sourceIP, now.Add(ShopOrderPasswordCooldown+5*time.Second))
+	require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+}
+
+func TestShopOrderPasswordSuccessClearsFailureStreak(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	service.passwordFailureStore = newShopOrderPasswordFailureStore(16)
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID:       "known-order-password-limit",
+		AppID:         "known-order-password-app",
+		BuyerEmail:    "buyer@example.com",
+		QueryPassword: "test-password",
+	})
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Second)
+	sourceIP := "198.51.100.20"
+
+	for attempt := 0; attempt < ShopOrderPasswordMaxFailures-1; attempt++ {
+		_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), "known-order-password-limit", "WrongPass123", sourceIP, now.Add(time.Duration(attempt)*time.Second))
+		require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+	}
+	access, err := service.VerifyOrderPasswordFromIPAtContext(context.Background(), "known-order-password-limit", "test-password", sourceIP, now.Add(4*time.Second))
+	require.NoError(t, err)
+	require.NotNil(t, access)
+
+	// Four new failures must remain below the threshold, proving the success
+	// removed the previous four-failure streak.
+	for attempt := 0; attempt < ShopOrderPasswordMaxFailures-1; attempt++ {
+		_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), "known-order-password-limit", "WrongPass123", sourceIP, now.Add(5*time.Second+time.Duration(attempt)*time.Second))
+		require.ErrorIs(t, err, ErrShopQueryPasswordInvalid)
+	}
+	_, err = service.VerifyOrderPasswordFromIPAtContext(context.Background(), "known-order-password-limit", "WrongPass123", sourceIP, now.Add(9*time.Second))
+	require.ErrorIs(t, err, ErrShopQueryPasswordRateLimited)
+}
+
+func TestShopOrderPasswordFailureStoreIsBoundedAndConcurrent(t *testing.T) {
+	setupShopOrderSecurityTestDB(t)
+	store := newShopOrderPasswordFailureStore(8)
+	now := time.Now().UTC().Truncate(time.Second)
+	const workers = 64
+	var waitGroup sync.WaitGroup
+	waitGroup.Add(workers)
+	for worker := 0; worker < workers; worker++ {
+		go func(worker int) {
+			defer waitGroup.Done()
+			for attempt := 0; attempt < 4; attempt++ {
+				store.recordFailure(fmt.Sprintf("opaque-key-%d", worker%32), now.Add(time.Duration(attempt)*time.Millisecond))
+			}
+		}(worker)
+	}
+	waitGroup.Wait()
+
+	store.mu.Lock()
+	entryCount := len(store.entries)
+	store.mu.Unlock()
+	require.LessOrEqual(t, entryCount, 8)
 }

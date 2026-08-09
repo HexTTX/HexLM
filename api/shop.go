@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,30 +24,37 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // ========== 公开 API（销售页面使用）==========
 
 // ShopProductResponse 销售页面商品响应
 type ShopProductResponse struct {
-	ProductID         string  `json:"id"`
-	Name              string  `json:"name"`
-	Description       string  `json:"description"`
-	Type              string  `json:"type"`
-	Price             float64 `json:"price"`
-	OriginalPrice     float64 `json:"original_price"`
-	TimeValue         int     `json:"time_value"`
-	PointsValue       int     `json:"points_value"`
-	IsPermanent       bool    `json:"is_permanent"`
-	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
-	CardUsageType     string  `json:"card_usage_type"`
-	UnbindQuota       int     `json:"unbind_quota"`
-	Stock             int     `json:"stock"`
-	Sold              int     `json:"sold"`
-	SortOrder         int     `json:"sort_order"`
-	LimitPerUser      int     `json:"limit_per_user"`
-	HasDiscount       bool    `json:"has_discount"`
-	DiscountRate      float64 `json:"discount_rate"` // 折扣比例 (0-1)
+	ProductID               string  `json:"id"`
+	Name                    string  `json:"name"`
+	Description             string  `json:"description"`
+	Type                    string  `json:"type"`
+	Price                   float64 `json:"price"`
+	OriginalPrice           float64 `json:"original_price"`
+	TimeValue               int     `json:"time_value"`
+	PointsValue             int     `json:"points_value"`
+	IsPermanent             bool    `json:"is_permanent"`
+	IsUnlimitedPoints       bool    `json:"is_unlimited_points"`
+	CardUsageType           string  `json:"card_usage_type"`
+	UnbindQuota             int     `json:"unbind_quota"`
+	Stock                   int     `json:"stock"`
+	Sold                    int     `json:"sold"`
+	SortOrder               int     `json:"sort_order"`
+	LimitPerUser            int     `json:"limit_per_user"`
+	HasDiscount             bool    `json:"has_discount"`
+	DiscountRate            float64 `json:"discount_rate"` // 折扣比例 (0-1)
+	PromotionID             string  `json:"promotion_id"`
+	DisplayAmountMinor      int64   `json:"display_amount_minor"`
+	Currency                string  `json:"currency"`
+	QuoteExpiresAt          string  `json:"quote_expires_at"`
+	CheckoutAvailable       bool    `json:"checkout_available"`
+	CheckoutUnavailableCode string  `json:"checkout_unavailable_code,omitempty"`
 }
 
 // ShopChannelResponse 销售页面支付渠道响应
@@ -77,33 +86,134 @@ type ShopPromotionResponse struct {
 
 // CreateShopOrderRequest 创建销售订单请求
 type CreateShopOrderRequest struct {
-	AppID       string `json:"app_id"`
-	ShopKey     string `json:"shop_key"`
-	ProductID   string `json:"product_id" binding:"required"`
-	PaymentCode string `json:"payment_code" binding:"required"`
-	Username    string `json:"username"`     // 用户名（可选）
-	PromotionID string `json:"promotion_id"` // 优惠活动ID（可选）
-	ReturnURL   string `json:"return_url"`   // 支付完成后跳转URL
-	ClientIP    string `json:"client_ip"`    // 客户端IP
+	AppID              string `json:"app_id"`
+	ShopKey            string `json:"shop_key"`
+	ProductID          string `json:"product_id" binding:"required"`
+	PaymentChannelID   string `json:"payment_channel_id"`
+	BuyerEmail         string `json:"buyer_email"`
+	QueryPassword      string `json:"query_password"`
+	PromotionID        string `json:"promotion_id"` // 优惠活动ID（可选）
+	DisplayAmountMinor int64  `json:"display_amount_minor"`
 }
 
 // CreateShopOrderResponse 创建销售订单响应
 type CreateShopOrderResponse struct {
-	OrderNo           string `json:"order_no"`
-	TotalAmount       string `json:"total_amount"`
-	Currency          string `json:"currency"`
-	AmountMinor       int64  `json:"amount_minor"`
-	PaymentInitStatus string `json:"payment_init_status"`
-	PayURL            string `json:"pay_url"`   // H5支付跳转URL
-	QRCode            string `json:"qr_code"`   // Native支付二维码
-	ExpireAt          string `json:"expire_at"` // 过期时间
+	OrderNo             string `json:"order_no"`
+	ShopKey             string `json:"shop_key"`
+	OrderToken          string `json:"order_token"`
+	OrderTokenExpiresAt string `json:"order_token_expires_at"`
+	Status              string `json:"status"`
+	TotalAmount         string `json:"total_amount"`
+	Currency            string `json:"currency"`
+	TotalAmountMinor    int64  `json:"total_amount_minor"`
+	PaymentInitStatus   string `json:"payment_init_status"`
+	PayURL              string `json:"pay_url"`    // H5支付跳转URL
+	QRCode              string `json:"qr_code"`    // Native支付二维码
+	ExpiresAt           string `json:"expires_at"` // 过期时间
+}
+
+// The release gate is deliberately process-internal. It remains disabled
+// until the full payment, fulfillment and refund path is released together.
+var guestCardCheckoutV1Enabled = false
+var shopPaymentInitiator = initiatePayment
+var shopCheckoutRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+	Enabled: true, Algorithm: "token_bucket", Capacity: 100, Rate: 100,
+})
+
+const maxShopCheckoutRequestBytes int64 = 16 << 10
+const shopCheckoutOrderCreateAttempts = 5
+
+var (
+	errShopCheckoutRateLimited            = errors.New("shop checkout rate limit exceeded")
+	errShopCheckoutRateLimiterUnavailable = errors.New("shop checkout rate limiter unavailable")
+)
+
+type shopCheckoutRatePolicy struct {
+	Dimension     string
+	RateInterval  time.Duration
+	RateBurst     int
+	DailyInterval time.Duration
+	DailyBurst    int
+}
+
+var shopCheckoutRatePolicies = []shopCheckoutRatePolicy{
+	{Dimension: "ip", RateInterval: 6 * time.Second, RateBurst: 10, DailyInterval: 24 * time.Hour / 30, DailyBurst: 30},
+	{Dimension: "app", RateInterval: 500 * time.Millisecond, RateBurst: 60, DailyInterval: 24 * time.Hour / 2000, DailyBurst: 2000},
+	{Dimension: "product", RateInterval: time.Second, RateBurst: 30, DailyInterval: 24 * time.Hour / 500, DailyBurst: 500},
+	{Dimension: "email", RateInterval: 20 * time.Second, RateBurst: 3, DailyInterval: 24 * time.Hour / 10, DailyBurst: 10},
+}
+
+func enforceShopCheckoutRateLimits(ctx context.Context, sourceIP, appID, productID, emailDigest string) error {
+	return enforceShopCheckoutRateLimitsWithPolicies(ctx, sourceIP, appID, productID, emailDigest, shopCheckoutRatePolicies)
+}
+
+func enforceShopCheckoutRateLimitsWithPolicies(ctx context.Context, sourceIP, appID, productID, emailDigest string, policies []shopCheckoutRatePolicy) error {
+	if shopCheckoutRateLimiter == nil {
+		return errShopCheckoutRateLimiterUnavailable
+	}
+	dimensionValues := map[string]string{
+		"ip": sourceIP, "app": appID, "product": productID, "email": emailDigest,
+	}
+	for _, policy := range policies {
+		value := strings.TrimSpace(dimensionValues[policy.Dimension])
+		if value == "" || policy.RateInterval <= 0 || policy.RateBurst <= 0 || policy.DailyInterval <= 0 || policy.DailyBurst <= 0 {
+			return errShopCheckoutRateLimiterUnavailable
+		}
+		for _, window := range []struct {
+			name     string
+			interval time.Duration
+			burst    int
+		}{
+			{name: "rate", interval: policy.RateInterval, burst: policy.RateBurst},
+			{name: "day", interval: policy.DailyInterval, burst: policy.DailyBurst},
+		} {
+			key := fmt.Sprintf("shop-checkout:%s:%s:%s", policy.Dimension, window.name, value)
+			allowed, err := shopCheckoutRateLimiter.AllowWithLimit(ctx, key, window.interval, window.burst)
+			if err != nil {
+				return errShopCheckoutRateLimiterUnavailable
+			}
+			if !allowed {
+				return errShopCheckoutRateLimited
+			}
+		}
+	}
+	return nil
+}
+
+func bindCreateShopOrderRequest(c *gin.Context) (CreateShopOrderRequest, error) {
+	var request CreateShopOrderRequest
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxShopCheckoutRequestBytes))
+	if err != nil {
+		return request, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
+		if err == nil {
+			err = errors.New("shop checkout payload must be an object")
+		}
+		return request, err
+	}
+	for field := range raw {
+		switch strings.ToLower(strings.TrimSpace(field)) {
+		case "payment_code", "username", "return_url", "client_ip", "source", "shop_contract_version", "quantity":
+			return request, fmt.Errorf("unsupported checkout field: %s", field)
+		}
+	}
+	if err := json.Unmarshal(body, &request); err != nil {
+		return request, err
+	}
+	if strings.TrimSpace(request.ProductID) == "" {
+		return request, errors.New("product_id is required")
+	}
+	return request, nil
 }
 
 // ShopPrecheckResponse 销售页面预检响应
 type ShopPrecheckResponse struct {
-	Exists        bool `json:"exists"`
-	Active        bool `json:"active"`
-	MarketEnabled bool `json:"market_enabled"`
+	Exists            bool `json:"exists"`
+	Active            bool `json:"active"`
+	MarketEnabled     bool `json:"market_enabled"`
+	CheckoutAvailable bool `json:"checkout_available"`
 }
 
 func getShopAccessibleAppByRef(shopKey, appID string) (*models.App, int, gin.H) {
@@ -142,9 +252,10 @@ func GetShopPrecheck(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, ShopPrecheckResponse{
-		Exists:        true,
-		Active:        app.Status == "active",
-		MarketEnabled: app.MarketEnabled,
+		Exists:            true,
+		Active:            app.Status == "active",
+		MarketEnabled:     app.MarketEnabled,
+		CheckoutAvailable: guestCardCheckoutV1Enabled,
 	})
 }
 
@@ -164,80 +275,61 @@ func GetShopProducts(c *gin.Context) {
 		return
 	}
 
-	// 获取优惠活动
-	now := time.Now()
-	promotions, _ := shopService.ListActivePromotions(app.AppID, now)
-	promotionMap := buildShopPromotionMap(products, promotions)
 	var response []ShopProductResponse
 	for _, p := range products {
-		promo, hasPromo := promotionMap[p.ProductID]
-		response = append(response, buildShopProductResponse(p, promo, hasPromo))
+		quote, err := shopService.QuoteGuestCheckout(&p, time.Now().UTC())
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "计算商品报价失败"})
+			return
+		}
+		if !guestCardCheckoutV1Enabled {
+			quote.CheckoutAvailable = false
+			quote.UnavailableCode = "checkout_unavailable"
+		}
+		response = append(response, buildShopProductResponse(p, quote))
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"products": response,
-		"app_name": app.Name,
-		"app_icon": app.Icon,
-		"total":    len(response),
+		"products":           response,
+		"app_name":           app.Name,
+		"app_icon":           app.Icon,
+		"total":              len(response),
+		"checkout_available": guestCardCheckoutV1Enabled,
 	})
 }
 
-func buildShopPromotionMap(products []models.Product, promotions []models.Promotion) map[string]models.Promotion {
-	promotionMap := make(map[string]models.Promotion)
-	for _, promotion := range promotions {
-		if promotion.ApplyToProducts == "" || promotion.ApplyToProducts == "all" {
-			for _, product := range products {
-				promotionMap[product.ProductID] = promotion
-			}
-			continue
-		}
-
-		var productIDs []string
-		if err := json.Unmarshal([]byte(promotion.ApplyToProducts), &productIDs); err != nil {
-			kit.Logger.Warn("跳过格式错误的促销商品范围",
-				zap.String("promotion_id", promotion.ChannelID),
-				zap.Error(err),
-			)
-			continue
-		}
-		for _, productID := range productIDs {
-			promotionMap[productID] = promotion
-		}
-	}
-	return promotionMap
-}
-
-func buildShopProductResponse(product models.Product, promotion models.Promotion, hasPromotion bool) ShopProductResponse {
+func buildShopProductResponse(product models.Product, quote services.ShopGuestQuote) ShopProductResponse {
 	item := ShopProductResponse{
-		ProductID:         product.ProductID,
-		Name:              product.Name,
-		Description:       product.Description,
-		Type:              product.Type,
-		Price:             product.Price,
-		OriginalPrice:     product.OriginalPrice,
-		TimeValue:         product.TimeValue,
-		PointsValue:       product.PointsValue,
-		IsPermanent:       product.IsPermanent,
-		IsUnlimitedPoints: product.IsUnlimitedPoints,
-		CardUsageType:     product.CardUsageType,
-		UnbindQuota:       product.UnbindQuota,
-		Stock:             product.Stock,
-		Sold:              product.Sold,
-		SortOrder:         product.SortOrder,
-		LimitPerUser:      product.LimitPerUser,
+		ProductID:               product.ProductID,
+		Name:                    product.Name,
+		Description:             product.Description,
+		Type:                    product.Type,
+		Price:                   product.Price,
+		OriginalPrice:           product.OriginalPrice,
+		TimeValue:               product.TimeValue,
+		PointsValue:             product.PointsValue,
+		IsPermanent:             product.IsPermanent,
+		IsUnlimitedPoints:       product.IsUnlimitedPoints,
+		CardUsageType:           product.CardUsageType,
+		UnbindQuota:             product.UnbindQuota,
+		Stock:                   product.Stock,
+		Sold:                    product.Sold,
+		SortOrder:               product.SortOrder,
+		LimitPerUser:            product.LimitPerUser,
+		PromotionID:             quote.PromotionID,
+		DisplayAmountMinor:      quote.AmountMinor,
+		Currency:                quote.Currency,
+		QuoteExpiresAt:          quote.ExpiresAt.UTC().Format(time.RFC3339),
+		CheckoutAvailable:       quote.CheckoutAvailable,
+		CheckoutUnavailableCode: quote.UnavailableCode,
 	}
-	if !hasPromotion {
-		return item
-	}
-
-	discountAmount := promotionDiscountAmount(product.Price, promotion)
-	if discountAmount <= 0 {
+	item.Price = quote.Amount
+	if quote.PromotionID == "" || quote.Amount >= product.Price {
 		return item
 	}
 	item.HasDiscount = true
-	item.Price = product.Price - discountAmount
 	if product.Price > 0 {
-		item.DiscountRate = discountAmount / product.Price
+		item.DiscountRate = (product.Price - quote.Amount) / product.Price
 	}
 	return item
 }
@@ -250,9 +342,29 @@ func GetShopChannels(c *gin.Context) {
 		return
 	}
 
-	// 获取应用所属管理员的可用支付渠道
+	productID := strings.TrimSpace(c.Query("product_id"))
+	if productID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少商品参数"})
+		return
+	}
+
+	// The product ID is resolved server-side so a client cannot make an
+	// otherwise inapplicable channel appear by submitting a lower amount.
 	shopService := serviceProvider().Shop()
-	channels, err := shopService.ListActivePaymentChannels(app.UserID)
+	product, err := shopService.GetActiveProduct(productID, app.AppID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
+		return
+	}
+	quote, err := shopService.QuoteGuestCheckout(product, time.Now().UTC())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "计算商品报价失败"})
+		return
+	}
+	channels := []models.PaymentChannel{}
+	if quote.CheckoutAvailable {
+		channels, err = shopService.ListApplicablePublicShopPaymentChannels(app.UserID, quote.AmountMinor)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取支付渠道失败"})
 		return
@@ -261,11 +373,6 @@ func GetShopChannels(c *gin.Context) {
 	// 过滤健康的渠道
 	var response []ShopChannelResponse
 	for _, ch := range channels {
-		// 只返回健康的渠道
-		if ch.HealthStatus != "healthy" && ch.HealthStatus != "" {
-			continue
-		}
-
 		response = append(response, ShopChannelResponse{
 			ID:           ch.ID,
 			Name:         ch.Name,
@@ -325,9 +432,27 @@ func GetShopPromotions(c *gin.Context) {
 
 // CreateShopOrder 创建销售订单
 func CreateShopOrder(c *gin.Context) {
-	var req CreateShopOrderRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	req, err := bindCreateShopOrderRequest(c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if !guestCardCheckoutV1Enabled {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "商城购买功能暂未开放", "code": "checkout_unavailable"})
+		return
+	}
+	normalizedEmail, err := kit.NormalizeShopBuyerEmail(req.BuyerEmail)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "邮箱格式无效"})
+		return
+	}
+	if err := services.ValidateShopQueryPassword(req.QueryPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "查询密码长度应为8-64个字符"})
+		return
+	}
+	paymentChannelID := strings.TrimSpace(req.PaymentChannelID)
+	if paymentChannelID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择收款渠道"})
 		return
 	}
 
@@ -355,30 +480,38 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 
-	finalAmount := product.Price
-	if req.PromotionID != "" {
-		finalAmount, err = shopService.QuotePromotionCheckout(&models.Order{
-			AppID:     app.AppID,
-			ProductID: req.ProductID,
-			Username:  req.Username,
-		}, req.PromotionID, time.Now())
-		if err != nil {
-			if isProductCardContractError(err) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "商品或优惠活动的制卡配置无效"})
-				return
-			}
-			if writeShopPromotionCheckoutError(c, err) {
-				return
-			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "校验优惠活动失败"})
-			return
-		}
+	quote, err := shopService.QuoteGuestCheckout(product, time.Now().UTC())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "计算商品报价失败"})
+		return
 	}
+	if !quote.CheckoutAvailable {
+		writeShopQuoteUnavailable(c, quote)
+		return
+	}
+	if strings.TrimSpace(req.PromotionID) != quote.PromotionID || req.DisplayAmountMinor != quote.AmountMinor {
+		writeShopQuoteChanged(c, quote)
+		return
+	}
+	finalAmount := quote.Amount
 
 	// 获取支付渠道
-	channel, err := shopService.GetActivePaymentChannel(req.PaymentCode, app.UserID)
+	channel, err := shopService.GetPublicShopPaymentChannel(paymentChannelID, app.UserID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "支付渠道不可用"})
+		return
+	}
+	emailDigest, err := kit.ShopDomainDigest(normalizedEmail, "buyer-email")
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
+		return
+	}
+	if err := enforceShopCheckoutRateLimits(c.Request.Context(), c.ClientIP(), app.AppID, product.ProductID, emailDigest); err != nil {
+		if errors.Is(err, errShopCheckoutRateLimited) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "下单请求过于频繁，请稍后重试", "code": "checkout_rate_limited"})
+			return
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
 		return
 	}
 
@@ -387,48 +520,94 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "支付回调地址未配置"})
 		return
 	}
-
-	// 创建订单
-	channelID := channel.ID
-	order := models.Order{
-		AppID:             app.AppID,
-		UserID:            "",
-		Username:          req.Username,
-		ProductID:         product.ProductID,
-		ProductName:       product.Name,
-		ProductType:       product.Type,
-		TimeValue:         product.TimeValue,
-		PointsValue:       product.PointsValue,
-		IsPermanent:       product.IsPermanent,
-		IsUnlimitedPoints: product.IsUnlimitedPoints,
-		CardUsageType:     product.CardUsageType,
-		UnbindQuota:       product.UnbindQuota,
-		Quantity:          1,
-		UnitPrice:         product.Price,
-		TotalAmount:       finalAmount,
-		PaymentMethod:     channel.Code,
-		PaymentChannelID:  &channelID,
-		Status:            models.OrderStatusPending,
-		Source:            "shop",
-		IP:                c.ClientIP(),
+	shopKey, err := shopReturnKey(app, req.ShopKey)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商城入口未配置"})
+		return
 	}
-	if err := services.PrepareShopPaymentOrder(&order, channel, time.Now().UTC()); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
+	// Validate the trusted public base and host before reserving stock or
+	// creating credentials. The final URL is rebuilt after the order number is
+	// assigned.
+	if _, err := shopPaymentReturnURL(c, shopKey, "pending"); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "支付回跳地址未配置"})
 		return
 	}
 
-	if req.PromotionID != "" {
-		err = shopService.CreateOrderAndReserveProductWithPromotion(&order, req.PromotionID, time.Now(), channel)
-	} else {
-		err = shopService.CreateOrderAndReserveProduct(&order, product, channel)
+	// 创建订单。订单号参与可信回跳地址和不可变渠道快照；发生唯一
+	// 冲突时必须整笔重建，不能让 service 只替换数据库中的订单号。
+	channelID := channel.ID
+	accessInput := services.ShopOrderAccessInput{AppID: app.AppID, BuyerEmail: normalizedEmail, QueryPassword: req.QueryPassword}
+	var order models.Order
+	var returnURL string
+	var executionChannel *models.PaymentChannel
+	for attempt := 0; attempt < shopCheckoutOrderCreateAttempts; attempt++ {
+		order = models.Order{
+			OrderNo:           models.GenerateOrderNo(),
+			AppID:             app.AppID,
+			UserID:            "",
+			Username:          "",
+			ProductID:         product.ProductID,
+			ProductName:       product.Name,
+			ProductType:       product.Type,
+			TimeValue:         product.TimeValue,
+			PointsValue:       product.PointsValue,
+			IsPermanent:       product.IsPermanent,
+			IsUnlimitedPoints: product.IsUnlimitedPoints,
+			CardUsageType:     product.CardUsageType,
+			UnbindQuota:       product.UnbindQuota,
+			Quantity:          1,
+			UnitPrice:         product.Price,
+			TotalAmount:       finalAmount,
+			TotalAmountMinor:  quote.AmountMinor,
+			Currency:          quote.Currency,
+			PaymentMethod:     channel.Code,
+			PaymentChannelID:  &channelID,
+			Status:            models.OrderStatusPending,
+			Source:            "shop",
+			IP:                c.ClientIP(),
+		}
+		returnURL, err = shopPaymentReturnURL(c, shopKey, order.OrderNo)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "支付回跳地址未配置"})
+			return
+		}
+		executionChannel, err = shopPaymentExecutionChannel(channel, notifyURLBase, returnURL)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "支付渠道配置无效"})
+			return
+		}
+		if err = services.PrepareShopPaymentOrder(&order, executionChannel, time.Now().UTC()); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单失败"})
+			return
+		}
+
+		err = shopService.CreateGuestOrderAndReserveProduct(&order, product, quote, accessInput, time.Now().UTC(), channel)
+		if !errors.Is(err, services.ErrShopOrderNoConflict) {
+			break
+		}
 	}
 	if err != nil {
+		if errors.Is(err, services.ErrShopQuoteChanged) {
+			latestProduct, latestErr := shopService.GetActiveProduct(req.ProductID, app.AppID)
+			if latestErr == nil {
+				if latestQuote, quoteErr := shopService.QuoteGuestCheckout(latestProduct, time.Now().UTC()); quoteErr == nil {
+					writeShopQuoteChanged(c, latestQuote)
+					return
+				}
+			}
+			c.JSON(http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"})
+			return
+		}
 		if errors.Is(err, services.ErrShopProductSoldOut) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "商品已售罄"})
 			return
 		}
 		if errors.Is(err, services.ErrShopProductBuyerRequired) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "限购商品需要提供用户名"})
+			return
+		}
+		if errors.Is(err, services.ErrShopAppUnavailable) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商城状态已变化，请刷新后重试", "code": "checkout_unavailable"})
 			return
 		}
 		if errors.Is(err, services.ErrShopProductPurchaseLimit) {
@@ -449,9 +628,17 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 	finalAmount = order.TotalAmount
-
+	security := services.NewShopOrderSecurityService(serviceProvider().DB())
+	session, orderToken, err := security.IssueOrderSession(order.OrderID, order.AppID, time.Now().UTC(), services.ShopOrderSessionTTL)
+	if err != nil {
+		if cancelErr := shopService.CancelPendingOrderAndReleaseReservationsWithReason(&order, "payment_init_failed"); cancelErr != nil && kit.Logger != nil {
+			kit.Logger.Error("shop order access session failure left cancellation pending", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(cancelErr))
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单访问凭据失败"})
+		return
+	}
 	// 发起支付
-	paymentResponse, err := initiatePayment(&order, channel, notifyURLBase, req.ReturnURL)
+	paymentResponse, err := shopPaymentInitiator(&order, executionChannel, notifyURLBase, returnURL)
 	if err != nil {
 		fields := append(kit.LogRequestFields(c, order.OrderNo),
 			zap.String(kit.LogFieldAppID, app.AppID),
@@ -465,44 +652,163 @@ func CreateShopOrder(c *gin.Context) {
 			kit.Logger.Error("shop order payment initiation failed", fields...)
 		}
 		if isDefinitiveShopPaymentInitError(err) {
-			_ = services.MarkShopPaymentInitializationFailed(serviceProvider().DB(), order.OrderID, err, time.Now().UTC())
-			if releaseErr := shopService.CancelPendingOrderAndReleaseReservations(&order); releaseErr != nil && kit.Logger != nil {
-				kit.Logger.Warn("shop order reservation release failed", zap.String(kit.LogFieldAppID, app.AppID), zap.String(kit.LogFieldProductID, product.ProductID), zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(releaseErr))
+			releaseErr := shopService.CancelPendingOrderAndReleaseReservationsWithReason(&order, "payment_init_failed")
+			if releaseErr != nil {
+				if kit.Logger != nil {
+					kit.Logger.Warn("shop order reservation release failed", zap.String(kit.LogFieldAppID, app.AppID), zap.String(kit.LogFieldProductID, product.ProductID), zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(releaseErr))
+				}
+				// A failed cancellation transaction leaves the durable order and
+				// reservations pending. Do not report a terminal failure that the
+				// database cannot substantiate; route it through reconciliation.
+				if stateErr := services.MarkShopPaymentInitializationUnknown(serviceProvider().DB(), order.OrderID, releaseErr, time.Now().UTC()); stateErr != nil && kit.Logger != nil {
+					kit.Logger.Warn("shop order cancellation uncertainty persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
+				}
+			}
+			// Cancellation is CAS based and can be a no-op if a callback won the
+			// race. Re-read the durable state before constructing the response.
+			if persisted, readErr := shopService.GetOrderByNo(order.OrderNo); readErr == nil {
+				order = *persisted
+			} else {
+				order.Status = models.OrderStatusPending
+				order.PaymentInitStatus = "unknown"
+				if kit.Logger != nil {
+					kit.Logger.Warn("shop cancellation result reload failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(readErr))
+				}
 			}
 		} else {
 			if stateErr := services.MarkShopPaymentInitializationUnknown(serviceProvider().DB(), order.OrderID, err, time.Now().UTC()); stateErr != nil && kit.Logger != nil {
 				kit.Logger.Warn("shop payment unknown state persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
 			}
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "发起支付失败"})
+		if !isDefinitiveShopPaymentInitError(err) {
+			order.Status = models.OrderStatusPending
+			order.PaymentInitStatus = "unknown"
+		}
+		statusCode := http.StatusAccepted
+		if order.Status == models.OrderStatusCancelled && order.PaymentInitStatus == "failed" {
+			statusCode = http.StatusCreated
+		}
+		writeShopOrderResponse(c, statusCode, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
+		return
+	}
+	if err := validateShopPaymentPresentation(paymentResponse); err != nil {
+		// Provider acceptance is not disproved by a malformed/missing display
+		// payload. Preserve the order and reservations for a provider query or
+		// manual review instead of cancelling a potentially paid order.
+		if stateErr := services.MarkShopPaymentInitializationUnknown(serviceProvider().DB(), order.OrderID, err, time.Now().UTC()); stateErr != nil && kit.Logger != nil {
+			kit.Logger.Warn("shop payment presentation uncertainty persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
+		}
+		order.Status = models.OrderStatusPending
+		order.PaymentInitStatus = "unknown"
+		writeShopOrderResponse(c, http.StatusAccepted, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
 		return
 	}
 	if err := services.MarkShopPaymentInitialized(serviceProvider().DB(), order.OrderID, paymentResponse, time.Now().UTC()); err != nil {
 		if kit.Logger != nil {
 			kit.Logger.Error("shop payment initialization persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(err))
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "支付初始化状态保存失败"})
+		if stateErr := services.MarkShopPaymentInitializationUnknown(serviceProvider().DB(), order.OrderID, err, time.Now().UTC()); stateErr != nil && kit.Logger != nil {
+			kit.Logger.Error("shop payment unknown state persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
+		}
+		order.PaymentInitStatus = "unknown"
+		writeShopOrderResponse(c, http.StatusAccepted, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
 		return
 	}
 	order.PaymentInitStatus = "ready"
-	if paymentResponse.ExpireAt != nil {
-		order.ExpiresAt = paymentResponse.ExpireAt
+	if paymentResponse.ExpireAt != nil && !paymentResponse.ExpireAt.IsZero() &&
+		(order.ExpiresAt == nil || paymentResponse.ExpireAt.UTC().Before(order.ExpiresAt.UTC())) {
+		providerExpiry := paymentResponse.ExpireAt.UTC()
+		order.ExpiresAt = &providerExpiry
 	}
 
-	// ExpiresAt was fixed before insertion and is not client-controlled.
+	writeShopOrderResponse(c, http.StatusCreated, &order, shopKey, orderToken, session.ExpiresAt, paymentResponse, finalAmount)
+}
+
+func writeShopOrderResponse(c *gin.Context, status int, order *models.Order, shopKey, token string, tokenExpiresAt time.Time, paymentResponse *payment.CreatePaymentResponse, finalAmount float64) {
+	if order == nil {
+		return
+	}
+	writeShopSensitiveResponseHeaders(c)
+	payURL, qrCode := "", ""
+	if paymentResponse != nil {
+		payURL, qrCode = paymentResponse.PayURL, paymentResponse.QRCode
+	}
 	expireText := ""
 	if order.ExpiresAt != nil {
-		expireText = order.ExpiresAt.Format("2006-01-02 15:04:05")
+		expireText = order.ExpiresAt.UTC().Format(time.RFC3339)
 	}
-
-	c.JSON(http.StatusOK, CreateShopOrderResponse{
-		OrderNo: order.OrderNo, TotalAmount: fmt.Sprintf("%.2f", finalAmount), Currency: order.Currency,
-		AmountMinor: order.TotalAmountMinor, PaymentInitStatus: order.PaymentInitStatus,
-		PayURL: paymentResponse.PayURL, QRCode: paymentResponse.QRCode, ExpireAt: expireText,
+	orderTokenExpiresAt := tokenExpiresAt.UTC().Format(time.RFC3339)
+	c.JSON(status, CreateShopOrderResponse{
+		OrderNo: order.OrderNo, ShopKey: shopKey, OrderToken: token, OrderTokenExpiresAt: orderTokenExpiresAt,
+		Status: order.Status, TotalAmount: fmt.Sprintf("%.2f", finalAmount), Currency: order.Currency,
+		TotalAmountMinor: order.TotalAmountMinor, PaymentInitStatus: order.PaymentInitStatus,
+		PayURL: payURL, QRCode: qrCode, ExpiresAt: expireText,
 	})
 }
 
+func writeShopSensitiveResponseHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.Header("Referrer-Policy", "no-referrer")
+}
+
+func writeShopQuoteChanged(c *gin.Context, quote services.ShopGuestQuote) {
+	c.JSON(http.StatusConflict, gin.H{
+		"error":                "商品价格已变化，请确认最新金额",
+		"code":                 "price_changed",
+		"promotion_id":         quote.PromotionID,
+		"display_amount_minor": quote.AmountMinor,
+		"currency":             quote.Currency,
+		"quote_expires_at":     quote.ExpiresAt.UTC().Format(time.RFC3339),
+		"checkout_available":   quote.CheckoutAvailable,
+	})
+}
+
+func writeShopQuoteUnavailable(c *gin.Context, quote services.ShopGuestQuote) {
+	message := "当前商品暂不支持游客购买"
+	if quote.UnavailableCode == "zero_amount_checkout" {
+		message = "当前商品不支持零元结算"
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": message, "code": quote.UnavailableCode})
+}
+
+func shopReturnKey(app *models.App, requested string) (string, error) {
+	if strings.TrimSpace(requested) != "" {
+		return strings.TrimSpace(requested), nil
+	}
+	if app != nil && app.ShopKey != nil && strings.TrimSpace(*app.ShopKey) != "" {
+		return strings.TrimSpace(*app.ShopKey), nil
+	}
+	return "", errShopNotifyURLUntrustedHost
+}
+
+func shopPaymentReturnURL(c *gin.Context, shopKey, orderNo string) (string, error) {
+	base := strings.TrimRight(config.GetAppPublicBaseURL(), "/")
+	if base == "" {
+		if !isTrustedFallbackNotifyHost(c.Request.Host) {
+			return "", errShopNotifyURLUntrustedHost
+		}
+		scheme := "http"
+		if c.Request.TLS != nil {
+			scheme = "https"
+		}
+		base = fmt.Sprintf("%s://%s", scheme, c.Request.Host)
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", errShopNotifyURLUntrustedHost
+	}
+	return fmt.Sprintf("%s/shop/%s/orders/%s", base, url.PathEscape(shopKey), url.PathEscape(orderNo)), nil
+}
+
+func validateShopPaymentPresentation(response *payment.CreatePaymentResponse) error {
+	return services.ValidateShopPaymentPresentation(response)
+}
+
 func isDefinitiveShopPaymentInitError(err error) bool {
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "unsupported payment channel") {
+		return true
+	}
 	code := payment.GetErrorCode(err)
 	return code == payment.ErrCodeConfigInvalid || code == payment.ErrCodeChannelNotSupport
 }
@@ -552,26 +858,239 @@ func GetShopOrderStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少订单号"})
 		return
 	}
-
+	token, ok := shopOrderBearerToken(c)
+	if !ok {
+		writeShopOrderUnauthorized(c)
+		return
+	}
 	shopService := serviceProvider().Shop()
 	order, err := shopService.GetOrderByNo(orderNo)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "订单不存在"})
+		writeShopOrderUnauthorized(c)
 		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{
+	security := services.NewShopOrderSecurityService(serviceProvider().DB())
+	if _, err := security.ValidateOrderSession(order.OrderID, token, time.Now().UTC()); err != nil {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	db := serviceProvider().DB()
+	fulfillmentStatus := ""
+	var fulfillment models.OrderFulfillment
+	if err := db.Where("order_id = ? AND app_id = ?", order.OrderID, order.AppID).First(&fulfillment).Error; err == nil {
+		fulfillmentStatus = fulfillment.Status
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		writeShopOrderTemporarilyUnavailable(c)
+		return
+	}
+	response := gin.H{
 		"order_no":            order.OrderNo,
 		"status":              order.Status,
 		"total_amount":        order.TotalAmount,
 		"currency":            order.Currency,
-		"amount_minor":        order.TotalAmountMinor,
+		"total_amount_minor":  order.TotalAmountMinor,
 		"payment_init_status": order.PaymentInitStatus,
 		"payment_method":      order.PaymentMethod,
 		"product_name":        order.ProductName,
+		"fulfillment_status":  fulfillmentStatus,
 		"created_at":          order.CreatedAt.Format("2006-01-02 15:04:05"),
 		"paid_at":             formatTime(order.PaidAt),
-	})
+		"delivered_at":        formatTime(order.DeliveredAt),
+		"completed_at":        formatTime(order.CompletedAt),
+		"expires_at":          formatRFC3339Time(order.ExpiresAt),
+	}
+	if order.Status == models.OrderStatusPending && order.PaymentInitStatus == "ready" &&
+		order.ExpiresAt != nil && time.Now().UTC().Before(order.ExpiresAt.UTC()) {
+		if presentation, err := services.ReadShopPaymentPresentation(order); err == nil {
+			if validateShopPaymentPresentation(&payment.CreatePaymentResponse{PayURL: presentation.PayURL, QRCode: presentation.QRCode}) == nil {
+				response["pay_url"] = presentation.PayURL
+				response["qr_code"] = presentation.QRCode
+			}
+		}
+	}
+	notifications := map[string]string{}
+	var deliveries []models.ShopNotificationDelivery
+	if err := db.Where("order_id = ? AND app_id = ?", order.OrderID, order.AppID).
+		Order("created_at ASC, delivery_id ASC").Find(&deliveries).Error; err == nil {
+		for _, delivery := range deliveries {
+			if bucket, ok := shopNotificationResponseBucket(delivery.EventType); ok {
+				notifications[bucket] = delivery.Status
+			}
+		}
+	}
+	response["notifications"] = notifications
+	if status, exists := notifications["delivery"]; exists {
+		response["notification_status"] = status
+	}
+	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
+		if fulfillmentStatus != models.OrderFulfillmentStatusDelivered || fulfillment.CardID == nil || strings.TrimSpace(*fulfillment.CardID) == "" {
+			fulfillmentStatus = models.OrderFulfillmentStatusManualReview
+			response["fulfillment_status"] = fulfillmentStatus
+		} else {
+			var card models.Card
+			if err := db.Where("card_id = ? AND app_id = ? AND source_fulfillment_id = ?", *fulfillment.CardID, order.AppID, fulfillment.FulfillmentID).First(&card).Error; err == nil {
+				response["card_code"] = card.Code
+				response["card_status"] = card.Status
+				response["card_expires_at"] = formatTime(card.ExpiresAt)
+				response["card_usage_type"] = card.UsageType
+				response["card"] = gin.H{
+					"id": card.CardID, "code": card.Code, "usage_type": card.UsageType,
+					"type": card.Type, "time_value": card.TimeValue, "points_value": card.PointsValue,
+					"is_permanent": card.IsPermanent, "is_unlimited_points": card.IsUnlimitedPoints,
+					"unbind_quota": card.UnbindQuota, "status": card.Status,
+					"expires_at": formatTime(card.ExpiresAt),
+				}
+			} else if errors.Is(err, gorm.ErrRecordNotFound) {
+				fulfillmentStatus = models.OrderFulfillmentStatusManualReview
+				response["fulfillment_status"] = fulfillmentStatus
+			} else {
+				writeShopOrderTemporarilyUnavailable(c)
+				return
+			}
+		}
+	}
+
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.JSON(http.StatusOK, response)
+}
+
+func shopNotificationResponseBucket(eventType string) (string, bool) {
+	switch eventType {
+	case "order.delivered":
+		return "delivery", true
+	case "order.refunded", "order.refund_failed":
+		return "refund", true
+	default:
+		return "", false
+	}
+}
+
+type shopOrderAccessRequest struct {
+	QueryPassword string `json:"query_password" binding:"required"`
+}
+
+// CreateShopOrderAccess authorizes a guest with the query password and issues
+// a new session without revoking other payment-page sessions.
+func CreateShopOrderAccess(c *gin.Context) {
+	orderNo := strings.TrimSpace(c.Param("order_no"))
+	if orderNo == "" {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	var req shopOrderAccessRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	security := services.NewShopOrderSecurityService(serviceProvider().DB())
+	order, err := serviceProvider().Shop().GetOrderByNo(orderNo)
+	if err != nil {
+		// Unknown order numbers deliberately take the same bounded bcrypt path
+		// as known orders. The opaque order identifier here only selects a
+		// domain-separated failure bucket; it never reaches a response or log.
+		_, verifyErr := security.VerifyOrderPasswordFromIPAtContext(c.Request.Context(), orderNo, req.QueryPassword, c.ClientIP(), time.Now().UTC())
+		writeShopOrderAccessError(c, verifyErr)
+		return
+	}
+	access, err := security.VerifyOrderPasswordFromIPAtContext(c.Request.Context(), order.OrderID, req.QueryPassword, c.ClientIP(), time.Now().UTC())
+	if err != nil || access == nil {
+		writeShopOrderAccessError(c, err)
+		return
+	}
+	session, token, err := security.IssueOrderSession(order.OrderID, access.AppID, time.Now().UTC(), services.ShopOrderSessionTTL)
+	if err != nil {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusOK, gin.H{"order_no": orderNo, "order_token": token, "expires_at": session.ExpiresAt.UTC().Format(time.RFC3339)})
+}
+
+func shopOrderBearerToken(c *gin.Context) (string, bool) {
+	value := strings.TrimSpace(c.GetHeader("Authorization"))
+	parts := strings.SplitN(value, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+		return "", false
+	}
+	token := strings.TrimSpace(parts[1])
+	if len(token) > 512 {
+		return "", false
+	}
+	return token, true
+}
+
+func writeShopOrderUnauthorized(c *gin.Context) {
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusUnauthorized, gin.H{"error": "订单凭证无效"})
+}
+
+func writeShopOrderTemporarilyUnavailable(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": "订单信息暂时不可用，请稍后重试"})
+}
+
+func writeShopOrderAccessError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrShopQueryPasswordRateLimited) {
+		writeShopSensitiveResponseHeaders(c)
+		c.Header("Retry-After", strconv.Itoa(int(services.ShopOrderPasswordCooldown/time.Second)))
+		// Keep the body identical to the invalid/unknown-order response so the
+		// cooldown never becomes an order-existence oracle.
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "订单凭证无效"})
+		return
+	}
+	writeShopOrderUnauthorized(c)
+}
+
+func shopPaymentExecutionChannel(channel *models.PaymentChannel, notifyURLBase, returnURL string) (*models.PaymentChannel, error) {
+	if channel == nil || strings.TrimSpace(channel.ID) == "" || strings.TrimSpace(notifyURLBase) == "" {
+		return nil, services.ErrShopPaymentEvidenceInvalid
+	}
+	executionChannel := *channel
+	switch normalizeShopPaymentCode(channel.Code) {
+	case "alipay":
+		providerConfig := &payment.AlipayConfig{}
+		if strings.TrimSpace(channel.Config) != "" {
+			if err := json.Unmarshal([]byte(channel.Config), providerConfig); err != nil {
+				return nil, fmt.Errorf("parse alipay config: %w", err)
+			}
+		}
+		providerConfig.NotifyURL = strings.TrimRight(notifyURLBase, "/") + "/alipay/" + channel.ID
+		providerConfig.ReturnURL = returnURL
+		encoded, err := json.Marshal(providerConfig)
+		if err != nil {
+			return nil, err
+		}
+		executionChannel.Config = string(encoded)
+	case "wxpay":
+		providerConfig := &payment.WxpayConfig{}
+		if strings.TrimSpace(channel.Config) != "" {
+			if err := json.Unmarshal([]byte(channel.Config), providerConfig); err != nil {
+				return nil, fmt.Errorf("parse wxpay config: %w", err)
+			}
+		}
+		providerConfig.NotifyURL = strings.TrimRight(notifyURLBase, "/") + "/wxpay/" + channel.ID
+		encoded, err := json.Marshal(providerConfig)
+		if err != nil {
+			return nil, err
+		}
+		executionChannel.Config = string(encoded)
+	default:
+		return nil, fmt.Errorf("unsupported payment channel: %s", channel.Code)
+	}
+	return &executionChannel, nil
+}
+
+func normalizeShopPaymentCode(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "wechat", "wxpay":
+		return "wxpay"
+	default:
+		return strings.ToLower(strings.TrimSpace(code))
+	}
 }
 
 // initiatePayment 发起支付
@@ -774,6 +1293,13 @@ func formatTime(t *time.Time) string {
 	return t.Format("2006-01-02 15:04:05")
 }
 
+func formatRFC3339Time(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
 // RegisterShopRoutes 注册销售页面路由（公开访问）
 func RegisterShopRoutes(r *gin.Engine) {
 	shop := r.Group("/api/shop")
@@ -783,6 +1309,7 @@ func RegisterShopRoutes(r *gin.Engine) {
 		shop.GET("/channels", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopChannels)
 		shop.GET("/promotions", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPromotions)
 		shop.POST("/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), CreateShopOrder)
+		shop.POST("/orders/:order_no/access", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), CreateShopOrderAccess)
 		shop.GET("/orders/:order_no", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), GetShopOrderStatus)
 	}
 }

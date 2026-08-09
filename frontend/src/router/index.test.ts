@@ -61,6 +61,17 @@ describe('router public shop routes', () => {
     })
   })
 
+  it('allows an order result route without prechecking the current shop', async () => {
+    mockPublicGet.mockRejectedValue(new Error('shop precheck unavailable'))
+    const { default: router } = await import('./index')
+
+    await router.push('/shop/shop-key/orders/ORDER-1')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/shop/shop-key/orders/ORDER-1')
+    expect(mockPublicGet).not.toHaveBeenCalled()
+  })
+
   it('redirects the root path to login without rendering a welcome page', async () => {
     mockRestoreAuthSession.mockResolvedValue(false)
     const { default: router } = await import('./index')

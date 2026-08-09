@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -34,8 +35,100 @@ func setupPaymentCallbackServiceTestDB(t *testing.T) *gorm.DB {
 		&models.BalanceLog{},
 		&models.OrderAuditLog{},
 		&models.PromotionUsage{},
+		&models.ShopPaymentReceipt{},
+		&models.ShopOrderAccess{},
+		&models.OrderFulfillment{},
 	))
 	return db
+}
+
+func TestPaymentCallbackServiceRejectsLegacyShopCallbackFromWrongChannel(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	expectedChannelID := "legacy-expected-channel"
+	order := &models.Order{
+		OrderID: "legacy-wrong-channel-order", OrderNo: "ORD-LEGACY-WRONG-CHANNEL", AppID: "legacy-wrong-channel-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10, PaymentMethod: "alipay",
+		PaymentProvider: "alipay", PaymentChannelID: &expectedChannelID,
+	}
+	require.NoError(t, db.Create(order).Error)
+	seedReviewFUL020Reservation(t, db, "2026-08-09", "legacy-buyer", expectedChannelID, order, 1000)
+
+	err := service.HandlePaymentSuccessWithProvider(&payment.PaymentNotification{
+		OrderNo: order.OrderNo, TradeNo: "legacy-wrong-channel-trade", Status: payment.PaymentStatusPaid,
+		Disposition: payment.QueryDispositionPaid, Currency: "CNY", AmountMinor: 1000,
+	}, "alipay", "legacy-other-channel")
+	require.ErrorIs(t, err, ErrShopPaymentEvidenceInvalid)
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Empty(t, stored.PaymentNo)
+	var receiptCount int64
+	require.NoError(t, db.Model(&models.ShopPaymentReceipt{}).Where("order_id = ?", order.OrderID).Count(&receiptCount).Error)
+	require.Zero(t, receiptCount)
+}
+
+func TestPaymentCallbackServiceRoutesLegacyShopPaymentThroughReceiptManualReview(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "legacy-valid-channel"
+	paidAt := time.Now().UTC()
+	order := &models.Order{
+		OrderID: "legacy-valid-order", OrderNo: "ORD-LEGACY-VALID", AppID: "legacy-valid-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10, PaymentMethod: "alipay",
+		PaymentProvider: "alipay", PaymentChannelID: &channelID,
+	}
+	require.NoError(t, db.Create(order).Error)
+	seedReviewFUL020Reservation(t, db, "2026-08-09", "legacy-buyer", channelID, order, 1000)
+
+	require.NoError(t, service.HandlePaymentSuccessWithProvider(&payment.PaymentNotification{
+		OrderNo: order.OrderNo, TradeNo: "legacy-valid-trade", Status: payment.PaymentStatusPaid,
+		Disposition: payment.QueryDispositionPaid, Currency: "CNY", AmountMinor: 1000, PaidAt: &paidAt,
+	}, "alipay", channelID))
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPaid, stored.Status)
+	require.Equal(t, "legacy-valid-trade", stored.PaymentNo)
+
+	var receipt models.ShopPaymentReceipt
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&receipt).Error)
+	require.Equal(t, models.ShopPaymentReceiptStatusVerified, receipt.Status)
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&fulfillment).Error)
+	require.Equal(t, models.OrderFulfillmentStatusManualReview, fulfillment.Status)
+	require.Equal(t, "legacy_order", fulfillment.ReviewReason)
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, models.PaymentLimitReservationStatusSettled)
+}
+
+func TestPaymentCallbackServiceUsesReceiveTimeOnlyBeforeManagedShopExpiry(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+	channel := &models.PaymentChannel{ID: "managed-receive-time-channel", Code: "alipay", Name: "Managed Receive Time", Type: "online", Config: `{}`}
+	order := &models.Order{
+		OrderID: "managed-receive-time-order", OrderNo: "ORD-MANAGED-RECEIVE-TIME", AppID: "managed-receive-time-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10, PaymentChannelID: &channel.ID,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, now))
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Create(&models.ShopOrderAccess{OrderID: order.OrderID, AppID: order.AppID}).Error)
+	seedReviewFUL020Reservation(t, db, "2026-08-09", "managed-receive-time-buyer", channel.ID, order, 1000)
+
+	require.NoError(t, service.HandlePaymentSuccessWithProvider(&payment.PaymentNotification{
+		OrderNo: order.OrderNo, TradeNo: "managed-receive-time-trade", Status: payment.PaymentStatusPaid,
+		Disposition: payment.QueryDispositionPaid, Currency: "CNY", AmountMinor: 1000,
+	}, "alipay", channel.ID))
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPaid, stored.Status)
+	require.NotNil(t, stored.PaidAt)
+	require.False(t, stored.PaidAt.Before(now))
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&fulfillment).Error)
+	require.Equal(t, models.OrderFulfillmentStatusPending, fulfillment.Status)
 }
 
 func seedReviewFUL020Reservation(t *testing.T, db *gorm.DB, businessDate, buyerKey, channelKey string, order *models.Order, amount int64) {
@@ -118,6 +211,160 @@ func TestPaymentCallbackServiceGetChannelConfigInvalidJSON(t *testing.T) {
 
 	_, err := service.GetAlipayChannelConfig("invalid")
 	require.Error(t, err)
+}
+
+func TestPaymentCallbackServiceUsesShopOrderSnapshotAfterChannelDisabled(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "channel-callback-snapshot"
+	channel := &models.PaymentChannel{
+		ID: channelID, Code: "alipay", Name: "Snapshot Alipay", Type: "online", UserID: "owner",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"snapshot-app","private_key":"snapshot-private","public_key":"snapshot-public"}`,
+	}
+	require.NoError(t, db.Create(channel).Error)
+	order := &models.Order{
+		OrderID: "order-callback-snapshot", OrderNo: "ORD-CALLBACK-SNAPSHOT", AppID: "app-callback-snapshot",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 12.34,
+		PaymentChannelID: &channelID, PaymentMethod: channel.Code,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, time.Now().UTC()))
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Model(&models.PaymentChannel{}).Where("id = ?", channelID).Update("status", models.PaymentChannelStatusInactive).Error)
+
+	candidates, err := service.ResolvePaymentCallbackChannels(order.OrderNo, channelID, "alipay")
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	require.Equal(t, channelID, candidates[0].ID)
+	require.Equal(t, channel.Config, candidates[0].Config)
+	require.Equal(t, models.PaymentChannelStatusActive, candidates[0].Status)
+}
+
+func TestPaymentCallbackServiceRejectsTamperedShopOrderSnapshot(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "channel-callback-tampered"
+	channel := &models.PaymentChannel{ID: channelID, Code: "alipay", Name: "Tampered", Type: "online", UserID: "owner", Status: models.PaymentChannelStatusActive, Config: `{"app_id":"app","private_key":"private","public_key":"public"}`}
+	require.NoError(t, db.Create(channel).Error)
+	order := &models.Order{OrderID: "order-callback-tampered", OrderNo: "ORD-CALLBACK-TAMPERED", AppID: "app-callback-tampered", Source: "shop", Status: models.OrderStatusPending, TotalAmount: 1, PaymentChannelID: &channelID, PaymentMethod: channel.Code}
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, time.Now().UTC()))
+	order.PaymentChannelSnapshotFingerprint = "00"
+	require.NoError(t, db.Create(order).Error)
+
+	_, err := service.ResolvePaymentCallbackChannels(order.OrderNo, channelID, "alipay")
+	require.ErrorIs(t, err, ErrShopPaymentEvidenceInvalid)
+}
+
+func TestPaymentCallbackServiceBindsVerifiedWxpayCandidateToExactOrderSnapshot(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "channel-wxpay-binding"
+	oldChannel := &models.PaymentChannel{
+		ID: channelID, Code: "wxpay", Name: "Wxpay Binding", Type: "online", UserID: "owner",
+		Status: models.PaymentChannelStatusActive,
+		Config: `{"app_id":"wx-old","mch_id":"mch","api_v3_key":"old-key","private_key":"old-private"}`,
+	}
+	require.NoError(t, db.Create(oldChannel).Error)
+	order := &models.Order{
+		OrderID: "order-wxpay-binding", OrderNo: "ORD-WXPAY-BINDING", AppID: "app-wxpay-binding",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 1,
+		PaymentMethod: oldChannel.Code, PaymentChannelID: &channelID,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(order, oldChannel, time.Now().UTC()))
+	require.NoError(t, db.Create(order).Error)
+
+	newChannel := *oldChannel
+	newChannel.Config = `{"app_id":"wx-new","mch_id":"mch","api_v3_key":"new-key","private_key":"new-private"}`
+	require.NoError(t, db.Model(&models.PaymentChannel{}).Where("id = ?", channelID).Update("config", newChannel.Config).Error)
+
+	_, err := service.BindVerifiedPaymentCallbackChannel(order.OrderNo, channelID, "wxpay", &newChannel)
+	require.ErrorIs(t, err, ErrShopPaymentEvidenceInvalid)
+	metadataOnlyChannel := *oldChannel
+	metadataOnlyChannel.Code = "wechat"
+	metadataOnlyChannel.Name = "Renamed Wxpay Binding"
+	metadataOnlyChannel.Type = "renamed-online"
+	bound, err := service.BindVerifiedPaymentCallbackChannel(order.OrderNo, channelID, "wxpay", &metadataOnlyChannel)
+	require.NoError(t, err)
+	require.Equal(t, oldChannel.Config, bound.Config)
+	bound, err = service.BindVerifiedPaymentCallbackChannel(order.OrderNo, channelID, "wxpay", oldChannel)
+	require.NoError(t, err)
+	require.Equal(t, oldChannel.Config, bound.Config)
+}
+
+func TestPaymentCallbackServiceKeepsOlderWxpaySnapshotVersionAfterBusyRotation(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "channel-wxpay-rotation"
+	oldConfig := `{"app_id":"wx-old","mch_id":"mch-old","api_v3_key":"old-key","private_key":"old-private"}`
+	currentConfig := `{"app_id":"wx-current","mch_id":"mch-current","api_v3_key":"current-key","private_key":"current-private"}`
+	channel := &models.PaymentChannel{
+		ID: channelID, Code: "wxpay", Name: "Wxpay Rotation", Type: "online", UserID: "owner",
+		Status: models.PaymentChannelStatusActive, Config: currentConfig,
+	}
+	require.NoError(t, db.Create(channel).Error)
+
+	baseTime := time.Date(2026, 8, 9, 8, 0, 0, 0, time.UTC)
+	oldChannel := *channel
+	oldChannel.Config = oldConfig
+	oldOrder := &models.Order{
+		OrderID: "order-wxpay-old", OrderNo: "ORD-WXPAY-OLD", AppID: "app-wxpay-rotation",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 1,
+		PaymentMethod: channel.Code, PaymentChannelID: &channelID, CreatedAt: baseTime,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(oldOrder, &oldChannel, baseTime))
+	require.NoError(t, db.Create(oldOrder).Error)
+
+	for index := 0; index < paymentCallbackProviderCandidateLimit+4; index++ {
+		createdAt := baseTime.Add(time.Duration(index+1) * time.Minute)
+		order := &models.Order{
+			OrderID: fmt.Sprintf("order-wxpay-current-%02d", index), OrderNo: fmt.Sprintf("ORD-WXPAY-CURRENT-%02d", index),
+			AppID: "app-wxpay-rotation", Source: "shop", Status: models.OrderStatusPending, TotalAmount: 1,
+			PaymentMethod: channel.Code, PaymentChannelID: &channelID, CreatedAt: createdAt,
+		}
+		require.NoError(t, PrepareShopPaymentOrder(order, channel, createdAt))
+		require.NoError(t, db.Create(order).Error)
+	}
+
+	candidates, err := service.ResolvePaymentCallbackChannels("", channelID, "wxpay")
+	require.NoError(t, err)
+	require.Len(t, candidates, 2)
+	require.Contains(t, []string{candidates[0].Config, candidates[1].Config}, oldConfig)
+	require.Contains(t, []string{candidates[0].Config, candidates[1].Config}, currentConfig)
+}
+
+func TestPaymentCallbackServiceBoundsWxpaySnapshotVersionsIncludingActiveFallback(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	channelID := "channel-wxpay-bounded"
+	activeConfig := `{"app_id":"wx-active","mch_id":"mch-active","api_v3_key":"active-key","private_key":"active-private"}`
+	channel := &models.PaymentChannel{
+		ID: channelID, Code: "wxpay", Name: "Wxpay Bounded", Type: "online", UserID: "owner",
+		Status: models.PaymentChannelStatusActive, Config: activeConfig,
+	}
+	require.NoError(t, db.Create(channel).Error)
+
+	baseTime := time.Date(2026, 8, 9, 9, 0, 0, 0, time.UTC)
+	for index := 0; index < paymentCallbackProviderCandidateLimit+4; index++ {
+		snapshotChannel := *channel
+		snapshotChannel.Config = fmt.Sprintf(`{"app_id":"wx-%02d","mch_id":"mch-%02d","api_v3_key":"key-%02d","private_key":"private-%02d"}`, index, index, index, index)
+		createdAt := baseTime.Add(time.Duration(index) * time.Minute)
+		order := &models.Order{
+			OrderID: fmt.Sprintf("order-wxpay-bounded-%02d", index), OrderNo: fmt.Sprintf("ORD-WXPAY-BOUNDED-%02d", index),
+			AppID: "app-wxpay-bounded", Source: "shop", Status: models.OrderStatusPending, TotalAmount: 1,
+			PaymentMethod: channel.Code, PaymentChannelID: &channelID, CreatedAt: createdAt,
+		}
+		require.NoError(t, PrepareShopPaymentOrder(order, &snapshotChannel, createdAt))
+		require.NoError(t, db.Create(order).Error)
+	}
+
+	candidates, err := service.ResolvePaymentCallbackChannels("", channelID, "wxpay")
+	require.NoError(t, err)
+	require.Len(t, candidates, paymentCallbackProviderCandidateLimit)
+	configs := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		configs = append(configs, candidate.Config)
+	}
+	require.Contains(t, configs, activeConfig)
 }
 
 func TestPaymentCallbackServiceHandlePaymentSuccessMarksPaid(t *testing.T) {

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -123,4 +124,110 @@ func TestReviewFUL021RefundHandlersUseControlledWorkflow(t *testing.T) {
 	var storedOrder models.Order
 	require.NoError(t, db.First(&storedOrder, "order_id = ?", orderID).Error)
 	require.Equal(t, models.OrderStatusRefunded, storedOrder.Status)
+}
+
+func TestRequestOrderRefundRejectsManagedShopOrderWithoutMutation(t *testing.T) {
+	db := setupReviewFUL021APITestDB(t)
+	const ownerID = "owner-managed-refund-request"
+	const appID = "app-managed-refund-request"
+	const orderID = "order-managed-refund-request"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:             appID,
+		UserID:            ownerID,
+		Name:              "Managed shop refund request",
+		MarketAllowRefund: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:             orderID,
+		OrderNo:             "ORD-MANAGED-REFUND-REQUEST",
+		AppID:               appID,
+		Source:              "shop",
+		ShopContractVersion: 1,
+		TotalAmount:         20,
+		Status:              models.OrderStatusPaid,
+	}).Error)
+
+	response := invokeJSONHandler(t, RequestOrderRefund, http.MethodPost, "/api/orders/"+orderID+"/refund", map[string]any{
+		"amount": 20,
+		"reason": "must wait for card revocation",
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusConflict, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusPaid, storedOrder.Status)
+	require.Nil(t, storedOrder.RefundedAt)
+	var refundCount, auditCount, operationCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", orderID).Count(&refundCount).Error)
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", orderID).Count(&auditCount).Error)
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&operationCount).Error)
+	require.Zero(t, refundCount)
+	require.Zero(t, auditCount)
+	require.Zero(t, operationCount)
+}
+
+func TestReconcileOrderRefundRejectsManagedShopOrderWithoutMutation(t *testing.T) {
+	db := setupReviewFUL021APITestDB(t)
+	const ownerID = "owner-managed-refund-reconcile"
+	const appID = "app-managed-refund-reconcile"
+	const orderID = "order-managed-refund-reconcile"
+	const refundID = "refund-managed-refund-reconcile"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID:  appID,
+		UserID: ownerID,
+		Name:   "Managed shop refund reconciliation",
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:             orderID,
+		OrderNo:             "ORD-MANAGED-REFUND-RECONCILE",
+		AppID:               appID,
+		Source:              "shop",
+		ShopContractVersion: 1,
+		TotalAmount:         20,
+		Status:              models.OrderStatusRefunding,
+	}).Error)
+	nextRetryAt := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
+	require.NoError(t, db.Create(&models.Refund{
+		RefundID:     refundID,
+		RefundNo:     "REF-MANAGED-REFUND-RECONCILE",
+		OrderID:      orderID,
+		OrderNo:      "ORD-MANAGED-REFUND-RECONCILE",
+		AppID:        appID,
+		RefundAmount: 20,
+		RefundReason: "original reason",
+		Status:       models.RefundStatusPending,
+		NextRetryAt:  &nextRetryAt,
+		LastError:    "original error",
+	}).Error)
+
+	response := invokeJSONHandler(t, ReconcileOrderRefund, http.MethodPost, "/api/orders/"+orderID+"/refund/reconcile", map[string]any{
+		"refund_id":          refundID,
+		"external_reference": "external-ref-must-not-persist",
+		"reason":             "must wait for card revocation",
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusConflict, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+	require.Nil(t, storedOrder.RefundedAt)
+	var storedRefund models.Refund
+	require.NoError(t, db.Where("refund_id = ?", refundID).First(&storedRefund).Error)
+	require.Equal(t, models.RefundStatusPending, storedRefund.Status)
+	require.Equal(t, "original reason", storedRefund.RefundReason)
+	require.Equal(t, "original error", storedRefund.LastError)
+	require.Zero(t, storedRefund.RetryCount)
+	require.Empty(t, storedRefund.ThirdPartyNo)
+	require.Empty(t, storedRefund.ApproverID)
+	require.Nil(t, storedRefund.ApprovedAt)
+	require.Nil(t, storedRefund.CompletedAt)
+	require.NotNil(t, storedRefund.RefundOrderKey)
+	require.Equal(t, orderID, *storedRefund.RefundOrderKey)
+	require.NotNil(t, storedRefund.NextRetryAt)
+	require.WithinDuration(t, nextRetryAt, *storedRefund.NextRetryAt, time.Millisecond)
+	var auditCount, operationCount int64
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", orderID).Count(&auditCount).Error)
+	require.NoError(t, db.Model(&models.OperationLog{}).Count(&operationCount).Error)
+	require.Zero(t, auditCount)
+	require.Zero(t, operationCount)
 }

@@ -25,7 +25,9 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 	gin.SetMode(gin.TestMode)
 	oldDB := core.DB
 	oldLimiter := kit.GlobalRateLimiter
+	oldCheckoutLimiter := shopCheckoutRateLimiter
 	oldConfig := config.ConfigData
+	oldGate := guestCardCheckoutV1Enabled
 	oldLogger := kit.Logger
 	oldSugaredLogger := kit.SugaredLogger
 
@@ -37,12 +39,16 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		}
 		core.DB = oldDB
 		kit.GlobalRateLimiter = oldLimiter
+		shopCheckoutRateLimiter = oldCheckoutLimiter
 		config.ConfigData = oldConfig
+		guestCardCheckoutV1Enabled = oldGate
 		kit.Logger = oldLogger
 		kit.SugaredLogger = oldSugaredLogger
 	})
 
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
+	guestCardCheckoutV1Enabled = true
 	kit.Logger = zap.NewNop()
 	kit.SugaredLogger = kit.Logger.Sugar()
 	config.ConfigData = config.DefaultConfig()
@@ -57,6 +63,8 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		&models.Promotion{},
 		&models.PromotionUsage{},
 		&models.Order{},
+		&models.ShopOrderAccess{},
+		&models.ShopOrderSession{},
 		&models.PaymentLimitBucket{},
 		&models.PaymentLimitReservation{},
 		&models.PaymentChannelReconciliationCase{},
@@ -66,6 +74,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 	require.NoError(t, db.Create(&models.App{
 		AppID:         "shop-limit-app",
 		UserID:        "admin-shop-limit",
+		ShopKey:       shopTestStringPtr("shop-limit-key"),
 		Name:          "Shop Limit",
 		Status:        "active",
 		MarketEnabled: true,
@@ -77,30 +86,36 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 func TestCreateShopOrderRejectsChannelSingleLimitBeforePayment(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-limit",
-		AppID:     "shop-limit-app",
-		Name:      "Limit Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     60,
-		Status:    models.ProductStatusActive,
+		ProductID:     "product-limit",
+		AppID:         "shop-limit-app",
+		Name:          "Limit Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         60,
+		Status:        models.ProductStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:        "channel-limit",
-		UserID:    "admin-shop-limit",
-		Name:      "Limited Alipay",
-		Code:      "alipay",
-		Type:      "online",
-		Status:    models.PaymentChannelStatusActive,
-		MinAmount: 1,
-		MaxAmount: 50,
-		Config:    `{"channel_daily_limit":1000}`,
+		ID:           "channel-limit",
+		UserID:       "admin-shop-limit",
+		Name:         "Limited Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		MinAmount:    1,
+		MaxAmount:    50,
+		Config:       `{"channel_daily_limit":1000}`,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-limit",
-		"payment_code": "channel-limit",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-limit",
+		"payment_channel_id":   "channel-limit",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(6000),
 	}, nil)
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
@@ -116,24 +131,26 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	now := time.Now()
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-daily-limit",
-		AppID:     "shop-limit-app",
-		Name:      "Daily Limit Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
+		ProductID:     "product-daily-limit",
+		AppID:         "shop-limit-app",
+		Name:          "Daily Limit Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:        "channel-daily-limit",
-		UserID:    "admin-shop-limit",
-		Name:      "Daily Limited Alipay",
-		Code:      "alipay",
-		Type:      "online",
-		Status:    models.PaymentChannelStatusActive,
-		MinAmount: 1,
-		MaxAmount: 100,
-		Config:    `{"channel_daily_limit":30}`,
+		ID:           "channel-daily-limit",
+		UserID:       "admin-shop-limit",
+		Name:         "Daily Limited Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		MinAmount:    1,
+		MaxAmount:    100,
+		Config:       `{"channel_daily_limit":30}`,
 	}).Error)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID:       "order-paid-limit",
@@ -158,9 +175,13 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-daily-limit",
-		"payment_code": "channel-daily-limit",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-daily-limit",
+		"payment_channel_id":   "channel-daily-limit",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(2000),
 	}, nil)
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
@@ -175,14 +196,15 @@ func TestCreateShopOrderRejectsChannelDailyLimitBeforePayment(t *testing.T) {
 func TestCreateShopOrderRejectsOutOfScopePaymentChannelsBeforeWrites(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-channel-scope",
-		AppID:     "shop-limit-app",
-		Name:      "Channel Scope Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     3,
+		ProductID:     "product-channel-scope",
+		AppID:         "shop-limit-app",
+		Name:          "Channel Scope Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         3,
 	}).Error)
 	require.NoError(t, db.Create(&[]models.PaymentChannel{
 		{ID: "channel-foreign-owner", UserID: "other-owner", Name: "Foreign", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive},
@@ -191,9 +213,13 @@ func TestCreateShopOrderRejectsOutOfScopePaymentChannelsBeforeWrites(t *testing.
 
 	for _, paymentCode := range []string{"channel-foreign-owner", "channel-inactive-owner", "channel-missing"} {
 		resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-			"app_id":       "shop-limit-app",
-			"product_id":   "product-channel-scope",
-			"payment_code": paymentCode,
+			"app_id":               "shop-limit-app",
+			"product_id":           "product-channel-scope",
+			"payment_channel_id":   paymentCode,
+			"buyer_email":          "buyer@example.com",
+			"query_password":       "password123",
+			"promotion_id":         "",
+			"display_amount_minor": int64(2000),
 		}, nil)
 		require.Equal(t, http.StatusBadRequest, resp.Code, paymentCode)
 		require.Equal(t, "支付渠道不可用", decodeJSONBody(t, resp)["error"], paymentCode)
@@ -207,7 +233,7 @@ func TestCreateShopOrderRejectsOutOfScopePaymentChannelsBeforeWrites(t *testing.
 	require.Zero(t, product.Sold)
 }
 
-func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
+func TestCreateShopOrderRejectsUsernameBasedGuestCheckout(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	now := time.Now()
 	previousConfig := services.DefaultPaymentLimitConfig
@@ -259,15 +285,17 @@ func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-user-limit",
-		"payment_code": "channel-user-limit",
-		"username":     "buyer-name",
+		"app_id":             "shop-limit-app",
+		"product_id":         "product-user-limit",
+		"payment_channel_id": "channel-user-limit",
+		"buyer_email":        "buyer@example.com",
+		"query_password":     "password123",
+		"username":           "buyer-name",
 	}, nil)
 
 	require.Equal(t, http.StatusBadRequest, resp.Code)
 	body := decodeJSONBody(t, resp)
-	require.Equal(t, "已超过用户每日支付限额", body["error"])
+	require.Equal(t, "参数错误", body["error"])
 
 	var count int64
 	require.NoError(t, db.Model(&models.Order{}).Where("order_no <> ?", "ORDER-USERNAME-PAID").Count(&count).Error)
@@ -277,35 +305,41 @@ func TestCreateShopOrderRejectsBuyerDailyLimitByUsername(t *testing.T) {
 func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-payment-fails",
-		AppID:     "shop-limit-app",
-		Name:      "Payment Fails Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     5,
-		Sold:      2,
+		ProductID:     "product-payment-fails",
+		AppID:         "shop-limit-app",
+		Name:          "Payment Fails Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         5,
+		Sold:          2,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:     "channel-payment-fails",
-		UserID: "admin-shop-limit",
-		Name:   "Broken Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		Config: `{"app_id":""}`,
+		ID:           "channel-payment-fails",
+		UserID:       "admin-shop-limit",
+		Name:         "Broken Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		Config:       `{"app_id":""}`,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-payment-fails",
-		"payment_code": "channel-payment-fails",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-payment-fails",
+		"payment_channel_id":   "channel-payment-fails",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(2000),
 	}, nil)
 
-	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Equal(t, http.StatusCreated, resp.Code)
 	body := decodeJSONBody(t, resp)
-	require.Equal(t, "发起支付失败", body["error"])
+	require.Equal(t, "failed", body["payment_init_status"])
 
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-payment-fails").First(&product).Error)
@@ -319,19 +353,20 @@ func TestCreateShopOrderReleasesReservedStockWhenPaymentInitiationFails(t *testi
 
 func TestFUL010CreateShopOrderReleasesPromotionUsageWhenPaymentInitiationFails(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
-	now := time.Now()
+	now := time.Now().UTC()
 	startAt := now.Add(-time.Hour)
 	endAt := now.Add(time.Hour)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-ful010-payment-fails",
-		AppID:     "shop-limit-app",
-		Name:      "Promotion Payment Fails Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     5,
-		Sold:      2,
+		ProductID:     "product-ful010-payment-fails",
+		AppID:         "shop-limit-app",
+		Name:          "Promotion Payment Fails Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         5,
+		Sold:          2,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID:       "promotion-ful010-payment-fails",
@@ -349,21 +384,25 @@ func TestFUL010CreateShopOrderReleasesPromotionUsageWhenPaymentInitiationFails(t
 		EndAt:           &endAt,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:     "channel-ful010-payment-fails",
-		UserID: "admin-shop-limit",
-		Name:   "Broken Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		Config: `{"app_id":""}`,
+		ID:           "channel-ful010-payment-fails",
+		UserID:       "admin-shop-limit",
+		Name:         "Broken Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		Config:       `{"app_id":""}`,
 	}).Error)
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-ful010-payment-fails",
-		"payment_code": "channel-ful010-payment-fails",
-		"promotion_id": "promotion-ful010-payment-fails",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-ful010-payment-fails",
+		"payment_channel_id":   "channel-ful010-payment-fails",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "promotion-ful010-payment-fails",
+		"display_amount_minor": int64(1500),
 	}, nil)
-	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Equal(t, http.StatusCreated, resp.Code)
 
 	var order models.Order
 	require.NoError(t, db.Where("product_id = ?", "product-ful010-payment-fails").First(&order).Error)
@@ -385,17 +424,18 @@ func TestFUL010CreateShopOrderReleasesPromotionUsageWhenPaymentInitiationFails(t
 	require.Equal(t, 2, product.Sold)
 }
 
-func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
+func TestFUL007CreateShopOrderRejectsUsernameBasedProductLimitForGuests(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID:    "product-ful007",
-		AppID:        "shop-limit-app",
-		Name:         "Limited Product",
-		Type:         models.ProductTypeTime,
-		TimeValue:    43200,
-		Price:        20,
-		Status:       models.ProductStatusActive,
-		LimitPerUser: 1,
+		ProductID:     "product-ful007",
+		AppID:         "shop-limit-app",
+		Name:          "Limited Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		LimitPerUser:  1,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:     "channel-ful007",
@@ -422,14 +462,17 @@ func TestFUL007CreateShopOrderEnforcesProductLimitPerUsername(t *testing.T) {
 	}).Error)
 
 	request := map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-ful007",
-		"payment_code": "channel-ful007",
-		"username":     "buyer-ful007",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-ful007",
+		"payment_channel_id":   "channel-ful007",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(2000),
 	}
 	response := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil)
 	require.Equal(t, http.StatusBadRequest, response.Code)
-	require.Equal(t, "已达到商品限购数量", decodeJSONBody(t, response)["error"])
+	require.Equal(t, "当前商品暂不支持游客购买", decodeJSONBody(t, response)["error"])
 
 	var orderCount int64
 	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ? AND username = ?", "product-ful007", "buyer-ful007").Count(&orderCount).Error)
@@ -440,30 +483,36 @@ func TestCreateShopOrderRejectsUntrustedHostBeforeCreatingOrder(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	config.ConfigData.App.PublicBaseURL = ""
 	require.NoError(t, db.Create(&models.Product{
-		ProductID: "product-untrusted-host",
-		AppID:     "shop-limit-app",
-		Name:      "Untrusted Host Product",
-		Type:      models.ProductTypeTime,
-		TimeValue: 43200,
-		Price:     20,
-		Status:    models.ProductStatusActive,
-		Stock:     5,
-		Sold:      2,
+		ProductID:     "product-untrusted-host",
+		AppID:         "shop-limit-app",
+		Name:          "Untrusted Host Product",
+		Type:          models.ProductTypeTime,
+		TimeValue:     43200,
+		CardUsageType: models.CardUsageLogin,
+		Price:         20,
+		Status:        models.ProductStatusActive,
+		Stock:         5,
+		Sold:          2,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
-		ID:     "channel-untrusted-host",
-		UserID: "admin-shop-limit",
-		Name:   "Host Poisoning Alipay",
-		Code:   "alipay",
-		Type:   "online",
-		Status: models.PaymentChannelStatusActive,
-		Config: `{"app_id":"fake"}`,
+		ID:           "channel-untrusted-host",
+		UserID:       "admin-shop-limit",
+		Name:         "Host Poisoning Alipay",
+		Code:         "alipay",
+		Type:         "online",
+		Status:       models.PaymentChannelStatusActive,
+		HealthStatus: "healthy",
+		Config:       `{"app_id":"fake"}`,
 	}).Error)
 
 	resp := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", map[string]any{
-		"app_id":       "shop-limit-app",
-		"product_id":   "product-untrusted-host",
-		"payment_code": "channel-untrusted-host",
+		"app_id":               "shop-limit-app",
+		"product_id":           "product-untrusted-host",
+		"payment_channel_id":   "channel-untrusted-host",
+		"buyer_email":          "buyer@example.com",
+		"query_password":       "password123",
+		"promotion_id":         "",
+		"display_amount_minor": int64(2000),
 	}, func(c *gin.Context, req *http.Request) {
 		req.Host = "evil.example"
 	})

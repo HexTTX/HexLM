@@ -91,6 +91,8 @@ func ReconcileOrderRefund(c *gin.Context) {
 
 func writeRefundWorkflowError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, services.ErrShopOrderStateManaged):
+		c.JSON(http.StatusConflict, gin.H{"error": "商城订单退款需等待卡密撤销流程完成"})
 	case errors.Is(err, services.ErrRefundNotAllowed), errors.Is(err, services.ErrRefundNotEligible), errors.Is(err, services.ErrRefundEvidenceRequired), errors.Is(err, services.ErrRefundAmountInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, services.ErrRefundRecordRequired), errors.Is(err, gorm.ErrRecordNotFound):

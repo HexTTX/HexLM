@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"hexlm/payment/wxpay"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ReconciliationResult 对账结果
@@ -44,9 +46,15 @@ type ReconciliationReport struct {
 
 // ReconciliationService 对账服务
 type ReconciliationService struct {
-	mu sync.Mutex
-	db *gorm.DB
+	mu               sync.Mutex
+	db               *gorm.DB
+	providerResolver func(*models.PaymentChannel) (payment.Provider, error)
+	now              func() time.Time
 }
+
+const managedShopPaymentClaimTTL = 2 * time.Minute
+
+var ErrShopPaymentClaimLost = errors.New("shop payment claim is no longer valid")
 
 var reconciliationService *ReconciliationService
 var reconciliationOnce sync.Once
@@ -62,6 +70,13 @@ func GetReconciliationService() *ReconciliationService {
 // NewReconciliationService 创建订单对账服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewReconciliationService(db ...*gorm.DB) *ReconciliationService {
 	return &ReconciliationService{db: selectServiceDB(db...)}
+}
+
+func (s *ReconciliationService) nowUTC() time.Time {
+	if s != nil && s.now != nil {
+		return s.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 // ReconcileOrders 对账订单（查询待支付订单并核对状态）
@@ -82,12 +97,25 @@ func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error)
 		}
 	}()
 
-	// 查询待支付订单（创建超过1分钟且未支付的）
+	// Query ordinary pending orders, due managed-shop payment checks, and the
+	// bounded legacy shop compatibility set. Managed orders use their persisted
+	// schedule/expiry instead of inheriting the historical one-minute threshold.
 	var orders []models.Order
+	shopNow := s.nowUTC()
 	oneMinuteAgo := time.Now().Add(-1 * time.Minute)
-	if err := s.db.Where("status = ? AND created_at < ?",
-		models.OrderStatusPending, oneMinuteAgo).
-		Order("created_at DESC").
+	if err := s.db.Where(`
+		(status = ? AND COALESCE(source, '') <> ? AND created_at < ?)
+		OR (status = ? AND source = ? AND shop_contract_version > 0 AND
+			((payment_next_check_at IS NOT NULL AND payment_next_check_at <= ?) OR
+			 (expires_at IS NOT NULL AND expires_at <= ?)))
+		OR (status IN ? AND source = ? AND shop_contract_version = 0 AND
+			expires_at IS NULL AND payment_init_status = '' AND
+			NOT EXISTS (SELECT 1 FROM shop_order_accesses access WHERE access.order_id = orders.order_id) AND
+			NOT EXISTS (SELECT 1 FROM shop_payment_receipts receipt WHERE receipt.order_id = orders.order_id))`,
+		models.OrderStatusPending, "shop", oneMinuteAgo,
+		models.OrderStatusPending, "shop", shopNow, shopNow,
+		[]string{models.OrderStatusPending, models.OrderStatusPaid}, "shop").
+		Order("created_at ASC, order_id ASC").
 		Limit(100). // 每次最多处理100个
 		Find(&orders).Error; err != nil {
 		finalErr = fmt.Errorf("query pending orders: %w", err)
@@ -106,7 +134,7 @@ func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error)
 	kit.SugaredLogger.Infof("reconciliation: checking %d pending orders", len(orders))
 
 	for _, order := range orders {
-		result := s.reconcileOrder(&order)
+		result := s.reconcileOrderWithMode(&order, false)
 		report.Results = append(report.Results, result)
 
 		switch result.Action {
@@ -237,11 +265,36 @@ func alertReconciliationErrors(report *ReconciliationReport, runErr error, error
 
 // reconcileOrder 对账单个订单
 func (s *ReconciliationService) reconcileOrder(order *models.Order) ReconciliationResult {
+	return s.reconcileOrderWithMode(order, false)
+}
+
+func (s *ReconciliationService) reconcileOrderWithMode(order *models.Order, force bool) ReconciliationResult {
 	result := ReconciliationResult{
 		OrderNo:     order.OrderNo,
 		LocalStatus: order.Status,
 		Amount:      order.TotalAmount,
 		Action:      "ignored",
+	}
+	managedShop := order.Source == "shop" && order.ShopContractVersion > 0
+	legacyShop := order.Source == "shop" && order.ShopContractVersion <= 0
+	legacyReleaseProduct := false
+	now := s.nowUTC()
+	if managedShop {
+		claimed, claimErr := s.claimManagedShopPaymentOrder(order, force)
+		if claimErr != nil {
+			if errors.Is(claimErr, ErrShopPaymentClaimLost) || errors.Is(claimErr, ErrShopAppClaimBusy) {
+				result.Action = "ignored"
+				result.Message = "shop payment work is not claimable"
+				return result
+			}
+			result.Action = "error"
+			result.Message = fmt.Sprintf("claim shop payment work: %v", claimErr)
+			return result
+		}
+		order = claimed
+		defer func() {
+			_ = s.releaseManagedShopPaymentClaim(order)
+		}()
 	}
 
 	var channel models.PaymentChannel
@@ -276,19 +329,64 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 		}
 	}
 	if channelErr != nil {
-		if order.ShopContractVersion > 0 {
+		if managedShop {
+			if shopOrderExpiryReached(order, now) {
+				if err := s.closeShopOrder(order, "manual_review", "payment_timeout_unknown", "商城支付渠道快照不可用，到期后转人工核对", s.hasTrustedManagedShopReleaseEvidence(order)); err != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close expired shop order: %v", err)
+				} else {
+					result.Action = "fixed"
+					result.Message = "expired shop order isolated after payment snapshot failure"
+				}
+				return result
+			}
+			_ = s.rescheduleManagedShopPaymentCheck(order, now)
 			result.Action = "manual_review"
 			result.Message = "商城支付渠道快照不可用；订单保持原状态"
 			return result
+		}
+		if legacyShop {
+			return s.isolateLegacyShopOrder(order, result, "legacy_payment_channel_unverifiable")
 		}
 		result.Action = "error"
 		result.Message = fmt.Sprintf("channel not found: %s", order.PaymentMethod)
 		return result
 	}
+	if legacyShop {
+		valid, canReleaseProduct, evidenceErr := s.hasLegacyShopReservationEvidence(order, &channel)
+		if evidenceErr != nil {
+			result.Action = "error"
+			result.Message = fmt.Sprintf("validate legacy shop evidence: %v", evidenceErr)
+			return result
+		}
+		if !valid {
+			return s.isolateLegacyShopOrder(order, result, "legacy_payment_evidence_missing")
+		}
+		legacyReleaseProduct = canReleaseProduct
+	}
 
 	// 获取 Provider 并查询订单状态
 	provider, err := s.getProvider(&channel)
 	if err != nil {
+		if managedShop {
+			if shopOrderExpiryReached(order, now) {
+				if closeErr := s.closeShopOrder(order, "manual_review", "payment_timeout_unknown", "支付渠道无法查询，到期后转人工核对", s.hasTrustedManagedShopReleaseEvidence(order)); closeErr != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close expired shop order: %v", closeErr)
+				} else {
+					result.Action = "fixed"
+					result.Message = "expired shop order isolated after provider resolution failure"
+				}
+				return result
+			}
+			_ = s.rescheduleManagedShopPaymentCheck(order, now)
+			result.Action = "manual_review"
+			result.Message = fmt.Sprintf("get shop provider failed: %v", err)
+			return result
+		}
+		if legacyShop {
+			return s.isolateLegacyShopOrder(order, result, "legacy_payment_provider_unavailable")
+		}
 		result.Action = "error"
 		result.Message = fmt.Sprintf("get provider failed: %v", err)
 		return result
@@ -298,20 +396,164 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 	queryResp, err := provider.QueryOrder(&payment.QueryOrderRequest{
 		OrderNo: order.OrderNo,
 	})
+	queryCheckedAt := s.nowUTC()
+	if err == nil && queryResp == nil {
+		err = ErrShopPaymentEvidenceInvalid
+	}
 	if err != nil {
-		if order.ShopContractVersion > 0 {
+		if managedShop {
+			expired := shopOrderExpiryReached(order, queryCheckedAt)
+			canRebuild := !expired &&
+				(order.PaymentInitStatus == "unknown" || order.PaymentInitStatus == "initializing") &&
+				provider.Capabilities().CreateIdempotent &&
+				payment.GetErrorCode(err) == payment.ErrCodeOrderNotFound
+			if canRebuild {
+				createResponse, createErr := provider.CreatePayment(managedShopCreatePaymentRequest(order, &channel))
+				if createErr == nil {
+					createErr = ValidateShopPaymentPresentation(createResponse)
+				}
+				if createErr != nil {
+					if scheduleErr := s.rescheduleManagedShopPaymentCheck(order, s.nowUTC()); scheduleErr != nil {
+						result.Action = "error"
+						result.Message = fmt.Sprintf("reschedule idempotent payment initialization: %v", scheduleErr)
+					} else {
+						result.Action = "synced"
+						result.Message = "idempotent payment initialization remains unknown"
+					}
+					return result
+				}
+				if err := s.markManagedShopPaymentInitialized(order, createResponse); err != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("persist idempotent payment initialization: %v", err)
+				} else {
+					result.Action = "fixed"
+					result.Message = "shop payment entry restored by idempotent initialization"
+				}
+				return result
+			}
+			if expired {
+				if closeErr := s.closeShopOrder(order, "manual_review", "payment_timeout_unknown", "支付查询失败，到期后转人工核对", s.hasTrustedManagedShopReleaseEvidence(order)); closeErr != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close expired shop order: %v", closeErr)
+				} else {
+					result.Action = "fixed"
+					result.Message = "expired shop order isolated after unknown query"
+				}
+				return result
+			}
+			_ = s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt)
 			result.Action = "manual_review"
 			result.Message = "渠道查询结果未知；订单保持原状态"
 			return result
+		}
+		if legacyShop {
+			if order.Status == models.OrderStatusPending {
+				if closeErr := s.closeShopOrder(order, "manual_review", "legacy_payment_unknown", "历史商城支付查询结果未知", legacyReleaseProduct); closeErr != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close legacy shop order: %v", closeErr)
+				} else {
+					result.Action = "fixed"
+					result.Message = "legacy shop order isolated after unknown query"
+				}
+				return result
+			}
+			return s.isolateLegacyShopOrder(order, result, "legacy_paid_query_unknown")
 		}
 		result.Action = "error"
 		result.Message = fmt.Sprintf("query order failed: %v", err)
 		return result
 	}
+	returnedOrderNo := strings.TrimSpace(queryResp.OrderNo)
+	expectedOrderNo := strings.TrimSpace(order.OrderNo)
+	if returnedOrderNo == "" || returnedOrderNo != expectedOrderNo {
+		if managedShop {
+			if shopOrderExpiryReached(order, queryCheckedAt) {
+				if closeErr := s.closeShopOrder(order, "manual_review", "payment_timeout_unknown", "到期支付查询返回了不匹配的订单号", s.hasTrustedManagedShopReleaseEvidence(order)); closeErr != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close expired mismatched shop payment query: %v", closeErr)
+				} else {
+					result.Action = "fixed"
+					result.Message = "expired shop order isolated after mismatched payment query"
+				}
+				return result
+			}
+			if scheduleErr := s.rescheduleManagedShopPaymentCheck(order, s.nowUTC()); scheduleErr != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("reschedule mismatched shop payment query: %v", scheduleErr)
+			} else {
+				result.Action = "manual_review"
+				result.Message = "payment provider returned a mismatched order number"
+			}
+			return result
+		}
+		if legacyShop {
+			return s.isolateLegacyShopOrder(order, result, "legacy_payment_order_number_mismatch")
+		}
+		result.Action = "error"
+		result.Message = "payment provider returned a mismatched order number"
+		return result
+	}
 
 	result.ChannelOrderNo = queryResp.TradeNo
 	result.ChannelStatus = string(queryResp.Status)
-	if order.ShopContractVersion > 0 {
+	if managedShop {
+		disposition := queryResp.Disposition
+		if disposition == "" {
+			disposition = payment.QueryDispositionForStatus(queryResp.Status)
+		}
+		expired := shopOrderExpiryReached(order, queryCheckedAt)
+		switch disposition {
+		case payment.QueryDispositionPaid:
+			closeBeforeConfirmation := expired && (queryResp.PaidAt == nil || (order.ExpiresAt != nil && queryResp.PaidAt.After(*order.ExpiresAt)))
+			releaseProduct := false
+			if closeBeforeConfirmation {
+				releaseProduct = s.hasTrustedManagedShopReleaseEvidence(order)
+			}
+			err := s.confirmManagedShopPayment(order, ShopPaymentConfirmationInput{
+				OrderID: order.OrderID, Provider: normalizeShopPaymentProvider(channel.Code), PaymentChannelID: channel.ID,
+				ChannelScope: channel.ID, TradeNo: queryResp.TradeNo, Currency: queryResp.Currency,
+				AmountMinor: queryResp.AmountMinor, PaidAt: paymentTimeValue(queryResp.PaidAt), Disposition: disposition,
+				AllowLatePayment: closeBeforeConfirmation && queryResp.PaidAt != nil, VerifiedBy: "reconciliation",
+			}, closeBeforeConfirmation, releaseProduct)
+			if err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("confirm shop payment failed: %v", err)
+			} else {
+				result.Action = "fixed"
+				result.Message = "shop order confirmed through canonical payment service"
+			}
+		case payment.QueryDispositionDefinitivelyUnpaid:
+			if !expired {
+				_ = s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt)
+				result.Action = "synced"
+				result.Message = "definitive unpaid evidence recorded before checkout expiry"
+				break
+			}
+			if err := s.closeShopOrder(order, "closed", "payment_timeout_unpaid", "渠道订单已明确未支付", s.hasTrustedManagedShopReleaseEvidence(order)); err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("mark order closed failed: %v", err)
+			} else {
+				result.Action = "fixed"
+				result.Message = "shop order closed after definitive unpaid evidence"
+			}
+		default:
+			if expired {
+				if err := s.closeShopOrder(order, "manual_review", "payment_timeout_unknown", "到期查询仍无法确认支付结果", s.hasTrustedManagedShopReleaseEvidence(order)); err != nil {
+					result.Action = "error"
+					result.Message = fmt.Sprintf("close expired shop order: %v", err)
+				} else {
+					result.Action = "fixed"
+					result.Message = "expired shop order moved to payment manual review"
+				}
+			} else {
+				_ = s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt)
+				result.Action = "synced"
+				result.Message = "shop payment remains open; next query scheduled"
+			}
+		}
+		return result
+	}
+	if legacyShop {
 		disposition := queryResp.Disposition
 		if disposition == "" {
 			disposition = payment.QueryDispositionForStatus(queryResp.Status)
@@ -321,26 +563,38 @@ func (s *ReconciliationService) reconcileOrder(order *models.Order) Reconciliati
 			_, err := NewShopPaymentConfirmationService(s.db).ConfirmPaid(context.Background(), ShopPaymentConfirmationInput{
 				OrderID: order.OrderID, Provider: normalizeShopPaymentProvider(channel.Code), PaymentChannelID: channel.ID,
 				ChannelScope: channel.ID, TradeNo: queryResp.TradeNo, Currency: queryResp.Currency,
-				AmountMinor: queryResp.AmountMinor, PaidAt: paymentTimeValue(queryResp.PaidAt), Disposition: disposition,
+				AmountMinor: queryResp.AmountMinor, PaidAt: paymentTimeValue(queryResp.PaidAt),
+				Disposition: disposition, VerifiedBy: "legacy_reconciliation",
 			})
 			if err != nil {
 				result.Action = "error"
-				result.Message = fmt.Sprintf("confirm shop payment failed: %v", err)
+				result.Message = fmt.Sprintf("confirm legacy shop payment: %v", err)
 			} else {
 				result.Action = "fixed"
-				result.Message = "shop order confirmed through canonical payment service"
+				result.Message = "legacy shop payment verified for manual review"
 			}
 		case payment.QueryDispositionDefinitivelyUnpaid:
-			if err := s.markOrderClosed(order, "渠道订单已明确未支付"); err != nil {
+			if order.Status != models.OrderStatusPending {
+				return s.isolateLegacyShopOrder(order, result, "legacy_paid_query_conflict")
+			}
+			if err := s.closeShopOrder(order, "closed", "legacy_payment_unpaid", "历史商城订单已明确未支付", legacyReleaseProduct); err != nil {
 				result.Action = "error"
-				result.Message = fmt.Sprintf("mark order closed failed: %v", err)
+				result.Message = fmt.Sprintf("close legacy shop order: %v", err)
 			} else {
 				result.Action = "fixed"
-				result.Message = "shop order closed after definitive unpaid evidence"
+				result.Message = "legacy shop order closed after definitive unpaid evidence"
 			}
 		default:
-			result.Action = "manual_review"
-			result.Message = "shop payment outcome is not definitive; no order state change"
+			if order.Status != models.OrderStatusPending {
+				return s.isolateLegacyShopOrder(order, result, "legacy_paid_query_unknown")
+			}
+			if err := s.closeShopOrder(order, "manual_review", "legacy_payment_unknown", "历史商城订单支付结果未知", legacyReleaseProduct); err != nil {
+				result.Action = "error"
+				result.Message = fmt.Sprintf("isolate legacy shop order: %v", err)
+			} else {
+				result.Action = "fixed"
+				result.Message = "legacy shop order moved to manual review"
+			}
 		}
 		return result
 	}
@@ -404,8 +658,487 @@ func normalizeShopPaymentProvider(code string) string {
 	}
 }
 
+func managedShopCreatePaymentRequest(order *models.Order, channel *models.PaymentChannel) *payment.CreatePaymentRequest {
+	request := &payment.CreatePaymentRequest{PaymentType: payment.PaymentTypeNative}
+	if order != nil {
+		request.OrderNo = order.OrderNo
+		request.Amount = order.TotalAmount
+		request.Currency = order.Currency
+		request.AmountMinor = order.TotalAmountMinor
+		request.Subject = order.ProductName
+		request.Description = fmt.Sprintf("购买: %s", order.ProductName)
+		request.ClientIP = order.IP
+	}
+	if channel == nil || strings.TrimSpace(channel.Config) == "" {
+		return request
+	}
+	switch normalizeShopPaymentProvider(channel.Code) {
+	case "alipay":
+		var config payment.AlipayConfig
+		if json.Unmarshal([]byte(channel.Config), &config) == nil {
+			request.NotifyURL = config.NotifyURL
+			request.ReturnURL = config.ReturnURL
+		}
+	case "wxpay":
+		var config payment.WxpayConfig
+		if json.Unmarshal([]byte(channel.Config), &config) == nil {
+			request.NotifyURL = config.NotifyURL
+		}
+	}
+	return request
+}
+
+func shopOrderExpiryReached(order *models.Order, now time.Time) bool {
+	return order != nil && order.ExpiresAt != nil && !order.ExpiresAt.After(now)
+}
+
+func managedShopPaymentCheckDue(order *models.Order, now time.Time) bool {
+	if order == nil {
+		return false
+	}
+	return (order.PaymentNextCheckAt != nil && !order.PaymentNextCheckAt.After(now)) ||
+		(order.ExpiresAt != nil && !order.ExpiresAt.After(now))
+}
+
+func (s *ReconciliationService) claimManagedShopPaymentOrder(candidate *models.Order, force bool) (*models.Order, error) {
+	if s == nil || s.db == nil || candidate == nil || strings.TrimSpace(candidate.AppID) == "" || strings.TrimSpace(candidate.OrderID) == "" {
+		return nil, ErrShopPaymentClaimLost
+	}
+	token, err := newShopClaimToken()
+	if err != nil {
+		return nil, err
+	}
+	var claimed *models.Order
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		// App is always locked before Order so deletion and all payment workers
+		// acquire lifecycle rows in one deterministic order.
+		var app models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", candidate.AppID).First(&app).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrShopPaymentClaimLost
+			}
+			return err
+		}
+
+		var current models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", candidate.OrderID).First(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrShopPaymentClaimLost
+			}
+			return err
+		}
+		lockedNow := s.nowUTC()
+		expiresAt := lockedNow.Add(managedShopPaymentClaimTTL)
+		if app.LifecycleState != "active" || app.LifecycleFence != candidate.LifecycleFence {
+			return ErrShopPaymentClaimLost
+		}
+		if app.LifecycleClaimToken != "" && (app.LifecycleClaimExpiresAt == nil || app.LifecycleClaimExpiresAt.After(lockedNow)) {
+			return ErrShopAppClaimBusy
+		}
+		if current.AppID != app.AppID || current.Source != "shop" || current.ShopContractVersion <= 0 ||
+			current.Status != models.OrderStatusPending || current.LifecycleFence != app.LifecycleFence {
+			return ErrShopPaymentClaimLost
+		}
+		if !force && !managedShopPaymentCheckDue(&current, lockedNow) {
+			return ErrShopPaymentClaimLost
+		}
+		if current.PaymentClaimToken != "" && (current.PaymentClaimExpiresAt == nil || current.PaymentClaimExpiresAt.After(lockedNow)) {
+			return ErrShopAppClaimBusy
+		}
+
+		appResult := tx.Model(&models.App{}).
+			Where("app_id = ? AND lifecycle_state = ? AND lifecycle_fence = ? AND lifecycle_claim_token = ?", app.AppID, "active", app.LifecycleFence, app.LifecycleClaimToken).
+			Updates(map[string]interface{}{
+				"lifecycle_claim_token": token, "lifecycle_claimed_at": lockedNow, "lifecycle_claim_expires_at": expiresAt,
+			})
+		if appResult.Error != nil {
+			return appResult.Error
+		}
+		if appResult.RowsAffected != 1 {
+			return ErrShopPaymentClaimLost
+		}
+		orderResult := tx.Model(&models.Order{}).
+			Where("order_id = ? AND app_id = ? AND source = ? AND shop_contract_version > 0 AND status = ? AND lifecycle_fence = ? AND payment_claim_token = ?",
+				current.OrderID, current.AppID, "shop", models.OrderStatusPending, current.LifecycleFence, current.PaymentClaimToken).
+			Updates(map[string]interface{}{
+				"payment_claim_token": token, "payment_claimed_at": lockedNow, "payment_claim_expires_at": expiresAt, "updated_at": lockedNow,
+			})
+		if orderResult.Error != nil {
+			return orderResult.Error
+		}
+		if orderResult.RowsAffected != 1 {
+			return ErrShopPaymentClaimLost
+		}
+		current.PaymentClaimToken = token
+		current.PaymentClaimedAt = &lockedNow
+		current.PaymentClaimExpiresAt = &expiresAt
+		claimed = &current
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+func (s *ReconciliationService) withManagedShopPaymentClaim(order *models.Order, apply func(*gorm.DB, *models.Order, time.Time) error) error {
+	if s == nil || s.db == nil || order == nil || strings.TrimSpace(order.PaymentClaimToken) == "" || apply == nil {
+		return ErrShopPaymentClaimLost
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var app models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+			return ErrShopPaymentClaimLost
+		}
+
+		var current models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&current).Error; err != nil {
+			return ErrShopPaymentClaimLost
+		}
+		verifyAt := s.nowUTC()
+		if app.LifecycleState != "active" || app.LifecycleFence != order.LifecycleFence ||
+			app.LifecycleClaimToken != order.PaymentClaimToken || app.LifecycleClaimExpiresAt == nil || !app.LifecycleClaimExpiresAt.After(verifyAt) {
+			return ErrShopPaymentClaimLost
+		}
+		if current.AppID != app.AppID || current.Source != "shop" || current.ShopContractVersion <= 0 ||
+			current.LifecycleFence != app.LifecycleFence || current.PaymentClaimToken != order.PaymentClaimToken ||
+			current.PaymentClaimExpiresAt == nil || !current.PaymentClaimExpiresAt.After(verifyAt) {
+			return ErrShopPaymentClaimLost
+		}
+		if err := apply(tx, &current, verifyAt); err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Order{}).
+			Where("order_id = ? AND payment_claim_token = ?", current.OrderID, order.PaymentClaimToken).
+			Updates(map[string]interface{}{
+				"payment_claim_token": "", "payment_claimed_at": nil, "payment_claim_expires_at": nil,
+			}).Error; err != nil {
+			return err
+		}
+		return releaseShopAppLifecycle(tx, app.AppID, order.PaymentClaimToken)
+	})
+}
+
+func (s *ReconciliationService) releaseManagedShopPaymentClaim(order *models.Order) error {
+	if s == nil || s.db == nil || order == nil || strings.TrimSpace(order.PaymentClaimToken) == "" {
+		return nil
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := releaseShopAppLifecycle(tx, order.AppID, order.PaymentClaimToken); err != nil {
+			return err
+		}
+		return tx.Model(&models.Order{}).
+			Where("order_id = ? AND payment_claim_token = ?", order.OrderID, order.PaymentClaimToken).
+			Updates(map[string]interface{}{
+				"payment_claim_token": "", "payment_claimed_at": nil, "payment_claim_expires_at": nil,
+			}).Error
+	})
+}
+
+func (s *ReconciliationService) markManagedShopPaymentInitialized(order *models.Order, response *payment.CreatePaymentResponse) error {
+	if order == nil || strings.TrimSpace(order.PaymentClaimToken) == "" {
+		return ErrShopPaymentClaimLost
+	}
+	if err := ValidateShopPaymentPresentation(response); err != nil {
+		return err
+	}
+	return s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, now time.Time) error {
+		if current.Status != models.OrderStatusPending {
+			return ErrOrderStatusChanged
+		}
+		return MarkShopPaymentInitialized(tx, current.OrderID, response, now)
+	})
+}
+
+func (s *ReconciliationService) rescheduleManagedShopPaymentCheck(order *models.Order, now time.Time) error {
+	if order == nil {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	next := now.Add(time.Minute)
+	if order.Source == "shop" && order.ShopContractVersion > 0 && strings.TrimSpace(order.PaymentClaimToken) != "" {
+		return s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, verifiedAt time.Time) error {
+			if current.Status != models.OrderStatusPending {
+				return ErrOrderStatusChanged
+			}
+			if current.PaymentInitStatus == "ready" {
+				presentation, err := ReadShopPaymentPresentation(current)
+				if err == nil && ValidateShopPaymentPresentation(&payment.CreatePaymentResponse{
+					PayURL: presentation.PayURL,
+					QRCode: presentation.QRCode,
+				}) == nil {
+					// The checkout request can finish after this worker claimed an
+					// initializing order. Preserve its durable payment entry rather
+					// than overwriting it with the worker's stale unknown result.
+					return nil
+				}
+			}
+			result := tx.Model(&models.Order{}).
+				Where("order_id = ? AND status = ? AND payment_claim_token = ?", current.OrderID, models.OrderStatusPending, order.PaymentClaimToken).
+				Updates(map[string]interface{}{
+					"payment_init_status": "unknown", "payment_next_check_at": verifiedAt.Add(time.Minute), "updated_at": verifiedAt,
+				})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrShopPaymentClaimLost
+			}
+			return nil
+		})
+	}
+	return s.db.Model(&models.Order{}).
+		Where("order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?", order.OrderID, "shop", models.OrderStatusPending).
+		Updates(map[string]interface{}{
+			"payment_init_status":   "unknown",
+			"payment_next_check_at": next,
+			"updated_at":            now,
+		}).Error
+}
+
+func (s *ReconciliationService) hasTrustedManagedShopReleaseEvidence(order *models.Order) bool {
+	if order == nil || order.ShopContractVersion <= 0 || order.Source != "shop" {
+		return false
+	}
+	var accessCount int64
+	if err := s.db.Model(&models.ShopOrderAccess{}).
+		Where("order_id = ? AND app_id = ?", order.OrderID, order.AppID).
+		Count(&accessCount).Error; err != nil || accessCount != 1 {
+		return false
+	}
+	var reservation models.PaymentLimitReservation
+	if err := s.db.Where("order_id = ? AND order_no = ? AND status = ?", order.OrderID, order.OrderNo, models.PaymentLimitReservationStatusReserved).
+		First(&reservation).Error; err != nil {
+		return false
+	}
+	expectedMinor, err := expectedShopOrderMinor(order)
+	if err != nil || reservation.AmountFen != expectedMinor {
+		return false
+	}
+	if order.PaymentChannelID == nil || strings.TrimSpace(*order.PaymentChannelID) == "" {
+		return false
+	}
+	channelScope := strings.TrimSpace(reservation.ChannelScopeKey)
+	return channelScope != "" && channelScope == strings.TrimSpace(*order.PaymentChannelID)
+}
+
+func (s *ReconciliationService) hasLegacyShopReservationEvidence(order *models.Order, channel *models.PaymentChannel) (bool, bool, error) {
+	if order == nil || channel == nil || order.Source != "shop" || order.ShopContractVersion > 0 {
+		return false, false, nil
+	}
+	if normalizeShopPaymentProvider(order.PaymentMethod) != normalizeShopPaymentProvider(channel.Code) {
+		return false, false, nil
+	}
+	if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" && strings.TrimSpace(*order.PaymentChannelID) != channel.ID {
+		return false, false, nil
+	}
+	if order.Status == models.OrderStatusPaid {
+		return strings.TrimSpace(order.PaymentNo) != "", false, nil
+	}
+
+	var reservation models.PaymentLimitReservation
+	err := s.db.Where("order_id = ? AND order_no = ? AND status = ?", order.OrderID, order.OrderNo, models.PaymentLimitReservationStatusReserved).
+		First(&reservation).Error
+	if err == nil {
+		channelScope := strings.TrimSpace(reservation.ChannelScopeKey)
+		expectedMinor, amountErr := expectedShopOrderMinor(order)
+		if amountErr != nil || reservation.AmountFen != expectedMinor {
+			return false, false, nil
+		}
+		if channelScope == "" || channelScope == channel.ID || normalizeShopPaymentProvider(channelScope) == normalizeShopPaymentProvider(order.PaymentMethod) {
+			return true, true, nil
+		}
+		return false, false, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, false, err
+	}
+
+	var promotionCount int64
+	if err := s.db.Model(&models.PromotionUsage{}).
+		Where("order_id = ? AND app_id = ? AND status = ?", order.OrderID, order.AppID, models.PromotionUsageStatusReserved).
+		Count(&promotionCount).Error; err != nil {
+		return false, false, err
+	}
+	return promotionCount > 0, false, nil
+}
+
+func (s *ReconciliationService) isolateLegacyShopOrder(order *models.Order, result ReconciliationResult, reason string) ReconciliationResult {
+	now := time.Now().UTC()
+	update := s.db.Model(&models.Order{}).
+		Where("order_id = ? AND source = ? AND shop_contract_version = 0 AND status = ?", order.OrderID, "shop", order.Status).
+		Updates(map[string]interface{}{
+			"payment_init_status":   "manual_review",
+			"payment_init_error":    reason,
+			"payment_next_check_at": nil,
+			"updated_at":            now,
+		})
+	if update.Error != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("isolate legacy shop order: %v", update.Error)
+		return result
+	}
+	alert.SendEvent("shop.legacy_payment_review", alert.LevelWarning,
+		"legacy_shop_payment_review:"+order.OrderID,
+		"历史商城订单需要人工核对",
+		"历史商城订单缺少可验证的渠道或服务端预占证据，已隔离且未释放库存",
+		alert.Field{Key: "order_id", Value: order.OrderID},
+		alert.Field{Key: "reason", Value: reason},
+	)
+	result.Action = "manual_review"
+	result.Message = reason
+	return result
+}
+
+func (s *ReconciliationService) closeShopOrder(order *models.Order, paymentInitStatus, cancelReason, auditDetail string, releaseProduct bool) error {
+	if order == nil {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	if order.Source == "shop" && order.ShopContractVersion > 0 && strings.TrimSpace(order.PaymentClaimToken) != "" {
+		changed := false
+		err := s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, now time.Time) error {
+			if err := s.closeManagedShopOrderTx(tx, current, order.PaymentClaimToken, paymentInitStatus, cancelReason, auditDetail, releaseProduct, now); err != nil {
+				return err
+			}
+			changed = true
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if changed {
+			NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+			if releaseProduct && hasReservedOrderProductStock(order) {
+				invalidateScopedProductListCache()
+			}
+		}
+		return nil
+	}
+	changed := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC()
+		var current models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&current).Error; err != nil {
+			return err
+		}
+		if current.Status != models.OrderStatusPending {
+			return nil
+		}
+		updates := map[string]interface{}{
+			"status":                    models.OrderStatusCancelled,
+			"cancelled_at":              now,
+			"cancel_reason":             cancelReason,
+			"payment_init_status":       paymentInitStatus,
+			"payment_payload_encrypted": "",
+			"payment_next_check_at":     nil,
+			"payment_claim_token":       "",
+			"payment_claimed_at":        nil,
+			"payment_claim_expires_at":  nil,
+			"remark":                    auditDetail,
+			"updated_at":                now,
+		}
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return nil
+		}
+		changed = true
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, &current, now); err != nil {
+			return err
+		}
+		if releaseProduct {
+			if err := releaseReservedOrderProductStock(tx, &current); err != nil {
+				return err
+			}
+		}
+		if err := releasePromotionUsageReservation(tx, &current, now); err != nil {
+			return err
+		}
+		return models.CreateOrderAuditLog(tx, &current, models.OrderAuditExpired,
+			auditDetail, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		if releaseProduct && hasReservedOrderProductStock(order) {
+			invalidateScopedProductListCache()
+		}
+	}
+	return nil
+}
+
+func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *models.Order, claimToken, paymentInitStatus, cancelReason, auditDetail string, releaseProduct bool, now time.Time) error {
+	if tx == nil || current == nil || current.Status != models.OrderStatusPending || strings.TrimSpace(claimToken) == "" {
+		return ErrOrderStatusChanged
+	}
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ? AND payment_claim_token = ?", current.OrderID, models.OrderStatusPending, claimToken).
+		Updates(map[string]interface{}{
+			"status": models.OrderStatusCancelled, "cancelled_at": now, "cancel_reason": cancelReason,
+			"payment_init_status": paymentInitStatus, "payment_payload_encrypted": "", "payment_next_check_at": nil,
+			"remark": auditDetail, "updated_at": now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrShopPaymentClaimLost
+	}
+	if releaseProduct {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, now); err != nil {
+			return err
+		}
+		if err := releaseReservedOrderProductStock(tx, current); err != nil {
+			return err
+		}
+		if err := releasePromotionUsageReservation(tx, current, now); err != nil {
+			return err
+		}
+	}
+	if err := models.CreateOrderAuditLog(tx, current, models.OrderAuditExpired,
+		auditDetail, "system", "reconciliation", "system", "reconciliation", "127.0.0.1"); err != nil {
+		return err
+	}
+	current.Status = models.OrderStatusCancelled
+	current.PaymentInitStatus = paymentInitStatus
+	current.CancelReason = cancelReason
+	current.CancelledAt = &now
+	return nil
+}
+
+func (s *ReconciliationService) confirmManagedShopPayment(order *models.Order, input ShopPaymentConfirmationInput, closeBeforeConfirmation, releaseProduct bool) error {
+	if order == nil || strings.TrimSpace(order.PaymentClaimToken) == "" {
+		return ErrShopPaymentClaimLost
+	}
+	err := s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, now time.Time) error {
+		if closeBeforeConfirmation {
+			if err := s.closeManagedShopOrderTx(tx, current, order.PaymentClaimToken,
+				"manual_review", "payment_timeout_unknown", "到期查询发现迟到或付款时间不明", releaseProduct, now); err != nil {
+				return err
+			}
+		}
+		_, err := NewShopPaymentConfirmationService(tx).ConfirmPaid(context.Background(), input)
+		return err
+	})
+	if err == nil && closeBeforeConfirmation {
+		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		if releaseProduct && hasReservedOrderProductStock(order) {
+			invalidateScopedProductListCache()
+		}
+	}
+	return err
+}
+
 // getProvider 获取支付提供商
 func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (payment.Provider, error) {
+	if s.providerResolver != nil {
+		return s.providerResolver(channel)
+	}
 	switch channel.Code {
 	case "alipay":
 		config := &payment.AlipayConfig{}
@@ -644,7 +1377,7 @@ func (s *ReconciliationService) ReconcileSingleOrder(orderNo string) (*Reconcili
 		return nil, fmt.Errorf("order not found: %s", orderNo)
 	}
 
-	result := s.reconcileOrder(&order)
+	result := s.reconcileOrderWithMode(&order, true)
 	return &result, nil
 }
 
