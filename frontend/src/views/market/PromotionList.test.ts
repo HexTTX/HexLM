@@ -306,7 +306,7 @@ describe('PromotionList', () => {
     const desktopCards = wrapper.findAll('[data-testid="promotion-desktop-card"]')
     expect(desktopCards.length).toBeGreaterThan(1)
     const firstDesktopCard = desktopCards[0]!
-    expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:py-0']))
+    expect(firstDesktopCard.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:grid', 'sm:rounded-lg', 'sm:py-0']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'px-3']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-l']))
     const desktopColumns = Array.from(firstDesktopCard.element.children)

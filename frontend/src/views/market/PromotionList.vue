@@ -749,7 +749,7 @@ const showHelp = () => {
                         data-testid="promotion-desktop-card"
                         :aria-expanded="expandedDesktopPromotionId === promotion.channel_id"
                         :style="promotionDesktopGridStyle"
-                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px] sm:py-0', promotion.status === 'ended' && 'opacity-50')"
+                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px] sm:rounded-lg sm:py-0', promotion.status === 'ended' && 'opacity-50')"
                         @click.stop="toggleDesktopPromotion(promotion.channel_id)"
                     >
                         <div data-testid="promotion-desktop-primary" class="min-w-0 px-3 py-2">
