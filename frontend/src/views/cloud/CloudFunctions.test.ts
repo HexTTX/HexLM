@@ -479,6 +479,32 @@ describe('CloudFunctions', () => {
     )
   })
 
+  it('keeps portrait desktop function details on the shared row grid when dynamic sizing falls back', async () => {
+    setListViewport(true, 640, 990, 1600)
+    setupCurrentApp()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 74, y: 192, width: 667, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 751, y: 192, width: 220, height: 36 }),
+        'cloud-functions-list-scroll': DOMRect.fromRect({ x: 58, y: 248, width: 930, height: 96 }),
+        'cloud-functions-desktop-grid-container': DOMRect.fromRect({ x: 74, y: 248, width: 898, height: 96 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountCloudFunctions()
+    const row = wrapper.get('[data-testid="cloud-function-desktop-row"]')
+
+    await row.trigger('click')
+
+    const details = row.get('[data-testid="cloud-function-desktop-details"]')
+    expect(details.classes()).toContain('sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]')
+    expect(details.element.children).toHaveLength(7)
+    expect(details.element.children[1]?.textContent).toContain('创建时间')
+    expect(details.element.children[3]?.textContent).toContain('最后执行')
+    expect(details.element.children[5]?.textContent).toContain('超时')
+  })
+
   it('places an icon-only create action after the app selector on mobile', async () => {
     setListViewport(false)
     setupCurrentApp()

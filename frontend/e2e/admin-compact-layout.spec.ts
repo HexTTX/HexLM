@@ -862,6 +862,53 @@ test('keeps compact function desktop row within viewport with valid columns', as
   await expectNoPageHorizontalOverflow(page);
 });
 
+test('aligns compact portrait function details with the desktop row columns', async ({ page }) => {
+  await page.setViewportSize({ width: 990, height: 1560 });
+  await page.route('**/api/v1/cloud/functions*', route => route.fulfill({
+    json: {
+      items: [{
+        id: 'e2e-fn-portrait-details',
+        name: 'portrait-details-fn',
+        description: 'Validates portrait detail alignment',
+        runtime: 'javascript',
+        trigger: 'manual',
+        status: 'active',
+        code: 'return true',
+        timeout: 10,
+        stats: { total_calls: 129, avg_duration: 34.5 },
+        last_run: '2026-07-12T04:20:00Z',
+        created_at: '2026-06-06T03:30:00Z',
+      }],
+      total: 1,
+    },
+  }));
+  await page.goto('/cloud/functions');
+
+  const row = page.getByTestId('cloud-function-desktop-row');
+  await expect(row).toBeVisible();
+  await row.click();
+
+  const details = row.getByTestId('cloud-function-desktop-details');
+  const detailCells = details.locator(':scope > *');
+  const [createdBox, lastRunBox, timeoutBox] = await Promise.all([
+    detailCells.nth(1).boundingBox(),
+    detailCells.nth(3).boundingBox(),
+    detailCells.nth(5).boundingBox(),
+  ]);
+  expect(createdBox).not.toBeNull();
+  expect(lastRunBox).not.toBeNull();
+  expect(timeoutBox).not.toBeNull();
+  expect(createdBox!.x).toBeLessThan(lastRunBox!.x);
+  expect(lastRunBox!.x).toBeLessThan(timeoutBox!.x);
+  expect(Math.abs(createdBox!.y - lastRunBox!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(lastRunBox!.y - timeoutBox!.y)).toBeLessThanOrEqual(1);
+  await expectNoPageHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => details.getAttribute('class')).not.toContain('sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]');
+  await expectNoPageHorizontalOverflow(page);
+});
+
 test('aligns the compact config status divider to the search and filter midpoint', async ({ page }) => {
   await page.setViewportSize({ width: 990, height: 1560 });
   await page.route('**/api/v1/cloud/configs*', route => route.fulfill({

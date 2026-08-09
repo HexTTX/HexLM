@@ -40,7 +40,7 @@ import type { Component } from 'vue';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
+const { isCompactDesktopViewport, isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const cloudFunctionsScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
@@ -1006,7 +1006,10 @@ onUnmounted(() => {
                                 v-if="expandedDesktopFunctionId === func.id"
                                 data-testid="cloud-function-desktop-details"
                                 :style="cloudFunctionsDesktopGridStyle"
-                                class="col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground"
+                                :class="cn(
+                                    'col-span-full grid border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground',
+                                    isDesktopPortraitViewport && 'sm:grid-cols-[minmax(200px,1.6fr)_80px_96px_70px_76px_72px_120px]'
+                                )"
                             >
                                 <p class="min-w-0 truncate px-3" :title="func.id"><span class="mr-1 text-muted-foreground/70">函数 ID</span>{{ func.id }}</p>
                                 <p class="min-w-0 truncate px-2 text-center text-[10px]" :title="formatDateTime(func.created_at)"><span class="mr-1 text-muted-foreground/70">创建时间</span>{{ formatDateTime(func.created_at) }}</p>
