@@ -217,7 +217,13 @@ describe('AgentAudit', () => {
   })
 
   it('shows empty state and skips requests when no app is selected', async () => {
-    setupAppStore(null)
+    const appStore = useAppStore()
+    appStore.apps = []
+    appStore.setCurrentApp(null)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps') return Promise.resolve({ data: [] })
+      return Promise.resolve({ data: {} })
+    })
     const wrapper = await mountAgentAudit()
 
     expect(useAppStore().currentAppId).toBeNull()
@@ -225,6 +231,28 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toContain('暂无提卡审计，请先创建应用')
     expect(wrapper.find('.shadow-none.border-muted').exists()).toBe(false)
     expect(document.querySelector('[data-testid="agent-audit-mobile-export-button"]')).toBeNull()
+  })
+
+  it('loads apps before querying audit records when the page opens without an app list', async () => {
+    const appStore = useAppStore()
+    appStore.apps = []
+    appStore.setCurrentApp(null)
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === '/apps') {
+        return Promise.resolve({ data: [{ app_id: 'app-1', name: 'Main App', status: 'active' }] })
+      }
+      if (url === 'agents/audit') {
+        return Promise.resolve({ data: { items: records } })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountAgentAudit()
+
+    expect(appStore.currentAppId).toBe('app-1')
+    expect(mockedApiGet).toHaveBeenCalledWith('/apps')
+    expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-1' } })
+    expect(wrapper.text()).not.toContain('暂无提卡审计，请先创建应用')
   })
 
   it('loads audit records when module is enabled', async () => {
@@ -312,6 +340,26 @@ describe('AgentAudit', () => {
     expect(wrapper.text()).toContain('未使用')
   })
 
+  it('aligns the fetch-time left edge to the search and filter midpoint', async () => {
+    setListViewport(true, 640, 1024)
+    setupAppStore()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rects: Record<string, DOMRect> = {
+        'list-search-field': DOMRect.fromRect({ x: 64, y: 120, width: 900, height: 36 }),
+        'list-search-filters': DOMRect.fromRect({ x: 972, y: 124, width: 291, height: 28 }),
+        'agent-audit-desktop-row': DOMRect.fromRect({ x: 64, y: 174, width: 1199, height: 56 })
+      }
+      return rects[this.dataset.testid || ''] || DOMRect.fromRect()
+    })
+
+    const wrapper = await mountAgentAudit()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="agent-audit-desktop-row"]').attributes('data-grid-template')).toBe(
+      '394.7px 254.65px 254.65px 128px 68px 99px'
+    )
+  })
+
   it('shows status in the desktop row and usage details after expansion', async () => {
     setupAppStore()
     const wrapper = await mountAgentAudit()
@@ -319,8 +367,8 @@ describe('AgentAudit', () => {
     const unusedRow = wrapper.findAll('[data-testid="agent-audit-desktop-row"]')[1]
     if (!unusedRow) throw new Error('Expected an unused audit record row')
     const cells = Array.from(unusedRow.element.children) as HTMLElement[]
-    const statusCell = cells[3]
-    const fetchTimeCell = cells[4]
+    const fetchTimeCell = cells[3]
+    const statusCell = cells[4]
     if (!statusCell || !fetchTimeCell) throw new Error('Expected status and fetch-time cells')
 
     expect(cells[0]?.textContent).toContain('Silver Agent')
@@ -493,6 +541,7 @@ describe('AgentAudit', () => {
     await flushPromises()
 
     expect(mockedApiGet).toHaveBeenCalledWith('agents/audit', { params: { app_id: 'app-1' } })
+    expect(useAppStore().currentAppId).toBe('app-1')
     expect(toast.success).toHaveBeenCalledWith('提卡审计已刷新')
   })
 

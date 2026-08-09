@@ -3,7 +3,6 @@ import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } fro
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
 import { useListViewport } from '@/composables/useListViewport';
-import { useAdminViewport } from '@/composables/useAdminViewport';
 import { useScrollbarContentAlignment } from '@/composables/useScrollbarContentAlignment';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -35,7 +34,6 @@ import { formatDateTime } from '@/utils/formatters';
 const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
-const { isWideDesktopViewport } = useAdminViewport();
 const auditScrollbarAlignment = useScrollbarContentAlignment();
 const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
 const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
@@ -50,6 +48,7 @@ const records = ref<AgentAuditRecord[]>([]);
 const loading = ref(false);
 const loadError = ref('');
 const isRefreshing = ref(false);
+let isInitialAppLoad = true;
 
 const searchQuery = ref('');
 type AuditStatusFilter = 'all' | AuditRecordStatus;
@@ -84,8 +83,27 @@ const statusOptions: Array<{ value: AuditStatusFilter; label: string }> = [
 ];
 const statusFilter = ref<AuditStatusFilter>('all');
 
+const ensureCurrentApp = async () => {
+    if (appStore.currentAppId) {
+        return appStore.currentAppId;
+    }
+
+    if (appStore.apps.length === 0) {
+        await appStore.fetchApps();
+    }
+
+    if (!appStore.currentAppId && appStore.apps.length > 0) {
+        const fallbackApp = appStore.apps.find(app => app.status === 'active') || appStore.apps[0];
+        appStore.setCurrentApp(fallbackApp?.app_id || null);
+    }
+
+    return appStore.currentAppId;
+};
+
 // 加载审计记录
 const loadRecords = async (refresh = false) => {
+    const currentAppId = await ensureCurrentApp();
+
     if (moduleDisabled.value) {
         records.value = [];
         loadError.value = '';
@@ -94,7 +112,7 @@ const loadRecords = async (refresh = false) => {
         return false;
     }
 
-    if (!appStore.currentAppId) {
+    if (!currentAppId) {
         records.value = [];
         loadError.value = '';
         loading.value = false;
@@ -111,8 +129,7 @@ const loadRecords = async (refresh = false) => {
     }
     loadError.value = '';
     try {
-        const params: AuditRecordParams = {};
-        if (appStore.currentAppId) params.app_id = appStore.currentAppId;
+        const params: AuditRecordParams = { app_id: currentAppId };
         if (statusFilter.value !== 'all') params.status = statusFilter.value;
         if (searchQuery.value.trim()) params.keyword = searchQuery.value.trim();
 
@@ -140,6 +157,7 @@ const refreshRecords = async () => {
 
 // 监听应用切换
 watch(() => appStore.currentAppId, async () => {
+    if (isInitialAppLoad) return;
     await checkModuleStatus();
     loadRecords();
 });
@@ -154,8 +172,10 @@ watch([statusFilter, searchQuery], () => {
 });
 
 onMounted(async () => {
+    await ensureCurrentApp();
     await checkModuleStatus();
-    loadRecords();
+    await loadRecords();
+    isInitialAppLoad = false;
     window.addEventListener('resize', syncAndObserveAuditDesktopGrid);
     void nextTick(syncAndObserveAuditDesktopGrid);
 });
@@ -191,7 +211,7 @@ let auditDesktopGridObservedTargets: HTMLElement[] = [];
 let auditDesktopGridFrame: number | null = null;
 
 const syncAuditDesktopGrid = () => {
-    if (typeof window === 'undefined' || !isWideDesktopViewport.value) {
+    if (typeof window === 'undefined' || !isDesktopListViewport.value) {
         auditDesktopGridStyle.value = {};
         return;
     }
@@ -199,23 +219,34 @@ const syncAuditDesktopGrid = () => {
     const searchField = document.querySelector<HTMLElement>('[data-testid="list-search-field"]');
     const filters = document.querySelector<HTMLElement>('[data-testid="list-search-filters"]');
     const firstDesktopRow = document.querySelector<HTMLElement>('[data-testid="agent-audit-desktop-row"]');
-    if (!searchField || !filters || !firstDesktopRow) return;
+    if (!searchField || !filters || !firstDesktopRow) {
+        return;
+    }
 
     const contentRect = firstDesktopRow.getBoundingClientRect();
     const searchRect = searchField.getBoundingClientRect();
     const filterRect = filters.getBoundingClientRect();
-    if (Math.abs(searchRect.top - filterRect.top) >= 2 || contentRect.width === 0) return;
+    const searchCenterY = searchRect.top + searchRect.height / 2;
+    const filterCenterY = filterRect.top + filterRect.height / 2;
+    if (Math.abs(searchCenterY - filterCenterY) > 2 || contentRect.width === 0) {
+        return;
+    }
 
-    const statusDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
-    const statusWidth = 76;
-    const timeWidth = 124;
-    const flexibleWidth = statusDivider;
-    const actionsWidth = contentRect.width - statusDivider - statusWidth - timeWidth;
-    if (flexibleWidth < 360 || actionsWidth < 44) return;
+    const timeStart = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const statusWidth = 68;
+    const maxTimeWidth = 128;
+    const minTimeWidth = 112;
+    const flexibleWidth = timeStart;
+    const availableTailWidth = contentRect.width - timeStart - statusWidth - 52;
+    if (flexibleWidth <= 0 || availableTailWidth < minTimeWidth) {
+        return;
+    }
+    const timeWidth = Math.min(maxTimeWidth, availableTailWidth);
+    const actionsWidth = contentRect.width - timeStart - timeWidth - statusWidth;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     auditDesktopGridStyle.value = {
-        gridTemplateColumns: `${roundWidth(flexibleWidth * 1.55 / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${statusWidth}px ${timeWidth}px ${roundWidth(actionsWidth)}px`
+        gridTemplateColumns: `${roundWidth(flexibleWidth * 1.55 / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${roundWidth(flexibleWidth / 3.55)}px ${timeWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
     };
 };
 
@@ -229,7 +260,7 @@ const scheduleAuditDesktopGridSync = () => {
 
 const syncAndObserveAuditDesktopGrid = () => {
     if (typeof window === 'undefined') return;
-    if (!isWideDesktopViewport.value) {
+    if (!isDesktopListViewport.value) {
         auditDesktopGridStyle.value = {};
         auditDesktopGridObserver?.disconnect();
         auditDesktopGridObservedTargets = [];
@@ -349,7 +380,7 @@ const showHelp = () => {
     <div data-testid="agent-audit-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
 
         <!-- Teleport 按钮和帮助到 Tabs 右侧 -->
-        <Teleport to="#page-header-actions">
+        <Teleport to="#page-header-actions" defer>
             <div class="flex items-center gap-2">
                 <Button size="sm" variant="outline" class="app-control-panel hidden h-8 text-xs sm:inline-flex" @click="exportRecords" :disabled="exporting || filteredRecords.length === 0">
                     <Download class="w-3.5 h-3.5 mr-1.5" /> {{ exporting ? '导出中' : '导出' }}
@@ -444,14 +475,14 @@ const showHelp = () => {
                 <div v-else-if="loadError && filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground"><p>提卡审计加载失败</p><p class="mt-1 text-xs">{{ loadError }}</p><Button variant="outline" size="sm" class="mt-3 h-8 text-xs" @click="refreshRecords"><RefreshCw class="mr-1.5 h-3.5 w-3.5" />重新加载</Button></div>
                 <div v-else-if="filteredRecords.length === 0" class="py-8 text-center text-sm text-muted-foreground">暂无提卡审计记录</div>
                 <div v-else class="divide-y">
-                    <div v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-desktop-row" :data-grid-template="auditDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopRecordId === record.record_id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px] sm:py-0" :style="auditDesktopGridStyle" @click="toggleDesktopRecord(record.record_id)">
+                    <div v-for="record in filteredRecords" :key="record.record_id" data-testid="agent-audit-desktop-row" :data-grid-template="auditDesktopGridStyle.gridTemplateColumns || ''" :aria-expanded="expandedDesktopRecordId === record.record_id" class="group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_112px_68px_52px] sm:py-0" :style="auditDesktopGridStyle" @click="toggleDesktopRecord(record.record_id)">
                         <div data-testid="agent-audit-desktop-agent" class="min-w-0 px-3 py-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="record.agent_id || record.agent_name" kind="agent" size="sm" :label="`${record.agent_name || '代理商'}头像`" /><div class="min-w-0"><p class="truncate text-sm font-medium">{{ record.agent_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">代理商</p></div></div></div>
                         <div data-testid="agent-audit-desktop-card" class="min-w-0 border-l border-border/60 px-2 py-2"><code class="block truncate text-sm font-semibold">{{ record.card_code }}</code><p class="mt-0.5 text-[10px] text-muted-foreground">卡密</p></div>
                         <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-medium">{{ record.product_name }}</p><p class="mt-0.5 text-[10px] text-muted-foreground">商品</p></div>
+                        <div class="min-w-0 truncate border-l border-border/60 px-2 py-2 text-center text-xs tabular-nums text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</div>
                         <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', auditRecordStatusConfig[record.status].bg, auditRecordStatusConfig[record.status].color)">{{ auditRecordStatusConfig[record.status].label }}</Badge></div>
-                        <div class="min-w-0 truncate border-l border-border/60 px-2 py-2 text-center text-xs text-muted-foreground">{{ formatDateTime(record.fetch_time) }}</div>
-                        <div data-testid="agent-audit-desktop-actions" class="flex items-center justify-end border-l border-border px-2 py-2" @click.stop><TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(record)"><Eye class="h-4 w-4" /></TooltipButton></div>
-                        <div v-if="expandedDesktopRecordId === record.record_id" data-testid="agent-audit-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_76px_104px_52px]" :style="auditDesktopGridStyle"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">供货单</span>{{ record.supply_order || '-' }}</p><p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">使用用户</span>{{ record.use_user || '-' }}</p><div aria-hidden="true" /><p class="col-span-2 min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">使用时间</span>{{ record.use_time ? formatDateTime(record.use_time) : '-' }}</p><div aria-hidden="true" /></div>
+                        <div data-testid="agent-audit-desktop-actions" class="flex items-center justify-center border-l border-border px-0 py-2" @click.stop><TooltipButton label="查看详情" variant="ghost" size="icon" class="h-7 w-7" @click="viewDetail(record)"><Eye class="h-4 w-4" /></TooltipButton></div>
+                        <div v-if="expandedDesktopRecordId === record.record_id" data-testid="agent-audit-desktop-details" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)_112px_68px_52px]" :style="auditDesktopGridStyle"><p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">供货单</span>{{ record.supply_order || '-' }}</p><p class="min-w-0 truncate px-2"><span class="mr-1 text-muted-foreground/70">使用用户</span>{{ record.use_user || '-' }}</p><div aria-hidden="true" /><p class="col-span-2 min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">使用时间</span>{{ record.use_time ? formatDateTime(record.use_time) : '-' }}</p><div aria-hidden="true" /></div>
                     </div>
                 </div>
             </CardContent>
