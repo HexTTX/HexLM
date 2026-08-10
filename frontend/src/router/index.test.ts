@@ -33,6 +33,10 @@ vi.mock('@/views/market/OrderList.vue', () => ({
   default: { name: 'OrderList' },
 }))
 
+vi.mock('@/views/Shop.vue', () => ({
+  default: { name: 'Shop' },
+}))
+
 describe('router public shop routes', () => {
   beforeEach(() => {
     vi.resetModules()
