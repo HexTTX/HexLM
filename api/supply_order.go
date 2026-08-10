@@ -21,6 +21,8 @@ type SupplyOrderListResponse struct {
 	Items []models.SupplyOrder `json:"items"`
 }
 
+const supplyOrderQuantityValidationError = "供货数量必须在 1 到 1000 之间"
+
 // GetSupplyOrders 获取供货订单列表
 func GetSupplyOrders(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -110,7 +112,7 @@ func CreateSupplyOrder(c *gin.Context) {
 		return
 	}
 	if err := services.ValidateSupplyOrderQuantity(req.Quantity); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
 		return
 	}
 	if strings.TrimSpace(req.ProductID) == "" {
@@ -194,7 +196,7 @@ func CreateSupplyOrder(c *gin.Context) {
 	})
 	if err != nil {
 		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
 			return
 		}
 		if errors.Is(err, services.ErrSupplyOrderInsufficientFunds) {
@@ -289,7 +291,7 @@ func validateProcessSupplyOrder(c *gin.Context, order *models.SupplyOrder) bool 
 		return false
 	}
 	if err := services.ValidateSupplyOrderQuantity(order.Quantity); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
 		return false
 	}
 	return true
@@ -309,7 +311,7 @@ func generateSupplyCardCodes(quantity int) ([]string, error) {
 
 func writeProcessSupplyOrderError(c *gin.Context, err error) {
 	if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderQuantityValidationError})
 		return
 	}
 	if errors.Is(err, services.ErrSupplyOrderNotPending) {

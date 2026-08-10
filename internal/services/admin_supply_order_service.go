@@ -87,6 +87,7 @@ const (
 	supplyOrderIDPredicate         = "supply_order_id = ?"
 	supplyOrderUserPredicate       = "user_id = ?"
 	supplyOrderUserStatusPredicate = "user_id = ? AND status = ?"
+	supplyOrderStatusPredicate     = "status = ?"
 	supplyOrderOrderUserPredicate  = "order_id = ? AND user_id = ?"
 	supplyOrderAgentPredicate      = "agent_id = ?"
 	supplyOrderActiveProductQuery  = "product_id = ? AND app_id = ? AND status = ?"
@@ -137,7 +138,7 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 		return stats, err
 	}
 	statusQuery := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
-	if err := statusQuery.Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
+	if err := statusQuery.Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
 	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
@@ -483,7 +484,7 @@ func cancelSupplyOrderInTransaction(tx *gorm.DB, order *models.SupplyOrder, user
 	claimQuery := tx.Model(&models.SupplyOrder{}).Where(supplyOrderIDPredicate+" AND user_id = ?", current.ID, userID)
 	switch {
 	case current.Status == models.SupplyOrderStatusPending:
-		claimQuery = claimQuery.Where("status = ?", models.SupplyOrderStatusPending)
+		claimQuery = claimQuery.Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending)
 	case current.Status == models.SupplyOrderStatusFailed && current.SnapshotStatus == models.SupplyOrderSnapshotManualReview:
 		claimQuery = claimQuery.Where("status = ? AND snapshot_status = ? AND COALESCE(admin_remark, '') <> ?", models.SupplyOrderStatusFailed, models.SupplyOrderSnapshotManualReview, supplyOrderCancellationNote)
 	default:
@@ -586,107 +587,70 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 	// changing the same order; checking the caller's copy first would leave a
 	// window in which a refunded order could still be deleted.
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		var current models.SupplyOrder
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderNo)
-		if order.ID != 0 {
-			query = query.Where(supplyOrderIDPredicate, order.ID)
-		}
-		if order.UserID != "" {
-			query = query.Where(supplyOrderUserPredicate, order.UserID)
-		}
-		if err := query.First(&current).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrSupplyOrderNotDeletable
-			}
+		current, err := loadSupplyOrderForDeletion(tx, order)
+		if err != nil {
 			return err
 		}
-		if current.Status != models.SupplyOrderStatusPending && current.Status != models.SupplyOrderStatusFailed {
-			return ErrSupplyOrderNotDeletable
-		}
-		if current.SnapshotStatus == models.SupplyOrderSnapshotManualReview ||
-			current.TotalPrice != 0 || current.ProductID != "" || len(current.Cards) > 0 {
-			return ErrSupplyOrderNotDeletable
-		}
-		if cancelled, err := hasSupplyOrderCancellationLog(tx, current.OrderNo); err != nil {
+		if err := validateSupplyOrderDeletion(tx, current); err != nil {
 			return err
-		} else if cancelled {
-			return ErrSupplyOrderNotDeletable
 		}
-
-		result := tx.Where(supplyOrderIDPredicate, current.ID).
-			Where("order_id = ? AND status IN ?", current.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
-			Delete(&models.SupplyOrder{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrSupplyOrderNotDeletable
-		}
-		return nil
+		return deletePendingSupplyOrder(tx, current)
 	})
+}
+
+func loadSupplyOrderForDeletion(tx *gorm.DB, order *models.SupplyOrder) (*models.SupplyOrder, error) {
+	var current models.SupplyOrder
+	query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderNo)
+	if order.ID != 0 {
+		query = query.Where(supplyOrderIDPredicate, order.ID)
+	}
+	if order.UserID != "" {
+		query = query.Where(supplyOrderUserPredicate, order.UserID)
+	}
+	if err := query.First(&current).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSupplyOrderNotDeletable
+		}
+		return nil, err
+	}
+	return &current, nil
+}
+
+func validateSupplyOrderDeletion(tx *gorm.DB, order *models.SupplyOrder) error {
+	if order.Status != models.SupplyOrderStatusPending && order.Status != models.SupplyOrderStatusFailed {
+		return ErrSupplyOrderNotDeletable
+	}
+	if order.SnapshotStatus == models.SupplyOrderSnapshotManualReview || order.TotalPrice != 0 || order.ProductID != "" || len(order.Cards) > 0 {
+		return ErrSupplyOrderNotDeletable
+	}
+	cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		return ErrSupplyOrderNotDeletable
+	}
+	return nil
+}
+
+func deletePendingSupplyOrder(tx *gorm.DB, order *models.SupplyOrder) error {
+	result := tx.Where(supplyOrderIDPredicate, order.ID).
+		Where("order_id = ? AND status IN ?", order.OrderNo, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
+		Delete(&models.SupplyOrder{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrSupplyOrderNotDeletable
+	}
+	return nil
 }
 
 // RepairSupplyOrderSnapshot freezes a valid same-application product onto a manual-review order.
 func (s *AdminSupplyOrderService) RepairSupplyOrderSnapshot(order *models.SupplyOrder, userID, productID string) (*models.SupplyOrder, error) {
 	var repaired models.SupplyOrder
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, userID)
-		if order.ID != 0 {
-			query = query.Where(supplyOrderIDPredicate, order.ID)
-		}
-		if err := query.First(&repaired).Error; err != nil {
-			return err
-		}
-		if repaired.SnapshotStatus != models.SupplyOrderSnapshotManualReview ||
-			(repaired.Status != models.SupplyOrderStatusPending && repaired.Status != models.SupplyOrderStatusFailed) {
-			return ErrSupplyOrderSnapshotRepairDenied
-		}
-
-		cancelled, err := hasSupplyOrderCancellationLog(tx, repaired.OrderNo)
-		if err != nil {
-			return err
-		}
-		if cancelled {
-			return ErrSupplyOrderSnapshotRepairDenied
-		}
-
-		var product models.Product
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(supplyOrderActiveProductQuery, productID, repaired.AppID, models.ProductStatusActive).
-			First(&product).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrSupplyOrderProductUnavailable
-			}
-			return err
-		}
-		if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
-			return err
-		}
-
-		updates := map[string]interface{}{
-			"product_id":          product.ProductID,
-			"product_name":        product.Name,
-			"product_type":        product.Type,
-			"time_value":          product.TimeValue,
-			"points_value":        product.PointsValue,
-			"is_permanent":        product.IsPermanent,
-			"is_unlimited_points": product.IsUnlimitedPoints,
-			"card_usage_type":     product.CardUsageType,
-			"unbind_quota":        product.UnbindQuota,
-			"snapshot_status":     models.SupplyOrderSnapshotReady,
-			"snapshot_source":     models.SupplyOrderSnapshotSourceAdminProduct,
-			"admin_remark":        "",
-		}
-		result := tx.Model(&models.SupplyOrder{}).
-			Where(supplyOrderIDPredicate+" AND user_id = ? AND snapshot_status = ? AND status IN ?", repaired.ID, userID, models.SupplyOrderSnapshotManualReview, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrSupplyOrderSnapshotRepairDenied
-		}
-		return tx.Where(supplyOrderIDPredicate, repaired.ID).First(&repaired).Error
+		return s.repairSupplyOrderSnapshotTx(tx, order, userID, productID, &repaired)
 	})
 	if err != nil {
 		return nil, err
@@ -695,47 +659,148 @@ func (s *AdminSupplyOrderService) RepairSupplyOrderSnapshot(order *models.Supply
 	return &repaired, nil
 }
 
+func (s *AdminSupplyOrderService) repairSupplyOrderSnapshotTx(tx *gorm.DB, order *models.SupplyOrder, userID, productID string, repaired *models.SupplyOrder) error {
+	if err := loadSupplyOrderSnapshotForRepair(tx, order, userID, repaired); err != nil {
+		return err
+	}
+	if err := validateSupplyOrderSnapshotRepair(tx, repaired); err != nil {
+		return err
+	}
+	product, err := findActiveSupplyOrderRepairProduct(tx, productID, repaired.AppID)
+	if err != nil {
+		return err
+	}
+	if err := applySupplyOrderSnapshotRepair(tx, repaired, userID, product); err != nil {
+		return err
+	}
+	return tx.Where(supplyOrderIDPredicate, repaired.ID).First(repaired).Error
+}
+
+func loadSupplyOrderSnapshotForRepair(tx *gorm.DB, order *models.SupplyOrder, userID string, repaired *models.SupplyOrder) error {
+	query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, userID)
+	if order.ID != 0 {
+		query = query.Where(supplyOrderIDPredicate, order.ID)
+	}
+	return query.First(repaired).Error
+}
+
+func validateSupplyOrderSnapshotRepair(tx *gorm.DB, order *models.SupplyOrder) error {
+	if order.SnapshotStatus != models.SupplyOrderSnapshotManualReview ||
+		(order.Status != models.SupplyOrderStatusPending && order.Status != models.SupplyOrderStatusFailed) {
+		return ErrSupplyOrderSnapshotRepairDenied
+	}
+	cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		return ErrSupplyOrderSnapshotRepairDenied
+	}
+	return nil
+}
+
+func findActiveSupplyOrderRepairProduct(tx *gorm.DB, productID, appID string) (*models.Product, error) {
+	var product models.Product
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(supplyOrderActiveProductQuery, productID, appID, models.ProductStatusActive).
+		First(&product).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrSupplyOrderProductUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		return nil, err
+	}
+	return &product, nil
+}
+
+func applySupplyOrderSnapshotRepair(tx *gorm.DB, order *models.SupplyOrder, userID string, product *models.Product) error {
+	updates := map[string]interface{}{
+		"product_id":          product.ProductID,
+		"product_name":        product.Name,
+		"product_type":        product.Type,
+		"time_value":          product.TimeValue,
+		"points_value":        product.PointsValue,
+		"is_permanent":        product.IsPermanent,
+		"is_unlimited_points": product.IsUnlimitedPoints,
+		"card_usage_type":     product.CardUsageType,
+		"unbind_quota":        product.UnbindQuota,
+		"snapshot_status":     models.SupplyOrderSnapshotReady,
+		"snapshot_source":     models.SupplyOrderSnapshotSourceAdminProduct,
+		"admin_remark":        "",
+	}
+	result := tx.Model(&models.SupplyOrder{}).
+		Where(supplyOrderIDPredicate+" AND user_id = ? AND snapshot_status = ? AND status IN ?", order.ID, userID, models.SupplyOrderSnapshotManualReview, []string{models.SupplyOrderStatusPending, models.SupplyOrderStatusFailed}).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrSupplyOrderSnapshotRepairDenied
+	}
+	return nil
+}
+
 // RetrySupplyOrder 将失败供货订单重置为待处理。
 func (s *AdminSupplyOrderService) RetrySupplyOrder(order *models.SupplyOrder) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
-		if err != nil {
-			return err
-		}
-		if cancelled {
-			return ErrSupplyOrderRetryNotAllowed
-		}
-
-		var current models.SupplyOrder
-		query := tx.Where("order_id = ?", order.OrderNo)
-		if order.ID != 0 {
-			query = query.Where(supplyOrderIDPredicate, order.ID)
-		}
-		if err := query.First(&current).Error; err != nil {
-			return err
-		}
-		if current.Status != models.SupplyOrderStatusFailed || current.SnapshotStatus != models.SupplyOrderSnapshotReady {
-			return ErrSupplyOrderRetryNotAllowed
-		}
-		if err := ValidateProductCardContract(ProductCardContractFromSupplyOrder(&current)); err != nil {
-			return err
-		}
-
-		retryQuery := tx.Model(&models.SupplyOrder{}).
-			Where("order_id = ? AND status = ? AND snapshot_status = ?", order.OrderNo, models.SupplyOrderStatusFailed, models.SupplyOrderSnapshotReady)
-		if order.ID != 0 {
-			retryQuery = retryQuery.Where(supplyOrderIDPredicate, order.ID)
-		}
-		result := retryQuery.Update("status", models.SupplyOrderStatusPending)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrSupplyOrderRetryNotAllowed
-		}
-		order.Status = models.SupplyOrderStatusPending
-		return nil
+		return retrySupplyOrderInTransaction(tx, order)
 	})
+}
+
+func retrySupplyOrderInTransaction(tx *gorm.DB, order *models.SupplyOrder) error {
+	cancelled, err := hasSupplyOrderCancellationLog(tx, order.OrderNo)
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		return ErrSupplyOrderRetryNotAllowed
+	}
+	current, err := loadSupplyOrderForRetry(tx, order)
+	if err != nil {
+		return err
+	}
+	if current.Status != models.SupplyOrderStatusFailed || current.SnapshotStatus != models.SupplyOrderSnapshotReady {
+		return ErrSupplyOrderRetryNotAllowed
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromSupplyOrder(current)); err != nil {
+		return err
+	}
+	if err := claimSupplyOrderRetry(tx, order); err != nil {
+		return err
+	}
+	order.Status = models.SupplyOrderStatusPending
+	return nil
+}
+
+func loadSupplyOrderForRetry(tx *gorm.DB, order *models.SupplyOrder) (*models.SupplyOrder, error) {
+	var current models.SupplyOrder
+	query := tx.Where("order_id = ?", order.OrderNo)
+	if order.ID != 0 {
+		query = query.Where(supplyOrderIDPredicate, order.ID)
+	}
+	if err := query.First(&current).Error; err != nil {
+		return nil, err
+	}
+	return &current, nil
+}
+
+func claimSupplyOrderRetry(tx *gorm.DB, order *models.SupplyOrder) error {
+	retryQuery := tx.Model(&models.SupplyOrder{}).
+		Where("order_id = ? AND status = ? AND snapshot_status = ?", order.OrderNo, models.SupplyOrderStatusFailed, models.SupplyOrderSnapshotReady)
+	if order.ID != 0 {
+		retryQuery = retryQuery.Where(supplyOrderIDPredicate, order.ID)
+	}
+	result := retryQuery.Update("status", models.SupplyOrderStatusPending)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrSupplyOrderRetryNotAllowed
+	}
+	return nil
 }
 
 func (s *AdminSupplyOrderService) applySupplyOrderFilters(query *gorm.DB, filters AdminSupplyOrderFilters) *gorm.DB {
@@ -746,7 +811,7 @@ func (s *AdminSupplyOrderService) applySupplyOrderFilters(query *gorm.DB, filter
 		query = query.Where(supplyOrderAgentPredicate, filters.AgentID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(supplyOrderStatusPredicate, filters.Status)
 	}
 	if filters.Keyword != "" {
 		keyword := kit.SanitizeSearchKeyword(filters.Keyword)

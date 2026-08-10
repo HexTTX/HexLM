@@ -298,55 +298,12 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 
 // UpdateProduct 更新商品字段。
 func (s *AdminProductService) UpdateProduct(product *models.Product, input AdminProductUpdateInput) (*models.Product, error) {
-	productType := product.Type
-	if input.Type != nil {
-		productType = *input.Type
-	}
-	isPermanent := product.IsPermanent
-	if input.IsPermanent != nil {
-		isPermanent = *input.IsPermanent
-	}
-	isUnlimitedPoints := product.IsUnlimitedPoints
-	if input.IsUnlimitedPoints != nil {
-		isUnlimitedPoints = *input.IsUnlimitedPoints
-	}
-	requestedTimeValue := product.TimeValue
-	if input.TimeValue != nil {
-		requestedTimeValue = *input.TimeValue
-	}
-	requestedPointsValue := product.PointsValue
-	if input.PointsValue != nil {
-		requestedPointsValue = *input.PointsValue
-	}
-	cardUsageType := product.CardUsageType
-	if input.CardUsageType != nil {
-		cardUsageType = *input.CardUsageType
-	}
-	unbindQuota := product.UnbindQuota
-	if input.UnbindQuota != nil {
-		unbindQuota = *input.UnbindQuota
-	}
-	contract, err := PrepareProductCardContract(ProductCardContract{
-		ProductType:       productType,
-		CardUsageType:     cardUsageType,
-		TimeValue:         requestedTimeValue,
-		PointsValue:       requestedPointsValue,
-		IsPermanent:       isPermanent,
-		IsUnlimitedPoints: isUnlimitedPoints,
-		UnbindQuota:       unbindQuota,
-	})
+	requested := productCardContractForUpdate(product, input)
+	contract, err := PrepareProductCardContract(requested)
 	if err != nil {
 		return nil, err
 	}
-	if contract.TimeValue != requestedTimeValue {
-		input.TimeValue = &contract.TimeValue
-	}
-	if contract.PointsValue != requestedPointsValue {
-		input.PointsValue = &contract.PointsValue
-	}
-	if input.CardUsageType == nil && product.CardUsageType == "" {
-		input.CardUsageType = &contract.CardUsageType
-	}
+	normalizeAdminProductUpdateInput(product, &input, requested, contract)
 
 	updates := buildAdminProductUpdates(input)
 	changed := false
@@ -364,6 +321,51 @@ func (s *AdminProductService) UpdateProduct(product *models.Product, input Admin
 		return nil, err
 	}
 	return product, nil
+}
+
+func productCardContractForUpdate(product *models.Product, input AdminProductUpdateInput) ProductCardContract {
+	return ProductCardContract{
+		ProductType:       adminProductStringValue(input.Type, product.Type),
+		CardUsageType:     adminProductStringValue(input.CardUsageType, product.CardUsageType),
+		TimeValue:         adminProductIntValue(input.TimeValue, product.TimeValue),
+		PointsValue:       adminProductIntValue(input.PointsValue, product.PointsValue),
+		IsPermanent:       adminProductBoolValue(input.IsPermanent, product.IsPermanent),
+		IsUnlimitedPoints: adminProductBoolValue(input.IsUnlimitedPoints, product.IsUnlimitedPoints),
+		UnbindQuota:       adminProductIntValue(input.UnbindQuota, product.UnbindQuota),
+	}
+}
+
+func adminProductStringValue(update *string, current string) string {
+	if update != nil {
+		return *update
+	}
+	return current
+}
+
+func adminProductIntValue(update *int, current int) int {
+	if update != nil {
+		return *update
+	}
+	return current
+}
+
+func adminProductBoolValue(update *bool, current bool) bool {
+	if update != nil {
+		return *update
+	}
+	return current
+}
+
+func normalizeAdminProductUpdateInput(product *models.Product, input *AdminProductUpdateInput, requested, contract ProductCardContract) {
+	if contract.TimeValue != requested.TimeValue {
+		input.TimeValue = &contract.TimeValue
+	}
+	if contract.PointsValue != requested.PointsValue {
+		input.PointsValue = &contract.PointsValue
+	}
+	if input.CardUsageType == nil && product.CardUsageType == "" {
+		input.CardUsageType = &contract.CardUsageType
+	}
 }
 
 // DeleteProduct 删除商品。
@@ -574,53 +576,69 @@ func ValidateProductCardContract(contract ProductCardContract) error {
 
 	switch contract.ProductType {
 	case models.ProductTypeTime:
-		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.PointsValue != 0 || contract.IsUnlimitedPoints {
-			return fmt.Errorf("%w: 时长商品契约不匹配", ErrInvalidProductCardContract)
-		}
-		if contract.IsPermanent {
-			if contract.TimeValue != 0 {
-				return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
-			}
-			return nil
-		}
-		if contract.TimeValue <= 0 {
-			return fmt.Errorf("%w: 时长商品需要正数时长", ErrInvalidProductCardContract)
-		}
-		return nil
+		return validateTimeProductCardContract(contract)
 	case models.ProductTypePoints:
-		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.TimeValue != 0 || contract.IsPermanent {
-			return fmt.Errorf("%w: 点数商品契约不匹配", ErrInvalidProductCardContract)
-		}
-		if contract.IsUnlimitedPoints {
-			if contract.PointsValue != 0 {
-				return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
-			}
-			return nil
-		}
-		if contract.PointsValue <= 0 {
-			return fmt.Errorf("%w: 点数商品需要正数点数", ErrInvalidProductCardContract)
-		}
-		return nil
+		return validatePointsProductCardContract(contract)
 	case models.ProductTypeCombo:
-		if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 {
-			return fmt.Errorf("%w: 套餐商品不能作为换绑卡", ErrInvalidProductCardContract)
-		}
-		if contract.IsPermanent && contract.TimeValue != 0 {
-			return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
-		}
-		if contract.IsUnlimitedPoints && contract.PointsValue != 0 {
-			return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
-		}
-		if contract.TimeValue == 0 && contract.PointsValue == 0 && !contract.IsPermanent && !contract.IsUnlimitedPoints {
-			return fmt.Errorf("%w: 套餐商品至少需要一种权益", ErrInvalidProductCardContract)
-		}
-		return nil
+		return validateComboProductCardContract(contract)
 	case models.ProductTypeUnbind:
-		if contract.CardUsageType != models.CardUsageUnbind || contract.UnbindQuota <= 0 || contract.TimeValue != 0 || contract.PointsValue != 0 || contract.IsPermanent || contract.IsUnlimitedPoints {
-			return fmt.Errorf("%w: 换绑商品只能携带正数换绑次数", ErrInvalidProductCardContract)
-		}
-		return nil
+		return validateUnbindProductCardContract(contract)
 	default:
 		return fmt.Errorf("%w: 未知商品类型", ErrInvalidProductCardContract)
 	}
+}
+
+func validateTimeProductCardContract(contract ProductCardContract) error {
+	if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.PointsValue != 0 || contract.IsUnlimitedPoints {
+		return fmt.Errorf("%w: 时长商品契约不匹配", ErrInvalidProductCardContract)
+	}
+	if contract.IsPermanent {
+		if contract.TimeValue != 0 {
+			return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
+		}
+		return nil
+	}
+	if contract.TimeValue <= 0 {
+		return fmt.Errorf("%w: 时长商品需要正数时长", ErrInvalidProductCardContract)
+	}
+	return nil
+}
+
+func validatePointsProductCardContract(contract ProductCardContract) error {
+	if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 || contract.TimeValue != 0 || contract.IsPermanent {
+		return fmt.Errorf("%w: 点数商品契约不匹配", ErrInvalidProductCardContract)
+	}
+	if contract.IsUnlimitedPoints {
+		if contract.PointsValue != 0 {
+			return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
+		}
+		return nil
+	}
+	if contract.PointsValue <= 0 {
+		return fmt.Errorf("%w: 点数商品需要正数点数", ErrInvalidProductCardContract)
+	}
+	return nil
+}
+
+func validateComboProductCardContract(contract ProductCardContract) error {
+	if contract.CardUsageType == models.CardUsageUnbind || contract.UnbindQuota != 0 {
+		return fmt.Errorf("%w: 套餐商品不能作为换绑卡", ErrInvalidProductCardContract)
+	}
+	if contract.IsPermanent && contract.TimeValue != 0 {
+		return fmt.Errorf("%w: 永久权益不能同时携带时长", ErrInvalidProductCardContract)
+	}
+	if contract.IsUnlimitedPoints && contract.PointsValue != 0 {
+		return fmt.Errorf("%w: 无限点数不能同时携带有限点数", ErrInvalidProductCardContract)
+	}
+	if contract.TimeValue == 0 && contract.PointsValue == 0 && !contract.IsPermanent && !contract.IsUnlimitedPoints {
+		return fmt.Errorf("%w: 套餐商品至少需要一种权益", ErrInvalidProductCardContract)
+	}
+	return nil
+}
+
+func validateUnbindProductCardContract(contract ProductCardContract) error {
+	if contract.CardUsageType != models.CardUsageUnbind || contract.UnbindQuota <= 0 || contract.TimeValue != 0 || contract.PointsValue != 0 || contract.IsPermanent || contract.IsUnlimitedPoints {
+		return fmt.Errorf("%w: 换绑商品只能携带正数换绑次数", ErrInvalidProductCardContract)
+	}
+	return nil
 }
