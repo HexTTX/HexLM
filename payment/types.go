@@ -67,40 +67,18 @@ func ParseMinorAmount(raw string) (int64, error) {
 	if raw == "" {
 		return 0, errors.New("amount is empty")
 	}
-	negative := false
-	if raw[0] == '+' || raw[0] == '-' {
-		negative = raw[0] == '-'
-		raw = raw[1:]
-	}
+	negative, raw := splitMinorAmountSign(raw)
 	parts := strings.Split(raw, ".")
 	if len(parts) > 2 || raw == "" || (len(parts) == 2 && len(parts[1]) > 2) {
 		return 0, errors.New("amount must have at most two fractional digits")
 	}
-	whole := parts[0]
-	if whole == "" {
-		whole = "0"
+	major, err := parseMinorAmountWhole(parts[0])
+	if err != nil {
+		return 0, err
 	}
-	for _, r := range whole {
-		if r < '0' || r > '9' {
-			return 0, errors.New("amount contains invalid digits")
-		}
-	}
-	major, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil || major > math.MaxInt64/100 {
-		return 0, errors.New("amount overflows minor unit")
-	}
-	fraction := int64(0)
-	if len(parts) == 2 {
-		text := parts[1]
-		if len(text) == 1 {
-			text += "0"
-		}
-		if text != "" {
-			fraction, err = strconv.ParseInt(text, 10, 64)
-			if err != nil {
-				return 0, errors.New("amount contains invalid fraction")
-			}
-		}
+	fraction, err := parseMinorAmountFraction(parts)
+	if err != nil {
+		return 0, err
 	}
 	if major > (math.MaxInt64-fraction)/100 {
 		return 0, errors.New("amount overflows minor unit")
@@ -110,6 +88,44 @@ func ParseMinorAmount(raw string) (int64, error) {
 		minor = -minor
 	}
 	return minor, nil
+}
+
+func splitMinorAmountSign(raw string) (bool, string) {
+	if raw[0] == '+' || raw[0] == '-' {
+		return raw[0] == '-', raw[1:]
+	}
+	return false, raw
+}
+
+func parseMinorAmountWhole(raw string) (int64, error) {
+	if raw == "" {
+		raw = "0"
+	}
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 0, errors.New("amount contains invalid digits")
+		}
+	}
+	major, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || major > math.MaxInt64/100 {
+		return 0, errors.New("amount overflows minor unit")
+	}
+	return major, nil
+}
+
+func parseMinorAmountFraction(parts []string) (int64, error) {
+	if len(parts) != 2 || parts[1] == "" {
+		return 0, nil
+	}
+	text := parts[1]
+	if len(text) == 1 {
+		text += "0"
+	}
+	fraction, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0, errors.New("amount contains invalid fraction")
+	}
+	return fraction, nil
 }
 
 func QueryDispositionForStatus(status PaymentStatus) QueryDisposition {

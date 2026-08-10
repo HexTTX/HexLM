@@ -23,8 +23,9 @@ import (
 
 const (
 	// 微信支付网关地址
-	GatewayURL        = "https://api.mch.weixin.qq.com"
-	SandboxGatewayURL = "https://api.mch.weixin.qq.com/sandboxnew"
+	GatewayURL                 = "https://api.mch.weixin.qq.com"
+	SandboxGatewayURL          = "https://api.mch.weixin.qq.com/sandboxnew"
+	unsupportedCurrencyMessage = "wechat payment only supports CNY"
 )
 
 // Provider 微信支付提供商
@@ -111,7 +112,7 @@ func (p *Provider) createNativePay(req *payment.CreatePaymentRequest) (*payment.
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
 	}
 	if currency != "CNY" {
-		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, unsupportedCurrencyMessage)
 	}
 	// 构建请求
 	path := "/v3/pay/transactions/native"
@@ -154,7 +155,7 @@ func (p *Provider) createH5Pay(req *payment.CreatePaymentRequest) (*payment.Crea
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
 	}
 	if currency != "CNY" {
-		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, unsupportedCurrencyMessage)
 	}
 	path := "/v3/pay/transactions/h5"
 	body := map[string]interface{}{
@@ -201,7 +202,7 @@ func (p *Provider) createJSAPIPay(req *payment.CreatePaymentRequest) (*payment.C
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
 	}
 	if currency != "CNY" {
-		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat payment only supports CNY")
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, unsupportedCurrencyMessage)
 	}
 	// 需要 openid
 	openid, _ := req.Extra["openid"].(string)
