@@ -402,61 +402,34 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIP(orderID, password, 
 // VerifyOrderPasswordFromIPAtContext is the deterministic-time form used by
 // API callers that already carry a request context and by service tests.
 func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx context.Context, orderID, password, sourceIP string, now time.Time) (*models.ShopOrderAccess, error) {
-	if now.IsZero() {
-		now = time.Now().UTC()
-	} else {
-		now = now.UTC()
-	}
+	now = normalizeShopOrderSecurityTime(now)
 	key, err := shopOrderPasswordFailureKey(sourceIP, orderID)
 	if err != nil {
 		return nil, err
 	}
-	failureStore := globalShopOrderPasswordFailureStore
-	if s != nil && s.passwordFailureStore != nil {
-		failureStore = s.passwordFailureStore
-	}
+	failureStore := s.orderPasswordFailureStore()
 	if failureStore.isCoolingDown(key, now) {
 		return nil, ErrShopQueryPasswordRateLimited
 	}
-
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" {
-		if err := DummyShopQueryPasswordCheck(password); err != nil {
-			return nil, err
-		}
-		if failureStore.recordFailure(key, now) {
-			return nil, ErrShopQueryPasswordRateLimited
-		}
-		return nil, ErrShopQueryPasswordInvalid
+		return rejectUnknownOrderPassword(failureStore, key, password, now)
 	}
-	var access models.ShopOrderAccess
-	err = s.db.WithContext(ctx).
-		Select("access_id", "order_id", "app_id", "email_ciphertext", "email_digest", "email_preview", "query_password_hash", "recovery_generation_id", "recovery_code_expires_at", "recovery_code_consumed_at", "recovery_code_send_count", "recovery_code_failed_attempts", "created_at", "updated_at").
-		Where(shopOrderAccessByOrderID, orderID).
-		First(&access).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		if dummyErr := DummyShopQueryPasswordCheck(password); dummyErr != nil {
-			return nil, dummyErr
-		}
-		if failureStore.recordFailure(key, now) {
-			return nil, ErrShopQueryPasswordRateLimited
-		}
-		return nil, ErrShopQueryPasswordInvalid
-	}
+	access, found, err := s.loadOrderAccessForPassword(ctx, orderID)
 	if err != nil {
 		return nil, err
 	}
-	valid, verifyErr := VerifyShopQueryPassword(password, access.QueryPasswordHash)
-	if verifyErr != nil {
-		return nil, verifyErr
+	if !found {
+		return rejectUnknownOrderPassword(failureStore, key, password, now)
+	}
+	valid, err := VerifyShopQueryPassword(password, access.QueryPasswordHash)
+	if err != nil {
+		return nil, err
 	}
 	if !valid {
-		if failureStore.recordFailure(key, now) {
-			return nil, ErrShopQueryPasswordRateLimited
-		}
-		return nil, ErrShopQueryPasswordInvalid
+		return nil, recordOrderPasswordFailure(failureStore, key, now)
 	}
 	failureStore.clear(key)
-	return &access, nil
+	return access, nil
 }
 
 // IssueOrderSession creates a short-lived bearer token and revokes only the
@@ -469,57 +442,17 @@ func (s *ShopOrderSecurityService) IssueOrderSessionContext(ctx context.Context,
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" || strings.TrimSpace(appID) == "" {
 		return nil, "", ErrShopOrderSessionInvalid
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
+	now = defaultShopOrderSecurityTime(now)
 	if ttl <= 0 {
 		ttl = ShopOrderSessionTTL
 	}
-	rawTokenBytes := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, rawTokenBytes); err != nil {
+	session, rawToken, err := newShopOrderSession(orderID, appID, now, ttl)
+	if err != nil {
 		return nil, "", err
 	}
-	rawToken := base64.RawURLEncoding.EncodeToString(rawTokenBytes)
-	for index := range rawTokenBytes {
-		rawTokenBytes[index] = 0
-	}
-	session := &models.ShopOrderSession{
-		OrderID:   orderID,
-		AppID:     appID,
-		TokenHash: kit.ShopTokenHash(rawToken),
-		ExpiresAt: now.Add(ttl),
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var access models.ShopOrderAccess
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("access_id").
-			Where("order_id = ? AND app_id = ?", orderID, appID).
-			First(&access).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrShopOrderSessionInvalid
-			}
-			return err
-		}
-		var active []models.ShopOrderSession
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("order_id = ? AND revoked_at IS NULL AND expires_at > ?", orderID, now).
-			Order("created_at ASC, session_id ASC").Find(&active).Error; err != nil {
-			return err
-		}
-		if len(active) >= ShopOrderSessionLimit {
-			for _, old := range active[:len(active)-ShopOrderSessionLimit+1] {
-				if err := tx.Model(&models.ShopOrderSession{}).
-					Where("session_id = ? AND revoked_at IS NULL", old.SessionID).
-					Update("revoked_at", now).Error; err != nil {
-					return err
-				}
-			}
-		}
-		return tx.Create(session).Error
-	})
-	if err != nil {
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.persistIssuedOrderSession(tx, session, now)
+	}); err != nil {
 		return nil, "", err
 	}
 	return session, rawToken, nil
@@ -535,47 +468,17 @@ func (s *ShopOrderSecurityService) ValidateOrderSessionContext(ctx context.Conte
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" || token == "" {
 		return nil, ErrShopOrderSessionInvalid
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	hash := kit.ShopTokenHash(token)
-	var active []models.ShopOrderSession
-	if err := s.db.WithContext(ctx).
-		Where("order_id = ? AND revoked_at IS NULL AND expires_at > ?", orderID, now).
-		Order("created_at ASC, session_id ASC").
-		Find(&active).Error; err != nil {
+	now = defaultShopOrderSecurityTime(now)
+	active, err := s.loadActiveOrderSessions(ctx, orderID, now)
+	if err != nil {
 		return nil, err
 	}
-	var session *models.ShopOrderSession
-	for index := range active {
-		if kit.ConstantTimeStringEqual(active[index].TokenHash, hash) {
-			session = &active[index]
-		}
-	}
+	session := matchingOrderSession(active, kit.ShopTokenHash(token))
 	if session == nil {
 		return nil, ErrShopOrderSessionInvalid
 	}
-	touchCutoff := now.Add(-ShopOrderSessionTouchInterval)
-	if session.LastUsedAt == nil || session.LastUsedAt.Before(touchCutoff) {
-		result := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
-			Where("session_id = ? AND revoked_at IS NULL AND expires_at > ? AND (last_used_at IS NULL OR last_used_at < ?)", session.SessionID, now, touchCutoff).
-			Update("last_used_at", now)
-		if result.Error != nil {
-			return nil, result.Error
-		}
-		if result.RowsAffected == 0 {
-			var activeCount int64
-			if err := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
-				Where("session_id = ? AND revoked_at IS NULL AND expires_at > ?", session.SessionID, now).
-				Count(&activeCount).Error; err != nil {
-				return nil, err
-			}
-			if activeCount != 1 {
-				return nil, ErrShopOrderSessionInvalid
-			}
-		} else {
-			session.LastUsedAt = &now
-		}
+	if err := s.touchOrderSession(ctx, session, now); err != nil {
+		return nil, err
 	}
 	return session, nil
 }
@@ -606,9 +509,7 @@ func (s *ShopOrderSecurityService) BeginRecoveryContext(ctx context.Context, ord
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" {
 		return nil, nil
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
+	now = defaultShopOrderSecurityTime(now)
 	normalized, err := kit.NormalizeShopBuyerEmail(email)
 	if err != nil {
 		return nil, nil
@@ -619,53 +520,24 @@ func (s *ShopOrderSecurityService) BeginRecoveryContext(ctx context.Context, ord
 	}
 	var result *models.ShopOrderAccess
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var access models.ShopOrderAccess
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
+		access, err := lockRecoverableOrderAccess(tx, orderID, digest)
+		if err != nil || access == nil {
 			return err
 		}
-		if !kit.ConstantTimeStringEqual(access.EmailDigest, digest) {
-			return nil
-		}
-		if access.RecoveryCodeExpiresAt != nil && access.RecoveryCodeConsumedAt == nil && now.Before(*access.RecoveryCodeExpiresAt) {
-			if access.UpdatedAt.Add(ShopRecoverySendCooldown).After(now) {
-				return ErrShopRecoveryRateLimited
-			}
-		}
-		sendCount := access.RecoveryCodeSendCount
-		sendWindowStartedAt := access.RecoveryCodeSendWindowStartedAt
-		if sendWindowStartedAt == nil || !now.Before(sendWindowStartedAt.Add(ShopRecoverySendWindow)) {
-			sendCount = 0
-			sendWindowStartedAt = &now
-		}
-		if sendCount >= ShopRecoveryMaxSends {
-			return ErrShopRecoveryRateLimited
-		}
-		generation, err := kit.GenerateShopGenerationID()
+		generation, expiresAt, sendCount, sendWindowStartedAt, err := prepareOrderRecoverySend(access, now)
 		if err != nil {
 			return err
 		}
-		expiresAt := now.Add(ShopRecoveryCodeTTL)
-		updates := map[string]interface{}{
-			"recovery_generation_id":               generation,
-			"recovery_code_expires_at":             expiresAt,
-			"recovery_code_consumed_at":            nil,
-			"recovery_code_send_count":             sendCount + 1,
-			"recovery_code_send_window_started_at": sendWindowStartedAt,
-			"recovery_code_failed_attempts":        0,
-		}
-		if err := tx.Model(&models.ShopOrderAccess{}).Where("access_id = ?", access.AccessID).Updates(updates).Error; err != nil {
+		if err := persistOrderRecoverySend(tx, access, generation, expiresAt, sendCount, sendWindowStartedAt); err != nil {
 			return err
 		}
 		access.RecoveryGenerationID = generation
 		access.RecoveryCodeExpiresAt = &expiresAt
 		access.RecoveryCodeConsumedAt = nil
-		access.RecoveryCodeSendCount = sendCount + 1
+		access.RecoveryCodeSendCount = sendCount
 		access.RecoveryCodeSendWindowStartedAt = sendWindowStartedAt
 		access.RecoveryCodeFailedAttempts = 0
-		result = &access
+		result = access
 		return nil
 	})
 	if err != nil {
@@ -684,9 +556,7 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" || strings.TrimSpace(generationID) == "" {
 		return ErrShopRecoveryInvalid
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
+	now = defaultShopOrderSecurityTime(now)
 	if err := ValidateShopQueryPassword(newPassword); err != nil {
 		return err
 	}
@@ -696,49 +566,16 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 	}
 	credentialInvalid := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var access models.ShopOrderAccess
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				credentialInvalid = true
-				return nil
-			}
-			return err
-		}
-		if access.RecoveryGenerationID != generationID || access.RecoveryCodeConsumedAt != nil || access.RecoveryCodeExpiresAt == nil || !now.Before(*access.RecoveryCodeExpiresAt) || access.RecoveryCodeFailedAttempts >= ShopRecoveryMaxFailures {
-			credentialInvalid = true
-			return nil
-		}
-		derivedCode, err := kit.DeriveShopRecoveryCode(orderID, generationID, *access.RecoveryCodeExpiresAt)
+		access, valid, err := lockResettableOrderAccess(tx, orderID, generationID, now)
 		if err != nil {
 			return err
 		}
-		if !kit.ConstantTimeStringEqual(derivedCode, code) {
-			failed := access.RecoveryCodeFailedAttempts + 1
-			updates := map[string]interface{}{"recovery_code_failed_attempts": failed}
-			if failed >= ShopRecoveryMaxFailures {
-				updates["recovery_code_consumed_at"] = now
-			}
-			if err := tx.Model(&models.ShopOrderAccess{}).Where("access_id = ?", access.AccessID).Updates(updates).Error; err != nil {
-				return err
-			}
+		if !valid {
 			credentialInvalid = true
 			return nil
 		}
-		result := tx.Model(&models.ShopOrderAccess{}).Where("access_id = ? AND recovery_generation_id = ? AND recovery_code_consumed_at IS NULL", access.AccessID, generationID).Updates(map[string]interface{}{
-			"query_password_hash":       passwordHash,
-			"recovery_code_consumed_at": now,
-		})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			credentialInvalid = true
-			return nil
-		}
-		if err := tx.Model(&models.ShopOrderSession{}).Where("order_id = ? AND revoked_at IS NULL", orderID).Update("revoked_at", now).Error; err != nil {
-			return err
-		}
-		return nil
+		credentialInvalid, err = resetOrderPasswordAndRevokeSessions(tx, access, generationID, code, passwordHash, now)
+		return err
 	})
 	if err != nil {
 		return err
@@ -747,6 +584,271 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 		return ErrShopRecoveryInvalid
 	}
 	return nil
+}
+
+func normalizeShopOrderSecurityTime(now time.Time) time.Time {
+	if now.IsZero() {
+		return time.Now().UTC()
+	}
+	return now.UTC()
+}
+
+func defaultShopOrderSecurityTime(now time.Time) time.Time {
+	if now.IsZero() {
+		return time.Now().UTC()
+	}
+	return now
+}
+
+func (s *ShopOrderSecurityService) orderPasswordFailureStore() *shopOrderPasswordFailureStore {
+	if s != nil && s.passwordFailureStore != nil {
+		return s.passwordFailureStore
+	}
+	return globalShopOrderPasswordFailureStore
+}
+
+func (s *ShopOrderSecurityService) loadOrderAccessForPassword(ctx context.Context, orderID string) (*models.ShopOrderAccess, bool, error) {
+	var access models.ShopOrderAccess
+	err := s.db.WithContext(ctx).
+		Select("access_id", "order_id", "app_id", "email_ciphertext", "email_digest", "email_preview", "query_password_hash", "recovery_generation_id", "recovery_code_expires_at", "recovery_code_consumed_at", "recovery_code_send_count", "recovery_code_failed_attempts", "created_at", "updated_at").
+		Where(shopOrderAccessByOrderID, orderID).
+		First(&access).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return &access, true, nil
+}
+
+func rejectUnknownOrderPassword(failureStore *shopOrderPasswordFailureStore, key, password string, now time.Time) (*models.ShopOrderAccess, error) {
+	if err := DummyShopQueryPasswordCheck(password); err != nil {
+		return nil, err
+	}
+	return nil, recordOrderPasswordFailure(failureStore, key, now)
+}
+
+func recordOrderPasswordFailure(failureStore *shopOrderPasswordFailureStore, key string, now time.Time) error {
+	if failureStore.recordFailure(key, now) {
+		return ErrShopQueryPasswordRateLimited
+	}
+	return ErrShopQueryPasswordInvalid
+}
+
+func newShopOrderSession(orderID, appID string, now time.Time, ttl time.Duration) (*models.ShopOrderSession, string, error) {
+	rawTokenBytes := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, rawTokenBytes); err != nil {
+		return nil, "", err
+	}
+	rawToken := base64.RawURLEncoding.EncodeToString(rawTokenBytes)
+	for index := range rawTokenBytes {
+		rawTokenBytes[index] = 0
+	}
+	return &models.ShopOrderSession{
+		OrderID:   orderID,
+		AppID:     appID,
+		TokenHash: kit.ShopTokenHash(rawToken),
+		ExpiresAt: now.Add(ttl),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}, rawToken, nil
+}
+
+func (s *ShopOrderSecurityService) persistIssuedOrderSession(tx *gorm.DB, session *models.ShopOrderSession, now time.Time) error {
+	if err := lockOrderAccessForSession(tx, session.OrderID, session.AppID); err != nil {
+		return err
+	}
+	active, err := loadLockedActiveOrderSessions(tx, session.OrderID, now)
+	if err != nil {
+		return err
+	}
+	if err := revokeExcessOrderSessions(tx, active, now); err != nil {
+		return err
+	}
+	return tx.Create(session).Error
+}
+
+func lockOrderAccessForSession(tx *gorm.DB, orderID, appID string) error {
+	var access models.ShopOrderAccess
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("access_id").
+		Where("order_id = ? AND app_id = ?", orderID, appID).
+		First(&access).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrShopOrderSessionInvalid
+	}
+	return err
+}
+
+func loadActiveOrderSessions(db *gorm.DB, orderID string, now time.Time) ([]models.ShopOrderSession, error) {
+	var active []models.ShopOrderSession
+	err := db.Where("order_id = ? AND revoked_at IS NULL AND expires_at > ?", orderID, now).
+		Order("created_at ASC, session_id ASC").Find(&active).Error
+	return active, err
+}
+
+func loadLockedActiveOrderSessions(tx *gorm.DB, orderID string, now time.Time) ([]models.ShopOrderSession, error) {
+	var active []models.ShopOrderSession
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("order_id = ? AND revoked_at IS NULL AND expires_at > ?", orderID, now).
+		Order("created_at ASC, session_id ASC").Find(&active).Error
+	return active, err
+}
+
+func revokeExcessOrderSessions(tx *gorm.DB, active []models.ShopOrderSession, now time.Time) error {
+	if len(active) < ShopOrderSessionLimit {
+		return nil
+	}
+	for _, old := range active[:len(active)-ShopOrderSessionLimit+1] {
+		if err := tx.Model(&models.ShopOrderSession{}).
+			Where("session_id = ? AND revoked_at IS NULL", old.SessionID).
+			Update("revoked_at", now).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ShopOrderSecurityService) loadActiveOrderSessions(ctx context.Context, orderID string, now time.Time) ([]models.ShopOrderSession, error) {
+	return loadActiveOrderSessions(s.db.WithContext(ctx), orderID, now)
+}
+
+func matchingOrderSession(active []models.ShopOrderSession, tokenHash string) *models.ShopOrderSession {
+	var session *models.ShopOrderSession
+	for index := range active {
+		if kit.ConstantTimeStringEqual(active[index].TokenHash, tokenHash) {
+			session = &active[index]
+		}
+	}
+	return session
+}
+
+func (s *ShopOrderSecurityService) touchOrderSession(ctx context.Context, session *models.ShopOrderSession, now time.Time) error {
+	touchCutoff := now.Add(-ShopOrderSessionTouchInterval)
+	if session.LastUsedAt != nil && !session.LastUsedAt.Before(touchCutoff) {
+		return nil
+	}
+	result := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
+		Where("session_id = ? AND revoked_at IS NULL AND expires_at > ? AND (last_used_at IS NULL OR last_used_at < ?)", session.SessionID, now, touchCutoff).
+		Update("last_used_at", now)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return s.ensureOrderSessionActive(ctx, session.SessionID, now)
+	}
+	session.LastUsedAt = &now
+	return nil
+}
+
+func (s *ShopOrderSecurityService) ensureOrderSessionActive(ctx context.Context, sessionID string, now time.Time) error {
+	var activeCount int64
+	if err := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
+		Where("session_id = ? AND revoked_at IS NULL AND expires_at > ?", sessionID, now).
+		Count(&activeCount).Error; err != nil {
+		return err
+	}
+	if activeCount != 1 {
+		return ErrShopOrderSessionInvalid
+	}
+	return nil
+}
+
+func lockRecoverableOrderAccess(tx *gorm.DB, orderID, digest string) (*models.ShopOrderAccess, error) {
+	var access models.ShopOrderAccess
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !kit.ConstantTimeStringEqual(access.EmailDigest, digest) {
+		return nil, nil
+	}
+	return &access, nil
+}
+
+func prepareOrderRecoverySend(access *models.ShopOrderAccess, now time.Time) (string, time.Time, int, *time.Time, error) {
+	if access.RecoveryCodeExpiresAt != nil && access.RecoveryCodeConsumedAt == nil && now.Before(*access.RecoveryCodeExpiresAt) {
+		if access.UpdatedAt.Add(ShopRecoverySendCooldown).After(now) {
+			return "", time.Time{}, 0, nil, ErrShopRecoveryRateLimited
+		}
+	}
+	sendCount := access.RecoveryCodeSendCount
+	sendWindowStartedAt := access.RecoveryCodeSendWindowStartedAt
+	if sendWindowStartedAt == nil || !now.Before(sendWindowStartedAt.Add(ShopRecoverySendWindow)) {
+		sendCount = 0
+		sendWindowStartedAt = &now
+	}
+	if sendCount >= ShopRecoveryMaxSends {
+		return "", time.Time{}, 0, nil, ErrShopRecoveryRateLimited
+	}
+	generation, err := kit.GenerateShopGenerationID()
+	if err != nil {
+		return "", time.Time{}, 0, nil, err
+	}
+	return generation, now.Add(ShopRecoveryCodeTTL), sendCount + 1, sendWindowStartedAt, nil
+}
+
+func persistOrderRecoverySend(tx *gorm.DB, access *models.ShopOrderAccess, generation string, expiresAt time.Time, sendCount int, sendWindowStartedAt *time.Time) error {
+	return tx.Model(&models.ShopOrderAccess{}).Where("access_id = ?", access.AccessID).Updates(map[string]interface{}{
+		"recovery_generation_id":               generation,
+		"recovery_code_expires_at":             expiresAt,
+		"recovery_code_consumed_at":            nil,
+		"recovery_code_send_count":             sendCount,
+		"recovery_code_send_window_started_at": sendWindowStartedAt,
+		"recovery_code_failed_attempts":        0,
+	}).Error
+}
+
+func lockResettableOrderAccess(tx *gorm.DB, orderID, generationID string, now time.Time) (*models.ShopOrderAccess, bool, error) {
+	var access models.ShopOrderAccess
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if access.RecoveryGenerationID != generationID || access.RecoveryCodeConsumedAt != nil || access.RecoveryCodeExpiresAt == nil || !now.Before(*access.RecoveryCodeExpiresAt) || access.RecoveryCodeFailedAttempts >= ShopRecoveryMaxFailures {
+		return nil, false, nil
+	}
+	return &access, true, nil
+}
+
+func resetOrderPasswordAndRevokeSessions(tx *gorm.DB, access *models.ShopOrderAccess, generationID, code, passwordHash string, now time.Time) (bool, error) {
+	derivedCode, err := kit.DeriveShopRecoveryCode(access.OrderID, generationID, *access.RecoveryCodeExpiresAt)
+	if err != nil {
+		return false, err
+	}
+	if !kit.ConstantTimeStringEqual(derivedCode, code) {
+		return true, recordRecoveryCodeFailure(tx, access, now)
+	}
+	result := tx.Model(&models.ShopOrderAccess{}).Where("access_id = ? AND recovery_generation_id = ? AND recovery_code_consumed_at IS NULL", access.AccessID, generationID).Updates(map[string]interface{}{
+		"query_password_hash":       passwordHash,
+		"recovery_code_consumed_at": now,
+	})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return true, nil
+	}
+	if err := tx.Model(&models.ShopOrderSession{}).Where("order_id = ? AND revoked_at IS NULL", access.OrderID).Update("revoked_at", now).Error; err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+func recordRecoveryCodeFailure(tx *gorm.DB, access *models.ShopOrderAccess, now time.Time) error {
+	failed := access.RecoveryCodeFailedAttempts + 1
+	updates := map[string]interface{}{"recovery_code_failed_attempts": failed}
+	if failed >= ShopRecoveryMaxFailures {
+		updates["recovery_code_consumed_at"] = now
+	}
+	return tx.Model(&models.ShopOrderAccess{}).Where("access_id = ?", access.AccessID).Updates(updates).Error
 }
 
 // DecryptOrderEmail is intentionally narrow so only the SMTP worker needs to
