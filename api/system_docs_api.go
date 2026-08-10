@@ -124,6 +124,7 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 const apiDocsCloudConfigItemsKeyPath = "items.key"
 const apiDocsDataAddedPointsPath = "data.added_points"
 const apiDocsDataAddedTimePath = "data.added_time"
+const apiDocsDataBalancePointsPath = "data.balance_points"
 const apiDocsDataBalanceTimePath = "data.balance_time"
 const apiDocsDataCanRechargePath = "data.can_recharge"
 const apiDocsDataCodePath = "data.code"
@@ -171,6 +172,7 @@ const apiDocsMarketOrderDetailPath = "/api/v1/market/orders/:id"
 const apiDocsMarketProductDetailPath = "/api/v1/market/products/:id"
 const apiDocsAvailableTimeBalanceDescription = "可用时长余额"
 const apiDocsAvailablePointsBalanceDescription = "可用点数余额"
+const apiDocsAvailablePointsBalanceHelp = "点数计费应用使用该值判断可用点数。"
 const apiDocsCurrentCardStatusDescription = "卡密当前状态"
 const apiDocsUnlimitedPointsEntitlementDescription = "是否拥有无限点数权益"
 const apiDocsUnlimitedPointsEntitlementHelp = "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。"
@@ -668,7 +670,7 @@ func addClientSessionResponseDescriptions(schema []gin.H) {
 		"data.username":                  "登录用户名",
 		"data.vip_level":                 "当前会员等级",
 		apiDocsDataBalanceTimePath:       apiDocsAvailableTimeBalanceDescription,
-		"data.balance_points":            apiDocsAvailablePointsBalanceDescription,
+		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceDescription,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementDescription,
 		"data.heartbeat_interval":        "建议心跳间隔（秒）",
@@ -679,7 +681,7 @@ func addClientSessionResponseDescriptions(schema []gin.H) {
 		"data.username":                  "用于客户端展示当前账户名称。",
 		"data.vip_level":                 "用于展示账户当前会员等级。",
 		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.heartbeat_interval":        "客户端可按该秒数安排心跳请求。",
@@ -779,7 +781,7 @@ func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 		"data.username":                  "当前用户名",
 		"data.vip_level":                 "当前会员等级",
 		apiDocsDataBalanceTimePath:       apiDocsAvailableTimeBalanceDescription,
-		"data.balance_points":            apiDocsAvailablePointsBalanceDescription,
+		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceDescription,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementDescription,
 		"data.status":                    "当前账户状态",
@@ -788,7 +790,7 @@ func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 		"data.username":                  "用于客户端展示当前账户名称。",
 		"data.vip_level":                 "用于展示账户当前会员等级。",
 		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.status":                    "用于判断账户是否处于可登录、锁定或禁用等状态。",
@@ -847,7 +849,7 @@ func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 		"data.action":                    "本次评估的授权动作",
 		"data.billing_mode":              "当前应用计费模式",
 		apiDocsDataBalanceTimePath:       "当前可用时长余额",
-		"data.balance_points":            "当前可用点数余额",
+		apiDocsDataBalancePointsPath:     "当前可用点数余额",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementDescription,
 		"data.session_status":            "当前会话状态",
@@ -861,7 +863,7 @@ func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 		"data.action":                    "对应请求中的 run 或 feature 动作。",
 		"data.billing_mode":              "决定客户端应关注时长还是点数余额。",
 		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.session_status":            "用于判断当前会话是否仍可继续使用。",
@@ -1034,13 +1036,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "可选解绑卡密；免费额度、余额不足或达到每日限制时才会使用。", "device_id": "填写准备绑定的新设备唯一标识，不能为空。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
 		responseDescriptions: map[string]string{"data.can_switch": "当前是否允许换绑", "data.method": "本次可用的换绑方式", "data.need_unbind_card": "是否需要提供解绑卡密", "data.daily_limited": "是否已达到每日换绑限制", "data.free_quota": "剩余免费换绑次数", "data.cost_time": "余额换绑消耗时长", "data.cost_points": "余额换绑消耗点数"},
-		responseHelp:         map[string]string{"data.can_switch": "为 false 时不得调用实际换绑接口，应根据 message 提示用户。", "data.method": "可能为 free_quota、balance 或 card，决定确认页应展示的扣费或卡密输入。", "data.need_unbind_card": "为 true 时调用换绑接口必须携带有效 unbind_card。", "data.daily_limited": "为 true 表示免费或余额换绑已受每日限制影响。", "data.free_quota": "仅供展示剩余免费机会，实际执行时仍以服务端校验为准。", "data.cost_time": "method 为 balance 且时长计费时将扣除的秒数。", "data.cost_points": "method 为 balance 且点数计费时将扣除的点数。", apiDocsDataBalanceTimePath: "用于在确认前展示当前剩余时长。", "data.balance_points": "用于在确认前展示当前剩余点数。"},
+		responseHelp:         map[string]string{"data.can_switch": "为 false 时不得调用实际换绑接口，应根据 message 提示用户。", "data.method": "可能为 free_quota、balance 或 card，决定确认页应展示的扣费或卡密输入。", "data.need_unbind_card": "为 true 时调用换绑接口必须携带有效 unbind_card。", "data.daily_limited": "为 true 表示免费或余额换绑已受每日限制影响。", "data.free_quota": "仅供展示剩余免费机会，实际执行时仍以服务端校验为准。", "data.cost_time": "method 为 balance 且时长计费时将扣除的秒数。", "data.cost_points": "method 为 balance 且点数计费时将扣除的点数。", apiDocsDataBalanceTimePath: "用于在确认前展示当前剩余时长。", apiDocsDataBalancePointsPath: "用于在确认前展示当前剩余点数。"},
 	},
 	"/client/device/switch": {
 		// #nosec G101 -- API documentation describes credential field names, not values.
 		parameterHelp:        map[string]string{"authCode": "账号模式填写用户名，卡密模式填写已绑定的登录卡密。", "password": "仅账号模式填写密码；卡密模式必须留空。", "unbind_card": "预检要求时填写有效解绑卡密。", "device_id": "填写要替换为绑定设备的新设备唯一标识。", "device_info": "可选新设备描述，用于审计和设备展示。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
 		responseDescriptions: map[string]string{"data.method": "实际执行的换绑方式", "data.device_id": "换绑后的设备标识", "data.free_quota": "换绑后剩余免费次数"},
-		responseHelp:         map[string]string{"data.method": "表示本次实际采用 free_quota、balance 或 card 方式，可能与预检结果不同。", "data.device_id": "成功后账户已绑定到该设备，客户端应刷新本地设备状态。", "data.free_quota": "成功后服务端剩余的免费换绑次数。", apiDocsDataBalanceTimePath: "成功扣费或换绑后的时长余额。", "data.balance_points": "成功扣费或换绑后的点数余额。"},
+		responseHelp:         map[string]string{"data.method": "表示本次实际采用 free_quota、balance 或 card 方式，可能与预检结果不同。", "data.device_id": "成功后账户已绑定到该设备，客户端应刷新本地设备状态。", "data.free_quota": "成功后服务端剩余的免费换绑次数。", apiDocsDataBalanceTimePath: "成功扣费或换绑后的时长余额。", apiDocsDataBalancePointsPath: "成功扣费或换绑后的点数余额。"},
 	},
 	"/client/recharge/preview": {
 		parameterHelp:        map[string]string{"cardCode": "填写待充值卡密；本接口只预估，不会消耗卡密。", "device_id": "可选当前设备标识，用于记录调用环境。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
@@ -1049,13 +1051,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/recharge": {
 		parameterHelp:        map[string]string{"cardCode": "填写待消费的充值卡密；成功后卡密会按其用途更新为已使用或扣减余额。", "device_id": "可选当前设备标识，用于记录充值来源。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
-		responseDescriptions: map[string]string{apiDocsDataAddedTimePath: "本次实际新增时长", apiDocsDataAddedPointsPath: "本次实际新增点数", apiDocsDataBalanceTimePath: "充值后的时长余额", "data.balance_points": "充值后的点数余额", apiDocsDataIsPermanentPath: "用户当前是否拥有永久时长权益"},
-		responseHelp:         map[string]string{apiDocsDataAddedTimePath: "单位为秒；为 0 表示本次充值未增加时长。", apiDocsDataAddedPointsPath: "为 0 表示本次充值未增加点数。", apiDocsDataBalanceTimePath: "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", apiDocsDataIsPermanentPath: "为 true 时用户不因时长耗尽而失效，客户端应覆盖本地权益状态。"},
+		responseDescriptions: map[string]string{apiDocsDataAddedTimePath: "本次实际新增时长", apiDocsDataAddedPointsPath: "本次实际新增点数", apiDocsDataBalanceTimePath: "充值后的时长余额", apiDocsDataBalancePointsPath: "充值后的点数余额", apiDocsDataIsPermanentPath: "用户当前是否拥有永久时长权益"},
+		responseHelp:         map[string]string{apiDocsDataAddedTimePath: "单位为秒；为 0 表示本次充值未增加时长。", apiDocsDataAddedPointsPath: "为 0 表示本次充值未增加点数。", apiDocsDataBalanceTimePath: "客户端应使用该值覆盖本地时长余额缓存。", apiDocsDataBalancePointsPath: "客户端应使用该值覆盖本地点数余额缓存。", apiDocsDataIsPermanentPath: "为 true 时用户不因时长耗尽而失效，客户端应覆盖本地权益状态。"},
 	},
 	"/client/deduct": {
 		parameterHelp:        map[string]string{"points": "填写本次要扣减的正整数点数，最小为 1。", "reason": "可选扣点原因，建议使用稳定业务标识，便于审计和对账。"},
-		responseDescriptions: map[string]string{"data.deducted": "本次实际扣减点数", apiDocsDataBalanceTimePath: "扣点后的时长余额", "data.balance_points": "扣点后的点数余额", "data.heartbeat_interval": "建议心跳间隔（秒）"},
-		responseHelp:         map[string]string{"data.deducted": "成功时通常等于请求 points；客户端应以实际返回值为准。", apiDocsDataBalanceTimePath: "未参与扣点，仍返回最新时长余额供客户端同步。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", "data.heartbeat_interval": "可用于保持后续会话保活频率与服务端配置一致。"},
+		responseDescriptions: map[string]string{"data.deducted": "本次实际扣减点数", apiDocsDataBalanceTimePath: "扣点后的时长余额", apiDocsDataBalancePointsPath: "扣点后的点数余额", "data.heartbeat_interval": "建议心跳间隔（秒）"},
+		responseHelp:         map[string]string{"data.deducted": "成功时通常等于请求 points；客户端应以实际返回值为准。", apiDocsDataBalanceTimePath: "未参与扣点，仍返回最新时长余额供客户端同步。", apiDocsDataBalancePointsPath: "客户端应使用该值覆盖本地点数余额缓存。", "data.heartbeat_interval": "可用于保持后续会话保活频率与服务端配置一致。"},
 	},
 	"/client/auth/capabilities": {
 		responseDescriptions: map[string]string{"data.auth": "账户认证能力配置", "data.captcha": "图形验证码能力配置", "data.device": "设备绑定能力配置", "data.unbind": "设备解绑能力配置", "data.trial": "试用登录能力配置", "data.limits": "频率与会话限制配置", "data.auth.login_modes": "允许的登录方式", "data.auth.auth_methods": "允许的找回验证方式", "data.captcha.scenes": "需要图形验证码的业务场景", "data.unbind.default_quota": "默认免费解绑额度", "data.unbind.daily_limit": "每日解绑次数限制", "data.trial.card_type": "试用账户的计费类型"},
