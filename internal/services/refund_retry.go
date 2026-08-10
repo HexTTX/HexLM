@@ -55,6 +55,20 @@ const refundIDPredicate = "refund_id = ?"
 const refundOrderIDPredicate = "order_id = ?"
 const refundOrderStatusPredicate = "order_id = ? AND status = ?"
 
+type refundClaimInput struct {
+	RefundID       string
+	Token          string
+	Now            time.Time
+	LeaseExpiredAt time.Time
+	ClaimExpiresAt time.Time
+}
+
+type refundClaimContext struct {
+	Refund      models.Refund
+	Order       models.Order
+	ManagedShop bool
+}
+
 // NewRefundRetryService 创建退款重试服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewRefundRetryService(db ...*gorm.DB) *RefundRetryService {
 	return &RefundRetryService{db: selectServiceDB(db...)}
@@ -223,66 +237,36 @@ func (s *RefundRetryService) retryableRefunds(now, leaseExpiredAt time.Time) ([]
 
 // claimRefund atomically transitions an eligible retry into the processing lease.
 func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*models.Refund, error) {
-	leaseExpiredAt := now.Add(-RefundRetryLeaseDuration)
-	var claimed models.Refund
 	claimToken, err := newShopClaimToken()
 	if err != nil {
 		return nil, err
 	}
-
+	input := refundClaimInput{
+		RefundID:       refundID,
+		Token:          claimToken,
+		Now:            now,
+		LeaseExpiredAt: now.Add(-RefundRetryLeaseDuration),
+		ClaimExpiresAt: now.Add(RefundRetryLeaseDuration),
+	}
+	var claimed models.Refund
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		var candidate models.Refund
-		if err := tx.Where(refundIDPredicate, refundID).First(&candidate).Error; err != nil {
+		claimContext, err := loadRefundClaimContext(tx, input.RefundID)
+		if err != nil {
 			return err
 		}
-		var order models.Order
-		if err := tx.Select("order_id", "app_id", "source", "shop_contract_version", "lifecycle_fence").Where(refundOrderIDPredicate, candidate.OrderID).First(&order).Error; err != nil {
+		if err := claimRefundAppLifecycle(tx, claimContext, input); err != nil {
 			return err
 		}
-		managedShop := isManagedShopOrder(&order)
-		if managedShop && candidate.ShopOrderKey == nil {
-			return ErrShopOrderStateManaged
+		updated, err := updateRefundClaim(tx, claimContext, input)
+		if err != nil {
+			releaseRefundAppLifecycle(tx, claimContext, input.Token)
+			return err
 		}
-		if managedShop {
-			if candidate.Status == models.RefundStatusProcessing && candidate.ClaimToken != "" && (candidate.ClaimExpiresAt == nil || !candidate.ClaimExpiresAt.After(now)) {
-				if err := releaseShopAppLifecycle(tx, order.AppID, candidate.ClaimToken); err != nil {
-					return err
-				}
-			}
-			if err := claimShopAppLifecycle(tx, order.AppID, order.LifecycleFence, claimToken, now, now.Add(RefundRetryLeaseDuration)); err != nil {
-				return err
-			}
-		}
-		query := tx.Model(&models.Refund{}).
-			Where("refund_id = ? AND retry_count < max_retry AND (status = ? OR (status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))",
-				refundID, models.RefundStatusPending, models.RefundStatusFailed, now, models.RefundStatusProcessing, leaseExpiredAt)
-		updates := map[string]interface{}{
-			"status":           models.RefundStatusProcessing,
-			"retry_count":      gorm.Expr("retry_count + ?", 1),
-			"refund_order_key": gorm.Expr("order_id"),
-			"updated_at":       now,
-		}
-		if managedShop {
-			updates["claim_token"] = claimToken
-			updates["claimed_at"] = now
-			updates["claim_expires_at"] = now.Add(RefundRetryLeaseDuration)
-			updates["lifecycle_fence"] = order.LifecycleFence
-		}
-		result := query.Updates(updates)
-		if result.Error != nil {
-			if managedShop {
-				_ = releaseShopAppLifecycle(tx, order.AppID, claimToken)
-			}
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			if managedShop {
-				_ = releaseShopAppLifecycle(tx, order.AppID, claimToken)
-			}
+		if !updated {
+			releaseRefundAppLifecycle(tx, claimContext, input.Token)
 			return nil
 		}
-
-		return tx.Where(refundIDPredicate, refundID).First(&claimed).Error
+		return tx.Where(refundIDPredicate, input.RefundID).First(&claimed).Error
 	})
 	if err != nil {
 		return nil, err
@@ -291,6 +275,61 @@ func (s *RefundRetryService) claimRefund(refundID string, now time.Time) (*model
 		return nil, nil
 	}
 	return &claimed, nil
+}
+
+func loadRefundClaimContext(tx *gorm.DB, refundID string) (refundClaimContext, error) {
+	var context refundClaimContext
+	if err := tx.Where(refundIDPredicate, refundID).First(&context.Refund).Error; err != nil {
+		return refundClaimContext{}, err
+	}
+	if err := tx.Select("order_id", "app_id", "source", "shop_contract_version", "lifecycle_fence").Where(refundOrderIDPredicate, context.Refund.OrderID).First(&context.Order).Error; err != nil {
+		return refundClaimContext{}, err
+	}
+	context.ManagedShop = isManagedShopOrder(&context.Order)
+	if context.ManagedShop && context.Refund.ShopOrderKey == nil {
+		return refundClaimContext{}, ErrShopOrderStateManaged
+	}
+	return context, nil
+}
+
+func claimRefundAppLifecycle(tx *gorm.DB, context refundClaimContext, input refundClaimInput) error {
+	if !context.ManagedShop {
+		return nil
+	}
+	if context.Refund.Status == models.RefundStatusProcessing && context.Refund.ClaimToken != "" && (context.Refund.ClaimExpiresAt == nil || !context.Refund.ClaimExpiresAt.After(input.Now)) {
+		if err := releaseShopAppLifecycle(tx, context.Order.AppID, context.Refund.ClaimToken); err != nil {
+			return err
+		}
+	}
+	return claimShopAppLifecycle(tx, context.Order.AppID, context.Order.LifecycleFence, input.Token, input.Now, input.ClaimExpiresAt)
+}
+
+func updateRefundClaim(tx *gorm.DB, context refundClaimContext, input refundClaimInput) (bool, error) {
+	updates := map[string]interface{}{
+		"status":           models.RefundStatusProcessing,
+		"retry_count":      gorm.Expr("retry_count + ?", 1),
+		"refund_order_key": gorm.Expr("order_id"),
+		"updated_at":       input.Now,
+	}
+	if context.ManagedShop {
+		updates["claim_token"] = input.Token
+		updates["claimed_at"] = input.Now
+		updates["claim_expires_at"] = input.ClaimExpiresAt
+		updates["lifecycle_fence"] = context.Order.LifecycleFence
+	}
+	result := tx.Model(&models.Refund{}).
+		Where("refund_id = ? AND retry_count < max_retry AND (status = ? OR (status = ? AND next_retry_at <= ?) OR (status = ? AND updated_at <= ?))", input.RefundID, models.RefundStatusPending, models.RefundStatusFailed, input.Now, models.RefundStatusProcessing, input.LeaseExpiredAt).
+		Updates(updates)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
+func releaseRefundAppLifecycle(tx *gorm.DB, context refundClaimContext, claimToken string) {
+	if context.ManagedShop {
+		_ = releaseShopAppLifecycle(tx, context.Order.AppID, claimToken)
+	}
 }
 
 // retryRefund 重试单个退款
@@ -774,32 +813,9 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 	var completed *models.Refund
 	shopRefundCompleted := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		refund, order, err := loadManualReconciliationContext(tx, orderID, refundID)
-		if err != nil {
-			return err
-		}
-		if isManagedShopOrder(order) {
-			if refund.ShopOrderKey == nil {
-				return ErrShopOrderStateManaged
-			}
-			wasSuccess := refund.Status == models.RefundStatusSuccess
-			completed, err = NewShopCardRefundService(tx).reconcile(refund, order, externalReference, reason, operatorID)
-			shopRefundCompleted = err == nil && !wasSuccess && completed != nil
-			return err
-		}
-		settled, err := resolveSettledManualRefund(refund, externalReference)
-		if err != nil {
-			return err
-		}
-		if settled != nil {
-			completed = settled
-			return nil
-		}
-		if err := validateManualReconciliationEligibility(refund, order); err != nil {
-			return err
-		}
-		completed, err = settleManualRefund(tx, refund, order, externalReference, reason, operatorID)
-		return err
+		var reconcileErr error
+		completed, shopRefundCompleted, reconcileErr = s.reconcileManualRefundInTransaction(tx, orderID, refundID, externalReference, reason, operatorID)
+		return reconcileErr
 	})
 	if err != nil {
 		return nil, err
@@ -811,6 +827,30 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopRefunded, &models.Order{AppID: completed.AppID, OrderID: completed.OrderID}, models.OrderStatusRefunded)
 	}
 	return completed, nil
+}
+
+func (s *RefundRetryService) reconcileManualRefundInTransaction(tx *gorm.DB, orderID, refundID, externalReference, reason, operatorID string) (*models.Refund, bool, error) {
+	refund, order, err := loadManualReconciliationContext(tx, orderID, refundID)
+	if err != nil {
+		return nil, false, err
+	}
+	if isManagedShopOrder(order) {
+		if refund.ShopOrderKey == nil {
+			return nil, false, ErrShopOrderStateManaged
+		}
+		wasSuccess := refund.Status == models.RefundStatusSuccess
+		completed, reconcileErr := NewShopCardRefundService(tx).reconcile(refund, order, externalReference, reason, operatorID)
+		return completed, reconcileErr == nil && !wasSuccess && completed != nil, reconcileErr
+	}
+	settled, err := resolveSettledManualRefund(refund, externalReference)
+	if err != nil || settled != nil {
+		return settled, false, err
+	}
+	if err := validateManualReconciliationEligibility(refund, order); err != nil {
+		return nil, false, err
+	}
+	completed, err := settleManualRefund(tx, refund, order, externalReference, reason, operatorID)
+	return completed, false, err
 }
 
 func loadManualReconciliationContext(tx *gorm.DB, orderID, refundID string) (*models.Refund, *models.Order, error) {
@@ -984,42 +1024,59 @@ func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	}
 	var order models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err == nil && isManagedShopOrder(&order) {
-		if refund.ShopOrderKey == nil {
-			return ErrShopOrderStateManaged
-		}
-		if refund.Status == models.RefundStatusSuccess {
-			return fmt.Errorf("refund already completed")
-		}
-		if refund.Status == models.RefundStatusCancelled {
-			return fmt.Errorf("refund already cancelled")
-		}
-		if refund.Status == models.RefundStatusProcessing && refund.ClaimToken != "" && refund.ClaimExpiresAt != nil && refund.ClaimExpiresAt.After(time.Now().UTC()) {
-			return ErrShopRefundBusy
-		}
-		if err := NewShopCardRefundService(s.db).validateReady(s.db, &order, &refund); err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		return s.db.Transaction(func(tx *gorm.DB) error {
-			updates := map[string]interface{}{"status": models.RefundStatusFailed, "retry_count": 0, "next_retry_at": now, "last_error": "", "refund_order_key": order.OrderID, "shop_order_key": order.OrderID, "claim_token": "", "claimed_at": nil, "claim_expires_at": nil}
-			if result := tx.Model(&models.Refund{}).Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusFailed, models.RefundStatusPending, models.RefundStatusProcessing}).Updates(updates); result.Error != nil {
-				return result.Error
-			} else if result.RowsAffected != 1 {
-				return ErrRefundAlreadySettled
-			}
-			if err := releaseShopAppLifecycle(tx, order.AppID, refund.ClaimToken); err != nil {
-				return err
-			}
-			if order.Status == models.OrderStatusRefundFailed {
-				return tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusRefundFailed).Update("status", models.OrderStatusRefunding).Error
-			}
-			return nil
-		})
+		return s.retryManagedShopRefund(&refund, &order)
 	}
 	if err := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); err != nil {
 		return err
 	}
+	return s.retryLegacyRefund(&refund)
+}
 
+func (s *RefundRetryService) retryManagedShopRefund(refund *models.Refund, order *models.Order) error {
+	if err := validateManagedShopRefundRetry(s.db, refund, order); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return resetManagedShopRefundRetry(tx, refund, order, now)
+	})
+}
+
+func validateManagedShopRefundRetry(db *gorm.DB, refund *models.Refund, order *models.Order) error {
+	if refund.ShopOrderKey == nil {
+		return ErrShopOrderStateManaged
+	}
+	if refund.Status == models.RefundStatusSuccess {
+		return fmt.Errorf("refund already completed")
+	}
+	if refund.Status == models.RefundStatusCancelled {
+		return fmt.Errorf("refund already cancelled")
+	}
+	if refund.Status == models.RefundStatusProcessing && refund.ClaimToken != "" && refund.ClaimExpiresAt != nil && refund.ClaimExpiresAt.After(time.Now().UTC()) {
+		return ErrShopRefundBusy
+	}
+	return NewShopCardRefundService(db).validateReady(db, order, refund)
+}
+
+func resetManagedShopRefundRetry(tx *gorm.DB, refund *models.Refund, order *models.Order, now time.Time) error {
+	updates := map[string]interface{}{"status": models.RefundStatusFailed, "retry_count": 0, "next_retry_at": now, "last_error": "", "refund_order_key": order.OrderID, "shop_order_key": order.OrderID, "claim_token": "", "claimed_at": nil, "claim_expires_at": nil}
+	result := tx.Model(&models.Refund{}).Where("refund_id = ? AND status IN ?", refund.RefundID, []string{models.RefundStatusFailed, models.RefundStatusPending, models.RefundStatusProcessing}).Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrRefundAlreadySettled
+	}
+	if err := releaseShopAppLifecycle(tx, order.AppID, refund.ClaimToken); err != nil {
+		return err
+	}
+	if order.Status == models.OrderStatusRefundFailed {
+		return tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusRefundFailed).Update("status", models.OrderStatusRefunding).Error
+	}
+	return nil
+}
+
+func (s *RefundRetryService) retryLegacyRefund(refund *models.Refund) error {
 	if refund.Status == models.RefundStatusSuccess {
 		return fmt.Errorf("refund already completed")
 	}
@@ -1035,7 +1092,7 @@ func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	now := time.Now()
 	refund.NextRetryAt = &now
 
-	return s.db.Save(&refund).Error
+	return s.db.Save(refund).Error
 }
 
 // CancelRefund 取消退款

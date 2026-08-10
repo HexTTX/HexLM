@@ -25,6 +25,7 @@ const (
 	shopPaymentSnapshotDomain  = "payment-channel-snapshot"
 	shopPaymentPayloadDomain   = "payment-payload"
 	shopPaymentOrderScope      = "order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?"
+	shopPaymentOrderIDScope    = "order_id = ?"
 	shopPaymentInitStatusField = "payment_init_status"
 	shopPaymentInitErrorField  = "payment_init_error"
 	shopPaymentInitAttempts    = "payment_init_attempts"
@@ -264,6 +265,15 @@ type ShopPaymentConfirmationInput struct {
 	VerifiedBy              string
 }
 
+type shopPaymentReceiptPlan struct {
+	ReceiptKey          string
+	ExistingReceipt     *models.ShopPaymentReceipt
+	PaidAt              time.Time
+	PaymentTimeVerified bool
+	ManualReviewReason  string
+	LateTransition      bool
+}
+
 // ShopPaymentConfirmationService is the only service allowed to confirm a
 // shop payment. It writes the receipt before the Order CAS in one transaction.
 type ShopPaymentConfirmationService struct {
@@ -278,230 +288,291 @@ func (s *ShopPaymentConfirmationService) ConfirmPaid(ctx context.Context, input 
 	if s == nil || s.db == nil {
 		return nil, ErrShopPaymentEvidenceInvalid
 	}
-	if strings.TrimSpace(input.OrderID) == "" || strings.TrimSpace(input.Provider) == "" ||
-		strings.TrimSpace(input.PaymentChannelID) == "" || strings.TrimSpace(input.ChannelScope) == "" ||
-		strings.TrimSpace(input.TradeNo) == "" || input.AmountMinor <= 0 {
-		return nil, ErrShopPaymentEvidenceInvalid
+	normalizedInput, err := normalizeShopPaymentConfirmationInput(input)
+	if err != nil {
+		return nil, err
 	}
-	input.Provider = normalizeShopPaymentProvider(input.Provider)
-	if input.Disposition == payment.QueryDispositionUnknown {
-		return nil, ErrShopPaymentUnknown
-	}
-	if input.Disposition == payment.QueryDispositionDefinitivelyUnpaid {
-		return nil, ErrShopPaymentUnpaid
-	}
-	if input.Disposition != "" && input.Disposition != payment.QueryDispositionPaid {
-		return nil, ErrShopPaymentUnknown
-	}
-	input.Currency = strings.ToUpper(strings.TrimSpace(input.Currency))
-	if len(input.Currency) != 3 || input.Currency != "CNY" {
-		return nil, ErrShopPaymentEvidenceInvalid
-	}
-
+	input = normalizedInput
 	var confirmed *models.Order
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var order models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", input.OrderID).First(&order).Error; err != nil {
-			return err
-		}
-		if order.ShopContractVersion <= 0 && order.Source != "shop" {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		if err := validateShopPaymentOrderEvidence(tx, &order, input); err != nil {
-			return err
-		}
-
-		expectedMinor, err := expectedShopOrderMinor(&order)
-		if err != nil || expectedMinor != input.AmountMinor {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		if order.ShopContractVersion > 0 && (order.Currency != input.Currency || order.TotalAmountMinor != input.AmountMinor) {
-			return ErrShopPaymentEvidenceInvalid
-		}
-
-		receiptKey := ShopPaymentReceiptKey(input.Provider, input.ChannelScope, input.TradeNo)
-		var existing models.ShopPaymentReceipt
-		existingErr := tx.Where("receipt_key = ?", receiptKey).First(&existing).Error
-		if existingErr == nil {
-			if existing.OrderID != order.OrderID || existing.Provider != input.Provider || existing.PaymentChannelID != input.PaymentChannelID || existing.Currency != input.Currency || existing.AmountMinor != input.AmountMinor {
-				return ErrShopPaymentReceiptConflict
-			}
-			if existing.Status == models.ShopPaymentReceiptStatusVerified &&
-				isIdempotentConfirmedShopPaymentState(&order, input.TradeNo) {
-				confirmed = &order
-				return nil
-			}
-		} else if !errors.Is(existingErr, gorm.ErrRecordNotFound) {
-			return existingErr
-		}
-
-		if order.PaymentNo != "" && order.PaymentNo != input.TradeNo {
-			return ErrShopPaymentReceiptConflict
-		}
-		var paymentNoOwner models.Order
-		if err := tx.Where("payment_no = ? AND order_id <> ?", input.TradeNo, order.OrderID).First(&paymentNoOwner).Error; err == nil {
-			return ErrShopPaymentReceiptConflict
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-
-		paidAt, paymentTimeVerified := resolveShopPaymentTime(&order, input)
-		manualReviewReason := ""
-		if !paymentTimeVerified {
-			manualReviewReason = "payment_time_unverified"
-		} else if order.ShopContractVersion > 0 && order.Status == models.OrderStatusPending && order.ExpiresAt != nil && paidAt.After(*order.ExpiresAt) {
-			manualReviewReason = "late_payment_requires_timeout_review"
-		}
-		lateTransition := order.ShopContractVersion > 0 && order.Status == models.OrderStatusCancelled &&
-			input.AllowLatePayment && paymentTimeVerified && isLatePaymentCancelReason(order.CancelReason)
-		if order.Status == models.OrderStatusCancelled && !lateTransition && manualReviewReason == "" {
-			manualReviewReason = "cancelled_payment_requires_review"
-		}
-
-		receiptStatus := models.ShopPaymentReceiptStatusPending
-		var receiptPaidAt *time.Time
-		if paymentTimeVerified {
-			receiptPaidAt = &paidAt
-		}
-		if manualReviewReason != "" {
-			receiptStatus = models.ShopPaymentReceiptStatusManualReview
-		}
-		receipt := &models.ShopPaymentReceipt{
-			AppID: order.AppID, OrderID: order.OrderID, Provider: input.Provider,
-			PaymentChannelID: input.PaymentChannelID, ChannelScope: input.ChannelScope,
-			TradeNo: input.TradeNo, Currency: input.Currency, AmountMinor: input.AmountMinor,
-			ReceiptKey: receiptKey, Status: receiptStatus, PaidAt: receiptPaidAt,
-			FailureReason: manualReviewReason, LifecycleFence: order.LifecycleFence,
-		}
-		if existingErr != nil {
-			if err := tx.Create(receipt).Error; err != nil {
-				return err
-			}
-		} else if manualReviewReason != "" {
-			if err := tx.Model(&models.ShopPaymentReceipt{}).
-				Where("receipt_id = ? AND status <> ?", existing.ReceiptID, models.ShopPaymentReceiptStatusVerified).
-				Updates(map[string]interface{}{
-					"status": models.ShopPaymentReceiptStatusManualReview, "paid_at": receiptPaidAt,
-					"failure_reason": manualReviewReason, "verified_by": input.VerifiedBy,
-				}).Error; err != nil {
-				return err
-			}
-		}
-		if manualReviewReason != "" {
-			confirmed = &order
-			return nil
-		}
-
-		if order.ShopContractVersion > 0 {
-			if lateTransition {
-				if err := requireShopOrderAccess(tx, &order); err != nil {
-					return err
-				}
-				if err := requireReleasedShopPaymentReservation(tx, &order); err != nil {
-					return err
-				}
-			} else {
-				if err := settleShopPaymentReservation(tx, &order, paidAt); err != nil {
-					return err
-				}
-				if err := requireShopOrderAccess(tx, &order); err != nil {
-					return err
-				}
-			}
-		} else if order.Source == "shop" {
-			if err := settleLegacyShopPaymentReservationIfPresent(tx, &order, paidAt); err != nil {
-				return err
-			}
-		}
-		if err := consumePromotionUsageReservation(tx, &order, paidAt); err != nil {
-			return err
-		}
-
-		beforeStatus := order.Status
-		legacyAlreadyPaid := order.ShopContractVersion <= 0 && order.Source == "shop" && order.Status == models.OrderStatusPaid
-		if !legacyAlreadyPaid {
-			where := tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending)
-			updates := map[string]interface{}{
-				"status": models.OrderStatusPaid, "payment_no": input.TradeNo,
-			}
-			for key, value := range models.PaymentTimeFields(paidAt) {
-				updates[key] = value
-			}
-			if lateTransition {
-				where = tx.Model(&models.Order{}).
-					Where("order_id = ? AND status = ? AND payment_no = '' AND cancel_reason = ?", order.OrderID, models.OrderStatusCancelled, order.CancelReason)
-				updates[shopPaymentInitStatusField] = "manual_review"
-				updates[shopPaymentNextCheckAt] = nil
-			}
-			result := where.Updates(updates)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				if existingErr == nil {
-					return ErrShopPaymentAlreadySettled
-				}
-				return ErrOrderStatusChanged
-			}
-		}
-
-		verifiedAt := paidAt
-		receiptUpdates := map[string]interface{}{
-			"status": models.ShopPaymentReceiptStatusVerified, "paid_at": paidAt, "verified_at": verifiedAt,
-			"verified_by": input.VerifiedBy, "failure_reason": "",
-		}
-		var receiptResult *gorm.DB
-		if existingErr == nil {
-			receiptResult = tx.Model(&models.ShopPaymentReceipt{}).
-				Where("receipt_id = ? AND status <> ?", existing.ReceiptID, models.ShopPaymentReceiptStatusVerified).
-				Updates(receiptUpdates)
-		} else {
-			receiptResult = tx.Model(&models.ShopPaymentReceipt{}).Where("receipt_key = ?", receiptKey).Updates(receiptUpdates)
-		}
-		if receiptResult.Error != nil || receiptResult.RowsAffected != 1 {
-			if receiptResult.Error != nil {
-				return receiptResult.Error
-			}
-			return ErrShopPaymentReceiptConflict
-		}
-
-		fulfillmentStatus := models.OrderFulfillmentStatusPending
-		reviewReason := ""
-		if order.ShopContractVersion <= 0 {
-			fulfillmentStatus = models.OrderFulfillmentStatusManualReview
-			reviewReason = "legacy_order"
-			if beforeStatus == models.OrderStatusPaid {
-				reviewReason = "legacy_paid"
-			}
-		} else if lateTransition {
-			fulfillmentStatus = models.OrderFulfillmentStatusManualReview
-			reviewReason = "late_payment"
-		}
-		fulfillment := &models.OrderFulfillment{
-			AppID: order.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo,
-			Status: fulfillmentStatus, ReviewReason: reviewReason, LifecycleFence: order.LifecycleFence,
-		}
-		if err := tx.Where("order_id = ?", order.OrderID).First(&models.OrderFulfillment{}).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-			if err := tx.Create(fulfillment).Error; err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
-
-		order.Status = models.OrderStatusPaid
-		order.PaymentNo = input.TradeNo
-		order.PaidAt = &paidAt
-		if lateTransition {
-			order.PaymentInitStatus = "manual_review"
-		}
-		confirmed = &order
-		return nil
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var confirmErr error
+		confirmed, confirmErr = s.confirmPaidInTransaction(tx, input)
+		return confirmErr
 	})
 	if err != nil {
 		return nil, err
 	}
 	return confirmed, nil
+}
+
+func normalizeShopPaymentConfirmationInput(input ShopPaymentConfirmationInput) (ShopPaymentConfirmationInput, error) {
+	if strings.TrimSpace(input.OrderID) == "" || strings.TrimSpace(input.Provider) == "" ||
+		strings.TrimSpace(input.PaymentChannelID) == "" || strings.TrimSpace(input.ChannelScope) == "" ||
+		strings.TrimSpace(input.TradeNo) == "" || input.AmountMinor <= 0 {
+		return ShopPaymentConfirmationInput{}, ErrShopPaymentEvidenceInvalid
+	}
+	input.Provider = normalizeShopPaymentProvider(input.Provider)
+	if input.Disposition == payment.QueryDispositionUnknown {
+		return ShopPaymentConfirmationInput{}, ErrShopPaymentUnknown
+	}
+	if input.Disposition == payment.QueryDispositionDefinitivelyUnpaid {
+		return ShopPaymentConfirmationInput{}, ErrShopPaymentUnpaid
+	}
+	if input.Disposition != "" && input.Disposition != payment.QueryDispositionPaid {
+		return ShopPaymentConfirmationInput{}, ErrShopPaymentUnknown
+	}
+	input.Currency = strings.ToUpper(strings.TrimSpace(input.Currency))
+	if len(input.Currency) != 3 || input.Currency != "CNY" {
+		return ShopPaymentConfirmationInput{}, ErrShopPaymentEvidenceInvalid
+	}
+	return input, nil
+}
+
+func (s *ShopPaymentConfirmationService) confirmPaidInTransaction(tx *gorm.DB, input ShopPaymentConfirmationInput) (*models.Order, error) {
+	order, err := loadConfirmableShopPaymentOrder(tx, input)
+	if err != nil {
+		return nil, err
+	}
+	plan, idempotent, err := loadShopPaymentReceiptPlan(tx, order, input)
+	if err != nil || idempotent {
+		return order, err
+	}
+	if err := ensureShopPaymentTradeNoAvailable(tx, order, input.TradeNo); err != nil {
+		return nil, err
+	}
+	plan = buildShopPaymentReceiptPlan(order, input, plan)
+	if err := persistInitialShopPaymentReceipt(tx, order, input, plan); err != nil {
+		return nil, err
+	}
+	if plan.ManualReviewReason != "" {
+		return order, nil
+	}
+	if err := settleShopPaymentEffects(tx, order, plan); err != nil {
+		return nil, err
+	}
+	beforeStatus, err := markConfirmedShopPaymentOrder(tx, order, input, plan)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyShopPaymentReceipt(tx, input, plan); err != nil {
+		return nil, err
+	}
+	if err := ensureShopPaymentFulfillment(tx, order, beforeStatus, plan.LateTransition); err != nil {
+		return nil, err
+	}
+	order.Status = models.OrderStatusPaid
+	order.PaymentNo = input.TradeNo
+	order.PaidAt = &plan.PaidAt
+	if plan.LateTransition {
+		order.PaymentInitStatus = "manual_review"
+	}
+	return order, nil
+}
+
+func loadConfirmableShopPaymentOrder(tx *gorm.DB, input ShopPaymentConfirmationInput) (*models.Order, error) {
+	var order models.Order
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopPaymentOrderIDScope, input.OrderID).First(&order).Error; err != nil {
+		return nil, err
+	}
+	if order.ShopContractVersion <= 0 && order.Source != "shop" {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	if err := validateShopPaymentOrderEvidence(tx, &order, input); err != nil {
+		return nil, err
+	}
+	expectedMinor, err := expectedShopOrderMinor(&order)
+	if err != nil || expectedMinor != input.AmountMinor {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	if order.ShopContractVersion > 0 && (order.Currency != input.Currency || order.TotalAmountMinor != input.AmountMinor) {
+		return nil, ErrShopPaymentEvidenceInvalid
+	}
+	return &order, nil
+}
+
+func loadShopPaymentReceiptPlan(tx *gorm.DB, order *models.Order, input ShopPaymentConfirmationInput) (shopPaymentReceiptPlan, bool, error) {
+	plan := shopPaymentReceiptPlan{ReceiptKey: ShopPaymentReceiptKey(input.Provider, input.ChannelScope, input.TradeNo)}
+	var existing models.ShopPaymentReceipt
+	err := tx.Where("receipt_key = ?", plan.ReceiptKey).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return plan, false, nil
+	}
+	if err != nil {
+		return shopPaymentReceiptPlan{}, false, err
+	}
+	if existing.OrderID != order.OrderID || existing.Provider != input.Provider || existing.PaymentChannelID != input.PaymentChannelID || existing.Currency != input.Currency || existing.AmountMinor != input.AmountMinor {
+		return shopPaymentReceiptPlan{}, false, ErrShopPaymentReceiptConflict
+	}
+	if existing.Status == models.ShopPaymentReceiptStatusVerified && isIdempotentConfirmedShopPaymentState(order, input.TradeNo) {
+		return plan, true, nil
+	}
+	plan.ExistingReceipt = &existing
+	return plan, false, nil
+}
+
+func ensureShopPaymentTradeNoAvailable(tx *gorm.DB, order *models.Order, tradeNo string) error {
+	if order.PaymentNo != "" && order.PaymentNo != tradeNo {
+		return ErrShopPaymentReceiptConflict
+	}
+	var paymentNoOwner models.Order
+	err := tx.Where("payment_no = ? AND order_id <> ?", tradeNo, order.OrderID).First(&paymentNoOwner).Error
+	if err == nil {
+		return ErrShopPaymentReceiptConflict
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	return nil
+}
+
+func buildShopPaymentReceiptPlan(order *models.Order, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) shopPaymentReceiptPlan {
+	plan.PaidAt, plan.PaymentTimeVerified = resolveShopPaymentTime(order, input)
+	if !plan.PaymentTimeVerified {
+		plan.ManualReviewReason = "payment_time_unverified"
+	} else if order.ShopContractVersion > 0 && order.Status == models.OrderStatusPending && order.ExpiresAt != nil && plan.PaidAt.After(*order.ExpiresAt) {
+		plan.ManualReviewReason = "late_payment_requires_timeout_review"
+	}
+	plan.LateTransition = order.ShopContractVersion > 0 && order.Status == models.OrderStatusCancelled && input.AllowLatePayment && plan.PaymentTimeVerified && isLatePaymentCancelReason(order.CancelReason)
+	if order.Status == models.OrderStatusCancelled && !plan.LateTransition && plan.ManualReviewReason == "" {
+		plan.ManualReviewReason = "cancelled_payment_requires_review"
+	}
+	return plan
+}
+
+func persistInitialShopPaymentReceipt(tx *gorm.DB, order *models.Order, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) error {
+	if plan.ExistingReceipt == nil {
+		return tx.Create(newShopPaymentReceipt(order, input, plan)).Error
+	}
+	if plan.ManualReviewReason == "" {
+		return nil
+	}
+	return tx.Model(&models.ShopPaymentReceipt{}).
+		Where("receipt_id = ? AND status <> ?", plan.ExistingReceipt.ReceiptID, models.ShopPaymentReceiptStatusVerified).
+		Updates(map[string]interface{}{
+			"status": models.ShopPaymentReceiptStatusManualReview, "paid_at": shopPaymentReceiptPaidAt(plan),
+			"failure_reason": plan.ManualReviewReason, "verified_by": input.VerifiedBy,
+		}).Error
+}
+
+func newShopPaymentReceipt(order *models.Order, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) *models.ShopPaymentReceipt {
+	status := models.ShopPaymentReceiptStatusPending
+	if plan.ManualReviewReason != "" {
+		status = models.ShopPaymentReceiptStatusManualReview
+	}
+	return &models.ShopPaymentReceipt{
+		AppID: order.AppID, OrderID: order.OrderID, Provider: input.Provider,
+		PaymentChannelID: input.PaymentChannelID, ChannelScope: input.ChannelScope,
+		TradeNo: input.TradeNo, Currency: input.Currency, AmountMinor: input.AmountMinor,
+		ReceiptKey: plan.ReceiptKey, Status: status, PaidAt: shopPaymentReceiptPaidAt(plan),
+		FailureReason: plan.ManualReviewReason, LifecycleFence: order.LifecycleFence,
+	}
+}
+
+func shopPaymentReceiptPaidAt(plan shopPaymentReceiptPlan) *time.Time {
+	if !plan.PaymentTimeVerified {
+		return nil
+	}
+	return &plan.PaidAt
+}
+
+func settleShopPaymentEffects(tx *gorm.DB, order *models.Order, plan shopPaymentReceiptPlan) error {
+	if order.ShopContractVersion > 0 {
+		if plan.LateTransition {
+			if err := requireShopOrderAccess(tx, order); err != nil {
+				return err
+			}
+			if err := requireReleasedShopPaymentReservation(tx, order); err != nil {
+				return err
+			}
+		} else {
+			if err := settleShopPaymentReservation(tx, order, plan.PaidAt); err != nil {
+				return err
+			}
+			if err := requireShopOrderAccess(tx, order); err != nil {
+				return err
+			}
+		}
+	} else if order.Source == "shop" {
+		if err := settleLegacyShopPaymentReservationIfPresent(tx, order, plan.PaidAt); err != nil {
+			return err
+		}
+	}
+	return consumePromotionUsageReservation(tx, order, plan.PaidAt)
+}
+
+func markConfirmedShopPaymentOrder(tx *gorm.DB, order *models.Order, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) (string, error) {
+	beforeStatus := order.Status
+	if order.ShopContractVersion <= 0 && order.Source == "shop" && order.Status == models.OrderStatusPaid {
+		return beforeStatus, nil
+	}
+	where := tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending)
+	updates := map[string]interface{}{"status": models.OrderStatusPaid, "payment_no": input.TradeNo}
+	for key, value := range models.PaymentTimeFields(plan.PaidAt) {
+		updates[key] = value
+	}
+	if plan.LateTransition {
+		where = tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ? AND payment_no = '' AND cancel_reason = ?", order.OrderID, models.OrderStatusCancelled, order.CancelReason)
+		updates[shopPaymentInitStatusField] = "manual_review"
+		updates[shopPaymentNextCheckAt] = nil
+	}
+	result := where.Updates(updates)
+	if result.Error != nil {
+		return "", result.Error
+	}
+	if result.RowsAffected != 1 {
+		if plan.ExistingReceipt != nil {
+			return "", ErrShopPaymentAlreadySettled
+		}
+		return "", ErrOrderStatusChanged
+	}
+	return beforeStatus, nil
+}
+
+func verifyShopPaymentReceipt(tx *gorm.DB, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) error {
+	updates := map[string]interface{}{
+		"status": models.ShopPaymentReceiptStatusVerified, "paid_at": plan.PaidAt, "verified_at": plan.PaidAt,
+		"verified_by": input.VerifiedBy, "failure_reason": "",
+	}
+	query := tx.Model(&models.ShopPaymentReceipt{}).Where("receipt_key = ?", plan.ReceiptKey)
+	if plan.ExistingReceipt != nil {
+		query = tx.Model(&models.ShopPaymentReceipt{}).
+			Where("receipt_id = ? AND status <> ?", plan.ExistingReceipt.ReceiptID, models.ShopPaymentReceiptStatusVerified)
+	}
+	result := query.Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrShopPaymentReceiptConflict
+	}
+	return nil
+}
+
+func ensureShopPaymentFulfillment(tx *gorm.DB, order *models.Order, beforeStatus string, lateTransition bool) error {
+	fulfillmentStatus, reviewReason := shopPaymentFulfillmentState(order, beforeStatus, lateTransition)
+	fulfillment := &models.OrderFulfillment{
+		AppID: order.AppID, OrderID: order.OrderID, OrderNo: order.OrderNo,
+		Status: fulfillmentStatus, ReviewReason: reviewReason, LifecycleFence: order.LifecycleFence,
+	}
+	err := tx.Where(shopPaymentOrderIDScope, order.OrderID).First(&models.OrderFulfillment{}).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return tx.Create(fulfillment).Error
+	}
+	return err
+}
+
+func shopPaymentFulfillmentState(order *models.Order, beforeStatus string, lateTransition bool) (string, string) {
+	if order.ShopContractVersion <= 0 {
+		if beforeStatus == models.OrderStatusPaid {
+			return models.OrderFulfillmentStatusManualReview, "legacy_paid"
+		}
+		return models.OrderFulfillmentStatusManualReview, "legacy_order"
+	}
+	if lateTransition {
+		return models.OrderFulfillmentStatusManualReview, "late_payment"
+	}
+	return models.OrderFulfillmentStatusPending, ""
 }
 
 func isIdempotentConfirmedShopPaymentState(order *models.Order, tradeNo string) bool {
@@ -558,7 +629,7 @@ func settleLegacyShopPaymentReservationIfPresent(tx *gorm.DB, order *models.Orde
 		return ErrShopPaymentEvidenceInvalid
 	}
 	var reservation models.PaymentLimitReservation
-	err := tx.Where("order_id = ?", order.OrderID).First(&reservation).Error
+	err := tx.Where(shopPaymentOrderIDScope, order.OrderID).First(&reservation).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}

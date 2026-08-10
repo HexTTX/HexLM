@@ -101,30 +101,33 @@ func (s *PaymentCallbackService) ResolvePaymentCallbackChannels(orderNo, idOrCod
 		return nil, gorm.ErrRecordNotFound
 	}
 
-	if strings.TrimSpace(orderNo) != "" {
-		order, err := s.findPaymentOrder(strings.TrimSpace(orderNo))
-		if err == nil {
-			if order.ShopContractVersion > 0 {
-				channel, snapshotErr := shopPaymentCallbackChannelFromSnapshot(order, providerCode, route)
-				if snapshotErr != nil {
-					return nil, snapshotErr
-				}
-				return []models.PaymentChannel{*channel}, nil
-			}
-			channel, channelErr := s.resolveActivePaymentChannel(route)
-			if channelErr != nil {
-				return nil, channelErr
-			}
-			return []models.PaymentChannel{*channel}, nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
+	if orderNo = strings.TrimSpace(orderNo); orderNo != "" {
+		return s.resolvePaymentCallbackOrderChannel(orderNo, route, providerCode)
+	}
+	return s.resolvePaymentCallbackWithoutOrder(route, providerCode)
+}
+
+func (s *PaymentCallbackService) resolvePaymentCallbackOrderChannel(orderNo, route, providerCode string) ([]models.PaymentChannel, error) {
+	order, err := s.findPaymentOrder(orderNo)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// Providers that expose the merchant order number must not fan out over
 		// unrelated shop snapshots when that untrusted number is unknown.
 		return s.resolveActivePaymentCallbackChannel(route)
 	}
+	if err != nil {
+		return nil, err
+	}
+	if order.ShopContractVersion > 0 {
+		channel, snapshotErr := shopPaymentCallbackChannelFromSnapshot(order, providerCode, route)
+		if snapshotErr != nil {
+			return nil, snapshotErr
+		}
+		return []models.PaymentChannel{*channel}, nil
+	}
+	return s.resolveActivePaymentCallbackChannel(route)
+}
 
+func (s *PaymentCallbackService) resolvePaymentCallbackWithoutOrder(route, providerCode string) ([]models.PaymentChannel, error) {
 	if providerCode != "wxpay" {
 		return s.resolveActivePaymentCallbackChannel(route)
 	}
@@ -486,46 +489,70 @@ func (s *PaymentCallbackService) writeRejectedPaymentCallbackAudit(order *models
 }
 
 func (s *PaymentCallbackService) shouldProcessPaymentSuccess(notification *payment.PaymentNotification, order *models.Order) (bool, error) {
-	if order.Status != models.OrderStatusPending {
+	if !canProcessPaymentNotification(order, notification) {
 		return false, nil
 	}
-	if order.Source == "shop" && strings.TrimSpace(notification.TradeNo) == "" {
-		return false, nil
+	amountMatches, err := paymentCallbackAmountMatches(order, notification)
+	if err != nil || !amountMatches {
+		return amountMatches, err
 	}
+	return s.paymentTradeNumberAvailable(order, notification)
+}
+
+func canProcessPaymentNotification(order *models.Order, notification *payment.PaymentNotification) bool {
+	return order.Status == models.OrderStatusPending &&
+		(order.Source != "shop" || strings.TrimSpace(notification.TradeNo) != "")
+}
+
+func paymentCallbackAmountMatches(order *models.Order, notification *payment.PaymentNotification) (bool, error) {
 	if order.Source == "shop" {
-		expectedMinor, err := expectedShopOrderMinor(order)
-		if err != nil {
-			return false, err
-		}
-		actualMinor := notification.AmountMinor
-		if actualMinor == 0 {
-			_, actualMinor, err = payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: notification.Amount})
-			if err != nil {
-				return false, nil
-			}
-		}
-		currency := strings.ToUpper(strings.TrimSpace(notification.Currency))
-		if currency == "" {
-			currency = "CNY"
-		}
-		if currency != "CNY" || actualMinor != expectedMinor {
-			logPaymentCallbackWarn("shop payment canonical amount mismatch: order=%s expected_minor=%d actual_minor=%d currency=%s", order.OrderNo, expectedMinor, actualMinor, currency)
-			return false, nil
-		}
+		return shopPaymentCallbackAmountMatches(order, notification)
 	}
-	if order.Source != "shop" {
-		expectedMinor, err := expectedShopOrderMinor(order)
-		if err == nil {
-			actualMinor := notification.AmountMinor
-			if actualMinor == 0 {
-				_, actualMinor, err = payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: notification.Amount})
-			}
-			if err != nil || actualMinor != expectedMinor {
-				logPaymentCallbackWarn("payment amount mismatch: order=%s expected_minor=%d actual_minor=%d", order.OrderNo, expectedMinor, actualMinor)
-				return false, nil
-			}
-		}
+	return legacyPaymentCallbackAmountMatches(order, notification)
+}
+
+func shopPaymentCallbackAmountMatches(order *models.Order, notification *payment.PaymentNotification) (bool, error) {
+	expectedMinor, err := expectedShopOrderMinor(order)
+	if err != nil {
+		return false, err
 	}
+	actualMinor, err := paymentCallbackMinorAmount(notification)
+	if err != nil {
+		return false, nil
+	}
+	currency := strings.ToUpper(strings.TrimSpace(notification.Currency))
+	if currency == "" {
+		currency = "CNY"
+	}
+	if currency != "CNY" || actualMinor != expectedMinor {
+		logPaymentCallbackWarn("shop payment canonical amount mismatch: order=%s expected_minor=%d actual_minor=%d currency=%s", order.OrderNo, expectedMinor, actualMinor, currency)
+		return false, nil
+	}
+	return true, nil
+}
+
+func legacyPaymentCallbackAmountMatches(order *models.Order, notification *payment.PaymentNotification) (bool, error) {
+	expectedMinor, err := expectedShopOrderMinor(order)
+	if err != nil {
+		return true, nil
+	}
+	actualMinor, err := paymentCallbackMinorAmount(notification)
+	if err != nil || actualMinor != expectedMinor {
+		logPaymentCallbackWarn("payment amount mismatch: order=%s expected_minor=%d actual_minor=%d", order.OrderNo, expectedMinor, actualMinor)
+		return false, nil
+	}
+	return true, nil
+}
+
+func paymentCallbackMinorAmount(notification *payment.PaymentNotification) (int64, error) {
+	if notification.AmountMinor != 0 {
+		return notification.AmountMinor, nil
+	}
+	_, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: notification.Amount})
+	return amountMinor, err
+}
+
+func (s *PaymentCallbackService) paymentTradeNumberAvailable(order *models.Order, notification *payment.PaymentNotification) (bool, error) {
 	var existingCount int64
 	if err := s.db.Model(&models.Order{}).
 		Where("payment_no = ? AND order_no <> ? AND status <> ?", notification.TradeNo, order.OrderNo, models.OrderStatusCancelled).

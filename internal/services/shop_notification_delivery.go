@@ -46,6 +46,13 @@ type ShopNotificationDeliveryInput struct {
 	LifecycleFence   int64
 }
 
+type shopNotificationClaimInput struct {
+	EventType string
+	Token     string
+	Now       time.Time
+	ExpiresAt time.Time
+}
+
 type ShopNotificationDeliveryService struct {
 	db *gorm.DB
 }
@@ -182,52 +189,78 @@ func (s *ShopNotificationDeliveryService) claimNext(ctx context.Context, now tim
 	if err != nil {
 		return nil, err
 	}
+	input := shopNotificationClaimInput{
+		EventType: eventType,
+		Token:     token,
+		Now:       now,
+		ExpiresAt: now.Add(ttl),
+	}
 	var claimed *models.ShopNotificationDelivery
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var candidate models.ShopNotificationDelivery
-		candidateQuery := tx.Clauses(clause.Locking{Strength: "UPDATE"})
-		if eventType != "" {
-			candidateQuery = candidateQuery.Where("event_type = ?", eventType)
-		}
-		if err := candidateQuery.
-			Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)", models.ShopNotificationDeliveryStatusPending, now, models.ShopNotificationDeliveryStatusFailed, now, models.ShopNotificationDeliveryStatusSending, now).
-			Order("COALESCE(next_attempt_at, created_at) ASC, delivery_id ASC").Limit(1).First(&candidate).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
-			return err
-		}
-		expiresAt := now.Add(ttl)
-		if candidate.Status == models.ShopNotificationDeliveryStatusSending && candidate.ClaimToken != "" {
-			if err := releaseShopAppLifecycle(tx, candidate.AppID, candidate.ClaimToken); err != nil {
-				return err
-			}
-		}
-		if err := claimShopAppLifecycle(tx, candidate.AppID, candidate.LifecycleFence, token, now, expiresAt); err != nil {
-			return err
-		}
-		result := tx.Model(&models.ShopNotificationDelivery{}).
-			Where("delivery_id = ? AND ((status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?))", candidate.DeliveryID, models.ShopNotificationDeliveryStatusPending, now, models.ShopNotificationDeliveryStatusFailed, now, models.ShopNotificationDeliveryStatusSending, now).
-			Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusSending, "claim_token": token, "claimed_at": now, "claim_expires_at": expiresAt, "attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return nil
-		}
-		candidate.Status = models.ShopNotificationDeliveryStatusSending
-		candidate.ClaimToken = token
-		candidate.AttemptCount++
-		candidate.ClaimedAt = &now
-		expires := now.Add(ttl)
-		candidate.ClaimExpiresAt = &expires
-		claimed = &candidate
-		return nil
+		var claimErr error
+		claimed, claimErr = s.claimNextInTransaction(tx, input)
+		return claimErr
 	})
 	if err != nil {
 		return nil, err
 	}
 	return claimed, nil
+}
+
+func (s *ShopNotificationDeliveryService) claimNextInTransaction(tx *gorm.DB, input shopNotificationClaimInput) (*models.ShopNotificationDelivery, error) {
+	candidate, err := findClaimableShopNotification(tx, input)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if candidate.Status == models.ShopNotificationDeliveryStatusSending && candidate.ClaimToken != "" {
+		if err := releaseShopAppLifecycle(tx, candidate.AppID, candidate.ClaimToken); err != nil {
+			return nil, err
+		}
+	}
+	if err := claimShopAppLifecycle(tx, candidate.AppID, candidate.LifecycleFence, input.Token, input.Now, input.ExpiresAt); err != nil {
+		return nil, err
+	}
+	claimed, err := claimShopNotificationDelivery(tx, candidate, input)
+	if err != nil || !claimed {
+		return nil, err
+	}
+	return candidate, nil
+}
+
+func findClaimableShopNotification(tx *gorm.DB, input shopNotificationClaimInput) (*models.ShopNotificationDelivery, error) {
+	var candidate models.ShopNotificationDelivery
+	query := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+	if input.EventType != "" {
+		query = query.Where("event_type = ?", input.EventType)
+	}
+	err := query.
+		Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)", models.ShopNotificationDeliveryStatusPending, input.Now, models.ShopNotificationDeliveryStatusFailed, input.Now, models.ShopNotificationDeliveryStatusSending, input.Now).
+		Order("COALESCE(next_attempt_at, created_at) ASC, delivery_id ASC").Limit(1).First(&candidate).Error
+	if err != nil {
+		return nil, err
+	}
+	return &candidate, nil
+}
+
+func claimShopNotificationDelivery(tx *gorm.DB, candidate *models.ShopNotificationDelivery, input shopNotificationClaimInput) (bool, error) {
+	result := tx.Model(&models.ShopNotificationDelivery{}).
+		Where("delivery_id = ? AND ((status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?))", candidate.DeliveryID, models.ShopNotificationDeliveryStatusPending, input.Now, models.ShopNotificationDeliveryStatusFailed, input.Now, models.ShopNotificationDeliveryStatusSending, input.Now).
+		Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusSending, "claim_token": input.Token, "claimed_at": input.Now, "claim_expires_at": input.ExpiresAt, "attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": input.Now})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return false, nil
+	}
+	candidate.Status = models.ShopNotificationDeliveryStatusSending
+	candidate.ClaimToken = input.Token
+	candidate.AttemptCount++
+	candidate.ClaimedAt = &input.Now
+	candidate.ClaimExpiresAt = &input.ExpiresAt
+	return true, nil
 }
 
 // ProcessNextByEvent claims, dispatches, and finalizes one delivery. A sender
