@@ -148,33 +148,56 @@ func MarkShopPaymentInitialized(db *gorm.DB, orderID string, response *payment.C
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	ciphertext, err := encryptShopPaymentPresentation(response)
+	if err != nil {
+		return err
+	}
+	updates := shopPaymentInitializationUpdates(ciphertext, now)
+	if err := applyProviderPaymentExpiry(db, orderID, response, now, updates); err != nil {
+		return err
+	}
+	return persistShopPaymentInitialization(db, orderID, updates)
+}
+
+func encryptShopPaymentPresentation(response *payment.CreatePaymentResponse) (string, error) {
 	payload, err := json.Marshal(map[string]interface{}{
 		"trade_no": response.TradeNo, "qr_code": response.QRCode, "pay_url": response.PayURL,
 		"prepay_id": response.PrepayID, "payment_type": response.PaymentType, "expire_at": response.ExpireAt,
 	})
 	if err != nil {
+		return "", err
+	}
+	return kit.EncryptShopSecret(string(payload), shopPaymentPayloadDomain)
+}
+
+func shopPaymentInitializationUpdates(ciphertext string, now time.Time) map[string]interface{} {
+	return map[string]interface{}{
+		shopPaymentInitStatusField: "ready", "payment_payload_encrypted": ciphertext, shopPaymentInitErrorField: "",
+		shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: nil, "updated_at": now,
+	}
+}
+
+func applyProviderPaymentExpiry(db *gorm.DB, orderID string, response *payment.CreatePaymentResponse, now time.Time, updates map[string]interface{}) error {
+	if response.ExpireAt == nil || response.ExpireAt.IsZero() {
+		return nil
+	}
+	providerExpiry := response.ExpireAt.UTC()
+	if !providerExpiry.After(now) {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	var order models.Order
+	if err := db.Select("expires_at").Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).First(&order).Error; err != nil {
 		return err
 	}
-	ciphertext, err := kit.EncryptShopSecret(string(payload), shopPaymentPayloadDomain)
-	if err != nil {
-		return err
+	// Provider expiry may shorten the server reservation window, but must
+	// never be stale or extend the bounded order lifetime.
+	if order.ExpiresAt == nil || providerExpiry.Before(order.ExpiresAt.UTC()) {
+		updates["expires_at"] = providerExpiry
 	}
-	updates := map[string]interface{}{shopPaymentInitStatusField: "ready", "payment_payload_encrypted": ciphertext, shopPaymentInitErrorField: "", shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: nil, "updated_at": now}
-	if response.ExpireAt != nil && !response.ExpireAt.IsZero() {
-		if !response.ExpireAt.UTC().After(now) {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		var order models.Order
-		if err := db.Select("expires_at").Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).First(&order).Error; err != nil {
-			return err
-		}
-		providerExpiry := response.ExpireAt.UTC()
-		// Provider expiry may shorten the server reservation window, but must
-		// never be stale or extend the bounded order lifetime.
-		if providerExpiry.After(now) && (order.ExpiresAt == nil || providerExpiry.Before(order.ExpiresAt.UTC())) {
-			updates["expires_at"] = providerExpiry
-		}
-	}
+	return nil
+}
+
+func persistShopPaymentInitialization(db *gorm.DB, orderID string, updates map[string]interface{}) error {
 	result := db.Model(&models.Order{}).Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -477,20 +500,8 @@ func shopPaymentReceiptPaidAt(plan shopPaymentReceiptPlan) *time.Time {
 
 func settleShopPaymentEffects(tx *gorm.DB, order *models.Order, plan shopPaymentReceiptPlan) error {
 	if order.ShopContractVersion > 0 {
-		if plan.LateTransition {
-			if err := requireShopOrderAccess(tx, order); err != nil {
-				return err
-			}
-			if err := requireReleasedShopPaymentReservation(tx, order); err != nil {
-				return err
-			}
-		} else {
-			if err := settleShopPaymentReservation(tx, order, plan.PaidAt); err != nil {
-				return err
-			}
-			if err := requireShopOrderAccess(tx, order); err != nil {
-				return err
-			}
+		if err := settleManagedShopPaymentEffects(tx, order, plan); err != nil {
+			return err
 		}
 	} else if order.Source == "shop" {
 		if err := settleLegacyShopPaymentReservationIfPresent(tx, order, plan.PaidAt); err != nil {
@@ -498,6 +509,19 @@ func settleShopPaymentEffects(tx *gorm.DB, order *models.Order, plan shopPayment
 		}
 	}
 	return consumePromotionUsageReservation(tx, order, plan.PaidAt)
+}
+
+func settleManagedShopPaymentEffects(tx *gorm.DB, order *models.Order, plan shopPaymentReceiptPlan) error {
+	if plan.LateTransition {
+		if err := requireShopOrderAccess(tx, order); err != nil {
+			return err
+		}
+		return requireReleasedShopPaymentReservation(tx, order)
+	}
+	if err := settleShopPaymentReservation(tx, order, plan.PaidAt); err != nil {
+		return err
+	}
+	return requireShopOrderAccess(tx, order)
 }
 
 func markConfirmedShopPaymentOrder(tx *gorm.DB, order *models.Order, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) (string, error) {
@@ -651,35 +675,43 @@ func validateShopPaymentOrderEvidence(tx *gorm.DB, order *models.Order, input Sh
 	if order == nil || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.PaymentChannelID) == "" {
 		return ErrShopPaymentEvidenceInvalid
 	}
-
 	provider := normalizeShopPaymentProvider(input.Provider)
 	if order.ShopContractVersion <= 0 {
-		// Legacy shop orders do not have an immutable snapshot. Keep the narrow
-		// compatibility path, but still require the persisted channel identity.
-		if order.PaymentChannelID == nil || strings.TrimSpace(*order.PaymentChannelID) != strings.TrimSpace(input.PaymentChannelID) {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		if normalizeShopPaymentProvider(order.PaymentMethod) != provider {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		if strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) != provider {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		return nil
+		return validateLegacyShopPaymentOrderEvidence(order, input, provider)
 	}
-
 	if strings.TrimSpace(order.PaymentChannelSnapshotEncrypted) == "" {
 		return ErrShopPaymentEvidenceInvalid
 	}
 	if strings.TrimSpace(order.PaymentChannelSnapshotFingerprint) == "" || order.PaymentChannelID == nil {
-		if order.PaymentChannelID == nil || strings.TrimSpace(*order.PaymentChannelID) != strings.TrimSpace(input.PaymentChannelID) {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		if strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) != provider {
-			return ErrShopPaymentEvidenceInvalid
-		}
-		return nil
+		return validateUnfingerprintedShopPaymentEvidence(order, input, provider)
 	}
+	return validateShopPaymentChannelSnapshot(order, input, provider)
+}
+
+func validateLegacyShopPaymentOrderEvidence(order *models.Order, input ShopPaymentConfirmationInput, provider string) error {
+	if !shopPaymentChannelMatches(order, input.PaymentChannelID) {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	if normalizeShopPaymentProvider(order.PaymentMethod) != provider {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	if strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) != provider {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	return nil
+}
+
+func validateUnfingerprintedShopPaymentEvidence(order *models.Order, input ShopPaymentConfirmationInput, provider string) error {
+	if !shopPaymentChannelMatches(order, input.PaymentChannelID) {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	if strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) != provider {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	return nil
+}
+
+func validateShopPaymentChannelSnapshot(order *models.Order, input ShopPaymentConfirmationInput, provider string) error {
 	plaintext, err := kit.DecryptShopSecret(order.PaymentChannelSnapshotEncrypted, shopPaymentSnapshotDomain)
 	if err != nil {
 		return ErrShopPaymentEvidenceInvalid
@@ -690,11 +722,7 @@ func validateShopPaymentOrderEvidence(tx *gorm.DB, order *models.Order, input Sh
 	}
 	snapshot.ID = strings.TrimSpace(snapshot.ID)
 	snapshot.Code = strings.TrimSpace(snapshot.Code)
-	if snapshot.ID == "" || snapshot.Code == "" || snapshot.ID != strings.TrimSpace(*order.PaymentChannelID) ||
-		snapshot.ID != strings.TrimSpace(input.PaymentChannelID) ||
-		strings.TrimSpace(input.ChannelScope) != snapshot.ID ||
-		normalizeShopPaymentProvider(snapshot.Code) != provider ||
-		strings.TrimSpace(order.PaymentProvider) == "" || normalizeShopPaymentProvider(order.PaymentProvider) != provider {
+	if !shopPaymentSnapshotMatches(order, input, provider, snapshot) {
 		return ErrShopPaymentEvidenceInvalid
 	}
 	canonicalSnapshot, err := json.Marshal(snapshot)
@@ -706,6 +734,17 @@ func validateShopPaymentOrderEvidence(tx *gorm.DB, order *models.Order, input Sh
 		return ErrShopPaymentEvidenceInvalid
 	}
 	return nil
+}
+
+func shopPaymentChannelMatches(order *models.Order, channelID string) bool {
+	return order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) == strings.TrimSpace(channelID)
+}
+
+func shopPaymentSnapshotMatches(order *models.Order, input ShopPaymentConfirmationInput, provider string, snapshot shopPaymentChannelSnapshot) bool {
+	return snapshot.ID != "" && snapshot.Code != "" &&
+		shopPaymentChannelMatches(order, snapshot.ID) && snapshot.ID == strings.TrimSpace(input.PaymentChannelID) &&
+		strings.TrimSpace(input.ChannelScope) == snapshot.ID && normalizeShopPaymentProvider(snapshot.Code) == provider &&
+		strings.TrimSpace(order.PaymentProvider) != "" && normalizeShopPaymentProvider(order.PaymentProvider) == provider
 }
 
 func expectedShopOrderMinor(order *models.Order) (int64, error) {
