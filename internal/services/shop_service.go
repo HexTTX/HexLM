@@ -446,56 +446,66 @@ func (s *ShopService) createOrderAndReserveProduct(order *models.Order, product 
 
 func (s *ShopService) reserveProductCheckout(order *models.Order, product, reservedProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
-			return err
-		}
-		var currentProduct models.Product
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where(shopActiveProductScope, product.ProductID, order.AppID, models.ProductStatusActive).
-			First(&currentProduct).Error; err != nil {
-			return err
-		}
-		if err := ValidateProductCardContract(ProductCardContractFromProduct(&currentProduct)); err != nil {
-			return err
-		}
-		if expectedQuote != nil {
-			actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
-			if err != nil {
-				return err
-			}
-			if !guestQuoteMatches(*expectedQuote, actualQuote) {
-				return ErrShopQuoteChanged
-			}
-			order.TotalAmount = actualQuote.Amount
-			order.TotalAmountMinor = actualQuote.AmountMinor
-			order.Currency = actualQuote.Currency
-		}
-		applyProductCardSnapshotToOrder(order, &currentProduct)
-		*reservedProduct = currentProduct
-
-		validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel, expectedQuote != nil)
+		currentProduct, validatedChannel, err := s.prepareProductCheckout(tx, order, product, selectedChannel, expectedQuote)
 		if err != nil {
 			return err
 		}
-		selectedChannel = validatedChannel
-		// The conditional stock update serializes checkout attempts for this product
-		// before the buyer-specific count and order creation are evaluated.
-		if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
-			return err
-		}
-		if err := checkProductPurchaseLimit(tx, order, &currentProduct); err != nil {
-			return err
-		}
-		if err := createOrderWithRetry(tx, order); err != nil {
-			return err
-		}
-		if afterCreate != nil {
-			if err := afterCreate(tx); err != nil {
-				return err
-			}
-		}
-		return s.reserveCheckoutPaymentLimit(tx, order, selectedChannel)
+		*reservedProduct = currentProduct
+		return s.persistProductCheckoutReservation(tx, order, reservedProduct, &currentProduct, quantity, validatedChannel, afterCreate)
 	})
+}
+
+func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, product *models.Product, selectedChannel *models.PaymentChannel, expectedQuote *ShopGuestQuote) (models.Product, *models.PaymentChannel, error) {
+	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+		return models.Product{}, nil, err
+	}
+	var currentProduct models.Product
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(shopActiveProductScope, product.ProductID, order.AppID, models.ProductStatusActive).
+		First(&currentProduct).Error; err != nil {
+		return models.Product{}, nil, err
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&currentProduct)); err != nil {
+		return models.Product{}, nil, err
+	}
+	if expectedQuote != nil {
+		actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
+		if err != nil {
+			return models.Product{}, nil, err
+		}
+		if !guestQuoteMatches(*expectedQuote, actualQuote) {
+			return models.Product{}, nil, ErrShopQuoteChanged
+		}
+		order.TotalAmount = actualQuote.Amount
+		order.TotalAmountMinor = actualQuote.AmountMinor
+		order.Currency = actualQuote.Currency
+	}
+	applyProductCardSnapshotToOrder(order, &currentProduct)
+	validatedChannel, err := s.prepareCheckoutPaymentChannel(tx, order, selectedChannel, expectedQuote != nil)
+	if err != nil {
+		return models.Product{}, nil, err
+	}
+	return currentProduct, validatedChannel, nil
+}
+
+func (s *ShopService) persistProductCheckoutReservation(tx *gorm.DB, order *models.Order, reservedProduct, currentProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel, afterCreate func(*gorm.DB) error) error {
+	// The conditional stock update serializes checkout attempts for this product
+	// before the buyer-specific count and order creation are evaluated.
+	if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
+		return err
+	}
+	if err := checkProductPurchaseLimit(tx, order, currentProduct); err != nil {
+		return err
+	}
+	if err := createOrderWithRetry(tx, order); err != nil {
+		return err
+	}
+	if afterCreate != nil {
+		if err := afterCreate(tx); err != nil {
+			return err
+		}
+	}
+	return s.reserveCheckoutPaymentLimit(tx, order, selectedChannel)
 }
 
 func (s *ShopService) prepareCheckoutPaymentChannel(tx *gorm.DB, order *models.Order, requested *models.PaymentChannel, requirePublic bool) (*models.PaymentChannel, error) {
@@ -552,50 +562,62 @@ func (s *ShopService) retryPromotionCheckout(order *models.Order, promotionID st
 
 func (s *ShopService) reservePromotionCheckout(order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels []*models.PaymentChannel) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
-			return err
-		}
-		selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels, expectedQuote != nil)
-		if err != nil {
-			return err
-		}
-		product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
-		if err != nil {
-			return err
-		}
-		if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
-			return err
-		}
-		if expectedQuote != nil {
-			actualQuote, err := quoteGuestCheckout(tx, product, now)
-			if err != nil {
-				return err
-			}
-			if !guestQuoteMatches(*expectedQuote, actualQuote) {
-				return ErrShopQuoteChanged
-			}
-		}
-		quantity := normalizeOrderQuantity(order.Quantity)
-		if err := reservePromotionProduct(tx, order, &product, quantity); err != nil {
-			return err
-		}
-		discountAmount, err := reservePromotionUsage(tx, order, product.Price, promotion, now)
-		if err != nil {
-			return err
-		}
-		if err := populatePromotionOrder(order, product, promotion, quantity, discountAmount); err != nil {
-			return err
-		}
-		if expectedQuote != nil {
-			order.TotalAmount = expectedQuote.Amount
-			order.TotalAmountMinor = expectedQuote.AmountMinor
-			order.Currency = expectedQuote.Currency
-		}
-		if err := s.createPromotionOrder(tx, order, selectedChannel, now, afterCreate); err != nil {
-			return err
-		}
-		return createPromotionUsage(tx, order, promotion, discountAmount)
+		return s.reservePromotionCheckoutInTransaction(tx, order, promotionID, now, expectedQuote, afterCreate, paymentChannels)
 	})
+}
+
+func (s *ShopService) reservePromotionCheckoutInTransaction(tx *gorm.DB, order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels []*models.PaymentChannel) error {
+	selectedChannel, product, promotion, err := s.preparePromotionCheckout(tx, order, promotionID, now, expectedQuote, paymentChannels)
+	if err != nil {
+		return err
+	}
+	quantity := normalizeOrderQuantity(order.Quantity)
+	if err := reservePromotionProduct(tx, order, &product, quantity); err != nil {
+		return err
+	}
+	discountAmount, err := reservePromotionUsage(tx, order, product.Price, promotion, now)
+	if err != nil {
+		return err
+	}
+	if err := populatePromotionOrder(order, product, promotion, quantity, discountAmount); err != nil {
+		return err
+	}
+	if expectedQuote != nil {
+		order.TotalAmount = expectedQuote.Amount
+		order.TotalAmountMinor = expectedQuote.AmountMinor
+		order.Currency = expectedQuote.Currency
+	}
+	if err := s.createPromotionOrder(tx, order, selectedChannel, now, afterCreate); err != nil {
+		return err
+	}
+	return createPromotionUsage(tx, order, promotion, discountAmount)
+}
+
+func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, paymentChannels []*models.PaymentChannel) (*models.PaymentChannel, models.Product, models.Promotion, error) {
+	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+		return nil, models.Product{}, models.Promotion{}, err
+	}
+	selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels, expectedQuote != nil)
+	if err != nil {
+		return nil, models.Product{}, models.Promotion{}, err
+	}
+	product, promotion, err := loadPromotionCheckoutContext(tx, order, promotionID, now)
+	if err != nil {
+		return nil, models.Product{}, models.Promotion{}, err
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		return nil, models.Product{}, models.Promotion{}, err
+	}
+	if expectedQuote != nil {
+		actualQuote, err := quoteGuestCheckout(tx, product, now)
+		if err != nil {
+			return nil, models.Product{}, models.Promotion{}, err
+		}
+		if !guestQuoteMatches(*expectedQuote, actualQuote) {
+			return nil, models.Product{}, models.Promotion{}, ErrShopQuoteChanged
+		}
+	}
+	return selectedChannel, product, promotion, nil
 }
 
 func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error {
@@ -941,66 +963,92 @@ func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Ord
 		return gorm.ErrRecordNotFound
 	}
 
+	normalizedReason := strings.TrimSpace(reason)
 	cancelled := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
-		updates := map[string]interface{}{
-			"status":       models.OrderStatusCancelled,
-			"cancelled_at": now,
+		var err error
+		cancelled, err = s.cancelPendingOrder(tx, order, normalizedReason, now)
+		if err != nil || !cancelled {
+			return err
 		}
-		if normalizedReason := strings.TrimSpace(reason); normalizedReason != "" {
-			updates["cancel_reason"] = normalizedReason
-			if normalizedReason == "payment_init_failed" {
-				updates["payment_init_status"] = "failed"
-				updates["payment_next_check_at"] = nil
-			}
-		}
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return nil
-		}
-		cancelled = true
-		if order.Source == "shop" {
-			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
-				return err
-			}
-		}
-
-		if order.ProductID != "" {
-			quantity := normalizeOrderQuantity(order.Quantity)
-			result := tx.Model(&models.Product{}).
-				Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
-				UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected == 0 {
-				return ErrShopProductSoldOut
-			}
-		}
-
-		return releasePromotionUsageReservation(tx, order, now)
+		return s.releaseCancelledOrderReservations(tx, order, now)
 	})
 	if err != nil {
 		return err
 	}
 	if cancelled {
-		order.Status = models.OrderStatusCancelled
-		if normalizedReason := strings.TrimSpace(reason); normalizedReason != "" {
-			order.CancelReason = normalizedReason
-			if normalizedReason == "payment_init_failed" {
-				order.PaymentInitStatus = "failed"
-			}
-		}
+		applyCancelledOrderState(order, normalizedReason)
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 		invalidateScopedProductListCache()
 	}
 	return nil
+}
+
+func (s *ShopService) cancelPendingOrder(tx *gorm.DB, order *models.Order, reason string, now time.Time) (bool, error) {
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+		Updates(pendingOrderCancellationUpdates(reason, now))
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func pendingOrderCancellationUpdates(reason string, now time.Time) map[string]interface{} {
+	updates := map[string]interface{}{
+		"status":       models.OrderStatusCancelled,
+		"cancelled_at": now,
+	}
+	if reason == "" {
+		return updates
+	}
+	updates["cancel_reason"] = reason
+	if reason == "payment_init_failed" {
+		updates["payment_init_status"] = "failed"
+		updates["payment_next_check_at"] = nil
+	}
+	return updates
+}
+
+func (s *ShopService) releaseCancelledOrderReservations(tx *gorm.DB, order *models.Order, now time.Time) error {
+	if order.Source == "shop" {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+			return err
+		}
+	}
+	if err := releaseCancelledProductStock(tx, order); err != nil {
+		return err
+	}
+	return releasePromotionUsageReservation(tx, order, now)
+}
+
+func releaseCancelledProductStock(tx *gorm.DB, order *models.Order) error {
+	if order.ProductID == "" {
+		return nil
+	}
+	quantity := normalizeOrderQuantity(order.Quantity)
+	result := tx.Model(&models.Product{}).
+		Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
+		UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrShopProductSoldOut
+	}
+	return nil
+}
+
+func applyCancelledOrderState(order *models.Order, reason string) {
+	order.Status = models.OrderStatusCancelled
+	if reason == "" {
+		return
+	}
+	order.CancelReason = reason
+	if reason == "payment_init_failed" {
+		order.PaymentInitStatus = "failed"
+	}
 }
 
 func selectedPaymentChannel(channels []*models.PaymentChannel) *models.PaymentChannel {
