@@ -18,6 +18,8 @@ import (
 
 var ErrShopRecoveryDeliveryInvalid = errors.New("invalid shop recovery delivery")
 
+const shopRecoveryOrderAccessScope = "order_id = ? AND app_id = ?"
+
 // ShopRecoveryMailer owns the narrow plaintext-email boundary for recovery
 // messages. The public API only creates durable tasks; this worker decrypts a
 // recipient immediately before SMTP dispatch.
@@ -41,7 +43,7 @@ func (m *ShopRecoveryMailer) Send(ctx context.Context, delivery *models.ShopNoti
 		return m.sendOrderStatus(ctx, delivery)
 	}
 	var access models.ShopOrderAccess
-	if err := m.db.WithContext(ctx).Where("order_id = ? AND app_id = ?", delivery.OrderID, delivery.AppID).First(&access).Error; err != nil {
+	if err := m.db.WithContext(ctx).Where(shopRecoveryOrderAccessScope, delivery.OrderID, delivery.AppID).First(&access).Error; err != nil {
 		return err
 	}
 	// A newer request has superseded this task, or a successful reset consumed
@@ -83,11 +85,11 @@ func (m *ShopRecoveryMailer) Send(ctx context.Context, delivery *models.ShopNoti
 
 func (m *ShopRecoveryMailer) sendOrderStatus(ctx context.Context, delivery *models.ShopNotificationDelivery) error {
 	var access models.ShopOrderAccess
-	if err := m.db.WithContext(ctx).Where("order_id = ? AND app_id = ?", delivery.OrderID, delivery.AppID).First(&access).Error; err != nil {
+	if err := m.db.WithContext(ctx).Where(shopRecoveryOrderAccessScope, delivery.OrderID, delivery.AppID).First(&access).Error; err != nil {
 		return err
 	}
 	var order models.Order
-	if err := m.db.WithContext(ctx).Where("order_id = ? AND app_id = ?", delivery.OrderID, delivery.AppID).First(&order).Error; err != nil {
+	if err := m.db.WithContext(ctx).Where(shopRecoveryOrderAccessScope, delivery.OrderID, delivery.AppID).First(&order).Error; err != nil {
 		return err
 	}
 	if !shopNotificationMatchesOrderState(delivery.EventType, order.Status) {

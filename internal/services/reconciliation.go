@@ -52,7 +52,21 @@ type ReconciliationService struct {
 	now              func() time.Time
 }
 
-const managedShopPaymentClaimTTL = 2 * time.Minute
+type managedShopOrderCloseInput struct {
+	ClaimToken        string
+	PaymentInitStatus string
+	CancelReason      string
+	AuditDetail       string
+	ReleaseProduct    bool
+	Now               time.Time
+}
+
+const (
+	managedShopPaymentClaimTTL   = 2 * time.Minute
+	reconciliationAppIDScope     = "app_id = ?"
+	reconciliationOrderIDScope   = "order_id = ?"
+	reconciliationLoopbackSource = "127.0.0.1"
+)
 
 var ErrShopPaymentClaimLost = errors.New("shop payment claim is no longer valid")
 
@@ -314,7 +328,7 @@ func (s *ReconciliationService) reconcileOrderWithMode(order *models.Order, forc
 	} else {
 		// 获取支付渠道。旧订单只允许唯一 code 回退。
 		var app models.App
-		if err := s.db.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		if err := s.db.Select("user_id").Where(reconciliationAppIDScope, order.AppID).First(&app).Error; err != nil {
 			channelErr = err
 		} else if order.PaymentChannelID != nil && strings.TrimSpace(*order.PaymentChannelID) != "" {
 			channelErr = s.db.Where("id = ? AND user_id = ? AND status = ?", *order.PaymentChannelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error
@@ -713,7 +727,7 @@ func (s *ReconciliationService) claimManagedShopPaymentOrder(candidate *models.O
 		// App is always locked before Order so deletion and all payment workers
 		// acquire lifecycle rows in one deterministic order.
 		var app models.App
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", candidate.AppID).First(&app).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationAppIDScope, candidate.AppID).First(&app).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrShopPaymentClaimLost
 			}
@@ -721,7 +735,7 @@ func (s *ReconciliationService) claimManagedShopPaymentOrder(candidate *models.O
 		}
 
 		var current models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", candidate.OrderID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, candidate.OrderID).First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrShopPaymentClaimLost
 			}
@@ -787,12 +801,12 @@ func (s *ReconciliationService) withManagedShopPaymentClaim(order *models.Order,
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var app models.App
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationAppIDScope, order.AppID).First(&app).Error; err != nil {
 			return ErrShopPaymentClaimLost
 		}
 
 		var current models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, order.OrderID).First(&current).Error; err != nil {
 			return ErrShopPaymentClaimLost
 		}
 		verifyAt := s.nowUTC()
@@ -994,9 +1008,14 @@ func (s *ReconciliationService) closeShopOrder(order *models.Order, paymentInitS
 		return ErrShopPaymentEvidenceInvalid
 	}
 	if order.Source == "shop" && order.ShopContractVersion > 0 && strings.TrimSpace(order.PaymentClaimToken) != "" {
+		input := managedShopOrderCloseInput{
+			ClaimToken: order.PaymentClaimToken, PaymentInitStatus: paymentInitStatus,
+			CancelReason: cancelReason, AuditDetail: auditDetail, ReleaseProduct: releaseProduct,
+		}
 		changed := false
 		err := s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, now time.Time) error {
-			if err := s.closeManagedShopOrderTx(tx, current, order.PaymentClaimToken, paymentInitStatus, cancelReason, auditDetail, releaseProduct, now); err != nil {
+			input.Now = now
+			if err := s.closeManagedShopOrderTx(tx, current, input); err != nil {
 				return err
 			}
 			changed = true
@@ -1017,7 +1036,7 @@ func (s *ReconciliationService) closeShopOrder(order *models.Order, paymentInitS
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UTC()
 		var current models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, order.OrderID).First(&current).Error; err != nil {
 			return err
 		}
 		if current.Status != models.OrderStatusPending {
@@ -1058,7 +1077,7 @@ func (s *ReconciliationService) closeShopOrder(order *models.Order, paymentInitS
 			return err
 		}
 		return models.CreateOrderAuditLog(tx, &current, models.OrderAuditExpired,
-			auditDetail, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+			auditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
 	})
 	if err != nil {
 		return err
@@ -1072,16 +1091,16 @@ func (s *ReconciliationService) closeShopOrder(order *models.Order, paymentInitS
 	return nil
 }
 
-func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *models.Order, claimToken, paymentInitStatus, cancelReason, auditDetail string, releaseProduct bool, now time.Time) error {
-	if tx == nil || current == nil || current.Status != models.OrderStatusPending || strings.TrimSpace(claimToken) == "" {
+func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *models.Order, input managedShopOrderCloseInput) error {
+	if tx == nil || current == nil || current.Status != models.OrderStatusPending || strings.TrimSpace(input.ClaimToken) == "" {
 		return ErrOrderStatusChanged
 	}
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ? AND payment_claim_token = ?", current.OrderID, models.OrderStatusPending, claimToken).
+		Where("order_id = ? AND status = ? AND payment_claim_token = ?", current.OrderID, models.OrderStatusPending, input.ClaimToken).
 		Updates(map[string]interface{}{
-			"status": models.OrderStatusCancelled, "cancelled_at": now, "cancel_reason": cancelReason,
-			"payment_init_status": paymentInitStatus, "payment_payload_encrypted": "", "payment_next_check_at": nil,
-			"remark": auditDetail, "updated_at": now,
+			"status": models.OrderStatusCancelled, "cancelled_at": input.Now, "cancel_reason": input.CancelReason,
+			"payment_init_status": input.PaymentInitStatus, "payment_payload_encrypted": "", "payment_next_check_at": nil,
+			"remark": input.AuditDetail, "updated_at": input.Now,
 		})
 	if result.Error != nil {
 		return result.Error
@@ -1089,25 +1108,25 @@ func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *mo
 	if result.RowsAffected != 1 {
 		return ErrShopPaymentClaimLost
 	}
-	if releaseProduct {
-		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, now); err != nil {
+	if input.ReleaseProduct {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, input.Now); err != nil {
 			return err
 		}
 		if err := releaseReservedOrderProductStock(tx, current); err != nil {
 			return err
 		}
-		if err := releasePromotionUsageReservation(tx, current, now); err != nil {
+		if err := releasePromotionUsageReservation(tx, current, input.Now); err != nil {
 			return err
 		}
 	}
 	if err := models.CreateOrderAuditLog(tx, current, models.OrderAuditExpired,
-		auditDetail, "system", "reconciliation", "system", "reconciliation", "127.0.0.1"); err != nil {
+		input.AuditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource); err != nil {
 		return err
 	}
 	current.Status = models.OrderStatusCancelled
-	current.PaymentInitStatus = paymentInitStatus
-	current.CancelReason = cancelReason
-	current.CancelledAt = &now
+	current.PaymentInitStatus = input.PaymentInitStatus
+	current.CancelReason = input.CancelReason
+	current.CancelledAt = &input.Now
 	return nil
 }
 
@@ -1117,8 +1136,11 @@ func (s *ReconciliationService) confirmManagedShopPayment(order *models.Order, i
 	}
 	err := s.withManagedShopPaymentClaim(order, func(tx *gorm.DB, current *models.Order, now time.Time) error {
 		if closeBeforeConfirmation {
-			if err := s.closeManagedShopOrderTx(tx, current, order.PaymentClaimToken,
-				"manual_review", "payment_timeout_unknown", "到期查询发现迟到或付款时间不明", releaseProduct, now); err != nil {
+			if err := s.closeManagedShopOrderTx(tx, current, managedShopOrderCloseInput{
+				ClaimToken: order.PaymentClaimToken, PaymentInitStatus: "manual_review",
+				CancelReason: "payment_timeout_unknown", AuditDetail: "到期查询发现迟到或付款时间不明",
+				ReleaseProduct: releaseProduct, Now: now,
+			}); err != nil {
 				return err
 			}
 		}
@@ -1219,7 +1241,7 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 
 		// 记录审计日志
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
-			"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+			"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
 	})
 	if err != nil {
 		return err
@@ -1278,7 +1300,7 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 
 		// 记录审计日志
 		return models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
-			reason, "system", "reconciliation", "system", "reconciliation", "127.0.0.1")
+			reason, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
 	})
 	if err != nil {
 		return err

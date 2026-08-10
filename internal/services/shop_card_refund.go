@@ -20,6 +20,11 @@ var (
 	ErrShopRefundEvidence     = errors.New("shop refund lacks immutable payment or card evidence")
 )
 
+const (
+	shopRefundOrderIDScope     = "order_id = ?"
+	shopRefundOrderStatusScope = "order_id = ? AND status IN ?"
+)
+
 // ShopCardRefundService is the single write boundary for contract-backed shop
 // refunds. It freezes the credential before any provider side effect and
 // settles all local facts in one transaction.
@@ -160,7 +165,7 @@ func (s *ShopCardRefundService) prepareFreeze(tx *gorm.DB, order *models.Order, 
 		return ErrRefundNotEligible
 	}
 	var task models.OrderFulfillment
-	taskErr := tx.Where("order_id = ?", order.OrderID).First(&task).Error
+	taskErr := tx.Where(shopRefundOrderIDScope, order.OrderID).First(&task).Error
 	if errors.Is(taskErr, gorm.ErrRecordNotFound) {
 		if order.ShopContractVersion > 0 {
 			return ErrShopRefundEvidence
@@ -239,7 +244,7 @@ func transitionShopOrderRefunding(tx *gorm.DB, order *models.Order, refund *mode
 	if order.Status != models.OrderStatusPaid && order.Status != models.OrderStatusDelivered && order.Status != models.OrderStatusRefunding && order.Status != models.OrderStatusRefundFailed {
 		return ErrRefundNotEligible
 	}
-	if result := tx.Model(&models.Order{}).Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunding, "updated_at": time.Now()}); result.Error != nil {
+	if result := tx.Model(&models.Order{}).Where(shopRefundOrderStatusScope, order.OrderID, []string{models.OrderStatusPaid, models.OrderStatusDelivered, models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunding, "updated_at": time.Now()}); result.Error != nil {
 		return result.Error
 	} else if result.RowsAffected != 1 {
 		return ErrOrderStatusChanged
@@ -292,7 +297,7 @@ func (s *ShopCardRefundService) retry(refund *models.Refund) error {
 		return ErrShopOrderStateManaged
 	}
 	var order models.Order
-	if err := s.db.Where("order_id = ?", refund.OrderID).First(&order).Error; err != nil {
+	if err := s.db.Where(shopRefundOrderIDScope, refund.OrderID).First(&order).Error; err != nil {
 		return s.failure(refund, err)
 	}
 	if err := validateShopRefundClaim(s.db, &order, refund); err != nil {
@@ -360,7 +365,7 @@ func (s *ShopCardRefundService) failure(refund *models.Refund, cause error) erro
 			return nil
 		}
 		var order models.Order
-		if err := tx.Where("order_id = ?", current.OrderID).First(&order).Error; err != nil {
+		if err := tx.Where(shopRefundOrderIDScope, current.OrderID).First(&order).Error; err != nil {
 			return err
 		}
 		if err := verifyShopRefundAppClaim(tx, &order, &current, time.Now().UTC()); err != nil {
@@ -433,7 +438,7 @@ func (s *ShopCardRefundService) success(refund *models.Refund, response *payment
 			return nil
 		}
 		var order models.Order
-		if err := tx.Where("order_id = ?", current.OrderID).First(&order).Error; err != nil {
+		if err := tx.Where(shopRefundOrderIDScope, current.OrderID).First(&order).Error; err != nil {
 			return err
 		}
 		now := time.Now().UTC()
@@ -457,13 +462,13 @@ func (s *ShopCardRefundService) success(refund *models.Refund, response *payment
 		} else if result.RowsAffected != 1 {
 			return ErrRefundAlreadySettled
 		}
-		if result := tx.Model(&models.Order{}).Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now, "updated_at": now}); result.Error != nil {
+		if result := tx.Model(&models.Order{}).Where(shopRefundOrderStatusScope, order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now, "updated_at": now}); result.Error != nil {
 			return result.Error
 		} else if result.RowsAffected != 1 {
 			return ErrOrderStatusChanged
 		}
 		var task models.OrderFulfillment
-		if err := tx.Where("order_id = ?", order.OrderID).First(&task).Error; err == nil {
+		if err := tx.Where(shopRefundOrderIDScope, order.OrderID).First(&task).Error; err == nil {
 			if err := revokeShopFulfillment(tx, &task, current.RefundID, now); err != nil {
 				return err
 			}
@@ -572,13 +577,13 @@ func (s *ShopCardRefundService) reconcile(refund *models.Refund, order *models.O
 		return nil, ErrRefundAlreadySettled
 	}
 	before := order.Status
-	if result := s.db.Model(&models.Order{}).Where("order_id = ? AND status IN ?", order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now, "updated_at": now}); result.Error != nil {
+	if result := s.db.Model(&models.Order{}).Where(shopRefundOrderStatusScope, order.OrderID, []string{models.OrderStatusRefunding, models.OrderStatusRefundFailed}).Updates(map[string]interface{}{"status": models.OrderStatusRefunded, "refunded_at": now, "updated_at": now}); result.Error != nil {
 		return nil, result.Error
 	} else if result.RowsAffected != 1 {
 		return nil, ErrOrderStatusChanged
 	}
 	var task models.OrderFulfillment
-	if err := s.db.Where("order_id = ?", order.OrderID).First(&task).Error; err == nil {
+	if err := s.db.Where(shopRefundOrderIDScope, order.OrderID).First(&task).Error; err == nil {
 		if err := revokeShopFulfillment(s.db, &task, refund.RefundID, now); err != nil {
 			return nil, err
 		}
@@ -626,7 +631,7 @@ func (s *ShopCardRefundService) validateReady(db *gorm.DB, order *models.Order, 
 		return ErrRefundAmountInvalid
 	}
 	var task models.OrderFulfillment
-	err = db.Where("order_id = ?", order.OrderID).First(&task).Error
+	err = db.Where(shopRefundOrderIDScope, order.OrderID).First(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return validateLegacyShopRefundEvidence(db, order)
 	}

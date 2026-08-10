@@ -33,6 +33,8 @@ const (
 	ShopRecoveryMaxSends          = 5
 	ShopRecoverySendWindow        = 24 * time.Hour
 	ShopRecoverySendCooldown      = time.Minute
+	shopOrderAccessByOrderID      = "order_id = ?"
+	shopOrderBuyerEmailDomain     = "buyer-email"
 
 	// ShopOrderPasswordMaxFailures bounds consecutive failed query-password
 	// attempts for one source and order fingerprint.
@@ -358,11 +360,11 @@ func (s *ShopOrderSecurityService) CreateOrderAccessContext(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	emailCiphertext, err := kit.EncryptShopSecret(email, "buyer-email")
+	emailCiphertext, err := kit.EncryptShopSecret(email, shopOrderBuyerEmailDomain)
 	if err != nil {
 		return nil, err
 	}
-	emailDigest, err := kit.ShopDomainDigest(email, "buyer-email")
+	emailDigest, err := kit.ShopDomainDigest(email, shopOrderBuyerEmailDomain)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +431,7 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx contex
 	var access models.ShopOrderAccess
 	err = s.db.WithContext(ctx).
 		Select("access_id", "order_id", "app_id", "email_ciphertext", "email_digest", "email_preview", "query_password_hash", "recovery_generation_id", "recovery_code_expires_at", "recovery_code_consumed_at", "recovery_code_send_count", "recovery_code_failed_attempts", "created_at", "updated_at").
-		Where("order_id = ?", orderID).
+		Where(shopOrderAccessByOrderID, orderID).
 		First(&access).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		if dummyErr := DummyShopQueryPasswordCheck(password); dummyErr != nil {
@@ -611,14 +613,14 @@ func (s *ShopOrderSecurityService) BeginRecoveryContext(ctx context.Context, ord
 	if err != nil {
 		return nil, nil
 	}
-	digest, err := kit.ShopDomainDigest(normalized, "buyer-email")
+	digest, err := kit.ShopDomainDigest(normalized, shopOrderBuyerEmailDomain)
 	if err != nil {
 		return nil, err
 	}
 	var result *models.ShopOrderAccess
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var access models.ShopOrderAccess
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", orderID).First(&access).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
@@ -695,7 +697,7 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 	credentialInvalid := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var access models.ShopOrderAccess
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", orderID).First(&access).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopOrderAccessByOrderID, orderID).First(&access).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				credentialInvalid = true
 				return nil
@@ -753,7 +755,7 @@ func (s *ShopOrderSecurityService) DecryptOrderEmail(access *models.ShopOrderAcc
 	if access == nil {
 		return "", errors.New("shop order access is nil")
 	}
-	return kit.DecryptShopSecret(access.EmailCiphertext, "buyer-email")
+	return kit.DecryptShopSecret(access.EmailCiphertext, shopOrderBuyerEmailDomain)
 }
 
 // RecoveryCode derives the code for a current access generation without

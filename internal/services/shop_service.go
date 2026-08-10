@@ -20,6 +20,8 @@ const (
 	createOrderMaxAttempts               = 5
 	promotionCheckoutTransactionAttempts = 5
 	guestShopQuoteTTL                    = 5 * time.Minute
+	shopAppIDScope                       = "app_id = ?"
+	shopActiveProductScope               = "product_id = ? AND app_id = ? AND status = ?"
 )
 
 var generateOrderNo = models.GenerateOrderNo
@@ -69,7 +71,7 @@ func NewShopService(db ...*gorm.DB) *ShopService {
 // GetApp 获取应用基础信息。
 func (s *ShopService) GetApp(appID string) (*models.App, error) {
 	var app models.App
-	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+	if err := s.db.Where(shopAppIDScope, appID).First(&app).Error; err != nil {
 		return nil, err
 	}
 	return &app, nil
@@ -319,7 +321,7 @@ func isPublicChannelUnavailableForAmount(err error) bool {
 // GetActiveProduct 获取上架商品。
 func (s *ShopService) GetActiveProduct(productID, appID string) (*models.Product, error) {
 	var product models.Product
-	if err := s.db.Where("product_id = ? AND app_id = ? AND status = ?",
+	if err := s.db.Where(shopActiveProductScope,
 		productID, appID, models.ProductStatusActive).First(&product).Error; err != nil {
 		return nil, err
 	}
@@ -449,7 +451,7 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 		}
 		var currentProduct models.Product
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("product_id = ? AND app_id = ? AND status = ?", product.ProductID, order.AppID, models.ProductStatusActive).
+			Where(shopActiveProductScope, product.ProductID, order.AppID, models.ProductStatusActive).
 			First(&currentProduct).Error; err != nil {
 			return err
 		}
@@ -606,7 +608,7 @@ func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error
 	var app models.App
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Select("app_id", "status", "market_enabled", "lifecycle_state", "lifecycle_fence").
-		Where("app_id = ?", order.AppID).
+		Where(shopAppIDScope, order.AppID).
 		First(&app).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -754,7 +756,7 @@ func (s *ShopService) QuotePromotionCheckout(order *models.Order, promotionID st
 
 func loadPromotionCheckoutContext(db *gorm.DB, order *models.Order, promotionID string, now time.Time) (models.Product, models.Promotion, error) {
 	var product models.Product
-	if err := db.Where("product_id = ? AND app_id = ? AND status = ?", order.ProductID, order.AppID, models.ProductStatusActive).
+	if err := db.Where(shopActiveProductScope, order.ProductID, order.AppID, models.ProductStatusActive).
 		First(&product).Error; err != nil {
 		return models.Product{}, models.Promotion{}, err
 	}
@@ -1013,7 +1015,7 @@ func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.
 		return nil, ErrPaymentChannelMissing
 	}
 	var app models.App
-	if err := tx.Select("user_id").Where("app_id = ?", order.AppID).First(&app).Error; err != nil {
+	if err := tx.Select("user_id").Where(shopAppIDScope, order.AppID).First(&app).Error; err != nil {
 		return nil, ErrPaymentChannelMissing
 	}
 	var channel models.PaymentChannel
