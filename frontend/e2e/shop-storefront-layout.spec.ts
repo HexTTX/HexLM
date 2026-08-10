@@ -89,7 +89,7 @@ for (const viewport of viewports) {
       const logo = page.getByTestId('shop-header-logo')
       const beforeHover = await logo.boundingBox()
       await logo.hover()
-      await page.waitForTimeout(180)
+      await expect.poll(() => logo.evaluate(element => element.getAnimations().some(animation => Number(animation.currentTime) >= 180))).toBe(true)
       const afterHover = await logo.boundingBox()
       expect(beforeHover).not.toBeNull()
       expect(afterHover).not.toBeNull()
@@ -113,11 +113,13 @@ for (const viewport of viewports) {
         await page.getByTestId('shop-product-buy').first().click()
         const dialog = page.getByTestId('shop-checkout-dialog')
         await expect(dialog).toBeVisible()
-        await page.waitForTimeout(300)
-        const dialogBox = await dialog.boundingBox()
-        expect(dialogBox).not.toBeNull()
-        expect(Math.abs(dialogBox!.y + dialogBox!.height - viewport.height)).toBeLessThanOrEqual(1)
-        expect(dialogBox!.width).toBe(viewport.width)
+        await expect.poll(() => dialog.evaluate(element => element.getAnimations().every(animation => animation.playState !== 'running'))).toBe(true)
+        const dialogGeometry = await dialog.evaluate(element => {
+          const rect = element.getBoundingClientRect()
+          return { bottom: rect.bottom, width: rect.width }
+        })
+        expect(Math.abs(dialogGeometry.bottom - viewport.height)).toBeLessThanOrEqual(1)
+        expect(dialogGeometry.width).toBe(viewport.width)
         await page.screenshot({ path: testInfo.outputPath(`${viewport.name}-${mode}-checkout.png`), fullPage: true })
       }
 

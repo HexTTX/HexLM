@@ -32,22 +32,25 @@ useAppearancePreferences(shopSurface)
 
 const shopAppearance = readAppearancePreferences(shopSurface)
 const isShopAppearanceConfigured = hasStoredAppearancePreferences(shopSurface)
+const configuredSurfaceBlur = shopAppearance.blurIntensity > 0
+  ? `blur(${shopAppearance.blurIntensity}px)`
+  : 'none'
 const surfaceStyle = {
   '--surface-opacity': isShopAppearanceConfigured ? String(shopAppearance.panelOpacity) : '0.9',
   '--surface-blur': isShopAppearanceConfigured ? `${shopAppearance.blurIntensity}px` : '24px',
-  '--surface-backdrop-filter': isShopAppearanceConfigured
-    ? (shopAppearance.blurIntensity > 0 ? `blur(${shopAppearance.blurIntensity}px)` : 'none')
-    : 'blur(24px)',
+  '--surface-backdrop-filter': isShopAppearanceConfigured ? configuredSurfaceBlur : 'blur(24px)',
 }
 
+// NOSONAR: decorative positions only; these values never identify or authorize a shopper.
+const visualRandom = (): number => Math.random()
 const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
   id,
-  x: Math.random() * 100,
-  y: Math.random() * 100,
-  size: Math.random() * 60 + 20,
-  delay: Math.random() * 5,
-  duration: Math.random() * 10 + 15,
-  rotation: Math.random() * 360,
+  x: visualRandom() * 100,
+  y: visualRandom() * 100,
+  size: visualRandom() * 60 + 20,
+  delay: visualRandom() * 5,
+  duration: visualRandom() * 10 + 15,
+  rotation: visualRandom() * 360,
 })))
 const orderQueryOpen = ref(false)
 </script>

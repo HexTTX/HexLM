@@ -268,7 +268,11 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (installed && to.path === '/install' && !isInstallPreview) {
-    next(userStore.token ? (initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview') : '/login');
+    let destination = '/login';
+    if (userStore.token) {
+      destination = initialRole === 'agent' ? '/agent-portal/dashboard' : '/dashboard/overview';
+    }
+    next(destination);
     return;
   }
 

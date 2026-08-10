@@ -94,11 +94,12 @@ function returnToAuthorization(): void {
 }
 
 function orderResultPath(authorizedOrderNo: string): string {
-  const shopKey = typeof route.params.shopKey === 'string'
-    ? route.params.shopKey
-    : typeof route.query.shop_key === 'string'
-      ? route.query.shop_key
-      : ''
+  let shopKey = ''
+  if (typeof route.params.shopKey === 'string') {
+    shopKey = route.params.shopKey
+  } else if (typeof route.query.shop_key === 'string') {
+    shopKey = route.query.shop_key
+  }
   if (shopKey) return `/shop/${encodeURIComponent(shopKey)}/orders/${encodeURIComponent(authorizedOrderNo)}`
   return `/shop/result?order_no=${encodeURIComponent(authorizedOrderNo)}`
 }

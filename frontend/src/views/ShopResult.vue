@@ -159,7 +159,7 @@ function schedulePoll(delay?: number): void {
   }
   const nextDelay = delay ?? phaseDelay
   if (pollTimer !== undefined) window.clearTimeout(pollTimer)
-  pollTimer = window.setTimeout(() => { void loadOrder(true) }, nextDelay)
+  pollTimer = window.setTimeout(() => { loadOrder(true).catch(() => undefined) }, nextDelay)
 }
 
 function resetOrderState(): void {
@@ -179,6 +179,43 @@ function currentRouteKey(): string {
   return `${shopKey.value}|${orderNo.value}|${isLegacyRoute.value}`
 }
 
+function hasCurrentOrderAccess(currentOrderNo: string, currentIsLegacyRoute: boolean, currentToken: string): boolean {
+  return !!currentOrderNo && !currentIsLegacyRoute && !!currentToken
+}
+
+function markOrderAccessUnavailable(isLegacy: boolean): void {
+  loading.value = false
+  orderInfo.value = null
+  cardVisible.value = false
+  error.value = isLegacy
+    ? '此订单链接已失效，请返回商城后使用订单号和查询密码查询。'
+    : '订单访问已失效，请使用订单号和查询密码重新授权。'
+  stopPolling()
+}
+
+function isCurrentOrderRequest(currentRequestId: number, routeKey: string, currentToken: string): boolean {
+  return currentRequestId === requestId && currentRouteKey() === routeKey && token.value === currentToken
+}
+
+function handleOrderRequestFailure(requestError: unknown, currentOrderNo: string): void {
+  if (requestStatus(requestError) === 401) {
+    orderInfo.value = null
+    cardVisible.value = false
+    copied.value = false
+    clearShopOrderToken(currentOrderNo)
+    error.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
+    stopPolling()
+    return
+  }
+  error.value = '订单信息暂时不可用，请稍后重试。'
+  pollFailures += 1
+  const baseInterval = isSuccessfulShopOrder(orderInfo.value)
+    ? DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
+    : POLL_INTERVAL_MS
+  const retryDelay = Math.min(baseInterval * 2 ** pollFailures, POLL_MAX_BACKOFF_MS)
+  schedulePoll(retryDelay)
+}
+
 async function loadOrder(isPoll = false): Promise<void> {
   const currentOrderNo = orderNo.value
   const currentShopKey = shopKey.value
@@ -186,15 +223,7 @@ async function loadOrder(isPoll = false): Promise<void> {
   const currentToken = token.value
   const routeKey = `${currentShopKey}|${currentOrderNo}|${currentIsLegacyRoute}`
 
-  if (!currentOrderNo || currentIsLegacyRoute || !currentToken) {
-    loading.value = false
-    orderInfo.value = null
-    cardVisible.value = false
-    if (currentIsLegacyRoute) error.value = '此订单链接已失效，请返回商城后使用订单号和查询密码查询。'
-    else error.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
-    stopPolling()
-    return
-  }
+  if (!hasCurrentOrderAccess(currentOrderNo, currentIsLegacyRoute, currentToken)) return markOrderAccessUnavailable(currentIsLegacyRoute)
   if (isPoll && requestInFlight) return
 
   const currentRequestId = ++requestId
@@ -204,7 +233,7 @@ async function loadOrder(isPoll = false): Promise<void> {
     const response = await publicApi.get<ShopOrderResult>(`/api/shop/orders/${encodeURIComponent(currentOrderNo)}`, {
       headers: { Authorization: `Bearer ${currentToken}`, 'Cache-Control': 'no-store' },
     })
-    if (currentRequestId !== requestId || currentRouteKey() !== routeKey || token.value !== currentToken) return
+    if (!isCurrentOrderRequest(currentRequestId, routeKey, currentToken)) return
 
     orderInfo.value = response.data
     error.value = ''
@@ -212,24 +241,7 @@ async function loadOrder(isPoll = false): Promise<void> {
     schedulePoll()
   } catch (requestError: unknown) {
     if (currentRequestId !== requestId || currentRouteKey() !== routeKey) return
-
-    const status = requestStatus(requestError)
-    if (status === 401) {
-      orderInfo.value = null
-      cardVisible.value = false
-      copied.value = false
-      clearShopOrderToken(currentOrderNo)
-      error.value = '订单访问已失效，请使用订单号和查询密码重新授权。'
-      stopPolling()
-    } else {
-      error.value = '订单信息暂时不可用，请稍后重试。'
-      pollFailures += 1
-      const baseInterval = isSuccessfulShopOrder(orderInfo.value)
-        ? DELIVERY_NOTIFICATION_POLL_INTERVAL_MS
-        : POLL_INTERVAL_MS
-      const retryDelay = Math.min(baseInterval * 2 ** pollFailures, POLL_MAX_BACKOFF_MS)
-      schedulePoll(retryDelay)
-    }
+    handleOrderRequestFailure(requestError, currentOrderNo)
   } finally {
     if (currentRequestId === requestId) {
       requestInFlight = false
@@ -250,8 +262,8 @@ async function copyCard(): Promise<void> {
   }
 }
 
-function continueShopping(): void { void router.push(shopKey.value ? `/shop/${encodeURIComponent(shopKey.value)}` : '/shop') }
-function goHome(): void { void router.push('/') }
+function continueShopping(): void { router.push(shopKey.value ? `/shop/${encodeURIComponent(shopKey.value)}` : '/shop').catch(() => undefined) }
+function goHome(): void { router.push('/').catch(() => undefined) }
 function hasActivePaymentPresentation(order: ShopOrderResult): boolean {
   return order.status === 'pending'
     && order.payment_init_status === 'ready'
@@ -271,16 +283,16 @@ function refreshOrder(): void {
   stopped = false
   notificationPollStartedAt = 0
   pollFailures = 0
-  void loadOrder()
+  loadOrder().catch(() => undefined)
 }
 
 function handleVisibilityChange(): void {
-  if (document.visibilityState === 'visible' && !stopped && !requestInFlight) void loadOrder(true)
+  if (document.visibilityState === 'visible' && !stopped && !requestInFlight) loadOrder(true).catch(() => undefined)
 }
 
 watch([shopKey, orderNo, isLegacyRoute, token], () => {
   resetOrderState()
-  void loadOrder()
+  loadOrder().catch(() => undefined)
 }, { immediate: true })
 
 onMounted(() => {

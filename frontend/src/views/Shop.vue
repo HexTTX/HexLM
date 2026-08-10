@@ -2,8 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Eye, EyeOff, Loader2, Megaphone, ShoppingCart } from 'lucide-vue-next'
-import { TooltipButton } from '@/components/ui/button'
-import { Button } from '@/components/ui/button'
+import { Button, TooltipButton } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -351,7 +350,7 @@ function scheduleCheckoutPoll(delay?: number): void {
   }
   const nextDelay = delay ?? phaseDelay
   if (checkoutPollTimer !== undefined) window.clearTimeout(checkoutPollTimer)
-  checkoutPollTimer = window.setTimeout(() => { void refreshCheckoutOrder() }, nextDelay)
+  checkoutPollTimer = window.setTimeout(() => { refreshCheckoutOrder().catch(() => undefined) }, nextDelay)
 }
 
 function startCheckoutPolling(): void {
@@ -479,7 +478,7 @@ function openCheckout(product: ShopProduct): void {
   channels.value = []
   checkoutChannel.value = ''
   checkoutOpen.value = true
-  void loadChannels(product)
+  loadChannels(product).catch(() => undefined)
 }
 
 function isProductCheckoutAvailable(product: ShopProduct): boolean {
@@ -505,111 +504,133 @@ function closeCheckout(): void {
   checkoutOpen.value = false
 }
 
-async function submitCheckout(): Promise<void> {
+interface CheckoutSubmission {
+  params: ShopParams
+  product: ShopProduct
+  email: string
+  channelID: string
+  displayAmountMinor: number
+}
+
+function prepareCheckoutSubmission(): CheckoutSubmission | null {
   const params = shopParams.value
-  if (!checkoutProduct.value || !params || checkoutSubmitting.value) return
-  if (!isProductCheckoutAvailable(checkoutProduct.value)) {
+  const product = checkoutProduct.value
+  if (!product || !params || checkoutSubmitting.value) return null
+  if (!isProductCheckoutAvailable(product)) {
     checkoutError.value = '商城购买功能暂未开放'
-    return
+    return null
   }
   checkoutError.value = ''
   const email = checkoutEmail.value.trim()
   if (!email || !email.includes('@')) {
     checkoutError.value = '请输入有效的邮箱地址'
-    return
+    return null
   }
   const passwordLength = unicodeScalarLength(checkoutPassword.value)
   if (passwordLength < 8 || passwordLength > 64) {
     checkoutError.value = '查询密码需为 8-64 个字符'
-    return
+    return null
   }
   if (checkoutPassword.value !== checkoutPasswordConfirm.value) {
     checkoutError.value = '两次输入的查询密码不一致'
-    return
+    return null
   }
   if (!checkoutChannel.value) {
     checkoutError.value = '请选择收款渠道'
-    return
+    return null
   }
-  const paramsKey = shopParamsIdentity(params)
-  const requestId = ++checkoutSubmissionRequestId
-  const displayAmountMinor = productDisplayAmountMinor(checkoutProduct.value)
+  const displayAmountMinor = productDisplayAmountMinor(product)
   if (displayAmountMinor === undefined) {
     checkoutError.value = '商品报价暂不可用，请刷新商品列表后重试'
+    return null
+  }
+  return { params, product, email, channelID: checkoutChannel.value, displayAmountMinor }
+}
+
+function isCurrentCheckoutSubmission(requestId: number, paramsKey: string): boolean {
+  return requestId === checkoutSubmissionRequestId && paramsKey === shopParamsKey.value
+}
+
+function storeCheckoutResult(result: ShopOrderCreateResponse): void {
+  checkoutResult.value = result
+  const orderToken = result.order_token || result.token || ''
+  if (!orderToken) return
+  checkoutOrderToken.value = orderToken
+  saveShopOrderToken(result.order_no, orderToken)
+  startCheckoutPolling()
+}
+
+function withLatestQuote(product: ShopProduct, quote: ShopQuoteChangedError): ShopProduct {
+  const next = { ...product }
+  next.promotion_id = quote.promotion_id ?? product.promotion_id
+  next.display_amount_minor = typeof quote.display_amount_minor === 'number'
+    ? quote.display_amount_minor
+    : product.display_amount_minor
+  next.currency = quote.currency ?? product.currency
+  next.quote_expires_at = quote.quote_expires_at ?? product.quote_expires_at
+  next.checkout_available = quote.checkout_available ?? product.checkout_available
+  next.checkout_unavailable_code = quote.checkout_unavailable_code ?? product.checkout_unavailable_code
+  return next
+}
+
+function applyQuoteToCurrentCheckoutProduct(quote: ShopQuoteChangedError): boolean {
+  const product = checkoutProduct.value
+  if (!product) return false
+  checkoutProduct.value = {
+    ...withLatestQuote(product, quote),
+    price: typeof quote.display_amount_minor === 'number' ? quote.display_amount_minor / 100 : product.price,
+  }
+  return true
+}
+
+async function refreshCheckoutQuote(requestId: number, paramsKey: string, quote: ShopQuoteChangedError | undefined): Promise<void> {
+  const productID = checkoutProduct.value?.id
+  checkoutError.value = '商品价格已变化，正在刷新最新报价，请重新提交'
+  await loadProducts()
+  if (!isCurrentCheckoutSubmission(requestId, paramsKey)) return
+
+  const refreshedProduct = productID ? products.value.find(product => product.id === productID) : undefined
+  if (refreshedProduct) {
+    checkoutProduct.value = quote ? withLatestQuote(refreshedProduct, quote) : refreshedProduct
+    checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
+    await loadChannels(checkoutProduct.value)
     return
   }
+  if (quote && applyQuoteToCurrentCheckoutProduct(quote)) {
+    checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
+    await loadChannels(checkoutProduct.value)
+    return
+  }
+  checkoutProduct.value = null
+  checkoutError.value = '商品已下架，请重新选择商品'
+}
+
+async function submitCheckout(): Promise<void> {
+  const submission = prepareCheckoutSubmission()
+  if (!submission) return
+  const paramsKey = shopParamsIdentity(submission.params)
+  const requestId = ++checkoutSubmissionRequestId
   checkoutSubmitting.value = true
   try {
-    const product = checkoutProduct.value
     const response = await publicApi.post<ShopOrderCreateResponse>('/api/shop/orders', {
-      ...params,
-      product_id: product.id,
-      buyer_email: email,
+      ...submission.params,
+      product_id: submission.product.id,
+      buyer_email: submission.email,
       query_password: checkoutPassword.value,
-      payment_channel_id: checkoutChannel.value,
-      promotion_id: product.promotion_id || '',
-      display_amount_minor: displayAmountMinor,
+      payment_channel_id: submission.channelID,
+      promotion_id: submission.product.promotion_id || '',
+      display_amount_minor: submission.displayAmountMinor,
     }, { timeout: 15000, headers: { 'Cache-Control': 'no-store' } })
-    if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
-
-    checkoutResult.value = response.data
-    const orderToken = response.data.order_token || response.data.token || ''
-    if (orderToken) {
-      checkoutOrderToken.value = orderToken
-      saveShopOrderToken(response.data.order_no, orderToken)
-      startCheckoutPolling()
-    }
+    if (isCurrentCheckoutSubmission(requestId, paramsKey)) storeCheckoutResult(response.data)
   } catch (error: unknown) {
-    if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
+    if (!isCurrentCheckoutSubmission(requestId, paramsKey)) return
     if (responseStatus(error) === 503 && responseErrorCode(error) === 'checkout_unavailable') {
       checkoutAvailable.value = false
       checkoutError.value = '商城购买功能暂未开放'
       return
     }
     if (responseStatus(error) === 409 && responseErrorCode(error) === 'price_changed') {
-      const productID = checkoutProduct.value?.id
-      const latestQuote = responseErrorData(error)
-      checkoutError.value = '商品价格已变化，正在刷新最新报价，请重新提交'
-      await loadProducts()
-      if (requestId !== checkoutSubmissionRequestId || paramsKey !== shopParamsKey.value) return
-      const refreshedProduct = productID ? products.value.find(product => product.id === productID) : undefined
-      if (refreshedProduct) {
-        checkoutProduct.value = latestQuote
-          ? {
-              ...refreshedProduct,
-              promotion_id: latestQuote.promotion_id ?? refreshedProduct.promotion_id,
-              display_amount_minor: typeof latestQuote.display_amount_minor === 'number'
-                ? latestQuote.display_amount_minor
-                : refreshedProduct.display_amount_minor,
-              currency: latestQuote.currency ?? refreshedProduct.currency,
-              quote_expires_at: latestQuote.quote_expires_at ?? refreshedProduct.quote_expires_at,
-              checkout_available: latestQuote.checkout_available ?? refreshedProduct.checkout_available,
-              checkout_unavailable_code: latestQuote.checkout_unavailable_code ?? refreshedProduct.checkout_unavailable_code,
-            }
-          : refreshedProduct
-        checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
-        await loadChannels(checkoutProduct.value)
-      } else {
-        if (latestQuote && checkoutProduct.value) {
-          checkoutProduct.value = {
-            ...checkoutProduct.value,
-            promotion_id: latestQuote.promotion_id,
-            display_amount_minor: latestQuote.display_amount_minor,
-            currency: latestQuote.currency,
-            quote_expires_at: latestQuote.quote_expires_at,
-            checkout_available: latestQuote.checkout_available,
-            checkout_unavailable_code: latestQuote.checkout_unavailable_code,
-            price: typeof latestQuote.display_amount_minor === 'number'
-              ? latestQuote.display_amount_minor / 100
-              : checkoutProduct.value.price,
-          }
-          checkoutError.value = '商品价格已变化，已刷新最新报价，请确认后重新提交'
-          await loadChannels(checkoutProduct.value)
-        } else {
-          checkoutProduct.value = null
-          checkoutError.value = '商品已下架，请重新选择商品'
-        }
-      }
+      await refreshCheckoutQuote(requestId, paramsKey, responseErrorData(error))
       return
     }
     checkoutError.value = responseErrorMessage(error, '暂时无法创建订单，请稍后重试')
@@ -632,12 +653,12 @@ function viewCheckoutOrder(): void {
   if (!shopKey) return
   stopCheckoutPolling()
   checkoutOpen.value = false
-  void router.push(`/shop/${encodeURIComponent(shopKey)}/orders/${encodeURIComponent(checkoutResult.value.order_no)}`)
+  router.push(`/shop/${encodeURIComponent(shopKey)}/orders/${encodeURIComponent(checkoutResult.value.order_no)}`).catch(() => undefined)
 }
 
 watch(shopParamsKey, () => {
   resetCheckoutForShopChange()
-  void loadProducts()
+  loadProducts().catch(() => undefined)
 }, { immediate: true })
 
 watch(checkoutOpen, isOpen => {
@@ -648,7 +669,7 @@ function handleCheckoutVisibilityChange(): void {
   if (document.visibilityState !== 'visible' || !checkoutPollingActive || checkoutPollInFlight) return
   if (checkoutPollTimer !== undefined) window.clearTimeout(checkoutPollTimer)
   checkoutPollTimer = undefined
-  void refreshCheckoutOrder()
+  refreshCheckoutOrder().catch(() => undefined)
 }
 
 onMounted(() => {
@@ -777,7 +798,7 @@ onBeforeUnmount(() => {
   <Dialog :open="checkoutOpen" @update:open="value => value ? (checkoutOpen = true) : closeCheckout()">
       <DialogContent
         data-testid="shop-checkout-dialog"
-        class="max-w-[520px] max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:-translate-y-0 max-sm:rounded-t-lg max-sm:rounded-b-none sm:max-w-[560px]"
+        class="max-w-[520px] max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-t-lg max-sm:rounded-b-none sm:max-w-[560px]"
       >
         <DialogHeader>
           <DialogTitle>购买商品</DialogTitle>

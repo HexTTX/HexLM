@@ -529,7 +529,7 @@ func TestShopOrderStatusReturnsTemporaryErrorWhenFulfillmentReadFails(t *testing
 	require.NoError(t, err)
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("fail-public-shop-fulfillment-read", func(tx *gorm.DB) {
 		if tx.Statement.Table == "order_fulfillments" {
-			tx.AddError(errors.New("fulfillment read unavailable"))
+			require.Error(t, tx.AddError(errors.New("fulfillment read unavailable")))
 		}
 	}))
 

@@ -22,9 +22,9 @@ export function saveShopOrderToken(orderNo: string, token: string): boolean {
 export function readShopOrderToken(orderNo: string): string {
   if (!orderNo) return ''
   // Track writes made through this module so route components can react to a new token.
-  void tokenVersion.value
+  const currentTokenVersion = tokenVersion.value
   const volatileToken = volatileTokens.get(orderNo)
-  if (volatileToken) return volatileToken
+  if (currentTokenVersion >= 0 && volatileToken) return volatileToken
   if (typeof sessionStorage === 'undefined') return ''
 
   try {
