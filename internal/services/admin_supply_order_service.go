@@ -83,7 +83,14 @@ type AdminSupplyOrderService struct {
 	db *gorm.DB
 }
 
-const supplyOrderIDPredicate = "supply_order_id = ?"
+const (
+	supplyOrderIDPredicate         = "supply_order_id = ?"
+	supplyOrderUserPredicate       = "user_id = ?"
+	supplyOrderUserStatusPredicate = "user_id = ? AND status = ?"
+	supplyOrderOrderUserPredicate  = "order_id = ? AND user_id = ?"
+	supplyOrderAgentPredicate      = "agent_id = ?"
+	supplyOrderActiveProductQuery  = "product_id = ? AND app_id = ? AND status = ?"
+)
 
 // NewAdminSupplyOrderService 创建管理后台供货订单服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewAdminSupplyOrderService(db ...*gorm.DB) *AdminSupplyOrderService {
@@ -100,7 +107,7 @@ func (s *AdminSupplyOrderService) ListSupplyOrders(userID string, filters AdminS
 		pageSize = 20
 	}
 
-	query := s.applySupplyOrderFilters(s.db.Model(&models.SupplyOrder{}).Where("user_id = ?", userID), filters)
+	query := s.applySupplyOrderFilters(s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID), filters)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -121,7 +128,7 @@ func (s *AdminSupplyOrderService) ListSupplyOrders(userID string, filters AdminS
 // GetSupplyOrderStats 获取管理后台供货订单统计。
 func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (AdminSupplyOrderStats, error) {
 	var stats AdminSupplyOrderStats
-	baseQuery := s.db.Model(&models.SupplyOrder{}).Where("user_id = ?", userID)
+	baseQuery := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
 	if appID != "" {
 		baseQuery = baseQuery.Where("app_id = ?", appID)
 	}
@@ -129,21 +136,21 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 	if err := baseQuery.Count(&stats.Total).Error; err != nil {
 		return stats, err
 	}
-	statusQuery := s.db.Model(&models.SupplyOrder{}).Where("user_id = ?", userID)
+	statusQuery := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
 	if err := statusQuery.Where("status = ?", models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where("user_id = ? AND status = ?", userID, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
+	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where("user_id = ? AND status = ?", userID, models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
+	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where("user_id = ? AND status = ?", userID, models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
+	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
 		return stats, err
 	}
 	if err := s.db.Model(&models.SupplyOrder{}).
-		Where("user_id = ? AND status = ?", userID, models.SupplyOrderStatusCompleted).
+		Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(total_price), 0)").
 		Scan(&stats.TotalAmount).Error; err != nil {
 		return stats, err
@@ -155,7 +162,7 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 // GetSupplyOrderByOrderNo 按订单号读取管理员名下供货订单。
 func (s *AdminSupplyOrderService) GetSupplyOrderByOrderNo(userID, orderNo string) (*models.SupplyOrder, error) {
 	var order models.SupplyOrder
-	if err := s.db.Where("order_id = ? AND user_id = ?", orderNo, userID).First(&order).Error; err != nil {
+	if err := s.db.Where(supplyOrderOrderUserPredicate, orderNo, userID).First(&order).Error; err != nil {
 		return nil, err
 	}
 	return &order, nil
@@ -164,7 +171,7 @@ func (s *AdminSupplyOrderService) GetSupplyOrderByOrderNo(userID, orderNo string
 // FindAgentForUser 读取管理员名下代理商。
 func (s *AdminSupplyOrderService) FindAgentForUser(agentID, userID string) (*models.Agent, error) {
 	var agent models.Agent
-	if err := s.db.Where("agent_id = ? AND user_id = ?", agentID, userID).First(&agent).Error; err != nil {
+	if err := s.db.Where(supplyOrderAgentPredicate+" AND user_id = ?", agentID, userID).First(&agent).Error; err != nil {
 		return nil, err
 	}
 	return &agent, nil
@@ -173,7 +180,7 @@ func (s *AdminSupplyOrderService) FindAgentForUser(agentID, userID string) (*mod
 // FindActiveProductForApp 按商品 ID、应用和 active 状态读取可供货商品。
 func (s *AdminSupplyOrderService) FindActiveProductForApp(productID, appID string) (*models.Product, error) {
 	var product models.Product
-	if err := s.db.Where("product_id = ? AND app_id = ? AND status = ?", productID, appID, models.ProductStatusActive).First(&product).Error; err != nil {
+	if err := s.db.Where(supplyOrderActiveProductQuery, productID, appID, models.ProductStatusActive).First(&product).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSupplyOrderProductUnavailable
 		}
@@ -206,7 +213,7 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 		err = s.db.Transaction(func(tx *gorm.DB) error {
 			var product models.Product
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("product_id = ? AND app_id = ? AND status = ?", input.ProductID, input.AppID, models.ProductStatusActive).
+				Where(supplyOrderActiveProductQuery, input.ProductID, input.AppID, models.ProductStatusActive).
 				First(&product).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return ErrSupplyOrderProductUnavailable
@@ -302,7 +309,7 @@ func (s *AdminSupplyOrderService) ProcessSupplyOrder(order *models.SupplyOrder, 
 	var cards []string
 	var processedOrder models.SupplyOrder
 	processErr := s.db.Transaction(func(tx *gorm.DB) error {
-		query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, order.UserID)
+		query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, order.UserID)
 		if order.ID != 0 {
 			query = query.Where(supplyOrderIDPredicate, order.ID)
 		}
@@ -465,7 +472,7 @@ func cancelSupplyOrderInTransaction(tx *gorm.DB, order *models.SupplyOrder, user
 	}
 
 	var current models.SupplyOrder
-	query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, userID)
+	query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, userID)
 	if order.ID != 0 {
 		query = query.Where(supplyOrderIDPredicate, order.ID)
 	}
@@ -528,12 +535,12 @@ func hasSupplyOrderCancellationLog(tx *gorm.DB, orderNo string) (bool, error) {
 
 func refundSupplyOrderBalance(tx *gorm.DB, order *models.SupplyOrder) (*models.Agent, error) {
 	var agent models.Agent
-	if err := tx.Where("agent_id = ?", order.AgentID).First(&agent).Error; err != nil {
+	if err := tx.Where(supplyOrderAgentPredicate, order.AgentID).First(&agent).Error; err != nil {
 		return nil, err
 	}
 
 	result := tx.Model(&models.Agent{}).
-		Where("agent_id = ?", agent.AgentID).
+		Where(supplyOrderAgentPredicate, agent.AgentID).
 		Update("balance", gorm.Expr("balance + ?", order.TotalPrice))
 	if result.Error != nil {
 		return nil, result.Error
@@ -543,7 +550,7 @@ func refundSupplyOrderBalance(tx *gorm.DB, order *models.SupplyOrder) (*models.A
 	}
 
 	var updatedAgent models.Agent
-	if err := tx.Where("agent_id = ?", agent.AgentID).First(&updatedAgent).Error; err != nil {
+	if err := tx.Where(supplyOrderAgentPredicate, agent.AgentID).First(&updatedAgent).Error; err != nil {
 		return nil, err
 	}
 	return &updatedAgent, nil
@@ -585,7 +592,7 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 			query = query.Where(supplyOrderIDPredicate, order.ID)
 		}
 		if order.UserID != "" {
-			query = query.Where("user_id = ?", order.UserID)
+			query = query.Where(supplyOrderUserPredicate, order.UserID)
 		}
 		if err := query.First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -623,7 +630,7 @@ func (s *AdminSupplyOrderService) DeleteSupplyOrder(order *models.SupplyOrder) e
 func (s *AdminSupplyOrderService) RepairSupplyOrderSnapshot(order *models.SupplyOrder, userID, productID string) (*models.SupplyOrder, error) {
 	var repaired models.SupplyOrder
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		query := tx.Where("order_id = ? AND user_id = ?", order.OrderNo, userID)
+		query := tx.Where(supplyOrderOrderUserPredicate, order.OrderNo, userID)
 		if order.ID != 0 {
 			query = query.Where(supplyOrderIDPredicate, order.ID)
 		}
@@ -645,7 +652,7 @@ func (s *AdminSupplyOrderService) RepairSupplyOrderSnapshot(order *models.Supply
 
 		var product models.Product
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("product_id = ? AND app_id = ? AND status = ?", productID, repaired.AppID, models.ProductStatusActive).
+			Where(supplyOrderActiveProductQuery, productID, repaired.AppID, models.ProductStatusActive).
 			First(&product).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrSupplyOrderProductUnavailable
@@ -736,7 +743,7 @@ func (s *AdminSupplyOrderService) applySupplyOrderFilters(query *gorm.DB, filter
 		query = query.Where("app_id = ?", filters.AppID)
 	}
 	if filters.AgentID != "" {
-		query = query.Where("agent_id = ?", filters.AgentID)
+		query = query.Where(supplyOrderAgentPredicate, filters.AgentID)
 	}
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where("status = ?", filters.Status)

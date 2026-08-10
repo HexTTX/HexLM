@@ -59,10 +59,10 @@ describe('backend health polling', () => {
         mod.startBackendHealthCheck(probe, 10_000, 2_000)
         await vi.advanceTimersByTimeAsync(0)
         const calls = probe.mock.calls.length
-        expect(calls).toBeGreaterThan(0)
+        expect(probe).toHaveBeenCalled()
 
         mod.stopBackendHealthCheck()
         await vi.advanceTimersByTimeAsync(30_000)
-        expect(probe.mock.calls.length).toBe(calls)
+        expect(probe).toHaveBeenCalledTimes(calls)
     })
 })

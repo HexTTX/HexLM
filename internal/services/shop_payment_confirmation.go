@@ -24,6 +24,11 @@ const (
 	ShopPaymentContractVersion = 1
 	shopPaymentSnapshotDomain  = "payment-channel-snapshot"
 	shopPaymentPayloadDomain   = "payment-payload"
+	shopPaymentOrderScope      = "order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?"
+	shopPaymentInitStatusField = "payment_init_status"
+	shopPaymentInitErrorField  = "payment_init_error"
+	shopPaymentInitAttempts    = "payment_init_attempts"
+	shopPaymentNextCheckAt     = "payment_next_check_at"
 )
 
 // ShopPaymentPresentation is the authorized, public subset of an encrypted
@@ -153,13 +158,13 @@ func MarkShopPaymentInitialized(db *gorm.DB, orderID string, response *payment.C
 	if err != nil {
 		return err
 	}
-	updates := map[string]interface{}{"payment_init_status": "ready", "payment_payload_encrypted": ciphertext, "payment_init_error": "", "payment_init_attempts": gorm.Expr("payment_init_attempts + ?", 1), "payment_next_check_at": nil, "updated_at": now}
+	updates := map[string]interface{}{shopPaymentInitStatusField: "ready", "payment_payload_encrypted": ciphertext, shopPaymentInitErrorField: "", shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: nil, "updated_at": now}
 	if response.ExpireAt != nil && !response.ExpireAt.IsZero() {
 		if !response.ExpireAt.UTC().After(now) {
 			return ErrShopPaymentEvidenceInvalid
 		}
 		var order models.Order
-		if err := db.Select("expires_at").Where("order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?", orderID, "shop", models.OrderStatusPending).First(&order).Error; err != nil {
+		if err := db.Select("expires_at").Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).First(&order).Error; err != nil {
 			return err
 		}
 		providerExpiry := response.ExpireAt.UTC()
@@ -169,7 +174,7 @@ func MarkShopPaymentInitialized(db *gorm.DB, orderID string, response *payment.C
 			updates["expires_at"] = providerExpiry
 		}
 	}
-	result := db.Model(&models.Order{}).Where("order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?", orderID, "shop", models.OrderStatusPending).Updates(updates)
+	result := db.Model(&models.Order{}).Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -191,8 +196,8 @@ func MarkShopPaymentInitializationUnknown(db *gorm.DB, orderID string, cause err
 		message = paymentInitErrorSummary(cause)
 	}
 	next := now.Add(time.Minute)
-	result := db.Model(&models.Order{}).Where("order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?", orderID, "shop", models.OrderStatusPending).Updates(map[string]interface{}{
-		"payment_init_status": "unknown", "payment_init_error": message, "payment_init_attempts": gorm.Expr("payment_init_attempts + ?", 1), "payment_next_check_at": next, "updated_at": now,
+	result := db.Model(&models.Order{}).Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).Updates(map[string]interface{}{
+		shopPaymentInitStatusField: "unknown", shopPaymentInitErrorField: message, shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: next, "updated_at": now,
 	})
 	if result.Error != nil {
 		return result.Error
@@ -214,8 +219,8 @@ func MarkShopPaymentInitializationFailed(db *gorm.DB, orderID string, cause erro
 	if cause != nil {
 		message = paymentInitErrorSummary(cause)
 	}
-	result := db.Model(&models.Order{}).Where("order_id = ? AND source = ? AND shop_contract_version > 0 AND status = ?", orderID, "shop", models.OrderStatusPending).Updates(map[string]interface{}{
-		"payment_init_status": "failed", "payment_init_error": message, "payment_init_attempts": gorm.Expr("payment_init_attempts + ?", 1), "payment_next_check_at": nil, "updated_at": now,
+	result := db.Model(&models.Order{}).Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).Updates(map[string]interface{}{
+		shopPaymentInitStatusField: "failed", shopPaymentInitErrorField: message, shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: nil, "updated_at": now,
 	})
 	if result.Error != nil {
 		return result.Error
@@ -425,8 +430,8 @@ func (s *ShopPaymentConfirmationService) ConfirmPaid(ctx context.Context, input 
 			if lateTransition {
 				where = tx.Model(&models.Order{}).
 					Where("order_id = ? AND status = ? AND payment_no = '' AND cancel_reason = ?", order.OrderID, models.OrderStatusCancelled, order.CancelReason)
-				updates["payment_init_status"] = "manual_review"
-				updates["payment_next_check_at"] = nil
+				updates[shopPaymentInitStatusField] = "manual_review"
+				updates[shopPaymentNextCheckAt] = nil
 			}
 			result := where.Updates(updates)
 			if result.Error != nil {

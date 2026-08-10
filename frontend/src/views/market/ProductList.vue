@@ -621,6 +621,54 @@ const toggleDesktopProduct = (productId: string) => {
     expandedDesktopProductId.value = expandedDesktopProductId.value === productId ? null : productId;
 };
 
+const resolveCardUsageType = (productType: ProductType, usageType?: ProductCardUsageType): ProductCardUsageType => {
+    if (productType === 'unbind') return 'unbind';
+    return usageType === 'recharge' ? 'recharge' : 'login';
+};
+
+const buildProductPayload = (productType: ProductType, unbindQuota: number) => {
+    const product = editingProduct.value;
+    const isUnbindProduct = productType === 'unbind';
+    const isTimeProduct = productType === 'time' || productType === 'combo';
+    const isPointsProduct = productType === 'points' || productType === 'combo';
+    const isPermanent = isTimeProduct && Boolean(product.is_permanent);
+    const isUnlimitedPoints = isPointsProduct && Boolean(product.is_unlimited_points);
+    return {
+        ...product,
+        card_usage_type: resolveCardUsageType(productType, product.card_usage_type),
+        unbind_quota: unbindQuota,
+        is_permanent: isPermanent,
+        is_unlimited_points: isUnlimitedPoints,
+        time_value: productType === 'points' || isUnbindProduct || isPermanent ? 0 : Number(product.time_value || 0),
+        points_value: productType === 'time' || isUnbindProduct || isUnlimitedPoints ? 0 : Number(product.points_value || 0),
+        stock: Number(product.stock || 0),
+        price: Number(product.price || 0),
+        original_price: Number(product.original_price || 0),
+    };
+};
+
+const syncPersistedProduct = (candidate: Partial<Product>, fallback: Partial<Product>) => {
+    const product = materializeProduct(candidate, fallback);
+    if (product) {
+        syncProductInList(product);
+        return;
+    }
+    loadProducts(true).catch(() => undefined);
+};
+
+const createProduct = async (payload: ReturnType<typeof buildProductPayload>) => {
+    const appId = appStore.currentAppId!;
+    const response = await api.post('market/products', { app_id: appId, ...payload });
+    syncPersistedProduct(response.data as Partial<Product>, { app_id: appId, ...payload });
+    toast.success('商品已创建');
+};
+
+const updateProduct = async (payload: ReturnType<typeof buildProductPayload>) => {
+    const response = await api.put(`/market/products/${editingProduct.value.id}`, payload);
+    syncPersistedProduct(response.data as Partial<Product>, { ...editingProduct.value, ...payload });
+    toast.success('商品已更新');
+};
+
 const saveProduct = async () => {
     if (!editingProduct.value.name) {
         toast.warning('请输入商品名称');
@@ -638,51 +686,14 @@ const saveProduct = async () => {
         toast.warning('换绑次数必须大于 0');
         return;
     }
-    const cardUsageType: ProductCardUsageType = isUnbindProduct
-        ? 'unbind'
-        : editingProduct.value.card_usage_type === 'recharge' ? 'recharge' : 'login';
-    const payload = {
-        ...editingProduct.value,
-        card_usage_type: cardUsageType,
-        unbind_quota: unbindQuota,
-        is_permanent: (productType === 'time' || productType === 'combo') && Boolean(editingProduct.value.is_permanent),
-        is_unlimited_points: (productType === 'points' || productType === 'combo') && Boolean(editingProduct.value.is_unlimited_points),
-        time_value: productType === 'points' || isUnbindProduct || editingProduct.value.is_permanent ? 0 : Number(editingProduct.value.time_value || 0),
-        points_value: productType === 'time' || isUnbindProduct || editingProduct.value.is_unlimited_points ? 0 : Number(editingProduct.value.points_value || 0),
-        stock: Number(editingProduct.value.stock || 0),
-        price: Number(editingProduct.value.price || 0),
-        original_price: Number(editingProduct.value.original_price || 0),
-    };
+    const payload = buildProductPayload(productType, unbindQuota);
 
     saving.value = true;
     try {
         if (isNewProduct.value) {
-            const res = await api.post('market/products', {
-                app_id: appStore.currentAppId,
-                ...payload
-            });
-            const createdProduct = materializeProduct(res.data as Partial<Product>, {
-                app_id: appStore.currentAppId,
-                ...payload
-            });
-            if (createdProduct) {
-                syncProductInList(createdProduct);
-            } else {
-                void loadProducts(true);
-            }
-            toast.success('商品已创建');
+            await createProduct(payload);
         } else {
-            const res = await api.put(`/market/products/${editingProduct.value.id}`, payload);
-            const updatedProduct = materializeProduct(res.data as Partial<Product>, {
-                ...editingProduct.value,
-                ...payload
-            });
-            if (updatedProduct) {
-                syncProductInList(updatedProduct);
-            } else {
-                void loadProducts(true);
-            }
-            toast.success('商品已更新');
+            await updateProduct(payload);
         }
         editDialogOpen.value = false;
     } catch (err: unknown) {

@@ -130,6 +130,9 @@ const apiDocsItemsTotalCountPath = "items.total_count"
 const apiDocsRefundStatusPath = "refund.status"
 const apiDocsItemsOrderNoPath = "items.order_no"
 const apiDocsSystemChangelogPath = "/api/v1/system/changelog"
+const apiDocsDeleteSuccessResponse = `{"message":"删除成功"}`
+const apiDocsStatusUpdateSuccessResponse = `{"message":"状态更新成功"}`
+const apiDocsSuccessResponse = `{"success":true}`
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -2502,7 +2505,7 @@ func BuildApiDocs() gin.H {
 					{"name": "description", "type": "string", "required": false, "desc": "新的配置说明"},
 					{"name": "status", "type": "string", "required": false, "desc": "新的状态"},
 				}), `{"id":"cfg_001","app_id":"app_001","key":"version","value":"1.0.6","type":"string","description":"当前版本号","version":4,"status":"active","created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
-				endpoint("DELETE", "/api/v1/cloud/configs/:id", "删除云配置", "删除指定云配置项", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/cloud/configs/:id", "删除云配置", "删除指定云配置项", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2536,11 +2539,11 @@ func BuildApiDocs() gin.H {
 				}), `{"id":"fn_001","app_id":"app_001","name":"syncProfile","description":"同步并清洗用户资料","code":"function main(params){ return params; }","runtime":"javascript","timeout":30,"trigger_type":"manual","trigger_config":"","status":"active","invoke_count":18,"last_invoked_at":"2026-04-21T10:00:00Z","avg_duration":14.5,"created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:15:00Z","user_id":"admin_001"}`),
 				endpoint("PUT", "/api/v1/cloud/functions/:id/status", "更新云函数状态", "仅更新云函数启用状态", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，仅支持 active 或 inactive"},
-				}), `{"message":"状态更新成功"}`),
+				}), apiDocsStatusUpdateSuccessResponse),
 				endpoint("POST", "/api/v1/cloud/functions/:id/run", "运行云函数", "传入调试参数并立即执行云函数，返回结果和耗时；参数 JSON 最多 32768 bytes，单函数最多 2 个并发，单应用最多 10 个并发", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "params", "type": "object", "required": false, "desc": "调试运行时传给 main(params) 的参数对象，JSON 序列化后最多 32768 bytes"},
 				}), `{"success":true,"result":{"ok":true},"duration":"15ms","timestamp":"2026-04-21T10:20:00Z","code":"function_concurrency_limit","error":"云函数并发数超过限制"}`),
-				endpoint("DELETE", "/api/v1/cloud/functions/:id", "删除云函数", "删除指定云函数", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/cloud/functions/:id", "删除云函数", "删除指定云函数", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2563,7 +2566,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/cloud/pushes/:id/send", "立即发送云推送", "对待发送状态的推送执行实际下发", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"推送成功","target_count":128}`),
 				endpoint("POST", "/api/v1/cloud/pushes/:id/cancel", "取消云推送", "将待发送推送标记为已取消", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已取消"}`),
 				endpoint("POST", "/api/v1/cloud/pushes/:id/retry", "重试云推送", "将失败或已取消的推送重新置为待发送", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已重新加入发送队列"}`),
-				endpoint("DELETE", "/api/v1/cloud/pushes/:id", "删除云推送", "删除指定推送任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/cloud/pushes/:id", "删除云推送", "删除指定推送任务", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2578,7 +2581,7 @@ func BuildApiDocs() gin.H {
 					{"name": "category", "type": "string", "required": false, "desc": "新的分类"},
 				}), `{"id":"file_001","app_id":"app_001","name":"brand-logo.png","path":"apps/app_001/assets/logo.png","url":"/storage/apps/app_001/assets/logo.png","type":"image/png","size":18243,"hash":"b1946ac92492d2347c6235b4d2611184","category":"image","is_public":true,"download_count":6,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
 				endpoint("POST", "/api/v1/cloud/storage/sync", "同步云文件索引", "扫描指定应用的存储目录并同步新增或缺失的文件记录", true, mergeParams(adminAuthHeader, requiredAppIDQueryParam), `{"success":true,"message":"同步完成","synced_at":"2026-04-21T10:20:00Z","files_added":3,"files_removed":1}`),
-				endpoint("DELETE", "/api/v1/cloud/storage/:id", "删除云文件", "删除云文件记录并尝试移除实际文件", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/cloud/storage/:id", "删除云文件", "删除云文件记录并尝试移除实际文件", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2626,8 +2629,8 @@ func BuildApiDocs() gin.H {
 				}), `{"id":"prod_001","app_id":"app_001","name":"季卡","description":"90 天时长商品","type":"time","price":88,"original_price":128,"time_value":90,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":5,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z"}`),
 				endpoint("PUT", "/api/v1/market/products/:id/status", "更新商品状态", "仅更新商品状态字段", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，支持 active/inactive/soldout"},
-				}), `{"message":"状态更新成功"}`),
-				endpoint("DELETE", "/api/v1/market/products/:id", "删除商品", "删除指定商品", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				}), apiDocsStatusUpdateSuccessResponse),
+				endpoint("DELETE", "/api/v1/market/products/:id", "删除商品", "删除指定商品", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2662,7 +2665,7 @@ func BuildApiDocs() gin.H {
 				endpoint("PUT", "/api/v1/market/orders/:id/status", "更新订单状态", "按后端允许的非退款状态流转更新订单状态；退款相关状态必须使用退款工作流", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，如 paid/delivered/completed/cancelled；不支持 refunding/refunded/refund_failed"},
 					{"name": "admin_remark", "type": "string", "required": false, "desc": "管理员备注"},
-				}), `{"message":"状态更新成功"}`),
+				}), apiDocsStatusUpdateSuccessResponse),
 				endpoint("POST", "/api/v1/market/orders/:id/refund", "申请退款", "应用开启退款且订单可退款时创建唯一退款记录并进入 refunding；不会直接完成退款", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "amount", "type": "number", "required": false, "desc": "退款金额，省略或为 0 时使用订单总额"},
 					{"name": "currency", "type": "string", "required": false, "desc": "规范三位币种；商城订单必须与订单快照一致"},
@@ -2682,7 +2685,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/market/orders/:id/notifications/resend", "重发商城订单通知", "为已交付或退款终态订单创建新的邮件投递代；不支持重发找回验证码", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "event_type", "type": "string", "required": true, "desc": "order.delivered、order.refunded 或 order.refund_failed"},
 				}), `{"delivery":{"event_type":"order.delivered","status":"pending"}}`),
-				endpoint("DELETE", "/api/v1/market/orders/:id", "删除订单", "仅允许删除待支付或已取消的订单", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/market/orders/:id", "删除订单", "仅允许删除待支付或已取消的订单", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2732,7 +2735,7 @@ func BuildApiDocs() gin.H {
 				endpoint("GET", "/api/v1/payment/channels/:id/certs", "获取渠道证书状态", "查看支付渠道的平台证书状态；非微信渠道直接视为有效", true, mergeParams(adminAuthHeader, idPathParam), `{"channel_id":"chan_001","channel_name":"微信支付","certs":[{"serial_no":"6F1A2B3C","effective_at":"2026-04-01 00:00:00","expire_at":"2026-07-01 00:00:00","is_expired":false,"days_until_expiry":71,"downloaded_at":"2026-04-21 10:00:00"}],"has_valid_cert":true}`),
 				endpoint("POST", "/api/v1/payment/channels/:id/certs/refresh", "刷新渠道证书", "提交微信支付平台证书刷新任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"证书刷新已提交，请稍后查看状态"}`),
 				endpoint("GET", "/api/v1/payment/channels/:id/health", "检查渠道健康状态", "执行单个渠道的健康检查并返回结果", true, mergeParams(adminAuthHeader, idPathParam), `{"channel_id":"chan_001","channel_name":"微信支付","channel_code":"wxpay","status":"healthy","message":"连接正常","latency_ms":320,"checked_at":"2026-04-21T10:12:00Z"}`),
-				endpoint("DELETE", "/api/v1/payment/channels/:id", "删除支付渠道", "删除指定支付渠道", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/payment/channels/:id", "删除支付渠道", "删除指定支付渠道", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2782,8 +2785,8 @@ func BuildApiDocs() gin.H {
 				}), `{"channel_id":"promo_001","app_id":"app_001","name":"开服首充","description":"首充赠送 7 天","banner":"https://example.com/banner.png","type":"gift","discount_type":"","discount_value":0,"gift_time":7,"gift_points":0,"min_purchase":30,"max_usage_total":0,"max_usage_user":1,"apply_to_products":"[\"prod_001\"]","apply_to_users":"all","start_at":"2026-04-21T00:00:00Z","end_at":"2026-05-01T00:00:00Z","status":"active","usage_count":18,"total_saving":540,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:10:00Z","user_id":"admin_001"}`),
 				endpoint("PUT", "/api/v1/promotions/:id/status", "更新促销活动状态", "仅更新促销活动状态", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，支持 draft/active/paused/ended"},
-				}), `{"message":"状态更新成功"}`),
-				endpoint("DELETE", "/api/v1/promotions/:id", "删除促销活动", "删除指定促销活动", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				}), apiDocsStatusUpdateSuccessResponse),
+				endpoint("DELETE", "/api/v1/promotions/:id", "删除促销活动", "删除指定促销活动", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2832,12 +2835,12 @@ func BuildApiDocs() gin.H {
 				}), `{"id":"agent_001","name":"华东总代","contact":"李四","phone":"13800000000","email":"agent@example.com","level":"gold","status":"active","discount_rate":82,"balance":5200,"total_sales":18800,"total_orders":36,"commission_rate":12,"authorized_apps":["app_001","app_002"],"last_active_at":"2026-04-21T10:00:00Z","user_id":"admin_001","username":"east-agent","remark":"核心代理","created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:15:00Z"}`),
 				endpoint("PUT", "/api/v1/agents/:id/status", "更新代理商状态", "仅更新代理商状态", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，支持 active/inactive/pending"},
-				}), `{"message":"状态更新成功"}`),
+				}), apiDocsStatusUpdateSuccessResponse),
 				endpoint("POST", "/api/v1/agents/:id/recharge", "代理商充值", "为代理商余额充值并记录余额变动", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "amount", "type": "number", "required": true, "desc": "充值金额，必须大于 0"},
 					{"name": "remark", "type": "string", "required": false, "desc": "充值备注"},
 				}), `{"message":"充值成功","old_balance":5000,"amount":200,"new_balance":5200}`),
-				endpoint("DELETE", "/api/v1/agents/:id", "删除代理商", "删除代理商及其关联的供货订单、审计记录、卡密和部分日志数据", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/agents/:id", "删除代理商", "删除代理商及其关联的供货订单、审计记录、卡密和部分日志数据", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2864,7 +2867,7 @@ func BuildApiDocs() gin.H {
 				}), `{"id":1,"order_no":"SUP202604211000000001","snapshot_status":"ready","snapshot_source":"admin_product"}`),
 				endpoint("POST", "/api/v1/agents/supply/:id/cancel", "取消供货订单", "取消待处理供货订单并退还代理商余额", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"订单已取消，余额已退还"}`),
 				endpoint("POST", "/api/v1/agents/supply/:id/retry", "重试供货订单", "将失败供货订单重新置为待处理", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已重新加入处理队列"}`),
-				endpoint("DELETE", "/api/v1/agents/supply/:id", "删除供货订单", "仅允许删除待处理或失败的供货订单", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/agents/supply/:id", "删除供货订单", "仅允许删除待处理或失败的供货订单", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2980,7 +2983,7 @@ func BuildApiDocs() gin.H {
 					{"name": "idle_minutes", "type": "number", "required": false, "desc": "新的空闲分钟数"},
 				}), `{"id":"ann_001","app_id":"app_001","title":"系统维护通知","content":"今晚 23:00 进行维护","type":"popup","priority":20,"status":"published","published_at":"2026-04-21T10:10:00Z","expires_at":"2026-04-22T00:00:00Z","pinned":true,"target_users":"all","target_version":"","view_count":128,"trigger_type":"login","trigger_value":0,"idle_minutes":0,"category":"user","user_id":"admin_001","created_at":"2026-04-21T09:00:00Z","updated_at":"2026-04-21T10:10:00Z"}`),
 				endpoint("POST", "/api/v1/announcements/:id/publish", "发布公告", "将公告状态直接更新为 published 并写入发布时间", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"发布成功"}`),
-				endpoint("DELETE", "/api/v1/announcements/:id", "删除公告", "删除指定公告", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/announcements/:id", "删除公告", "删除指定公告", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 				endpoint("POST", "/api/v1/announcements/tasks", "创建公告任务", "创建定时公告任务，默认状态为 pending", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "title", "type": "string", "required": true, "desc": "任务标题"},
@@ -2996,7 +2999,7 @@ func BuildApiDocs() gin.H {
 				}), `{"message":"已暂停"}`),
 				endpoint("POST", "/api/v1/announcements/tasks/:id/retry", "重试公告任务", "将失败的公告任务重新置为 pending", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"已重新加入队列"}`),
 				endpoint("POST", "/api/v1/announcements/tasks/:id/send", "立即发送公告任务", "立即发送待处理或已暂停的公告任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"发送成功","target_count":256}`),
-				endpoint("DELETE", "/api/v1/announcements/tasks/:id", "删除公告任务", "删除指定公告任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/announcements/tasks/:id", "删除公告任务", "删除指定公告任务", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -3062,15 +3065,15 @@ func BuildApiDocs() gin.H {
 					{"name": "status", "type": "string", "required": false, "desc": "账户状态，支持 enabled/disabled/locked/pending"},
 					{"name": "note", "type": "string", "required": false, "desc": "备注"},
 				}), `{"id":"admin_002","username":"operator","display_name":"运维账户","email":"ops@example.test","role":"admin","status":"locked","email_state":"verified","active_sessions":0,"created_at":"2026-07-06T01:00:00Z","last_login_at":null,"last_changed_at":"2026-07-06T01:10:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"无","last_failed_login":"无","note":"临时锁定","avatar":{"seed":"admin_002","color":"#0891b2","initials":"O"}}`),
-				endpoint("DELETE", "/api/v1/system/accounts/:id", "删除后台账户", "仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
+				endpoint("DELETE", "/api/v1/system/accounts/:id", "删除后台账户", "仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin", true, mergeParams(adminAuthHeader, idPathParam), apiDocsSuccessResponse),
 				endpoint("POST", "/api/v1/system/accounts/:id/reset-password", "重置后台账户密码", "仅 super-admin 可为指定后台账户设置新密码，并清除失败登录计数", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "new_password", "type": "string", "required": true, "desc": "新密码，需满足账户密码规则"},
-				}), `{"success":true}`),
+				}), apiDocsSuccessResponse),
 				endpoint("POST", "/api/v1/system/accounts/:id/force-password-change", "设置强制改密", "仅 super-admin 可开启或关闭指定后台账户下次登录后的强制改密标记", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "force", "type": "boolean", "required": true, "desc": "是否强制改密"},
-				}), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/unlock", "解锁后台账户", "仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
-				endpoint("POST", "/api/v1/system/accounts/:id/send-verification-email", "发送账户邮箱验证", "仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true}`),
+				}), apiDocsSuccessResponse),
+				endpoint("POST", "/api/v1/system/accounts/:id/unlock", "解锁后台账户", "仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因", true, mergeParams(adminAuthHeader, idPathParam), apiDocsSuccessResponse),
+				endpoint("POST", "/api/v1/system/accounts/:id/send-verification-email", "发送账户邮箱验证", "仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误", true, mergeParams(adminAuthHeader, idPathParam), apiDocsSuccessResponse),
 				endpoint("GET", "/api/v1/system/accounts/:id/audit", "获取后台账户审计", "返回指定后台账户最近的敏感操作日志", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "limit", "type": "query", "required": false, "desc": "返回条数，范围 1-50，默认 10"},
 				}), `{"total":1,"items":[{"log_id":"log_001","created_at":"2026-07-06T01:12:00Z","app_id":"","user_id":"admin","module":"account","action":"update","target_id":"admin_002","detail":"更新账户: operator","ip":"127.0.0.1","user_agent":"Mozilla/5.0","success":true,"error":""}]}`),
@@ -3078,7 +3081,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/system/accounts/:id/sessions/revoke", "撤销后台账户会话", "仅 super-admin 可将指定后台账户的在线会话全部置为离线", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"revoked":1}`),
 				endpoint("POST", "/api/v1/system/accounts/:id/sessions/:session_id/revoke", "撤销后台账户单个会话", "仅 super-admin 可将指定后台账户的一条在线会话置为离线", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "session_id", "type": "path", "required": true, "desc": "会话 ID"},
-				}), `{"success":true}`),
+				}), apiDocsSuccessResponse),
 				endpoint("GET", "/api/v1/system/security", "获取安全中心状态", "返回 JWT、验证码和验证场景配置状态", true, mergeParams(adminAuthHeader), `{"jwt":{"version":3,"secret_preview":"abc***xyz","access_token_expire":7200,"refresh_token_expire":604800},"captcha":{"enabled":true,"complexity":"medium","lock_enabled":true,"userip_window_seconds":300,"userip_max_fails":5,"userip_lock_seconds":600,"ip_window_seconds":300,"ip_max_fails":20,"ip_lock_seconds":600,"registration_ip_daily_limit":0},"challenges":{"email_enabled":true,"sms_enabled":false,"scenes":["login","reset_pwd"]}}`),
 				endpoint("PUT", "/api/v1/system/security", "更新安全中心配置", "更新验证场景、图形验证码和锁定策略", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "scenes", "type": "array", "required": false, "desc": "启用的验证场景列表"},
@@ -3130,7 +3133,7 @@ func BuildApiDocs() gin.H {
 					{"name": "orders", "type": "array", "required": true, "desc": "排序数组，元素含 id 和 sort_order"},
 				}), `{"message":"排序更新成功"}`),
 				endpoint("POST", "/api/v1/system/webhooks/:id/test", "测试网络钩子渠道", "向指定网络钩子渠道发送一条测试消息并记录投递结果", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"status_code":200,"request":"POST https://example.test/webhook","response_body":"{\"ok\":true}"}`),
-				endpoint("DELETE", "/api/v1/system/webhooks/:id", "删除网络钩子渠道", "删除指定系统级网络钩子渠道", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/system/webhooks/:id", "删除网络钩子渠道", "删除指定系统级网络钩子渠道", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 				endpoint("GET", "/api/v1/system/webhook-deliveries", "获取网络钩子投递日志", "分页获取系统级网络钩子投递日志", true, mergeParams(adminAuthHeader, pagingQueryParams, []gin.H{
 					{"name": "channel_id", "type": "query", "required": false, "desc": "渠道 ID"},
 					{"name": "status", "type": "query", "required": false, "desc": "投递状态，如 pending/processing/success/failed/retrying"},
@@ -3148,7 +3151,7 @@ func BuildApiDocs() gin.H {
 					{"name": "tag", "type": "string", "required": false, "desc": "标签，如 stable/beta"},
 					{"name": "changes", "type": "array", "required": true, "desc": "变更项列表"},
 				}), `{"message":"发布成功","id":"chg_001"}`),
-				endpoint("DELETE", "/api/v1/system/changelog/:id", "删除系统更新日志", "在启用 changelog.manage 时删除一条更新日志", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"删除成功"}`),
+				endpoint("DELETE", "/api/v1/system/changelog/:id", "删除系统更新日志", "在启用 changelog.manage 时删除一条更新日志", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 				endpoint("GET", "/api/v1/system/debug", "获取系统调试信息", "返回平台、进程、内存和磁盘等调试信息", true, mergeParams(adminAuthHeader), `{"platform":"windows","arch":"amd64","isWindows":true,"pid":12345,"numCPU":8,"cachedCPU":22.5,"goroutine":36,"memory":{"total_bytes":34359738368,"used_bytes":21045339750,"available":"12.4 GB","used_gb":19.6,"total_gb":32,"percent":61.2,"used_percent":61.2},"disk":{"path":"C:\\\\","used_gb":128.4,"total_gb":512,"percent":25.1},"process_memory_mb":128.5}`),
 				endpoint("GET", "/api/v1/system/debug-mode", "获取更新日志编辑状态", "返回当前是否允许编辑系统更新日志", true, mergeParams(adminAuthHeader), `{"debug":true,"enabled":true}`),
 				endpoint("GET", "/api/v1/system/configs", "获取系统配置", "按类别获取系统配置，敏感字段会脱敏返回", true, mergeParams(adminAuthHeader, []gin.H{
@@ -3178,7 +3181,7 @@ func BuildApiDocs() gin.H {
 				endpoint("DELETE", "/api/v1/system/error-code-mappings", "删除状态码映射", "删除指定应用中的一个状态码映射", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
 					{"name": "original_code", "type": "query", "required": true, "desc": "原始状态码"},
-				}), `{"message":"删除成功"}`),
+				}), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{

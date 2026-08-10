@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
 
 test('aligns agent ledger panels with header actions when the scrollbar consumes layout width', async ({ page, browserName }) => {
   // Reason: Firefox headless does not reserve a stable scrollbar gutter for these layout assertions.
-  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter')
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter') // NOSONAR: Chromium-only browser layout contract.
 
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/agent/ledger')
@@ -81,7 +81,7 @@ test('aligns agent ledger panels with header actions when the scrollbar consumes
 })
 
 test('aligns the ledger type divider to the search and filter midpoint', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter for these layout assertions')
+  test.skip(browserName !== 'chromium', 'Firefox headless does not reserve a stable scrollbar gutter for these layout assertions') // NOSONAR: Chromium-only browser layout contract.
 
   await page.setViewportSize({ width: 1440, height: 844 })
   await page.goto('/agent/ledger')

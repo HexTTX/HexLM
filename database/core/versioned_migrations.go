@@ -44,10 +44,22 @@ type VersionedMigration struct {
 }
 
 const (
-	migrationLockTimeout               = 30 * time.Second
-	migrationLockRetryInterval         = 100 * time.Millisecond
-	mysqlMigrationLockNamePrefix       = "hexlm_migrations_"
-	migrationLockKey             int64 = 4_798_294_137_386_512_111
+	migrationLockTimeout                 = 30 * time.Second
+	migrationLockRetryInterval           = 100 * time.Millisecond
+	mysqlMigrationLockNamePrefix         = "hexlm_migrations_"
+	migrationLockKey               int64 = 4_798_294_137_386_512_111
+	migrationAlterProducts               = "alter table products"
+	migrationAlterOrders                 = "alter table orders"
+	migrationAlterSupplyOrders           = "alter table supply_orders"
+	migrationAlterCards                  = "alter table cards"
+	migrationAddCardUsageType            = "add column card_usage_type"
+	migrationAddUnbindQuota              = "add column unbind_quota"
+	migrationAddPermanent                = "add column is_permanent"
+	migrationAddUnlimitedPoints          = "add column is_unlimited_points"
+	migrationColumnCardUsageType         = "card_usage_type"
+	migrationColumnUnbindQuota           = "unbind_quota"
+	migrationColumnPermanent             = "is_permanent"
+	migrationColumnUnlimitedPoints       = "is_unlimited_points"
 )
 
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
@@ -374,21 +386,21 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		}
 	case 30:
 		switch {
-		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column card_usage_type"):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "card_usage_type")
-		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column unbind_quota"):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "unbind_quota")
-		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column card_usage_type"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "card_usage_type")
-		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column unbind_quota"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "unbind_quota")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column card_usage_type"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "card_usage_type")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column unbind_quota"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "unbind_quota")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column snapshot_status"):
+		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddCardUsageType):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnCardUsageType)
+		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnbindQuota):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnbindQuota)
+		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnCardUsageType)
+		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnbindQuota)
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnCardUsageType)
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnbindQuota)
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_status"):
 			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column snapshot_source"):
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_source"):
 			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
 		case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "legacy_product_backfill"):
 			return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
@@ -447,33 +459,33 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		}
 	case 28:
 		switch {
-		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column is_permanent"):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "is_permanent")
-		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column is_permanent"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "is_permanent")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column is_permanent"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "is_permanent")
-		case strings.Contains(normalized, "alter table cards") && strings.Contains(normalized, "add column is_permanent"):
-			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, "is_permanent")
-		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, "add column is_permanent"):
-			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, "is_permanent")
+		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddPermanent):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnPermanent)
+		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddPermanent):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnPermanent)
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddPermanent):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnPermanent)
+		case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddPermanent):
+			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnPermanent)
+		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddPermanent):
+			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnPermanent)
 		}
 	case 29:
 		switch {
-		case strings.Contains(normalized, "alter table products") && strings.Contains(normalized, "add column is_unlimited_points"):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "is_unlimited_points")
-		case strings.Contains(normalized, "alter table orders") && strings.Contains(normalized, "add column is_unlimited_points"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "is_unlimited_points")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column time_value"):
+		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnlimitedPoints)
+		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnlimitedPoints)
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column time_value"):
 			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column points_value"):
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column points_value"):
 			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value")
-		case strings.Contains(normalized, "alter table supply_orders") && strings.Contains(normalized, "add column is_unlimited_points"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "is_unlimited_points")
-		case strings.Contains(normalized, "alter table cards") && strings.Contains(normalized, "add column is_unlimited_points"):
-			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, "is_unlimited_points")
-		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, "add column is_unlimited_points"):
-			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, "is_unlimited_points")
+		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnlimitedPoints)
+		case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnUnlimitedPoints)
+		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
+			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnUnlimitedPoints)
 		}
 	case 22:
 		if !db.Migrator().HasTable(&models.CloudFunction{}) {

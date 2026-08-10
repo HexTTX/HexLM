@@ -1630,6 +1630,7 @@ const handleDeleteApp = async () => {
                             <ChevronRight class="h-3.5 w-3.5 transition-transform" :class="showAppDescription && 'rotate-90'" />
                             应用描述 (可选)
                         </button>
+                        <Label v-if="showAppDescription" for="dashboard-create-app-description" class="sr-only">应用描述</Label>
                         <Textarea v-if="showAppDescription" id="dashboard-create-app-description" v-model="newAppForm.description" :class="dialogTextareaClass" placeholder="简单描述该应用的用途..." rows="3" />
                     </div>
                 </div>

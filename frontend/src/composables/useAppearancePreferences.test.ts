@@ -50,11 +50,6 @@ describe('useAppearancePreferences', () => {
     expect(hasStoredAppearancePreferences('admin-shop')).toBe(true)
   })
 
-  afterEach(() => {
-    Reflect.deleteProperty(document, 'fonts')
-    vi.unstubAllGlobals()
-  })
-
   it('provides a stable no-background default', () => {
     expect(DEFAULT_APPEARANCE_PREFERENCES).toEqual({
       background: { kind: 'none' },
@@ -243,5 +238,10 @@ describe('useAppearancePreferences', () => {
 
     expect(preferences.preferences.value.panelOpacity).toBe(0.8)
     setItem.mockRestore()
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts')
+    vi.unstubAllGlobals()
   })
 })
