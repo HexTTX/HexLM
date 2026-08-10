@@ -21,6 +21,8 @@ var (
 	ErrRechargeAccountDisabled    = errors.New("recharge account disabled")
 )
 
+const rechargeCardUnavailableMessage = "卡密已使用或已过期"
+
 // RechargeService 客户端卡密充值服务。
 type RechargeService struct {
 	db *gorm.DB
@@ -157,7 +159,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 
 	if card.Status != models.CardStatusUnused {
 		tx.Rollback()
-		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", rechargeCardUnavailableMessage, "", "", 0, 0, 0, 0, 0, 0)
 		return nil, ErrRechargeCardAlreadyUsed
 	}
 
@@ -169,7 +171,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 			return nil, err
 		}
 		if !persisted {
-			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", rechargeCardUnavailableMessage, "", "", 0, 0, 0, 0, 0, 0)
 			return nil, ErrRechargeCardAlreadyUsed
 		}
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已过期", "", "", 0, 0, 0, 0, 0, 0)
@@ -192,7 +194,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	if claim.Error != nil {
 		tx.Rollback()
 		if isRechargeSQLiteLockError(claim.Error) {
-			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+			s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", rechargeCardUnavailableMessage, "", "", 0, 0, 0, 0, 0, 0)
 			return nil, ErrRechargeCardAlreadyUsed
 		}
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "标记卡密失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, user.BalanceTime, user.BalancePoints, user.BalanceTime+card.TimeValue, user.BalancePoints+card.PointsValue)
@@ -200,7 +202,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	}
 	if claim.RowsAffected == 0 {
 		tx.Rollback()
-		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "卡密已使用或已过期", "", "", 0, 0, 0, 0, 0, 0)
+		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", rechargeCardUnavailableMessage, "", "", 0, 0, 0, 0, 0, 0)
 		return nil, ErrRechargeCardAlreadyUsed
 	}
 

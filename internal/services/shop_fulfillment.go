@@ -39,66 +39,90 @@ func (s *ShopFulfillmentService) ClaimNext(ctx context.Context, now time.Time, t
 	if s == nil || s.db == nil {
 		return nil, ErrShopFulfillmentClaimLost
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	if ttl <= 0 {
-		ttl = ShopFulfillmentClaimTTL
-	}
+	now, ttl = normalizeShopFulfillmentClaimWindow(now, ttl)
 	token, err := newShopClaimToken()
 	if err != nil {
 		return nil, err
 	}
 	var claimed *models.OrderFulfillment
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var candidate models.OrderFulfillment
-		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)",
-				models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
-			Where("EXISTS (SELECT 1 FROM apps WHERE apps.app_id = order_fulfillments.app_id AND apps.market_auto_deliver = ? AND apps.lifecycle_state = ?)", true, "active").
-			Order("COALESCE(next_attempt_at, created_at) ASC, fulfillment_id ASC").Limit(1)
-		if err := query.First(&candidate).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
+		candidate, err := loadClaimableShopFulfillment(tx, now)
+		if err != nil || candidate == nil {
 			return err
 		}
-		expiresAt := now.Add(ttl)
-		if candidate.Status == models.OrderFulfillmentStatusProcessing && candidate.ClaimToken != "" {
-			if err := releaseShopAppLifecycle(tx, candidate.AppID, candidate.ClaimToken); err != nil {
-				return err
-			}
-		}
-		if err := claimShopAppLifecycle(tx, candidate.AppID, candidate.LifecycleFence, token, now, expiresAt); err != nil {
+		wasClaimed, err := claimShopFulfillment(tx, candidate, token, now, ttl)
+		if err != nil {
 			return err
 		}
-		result := tx.Model(&models.OrderFulfillment{}).
-			Where("fulfillment_id = ? AND ((status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?))",
-				candidate.FulfillmentID, models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
-			Updates(map[string]interface{}{
-				"status": models.OrderFulfillmentStatusProcessing, "claim_token": token,
-				"claimed_at": now, "claim_expires_at": expiresAt,
-				"attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now,
-			})
-		if result.Error != nil {
-			return result.Error
+		if wasClaimed {
+			claimed = candidate
 		}
-		if result.RowsAffected != 1 {
-			return nil
-		}
-		candidate.Status = models.OrderFulfillmentStatusProcessing
-		candidate.ClaimToken = token
-		candidate.ClaimedAt = &now
-		expires := now.Add(ttl)
-		candidate.ClaimExpiresAt = &expires
-		candidate.AttemptCount++
-		claimed = &candidate
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return claimed, nil
+}
+
+func normalizeShopFulfillmentClaimWindow(now time.Time, ttl time.Duration) (time.Time, time.Duration) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if ttl <= 0 {
+		ttl = ShopFulfillmentClaimTTL
+	}
+	return now, ttl
+}
+
+func loadClaimableShopFulfillment(tx *gorm.DB, now time.Time) (*models.OrderFulfillment, error) {
+	var candidate models.OrderFulfillment
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)",
+			models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
+		Where("EXISTS (SELECT 1 FROM apps WHERE apps.app_id = order_fulfillments.app_id AND apps.market_auto_deliver = ? AND apps.lifecycle_state = ?)", true, "active").
+		Order("COALESCE(next_attempt_at, created_at) ASC, fulfillment_id ASC").
+		Limit(1).
+		First(&candidate).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &candidate, nil
+}
+
+func claimShopFulfillment(tx *gorm.DB, candidate *models.OrderFulfillment, token string, now time.Time, ttl time.Duration) (bool, error) {
+	expiresAt := now.Add(ttl)
+	if candidate.Status == models.OrderFulfillmentStatusProcessing && candidate.ClaimToken != "" {
+		if err := releaseShopAppLifecycle(tx, candidate.AppID, candidate.ClaimToken); err != nil {
+			return false, err
+		}
+	}
+	if err := claimShopAppLifecycle(tx, candidate.AppID, candidate.LifecycleFence, token, now, expiresAt); err != nil {
+		return false, err
+	}
+	result := tx.Model(&models.OrderFulfillment{}).
+		Where("fulfillment_id = ? AND ((status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?))",
+			candidate.FulfillmentID, models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
+		Updates(map[string]interface{}{
+			"status": models.OrderFulfillmentStatusProcessing, "claim_token": token,
+			"claimed_at": now, "claim_expires_at": expiresAt,
+			"attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return false, nil
+	}
+	candidate.Status = models.OrderFulfillmentStatusProcessing
+	candidate.ClaimToken = token
+	candidate.ClaimedAt = &now
+	candidate.ClaimExpiresAt = &expiresAt
+	candidate.AttemptCount++
+	return true, nil
 }
 
 func (s *ShopFulfillmentService) Complete(ctx context.Context, fulfillmentID, claimToken string, now time.Time) error {

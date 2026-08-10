@@ -21,6 +21,11 @@ var (
 	ErrTransferCardExpired     = errors.New("transfer card expired")
 )
 
+const (
+	transferSourceCardUnavailableMessage = "源卡密已使用或已过期"
+	transferTargetCardUnavailableMessage = "目标卡密已使用或已过期"
+)
+
 // TransferService 客户端转赠服务。
 type TransferService struct {
 	db *gorm.DB
@@ -207,7 +212,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 	}
 	if fromCard.Status != models.CardStatusUnused {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferSourceCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardAlreadyUsed
 	}
 	if fromCard.UsedBy == nil || *fromCard.UsedBy != user.UserID {
@@ -223,7 +228,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 			return nil, err
 		}
 		if !persisted {
-			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferSourceCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 			return nil, ErrTransferCardAlreadyUsed
 		}
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
@@ -238,7 +243,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 	}
 	if toCard.Status != models.CardStatusUnused {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferTargetCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardAlreadyUsed
 	}
 	if toCard.ExpiresAt != nil && toCard.ExpiresAt.Before(now) {
@@ -249,7 +254,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 			return nil, err
 		}
 		if !persisted {
-			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+			s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferTargetCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 			return nil, ErrTransferCardAlreadyUsed
 		}
 		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
@@ -274,7 +279,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 	}
 	if fromResult.RowsAffected == 0 {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "源卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferSourceCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardAlreadyUsed
 	}
 
@@ -291,7 +296,7 @@ func (s *TransferService) TransferCard(app *models.App, user *models.LicenseUser
 	}
 	if toResult.RowsAffected == 0 {
 		tx.Rollback()
-		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", "目标卡密已使用或已过期", "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
+		s.CreateTransferLog(app.AppID, "card", fromCode, toCode, fromCode, ctx, "failed", transferTargetCardUnavailableMessage, "", "", "", "", 0, 0, 0, 0, 0, 0, 0, 0)
 		return nil, ErrTransferCardAlreadyUsed
 	}
 

@@ -154,44 +154,13 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 		return err
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		// 更新用户余额
-		updates := map[string]interface{}{
-			"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
-			"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
-		}
-		if card.IsPermanent {
-			updates["is_permanent"] = true
-			if user.Status == models.UserStatusExpired {
-				updates["status"] = models.UserStatusActive
-			}
-		}
-		if card.IsUnlimitedPoints {
-			updates["is_unlimited_points"] = true
-			if user.Status == models.UserStatusExpired {
-				updates["status"] = models.UserStatusActive
-			}
-		}
-		if err := tx.Model(user).Updates(updates).Error; err != nil {
+		if err := applyCardRechargeEntitlements(tx, user, card); err != nil {
 			return err
 		}
-
-		// 更新卡密状态
 		now := time.Now()
-		claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
-			"status":     models.CardStatusRecharged,
-			"used_by":    user.UserID,
-			"used_at":    &now,
-			"updated_at": now,
-		})
-		if claim.Error != nil {
-			return claim.Error
+		if err := claimRechargeCard(tx, card, user.UserID, now); err != nil {
+			return err
 		}
-		if claim.RowsAffected == 0 {
-			return ErrRechargeCardAlreadyUsed
-		}
-		card.Status = models.CardStatusRecharged
-		card.UsedBy = &user.UserID
-		card.UsedAt = &now
 		if err := completeShopOrderForCardTx(tx, card.CardID, now); err != nil {
 			return err
 		}
@@ -202,6 +171,42 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 	}
 	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
+}
+
+func applyCardRechargeEntitlements(tx *gorm.DB, user *models.LicenseUser, card *models.Card) error {
+	updates := map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
+	}
+	if card.IsPermanent {
+		updates["is_permanent"] = true
+	}
+	if card.IsUnlimitedPoints {
+		updates["is_unlimited_points"] = true
+	}
+	if (card.IsPermanent || card.IsUnlimitedPoints) && user.Status == models.UserStatusExpired {
+		updates["status"] = models.UserStatusActive
+	}
+	return tx.Model(user).Updates(updates).Error
+}
+
+func claimRechargeCard(tx *gorm.DB, card *models.Card, userID string, now time.Time) error {
+	claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
+		"status":     models.CardStatusRecharged,
+		"used_by":    userID,
+		"used_at":    &now,
+		"updated_at": now,
+	})
+	if claim.Error != nil {
+		return claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		return ErrRechargeCardAlreadyUsed
+	}
+	card.Status = models.CardStatusRecharged
+	card.UsedBy = &userID
+	card.UsedAt = &now
 	return nil
 }
 

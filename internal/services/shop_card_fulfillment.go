@@ -19,7 +19,11 @@ var (
 	ErrShopCardFulfillmentAlreadyDelivered = errors.New("shop order has already been delivered")
 )
 
-const shopFulfillmentOrderIDCondition = "order_id = ?"
+const (
+	shopFulfillmentOrderIDCondition = "order_id = ?"
+	shopFulfillmentIDCondition      = "fulfillment_id = ?"
+	shopFulfillmentAuditPrefix      = "fulfillment:"
+)
 
 // ShopCardFulfillmentService is the only service allowed to issue cards for
 // contract-backed shop orders. Card creation and the paid->delivered transition
@@ -113,36 +117,61 @@ func (s *ShopCardFulfillmentService) claimByID(ctx context.Context, fulfillmentI
 	var claimed *models.OrderFulfillment
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var task models.OrderFulfillment
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("fulfillment_id = ?", fulfillmentID).First(&task).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopFulfillmentIDCondition, fulfillmentID).First(&task).Error; err != nil {
 			return err
 		}
-		if task.Status == models.OrderFulfillmentStatusDelivered && task.CardID != nil {
+		if shopFulfillmentWasDelivered(&task) {
 			return nil
 		}
-		if task.Status != models.OrderFulfillmentStatusPending && task.Status != models.OrderFulfillmentStatusFailed && task.Status != models.OrderFulfillmentStatusManualReview &&
-			(task.Status != models.OrderFulfillmentStatusProcessing || task.ClaimExpiresAt == nil || task.ClaimExpiresAt.After(now)) {
+		if !shopFulfillmentCanClaim(&task, now) {
 			return ErrShopAppClaimBusy
 		}
-		if err := claimShopAppLifecycle(tx, task.AppID, task.LifecycleFence, token, now, now.Add(ttl)); err != nil {
+		if err := claimShopFulfillmentByID(tx, &task, token, now, ttl); err != nil {
 			return err
 		}
-		result := tx.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ? AND status IN ?", fulfillmentID, []string{models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed, models.OrderFulfillmentStatusManualReview, models.OrderFulfillmentStatusProcessing}).Updates(map[string]interface{}{
-			"status": models.OrderFulfillmentStatusProcessing, "claim_token": token, "claimed_at": now, "claim_expires_at": now.Add(ttl), "attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now,
-		})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrShopFulfillmentClaimLost
-		}
-		task.Status = models.OrderFulfillmentStatusProcessing
-		task.ClaimToken = token
-		task.ClaimExpiresAt = shopPtrTimeValue(now.Add(ttl))
-		task.AttemptCount++
 		claimed = &task
 		return nil
 	})
 	return claimed, err
+}
+
+func shopFulfillmentWasDelivered(task *models.OrderFulfillment) bool {
+	return task.Status == models.OrderFulfillmentStatusDelivered && task.CardID != nil
+}
+
+func shopFulfillmentCanClaim(task *models.OrderFulfillment, now time.Time) bool {
+	switch task.Status {
+	case models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed, models.OrderFulfillmentStatusManualReview:
+		return true
+	case models.OrderFulfillmentStatusProcessing:
+		return task.ClaimExpiresAt != nil && !task.ClaimExpiresAt.After(now)
+	default:
+		return false
+	}
+}
+
+func claimShopFulfillmentByID(tx *gorm.DB, task *models.OrderFulfillment, token string, now time.Time, ttl time.Duration) error {
+	expiresAt := now.Add(ttl)
+	if err := claimShopAppLifecycle(tx, task.AppID, task.LifecycleFence, token, now, expiresAt); err != nil {
+		return err
+	}
+	result := tx.Model(&models.OrderFulfillment{}).
+		Where("fulfillment_id = ? AND status IN ?", task.FulfillmentID, []string{models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed, models.OrderFulfillmentStatusManualReview, models.OrderFulfillmentStatusProcessing}).
+		Updates(map[string]interface{}{
+			"status": models.OrderFulfillmentStatusProcessing, "claim_token": token, "claimed_at": now, "claim_expires_at": expiresAt,
+			"attempt_count": gorm.Expr("attempt_count + ?", 1), "updated_at": now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrShopFulfillmentClaimLost
+	}
+	task.Status = models.OrderFulfillmentStatusProcessing
+	task.ClaimToken = token
+	task.ClaimExpiresAt = shopPtrTimeValue(expiresAt)
+	task.AttemptCount++
+	return nil
 }
 
 func (s *ShopCardFulfillmentService) issueClaimed(ctx context.Context, fulfillmentID, claimToken string, now time.Time) error {
@@ -155,61 +184,22 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 	}
 	var publishedOrder *models.Order
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var task models.OrderFulfillment
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("fulfillment_id = ?", fulfillmentID).First(&task).Error; err != nil {
+		task, order, err := loadClaimedShopFulfillment(tx, fulfillmentID, claimToken, now)
+		if err != nil {
 			return err
-		}
-		var order models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopFulfillmentOrderIDCondition, task.OrderID).First(&order).Error; err != nil {
-			return err
-		}
-		if err := verifyShopAppClaim(tx, task.AppID, task.LifecycleFence, claimToken); err != nil {
-			return err
-		}
-		if task.Status != models.OrderFulfillmentStatusProcessing || task.ClaimToken != claimToken || task.ClaimExpiresAt == nil || !task.ClaimExpiresAt.After(now) {
-			return ErrShopFulfillmentClaimLost
 		}
 		if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
-			return releaseShopClaimAndMarkDelivered(tx, &task, now)
+			return releaseShopClaimAndMarkDelivered(tx, task, now)
 		}
 		if order.Status != models.OrderStatusPaid || order.ShopContractVersion <= 0 {
 			return ErrShopFulfillmentStateInvalid
 		}
-		if err := PrepareOrderCardContract(&order); err != nil {
-			return err
-		}
-
-		card, err := s.findOrCreateShopCard(tx, &order, &task, now)
-		if err != nil {
-			return err
-		}
-		deliveredAt := now
-		updates := map[string]interface{}{"status": models.OrderStatusDelivered, "delivered_at": deliveredAt, "updated_at": now}
-		if adminRemark != "" {
-			updates["admin_remark"] = adminRemark
-		}
-		if result := tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).Updates(updates); result.Error != nil {
-			return result.Error
-		} else if result.RowsAffected != 1 {
-			return ErrShopFulfillmentClaimLost
-		}
-		cardID := card.CardID
-		fulfillmentResult := tx.Model(&models.OrderFulfillment{}).Where("fulfillment_id = ? AND status = ? AND claim_token = ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, claimToken).Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "card_id": cardID, "delivered_at": deliveredAt, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
-		if fulfillmentResult.Error != nil {
-			return fulfillmentResult.Error
-		}
-		if fulfillmentResult.RowsAffected != 1 {
-			return ErrShopFulfillmentClaimLost
-		}
-		if err := tx.Create(&models.OrderAuditLog{OrderID: order.OrderID, OrderNo: order.OrderNo, Action: models.OrderAuditDelivered, Detail: "商城履约发卡成功", BeforeStatus: models.OrderStatusPaid, AfterStatus: models.OrderStatusDelivered, OperatorID: "system", OperatorName: "商城履约", OperatorType: "system", Source: "shop_fulfillment", IP: paymentCallbackLoopbackHost, AppID: order.AppID}).Error; err != nil {
-			return err
-		}
-		createdNotification, err := ensureShopDeliveryNotificationTx(tx, &order, task.LifecycleFence, now)
+		createdNotification, err := s.deliverClaimedShopOrder(tx, order, task, claimToken, now, adminRemark)
 		if err != nil {
 			return err
 		}
 		if createdNotification {
-			published := order
+			published := *order
 			publishedOrder = &published
 		}
 		return releaseShopAppLifecycle(tx, task.AppID, claimToken)
@@ -221,6 +211,76 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered)
 	}
 	return nil
+}
+
+func loadClaimedShopFulfillment(tx *gorm.DB, fulfillmentID, claimToken string, now time.Time) (*models.OrderFulfillment, *models.Order, error) {
+	var task models.OrderFulfillment
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopFulfillmentIDCondition, fulfillmentID).First(&task).Error; err != nil {
+		return nil, nil, err
+	}
+	var order models.Order
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopFulfillmentOrderIDCondition, task.OrderID).First(&order).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := verifyShopAppClaim(tx, task.AppID, task.LifecycleFence, claimToken); err != nil {
+		return nil, nil, err
+	}
+	if task.Status != models.OrderFulfillmentStatusProcessing || task.ClaimToken != claimToken || task.ClaimExpiresAt == nil || !task.ClaimExpiresAt.After(now) {
+		return nil, nil, ErrShopFulfillmentClaimLost
+	}
+	return &task, &order, nil
+}
+
+func (s *ShopCardFulfillmentService) deliverClaimedShopOrder(tx *gorm.DB, order *models.Order, task *models.OrderFulfillment, claimToken string, now time.Time, adminRemark string) (bool, error) {
+	if err := PrepareOrderCardContract(order); err != nil {
+		return false, err
+	}
+	card, err := s.findOrCreateShopCard(tx, order, task, now)
+	if err != nil {
+		return false, err
+	}
+	if err := markShopOrderDelivered(tx, order, now, adminRemark); err != nil {
+		return false, err
+	}
+	if err := markShopFulfillmentDelivered(tx, task, card.CardID, claimToken, now); err != nil {
+		return false, err
+	}
+	if err := createShopFulfillmentAudit(tx, order); err != nil {
+		return false, err
+	}
+	return ensureShopDeliveryNotificationTx(tx, order, task.LifecycleFence, now)
+}
+
+func markShopOrderDelivered(tx *gorm.DB, order *models.Order, now time.Time, adminRemark string) error {
+	updates := map[string]interface{}{"status": models.OrderStatusDelivered, "delivered_at": now, "updated_at": now}
+	if adminRemark != "" {
+		updates["admin_remark"] = adminRemark
+	}
+	result := tx.Model(&models.Order{}).Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrShopFulfillmentClaimLost
+	}
+	return nil
+}
+
+func markShopFulfillmentDelivered(tx *gorm.DB, task *models.OrderFulfillment, cardID, claimToken string, now time.Time) error {
+	result := tx.Model(&models.OrderFulfillment{}).
+		Where("fulfillment_id = ? AND status = ? AND claim_token = ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, claimToken).
+		Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "card_id": cardID, "delivered_at": now, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrShopFulfillmentClaimLost
+	}
+	return nil
+}
+
+func createShopFulfillmentAudit(tx *gorm.DB, order *models.Order) error {
+	return tx.Create(&models.OrderAuditLog{OrderID: order.OrderID, OrderNo: order.OrderNo, Action: models.OrderAuditDelivered, Detail: "商城履约发卡成功", BeforeStatus: models.OrderStatusPaid, AfterStatus: models.OrderStatusDelivered, OperatorID: "system", OperatorName: "商城履约", OperatorType: "system", Source: "shop_fulfillment", IP: paymentCallbackLoopbackHost, AppID: order.AppID}).Error
 }
 
 func (s *ShopCardFulfillmentService) findOrCreateShopCard(tx *gorm.DB, order *models.Order, task *models.OrderFulfillment, now time.Time) (*models.Card, error) {
@@ -273,12 +333,12 @@ func shopPtrTimeValue(value time.Time) *time.Time { return &value }
 
 func ensureShopDeliveryNotificationTx(tx *gorm.DB, order *models.Order, lifecycleFence int64, now time.Time) (bool, error) {
 	var existing models.ShopNotificationDelivery
-	if err := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", order.OrderID, "order.delivered", "fulfillment:"+order.OrderID).First(&existing).Error; err == nil {
+	if err := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", order.OrderID, "order.delivered", shopFulfillmentAuditPrefix+order.OrderID).First(&existing).Error; err == nil {
 		return false, nil
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, err
 	}
-	delivery := &models.ShopNotificationDelivery{AppID: order.AppID, OrderID: order.OrderID, EventType: ShopDeliveryNotificationEvent, GenerationID: "fulfillment:" + order.OrderID, MessageID: shopNotificationMessageID(order.OrderID, ShopDeliveryNotificationEvent, "fulfillment:"+order.OrderID), TemplateID: ShopDeliveryNotificationTemplate, Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: lifecycleFence, CreatedAt: now, UpdatedAt: now}
+	delivery := &models.ShopNotificationDelivery{AppID: order.AppID, OrderID: order.OrderID, EventType: ShopDeliveryNotificationEvent, GenerationID: shopFulfillmentAuditPrefix + order.OrderID, MessageID: shopNotificationMessageID(order.OrderID, ShopDeliveryNotificationEvent, shopFulfillmentAuditPrefix+order.OrderID), TemplateID: ShopDeliveryNotificationTemplate, Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: lifecycleFence, CreatedAt: now, UpdatedAt: now}
 	if err := tx.Create(delivery).Error; err != nil {
 		return false, err
 	}

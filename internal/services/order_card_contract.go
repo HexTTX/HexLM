@@ -18,31 +18,7 @@ func PrepareOrderCardContract(order *models.Order) error {
 	}
 
 	if order.ProductType == "" {
-		if order.CardUsageType == models.CardUsageUnbind || order.UnbindQuota != 0 {
-			return fmt.Errorf("%w: 无商品类型的订单不能携带换绑权益", ErrInvalidProductCardContract)
-		}
-		if order.TimeValue < 0 || order.PointsValue < 0 {
-			return fmt.Errorf("%w: 权益值不能为负数", ErrInvalidProductCardContract)
-		}
-		if order.IsPermanent && order.IsUnlimitedPoints {
-			return ErrEntitlementKindsConflict
-		}
-		if order.IsPermanent {
-			order.TimeValue = 0
-		}
-		if order.IsUnlimitedPoints {
-			order.PointsValue = 0
-		}
-		_, err := PrepareCardUsageContract(CardUsageContract{
-			CardType:          "",
-			UsageType:         order.CardUsageType,
-			TimeValue:         order.TimeValue,
-			PointsValue:       order.PointsValue,
-			IsPermanent:       order.IsPermanent,
-			IsUnlimitedPoints: order.IsUnlimitedPoints,
-			UnbindQuota:       order.UnbindQuota,
-		})
-		return err
+		return prepareLegacyOrderCardContract(order)
 	}
 
 	if isModernProductType(order.ProductType) {
@@ -62,6 +38,38 @@ func PrepareOrderCardContract(order *models.Order) error {
 		return nil
 	}
 
+	return prepareHistoricalOrderCardContract(order)
+}
+
+func prepareLegacyOrderCardContract(order *models.Order) error {
+	if order.CardUsageType == models.CardUsageUnbind || order.UnbindQuota != 0 {
+		return fmt.Errorf("%w: 无商品类型的订单不能携带换绑权益", ErrInvalidProductCardContract)
+	}
+	if order.TimeValue < 0 || order.PointsValue < 0 {
+		return fmt.Errorf("%w: 权益值不能为负数", ErrInvalidProductCardContract)
+	}
+	if order.IsPermanent && order.IsUnlimitedPoints {
+		return ErrEntitlementKindsConflict
+	}
+	if order.IsPermanent {
+		order.TimeValue = 0
+	}
+	if order.IsUnlimitedPoints {
+		order.PointsValue = 0
+	}
+	_, err := PrepareCardUsageContract(CardUsageContract{
+		CardType:          "",
+		UsageType:         order.CardUsageType,
+		TimeValue:         order.TimeValue,
+		PointsValue:       order.PointsValue,
+		IsPermanent:       order.IsPermanent,
+		IsUnlimitedPoints: order.IsUnlimitedPoints,
+		UnbindQuota:       order.UnbindQuota,
+	})
+	return err
+}
+
+func prepareHistoricalOrderCardContract(order *models.Order) error {
 	// Historical order snapshots used values such as month and points_100.
 	timeValue, pointsValue, err := NormalizeProductEntitlements(
 		order.ProductType,

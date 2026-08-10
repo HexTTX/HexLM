@@ -71,6 +71,8 @@ var validOrderTransitions = map[string][]string{
 
 var ErrOrderStatusChanged = errors.New("order status changed")
 
+const orderServiceOrderIDScope = "order_id = ?"
+
 var (
 	ErrManualOrderStatus     = errors.New("manual order creation requires pending status")
 	ErrManualOrderTimestamps = errors.New("manual order creation cannot set lifecycle timestamps")
@@ -218,7 +220,7 @@ func (s *OrderService) GetOrderStats(appIDs []string, today time.Time) (AdminOrd
 // 使用 CAS 更新确保只有一个请求能成功
 func (s *OrderService) StartRecharging(orderID string) (bool, error) {
 	var current models.Order
-	if err := s.db.Select("order_id", "source", "shop_contract_version").Where("order_id = ?", orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
+	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
 		return false, ErrShopOrderStateManaged
 	}
 	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusPaid)
@@ -246,7 +248,7 @@ func (s *OrderService) StartRecharging(orderID string) (bool, error) {
 // FinishRecharging 完成充值处理
 func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 	var current models.Order
-	if err := s.db.Select("order_id", "source", "shop_contract_version").Where("order_id = ?", orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
+	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
 		return ErrShopOrderStateManaged
 	}
 	var newStatus string
@@ -486,7 +488,7 @@ func isRefundWorkflowStatus(status string) bool {
 // GetOrderByID 根据ID获取订单
 func (s *OrderService) GetOrderByID(orderID string) (*models.Order, error) {
 	var order models.Order
-	if err := s.db.Where("order_id = ?", orderID).First(&order).Error; err != nil {
+	if err := s.db.Where(orderServiceOrderIDScope, orderID).First(&order).Error; err != nil {
 		return nil, err
 	}
 	return &order, nil
