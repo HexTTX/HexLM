@@ -122,17 +122,44 @@ func docRange(minimum, maximum float64) apiDocFieldConstraint {
 }
 
 const apiDocsCloudConfigItemsKeyPath = "items.key"
+const apiDocsDataAddedPointsPath = "data.added_points"
+const apiDocsDataAddedTimePath = "data.added_time"
+const apiDocsDataCanRechargePath = "data.can_recharge"
+const apiDocsDataCodePath = "data.code"
+const apiDocsDataIsPermanentPath = "data.is_permanent"
+const apiDocsDataIsUnlimitedPointsPath = "data.is_unlimited_points"
+const apiDocsDataTypePath = "data.type"
+const apiDocsDataUsageTypePath = "data.usage_type"
 const apiDocsItemsTypePath = "items.type"
 const apiDocsItemsStatusPath = "items.status"
 const apiDocsItemsConfigPath = "items.config"
+const apiDocsItemsIsPermanentPath = "items.is_permanent"
+const apiDocsItemsPointsValuePath = "items.points_value"
+const apiDocsItemsTimeValuePath = "items.time_value"
 const apiDocsReconciliationReasonPath = "items.reason"
 const apiDocsItemsTotalCountPath = "items.total_count"
+const apiDocsOrderNotificationDeliveryPath = "notifications.delivery"
+const apiDocsOrderNotificationRefundPath = "notifications.refund"
 const apiDocsRefundStatusPath = "refund.status"
 const apiDocsItemsOrderNoPath = "items.order_no"
 const apiDocsSystemChangelogPath = "/api/v1/system/changelog"
 const apiDocsDeleteSuccessResponse = `{"message":"删除成功"}`
 const apiDocsStatusUpdateSuccessResponse = `{"message":"状态更新成功"}`
 const apiDocsSuccessResponse = `{"success":true}`
+const apiDocsPermanentEntitlementDescription = "是否拥有永久时长权益"
+const apiDocsPermanentEntitlementHelp = "为 true 时用户不因时长耗尽而失效。"
+const apiDocsPermanentTimeEntitlementDescription = "是否为永久时长权益"
+const apiDocsMaskedCardCodeDescription = "脱敏后的卡密"
+const apiDocsCardTypeDescription = "卡密类型"
+const apiDocsCardUsageTypeDescription = "卡密用途"
+const apiDocsRechargeAvailableDescription = "是否可用于充值"
+const apiDocsItemsAdminRemarkPath = "items.admin_remark"
+const apiDocsItemsCompletedAtPath = "items.completed_at"
+const apiDocsItemsSourcePath = "items.source"
+const apiDocsItemsTotalAmountPath = "items.total_amount"
+const apiDocsItemsUnitPricePath = "items.unit_price"
+const apiDocsMarketOrderDetailPath = "/api/v1/market/orders/:id"
+const apiDocsMarketProductDetailPath = "/api/v1/market/products/:id"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -622,27 +649,27 @@ func clientBootstrapEndpoint(method, path, name, desc string, params []gin.H, re
 func addClientSessionResponseDescriptions(schema []gin.H) {
 	// #nosec G101 -- response schema descriptions identify token fields but contain no token values.
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.token":               "当前会话令牌",
-		"data.user_id":             "登录用户标识",
-		"data.username":            "登录用户名",
-		"data.vip_level":           "当前会员等级",
-		"data.balance_time":        "可用时长余额",
-		"data.balance_points":      "可用点数余额",
-		"data.is_permanent":        "是否拥有永久时长权益",
-		"data.is_unlimited_points": "是否拥有无限点数权益",
-		"data.heartbeat_interval":  "建议心跳间隔（秒）",
-		"data.announcements":       "登录后待展示的公告列表",
+		"data.token":                     "当前会话令牌",
+		"data.user_id":                   "登录用户标识",
+		"data.username":                  "登录用户名",
+		"data.vip_level":                 "当前会员等级",
+		"data.balance_time":              "可用时长余额",
+		"data.balance_points":            "可用点数余额",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
+		apiDocsDataIsUnlimitedPointsPath: "是否拥有无限点数权益",
+		"data.heartbeat_interval":        "建议心跳间隔（秒）",
+		"data.announcements":             "登录后待展示的公告列表",
 	}, map[string]string{
-		"data.token":               "后续需要登录态的客户端请求应携带此令牌。",
-		"data.user_id":             "用于标识当前登录账户。",
-		"data.username":            "用于客户端展示当前账户名称。",
-		"data.vip_level":           "用于展示账户当前会员等级。",
-		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
-		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
-		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
-		"data.heartbeat_interval":  "客户端可按该秒数安排心跳请求。",
-		"data.announcements":       "客户端登录完成后按公告规则展示。",
+		"data.token":                     "后续需要登录态的客户端请求应携带此令牌。",
+		"data.user_id":                   "用于标识当前登录账户。",
+		"data.username":                  "用于客户端展示当前账户名称。",
+		"data.vip_level":                 "用于展示账户当前会员等级。",
+		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
+		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.heartbeat_interval":        "客户端可按该秒数安排心跳请求。",
+		"data.announcements":             "客户端登录完成后按公告规则展示。",
 	}, "")
 }
 
@@ -734,23 +761,23 @@ func addClientCaptchaResponseDescriptions(schema []gin.H) {
 
 func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.user_id":             "当前用户标识",
-		"data.username":            "当前用户名",
-		"data.vip_level":           "当前会员等级",
-		"data.balance_time":        "可用时长余额",
-		"data.balance_points":      "可用点数余额",
-		"data.is_permanent":        "是否拥有永久时长权益",
-		"data.is_unlimited_points": "是否拥有无限点数权益",
-		"data.status":              "当前账户状态",
+		"data.user_id":                   "当前用户标识",
+		"data.username":                  "当前用户名",
+		"data.vip_level":                 "当前会员等级",
+		"data.balance_time":              "可用时长余额",
+		"data.balance_points":            "可用点数余额",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
+		apiDocsDataIsUnlimitedPointsPath: "是否拥有无限点数权益",
+		"data.status":                    "当前账户状态",
 	}, map[string]string{
-		"data.user_id":             "用于标识当前会话所属账户。",
-		"data.username":            "用于客户端展示当前账户名称。",
-		"data.vip_level":           "用于展示账户当前会员等级。",
-		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
-		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
-		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
-		"data.status":              "用于判断账户是否处于可登录、锁定或禁用等状态。",
+		"data.user_id":                   "用于标识当前会话所属账户。",
+		"data.username":                  "用于客户端展示当前账户名称。",
+		"data.vip_level":                 "用于展示账户当前会员等级。",
+		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
+		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.status":                    "用于判断账户是否处于可登录、锁定或禁用等状态。",
 	}, "")
 }
 
@@ -800,40 +827,40 @@ func addClientHeartbeatResponseDescriptions(schema []gin.H) {
 
 func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 	addResponseSchemaDescriptions(schema, map[string]string{
-		"data.allowed":             "当前操作是否允许执行",
-		"data.reason":              "授权决策原因代码",
-		"data.message":             "授权决策说明",
-		"data.action":              "本次评估的授权动作",
-		"data.billing_mode":        "当前应用计费模式",
-		"data.balance_time":        "当前可用时长余额",
-		"data.balance_points":      "当前可用点数余额",
-		"data.is_permanent":        "是否拥有永久时长权益",
-		"data.is_unlimited_points": "是否拥有无限点数权益",
-		"data.session_status":      "当前会话状态",
-		"data.feature_code":        "本次评估的功能标识",
-		"data.quantity":            "本次评估的调用数量",
-		"data.server_time":         "服务端当前 Unix 时间戳",
+		"data.allowed":                   "当前操作是否允许执行",
+		"data.reason":                    "授权决策原因代码",
+		"data.message":                   "授权决策说明",
+		"data.action":                    "本次评估的授权动作",
+		"data.billing_mode":              "当前应用计费模式",
+		"data.balance_time":              "当前可用时长余额",
+		"data.balance_points":            "当前可用点数余额",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
+		apiDocsDataIsUnlimitedPointsPath: "是否拥有无限点数权益",
+		"data.session_status":            "当前会话状态",
+		"data.feature_code":              "本次评估的功能标识",
+		"data.quantity":                  "本次评估的调用数量",
+		"data.server_time":               "服务端当前 Unix 时间戳",
 	}, map[string]string{
-		"data.allowed":             "为 false 时客户端应阻止本次运行或功能调用。",
-		"data.reason":              "用于按稳定代码处理拒绝或允许原因。",
-		"data.message":             "可直接用于向用户展示当前授权结论。",
-		"data.action":              "对应请求中的 run 或 feature 动作。",
-		"data.billing_mode":        "决定客户端应关注时长还是点数余额。",
-		"data.balance_time":        "时长计费应用使用该值判断可用时长。",
-		"data.balance_points":      "点数计费应用使用该值判断可用点数。",
-		"data.is_permanent":        "为 true 时用户不因时长耗尽而失效。",
-		"data.is_unlimited_points": "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
-		"data.session_status":      "用于判断当前会话是否仍可继续使用。",
-		"data.feature_code":        "action 为 feature 时返回对应功能标识。",
-		"data.quantity":            "用于反映本次授权评估的调用数量。",
-		"data.server_time":         "客户端可用于校正与服务端的时间差。",
+		"data.allowed":                   "为 false 时客户端应阻止本次运行或功能调用。",
+		"data.reason":                    "用于按稳定代码处理拒绝或允许原因。",
+		"data.message":                   "可直接用于向用户展示当前授权结论。",
+		"data.action":                    "对应请求中的 run 或 feature 动作。",
+		"data.billing_mode":              "决定客户端应关注时长还是点数余额。",
+		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
+		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
+		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
+		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		"data.session_status":            "用于判断当前会话是否仍可继续使用。",
+		"data.feature_code":              "action 为 feature 时返回对应功能标识。",
+		"data.quantity":                  "用于反映本次授权评估的调用数量。",
+		"data.server_time":               "客户端可用于校正与服务端的时间差。",
 	}, "")
 }
 
 func addClientLicenseStatusResponseDescriptions(schema []gin.H) {
 	descriptions := map[string]string{
-		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.is_permanent": "是否拥有永久时长权益", "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
-		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.is_permanent": "是否拥有永久时长权益", "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
+		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.is_permanent": apiDocsPermanentEntitlementDescription, "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
+		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.is_permanent": apiDocsPermanentEntitlementDescription, "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
 		"data.device": "设备绑定与限制信息", "data.device.bind_enabled": "是否启用设备绑定", "data.device.device_id": "当前绑定设备标识", "data.device.unbind_quota": "剩余解绑额度", "data.device.unbind_count_today": "今日解绑次数", "data.device.max_unbinds_daily": "每日最多解绑次数", "data.device.last_unbind_at": "最近解绑时间", "data.device.allow_multi_instance": "是否允许多开", "data.device.allow_multi_device": "是否允许多设备", "data.device.max_instances": "最大同时运行实例数", "data.device.max_devices": "最大绑定设备数",
 		"data.unbind": "可用解绑方式与费用", "data.unbind.free_quota_available": "是否有免费解绑额度", "data.unbind.balance_available": "是否可用余额解绑", "data.unbind.card_available": "是否可用卡密解绑", "data.unbind.cost_time": "解绑消耗时长", "data.unbind.cost_points": "解绑消耗点数",
 		"data.session": "当前会话汇总", "data.session.current": "当前会话信息", "data.session.current.session_id": "当前会话标识", "data.session.current.device_id": "会话设备标识", "data.session.current.device_info": "会话设备描述", "data.session.current.ip": "会话 IP 地址", "data.session.current.status": "会话状态", "data.session.current.last_heartbeat_at": "最近心跳时间", "data.session.current.is_online": "当前是否在线", "data.session.online_count": "当前在线会话数", "data.session.heartbeat_interval": "建议心跳间隔（秒）", "data.server_time": "服务端当前 Unix 时间戳",
@@ -849,17 +876,17 @@ func addClientAccountCheckResponseDescriptions(schema []gin.H) {
 }
 
 func addClientAccountQueryResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.username": "查询到的用户名", "data.status": "当前账户状态", "data.is_permanent": "是否拥有永久时长权益"}
+	descriptions := map[string]string{"data.username": "查询到的用户名", "data.status": "当前账户状态", apiDocsDataIsPermanentPath: apiDocsPermanentEntitlementDescription}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
 func addClientCardCheckResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.exists": "卡密是否存在", "data.usable": "卡密当前是否可用", "data.reason": "预检原因代码", "data.status_text": "卡密状态说明", "data.next_action": "客户端下一步建议动作", "data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.usage_type": "卡密用途", "data.status": "卡密状态", "data.is_permanent": "是否为永久时长权益", "data.can_login": "是否可用于登录", "data.can_recharge": "是否可用于充值", "data.can_unbind": "是否可用于解绑", "data.bound_user": "是否已绑定用户"}
+	descriptions := map[string]string{"data.exists": "卡密是否存在", "data.usable": "卡密当前是否可用", "data.reason": "预检原因代码", "data.status_text": "卡密状态说明", "data.next_action": "客户端下一步建议动作", apiDocsDataCodePath: apiDocsMaskedCardCodeDescription, apiDocsDataTypePath: apiDocsCardTypeDescription, apiDocsDataUsageTypePath: apiDocsCardUsageTypeDescription, "data.status": "卡密状态", apiDocsDataIsPermanentPath: apiDocsPermanentTimeEntitlementDescription, "data.can_login": "是否可用于登录", apiDocsDataCanRechargePath: apiDocsRechargeAvailableDescription, "data.can_unbind": "是否可用于解绑", "data.bound_user": "是否已绑定用户"}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
 func addClientCardQueryResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{"data.code": "脱敏后的卡密", "data.type": "卡密类型", "data.status": "卡密当前状态", "data.is_permanent": "是否为永久时长权益"}
+	descriptions := map[string]string{apiDocsDataCodePath: apiDocsMaskedCardCodeDescription, apiDocsDataTypePath: apiDocsCardTypeDescription, "data.status": "卡密当前状态", apiDocsDataIsPermanentPath: apiDocsPermanentTimeEntitlementDescription}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
@@ -1003,13 +1030,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/recharge/preview": {
 		parameterHelp:        map[string]string{"cardCode": "填写待充值卡密；本接口只预估，不会消耗卡密。", "device_id": "可选当前设备标识，用于记录调用环境。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
-		responseDescriptions: map[string]string{"data.can_recharge": "卡密当前是否允许充值", "data.card_id": "充值卡记录标识", "data.code": "脱敏后的充值卡密", "data.usage_type": "卡密使用方式", "data.added_time": "预计新增时长", "data.added_points": "预计新增点数", "data.is_permanent": "是否会授予永久时长权益", "data.before_time": "充值前时长余额", "data.before_points": "充值前点数余额", "data.after_time": "充值后预计时长余额", "data.after_points": "充值后预计点数余额", "data.confirm_api": "实际充值接口路径"},
-		responseHelp:         map[string]string{"data.can_recharge": "为 true 时才可向 confirm_api 发起实际充值；预估不锁定卡密。", "data.card_id": "仅用于展示或审计，不应代替 cardCode 发起充值。", "data.code": "已脱敏，不能用于实际充值或再次查询。", "data.usage_type": "用于提示卡密是否一次性、可复用或受其他规则限制。", "data.added_time": "单位为秒；时长型卡密预计增加的授权时长。", "data.added_points": "点数型卡密预计增加的可用点数。", "data.is_permanent": "为 true 时确认充值后会授予永久时长权益，added_time 为 0。", "data.before_time": "实际充值前的当前时长余额快照。", "data.before_points": "实际充值前的当前点数余额快照。", "data.after_time": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.after_points": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.expires_at": "非空时表示卡密或预估结果的有效截止时间。", "data.confirm_api": "使用原 cardCode 调用该路径完成充值。"},
+		responseDescriptions: map[string]string{apiDocsDataCanRechargePath: "卡密当前是否允许充值", "data.card_id": "充值卡记录标识", apiDocsDataCodePath: "脱敏后的充值卡密", apiDocsDataUsageTypePath: "卡密使用方式", apiDocsDataAddedTimePath: "预计新增时长", apiDocsDataAddedPointsPath: "预计新增点数", apiDocsDataIsPermanentPath: "是否会授予永久时长权益", "data.before_time": "充值前时长余额", "data.before_points": "充值前点数余额", "data.after_time": "充值后预计时长余额", "data.after_points": "充值后预计点数余额", "data.confirm_api": "实际充值接口路径"},
+		responseHelp:         map[string]string{apiDocsDataCanRechargePath: "为 true 时才可向 confirm_api 发起实际充值；预估不锁定卡密。", "data.card_id": "仅用于展示或审计，不应代替 cardCode 发起充值。", apiDocsDataCodePath: "已脱敏，不能用于实际充值或再次查询。", apiDocsDataUsageTypePath: "用于提示卡密是否一次性、可复用或受其他规则限制。", apiDocsDataAddedTimePath: "单位为秒；时长型卡密预计增加的授权时长。", apiDocsDataAddedPointsPath: "点数型卡密预计增加的可用点数。", apiDocsDataIsPermanentPath: "为 true 时确认充值后会授予永久时长权益，added_time 为 0。", "data.before_time": "实际充值前的当前时长余额快照。", "data.before_points": "实际充值前的当前点数余额快照。", "data.after_time": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.after_points": "按当前状态计算的预估余额，实际执行以服务端结果为准。", "data.expires_at": "非空时表示卡密或预估结果的有效截止时间。", "data.confirm_api": "使用原 cardCode 调用该路径完成充值。"},
 	},
 	"/client/recharge": {
 		parameterHelp:        map[string]string{"cardCode": "填写待消费的充值卡密；成功后卡密会按其用途更新为已使用或扣减余额。", "device_id": "可选当前设备标识，用于记录充值来源。", "device_info": "可选设备描述，用于审计。", "client_version": "可选当前客户端版本，应用开启强制升级时会参与版本校验。"},
-		responseDescriptions: map[string]string{"data.added_time": "本次实际新增时长", "data.added_points": "本次实际新增点数", "data.balance_time": "充值后的时长余额", "data.balance_points": "充值后的点数余额", "data.is_permanent": "用户当前是否拥有永久时长权益"},
-		responseHelp:         map[string]string{"data.added_time": "单位为秒；为 0 表示本次充值未增加时长。", "data.added_points": "为 0 表示本次充值未增加点数。", "data.balance_time": "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", "data.is_permanent": "为 true 时用户不因时长耗尽而失效，客户端应覆盖本地权益状态。"},
+		responseDescriptions: map[string]string{apiDocsDataAddedTimePath: "本次实际新增时长", apiDocsDataAddedPointsPath: "本次实际新增点数", "data.balance_time": "充值后的时长余额", "data.balance_points": "充值后的点数余额", apiDocsDataIsPermanentPath: "用户当前是否拥有永久时长权益"},
+		responseHelp:         map[string]string{apiDocsDataAddedTimePath: "单位为秒；为 0 表示本次充值未增加时长。", apiDocsDataAddedPointsPath: "为 0 表示本次充值未增加点数。", "data.balance_time": "客户端应使用该值覆盖本地时长余额缓存。", "data.balance_points": "客户端应使用该值覆盖本地点数余额缓存。", apiDocsDataIsPermanentPath: "为 true 时用户不因时长耗尽而失效，客户端应覆盖本地权益状态。"},
 	},
 	"/client/deduct": {
 		parameterHelp:        map[string]string{"points": "填写本次要扣减的正整数点数，最小为 1。", "reason": "可选扣点原因，建议使用稳定业务标识，便于审计和对账。"},
@@ -1063,8 +1090,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/configs/:key": {
 		parameterHelp:        map[string]string{"key": "填写后台已启用的云配置键名；键不存在或未启用时返回不存在。"},
-		responseDescriptions: map[string]string{"data.key": "实际读取到的配置键名", "data.value": "按配置类型转换后的配置值", "data.type": "配置值类型", "data.version": "配置修订版本"},
-		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。", "data.type": "可能为 string、number、boolean 或 json，决定客户端如何消费 value。", "data.version": "配置每次更新会递增，可用于客户端缓存失效判断。"},
+		responseDescriptions: map[string]string{"data.key": "实际读取到的配置键名", "data.value": "按配置类型转换后的配置值", apiDocsDataTypePath: "配置值类型", "data.version": "配置修订版本"},
+		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。", apiDocsDataTypePath: "可能为 string、number、boolean 或 json，决定客户端如何消费 value。", "data.version": "配置每次更新会递增，可用于客户端缓存失效判断。"},
 	},
 	"/client/pushes": {
 		parameterHelp:        map[string]string{"type": "可选 notification、message 或 command，只返回该类型的当前用户可见推送。", "unread_only": "传 true、1、yes 或 on 时仅返回未读推送。", "page": "从 1 开始的页码；小于 1 时服务端会按 1 处理。", "page_size": "单页数量，范围 1 到 100；超出范围时服务端按默认 20 处理。"},
@@ -1123,8 +1150,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/shop/orders/:order_no": {
 		parameterHelp:        map[string]string{"order_no": "填写创建订单接口返回的商城订单号。"},
-		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", "notifications.delivery": "订单交付通知状态", "notifications.refund": "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": "卡密当前状态", "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": "卡密当前状态", "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
-		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "total_amount_minor": "支付与退款边界使用的规范整数金额。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "fulfillment_status": "paid 不等于已发货，必须等待 delivered/completed。", "notifications": "delivery 与 refund 分别表示最新一代交付/退款邮件任务，不混用 recovery。", "notifications.delivery": "订单交付通知的当前状态。", "notifications.refund": "订单退款结果通知的当前状态。", "notification_status": "兼容交付通知轮询；新客户端优先读取 notifications.delivery。", "card": "只在有效订单 Token、履约成功且卡密已关联时出现；响应禁止缓存。", "card.id": "卡密标识，仅在有效授权后返回。", "card.code": "卡密内容，仅在有效授权且履约成功后返回。", "card.usage_type": "卡密使用类型。", "card.type": "卡密权益类型。", "card.time_value": "时长权益秒数。", "card.points_value": "点数权益数量。", "card.is_permanent": "是否为永久权益。", "card.is_unlimited_points": "是否为无限点数权益。", "card.unbind_quota": "换绑权益次数。", "card.status": "卡密当前状态。", "card.expires_at": "卡密过期时间。", "card_code": "兼容旧客户端的卡密内容字段，仅在有效授权且履约成功后返回。", "card_status": "兼容旧客户端的卡密状态字段。", "card_expires_at": "兼容旧客户端的卡密过期时间字段。", "card_usage_type": "兼容旧客户端的卡密使用类型字段。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
+		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", apiDocsOrderNotificationDeliveryPath: "订单交付通知状态", apiDocsOrderNotificationRefundPath: "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": "卡密当前状态", "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": "卡密当前状态", "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
+		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "total_amount_minor": "支付与退款边界使用的规范整数金额。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "fulfillment_status": "paid 不等于已发货，必须等待 delivered/completed。", "notifications": "delivery 与 refund 分别表示最新一代交付/退款邮件任务，不混用 recovery。", apiDocsOrderNotificationDeliveryPath: "订单交付通知的当前状态。", apiDocsOrderNotificationRefundPath: "订单退款结果通知的当前状态。", "notification_status": "兼容交付通知轮询；新客户端优先读取 notifications.delivery。", "card": "只在有效订单 Token、履约成功且卡密已关联时出现；响应禁止缓存。", "card.id": "卡密标识，仅在有效授权后返回。", "card.code": "卡密内容，仅在有效授权且履约成功后返回。", "card.usage_type": "卡密使用类型。", "card.type": "卡密权益类型。", "card.time_value": "时长权益秒数。", "card.points_value": "点数权益数量。", "card.is_permanent": "是否为永久权益。", "card.is_unlimited_points": "是否为无限点数权益。", "card.unbind_quota": "换绑权益次数。", "card.status": "卡密当前状态。", "card.expires_at": "卡密过期时间。", "card_code": "兼容旧客户端的卡密内容字段，仅在有效授权且履约成功后返回。", "card_status": "兼容旧客户端的卡密状态字段。", "card_expires_at": "兼容旧客户端的卡密过期时间字段。", "card_usage_type": "兼容旧客户端的卡密使用类型字段。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
 		responseDescriptions: map[string]string{"items": "符合筛选条件的云配置项", apiDocsCloudConfigItemsKeyPath: "配置键名", "items.value": "配置原始值", apiDocsItemsTypePath: "配置值类型", "items.version": "配置修订版本", apiDocsItemsStatusPath: "配置启用状态"},
@@ -1170,16 +1197,16 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp: map[string]string{"success": "为 true 表示目录扫描及索引同步已完成。", "synced_at": "本次同步完成的服务端时间。", "files_added": "扫描后新增的索引记录数。", "files_removed": "扫描后移除的失效索引记录数。"},
 	},
 	"/api/v1/market/products": {
-		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", "items.time_value": "购买后增加时长", "items.points_value": "购买后增加点数", "items.is_permanent": "是否为永久时长权益", "items.card_usage_type": "生成卡密用途", "items.unbind_quota": "换绑卡可用次数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
-		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", "items.time_value": "时长权益数值；永久商品固定为 0。", "items.points_value": "点数权益数值。", "items.is_permanent": "仅 time 商品可为 true；为 true 表示永久时长权益。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
+		responseDescriptions: map[string]string{"items": "商品管理列表", "items.original_price": "商品原价", apiDocsItemsTimeValuePath: "购买后增加时长", apiDocsItemsPointsValuePath: "购买后增加点数", apiDocsItemsIsPermanentPath: apiDocsPermanentTimeEntitlementDescription, "items.card_usage_type": "生成卡密用途", "items.unbind_quota": "换绑卡可用次数", "items.stock": "可售库存", "items.sold": "累计销量", "items.limit_per_user": "单用户限购数"},
+		responseHelp:         map[string]string{"total": "符合应用、状态、类型和关键字筛选的商品总数。", "items": "后台商品列表；公开商城仅展示 active 且可售商品。", apiDocsItemsTypePath: "time、points 或 combo，决定支付成功后的权益发放方式。", "items.price": "当前后台销售价，单位由应用货币设置决定。", "items.original_price": "用于展示划线价，不参与最终支付结算。", apiDocsItemsTimeValuePath: "时长权益数值；永久商品固定为 0。", apiDocsItemsPointsValuePath: "点数权益数值。", apiDocsItemsIsPermanentPath: "仅 time 商品可为 true；为 true 表示永久时长权益。", "items.stock": "-1 表示无限库存；0 表示已售罄或不可继续下单。", "items.sold": "累计完成销售数量，用于运营统计。", "items.limit_per_user": "0 表示不限购；正数限制同一用户的累计购买数量。"},
 	},
 	"/api/v1/market/orders": {
-		responseDescriptions: map[string]string{"items": "销售订单列表", "items.unit_price": "订单商品单价", "items.total_amount": "订单实付金额", "items.discount_amount": "订单优惠金额", "items.is_permanent": "订单权益快照是否为永久时长", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", "items.completed_at": "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", "items.source": "订单来源", "items.admin_remark": "管理员备注", "items.is_shop_order": "是否为受控商城订单", "items.fulfillment": "商城卡密发货状态", "items.fulfillment.status": "发货任务状态", "items.fulfillment.review_reason": "需要人工复核的原因", "items.fulfillment.card_id": "已发放的卡密记录 ID", "items.fulfillment.delivered_at": "卡密发放完成时间", "items.receipt": "商城付款收据状态", "items.receipt.status": "付款收据当前状态", "items.notifications": "商城订单通知投递状态", "items.notifications.delivery": "发货通知投递状态", "items.notifications.refund": "退款通知投递状态"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", "items.unit_price": "下单时采用的商品单价，后续商品调价不会回写历史订单。", "items.total_amount": "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", "items.is_permanent": "为 true 时为永久时长商品的下单快照，展示层应优先显示永久。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", apiDocsItemsStatusPath: "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", "items.completed_at": "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", "items.source": "标识订单来自公开商城、管理端或其他业务来源。", "items.admin_remark": "仅供管理人员内部备注，不会下发给购买用户。", "items.is_shop_order": "为 true 时可使用商城专用的收据、发货和通知运营操作。", "items.fulfillment": "仅商城订单提供；普通订单不返回此字段。", "items.fulfillment.status": "pending、processing、delivered、failed 或 manual_review。", "items.fulfillment.review_reason": "仅人工复核时返回，不包含卡密或购买凭据。", "items.fulfillment.card_id": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。", "items.fulfillment.delivered_at": "服务端确认卡密已发放的时间。", "items.receipt": "仅商城订单提供，表示付款证据的本地处理状态。", "items.receipt.status": "pending、verified、rejected 或 manual_review。", "items.notifications": "以 delivery 和 refund 为键，值为最近一次通知投递状态。", "items.notifications.delivery": "订单发货完成通知的投递状态。", "items.notifications.refund": "退款成功或失败通知的投递状态。"},
+		responseDescriptions: map[string]string{"items": "销售订单列表", apiDocsItemsUnitPricePath: "订单商品单价", apiDocsItemsTotalAmountPath: "订单实付金额", "items.discount_amount": "订单优惠金额", apiDocsItemsIsPermanentPath: "订单权益快照是否为永久时长", "items.payment_no": "三方支付流水号", "items.delivered_at": "发货时间", apiDocsItemsCompletedAtPath: "完成时间", "items.refunded_at": "退款时间", "items.cancelled_at": "取消时间", apiDocsItemsSourcePath: "订单来源", apiDocsItemsAdminRemarkPath: "管理员备注", "items.is_shop_order": "是否为受控商城订单", "items.fulfillment": "商城卡密发货状态", "items.fulfillment.status": "发货任务状态", "items.fulfillment.review_reason": "需要人工复核的原因", "items.fulfillment.card_id": "已发放的卡密记录 ID", "items.fulfillment.delivered_at": "卡密发放完成时间", "items.receipt": "商城付款收据状态", "items.receipt.status": "付款收据当前状态", "items.notifications": "商城订单通知投递状态", "items.notifications.delivery": "发货通知投递状态", "items.notifications.refund": "退款通知投递状态"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的订单总数。", "items": "用于订单管理列表；金额、状态和时间均以服务端为准。", apiDocsItemsUnitPricePath: "下单时采用的商品单价，后续商品调价不会回写历史订单。", apiDocsItemsTotalAmountPath: "订单最终应收或已收金额，不应由前端重新计算。", "items.discount_amount": "促销、优惠券等带来的减免金额。", apiDocsItemsIsPermanentPath: "为 true 时为永久时长商品的下单快照，展示层应优先显示永久。", "items.payment_no": "支付渠道返回的流水号，用于对账和问题排查。", apiDocsItemsStatusPath: "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。", "items.delivered_at": "订单权益或商品已发放的服务端时间。", apiDocsItemsCompletedAtPath: "订单完成闭环的服务端时间。", "items.refunded_at": "退款成功的服务端时间。", "items.cancelled_at": "订单取消的服务端时间。", apiDocsItemsSourcePath: "标识订单来自公开商城、管理端或其他业务来源。", apiDocsItemsAdminRemarkPath: "仅供管理人员内部备注，不会下发给购买用户。", "items.is_shop_order": "为 true 时可使用商城专用的收据、发货和通知运营操作。", "items.fulfillment": "仅商城订单提供；普通订单不返回此字段。", "items.fulfillment.status": "pending、processing、delivered、failed 或 manual_review。", "items.fulfillment.review_reason": "仅人工复核时返回，不包含卡密或购买凭据。", "items.fulfillment.card_id": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。", "items.fulfillment.delivered_at": "服务端确认卡密已发放的时间。", "items.receipt": "仅商城订单提供，表示付款证据的本地处理状态。", "items.receipt.status": "pending、verified、rejected 或 manual_review。", "items.notifications": "以 delivery 和 refund 为键，值为最近一次通知投递状态。", "items.notifications.delivery": "订单发货完成通知的投递状态。", "items.notifications.refund": "退款成功或失败通知的投递状态。"},
 	},
-	"/api/v1/market/orders/:id": {
-		responseDescriptions: map[string]string{"is_shop_order": "是否为受控商城订单", "fulfillment": "商城卡密发货状态", "fulfillment.status": "发货任务状态", "fulfillment.review_reason": "需要人工复核的原因", "fulfillment.card_id": "已发放的卡密记录 ID", "fulfillment.delivered_at": "卡密发放完成时间", "receipt": "商城付款收据状态", "receipt.status": "付款收据当前状态", "notifications": "商城订单通知投递状态", "notifications.delivery": "发货通知投递状态", "notifications.refund": "退款通知投递状态"},
-		responseHelp:         map[string]string{"is_shop_order": "为 true 时可使用商城专用的收据、发货和通知运营操作。", "fulfillment": "仅商城订单提供；普通订单不返回此字段。", "fulfillment.status": "pending、processing、delivered、failed 或 manual_review。", "fulfillment.review_reason": "仅人工复核时返回，不包含卡密或购买凭据。", "fulfillment.card_id": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。", "fulfillment.delivered_at": "服务端确认卡密已发放的时间。", "receipt": "仅商城订单提供，表示付款证据的本地处理状态。", "receipt.status": "pending、verified、rejected 或 manual_review。", "notifications": "以 delivery 和 refund 为键，值为最近一次通知投递状态。", "notifications.delivery": "订单发货完成通知的投递状态。", "notifications.refund": "退款成功或失败通知的投递状态。"},
+	apiDocsMarketOrderDetailPath: {
+		responseDescriptions: map[string]string{"is_shop_order": "是否为受控商城订单", "fulfillment": "商城卡密发货状态", "fulfillment.status": "发货任务状态", "fulfillment.review_reason": "需要人工复核的原因", "fulfillment.card_id": "已发放的卡密记录 ID", "fulfillment.delivered_at": "卡密发放完成时间", "receipt": "商城付款收据状态", "receipt.status": "付款收据当前状态", "notifications": "商城订单通知投递状态", apiDocsOrderNotificationDeliveryPath: "发货通知投递状态", apiDocsOrderNotificationRefundPath: "退款通知投递状态"},
+		responseHelp:         map[string]string{"is_shop_order": "为 true 时可使用商城专用的收据、发货和通知运营操作。", "fulfillment": "仅商城订单提供；普通订单不返回此字段。", "fulfillment.status": "pending、processing、delivered、failed 或 manual_review。", "fulfillment.review_reason": "仅人工复核时返回，不包含卡密或购买凭据。", "fulfillment.card_id": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。", "fulfillment.delivered_at": "服务端确认卡密已发放的时间。", "receipt": "仅商城订单提供，表示付款证据的本地处理状态。", "receipt.status": "pending、verified、rejected 或 manual_review。", "notifications": "以 delivery 和 refund 为键，值为最近一次通知投递状态。", apiDocsOrderNotificationDeliveryPath: "订单发货完成通知的投递状态。", apiDocsOrderNotificationRefundPath: "退款成功或失败通知的投递状态。"},
 	},
 	"/api/v1/market/orders/:id/receipt/reconcile": {
 		responseDescriptions: map[string]string{"result": "支付渠道核对结果", "result.order_no": "核对的订单号", "result.local_status": "核对前本地订单状态"},
@@ -1233,8 +1260,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:  map[string]string{"old_balance": "充值写入前的代理余额。", "amount": "本次成功入账金额。", "new_balance": "充值后的代理余额，应等于 old_balance 加 amount。"},
 	},
 	"/api/v1/agents/supply": {
-		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.card_usage_type": "冻结的卡密用途", "items.unbind_quota": "冻结的换绑次数", "items.snapshot_status": "制卡快照状态", "items.snapshot_source": "制卡快照来源", "items.quantity": "供货数量", "items.unit_price": "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", "items.completed_at": "完成时间", "items.admin_remark": "管理员备注"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", "items.unit_price": "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", apiDocsItemsStatusPath: "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", "items.completed_at": "供货完成并生成卡密的服务端时间。", "items.admin_remark": "仅供内部处理备注，不会提供给代理端。"},
+		responseDescriptions: map[string]string{"items": "代理供货订单列表", apiDocsItemsOrderNoPath: "供货订单号", "items.card_usage_type": "冻结的卡密用途", "items.unbind_quota": "冻结的换绑次数", "items.snapshot_status": "制卡快照状态", "items.snapshot_source": "制卡快照来源", "items.quantity": "供货数量", apiDocsItemsUnitPricePath: "供货单价", "items.total_price": "供货总价", "items.cards": "本次生成或交付的卡密", apiDocsItemsCompletedAtPath: "完成时间", apiDocsItemsAdminRemarkPath: "管理员备注"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的供货订单总数。", "items": "用于供货管理列表；卡密内容仅应向具备权限的管理人员展示。", apiDocsItemsOrderNoPath: "供货业务的稳定编号，可用于与代理流水和审计记录关联。", "items.quantity": "本次请求或订单中的卡密数量。", apiDocsItemsUnitPricePath: "代理实际结算单价，不一定等于公开商品售价。", "items.total_price": "本订单向代理扣除或结算的总金额。", apiDocsItemsStatusPath: "pending、processing、completed 或 failed，决定是否允许重试、删除或查看卡密。", "items.cards": "completed 后返回的卡密集合；属于敏感信息，不应写入前端长期日志。", apiDocsItemsCompletedAtPath: "供货完成并生成卡密的服务端时间。", apiDocsItemsAdminRemarkPath: "仅供内部处理备注，不会提供给代理端。"},
 	},
 	"/api/v1/agents/supply/:id/snapshot": {
 		responseDescriptions: map[string]string{"id": "供货订单标识", "order_no": "供货订单号", "snapshot_status": "制卡快照状态", "snapshot_source": "制卡快照来源"},
@@ -1257,8 +1284,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合筛选条件的客户端错误日志总数。", "items": "来自客户端主动上报，用于排查问题，不等同于服务端异常。", "items.level": "debug、info、warn、error 或 fatal，决定告警和排查优先级。", "items.error_code": "客户端内部稳定错误码，可用于聚合同类问题。", "items.stack": "原始异常堆栈，内容可能很长且应避免直接暴露给终端用户。", "items.file_name": "出错脚本或文件名。", "items.line_no": "从 1 开始的报错行号。", "items.column_no": "从 1 开始的报错列号。", "items.extra_data": "客户端附带的 JSON 或文本上下文，应按敏感数据策略查看。"},
 	},
 	"/api/v1/logs/activation": {
-		responseDescriptions: map[string]string{"items": "卡密激活日志", "items.card_id": "卡密标识", "items.card_code": "已使用卡密", "items.card_type": "卡密类型", "items.time_value": "本次增加时长", "items.points_value": "本次增加点数", "items.before_time": "激活前时长", "items.after_time": "激活后时长", "items.before_points": "激活前点数", "items.after_points": "激活后点数", "items.source": "激活来源"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的激活日志总数。", "items": "记录卡密实际生效并写入用户权益的一次操作。", "items.card_code": "已激活卡密，属于敏感信息，展示时应遵循审计权限。", "items.time_value": "本次因激活增加的时长权益。", "items.points_value": "本次因激活增加的点数权益。", "items.before_time": "写入激活前的用户时长余额。", "items.after_time": "写入激活后的用户时长余额。", "items.before_points": "写入激活前的用户点数余额。", "items.after_points": "写入激活后的用户点数余额。", "items.source": "client、admin 或 agent 等来源，说明由哪个业务流程触发。"},
+		responseDescriptions: map[string]string{"items": "卡密激活日志", "items.card_id": "卡密标识", "items.card_code": "已使用卡密", "items.card_type": "卡密类型", apiDocsItemsTimeValuePath: "本次增加时长", apiDocsItemsPointsValuePath: "本次增加点数", "items.before_time": "激活前时长", "items.after_time": "激活后时长", "items.before_points": "激活前点数", "items.after_points": "激活后点数", "items.source": "激活来源"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的激活日志总数。", "items": "记录卡密实际生效并写入用户权益的一次操作。", "items.card_code": "已激活卡密，属于敏感信息，展示时应遵循审计权限。", apiDocsItemsTimeValuePath: "本次因激活增加的时长权益。", apiDocsItemsPointsValuePath: "本次因激活增加的点数权益。", "items.before_time": "写入激活前的用户时长余额。", "items.after_time": "写入激活后的用户时长余额。", "items.before_points": "写入激活前的用户点数余额。", "items.after_points": "写入激活后的用户点数余额。", "items.source": "client、admin 或 agent 等来源，说明由哪个业务流程触发。"},
 	},
 	"/api/v1/logs/balance": {
 		responseDescriptions: map[string]string{"items": "用户余额变动日志", "items.time_change": "时长变动", "items.points_change": "点数变动", "items.money_change": "金额变动", "items.before_time": "变动前时长", "items.after_time": "变动后时长", "items.before_points": "变动前点数", "items.after_points": "变动后点数", "items.before_money": "变动前金额", "items.after_money": "变动后金额", "items.related_type": "关联业务类型", "items.related_id": "关联业务标识"},
@@ -1314,8 +1341,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"count": "等于 records 中实际返回的条数。", "limit": "固定为 10000；筛选结果超过此值时不会返回更多记录。", "truncated": "为 true 时仍有匹配记录未包含在本次导出中。", "records": "卡密字段已经脱敏，可直接用于 CSV 审计但不能用于充值或登录。", "records.card_code": "该值保留稳定前后缀，不能恢复或使用原始卡密。", "records.agent_name": "用于按代理商核查卡密发放记录。", "records.product_name": "用于识别该卡密对应的商品。", "records.fetch_time": "采用服务端格式化后的提取时间。", "records.status": "用于区分未使用、已使用或已过期记录。", "records.use_user": "未使用时为空字符串。"},
 	},
 	"/api/v1/compensations": {
-		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", "items.time_value": "补偿时长", "items.points_value": "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", "items.time_value": "本次补偿的时长权益，实际单位由应用计费规则定义。", "items.points_value": "本次补偿的点数权益。", apiDocsItemsStatusPath: "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
+		responseDescriptions: map[string]string{"items": "用户补偿记录", "items.record_id": "补偿记录标识", apiDocsItemsTimeValuePath: "补偿时长", apiDocsItemsPointsValuePath: "补偿点数", "items.processed_at": "处理时间", "items.operator_id": "处理人标识", "items.operator_name": "处理人名称"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的补偿记录总数。", "items": "pending 记录尚未影响用户余额，只有批准后才会写入权益。", apiDocsItemsTimeValuePath: "本次补偿的时长权益，实际单位由应用计费规则定义。", apiDocsItemsPointsValuePath: "本次补偿的点数权益。", apiDocsItemsStatusPath: "pending 可批准或拒绝；approved 已执行且不应重复批准。", "items.processed_at": "审批或拒绝完成的服务端时间。", "items.operator_id": "执行审批操作的后台账户标识。", "items.operator_name": "执行审批操作的后台账户显示名。"},
 	},
 	"/api/v1/sales": {
 		responseDescriptions: map[string]string{"items": "销售流水", "items.order_type": "订单类型", "items.amount": "销售金额", "items.cost": "成本金额", "items.profit": "利润金额", "items.commission_rate": "佣金率", "items.commission": "佣金金额", "items.payment_channel": "支付渠道", "items.buyer_type": "购买方类型", "items.buyer_id": "购买方标识", "items.buyer_name": "购买方名称"},
@@ -2591,7 +2618,7 @@ func BuildApiDocs() gin.H {
 			"endpoints": []gin.H{
 				endpoint("GET", "/api/v1/market/products", "获取商品列表", "按应用、状态、商品类型和关键字检索商品", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, typeQueryParam, keywordQueryParam, pagingQueryParams), `{"total":1,"items":[{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}]}`),
 				endpoint("GET", "/api/v1/market/products/stats", "获取商品统计", "返回商品总数、启用数、停用数和售罄数", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":12,"active":8,"inactive":2,"soldout":2}`),
-				endpoint("GET", "/api/v1/market/products/:id", "获取单个商品", "根据商品 ID 获取商品详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
+				endpoint("GET", apiDocsMarketProductDetailPath, "获取单个商品", "根据商品 ID 获取商品详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"prod_001","app_id":"app_001","name":"月卡","description":"30 天时长商品","type":"time","price":30,"original_price":45,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"stock":-1,"sold":18,"status":"active","sort_order":10,"limit_per_user":1,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:00:00Z"}`),
 				endpoint("POST", "/api/v1/market/products", "创建商品", "创建销售商品，未传 status 时默认 active，stock=0 时会按无限库存处理为 -1", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "name", "type": "string", "required": true, "desc": "商品名称"},
@@ -2630,7 +2657,7 @@ func BuildApiDocs() gin.H {
 				endpoint("PUT", "/api/v1/market/products/:id/status", "更新商品状态", "仅更新商品状态字段", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "status", "type": "string", "required": true, "desc": "目标状态，支持 active/inactive/soldout"},
 				}), apiDocsStatusUpdateSuccessResponse),
-				endpoint("DELETE", "/api/v1/market/products/:id", "删除商品", "删除指定商品", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
+				endpoint("DELETE", apiDocsMarketProductDetailPath, "删除商品", "删除指定商品", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{
@@ -2640,7 +2667,7 @@ func BuildApiDocs() gin.H {
 			"endpoints": []gin.H{
 				endpoint("GET", "/api/v1/market/orders", "获取订单列表", "按应用、状态、支付方式、关键字和日期范围检索订单", true, mergeParams(adminAuthHeader, appIDQueryParam, statusQueryParam, paymentMethodQueryParam, keywordQueryParam, dateRangeQueryParams, pagingQueryParams), `{"total":1,"items":[{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"delivered","paid_at":"2026-04-21T10:05:00Z","delivered_at":"2026-04-21T10:06:00Z","completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"shop","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:06:00Z","is_shop_order":true,"fulfillment":{"status":"delivered","review_reason":"","card_id":"card_001","delivered_at":"2026-04-21 10:06:00"},"receipt":{"status":"verified"},"notifications":{"delivery":"sent"}}]}`),
 				endpoint("GET", "/api/v1/market/orders/stats", "获取订单统计", "返回订单状态分布以及累计/今日金额统计", true, mergeParams(adminAuthHeader, appIDQueryParam), `{"total":32,"pending":4,"paid":6,"completed":18,"refunded":2,"cancelled":2,"total_amount":12880,"today_amount":880,"today_count":6}`),
-				endpoint("GET", "/api/v1/market/orders/:id", "获取单个订单", "根据订单 ID 获取订单详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"delivered","paid_at":"2026-04-21T10:05:00Z","delivered_at":"2026-04-21T10:06:00Z","completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"shop","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:06:00Z","is_shop_order":true,"fulfillment":{"status":"delivered","review_reason":"","card_id":"card_001","delivered_at":"2026-04-21 10:06:00"},"receipt":{"status":"verified"},"notifications":{"delivery":"sent"}}`),
+				endpoint("GET", apiDocsMarketOrderDetailPath, "获取单个订单", "根据订单 ID 获取订单详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"order_001","app_id":"app_001","order_no":"ORD202604211000000001","user_id":"user_001","username":"alice","product_id":"prod_001","product_name":"月卡","product_type":"time","time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"quantity":1,"unit_price":30,"total_amount":30,"discount_amount":0,"payment_method":"wechat","payment_no":"wx_001","status":"delivered","paid_at":"2026-04-21T10:05:00Z","delivered_at":"2026-04-21T10:06:00Z","completed_at":null,"refunded_at":null,"cancelled_at":null,"source":"shop","ip":"127.0.0.1","remark":"","admin_remark":"","agent_id":null,"created_at":"2026-04-21T10:00:00Z","updated_at":"2026-04-21T10:06:00Z","is_shop_order":true,"fulfillment":{"status":"delivered","review_reason":"","card_id":"card_001","delivered_at":"2026-04-21 10:06:00"},"receipt":{"status":"verified"},"notifications":{"delivery":"sent"}}`),
 				endpoint("POST", "/api/v1/market/orders", "创建订单", "管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "app_id", "type": "string", "required": true, "desc": "归属应用 ID"},
 					{"name": "user_id", "type": "string", "required": false, "desc": "关联用户 ID"},
@@ -2685,7 +2712,7 @@ func BuildApiDocs() gin.H {
 				endpoint("POST", "/api/v1/market/orders/:id/notifications/resend", "重发商城订单通知", "为已交付或退款终态订单创建新的邮件投递代；不支持重发找回验证码", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
 					{"name": "event_type", "type": "string", "required": true, "desc": "order.delivered、order.refunded 或 order.refund_failed"},
 				}), `{"delivery":{"event_type":"order.delivered","status":"pending"}}`),
-				endpoint("DELETE", "/api/v1/market/orders/:id", "删除订单", "仅允许删除待支付或已取消的订单", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
+				endpoint("DELETE", apiDocsMarketOrderDetailPath, "删除订单", "仅允许删除待支付或已取消的订单", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
 		},
 		{

@@ -52,6 +52,7 @@ const (
 	migrationAlterOrders                 = "alter table orders"
 	migrationAlterSupplyOrders           = "alter table supply_orders"
 	migrationAlterCards                  = "alter table cards"
+	migrationAddColumnPrefix             = "add column "
 	migrationAddCardUsageType            = "add column card_usage_type"
 	migrationAddUnbindQuota              = "add column unbind_quota"
 	migrationAddPermanent                = "add column is_permanent"
@@ -645,7 +646,7 @@ func hasMigration31OrderColumn(db *gorm.DB, statement string) bool {
 		"payment_init_attempts", "payment_next_check_at", "payment_claim_token",
 		"payment_claimed_at", "payment_claim_expires_at", "payment_init_error", "lifecycle_fence",
 	} {
-		if strings.Contains(statement, "add column "+column) {
+		if strings.Contains(statement, migrationAddColumnPrefix+column) {
 			return db.Migrator().HasColumn(&models.Order{}, column)
 		}
 	}
@@ -657,7 +658,7 @@ func hasMigration31RefundColumn(db *gorm.DB, statement string) bool {
 		"currency", "refund_amount_minor", "shop_order_key", "claim_token",
 		"claimed_at", "claim_expires_at", "lifecycle_fence",
 	} {
-		if strings.Contains(statement, "add column "+column) {
+		if strings.Contains(statement, migrationAddColumnPrefix+column) {
 			return db.Migrator().HasColumn(&models.Refund{}, column)
 		}
 	}
@@ -666,7 +667,7 @@ func hasMigration31RefundColumn(db *gorm.DB, statement string) bool {
 
 func hasMigration31AppColumn(db *gorm.DB, statement string) bool {
 	for _, column := range []string{"lifecycle_state", "lifecycle_fence", "lifecycle_claim_token", "lifecycle_claimed_at", "lifecycle_claim_expires_at"} {
-		if strings.Contains(statement, "add column "+column) {
+		if strings.Contains(statement, migrationAddColumnPrefix+column) {
 			return db.Migrator().HasColumn(&models.App{}, column)
 		}
 	}
@@ -675,7 +676,7 @@ func hasMigration31AppColumn(db *gorm.DB, statement string) bool {
 
 func hasMigration31CardColumn(db *gorm.DB, statement string) bool {
 	for _, column := range []string{"source_fulfillment_id", "source"} {
-		if strings.Contains(statement, "add column "+column) {
+		if strings.Contains(statement, migrationAddColumnPrefix+column) {
 			return db.Migrator().HasColumn(&models.Card{}, column)
 		}
 	}
