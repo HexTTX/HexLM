@@ -59,7 +59,6 @@
     >
       <template #filters>
         <Label id="order-status-filter-label" for="order-status-filter" class="sr-only">筛选订单状态</Label>
-        <!-- NOSONAR: the associated SelectTrigger has order-status-filter and is labelled above. -->
         <Select id="order-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as OrderStatusFilter">
           <SelectTrigger
             id="order-status-filter-trigger"
@@ -87,8 +86,9 @@
           :disabled="!appStore.currentAppId"
           @update:model-value="value => statusFilter = value as OrderStatusFilter"
         />
-        <Label id="order-additional-status-filter-label" for="order-additional-status-filter-trigger" class="sr-only">更多订单状态</Label>
+        <Label id="order-additional-status-filter-label" for="order-additional-status-filter" class="sr-only">更多订单状态</Label>
         <Select
+          id="order-additional-status-filter"
           data-testid="order-additional-status-filter"
           :model-value="additionalStatusFilter"
           :disabled="!appStore.currentAppId"

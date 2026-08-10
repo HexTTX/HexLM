@@ -22,6 +22,7 @@ type SupplyOrderListResponse struct {
 }
 
 const supplyOrderQuantityValidationError = "供货数量必须在 1 到 1000 之间"
+const supplyOrderSnapshotInvalidError = "订单权益快照无效，请先修复或取消订单"
 
 // GetSupplyOrders 获取供货订单列表
 func GetSupplyOrders(c *gin.Context) {
@@ -287,7 +288,7 @@ func validateProcessSupplyOrder(c *gin.Context, order *models.SupplyOrder) bool 
 		return false
 	}
 	if err := services.ValidateProductCardContract(services.ProductCardContractFromSupplyOrder(order)); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotInvalidError})
 		return false
 	}
 	if err := services.ValidateSupplyOrderQuantity(order.Quantity); err != nil {
@@ -319,7 +320,7 @@ func writeProcessSupplyOrderError(c *gin.Context, err error) {
 		return
 	}
 	if errors.Is(err, services.ErrSupplyOrderSnapshotNotReady) || isProductCardContractError(err) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotInvalidError})
 		return
 	}
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
@@ -476,7 +477,7 @@ func RetrySupplyOrder(c *gin.Context) {
 			return
 		}
 		if isProductCardContractError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": supplyOrderSnapshotInvalidError})
 			return
 		}
 		kit.Logger.Error("重试供货订单失败", zap.Error(err))

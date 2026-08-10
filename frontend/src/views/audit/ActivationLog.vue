@@ -293,10 +293,9 @@ onMounted(() => {
             </div>
             <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto">
                 <label id="activation-source-filter-label" for="activation-source-filter" class="sr-only">筛选激活来源</label>
-                <!-- NOSONAR: the associated SelectTrigger has activation-source-filter and is labelled above. -->
-                <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
+                <Select id="activation-source-filter" :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
-                        id="activation-source-filter"
+                        id="activation-source-filter-trigger"
                         data-testid="activation-source-filter-select"
                         class="app-control-panel h-9 w-24 shrink-0 border-muted/70 px-3 text-xs shadow-none hover:border-primary/30 hover:bg-muted/40 sm:w-20 xl:hidden"
                         aria-labelledby="activation-source-filter-label"
@@ -320,8 +319,9 @@ onMounted(() => {
                     :disabled="!appStore.currentAppId"
                     @update:model-value="value => sourceFilter = value"
                 />
-                <label id="activation-additional-source-filter-label" for="activation-additional-source-filter-trigger" class="sr-only">更多激活来源</label>
+                <label id="activation-additional-source-filter-label" for="activation-additional-source-filter" class="sr-only">更多激活来源</label>
                 <Select
+                    id="activation-additional-source-filter"
                     data-testid="activation-additional-source-filter"
                     :model-value="additionalSourceFilter"
                     :disabled="!appStore.currentAppId"

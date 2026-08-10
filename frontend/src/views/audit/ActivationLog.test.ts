@@ -235,6 +235,7 @@ describe('ActivationLog', () => {
     expect(searchInput(wrapper).classes()).toContain('app-control-panel')
     expect(wrapper.find('#activation-source-filter').exists()).toBe(true)
     expect(wrapper.get('label[for="activation-source-filter"]').text()).toBe('筛选激活来源')
+    expect(wrapper.get('[data-testid="activation-source-filter-select"]').attributes('id')).toBe('activation-source-filter-trigger')
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').attributes('aria-labelledby')).toBe('activation-source-filter-label')
     expect(wrapper.get('[data-testid="activation-source-filter-select"]').classes()).toContain('app-control-panel')
     expect(wrapper.get('[data-testid="activation-log-page"]').classes()).toEqual(expect.arrayContaining(['overflow-hidden', 'p-3', 'md:p-4']))
@@ -308,6 +309,8 @@ describe('ActivationLog', () => {
     expect(wrapper.get('[data-testid="activation-source-filter-content"]').classes()).toContain('min-w-32')
     expect(wrapper.get('[data-testid="activation-source-filter-option-payment_callback"]').classes()).toContain('whitespace-nowrap')
     const additionalSourceFilter = wrapper.get('[data-testid="activation-additional-source-filter"]')
+    expect(additionalSourceFilter.attributes('id')).toBe('activation-additional-source-filter')
+    expect(wrapper.get('label[for="activation-additional-source-filter"]').text()).toBe('更多激活来源')
     expect(additionalSourceFilter.text()).toContain('支付回调')
     expect(additionalSourceFilter.text()).toContain('卡密激活')
     expect(wrapper.get('[data-testid="activation-additional-source-filter-trigger"]').classes()).toEqual(expect.arrayContaining([

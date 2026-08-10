@@ -128,8 +128,14 @@ const apiDocsDataCanRechargePath = "data.can_recharge"
 const apiDocsDataCodePath = "data.code"
 const apiDocsDataIsPermanentPath = "data.is_permanent"
 const apiDocsDataIsUnlimitedPointsPath = "data.is_unlimited_points"
+const apiDocsDataKeyPath = "data.key"
 const apiDocsDataTypePath = "data.type"
 const apiDocsDataUsageTypePath = "data.usage_type"
+const apiDocsDataValuePath = "data.value"
+const apiDocsItemsAfterPointsPath = "items.after_points"
+const apiDocsItemsAfterTimePath = "items.after_time"
+const apiDocsItemsBeforePointsPath = "items.before_points"
+const apiDocsItemsBeforeTimePath = "items.before_time"
 const apiDocsItemsTypePath = "items.type"
 const apiDocsItemsStatusPath = "items.status"
 const apiDocsItemsConfigPath = "items.config"
@@ -160,6 +166,9 @@ const apiDocsItemsTotalAmountPath = "items.total_amount"
 const apiDocsItemsUnitPricePath = "items.unit_price"
 const apiDocsMarketOrderDetailPath = "/api/v1/market/orders/:id"
 const apiDocsMarketProductDetailPath = "/api/v1/market/products/:id"
+const apiDocsAvailableTimeBalanceDescription = "可用时长余额"
+const apiDocsCurrentCardStatusDescription = "卡密当前状态"
+const apiDocsUnlimitedPointsEntitlementHelp = "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。"
 
 var endpointWorkflowByPath = map[string]endpointWorkflow{
 	"/public/client/config": {
@@ -561,7 +570,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": "可用时长余额", "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": "可用点数余额", "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": "是否拥有无限点数权益", "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -653,7 +662,7 @@ func addClientSessionResponseDescriptions(schema []gin.H) {
 		"data.user_id":                   "登录用户标识",
 		"data.username":                  "登录用户名",
 		"data.vip_level":                 "当前会员等级",
-		"data.balance_time":              "可用时长余额",
+		"data.balance_time":              apiDocsAvailableTimeBalanceDescription,
 		"data.balance_points":            "可用点数余额",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
 		apiDocsDataIsUnlimitedPointsPath: "是否拥有无限点数权益",
@@ -667,7 +676,7 @@ func addClientSessionResponseDescriptions(schema []gin.H) {
 		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
 		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
-		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.heartbeat_interval":        "客户端可按该秒数安排心跳请求。",
 		"data.announcements":             "客户端登录完成后按公告规则展示。",
 	}, "")
@@ -764,7 +773,7 @@ func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 		"data.user_id":                   "当前用户标识",
 		"data.username":                  "当前用户名",
 		"data.vip_level":                 "当前会员等级",
-		"data.balance_time":              "可用时长余额",
+		"data.balance_time":              apiDocsAvailableTimeBalanceDescription,
 		"data.balance_points":            "可用点数余额",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementDescription,
 		apiDocsDataIsUnlimitedPointsPath: "是否拥有无限点数权益",
@@ -776,7 +785,7 @@ func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
 		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
-		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.status":                    "用于判断账户是否处于可登录、锁定或禁用等状态。",
 	}, "")
 }
@@ -849,7 +858,7 @@ func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 		"data.balance_time":              "时长计费应用使用该值判断可用时长。",
 		"data.balance_points":            "点数计费应用使用该值判断可用点数。",
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
-		apiDocsDataIsUnlimitedPointsPath: "为 true 时用户不因点数耗尽而失效，且点数余额不会被扣减。",
+		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
 		"data.session_status":            "用于判断当前会话是否仍可继续使用。",
 		"data.feature_code":              "action 为 feature 时返回对应功能标识。",
 		"data.quantity":                  "用于反映本次授权评估的调用数量。",
@@ -860,7 +869,7 @@ func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 func addClientLicenseStatusResponseDescriptions(schema []gin.H) {
 	descriptions := map[string]string{
 		"data.authorized": "当前账户是否已获授权", "data.expired": "当前授权是否过期", "data.user": "账户资料", "data.user.user_id": "用户标识", "data.user.username": "用户名", "data.user.email": "用户邮箱", "data.user.phone": "用户手机号", "data.user.vip_level": "会员等级", "data.user.status": "账户状态", "data.user.is_permanent": apiDocsPermanentEntitlementDescription, "data.user.created_at": "账户创建时间", "data.user.last_login_at": "最近登录时间", "data.user.last_login_ip": "最近登录 IP", "data.user.login_count": "累计登录次数",
-		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": "可用时长余额", "data.balance.balance_points": "可用点数余额", "data.balance.is_permanent": apiDocsPermanentEntitlementDescription, "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
+		"data.balance": "账户余额信息", "data.balance.billing_mode": "应用计费模式", "data.balance.balance_time": apiDocsAvailableTimeBalanceDescription, "data.balance.balance_points": "可用点数余额", "data.balance.is_permanent": apiDocsPermanentEntitlementDescription, "data.balance.allow_expired_login": "过期后是否允许登录", "data.balance.renew_recommended": "是否建议续费",
 		"data.device": "设备绑定与限制信息", "data.device.bind_enabled": "是否启用设备绑定", "data.device.device_id": "当前绑定设备标识", "data.device.unbind_quota": "剩余解绑额度", "data.device.unbind_count_today": "今日解绑次数", "data.device.max_unbinds_daily": "每日最多解绑次数", "data.device.last_unbind_at": "最近解绑时间", "data.device.allow_multi_instance": "是否允许多开", "data.device.allow_multi_device": "是否允许多设备", "data.device.max_instances": "最大同时运行实例数", "data.device.max_devices": "最大绑定设备数",
 		"data.unbind": "可用解绑方式与费用", "data.unbind.free_quota_available": "是否有免费解绑额度", "data.unbind.balance_available": "是否可用余额解绑", "data.unbind.card_available": "是否可用卡密解绑", "data.unbind.cost_time": "解绑消耗时长", "data.unbind.cost_points": "解绑消耗点数",
 		"data.session": "当前会话汇总", "data.session.current": "当前会话信息", "data.session.current.session_id": "当前会话标识", "data.session.current.device_id": "会话设备标识", "data.session.current.device_info": "会话设备描述", "data.session.current.ip": "会话 IP 地址", "data.session.current.status": "会话状态", "data.session.current.last_heartbeat_at": "最近心跳时间", "data.session.current.is_online": "当前是否在线", "data.session.online_count": "当前在线会话数", "data.session.heartbeat_interval": "建议心跳间隔（秒）", "data.server_time": "服务端当前 Unix 时间戳",
@@ -886,7 +895,7 @@ func addClientCardCheckResponseDescriptions(schema []gin.H) {
 }
 
 func addClientCardQueryResponseDescriptions(schema []gin.H) {
-	descriptions := map[string]string{apiDocsDataCodePath: apiDocsMaskedCardCodeDescription, apiDocsDataTypePath: apiDocsCardTypeDescription, "data.status": "卡密当前状态", apiDocsDataIsPermanentPath: apiDocsPermanentTimeEntitlementDescription}
+	descriptions := map[string]string{apiDocsDataCodePath: apiDocsMaskedCardCodeDescription, apiDocsDataTypePath: apiDocsCardTypeDescription, "data.status": apiDocsCurrentCardStatusDescription, apiDocsDataIsPermanentPath: apiDocsPermanentTimeEntitlementDescription}
 	addResponseSchemaDescriptions(schema, descriptions, descriptions, "")
 }
 
@@ -1090,8 +1099,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/configs/:key": {
 		parameterHelp:        map[string]string{"key": "填写后台已启用的云配置键名；键不存在或未启用时返回不存在。"},
-		responseDescriptions: map[string]string{"data.key": "实际读取到的配置键名", "data.value": "按配置类型转换后的配置值", apiDocsDataTypePath: "配置值类型", "data.version": "配置修订版本"},
-		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。", apiDocsDataTypePath: "可能为 string、number、boolean 或 json，决定客户端如何消费 value。", "data.version": "配置每次更新会递增，可用于客户端缓存失效判断。"},
+		responseDescriptions: map[string]string{apiDocsDataKeyPath: "实际读取到的配置键名", apiDocsDataValuePath: "按配置类型转换后的配置值", apiDocsDataTypePath: "配置值类型", "data.version": "配置修订版本"},
+		responseHelp:         map[string]string{apiDocsDataKeyPath: "与请求键一致，可用于确认本地缓存项。", apiDocsDataValuePath: "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。", apiDocsDataTypePath: "可能为 string、number、boolean 或 json，决定客户端如何消费 value。", "data.version": "配置每次更新会递增，可用于客户端缓存失效判断。"},
 	},
 	"/client/pushes": {
 		parameterHelp:        map[string]string{"type": "可选 notification、message 或 command，只返回该类型的当前用户可见推送。", "unread_only": "传 true、1、yes 或 on 时仅返回未读推送。", "page": "从 1 开始的页码；小于 1 时服务端会按 1 处理。", "page_size": "单页数量，范围 1 到 100；超出范围时服务端按默认 20 处理。"},
@@ -1105,13 +1114,13 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/client/storage": {
 		parameterHelp:        map[string]string{"key": "填写当前用户私有存储键名，最长 100 个字符。", "value": "填写要保存的字符串值；容量限制以服务端配置为准。"},
-		responseDescriptions: map[string]string{"data.key": "已写入的存储键名", "data.size": "当前键值占用字节数", "data.updated_at": "本次写入后的更新时间", "data.items": "当前用户的存储键列表", "data.total": "存储键总数", "data.total_size": "已用总存储大小", "data.max_size": "允许的最大总存储大小", "data.max_items": "允许的最大存储键数量"},
-		responseHelp:         map[string]string{"data.key": "用于更新客户端本地存储索引。", "data.value": "读取接口返回的原始字符串；如保存 JSON 需由客户端自行解析。", "data.size": "单位为字节，可用于展示单项占用。", "data.updated_at": "采用服务端时间，可用于本地同步冲突判断。", "data.items": "只返回键和元数据，不返回完整值；需要值时逐项读取。", "data.items.key": "可作为读取或删除接口的路径参数。", "data.items.size": "该键当前值占用的字节数。", "data.items.updated_at": "该键最后写入时间。", "data.total": "当前用户已保存的键数量。", "data.total_size": "当前用户所有值占用的总字节数。", "data.max_size": "总容量上限，写入前可据此提前提示用户。", "data.max_items": "键数量上限为 1024；达到上限后只能覆盖或删除现有键。"},
+		responseDescriptions: map[string]string{apiDocsDataKeyPath: "已写入的存储键名", "data.size": "当前键值占用字节数", "data.updated_at": "本次写入后的更新时间", "data.items": "当前用户的存储键列表", "data.total": "存储键总数", "data.total_size": "已用总存储大小", "data.max_size": "允许的最大总存储大小", "data.max_items": "允许的最大存储键数量"},
+		responseHelp:         map[string]string{apiDocsDataKeyPath: "用于更新客户端本地存储索引。", apiDocsDataValuePath: "读取接口返回的原始字符串；如保存 JSON 需由客户端自行解析。", "data.size": "单位为字节，可用于展示单项占用。", "data.updated_at": "采用服务端时间，可用于本地同步冲突判断。", "data.items": "只返回键和元数据，不返回完整值；需要值时逐项读取。", "data.items.key": "可作为读取或删除接口的路径参数。", "data.items.size": "该键当前值占用的字节数。", "data.items.updated_at": "该键最后写入时间。", "data.total": "当前用户已保存的键数量。", "data.total_size": "当前用户所有值占用的总字节数。", "data.max_size": "总容量上限，写入前可据此提前提示用户。", "data.max_items": "键数量上限为 1024；达到上限后只能覆盖或删除现有键。"},
 	},
 	"/client/storage/:key": {
 		parameterHelp:        map[string]string{"key": "填写当前用户已保存的私有存储键名。"},
-		responseDescriptions: map[string]string{"data.key": "读取到的存储键名", "data.value": "该键保存的原始字符串值", "data.size": "该值占用字节数", "data.updated_at": "该键最后更新时间"},
-		responseHelp:         map[string]string{"data.key": "与请求键一致，可用于确认本地缓存项。", "data.value": "服务端不会自动解析 JSON；如业务保存 JSON 字符串需由客户端自行解析。", "data.size": "单位为字节，可用于展示或容量控制。", "data.updated_at": "采用服务端时间，可用于决定是否覆盖本地缓存。"},
+		responseDescriptions: map[string]string{apiDocsDataKeyPath: "读取到的存储键名", apiDocsDataValuePath: "该键保存的原始字符串值", "data.size": "该值占用字节数", "data.updated_at": "该键最后更新时间"},
+		responseHelp:         map[string]string{apiDocsDataKeyPath: "与请求键一致，可用于确认本地缓存项。", apiDocsDataValuePath: "服务端不会自动解析 JSON；如业务保存 JSON 字符串需由客户端自行解析。", "data.size": "单位为字节，可用于展示或容量控制。", "data.updated_at": "采用服务端时间，可用于决定是否覆盖本地缓存。"},
 	},
 	"/api/shop/precheck": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID；应用不存在时不应继续加载商品或创建订单。"},
@@ -1150,7 +1159,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 	},
 	"/api/shop/orders/:order_no": {
 		parameterHelp:        map[string]string{"order_no": "填写创建订单接口返回的商城订单号。"},
-		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", apiDocsOrderNotificationDeliveryPath: "订单交付通知状态", apiDocsOrderNotificationRefundPath: "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": "卡密当前状态", "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": "卡密当前状态", "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
+		responseDescriptions: map[string]string{"order_no": "商城订单号", "status": "订单支付状态", "total_amount": "订单实际支付金额", "total_amount_minor": "订单规范整数金额", "payment_method": "实际支付渠道", "product_name": "购买商品名称", "fulfillment_status": "订单履约状态", "notifications": "按业务事件记录当前一代通知状态", apiDocsOrderNotificationDeliveryPath: "订单交付通知状态", apiDocsOrderNotificationRefundPath: "订单退款结果通知状态", "notification_status": "交付通知兼容状态", "card": "仅在已授权且履约成功时返回的卡密摘要", "card.id": "卡密标识", "card.code": "卡密内容", "card.usage_type": "卡密使用类型", "card.type": "卡密权益类型", "card.time_value": "时长权益秒数", "card.points_value": "点数权益数量", "card.is_permanent": "是否为永久权益", "card.is_unlimited_points": "是否为无限点数权益", "card.unbind_quota": "换绑权益次数", "card.status": apiDocsCurrentCardStatusDescription, "card.expires_at": "卡密过期时间", "card_code": "已履约卡密的兼容展示字段", "card_status": apiDocsCurrentCardStatusDescription, "card_expires_at": "卡密过期时间", "card_usage_type": "卡密使用类型", "created_at": "订单创建时间", "paid_at": "支付成功时间"},
 		responseHelp:         map[string]string{"order_no": "用于确认当前轮询或详情页对应的订单。", "status": "根据状态决定继续支付、展示成功或提示订单关闭；不要仅以 paid_at 判断。", "total_amount": "服务端记录的订单金额，供支付结果页展示和对账。", "total_amount_minor": "支付与退款边界使用的规范整数金额。", "payment_method": "服务端最终采用的支付渠道代码。", "product_name": "用于支付完成页展示购买内容。", "fulfillment_status": "paid 不等于已发货，必须等待 delivered/completed。", "notifications": "delivery 与 refund 分别表示最新一代交付/退款邮件任务，不混用 recovery。", apiDocsOrderNotificationDeliveryPath: "订单交付通知的当前状态。", apiDocsOrderNotificationRefundPath: "订单退款结果通知的当前状态。", "notification_status": "兼容交付通知轮询；新客户端优先读取 notifications.delivery。", "card": "只在有效订单 Token、履约成功且卡密已关联时出现；响应禁止缓存。", "card.id": "卡密标识，仅在有效授权后返回。", "card.code": "卡密内容，仅在有效授权且履约成功后返回。", "card.usage_type": "卡密使用类型。", "card.type": "卡密权益类型。", "card.time_value": "时长权益秒数。", "card.points_value": "点数权益数量。", "card.is_permanent": "是否为永久权益。", "card.is_unlimited_points": "是否为无限点数权益。", "card.unbind_quota": "换绑权益次数。", "card.status": "卡密当前状态。", "card.expires_at": "卡密过期时间。", "card_code": "兼容旧客户端的卡密内容字段，仅在有效授权且履约成功后返回。", "card_status": "兼容旧客户端的卡密状态字段。", "card_expires_at": "兼容旧客户端的卡密过期时间字段。", "card_usage_type": "兼容旧客户端的卡密使用类型字段。", "created_at": "订单创建的服务端时间。", "paid_at": "仅支付成功后有值，采用服务端时间。"},
 	},
 	"/api/v1/cloud/configs": {
@@ -1225,8 +1234,8 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"message": "表示外部结算证据已被管理员记录并完成订单状态转换。", "refund": "已记录外部参考的退款记录。", apiDocsRefundStatusPath: "success 表示人工对账已完成。"},
 	},
 	"/api/v1/payment/channels": {
-		responseDescriptions: map[string]string{"items": "支付渠道列表", apiDocsItemsConfigPath: "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", "items.total_amount": "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
-		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", apiDocsItemsConfigPath: "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", "items.total_amount": "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
+		responseDescriptions: map[string]string{"items": "支付渠道列表", apiDocsItemsConfigPath: "支付渠道配置", "items.fee_rate": "费率", "items.fixed_fee": "固定手续费", "items.min_amount": "单笔最小金额", "items.max_amount": "单笔最大金额", "items.health_status": "渠道健康状态", "items.last_health_check": "最近健康检查时间", "items.health_message": "健康检查说明", "items.latency_ms": "渠道延迟", apiDocsItemsTotalAmountPath: "渠道累计交易金额", apiDocsItemsTotalCountPath: "渠道累计交易笔数"},
+		responseHelp:         map[string]string{"total": "符合状态和类型筛选的渠道总数。", "items": "用于后台支付渠道管理；公开商城只使用启用且健康的渠道。", apiDocsItemsConfigPath: "配置可能包含脱敏凭据；展示和日志中不得还原或泄露敏感字段。", "items.fee_rate": "按比例收取的通道费率，需与 fixed_fee 一并参与成本评估。", "items.fixed_fee": "每笔固定手续费，可能为 0。", "items.min_amount": "低于该金额的订单不能选择该渠道。", "items.max_amount": "0 表示不限制；正数表示单笔金额上限。", "items.health_status": "healthy 才表示最近检查可用；仍以实际下单结果为准。", "items.last_health_check": "最近一次服务端健康探测时间。", "items.health_message": "最近健康检查的可读结果，仅用于后台诊断。", "items.latency_ms": "最近探测耗时，单位为毫秒。", apiDocsItemsTotalAmountPath: "通过该渠道累计处理的订单金额。", apiDocsItemsTotalCountPath: "通过该渠道累计处理的订单笔数。"},
 	},
 	"/api/v1/payment/channels/reconciliation-cases": {
 		responseDescriptions: map[string]string{"items": "支付渠道待对账项列表", "items.id": "对账项 ID", "items.order_id": "待对账订单 ID", apiDocsItemsOrderNoPath: "待对账订单号", "items.app_id": "订单所属应用 ID", "items.payment_method": "订单历史支付方式代码", apiDocsReconciliationReasonPath: "需要人工确认的原因", apiDocsItemsStatusPath: "当前对账状态", "items.created_at": "对账项创建时间", "items.updated_at": "对账项更新时间"},
@@ -1284,12 +1293,12 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合筛选条件的客户端错误日志总数。", "items": "来自客户端主动上报，用于排查问题，不等同于服务端异常。", "items.level": "debug、info、warn、error 或 fatal，决定告警和排查优先级。", "items.error_code": "客户端内部稳定错误码，可用于聚合同类问题。", "items.stack": "原始异常堆栈，内容可能很长且应避免直接暴露给终端用户。", "items.file_name": "出错脚本或文件名。", "items.line_no": "从 1 开始的报错行号。", "items.column_no": "从 1 开始的报错列号。", "items.extra_data": "客户端附带的 JSON 或文本上下文，应按敏感数据策略查看。"},
 	},
 	"/api/v1/logs/activation": {
-		responseDescriptions: map[string]string{"items": "卡密激活日志", "items.card_id": "卡密标识", "items.card_code": "已使用卡密", "items.card_type": "卡密类型", apiDocsItemsTimeValuePath: "本次增加时长", apiDocsItemsPointsValuePath: "本次增加点数", "items.before_time": "激活前时长", "items.after_time": "激活后时长", "items.before_points": "激活前点数", "items.after_points": "激活后点数", "items.source": "激活来源"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的激活日志总数。", "items": "记录卡密实际生效并写入用户权益的一次操作。", "items.card_code": "已激活卡密，属于敏感信息，展示时应遵循审计权限。", apiDocsItemsTimeValuePath: "本次因激活增加的时长权益。", apiDocsItemsPointsValuePath: "本次因激活增加的点数权益。", "items.before_time": "写入激活前的用户时长余额。", "items.after_time": "写入激活后的用户时长余额。", "items.before_points": "写入激活前的用户点数余额。", "items.after_points": "写入激活后的用户点数余额。", "items.source": "client、admin 或 agent 等来源，说明由哪个业务流程触发。"},
+		responseDescriptions: map[string]string{"items": "卡密激活日志", "items.card_id": "卡密标识", "items.card_code": "已使用卡密", "items.card_type": "卡密类型", apiDocsItemsTimeValuePath: "本次增加时长", apiDocsItemsPointsValuePath: "本次增加点数", apiDocsItemsBeforeTimePath: "激活前时长", apiDocsItemsAfterTimePath: "激活后时长", apiDocsItemsBeforePointsPath: "激活前点数", apiDocsItemsAfterPointsPath: "激活后点数", apiDocsItemsSourcePath: "激活来源"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的激活日志总数。", "items": "记录卡密实际生效并写入用户权益的一次操作。", "items.card_code": "已激活卡密，属于敏感信息，展示时应遵循审计权限。", apiDocsItemsTimeValuePath: "本次因激活增加的时长权益。", apiDocsItemsPointsValuePath: "本次因激活增加的点数权益。", apiDocsItemsBeforeTimePath: "写入激活前的用户时长余额。", apiDocsItemsAfterTimePath: "写入激活后的用户时长余额。", apiDocsItemsBeforePointsPath: "写入激活前的用户点数余额。", apiDocsItemsAfterPointsPath: "写入激活后的用户点数余额。", apiDocsItemsSourcePath: "client、admin 或 agent 等来源，说明由哪个业务流程触发。"},
 	},
 	"/api/v1/logs/balance": {
-		responseDescriptions: map[string]string{"items": "用户余额变动日志", "items.time_change": "时长变动", "items.points_change": "点数变动", "items.money_change": "金额变动", "items.before_time": "变动前时长", "items.after_time": "变动后时长", "items.before_points": "变动前点数", "items.after_points": "变动后点数", "items.before_money": "变动前金额", "items.after_money": "变动后金额", "items.related_type": "关联业务类型", "items.related_id": "关联业务标识"},
-		responseHelp:         map[string]string{"total": "符合筛选条件的余额变动记录总数。", "items": "每条记录描述一次已完成的余额写入，适用于对账而非再次执行。", "items.time_change": "正数增加时长、负数扣减时长。", "items.points_change": "正数增加点数、负数扣减点数。", "items.money_change": "金额维度变动，通常用于代理或结算业务。", "items.before_time": "变动前的时长余额快照。", "items.after_time": "变动后的时长余额快照。", "items.before_points": "变动前的点数余额快照。", "items.after_points": "变动后的点数余额快照。", "items.before_money": "变动前的金额余额快照。", "items.after_money": "变动后的金额余额快照。", "items.related_type": "说明由订单、充值、扣减、补偿等何种业务产生。", "items.related_id": "关联业务记录的 ID，可用于追溯来源。"},
+		responseDescriptions: map[string]string{"items": "用户余额变动日志", "items.time_change": "时长变动", "items.points_change": "点数变动", "items.money_change": "金额变动", apiDocsItemsBeforeTimePath: "变动前时长", apiDocsItemsAfterTimePath: "变动后时长", apiDocsItemsBeforePointsPath: "变动前点数", apiDocsItemsAfterPointsPath: "变动后点数", "items.before_money": "变动前金额", "items.after_money": "变动后金额", "items.related_type": "关联业务类型", "items.related_id": "关联业务标识"},
+		responseHelp:         map[string]string{"total": "符合筛选条件的余额变动记录总数。", "items": "每条记录描述一次已完成的余额写入，适用于对账而非再次执行。", "items.time_change": "正数增加时长、负数扣减时长。", "items.points_change": "正数增加点数、负数扣减点数。", "items.money_change": "金额维度变动，通常用于代理或结算业务。", apiDocsItemsBeforeTimePath: "变动前的时长余额快照。", apiDocsItemsAfterTimePath: "变动后的时长余额快照。", apiDocsItemsBeforePointsPath: "变动前的点数余额快照。", apiDocsItemsAfterPointsPath: "变动后的点数余额快照。", "items.before_money": "变动前的金额余额快照。", "items.after_money": "变动后的金额余额快照。", "items.related_type": "说明由订单、充值、扣减、补偿等何种业务产生。", "items.related_id": "关联业务记录的 ID，可用于追溯来源。"},
 	},
 	"/api/v1/logs/unbind": {
 		responseDescriptions: map[string]string{"items": "设备解绑记录", "items.unbind_log_id": "解绑记录标识", "items.old_device_id": "原绑定设备", "items.new_device_id": "申请绑定的新设备", "items.method": "解绑方式", "items.processed_at": "处理时间", "items.processed_by": "处理人", "items.cost": "解绑成本"},

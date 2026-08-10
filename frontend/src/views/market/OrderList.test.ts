@@ -349,6 +349,8 @@ describe('OrderList', () => {
     expect(wrapper.findAll('[data-testid^="order-status-filter-chip-"]')).toHaveLength(4)
     expect(wrapper.find('[data-testid="order-status-filter-chip-pending"]').exists()).toBe(false)
     const additionalStatusFilter = wrapper.get('[data-testid="order-additional-status-filter"]')
+    expect(additionalStatusFilter.attributes('id')).toBe('order-additional-status-filter')
+    expect(wrapper.get('label[for="order-additional-status-filter"]').text()).toBe('更多订单状态')
     expect(additionalStatusFilter.text()).toContain('待支付')
     expect(additionalStatusFilter.text()).toContain('已取消')
     expect(wrapper.get('[data-testid="order-additional-status-filter-trigger"]').classes()).toEqual(expect.arrayContaining([
