@@ -171,6 +171,7 @@ const apiDocsItemsUnitPricePath = "items.unit_price"
 const apiDocsMarketOrderDetailPath = "/api/v1/market/orders/:id"
 const apiDocsMarketProductDetailPath = "/api/v1/market/products/:id"
 const apiDocsAvailableTimeBalanceDescription = "可用时长余额"
+const apiDocsAvailableTimeBalanceHelp = "时长计费应用使用该值判断可用时长。"
 const apiDocsAvailablePointsBalanceDescription = "可用点数余额"
 const apiDocsAvailablePointsBalanceHelp = "点数计费应用使用该值判断可用点数。"
 const apiDocsCurrentCardStatusDescription = "卡密当前状态"
@@ -680,7 +681,7 @@ func addClientSessionResponseDescriptions(schema []gin.H) {
 		"data.user_id":                   "用于标识当前登录账户。",
 		"data.username":                  "用于客户端展示当前账户名称。",
 		"data.vip_level":                 "用于展示账户当前会员等级。",
-		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
+		apiDocsDataBalanceTimePath:       apiDocsAvailableTimeBalanceHelp,
 		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
@@ -789,7 +790,7 @@ func addClientAccountSummaryResponseDescriptions(schema []gin.H) {
 		"data.user_id":                   "用于标识当前会话所属账户。",
 		"data.username":                  "用于客户端展示当前账户名称。",
 		"data.vip_level":                 "用于展示账户当前会员等级。",
-		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
+		apiDocsDataBalanceTimePath:       apiDocsAvailableTimeBalanceHelp,
 		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
@@ -862,7 +863,7 @@ func addClientAccessDecisionResponseDescriptions(schema []gin.H) {
 		"data.message":                   "可直接用于向用户展示当前授权结论。",
 		"data.action":                    "对应请求中的 run 或 feature 动作。",
 		"data.billing_mode":              "决定客户端应关注时长还是点数余额。",
-		apiDocsDataBalanceTimePath:       "时长计费应用使用该值判断可用时长。",
+		apiDocsDataBalanceTimePath:       apiDocsAvailableTimeBalanceHelp,
 		apiDocsDataBalancePointsPath:     apiDocsAvailablePointsBalanceHelp,
 		apiDocsDataIsPermanentPath:       apiDocsPermanentEntitlementHelp,
 		apiDocsDataIsUnlimitedPointsPath: apiDocsUnlimitedPointsEntitlementHelp,
