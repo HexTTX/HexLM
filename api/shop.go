@@ -691,6 +691,12 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建订单访问凭据失败"})
 		return
 	}
+	responseInput := shopOrderResponseInput{
+		ShopKey:        shopKey,
+		Token:          orderToken,
+		TokenExpiresAt: session.ExpiresAt,
+		FinalAmount:    finalAmount,
+	}
 	// 发起支付
 	paymentResponse, err := shopPaymentInitiator(&order, executionChannel, notifyURLBase, returnURL)
 	if err != nil {
@@ -742,7 +748,7 @@ func CreateShopOrder(c *gin.Context) {
 		if order.Status == models.OrderStatusCancelled && order.PaymentInitStatus == "failed" {
 			statusCode = http.StatusCreated
 		}
-		writeShopOrderResponse(c, statusCode, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
+		writeShopOrderResponse(c, statusCode, &order, responseInput)
 		return
 	}
 	if err := validateShopPaymentPresentation(paymentResponse); err != nil {
@@ -754,7 +760,7 @@ func CreateShopOrder(c *gin.Context) {
 		}
 		order.Status = models.OrderStatusPending
 		order.PaymentInitStatus = "unknown"
-		writeShopOrderResponse(c, http.StatusAccepted, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
+		writeShopOrderResponse(c, http.StatusAccepted, &order, responseInput)
 		return
 	}
 	if err := services.MarkShopPaymentInitialized(serviceProvider().DB(), order.OrderID, paymentResponse, time.Now().UTC()); err != nil {
@@ -765,7 +771,7 @@ func CreateShopOrder(c *gin.Context) {
 			kit.Logger.Error("shop payment unknown state persistence failed", zap.String(kit.LogFieldOrderNo, order.OrderNo), zap.Error(stateErr))
 		}
 		order.PaymentInitStatus = "unknown"
-		writeShopOrderResponse(c, http.StatusAccepted, &order, shopKey, orderToken, session.ExpiresAt, nil, finalAmount)
+		writeShopOrderResponse(c, http.StatusAccepted, &order, responseInput)
 		return
 	}
 	order.PaymentInitStatus = "ready"
@@ -775,26 +781,35 @@ func CreateShopOrder(c *gin.Context) {
 		order.ExpiresAt = &providerExpiry
 	}
 
-	writeShopOrderResponse(c, http.StatusCreated, &order, shopKey, orderToken, session.ExpiresAt, paymentResponse, finalAmount)
+	responseInput.PaymentResponse = paymentResponse
+	writeShopOrderResponse(c, http.StatusCreated, &order, responseInput)
 }
 
-func writeShopOrderResponse(c *gin.Context, status int, order *models.Order, shopKey, token string, tokenExpiresAt time.Time, paymentResponse *payment.CreatePaymentResponse, finalAmount float64) {
+type shopOrderResponseInput struct {
+	ShopKey         string
+	Token           string
+	TokenExpiresAt  time.Time
+	PaymentResponse *payment.CreatePaymentResponse
+	FinalAmount     float64
+}
+
+func writeShopOrderResponse(c *gin.Context, status int, order *models.Order, input shopOrderResponseInput) {
 	if order == nil {
 		return
 	}
 	writeShopSensitiveResponseHeaders(c)
 	payURL, qrCode := "", ""
-	if paymentResponse != nil {
-		payURL, qrCode = paymentResponse.PayURL, paymentResponse.QRCode
+	if input.PaymentResponse != nil {
+		payURL, qrCode = input.PaymentResponse.PayURL, input.PaymentResponse.QRCode
 	}
 	expireText := ""
 	if order.ExpiresAt != nil {
 		expireText = order.ExpiresAt.UTC().Format(time.RFC3339)
 	}
-	orderTokenExpiresAt := tokenExpiresAt.UTC().Format(time.RFC3339)
+	orderTokenExpiresAt := input.TokenExpiresAt.UTC().Format(time.RFC3339)
 	c.JSON(status, CreateShopOrderResponse{
-		OrderNo: order.OrderNo, ShopKey: shopKey, OrderToken: token, OrderTokenExpiresAt: orderTokenExpiresAt,
-		Status: order.Status, TotalAmount: fmt.Sprintf("%.2f", finalAmount), Currency: order.Currency,
+		OrderNo: order.OrderNo, ShopKey: input.ShopKey, OrderToken: input.Token, OrderTokenExpiresAt: orderTokenExpiresAt,
+		Status: order.Status, TotalAmount: fmt.Sprintf("%.2f", input.FinalAmount), Currency: order.Currency,
 		TotalAmountMinor: order.TotalAmountMinor, PaymentInitStatus: order.PaymentInitStatus,
 		PayURL: payURL, QRCode: qrCode, ExpiresAt: expireText,
 	})
@@ -1296,78 +1311,67 @@ func normalizeShopPaymentCode(code string) string {
 func initiatePayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (*payment.CreatePaymentResponse, error) {
 	switch channel.Code {
 	case "alipay":
-		alipayConfig := &payment.AlipayConfig{}
-		if channel.Config != "" {
-			if err := json.Unmarshal([]byte(channel.Config), alipayConfig); err != nil {
-				return nil, fmt.Errorf("parse alipay config: %w", err)
-			}
-		}
-		alipayConfig.NotifyURL = notifyURLBase + "/alipay/" + channel.ID
-		if returnURL != "" {
-			alipayConfig.ReturnURL = returnURL
-		}
-
-		req := &payment.CreatePaymentRequest{
-			OrderNo:     order.OrderNo,
-			Amount:      order.TotalAmount,
-			Currency:    order.Currency,
-			AmountMinor: order.TotalAmountMinor,
-			Subject:     order.ProductName,
-			Description: fmt.Sprintf("购买: %s", order.ProductName),
-			PaymentType: payment.PaymentTypeNative,
-			NotifyURL:   alipayConfig.NotifyURL,
-			ReturnURL:   returnURL,
-			ClientIP:    order.IP,
-		}
-
-		provider, err := alipay.New(alipayConfig)
-		if err != nil {
-			return nil, fmt.Errorf("create provider: %w", err)
-		}
-
-		resp, err := provider.CreatePayment(req)
-		if err != nil {
-			return nil, fmt.Errorf("create payment: %w", err)
-		}
-
-		return resp, nil
-
+		return initiateAlipayPayment(order, channel, notifyURLBase, returnURL)
 	case "wxpay", "wechat":
-		wxpayConfig := &payment.WxpayConfig{}
-		if channel.Config != "" {
-			if err := json.Unmarshal([]byte(channel.Config), wxpayConfig); err != nil {
-				return nil, fmt.Errorf("parse wxpay config: %w", err)
-			}
-		}
-		wxpayConfig.NotifyURL = notifyURLBase + "/wxpay/" + channel.ID
-
-		req := &payment.CreatePaymentRequest{
-			OrderNo:     order.OrderNo,
-			Amount:      order.TotalAmount,
-			Currency:    order.Currency,
-			AmountMinor: order.TotalAmountMinor,
-			Subject:     order.ProductName,
-			Description: fmt.Sprintf("购买: %s", order.ProductName),
-			PaymentType: payment.PaymentTypeNative,
-			NotifyURL:   wxpayConfig.NotifyURL,
-			ReturnURL:   returnURL,
-			ClientIP:    order.IP,
-		}
-
-		provider, err := wxpay.New(wxpayConfig)
-		if err != nil {
-			return nil, fmt.Errorf("create provider: %w", err)
-		}
-
-		resp, err := provider.CreatePayment(req)
-		if err != nil {
-			return nil, fmt.Errorf("create payment: %w", err)
-		}
-
-		return resp, nil
-
+		return initiateWxpayPayment(order, channel, notifyURLBase, returnURL)
 	default:
 		return nil, fmt.Errorf("unsupported payment channel: %s", channel.Code)
+	}
+}
+
+func initiateAlipayPayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (*payment.CreatePaymentResponse, error) {
+	config := &payment.AlipayConfig{}
+	if channel.Config != "" {
+		if err := json.Unmarshal([]byte(channel.Config), config); err != nil {
+			return nil, fmt.Errorf("parse alipay config: %w", err)
+		}
+	}
+	config.NotifyURL = notifyURLBase + "/alipay/" + channel.ID
+	if returnURL != "" {
+		config.ReturnURL = returnURL
+	}
+	provider, err := alipay.New(config)
+	if err != nil {
+		return nil, fmt.Errorf("create provider: %w", err)
+	}
+	response, err := provider.CreatePayment(newShopPaymentRequest(order, config.NotifyURL, returnURL))
+	if err != nil {
+		return nil, fmt.Errorf("create payment: %w", err)
+	}
+	return response, nil
+}
+
+func initiateWxpayPayment(order *models.Order, channel *models.PaymentChannel, notifyURLBase, returnURL string) (*payment.CreatePaymentResponse, error) {
+	config := &payment.WxpayConfig{}
+	if channel.Config != "" {
+		if err := json.Unmarshal([]byte(channel.Config), config); err != nil {
+			return nil, fmt.Errorf("parse wxpay config: %w", err)
+		}
+	}
+	config.NotifyURL = notifyURLBase + "/wxpay/" + channel.ID
+	provider, err := wxpay.New(config)
+	if err != nil {
+		return nil, fmt.Errorf("create provider: %w", err)
+	}
+	response, err := provider.CreatePayment(newShopPaymentRequest(order, config.NotifyURL, returnURL))
+	if err != nil {
+		return nil, fmt.Errorf("create payment: %w", err)
+	}
+	return response, nil
+}
+
+func newShopPaymentRequest(order *models.Order, notifyURL, returnURL string) *payment.CreatePaymentRequest {
+	return &payment.CreatePaymentRequest{
+		OrderNo:     order.OrderNo,
+		Amount:      order.TotalAmount,
+		Currency:    order.Currency,
+		AmountMinor: order.TotalAmountMinor,
+		Subject:     order.ProductName,
+		Description: fmt.Sprintf("购买: %s", order.ProductName),
+		PaymentType: payment.PaymentTypeNative,
+		NotifyURL:   notifyURL,
+		ReturnURL:   returnURL,
+		ClientIP:    order.IP,
 	}
 }
 
