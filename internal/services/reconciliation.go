@@ -61,6 +61,24 @@ type managedShopOrderCloseInput struct {
 	Now               time.Time
 }
 
+type reconciliationQueryFailureInput struct {
+	Channel              *models.PaymentChannel
+	Provider             payment.Provider
+	Result               ReconciliationResult
+	ManagedShop          bool
+	LegacyShop           bool
+	LegacyReleaseProduct bool
+	QueryErr             error
+	QueryCheckedAt       time.Time
+}
+
+type unclaimedShopOrderCloseInput struct {
+	PaymentInitStatus string
+	CancelReason      string
+	AuditDetail       string
+	ReleaseProduct    bool
+}
+
 const (
 	managedShopPaymentClaimTTL   = 2 * time.Minute
 	reconciliationAppIDScope     = "app_id = ?"
@@ -314,7 +332,11 @@ func (s *ReconciliationService) reconcileOrderWithMode(order *models.Order, forc
 
 	queryResp, queryCheckedAt, queryErr := s.queryReconciliationPayment(provider, order)
 	if queryErr != nil {
-		return s.handleReconciliationQueryFailure(order, &channel, provider, result, managedShop, legacyShop, legacyReleaseProduct, queryErr, queryCheckedAt)
+		return s.handleReconciliationQueryFailure(order, reconciliationQueryFailureInput{
+			Channel: &channel, Provider: provider, Result: result,
+			ManagedShop: managedShop, LegacyShop: legacyShop, LegacyReleaseProduct: legacyReleaseProduct,
+			QueryErr: queryErr, QueryCheckedAt: queryCheckedAt,
+		})
 	}
 	if !reconciliationPaymentOrderMatches(order, queryResp) {
 		return s.handleReconciliationOrderNumberMismatch(order, result, managedShop, legacyShop, queryCheckedAt)
@@ -477,16 +499,16 @@ func (s *ReconciliationService) queryReconciliationPayment(provider payment.Prov
 	return queryResp, queryCheckedAt, err
 }
 
-func (s *ReconciliationService) handleReconciliationQueryFailure(order *models.Order, channel *models.PaymentChannel, provider payment.Provider, result ReconciliationResult, managedShop, legacyShop, legacyReleaseProduct bool, queryErr error, queryCheckedAt time.Time) ReconciliationResult {
-	if managedShop {
-		return s.handleManagedShopQueryFailure(order, channel, provider, result, queryErr, queryCheckedAt)
+func (s *ReconciliationService) handleReconciliationQueryFailure(order *models.Order, input reconciliationQueryFailureInput) ReconciliationResult {
+	if input.ManagedShop {
+		return s.handleManagedShopQueryFailure(order, input.Channel, input.Provider, input.Result, input.QueryErr, input.QueryCheckedAt)
 	}
-	if legacyShop {
-		return s.handleLegacyShopQueryFailure(order, result, legacyReleaseProduct)
+	if input.LegacyShop {
+		return s.handleLegacyShopQueryFailure(order, input.Result, input.LegacyReleaseProduct)
 	}
-	result.Action = "error"
-	result.Message = fmt.Sprintf("query order failed: %v", queryErr)
-	return result
+	input.Result.Action = "error"
+	input.Result.Message = fmt.Sprintf("query order failed: %v", input.QueryErr)
+	return input.Result
 }
 
 func (s *ReconciliationService) handleManagedShopQueryFailure(order *models.Order, channel *models.PaymentChannel, provider payment.Provider, result ReconciliationResult, queryErr error, queryCheckedAt time.Time) ReconciliationResult {
@@ -821,19 +843,13 @@ func managedShopPaymentCheckDue(order *models.Order, now time.Time) bool {
 func (s *ReconciliationService) lockClaimableManagedShopPayment(tx *gorm.DB, candidate *models.Order, force bool) (models.App, models.Order, time.Time, error) {
 	// App is always locked before Order so deletion and all payment workers
 	// acquire lifecycle rows in one deterministic order.
-	var app models.App
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationAppIDScope, candidate.AppID).First(&app).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return app, models.Order{}, time.Time{}, ErrShopPaymentClaimLost
-		}
+	app, err := lockManagedShopAppForPaymentClaim(tx, candidate)
+	if err != nil {
 		return app, models.Order{}, time.Time{}, err
 	}
 
-	var current models.Order
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, candidate.OrderID).First(&current).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return app, current, time.Time{}, ErrShopPaymentClaimLost
-		}
+	current, err := lockManagedShopOrderForPaymentClaim(tx, candidate)
+	if err != nil {
 		return app, current, time.Time{}, err
 	}
 	lockedNow := s.nowUTC()
@@ -854,6 +870,28 @@ func (s *ReconciliationService) lockClaimableManagedShopPayment(tx *gorm.DB, can
 		return app, current, lockedNow, ErrShopAppClaimBusy
 	}
 	return app, current, lockedNow, nil
+}
+
+func lockManagedShopAppForPaymentClaim(tx *gorm.DB, candidate *models.Order) (models.App, error) {
+	var app models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationAppIDScope, candidate.AppID).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return app, ErrShopPaymentClaimLost
+		}
+		return app, err
+	}
+	return app, nil
+}
+
+func lockManagedShopOrderForPaymentClaim(tx *gorm.DB, candidate *models.Order) (models.Order, error) {
+	var current models.Order
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, candidate.OrderID).First(&current).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return current, ErrShopPaymentClaimLost
+		}
+		return current, err
+	}
+	return current, nil
 }
 
 func persistManagedShopPaymentClaim(tx *gorm.DB, app *models.App, order *models.Order, token string, claimedAt, expiresAt time.Time) error {
@@ -1181,50 +1219,12 @@ func (s *ReconciliationService) closeClaimedManagedShopOrder(order *models.Order
 func (s *ReconciliationService) closeUnclaimedShopOrder(order *models.Order, paymentInitStatus, cancelReason, auditDetail string, releaseProduct bool) error {
 	changed := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now().UTC()
-		var current models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, order.OrderID).First(&current).Error; err != nil {
-			return err
-		}
-		if current.Status != models.OrderStatusPending {
-			return nil
-		}
-		updates := map[string]interface{}{
-			"status":                    models.OrderStatusCancelled,
-			"cancelled_at":              now,
-			"cancel_reason":             cancelReason,
-			"payment_init_status":       paymentInitStatus,
-			"payment_payload_encrypted": "",
-			"payment_next_check_at":     nil,
-			"payment_claim_token":       "",
-			"payment_claimed_at":        nil,
-			"payment_claim_expires_at":  nil,
-			"remark":                    auditDetail,
-			"updated_at":                now,
-		}
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return nil
-		}
-		changed = true
-		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, &current, now); err != nil {
-			return err
-		}
-		if releaseProduct {
-			if err := releaseReservedOrderProductStock(tx, &current); err != nil {
-				return err
-			}
-		}
-		if err := releasePromotionUsageReservation(tx, &current, now); err != nil {
-			return err
-		}
-		return models.CreateOrderAuditLog(tx, &current, models.OrderAuditExpired,
-			auditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
+		var closeErr error
+		changed, closeErr = s.closeUnclaimedShopOrderTx(tx, order, unclaimedShopOrderCloseInput{
+			PaymentInitStatus: paymentInitStatus, CancelReason: cancelReason,
+			AuditDetail: auditDetail, ReleaseProduct: releaseProduct,
+		})
+		return closeErr
 	})
 	if err != nil {
 		return err
@@ -1236,6 +1236,71 @@ func (s *ReconciliationService) closeUnclaimedShopOrder(order *models.Order, pay
 		}
 	}
 	return nil
+}
+
+func (s *ReconciliationService) closeUnclaimedShopOrderTx(tx *gorm.DB, order *models.Order, input unclaimedShopOrderCloseInput) (bool, error) {
+	now := time.Now().UTC()
+	current, err := lockPendingShopOrderForClosure(tx, order.OrderID)
+	if err != nil || current == nil {
+		return false, err
+	}
+	changed, err := cancelPendingShopOrder(tx, current, input, now)
+	if err != nil || !changed {
+		return false, err
+	}
+	if err := s.releaseUnclaimedShopOrderReservations(tx, current, input.ReleaseProduct, now); err != nil {
+		return false, err
+	}
+	if err := models.CreateOrderAuditLog(tx, current, models.OrderAuditExpired,
+		input.AuditDetail, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func lockPendingShopOrderForClosure(tx *gorm.DB, orderID string) (*models.Order, error) {
+	var current models.Order
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(reconciliationOrderIDScope, orderID).First(&current).Error; err != nil {
+		return nil, err
+	}
+	if current.Status != models.OrderStatusPending {
+		return nil, nil
+	}
+	return &current, nil
+}
+
+func cancelPendingShopOrder(tx *gorm.DB, current *models.Order, input unclaimedShopOrderCloseInput, now time.Time) (bool, error) {
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
+		Updates(map[string]interface{}{
+			"status":                    models.OrderStatusCancelled,
+			"cancelled_at":              now,
+			"cancel_reason":             input.CancelReason,
+			"payment_init_status":       input.PaymentInitStatus,
+			"payment_payload_encrypted": "",
+			"payment_next_check_at":     nil,
+			"payment_claim_token":       "",
+			"payment_claimed_at":        nil,
+			"payment_claim_expires_at":  nil,
+			"remark":                    input.AuditDetail,
+			"updated_at":                now,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected == 1, nil
+}
+
+func (s *ReconciliationService) releaseUnclaimedShopOrderReservations(tx *gorm.DB, current *models.Order, releaseProduct bool, now time.Time) error {
+	if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, now); err != nil {
+		return err
+	}
+	if releaseProduct {
+		if err := releaseReservedOrderProductStock(tx, current); err != nil {
+			return err
+		}
+	}
+	return releasePromotionUsageReservation(tx, current, now)
 }
 
 func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *models.Order, input managedShopOrderCloseInput) error {
