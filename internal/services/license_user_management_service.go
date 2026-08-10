@@ -588,7 +588,9 @@ func licenseUserBatchActionShouldRevokeSessions(action string) bool {
 }
 
 func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {
-	if user.Status == models.UserStatusExpired && !((billingMode == "points" && user.IsUnlimitedPoints) || (billingMode != "points" && user.IsPermanent)) {
+	if user.Status == models.UserStatusExpired &&
+		(billingMode != "points" || !user.IsUnlimitedPoints) &&
+		(billingMode == "points" || !user.IsPermanent) {
 		return true
 	}
 	if user.Status != models.UserStatusActive {

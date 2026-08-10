@@ -1853,97 +1853,6 @@ func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID 
 	return &user, false, nil
 }
 
-func (s *ClientAuthService) rechargeCardToUser(user *models.LicenseUser, card *models.Card, now time.Time) error {
-	updates := map[string]interface{}{
-		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
-		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
-		"status":         models.UserStatusActive,
-		"updated_at":     now,
-	}
-	if err := s.db.Model(user).Updates(updates).Error; err != nil {
-		return err
-	}
-	if err := s.db.Where("user_id = ?", user.UserID).First(user).Error; err != nil {
-		return err
-	}
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
-	return nil
-}
-
-func (s *ClientAuthService) markCardBound(card *models.Card, userID string, now time.Time) error {
-	oldStatus := card.Status
-	oldUsedBy := card.UsedBy
-	if err := s.db.Model(card).Updates(map[string]interface{}{
-		"status":  models.CardStatusBound,
-		"used_by": userID,
-		"used_at": now,
-	}).Error; err != nil {
-		if kit.Logger != nil {
-			kit.Logger.Error("标记卡密绑定失败",
-				zap.String("card_id", card.CardID),
-				zap.String("code", card.Code),
-				zap.String("app_id", card.AppID),
-				zap.String("old_status", oldStatus),
-				zap.String("new_status", models.CardStatusBound),
-				zap.String("user_id", userID),
-				zap.Error(err))
-		}
-		return err
-	}
-
-	card.Status = models.CardStatusBound
-	card.UsedBy = &userID
-	card.UsedAt = &now
-	invalidateClientQueryCardCache(card.AppID, card.Code)
-
-	if kit.Logger != nil {
-		kit.Logger.Info("卡密状态转换：已绑定",
-			zap.String("card_id", card.CardID),
-			zap.String("code", card.Code),
-			zap.String("app_id", card.AppID),
-			zap.String("old_status", oldStatus),
-			zap.String("new_status", models.CardStatusBound),
-			zap.String("old_used_by", func() string {
-				if oldUsedBy != nil {
-					return *oldUsedBy
-				}
-				return ""
-			}()),
-			zap.String("new_used_by", userID),
-			zap.Time("used_at", now))
-	}
-
-	return nil
-}
-
-func (s *ClientAuthService) updateCardLoginUserMetadata(app *models.App, user *models.LicenseUser, deviceID, ip string, now time.Time) error {
-	updateFields := map[string]interface{}{
-		"last_login_at": now,
-		"last_login_ip": ip,
-		"login_count":   gorm.Expr("login_count + 1"),
-	}
-
-	if deviceID != "" && user.DeviceID != deviceID {
-		if !app.BindDevice {
-			updateFields["device_id"] = deviceID
-		} else if user.DeviceID == "" {
-			updateFields["device_id"] = deviceID
-		}
-	}
-
-	if err := s.db.Model(user).Updates(updateFields).Error; err != nil {
-		return err
-	}
-
-	if newDeviceID, ok := updateFields["device_id"].(string); ok {
-		user.DeviceID = newDeviceID
-	}
-	user.LastLoginAt = &now
-	user.LastLoginIP = ip
-	user.LoginCount++
-	return nil
-}
-
 // CreateCardLoginSession 完成卡密登录的 session 并发控制和新 session 创建。
 func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionInput) (*CreateCardLoginSessionResult, error) {
 	if input.App == nil || input.User == nil {
@@ -2489,7 +2398,9 @@ func checkDeviceUnbindLimit(db *gorm.DB, input DeviceUnbindLimitInput) (bool, er
 
 // isUserExpired 检查用户是否过期
 func (s *ClientAuthService) isUserExpired(user *models.LicenseUser, app *models.App) bool {
-	if user.Status == models.UserStatusExpired && !((app.BillingMode == "points" && user.IsUnlimitedPoints) || (app.BillingMode != "points" && user.IsPermanent)) {
+	if user.Status == models.UserStatusExpired &&
+		(app.BillingMode != "points" || !user.IsUnlimitedPoints) &&
+		(app.BillingMode == "points" || !user.IsPermanent) {
 		return true
 	}
 

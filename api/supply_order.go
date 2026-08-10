@@ -244,48 +244,19 @@ func ProcessSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	if order.Status != models.SupplyOrderStatusPending {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
-		return
-	}
-	if order.SnapshotStatus != models.SupplyOrderSnapshotReady {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单快照待核对，请先修复或取消订单"})
-		return
-	}
-	if err := services.ValidateProductCardContract(services.ProductCardContractFromSupplyOrder(order)); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
-		return
-	}
-	if err := services.ValidateSupplyOrderQuantity(order.Quantity); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+	if !validateProcessSupplyOrder(c, order) {
 		return
 	}
 
-	cards := make([]string, order.Quantity)
-	for i := 0; i < order.Quantity; i++ {
-		cardCode, err := generateSupplyCardCode()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
-			return
-		}
-		cards[i] = cardCode
+	cards, err := generateSupplyCardCodes(order.Quantity)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
+		return
 	}
 
 	cards, err = supplyOrderService.ProcessSupplyOrder(order, cards, time.Now())
 	if err != nil {
-		if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
-			return
-		}
-		if errors.Is(err, services.ErrSupplyOrderNotPending) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
-			return
-		}
-		if errors.Is(err, services.ErrSupplyOrderSnapshotNotReady) || isProductCardContractError(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
+		writeProcessSupplyOrderError(c, err)
 		return
 	}
 
@@ -304,6 +275,54 @@ func ProcessSupplyOrder(c *gin.Context) {
 	})
 }
 
+func validateProcessSupplyOrder(c *gin.Context, order *models.SupplyOrder) bool {
+	if order.Status != models.SupplyOrderStatusPending {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+		return false
+	}
+	if order.SnapshotStatus != models.SupplyOrderSnapshotReady {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单快照待核对，请先修复或取消订单"})
+		return false
+	}
+	if err := services.ValidateProductCardContract(services.ProductCardContractFromSupplyOrder(order)); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
+		return false
+	}
+	if err := services.ValidateSupplyOrderQuantity(order.Quantity); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		return false
+	}
+	return true
+}
+
+func generateSupplyCardCodes(quantity int) ([]string, error) {
+	cards := make([]string, quantity)
+	for index := range cards {
+		cardCode, err := generateSupplyCardCode()
+		if err != nil {
+			return nil, err
+		}
+		cards[index] = cardCode
+	}
+	return cards, nil
+}
+
+func writeProcessSupplyOrderError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrSupplyOrderQuantityExceeded) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "供货数量必须在 1 到 1000 之间"})
+		return
+	}
+	if errors.Is(err, services.ErrSupplyOrderNotPending) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单状态不允许处理"})
+		return
+	}
+	if errors.Is(err, services.ErrSupplyOrderSnapshotNotReady) || isProductCardContractError(err) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "订单权益快照无效，请先修复或取消订单"})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败"})
+}
+
 // CancelSupplyOrder 取消供货订单
 func CancelSupplyOrder(c *gin.Context) {
 	id := c.Param("id")
@@ -317,7 +336,7 @@ func CancelSupplyOrder(c *gin.Context) {
 	}
 
 	if order.Status != models.SupplyOrderStatusPending &&
-		!(order.Status == models.SupplyOrderStatusFailed && order.SnapshotStatus == models.SupplyOrderSnapshotManualReview) {
+		(order.Status != models.SupplyOrderStatusFailed || order.SnapshotStatus != models.SupplyOrderSnapshotManualReview) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "只能取消待处理或快照待核对的失败订单"})
 		return
 	}

@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	ShopQueryPasswordHashPrefix   = "bcrypt-sha256-v1$"
+	ShopQueryPasswordHashPrefix   = "bcrypt-sha256-v1$" // #nosec G101 -- version marker, never a credential.
 	ShopQueryPasswordMinRunes     = 8
 	ShopQueryPasswordMaxRunes     = 64
 	ShopOrderSessionLimit         = 5

@@ -19,6 +19,8 @@ var (
 	ErrShopCardFulfillmentAlreadyDelivered = errors.New("shop order has already been delivered")
 )
 
+const shopFulfillmentOrderIDCondition = "order_id = ?"
+
 // ShopCardFulfillmentService is the only service allowed to issue cards for
 // contract-backed shop orders. Card creation and the paid->delivered transition
 // are committed together, so a retry can never leave an untracked card.
@@ -67,7 +69,7 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 	}
 	now := time.Now().UTC()
 	var order models.Order
-	if err := s.db.Where("order_id = ?", orderID).First(&order).Error; err != nil {
+	if err := s.db.Where(shopFulfillmentOrderIDCondition, orderID).First(&order).Error; err != nil {
 		return err
 	}
 	if !isManagedShopOrder(&order) {
@@ -80,7 +82,7 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		return ErrShopFulfillmentStateInvalid
 	}
 	var task models.OrderFulfillment
-	if err := s.db.Where("order_id = ?", orderID).First(&task).Error; err != nil {
+	if err := s.db.Where(shopFulfillmentOrderIDCondition, orderID).First(&task).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrShopCardFulfillmentNotFound
 		}
@@ -117,7 +119,8 @@ func (s *ShopCardFulfillmentService) claimByID(ctx context.Context, fulfillmentI
 		if task.Status == models.OrderFulfillmentStatusDelivered && task.CardID != nil {
 			return nil
 		}
-		if task.Status != models.OrderFulfillmentStatusPending && task.Status != models.OrderFulfillmentStatusFailed && task.Status != models.OrderFulfillmentStatusManualReview && !(task.Status == models.OrderFulfillmentStatusProcessing && task.ClaimExpiresAt != nil && !task.ClaimExpiresAt.After(now)) {
+		if task.Status != models.OrderFulfillmentStatusPending && task.Status != models.OrderFulfillmentStatusFailed && task.Status != models.OrderFulfillmentStatusManualReview &&
+			(task.Status != models.OrderFulfillmentStatusProcessing || task.ClaimExpiresAt == nil || task.ClaimExpiresAt.After(now)) {
 			return ErrShopAppClaimBusy
 		}
 		if err := claimShopAppLifecycle(tx, task.AppID, task.LifecycleFence, token, now, now.Add(ttl)); err != nil {
@@ -157,7 +160,7 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 			return err
 		}
 		var order models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", task.OrderID).First(&order).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopFulfillmentOrderIDCondition, task.OrderID).First(&order).Error; err != nil {
 			return err
 		}
 		if err := verifyShopAppClaim(tx, task.AppID, task.LifecycleFence, claimToken); err != nil {

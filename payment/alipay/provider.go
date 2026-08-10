@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -443,15 +442,6 @@ func parseTradeStatus(status string) payment.PaymentStatus {
 	default:
 		return payment.PaymentStatusFailed
 	}
-}
-
-// parseFloat 解析浮点数
-func parseFloat(s string) float64 {
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0
-	}
-	return f
 }
 
 func formatMinorAmount(amountMinor int64) string {

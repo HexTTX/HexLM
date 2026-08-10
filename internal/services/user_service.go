@@ -330,7 +330,9 @@ func (s *UserService) effectiveUserStatus(user models.LicenseUser) string {
 			zap.Error(err))
 		return models.UserStatusActive
 	}
-	if user.Status == models.UserStatusExpired && !((app.BillingMode == "points" && user.IsUnlimitedPoints) || (app.BillingMode != "points" && user.IsPermanent)) {
+	if user.Status == models.UserStatusExpired &&
+		(app.BillingMode != "points" || !user.IsUnlimitedPoints) &&
+		(app.BillingMode == "points" || !user.IsPermanent) {
 		return models.UserStatusExpired
 	}
 	if user.Status != models.UserStatusActive && user.Status != models.UserStatusFrozen && user.Status != models.UserStatusExpired {

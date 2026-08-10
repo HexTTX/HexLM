@@ -21,7 +21,10 @@ import (
 	"gorm.io/gorm"
 )
 
-const paymentCallbackBodyLimit = 1 << 20
+const (
+	paymentCallbackBodyLimit                   = 1 << 20
+	paymentCallbackProviderCreationFailureText = "payment callback provider creation failed"
+)
 
 // PaymentCallbackRequest 支付回调请求
 type PaymentCallbackRequest struct {
@@ -75,7 +78,7 @@ func AlipayCallback(c *gin.Context) {
 		if errors.As(err, &providerErr) {
 			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(providerErr.err))
 			if kit.Logger != nil {
-				kit.Logger.Error("payment callback provider creation failed", fields...)
+				kit.Logger.Error(paymentCallbackProviderCreationFailureText, fields...)
 			}
 			alertPaymentCallbackProviderCreationFailed(channelCode, "alipay", providerErr.err)
 		} else {
@@ -164,7 +167,7 @@ func WxpayCallback(c *gin.Context) {
 		if errors.As(err, &providerErr) {
 			fields := append(paymentCallbackLogFields(c, channelCode, nil, kit.CodePaymentFailed), zap.Error(providerErr.err))
 			if kit.Logger != nil {
-				kit.Logger.Error("payment callback provider creation failed", fields...)
+				kit.Logger.Error(paymentCallbackProviderCreationFailureText, fields...)
 			}
 			alertPaymentCallbackProviderCreationFailed(channelCode, "wxpay", providerErr.err)
 			c.JSON(http.StatusOK, gin.H{"code": "FAIL", "message": "provider error"})
@@ -207,25 +210,13 @@ func WxpayCallback(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": "SUCCESS", "message": "成功"})
 }
 
-// getPaymentChannelConfig 获取支付宝渠道配置
-// 支持 ID 或 code 查询
-func getPaymentChannelConfig(idOrCode string) (*payment.AlipayConfig, error) {
-	return serviceProvider().PaymentCallback().GetAlipayChannelConfig(idOrCode)
-}
-
-// getWxpayChannelConfig 获取微信支付渠道配置
-// 支持 ID 或 code 查询
-func getWxpayChannelConfig(idOrCode string) (*payment.WxpayConfig, error) {
-	return serviceProvider().PaymentCallback().GetWxpayChannelConfig(idOrCode)
-}
-
 type paymentCallbackProviderCreationError struct {
 	err error
 }
 
 func (e *paymentCallbackProviderCreationError) Error() string {
 	if e == nil || e.err == nil {
-		return "payment callback provider creation failed"
+		return paymentCallbackProviderCreationFailureText
 	}
 	return e.err.Error()
 }
@@ -300,11 +291,6 @@ func newPaymentCallbackProvider(channel *models.PaymentChannel, providerCode str
 	default:
 		return nil, errors.New("unsupported payment callback provider")
 	}
-}
-
-// handlePaymentSuccess 处理支付成功
-func handlePaymentSuccess(notification *payment.PaymentNotification) error {
-	return serviceProvider().PaymentCallback().HandlePaymentSuccess(notification)
 }
 
 func handlePaymentSuccessWithEvidence(notification *payment.PaymentNotification, providerCode, channelID string) error {

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"os"
 	"unsafe"
 
@@ -14,6 +15,13 @@ func configureCloudFunctionWorkerMemoryLimit(_ int) error {
 }
 
 func limitCloudFunctionWorkerProcess(process *os.Process, limitBytes int) (func(), error) {
+	if process == nil || process.Pid <= 0 {
+		return nil, fmt.Errorf("invalid cloud function worker process")
+	}
+	pid := uint64(process.Pid)
+	if pid > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("cloud function worker process id exceeds Windows range")
+	}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -24,7 +32,7 @@ func limitCloudFunctionWorkerProcess(process *os.Process, limitBytes int) (func(
 	if _, err := windows.SetInformationJobObject(
 		job,
 		windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)),
+		uintptr(unsafe.Pointer(&info)), // #nosec G103 -- required by the Windows Job Object API.
 		uint32(unsafe.Sizeof(info)),
 	); err != nil {
 		_ = windows.CloseHandle(job)
@@ -33,7 +41,7 @@ func limitCloudFunctionWorkerProcess(process *os.Process, limitBytes int) (func(
 	processHandle, err := windows.OpenProcess(
 		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE,
 		false,
-		uint32(process.Pid),
+		uint32(pid),
 	)
 	if err != nil {
 		_ = windows.CloseHandle(job)

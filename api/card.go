@@ -962,9 +962,6 @@ func UpdateCard(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	normalizedTimeValue = cardContract.TimeValue
-	normalizedPointsValue = cardContract.PointsValue
-	usageType = cardContract.UsageType
 	if services.IsModernProductCardType(cardType) {
 		updates["time_value"] = cardContract.TimeValue
 		updates["points_value"] = cardContract.PointsValue

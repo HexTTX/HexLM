@@ -25,8 +25,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldf
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates=20260611-r0 tzdata=2026c-r0 \
-	&& addgroup -S hexlm \
-	&& adduser -S -G hexlm -h /app hexlm
+	&& addgroup -S -g 10001 hexlm \
+	&& adduser -S -u 10001 -G hexlm -h /app hexlm
 
 WORKDIR /app
 COPY --from=builder /out/hexlm /app/hexlm
@@ -36,7 +36,7 @@ COPY deploy/config/config.example.yaml /app/config.example.yaml
 RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runtime/downloads \
 	&& chown -R hexlm:hexlm /app
 
-USER hexlm
+USER 10001:10001
 EXPOSE 8080
 ENV GIN_MODE=release \
 	APP_ENV=production \

@@ -196,7 +196,7 @@ func NormalizeShopBuyerEmail(email string) (string, error) {
 		return "", errors.New("invalid email")
 	}
 	for _, r := range domain {
-		if !(r == '.' || r == '-' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+		if r != '.' && r != '-' && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
 			return "", errors.New("invalid email")
 		}
 	}

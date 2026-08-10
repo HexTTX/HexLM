@@ -93,9 +93,6 @@ func (s *ShopNotificationDeliveryService) Resend(ctx context.Context, appID, ord
 	if s == nil || s.db == nil || !isShopNotificationResendable(eventType) {
 		return nil, ErrShopNotificationResendForbidden
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
 	var order models.Order
 	if err := s.db.WithContext(ctx).Where("order_id = ? AND app_id = ?", orderID, appID).First(&order).Error; err != nil {
 		return nil, err
