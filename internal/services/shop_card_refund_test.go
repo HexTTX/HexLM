@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{},
-		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.RefundReconciliationCase{},
+		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.RefundReconciliationCase{}, &models.PaymentChannel{},
 	))
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
@@ -219,6 +220,118 @@ func TestShopCardRefundSuccessRejectsExpiredWorkerClaim(t *testing.T) {
 	var storedOrder models.Order
 	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
 	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+}
+
+func TestShopCardRefundFailureSchedulesRetryAndReleasesClaim(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app, order := seedShopRefundLifecycleOrder(t, db, "refund-failure-schedule-app", "active")
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 10, "provider unavailable", "admin")
+	require.NoError(t, err)
+
+	claimExpiresAt := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Updates(map[string]interface{}{
+		"lifecycle_claim_token": "refund-failure-claim", "lifecycle_claim_expires_at": claimExpiresAt,
+	}).Error)
+	require.NoError(t, db.Model(&models.Refund{}).Where("refund_id = ?", refund.RefundID).Updates(map[string]interface{}{
+		"status": models.RefundStatusProcessing, "retry_count": 1, "claim_token": "refund-failure-claim", "claim_expires_at": claimExpiresAt,
+	}).Error)
+
+	require.NoError(t, service.handleRefundFailure(refund, errors.New("provider unavailable")))
+
+	var storedRefund models.Refund
+	require.NoError(t, db.First(&storedRefund, "refund_id = ?", refund.RefundID).Error)
+	require.Equal(t, models.RefundStatusFailed, storedRefund.Status)
+	require.Equal(t, "provider unavailable", storedRefund.LastError)
+	require.NotNil(t, storedRefund.NextRetryAt)
+	require.Empty(t, storedRefund.ClaimToken)
+	var storedApp models.App
+	require.NoError(t, db.Select("lifecycle_claim_token").First(&storedApp, "app_id = ?", app.AppID).Error)
+	require.Empty(t, storedApp.LifecycleClaimToken)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+}
+
+func TestShopCardRefundFailureExhaustionCreatesManualReviewState(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app, order := seedShopRefundLifecycleOrder(t, db, "refund-failure-exhausted-app", "active")
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 10, "provider unavailable", "admin")
+	require.NoError(t, err)
+
+	claimExpiresAt := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Updates(map[string]interface{}{
+		"lifecycle_claim_token": "refund-exhausted-claim", "lifecycle_claim_expires_at": claimExpiresAt,
+	}).Error)
+	require.NoError(t, db.Model(&models.Refund{}).Where("refund_id = ?", refund.RefundID).Updates(map[string]interface{}{
+		"status": models.RefundStatusProcessing, "retry_count": 3, "max_retry": 3, "claim_token": "refund-exhausted-claim", "claim_expires_at": claimExpiresAt,
+	}).Error)
+
+	require.NoError(t, service.handleRefundFailure(refund, errors.New("permanent provider failure")))
+
+	var storedRefund models.Refund
+	require.NoError(t, db.First(&storedRefund, "refund_id = ?", refund.RefundID).Error)
+	require.Equal(t, models.RefundStatusFailed, storedRefund.Status)
+	require.Equal(t, "permanent provider failure", storedRefund.LastError)
+	require.Nil(t, storedRefund.NextRetryAt)
+	require.Empty(t, storedRefund.ClaimToken)
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefundFailed, storedOrder.Status)
+	var notificationCount int64
+	require.NoError(t, db.Model(&models.ShopNotificationDelivery{}).Where("order_id = ? AND event_type = ?", order.OrderID, ShopRefundFailedNotificationEvent).Count(&notificationCount).Error)
+	require.EqualValues(t, 1, notificationCount)
+}
+
+func TestShopCardRefundManualReconcileSettlesOrderAndFulfillment(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app, order := seedShopRefundLifecycleOrder(t, db, "refund-manual-reconcile-app", "active")
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 10, "manual settlement", "admin")
+	require.NoError(t, err)
+
+	completed, err := service.ManualReconcileOrderRefund(order.OrderID, refund.RefundID, "bank-refund-1", "bank settlement confirmed", "operator")
+	require.NoError(t, err)
+	require.Equal(t, models.RefundStatusSuccess, completed.Status)
+	require.Equal(t, "bank-refund-1", completed.ThirdPartyNo)
+	require.Equal(t, "manual_reconciled", completed.ThirdPartyStatus)
+
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusRefunded, storedOrder.Status)
+	var storedTask models.OrderFulfillment
+	require.NoError(t, db.First(&storedTask, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderFulfillmentStatusRevoked, storedTask.Status)
+	var storedRefund models.Refund
+	require.NoError(t, db.First(&storedRefund, "refund_id = ?", refund.RefundID).Error)
+	require.Equal(t, models.RefundStatusSuccess, storedRefund.Status)
+	require.Equal(t, "operator", storedRefund.ApproverID)
+	var notificationCount int64
+	require.NoError(t, db.Model(&models.ShopNotificationDelivery{}).Where("order_id = ? AND event_type = ?", order.OrderID, ShopRefundedNotificationEvent).Count(&notificationCount).Error)
+	require.EqualValues(t, 1, notificationCount)
+	var storedApp models.App
+	require.NoError(t, db.Select("lifecycle_claim_token").First(&storedApp, "app_id = ?", app.AppID).Error)
+	require.Empty(t, storedApp.LifecycleClaimToken)
+}
+
+func TestShopCardRefundLegacyOrderRequiresRefundablePaymentEvidence(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app := models.App{AppID: "refund-legacy-evidence-app", UserID: "refund-legacy-evidence-owner", Name: "Legacy refund shop", MarketAllowRefund: true}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "legacy-manual-channel", UserID: app.UserID, Name: "Manual", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
+	order := models.Order{OrderID: "refund-legacy-evidence-order", OrderNo: "ORD-REFUND-LEGACY-EVIDENCE", AppID: app.AppID, Source: "shop", Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000, PaymentNo: "legacy-trade", PaymentMethod: "manual", Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(&order).Error)
+
+	_, err := NewRefundRetryService(db).RequestRefund(order.OrderID, 10, "legacy evidence", "admin")
+	require.ErrorIs(t, err, ErrShopRefundEvidence)
+
+	var storedOrder models.Order
+	require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+	require.Equal(t, models.OrderStatusPaid, storedOrder.Status)
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
 }
 
 func seedShopRefundLifecycleOrder(t *testing.T, db *gorm.DB, appID, lifecycleState string) (*models.App, *models.Order) {
