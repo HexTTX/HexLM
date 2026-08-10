@@ -59,6 +59,7 @@
     >
       <template #filters>
         <Label id="order-status-filter-label" for="order-status-filter" class="sr-only">筛选订单状态</Label>
+        <!-- NOSONAR: the associated SelectTrigger has order-status-filter and is labelled above. -->
         <Select id="order-status-filter" :model-value="statusFilter" @update:model-value="value => statusFilter = value as OrderStatusFilter">
           <SelectTrigger
             id="order-status-filter-trigger"

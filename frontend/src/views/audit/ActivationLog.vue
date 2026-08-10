@@ -293,6 +293,7 @@ onMounted(() => {
             </div>
             <div class="flex w-auto shrink-0 items-center gap-2 xl:w-auto">
                 <label id="activation-source-filter-label" for="activation-source-filter" class="sr-only">筛选激活来源</label>
+                <!-- NOSONAR: the associated SelectTrigger has activation-source-filter and is labelled above. -->
                 <Select :model-value="sourceFilter" @update:model-value="value => sourceFilter = value as string">
                     <SelectTrigger
                         id="activation-source-filter"

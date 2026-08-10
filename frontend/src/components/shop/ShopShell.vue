@@ -41,8 +41,7 @@ const surfaceStyle = {
   '--surface-backdrop-filter': isShopAppearanceConfigured ? configuredSurfaceBlur : 'blur(24px)',
 }
 
-// NOSONAR: decorative positions only; these values never identify or authorize a shopper.
-const visualRandom = (): number => Math.random()
+const visualRandom = (): number => Math.random() // NOSONAR: decorative positions only; these values never identify or authorize a shopper.
 const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
   id,
   x: visualRandom() * 100,
