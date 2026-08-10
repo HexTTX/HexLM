@@ -93,6 +93,17 @@ func TestOrderTimeoutServiceUsesPersistedShopExpiryInsteadOfCreatedAtThreshold(t
 	require.Nil(t, stored.CancelledAt)
 }
 
+func TestAuthoritativeShopExpiryReconciliationExcludesLegacyShopOrders(t *testing.T) {
+	legacyOrder := &models.Order{Source: "shop"}
+	managedOrder := &models.Order{Source: "shop", ShopContractVersion: 1}
+	nonShopContractOrder := &models.Order{Source: "admin", ShopContractVersion: 1}
+
+	require.False(t, requiresAuthoritativeShopExpiryReconciliation(nil))
+	require.False(t, requiresAuthoritativeShopExpiryReconciliation(legacyOrder))
+	require.True(t, requiresAuthoritativeShopExpiryReconciliation(managedOrder))
+	require.False(t, requiresAuthoritativeShopExpiryReconciliation(nonShopContractOrder))
+}
+
 func TestScheduledOrderAndCloudPushQueriesUseCompositeIndexes(t *testing.T) {
 	orderDB := setupOrderTimeoutServiceTestDB(t)
 	var orderPlan []struct{ Detail string }

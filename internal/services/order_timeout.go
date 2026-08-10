@@ -153,49 +153,10 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 
 // expireOrder 将单个订单标记为过期
 func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
-	if order != nil && order.Source == "shop" && order.ShopContractVersion > 0 {
-		result := NewReconciliationService(s.db).reconcileOrderWithMode(order, false)
-		if result.Action == "error" {
-			return errors.New(result.Message)
-		}
-		return nil
+	if requiresAuthoritativeShopExpiryReconciliation(order) {
+		return s.reconcileExpiredManagedShopOrder(order)
 	}
-	changed := false
-	// 使用事务保证原子性
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		// CAS 更新：只有当前状态为 pending 时才更新
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
-			Updates(map[string]interface{}{
-				"status":       models.OrderStatusCancelled,
-				"cancelled_at": now,
-				"remark":       "订单超时自动取消",
-			})
-
-		if result.Error != nil {
-			return result.Error
-		}
-
-		if result.RowsAffected == 0 {
-			// 订单状态已变更，跳过
-			return nil
-		}
-		changed = true
-		if order.Source == "shop" {
-			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
-				return err
-			}
-		}
-		if err := releaseReservedOrderProductStock(tx, order); err != nil {
-			return err
-		}
-
-		// 记录日志
-		kit.SugaredLogger.Info("order %s expired and cancelled", order.OrderNo)
-
-		return nil
-	})
+	changed, err := s.expireRegularOrder(order)
 	if err != nil {
 		return err
 	}
@@ -205,6 +166,50 @@ func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
 			invalidateScopedProductListCache()
 		}
 	}
+	return nil
+}
+
+func (s *OrderTimeoutService) reconcileExpiredManagedShopOrder(order *models.Order) error {
+	result := NewReconciliationService(s.db).reconcileOrderWithMode(order, false)
+	if result.Action == "error" {
+		return errors.New(result.Message)
+	}
+	return nil
+}
+
+func (s *OrderTimeoutService) expireRegularOrder(order *models.Order) (bool, error) {
+	changed := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.OrderStatusCancelled,
+				"cancelled_at": now,
+				"remark":       "订单超时自动取消",
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		changed = true
+		return s.releaseExpiredOrderReservations(tx, order, now)
+	})
+	return changed, err
+}
+
+func (s *OrderTimeoutService) releaseExpiredOrderReservations(tx *gorm.DB, order *models.Order, now time.Time) error {
+	if order.Source == "shop" {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+			return err
+		}
+	}
+	if err := releaseReservedOrderProductStock(tx, order); err != nil {
+		return err
+	}
+	kit.SugaredLogger.Info("order %s expired and cancelled", order.OrderNo)
 	return nil
 }
 

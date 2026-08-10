@@ -16,6 +16,12 @@ func isManagedShopOrder(order *models.Order) bool {
 	return order != nil && (order.ShopContractVersion > 0 || order.Source == "shop")
 }
 
+// requiresAuthoritativeShopExpiryReconciliation intentionally excludes legacy
+// shop orders. Their expiration remains evidence-gated by the reconciliation scan.
+func requiresAuthoritativeShopExpiryReconciliation(order *models.Order) bool {
+	return order != nil && order.Source == "shop" && order.ShopContractVersion > 0
+}
+
 func hasShopControlledStatusUpdate(updates map[string]interface{}) bool {
 	value, ok := updates["status"]
 	if !ok {
