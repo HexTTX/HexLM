@@ -34,7 +34,7 @@ func setupClientRechargeTestEnv(t *testing.T) (*gorm.DB, models.App, models.Lice
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Card{}, &models.RechargeLog{}, &models.TransferLog{}, &models.DeviceBlacklist{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Card{}, &models.RechargeLog{}, &models.BalanceLog{}, &models.TransferLog{}, &models.DeviceBlacklist{}))
 	core.DB = db
 
 	app := models.App{
@@ -147,6 +147,13 @@ func TestClientRechargeUsesRechargeServiceAndKeepsResponseShape(t *testing.T) {
 	require.Equal(t, "success", log.Status)
 	require.Equal(t, "device-recharge", log.DeviceID)
 	require.Equal(t, "recharge-test", log.UserAgent)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("app_id = ? AND license_user_id = ?", app.AppID, user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, models.BalanceLogTypeRecharge, balanceLogs[0].Type)
+	require.Equal(t, card.CardID, balanceLogs[0].RelatedID)
+	require.Equal(t, "card", balanceLogs[0].RelatedType)
 }
 
 func TestClientTransferAccountUsesTransferServiceAndKeepsResponseShape(t *testing.T) {

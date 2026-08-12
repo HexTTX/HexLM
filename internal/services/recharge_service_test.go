@@ -23,7 +23,7 @@ func setupRechargeServiceTestDB(t *testing.T) *gorm.DB {
 	t.Cleanup(func() {
 		require.NoError(t, sqlDB.Close())
 	})
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Card{}, &models.RechargeLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Card{}, &models.RechargeLog{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -165,6 +165,48 @@ func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	require.Equal(t, 60, log.AddedTime)
 	require.Equal(t, 10, log.BeforeTime)
 	require.Equal(t, 70, log.AfterTime)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("app_id = ? AND license_user_id = ?", app.AppID, user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, models.BalanceLogTypeRecharge, balanceLogs[0].Type)
+	require.Equal(t, card.CardID, balanceLogs[0].RelatedID)
+	require.Equal(t, "card", balanceLogs[0].RelatedType)
+	require.Equal(t, 60, balanceLogs[0].TimeChange)
+	require.Equal(t, 7, balanceLogs[0].PointsChange)
+	require.Equal(t, 10, balanceLogs[0].BeforeTime)
+	require.Equal(t, 5, balanceLogs[0].BeforePoints)
+	require.Equal(t, 70, balanceLogs[0].AfterTime)
+	require.Equal(t, 12, balanceLogs[0].AfterPoints)
+}
+
+func TestRechargeServiceRechargeRollsBackWhenBalanceLedgerWriteFails(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-recharge-ledger-rollback"}
+	user := &models.LicenseUser{UserID: "user-recharge-ledger-rollback", AppID: app.AppID, Username: "ledger_rollback", Status: models.UserStatusActive, BalanceTime: 10, BalancePoints: 5}
+	card := &models.Card{CardID: "card-recharge-ledger-rollback", AppID: app.AppID, Code: "RECHARGE-LEDGER-ROLLBACK", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 60, PointsValue: 7}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(card).Error)
+	require.NoError(t, db.Exec(`CREATE TRIGGER fail_recharge_balance_log BEFORE INSERT ON balance_logs WHEN NEW.related_id = 'card-recharge-ledger-rollback' BEGIN SELECT RAISE(ABORT, 'forced balance ledger failure'); END`).Error)
+
+	_, err := service.Recharge(app, user, card.Code, RechargeRequestContext{}, now)
+	require.Error(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 10, storedUser.BalanceTime)
+	require.Equal(t, 5, storedUser.BalancePoints)
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusUnused, storedCard.Status)
+	require.Nil(t, storedCard.UsedBy)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", card.CardID).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
 }
 
 func TestRechargeServiceConcurrentRechargeUsesCardOnce(t *testing.T) {
@@ -217,6 +259,10 @@ func TestRechargeServiceConcurrentRechargeUsesCardOnce(t *testing.T) {
 	require.Equal(t, models.CardStatusRecharged, storedCard.Status)
 	require.NotNil(t, storedCard.UsedBy)
 	require.Equal(t, user.UserID, *storedCard.UsedBy)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", card.CardID).Count(&balanceLogCount).Error)
+	require.EqualValues(t, 1, balanceLogCount)
 }
 
 func TestRechargeServiceRechargeErrorsWriteFailureLog(t *testing.T) {

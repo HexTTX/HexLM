@@ -1750,9 +1750,16 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 						updates["status"] = models.UserStatusActive
 					}
 				}
+				beforeTime := input.User.BalanceTime
+				beforePoints := input.User.BalancePoints
+				afterTime := beforeTime + input.Card.TimeValue
+				afterPoints := beforePoints + input.Card.PointsValue
 				if err := tx.Model(&models.LicenseUser{}).
 					Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
 					Updates(updates).Error; err != nil {
+					return err
+				}
+				if err := createCardRechargeBalanceLog(tx, input.User, input.Card, beforeTime, beforePoints, afterTime, afterPoints); err != nil {
 					return err
 				}
 				if err := tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error; err != nil {

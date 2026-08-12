@@ -34,7 +34,7 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}))
+	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -3930,6 +3930,80 @@ func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.
 	require.Equal(t, models.CardStatusBound, storedCard.Status)
 	require.NotNil(t, storedCard.UsedBy)
 	require.Equal(t, user.UserID, *storedCard.UsedBy)
+
+	var balanceLogs []models.BalanceLog
+	require.NoError(t, db.Where("app_id = ? AND license_user_id = ?", card.AppID, user.UserID).Find(&balanceLogs).Error)
+	require.Len(t, balanceLogs, 1)
+	require.Equal(t, models.BalanceLogTypeRecharge, balanceLogs[0].Type)
+	require.Equal(t, card.CardID, balanceLogs[0].RelatedID)
+	require.Equal(t, "card", balanceLogs[0].RelatedType)
+	require.Equal(t, 120, balanceLogs[0].TimeChange)
+	require.Equal(t, 9, balanceLogs[0].PointsChange)
+	require.Equal(t, 10, balanceLogs[0].BeforeTime)
+	require.Equal(t, 1, balanceLogs[0].BeforePoints)
+	require.Equal(t, 130, balanceLogs[0].AfterTime)
+	require.Equal(t, 10, balanceLogs[0].AfterPoints)
+}
+
+func TestClientAuthServiceCardLoginRollsBackWhenBalanceLedgerWriteFails(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 6, 15, 0, 0, 0, time.UTC)
+	card := models.Card{
+		CardID:      "card-login-ledger-rollback",
+		AppID:       "app-login-ledger-rollback",
+		Code:        "LOGIN-LEDGER-ROLLBACK",
+		Type:        "month",
+		UsageType:   models.CardUsageLogin,
+		Status:      models.CardStatusUnused,
+		TimeValue:   120,
+		PointsValue: 9,
+	}
+	user := models.LicenseUser{
+		UserID:        "user-login-ledger-rollback",
+		AppID:         card.AppID,
+		Username:      cardLoginUsername(card.Code),
+		Status:        models.UserStatusExpired,
+		BalanceTime:   10,
+		BalancePoints: 1,
+	}
+	require.NoError(t, db.Create(&card).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Exec(`CREATE TRIGGER fail_login_balance_log BEFORE INSERT ON balance_logs WHEN NEW.related_id = 'card-login-ledger-rollback' BEGIN SELECT RAISE(ABORT, 'forced balance ledger failure'); END`).Error)
+
+	result, err := service.PrepareCardLogin(PrepareCardLoginInput{
+		AppID:    card.AppID,
+		CardCode: card.Code,
+		DeviceID: "device-login-ledger-rollback",
+	})
+	require.NoError(t, err)
+	require.False(t, result.IsNewUser)
+
+	err = service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{
+		App:             &models.App{AppID: card.AppID},
+		Card:            result.Card,
+		User:            result.User,
+		DeviceID:        "device-login-ledger-rollback",
+		IsNewUser:       result.IsNewUser,
+		IsCardUsedLogin: result.IsCardUsedLogin,
+		Now:             now,
+	})
+	require.Error(t, err)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, models.UserStatusExpired, storedUser.Status)
+	require.Equal(t, 10, storedUser.BalanceTime)
+	require.Equal(t, 1, storedUser.BalancePoints)
+
+	var storedCard models.Card
+	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&storedCard).Error)
+	require.Equal(t, models.CardStatusUnused, storedCard.Status)
+	require.Nil(t, storedCard.UsedBy)
+
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", card.CardID).Count(&balanceLogCount).Error)
+	require.Zero(t, balanceLogCount)
 }
 
 func TestClientAuthServiceCreateCardLoginSessionCreatesSessionAndKicksSinglePointSessions(t *testing.T) {
