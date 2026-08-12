@@ -117,6 +117,7 @@ temp/
 
 # Agent-generated design and planning notes
 docs/superpowers/
+.pi/
 
 # SDK build outputs
 sdk/cpp/build/
