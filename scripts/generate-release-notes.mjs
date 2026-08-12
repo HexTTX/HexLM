@@ -1,307 +1,357 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const repo = process.env.RELEASE_REPOSITORY || process.env.GITHUB_REPOSITORY || 'HexTTX/HexLM';
-const releaseHostUrl = normalizeBaseUrl(process.env.RELEASE_HOST_URL || process.env.GITHUB_SERVER_URL || 'https://github.com');
+const repo =
+	process.env.RELEASE_REPOSITORY ||
+	process.env.GITHUB_REPOSITORY ||
+	"HexTTX/HexLM";
+const releaseHostUrl = normalizeBaseUrl(
+	process.env.RELEASE_HOST_URL ||
+		process.env.GITHUB_SERVER_URL ||
+		"https://github.com",
+);
 
 function main() {
-  const version = normalizeVersion(process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || '');
-  const tag = process.env.RELEASE_TAG || `v${version}`;
-  const releaseCommit = process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
-  const previousTag = process.env.RELEASE_PREVIOUS_TAG || resolvePreviousTag(tag);
-  const outputPath = process.env.RELEASE_NOTES_OUTPUT || path.join('dist', 'RELEASE_NOTES.md');
+	const version = normalizeVersion(
+		process.argv[2] || process.env.VERSION || process.env.GITHUB_REF_NAME || "",
+	);
+	const tag = process.env.RELEASE_TAG || `v${version}`;
+	const releaseCommit =
+		process.env.RELEASE_COMMIT || process.env.GITHUB_SHA || resolveGitSha();
+	const previousTag =
+		process.env.RELEASE_PREVIOUS_TAG || resolvePreviousTag(tag);
+	const outputPath =
+		process.env.RELEASE_NOTES_OUTPUT || path.join("dist", "RELEASE_NOTES.md");
 
-  if (!version) {
-    fail('Usage: node scripts/generate-release-notes.mjs <X.Y.Z>');
-  }
+	if (!version) {
+		fail("Usage: node scripts/generate-release-notes.mjs <X.Y.Z>");
+	}
 
-  const release = findRelease(version);
-  const curated = readCuratedReleaseNotes(version);
-  if (!curated) {
-    console.warn(`Warning: docs/releases/v${version}.md not found. Falling back to assets/changelogs.json; official releases should include an English release draft.`);
-  }
-  const body = [
-    `# HexLM v${version}`,
-    '',
-    buildSummary(release),
-    '',
-    buildReleaseMetadata(version, tag, releaseCommit, previousTag),
-    '',
-    buildDownloadSection(version, tag),
-    '',
-    buildHighlights(curated, release),
-    '',
-    buildWhatsChanged(curated, release),
-    '',
-    buildUpgradeNotes(curated),
-    '',
-    buildVerifySection(version),
-    '',
-  ].join('\n');
+	const release = findRelease(version);
+	const curated = readCuratedReleaseNotes(version);
+	if (!curated) {
+		console.warn(
+			`Warning: docs/releases/v${version}.md not found. Falling back to assets/changelogs.json; official releases should include an English release draft.`,
+		);
+	}
+	const body = [
+		`# HexLM v${version}`,
+		"",
+		buildSummary(release),
+		"",
+		buildReleaseMetadata(version, tag, releaseCommit, previousTag),
+		"",
+		buildDownloadSection(version, tag),
+		"",
+		buildHighlights(curated, release),
+		"",
+		buildWhatsChanged(curated, release),
+		"",
+		buildUpgradeNotes(curated),
+		"",
+		buildVerifySection(version),
+		"",
+	].join("\n");
 
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.writeFileSync(outputPath, body, 'utf8');
-  console.log(`Generated ${outputPath}`);
+	fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+	fs.writeFileSync(outputPath, body, "utf8");
+	console.log(`Generated ${outputPath}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+if (
+	process.argv[1] &&
+	path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+	main();
 }
 
 function normalizeVersion(value) {
-  return String(value || '').trim().replace(/^refs\/tags\//, '').replace(/^v/, '');
+	return String(value || "")
+		.trim()
+		.replace(/^refs\/tags\//, "")
+		.replace(/^v/, "");
 }
 
 function fail(message) {
-  console.error(message);
-  process.exit(1);
+	console.error(message);
+	process.exit(1);
 }
 
 function resolveGitSha() {
-  try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return '';
-  }
+	try {
+		return execFileSync("git", ["rev-parse", "HEAD"], {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+	} catch {
+		return "";
+	}
 }
 
 function resolvePreviousTag(releaseTag) {
-  try {
-    return execFileSync('git', ['describe', '--tags', '--abbrev=0', `${releaseTag}^`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-  } catch {
-    return '';
-  }
+	try {
+		return execFileSync(
+			"git",
+			["describe", "--tags", "--abbrev=0", `${releaseTag}^`],
+			{
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+			},
+		).trim();
+	} catch {
+		return "";
+	}
 }
 
 function findRelease(targetVersion) {
-  const changelogPath = 'assets/changelogs.json';
-  if (!fs.existsSync(changelogPath)) {
-    return null;
-  }
-  const entries = JSON.parse(fs.readFileSync(changelogPath, 'utf8'));
-  return entries.find((entry) => entry.version === targetVersion || entry.id === targetVersion) || null;
+	const changelogPath = "assets/changelogs.json";
+	if (!fs.existsSync(changelogPath)) {
+		return null;
+	}
+	try {
+		const entries = JSON.parse(fs.readFileSync(changelogPath, "utf8"));
+		return (
+			entries.find(
+				(entry) =>
+					entry.version === targetVersion || entry.id === targetVersion,
+			) || null
+		);
+	} catch {
+		return null;
+	}
 }
 
 function readCuratedReleaseNotes(targetVersion) {
-  const filePath = path.join('docs', 'releases', `v${targetVersion}.md`);
-  if (!fs.existsSync(filePath)) {
-    return null;
-  }
-  return fs.readFileSync(filePath, 'utf8').trim();
+	const filePath = path.join("docs", "releases", `v${targetVersion}.md`);
+	if (!fs.existsSync(filePath)) {
+		return null;
+	}
+	return fs.readFileSync(filePath, "utf8").trim();
 }
 
 function buildSummary(release) {
-  if (!release?.changes?.length) {
-    return 'HexLM release package with server binaries, default configuration template, bundled assets, and checksum verification.';
-  }
+	if (!release?.changes?.length) {
+		return "HexLM release package with server binaries, default configuration template, bundled assets, and checksum verification.";
+	}
 
-  const types = new Set(release.changes.map((item) => item.type));
-  const focus = [];
-  if (types.has('feature')) focus.push('new user-facing capabilities');
-  if (types.has('security')) focus.push('security hardening');
-  if (types.has('fix')) focus.push('reliability fixes');
-  if (types.has('improve')) focus.push('operational polish');
-  if (types.has('breaking')) focus.push('upgrade-sensitive changes');
+	const types = new Set(release.changes.map((item) => item.type));
+	const focus = [];
+	if (types.has("feature")) focus.push("new user-facing capabilities");
+	if (types.has("security")) focus.push("security hardening");
+	if (types.has("fix")) focus.push("reliability fixes");
+	if (types.has("improve")) focus.push("operational polish");
+	if (types.has("breaking")) focus.push("upgrade-sensitive changes");
 
-  return `This release focuses on ${joinEnglishList(focus.slice(0, 4)) || 'HexLM stability and deployment readiness'}.`;
+	return `This release focuses on ${joinEnglishList(focus.slice(0, 4)) || "HexLM stability and deployment readiness"}.`;
 }
 
-function buildReleaseMetadata(targetVersion, releaseTag, commitSha, previousReleaseTag) {
-  const baseReleaseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
-  const normalizedSha = normalizeCommitSha(commitSha);
-  const shortSha = normalizedSha ? normalizedSha.slice(0, 7) : '';
-  const commitValue = normalizedSha
-    ? `[\`${shortSha}\`](${releaseHostUrl}/${repo}/commit/${normalizedSha})`
-    : 'Provided by the GitHub release target';
-  const changelogValue = previousReleaseTag
-    ? `[${previousReleaseTag}...${releaseTag}](${releaseHostUrl}/${repo}/compare/${previousReleaseTag}...${releaseTag})`
-    : 'GitHub appends generated commit notes below when available';
+function buildReleaseMetadata(
+	targetVersion,
+	releaseTag,
+	commitSha,
+	previousReleaseTag,
+) {
+	const baseReleaseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
+	const normalizedSha = normalizeCommitSha(commitSha);
+	const shortSha = normalizedSha ? normalizedSha.slice(0, 7) : "";
+	const commitValue = normalizedSha
+		? `[\`${shortSha}\`](${releaseHostUrl}/${repo}/commit/${normalizedSha})`
+		: "Provided by the GitHub release target";
+	const changelogValue = previousReleaseTag
+		? `[${previousReleaseTag}...${releaseTag}](${releaseHostUrl}/${repo}/compare/${previousReleaseTag}...${releaseTag})`
+		: "GitHub appends generated commit notes below when available";
 
-  return [
-    '## Release Metadata',
-    '',
-    '| Item | Link |',
-    '| :--- | :--- |',
-    `| Release tag | [${releaseTag}](${releaseHostUrl}/${repo}/releases/tag/${releaseTag}) |`,
-    `| Release commit | ${commitValue} |`,
-    `| Full changelog | ${changelogValue} |`,
-    `| Checksums | [SHA256SUMS.txt](${baseReleaseUrl}/SHA256SUMS.txt) |`,
-    `| Windows package | [hexlm_${targetVersion}_windows_amd64.zip](${baseReleaseUrl}/hexlm_${targetVersion}_windows_amd64.zip) |`,
-  ].join('\n');
+	return [
+		"## 📋 Release Metadata",
+		"",
+		"| Item | Link |",
+		"| :--- | :--- |",
+		`| Release tag | [${releaseTag}](${releaseHostUrl}/${repo}/releases/tag/${releaseTag}) |`,
+		`| Release commit | ${commitValue} |`,
+		`| Full changelog | ${changelogValue} |`,
+		`| Checksums | [SHA256SUMS.txt](${baseReleaseUrl}/SHA256SUMS.txt) |`,
+		`| Windows package | [hexlm_${targetVersion}_windows_amd64.zip](${baseReleaseUrl}/hexlm_${targetVersion}_windows_amd64.zip) |`,
+	].join("\n");
 }
 
 function normalizeCommitSha(value) {
-  const trimmed = String(value || '').trim();
-  return /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed : '';
+	const trimmed = String(value || "").trim();
+	return /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed : "";
 }
 
 export function normalizeBaseUrl(value) {
-  let normalized = String(value || 'https://github.com').trim();
-  while (normalized.endsWith('/')) {
-    normalized = normalized.slice(0, -1);
-  }
-  return normalized;
+	let normalized = String(value || "https://github.com").trim();
+	while (normalized.endsWith("/")) {
+		normalized = normalized.slice(0, -1);
+	}
+	return normalized;
 }
 
 function buildDownloadSection(targetVersion, releaseTag) {
-  const baseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
-  const assets = {
-    windows: `hexlm_${targetVersion}_windows_amd64.zip`,
-    linuxAmd64: `hexlm_${targetVersion}_linux_amd64.tar.gz`,
-    linuxArm64: `hexlm_${targetVersion}_linux_arm64.tar.gz`,
-    macAmd64: `hexlm_${targetVersion}_darwin_amd64.tar.gz`,
-    macArm64: `hexlm_${targetVersion}_darwin_arm64.tar.gz`,
-    sums: 'SHA256SUMS.txt',
-  };
+	const baseUrl = `${releaseHostUrl}/${repo}/releases/download/${releaseTag}`;
+	const assets = {
+		windows: `hexlm_${targetVersion}_windows_amd64.zip`,
+		linuxAmd64: `hexlm_${targetVersion}_linux_amd64.tar.gz`,
+		linuxArm64: `hexlm_${targetVersion}_linux_arm64.tar.gz`,
+		macAmd64: `hexlm_${targetVersion}_darwin_amd64.tar.gz`,
+		macArm64: `hexlm_${targetVersion}_darwin_arm64.tar.gz`,
+		sums: "SHA256SUMS.txt",
+	};
 
-  return [
-    '## Download based on your OS',
-    '',
-    '| OS | Download |',
-    '| :--- | :--- |',
-    `| **Windows** | ${badge('ZIP x64', '0078D6', 'windows', `${baseUrl}/${assets.windows}`)} |`,
-    `| **Linux** | ${badge('tar.gz x64', 'FCC624', 'linux', `${baseUrl}/${assets.linuxAmd64}`)} ${badge('tar.gz arm64', 'FCC624', 'linux', `${baseUrl}/${assets.linuxArm64}`)} |`,
-    `| **macOS** | ${badge('tar.gz Intel', '000000', 'apple', `${baseUrl}/${assets.macAmd64}`)} ${badge('tar.gz Apple Silicon', '000000', 'apple', `${baseUrl}/${assets.macArm64}`)} |`,
-    `| **Checksums** | [SHA256SUMS.txt](${baseUrl}/${assets.sums}) |`,
-  ].join('\n');
+	return [
+		"## 📦 Download based on your OS",
+		"",
+		"| OS | Download |",
+		"| :--- | :--- |",
+		`| **Windows** | ${badge("ZIP x64", "0078D6", "windows", `${baseUrl}/${assets.windows}`)} |`,
+		`| **Linux** | ${badge("tar.gz x64", "FCC624", "linux", `${baseUrl}/${assets.linuxAmd64}`)} ${badge("tar.gz arm64", "FCC624", "linux", `${baseUrl}/${assets.linuxArm64}`)} |`,
+		`| **macOS** | ${badge("tar.gz Intel", "000000", "apple", `${baseUrl}/${assets.macAmd64}`)} ${badge("tar.gz Apple Silicon", "000000", "apple", `${baseUrl}/${assets.macArm64}`)} |`,
+		`| **Checksums** | [SHA256SUMS.txt](${baseUrl}/${assets.sums}) |`,
+	].join("\n");
 }
 
 function badge(label, color, logo, href) {
-  const encodedLabel = encodeURIComponent(label).replaceAll('%20', '_');
-  return `[![${label}](https://img.shields.io/badge/${encodedLabel}-${color}?style=flat-square&logo=${logo})](${href})`;
+	const encodedLabel = encodeURIComponent(label).replaceAll("%20", "_");
+	return `[![${label}](https://img.shields.io/badge/${encodedLabel}-${color}?style=flat-square&logo=${logo})](${href})`;
 }
 
 function buildHighlights(curated, release) {
-  const curatedHighlights = extractSection(curated, 'Release Highlights');
-  if (curatedHighlights) {
-    return `## Release Highlights\n\n${curatedHighlights}`;
-  }
+	const curatedHighlights = extractSection(curated, "Release Highlights");
+	if (curatedHighlights) {
+		return `## ✨ Release Highlights\n\n${curatedHighlights}`;
+	}
 
-  const changes = release?.changes || [];
-  const highlights = changes.slice(0, 6).map((item) => {
-    const title = highlightTitle(item);
-    return `### ${title}\n\n${item.desc}`;
-  });
+	const changes = release?.changes || [];
+	const highlights = changes.slice(0, 6).map((item) => {
+		const title = highlightTitle(item);
+		return `### ${title}\n\n${item.desc}`;
+	});
 
-  if (highlights.length === 0) {
-    return [
-      '## Release Highlights',
-      '',
-      '### Release package refresh',
-      '',
-      'This release publishes updated HexLM server packages for supported platforms.',
-    ].join('\n');
-  }
+	if (highlights.length === 0) {
+		return [
+			"## ✨ Release Highlights",
+			"",
+			"### Release package refresh",
+			"",
+			"This release publishes updated HexLM server packages for supported platforms.",
+		].join("\n");
+	}
 
-  return ['## Release Highlights', '', highlights.join('\n\n')].join('\n');
+	return ["## ✨ Release Highlights", "", highlights.join("\n\n")].join("\n");
 }
 
 function highlightTitle(item) {
-  return {
-    feature: 'New capability',
-    fix: 'Reliability fix',
-    improve: 'Operational improvement',
-    security: 'Security hardening',
-    breaking: 'Breaking change',
-  }[item.type] || 'Release update';
+	return (
+		{
+			feature: "New capability",
+			fix: "Reliability fix",
+			improve: "Operational improvement",
+			security: "Security hardening",
+			breaking: "Breaking change",
+		}[item.type] || "Release update"
+	);
 }
 
 function buildWhatsChanged(curated, release) {
-  const curatedChanges = extractSection(curated, 'What\'s Changed');
-  if (curatedChanges) {
-    return `## What's Changed\n\n${curatedChanges}`;
-  }
+	const curatedChanges = extractSection(curated, "What's Changed");
+	if (curatedChanges) {
+		return `## 🛠️ What's Changed\n\n${curatedChanges}`;
+	}
 
-  const groups = [
-    ['feature', 'Features'],
-    ['fix', 'Fixes'],
-    ['improve', 'Improvements'],
-    ['security', 'Security'],
-    ['breaking', 'Breaking Changes'],
-  ];
+	const groups = [
+		["feature", "Features"],
+		["fix", "Fixes"],
+		["improve", "Improvements"],
+		["security", "Security"],
+		["breaking", "Breaking Changes"],
+	];
 
-  const changes = release?.changes || [];
-  const sections = groups
-    .map(([type, title]) => {
-      const items = changes.filter((item) => item.type === type);
-      if (items.length === 0) {
-        return '';
-      }
-      return [`### ${title}`, '', ...items.map((item) => `- ${item.desc}`)].join('\n');
-    })
-    .filter(Boolean);
+	const changes = release?.changes || [];
+	const sections = groups
+		.map(([type, title]) => {
+			const items = changes.filter((item) => item.type === type);
+			if (items.length === 0) {
+				return "";
+			}
+			return [
+				`### ${title}`,
+				"",
+				...items.map((item) => `- ${item.desc}`),
+			].join("\n");
+		})
+		.filter(Boolean);
 
-  if (sections.length === 0) {
-    return '## What\'s Changed\n\n- See the automatically generated changelog below for commit-level changes.';
-  }
+	if (sections.length === 0) {
+		return "## 🛠️ What's Changed\n\n- See the automatically generated changelog below for commit-level changes.";
+	}
 
-  return ['## What\'s Changed', '', sections.join('\n\n')].join('\n');
+	return ["## 🛠️ What's Changed", "", sections.join("\n\n")].join("\n");
 }
 
 function buildUpgradeNotes(curated) {
-  const curatedUpgradeNotes = extractSection(curated, 'Upgrade Notes');
-  if (curatedUpgradeNotes) {
-    return `## Upgrade Notes\n\n${curatedUpgradeNotes}`;
-  }
+	const curatedUpgradeNotes = extractSection(curated, "Upgrade Notes");
+	if (curatedUpgradeNotes) {
+		return `## ⚙️ Upgrade Notes\n\n${curatedUpgradeNotes}`;
+	}
 
-  return [
-    '## Upgrade Notes',
-    '',
-    '- Back up your database before upgrading.',
-    '- Review `config.example.yaml` for new configuration keys before replacing your existing config.',
-    '- Replace the HexLM binary with the archive matching your platform, then restart the service.',
-    '- Existing data should be migrated by the server startup path unless this release notes otherwise.',
-  ].join('\n');
+	return [
+		"## ⚙️ Upgrade Notes",
+		"",
+		"- Back up your database before upgrading.",
+		"- Review `config.example.yaml` for new configuration keys before replacing your existing config.",
+		"- Replace the HexLM binary with the archive matching your platform, then restart the service.",
+		"- Existing data should be migrated by the server startup path unless this release notes otherwise.",
+	].join("\n");
 }
 
 function buildVerifySection(targetVersion) {
-  return [
-    '## Verify Downloads',
-    '',
-    'Linux and macOS:',
-    '',
-    '```bash',
-    'sha256sum -c SHA256SUMS.txt',
-    '```',
-    '',
-    'Windows PowerShell:',
-    '',
-    '```powershell',
-    `Get-FileHash -Algorithm SHA256 .\\hexlm_${targetVersion}_windows_amd64.zip`,
-    '```',
-  ].join('\n');
+	return [
+		"## 🔍 Verify Downloads",
+		"",
+		"Linux and macOS:",
+		"",
+		"```bash",
+		"sha256sum -c SHA256SUMS.txt",
+		"```",
+		"",
+		"Windows PowerShell:",
+		"",
+		"```powershell",
+		`Get-FileHash -Algorithm SHA256 .\\hexlm_${targetVersion}_windows_amd64.zip`,
+		"```",
+	].join("\n");
 }
 
 function extractSection(markdown, heading) {
-  if (!markdown) {
-    return '';
-  }
-  const pattern = new RegExp(`^## ${escapeRegExp(heading)}\\s*$`, 'm');
-  const match = markdown.match(pattern);
-  if (!match || match.index === undefined) {
-    return '';
-  }
-  const start = match.index + match[0].length;
-  const rest = markdown.slice(start);
-  const next = rest.search(/^## /m);
-  return (next === -1 ? rest : rest.slice(0, next)).trim();
+	if (!markdown) {
+		return "";
+	}
+	const pattern = new RegExp(
+		`^##\\s*[^a-zA-Z0-9]*${escapeRegExp(heading)}\\s*$`,
+		"m",
+	);
+	const match = markdown.match(pattern);
+	if (!match || match.index === undefined) {
+		return "";
+	}
+	const start = match.index + match[0].length;
+	const rest = markdown.slice(start);
+	const next = rest.search(/^## /m);
+	return (next === -1 ? rest : rest.slice(0, next)).trim();
 }
 
 function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return value.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
 }
 
 function joinEnglishList(items) {
-  if (items.length <= 1) {
-    return items[0] || '';
-  }
-  if (items.length === 2) {
-    return `${items[0]} and ${items[1]}`;
-  }
-  return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
+	if (items.length <= 1) {
+		return items[0] || "";
+	}
+	if (items.length === 2) {
+		return `${items[0]} and ${items[1]}`;
+	}
+	return `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
 }

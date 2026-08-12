@@ -12,12 +12,12 @@ GitHub Release notes SHOULD be written in English. The in-app changelog may stay
 
 Every GitHub Release body SHOULD use this structure:
 
-1. `## Release Metadata`
-2. `## Download based on your OS`
-3. `## Release Highlights`
-4. `## What's Changed`
-5. `## Upgrade Notes`
-6. `## Verify Downloads`
+1. `## 📋 Release Metadata`
+2. `## 📦 Download based on your OS`
+3. `## ✨ Release Highlights`
+4. `## 🛠️ What's Changed`
+5. `## ⚙️ Upgrade Notes`
+6. `## 🔍 Verify Downloads`
 
 The release workflow may let GitHub append additional generated notes after the generated body. The HexLM-generated sections must still stand on their own.
 
@@ -50,9 +50,9 @@ Generate a table with direct links to release assets:
 
 Badge-style links are allowed when the asset names are stable.
 
-## Release Highlights
+## ✨ Release Highlights
 
-Write 3 to 6 highlights. Each highlight SHOULD have a short heading and a short paragraph. Use product language, not commit language.
+Write 3 to 6 highlights. Each highlight SHOULD have a short heading (preferably with a thematic emoji, e.g. 🔦 for key highlight or 🤖 for AI) and a short paragraph. Use product language, not commit language.
 
 Good:
 
@@ -68,7 +68,7 @@ Avoid:
 ### fix(security): require X-Sign
 ```
 
-## What's Changed
+## 🛠️ What's Changed
 
 Group user-visible items by:
 
@@ -80,7 +80,7 @@ Group user-visible items by:
 
 Prefer `assets/changelogs.json` as the source of curated user-facing entries, then translate and rewrite them into English release text. Use commit history only to fill gaps.
 
-## Upgrade Notes
+## ⚙️ Upgrade Notes
 
 Always include:
 
@@ -91,7 +91,7 @@ Always include:
 
 If a release changes links, keys, authentication, encryption, database behavior, or deployment files, call that out explicitly.
 
-## Verify Downloads
+## 🔍 Verify Downloads
 
 Always include SHA256 verification commands:
 
@@ -111,6 +111,6 @@ When preparing a new release, the Agent SHOULD create or update:
 docs/releases/vX.Y.Z.md
 ```
 
-That file MUST be written in English. It may contain only the sections that need human wording, usually `## Release Highlights`, `## What's Changed`, and release-specific `## Upgrade Notes`. The workflow generator combines it with downloads and verification instructions.
+That file MUST be written in English. It may contain only the sections that need human wording, usually `## ✨ Release Highlights`, `## 🛠️ What's Changed`, and release-specific `## ⚙️ Upgrade Notes`. The workflow generator combines it with downloads and verification instructions.
 
-If `docs/releases/vX.Y.Z.md` is missing, the generator falls back to `assets/changelogs.json` and produces a complete but less editorial release body. This fallback is acceptable for local previews, but official releases SHOULD include the English draft. If the draft omits `## What's Changed`, that section falls back to `assets/changelogs.json`.
+If `docs/releases/vX.Y.Z.md` is missing, the generator falls back to `assets/changelogs.json` and produces a complete but less editorial release body. This fallback is acceptable for local previews, but official releases SHOULD include the English draft. If the draft omits `## 🛠️ What's Changed`, that section falls back to `assets/changelogs.json`.

@@ -21,6 +21,10 @@ export function useTeleportTargetAvailability() {
 			document.querySelector(targetSelectors.pageHeaderActions) !== null;
 	}
 
+	// Existing layout targets are available during setup; reflect them in the first render.
+	// The deferred post-mount update still covers lazy pages that mount before their layout targets.
+	update();
+
 	onMounted(() => {
 		void nextTick(update);
 	});
