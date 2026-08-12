@@ -26,7 +26,7 @@ import (
 
 func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	oldDB, oldConfig, oldGate, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter
+	oldDB, oldConfig, oldGate, oldOrderNoGenerator, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, generateShopCheckoutOrderNo, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	guestCardCheckoutV1Enabled = false
@@ -44,6 +44,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	core.DB = db
 	t.Cleanup(func() {
 		guestCardCheckoutV1Enabled = oldGate
+		generateShopCheckoutOrderNo = oldOrderNoGenerator
 		config.ConfigData = oldConfig
 		core.DB = oldDB
 		kit.GlobalRateLimiter = oldLimiter
@@ -199,6 +200,13 @@ func TestGuestCheckoutRebuildsOrderNumberURLsAndSnapshotAfterCollision(t *testin
 	require.NoError(t, db.Create(&models.Product{ProductID: "checkout-collision-product", AppID: "checkout-collision-app", Name: "Collision Product", Type: models.ProductTypeTime, TimeValue: 60, CardUsageType: models.CardUsageLogin, Price: 10, Stock: 5, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{ID: "checkout-collision-channel", UserID: "checkout-collision-owner", Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy"}).Error)
 
+	generatedOrderNos := []string{"ORD-COLLISION-FIRST", "ORD-COLLISION-REBUILT"}
+	generateShopCheckoutOrderNo = func() string {
+		orderNo := generatedOrderNos[0]
+		generatedOrderNos = generatedOrderNos[1:]
+		return orderNo
+	}
+
 	callbackName := t.Name()
 	orderCreateAttempts := 0
 	firstOrderNo := ""
@@ -238,8 +246,8 @@ func TestGuestCheckoutRebuildsOrderNumberURLsAndSnapshotAfterCollision(t *testin
 	require.Equal(t, http.StatusCreated, response.Code)
 	body := decodeJSONBody(t, response)
 	finalOrderNo := body["order_no"].(string)
-	require.NotEmpty(t, firstOrderNo)
-	require.NotEqual(t, firstOrderNo, finalOrderNo)
+	require.Equal(t, "ORD-COLLISION-FIRST", firstOrderNo)
+	require.Equal(t, "ORD-COLLISION-REBUILT", finalOrderNo)
 	require.Equal(t, finalOrderNo, providerOrderNo)
 
 	shopKey := body["shop_key"].(string)

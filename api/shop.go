@@ -132,6 +132,7 @@ type CreateShopOrderResponse struct {
 // payment, fulfillment, notification, and refund paths are released together.
 var guestCardCheckoutV1Enabled = true
 var shopPaymentInitiator = initiatePayment
+var generateShopCheckoutOrderNo = models.GenerateOrderNo
 var shopCheckoutRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
 	Enabled: true, Algorithm: "token_bucket", Capacity: 100, Rate: 100,
 })
@@ -596,7 +597,7 @@ func CreateShopOrder(c *gin.Context) {
 	var executionChannel *models.PaymentChannel
 	for attempt := 0; attempt < shopCheckoutOrderCreateAttempts; attempt++ {
 		order = models.Order{
-			OrderNo:           models.GenerateOrderNo(),
+			OrderNo:           generateShopCheckoutOrderNo(),
 			AppID:             app.AppID,
 			UserID:            "",
 			Username:          "",

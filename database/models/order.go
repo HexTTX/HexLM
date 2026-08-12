@@ -2,9 +2,11 @@ package models
 
 import (
 	"fmt"
+	"sync"
+	"time"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"time"
 )
 
 // Order 订单
@@ -148,7 +150,38 @@ const (
 	PaymentMethodCard    = "card"
 )
 
-// GenerateOrderNo 生成订单号
+const orderNumberSequenceLimit uint32 = 1_000_000
+
+type orderNumberGenerator struct {
+	mu              sync.Mutex
+	lastMillisecond int64
+	sequence        uint32
+}
+
+func (g *orderNumberGenerator) next(now time.Time) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	millisecond := now.UTC().UnixMilli()
+	if millisecond > g.lastMillisecond {
+		g.lastMillisecond = millisecond
+		g.sequence = 0
+	} else {
+		g.sequence++
+		if g.sequence == orderNumberSequenceLimit {
+			g.lastMillisecond++
+			g.sequence = 0
+		}
+	}
+
+	logicalTime := time.UnixMilli(g.lastMillisecond).UTC()
+	return fmt.Sprintf("ORD%s%03d%06d", logicalTime.Format("20060102150405"), logicalTime.Nanosecond()/int(time.Millisecond), g.sequence)
+}
+
+var defaultOrderNumberGenerator orderNumberGenerator
+
+// GenerateOrderNo returns a process-local unique candidate order number. The
+// database unique index remains the final collision boundary across processes.
 func GenerateOrderNo() string {
-	return fmt.Sprintf("ORD%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
+	return defaultOrderNumberGenerator.next(time.Now())
 }
