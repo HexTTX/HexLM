@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
@@ -141,7 +142,7 @@ const statusOptions: Array<{ value: SessionStatusFilter; label: string }> = [
     { value: 'online', label: '在线' },
     { value: 'offline', label: '离线' }
 ];
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const { hasAppHeaderActions } = useTeleportTargetAvailability();
 const isRefreshing = ref(false);
 const showDetailDialog = ref(false);
 const selectedSession = ref<Session | null>(null);

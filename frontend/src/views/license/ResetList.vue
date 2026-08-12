@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, watch, onMounted } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import api from '@/lib/axios';
@@ -79,7 +80,7 @@ const statusOptions: Array<{ value: ResetStatusFilter; label: string }> = [
     { value: 'approved', label: '已通过' },
     { value: 'rejected', label: '已拒绝' }
 ];
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const { hasAppHeaderActions } = useTeleportTargetAvailability();
 const isRefreshing = ref(false);
 const showDetailDialog = ref(false);
 const selectedRequest = ref<ResetRequest | null>(null);

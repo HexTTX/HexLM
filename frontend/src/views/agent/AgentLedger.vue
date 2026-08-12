@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -43,8 +44,7 @@ const toast = useToast();
 const { isDesktopListViewport } = useListViewport();
 const { isWideDesktopViewport } = useAdminViewport();
 const ledgerScrollbarAlignment = useScrollbarContentAlignment();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,
     configTab: 'trial',

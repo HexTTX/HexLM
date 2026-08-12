@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, watch, onMounted, computed, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
@@ -27,7 +28,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const userStore = useUserStore();
 const balanceDetailScrollbarAlignment = useScrollbarContentAlignment();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const { hasAppHeaderActions } = useTeleportTargetAvailability();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');

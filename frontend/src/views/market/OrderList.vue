@@ -279,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -324,8 +325,7 @@ const { isWideDesktopViewport } = useAdminViewport();
 const orderListScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
 const userStore = useUserStore();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 // 判断是否为代理商
 const isAgent = computed(() => userStore.user?.role === 'agent');

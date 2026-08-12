@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -43,8 +44,7 @@ const { isDesktopListViewport } = useListViewport();
 const { isCompactDesktopViewport, isWideDesktopViewport, isDesktopPortraitViewport } = useAdminViewport();
 const cloudFunctionsScrollbarAlignment = useScrollbarContentAlignment();
 const latestAppRequest = useLatestAppRequest(() => appStore.currentAppId);
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const CLOUD_FUNCTION_MAX_CODE_BYTES = 64 * 1024;
 const CLOUD_FUNCTION_MAX_TIMEOUT_SECONDS = 30;

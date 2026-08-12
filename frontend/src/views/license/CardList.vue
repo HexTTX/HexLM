@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, shallowRef, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
@@ -101,8 +102,7 @@ const statusOptions: Array<{ value: CardStatusFilter; label: string }> = [
     { value: 'disabled', label: '已禁用' }
 ];
 
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 const managementButtonClass = 'app-control-panel h-8 w-full sm:w-20 shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';

@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Card, CardContent } from '@/components/ui/card';
@@ -45,7 +46,7 @@ const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const { isCompactDesktopViewport, isWideDesktopViewport } = useAdminViewport();
 const agentListScrollbarAlignment = useScrollbarContentAlignment();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
+const { hasAppHeaderActions } = useTeleportTargetAvailability();
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,

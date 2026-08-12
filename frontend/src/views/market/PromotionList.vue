@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, watch, onMounted, onUnmounted, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import api from '@/lib/axios';
@@ -39,8 +40,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
 const promotionListScrollbarAlignment = useScrollbarContentAlignment();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.market_enabled || !app.promotion_enabled,

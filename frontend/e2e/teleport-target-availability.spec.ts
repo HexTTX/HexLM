@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+import { mockAuthenticatedAdminSession } from "./helpers/auth";
+
+async function expectNoPageHorizontalOverflow(
+	page: import("@playwright/test").Page,
+) {
+	await expect
+		.poll(() =>
+			page.evaluate(() => ({
+				clientWidth: document.documentElement.clientWidth,
+				scrollWidth: document.documentElement.scrollWidth,
+			})),
+		)
+		.toEqual({
+			clientWidth: await page.evaluate(
+				() => document.documentElement.clientWidth,
+			),
+			scrollWidth: await page.evaluate(
+				() => document.documentElement.clientWidth,
+			),
+		});
+}
+
+test.beforeEach(async ({ page }) => {
+	await mockAuthenticatedAdminSession(page);
+
+	await page.route("**/api/install/status", (route) =>
+		route.fulfill({ json: { installed: true } }),
+	);
+	await page.route("**/api/v1/apps", (route) =>
+		route.fulfill({
+			json: [
+				{
+					app_id: "teleport-e2e-app",
+					name: "Teleport E2E App",
+					status: "active",
+				},
+			],
+		}),
+	);
+	await page.route("**/api/v1/apps/teleport-e2e-app", (route) =>
+		route.fulfill({
+			json: { market_enabled: true, login_mode: "card" },
+		}),
+	);
+	await page.route("**/api/v1/market/products*", (route) =>
+		route.fulfill({
+			json: { items: [], total: 0 },
+		}),
+	);
+	await page.route("**/api/v1/license/cards*", (route) =>
+		route.fulfill({
+			json: { items: [], total: 0 },
+		}),
+	);
+	await page.route("**/api/v1/license/users*", (route) =>
+		route.fulfill({
+			json: { items: [], total: 0 },
+		}),
+	);
+});
+
+test("keeps lazy-loaded mobile actions available after Teleport targets render", async ({
+	page,
+}) => {
+	const errors: string[] = [];
+	page.on("console", (message) => {
+		if (message.type() === "error") errors.push(message.text());
+	});
+	page.on("pageerror", (error) => errors.push(error.message));
+	await page.setViewportSize({ width: 390, height: 844 });
+
+	await page.goto("/market/products");
+	await expect(page.getByTestId("product-list-page")).toBeVisible();
+	await expect(page.getByTestId("product-mobile-add-button")).toBeVisible();
+	await page.getByTestId("product-mobile-add-button").click();
+	await expect(page.getByRole("dialog")).toBeVisible();
+	await expectNoPageHorizontalOverflow(page);
+
+	await page.goto("/license/cards");
+	await expect(page.getByTestId("license-card-page")).toBeVisible();
+	await expect(page.getByTestId("card-mobile-export-button")).toBeVisible();
+	await expectNoPageHorizontalOverflow(page);
+
+	await page.goto("/license/users");
+	await expect(page.getByTestId("license-user-page")).toBeVisible();
+	await expect(page.getByTestId("user-mobile-export-button")).toBeVisible();
+	await expectNoPageHorizontalOverflow(page);
+
+	await page.reload();
+	await expect(page.getByTestId("license-user-page")).toBeVisible();
+	await expect(page.getByTestId("user-mobile-export-button")).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test("keeps lazy-loaded header actions available across wide desktop viewports", async ({
+	page,
+}) => {
+	const errors: string[] = [];
+	page.on("console", (message) => {
+		if (message.type() === "error") errors.push(message.text());
+	});
+	page.on("pageerror", (error) => errors.push(error.message));
+	for (const viewport of [
+		{ width: 1440, height: 900 },
+		{ width: 1280, height: 800 },
+		{ width: 1366, height: 768 },
+	]) {
+		await page.setViewportSize(viewport);
+		await page.goto("/license/cards");
+		await expect(page.getByTestId("license-card-page")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "卡密管理说明" }),
+		).toBeVisible();
+		await expectNoPageHorizontalOverflow(page);
+	}
+	expect(errors).toEqual([]);
+});

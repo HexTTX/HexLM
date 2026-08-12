@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { ref, computed, nextTick, onMounted, onUnmounted, onUpdated, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { useAppStore } from '@/stores/app';
@@ -35,8 +36,7 @@ const toast = useToast();
 const appStore = useAppStore();
 const { isDesktopListViewport } = useListViewport();
 const auditScrollbarAlignment = useScrollbarContentAlignment();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 const { moduleDisabled, moduleLoading, checkModuleStatus, goToAppConfig } = useModuleGate({
     disabledWhen: app => !app.agent_enabled,

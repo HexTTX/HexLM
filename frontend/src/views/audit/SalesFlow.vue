@@ -616,6 +616,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { computed, onMounted, ref, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { Button, TooltipButton } from '@/components/ui/button';
@@ -721,8 +722,7 @@ const appStore = useAppStore();
 const { isWideDesktopViewport } = useAdminViewport();
 const salesFlowScrollbarAlignment = useScrollbarContentAlignment();
 const userStore = useUserStore();
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 const isAgent = computed(() => userStore.user?.role === 'agent');
 
 const records = ref<SalesRecord[]>([]);

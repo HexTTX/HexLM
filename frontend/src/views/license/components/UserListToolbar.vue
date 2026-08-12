@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import {
     Ban,
     Check,
@@ -69,8 +70,7 @@ const statusOptions: Array<{ value: UserStatusFilter; label: string }> = [
 const managementButtonClass = 'app-control-panel h-8 w-full sm:w-20 shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
 
-const hasAppHeaderActions = typeof document !== 'undefined' && document.getElementById('app-header-actions') !== null;
-const hasAppFilterActions = typeof document !== 'undefined' && document.getElementById('app-filter-actions') !== null;
+const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 
 function toggleManageMode() {
     if (props.isManageMode) {
