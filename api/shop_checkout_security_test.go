@@ -294,20 +294,20 @@ func TestGuestCheckoutEmailRateLimitStopsBeforeNewReservationOrPaymentInitializa
 		"promotion_id": "", "display_amount_minor": 1000,
 	}
 
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 8; attempt++ {
 		response := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", payload, nil)
 		require.Equal(t, http.StatusCreated, response.Code)
 	}
 	limited := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", payload, nil)
 	require.Equal(t, http.StatusTooManyRequests, limited.Code)
-	require.Equal(t, 3, initiations)
+	require.Equal(t, 8, initiations)
 	var orders, accesses, reservations int64
 	require.NoError(t, db.Model(&models.Order{}).Count(&orders).Error)
 	require.NoError(t, db.Model(&models.ShopOrderAccess{}).Count(&accesses).Error)
 	require.NoError(t, db.Model(&models.PaymentLimitReservation{}).Count(&reservations).Error)
-	require.EqualValues(t, 3, orders)
-	require.EqualValues(t, 3, accesses)
-	require.EqualValues(t, 3, reservations)
+	require.EqualValues(t, 8, orders)
+	require.EqualValues(t, 8, accesses)
+	require.EqualValues(t, 8, reservations)
 }
 
 func TestGuestCheckoutKeepsReservationsWhenPaymentPresentationIsInvalid(t *testing.T) {

@@ -578,7 +578,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -1757,6 +1757,33 @@ func BuildApiDocs() gin.H {
 					),
 					schemaField("total", "number", true),
 				}),
+				endpointWithSchema("POST", "/api/shop/checkout-challenges", "获取商城下单验证码", "当商城下单返回需要验证挑战时，获取图形验证码及挑战 ID；受严格速率限制", false, []gin.H{
+					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
+					{"name": "buyer_email", "type": "string", "required": true, "desc": "订单找回邮箱"},
+					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
+					{"name": "display_amount_minor", "type": "number", "required": true, "desc": "商品接口返回的服务端整数报价"},
+					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+				}, `{"challenge_id":"uuid-string","image":"data:image/png;base64,...","expires_in":300}`, []gin.H{
+					schemaField("challenge_id", "string", true),
+					schemaField("image", "string", true),
+					schemaField("expires_in", "number", true),
+				}),
+				endpointWithSchema("POST", "/api/shop/checkout-challenges/verify", "验证商城下单验证码", "提交验证码答案，校验通过后返回一次性下单放行凭证（checkout_pass）", false, []gin.H{
+					{"name": "challenge_id", "type": "string", "required": true, "desc": "挑战 ID"},
+					{"name": "answer", "type": "string", "required": true, "desc": "验证码答案"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
+					{"name": "buyer_email", "type": "string", "required": false, "desc": "订单找回邮箱"},
+					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
+					{"name": "display_amount_minor", "type": "number", "required": false, "desc": "商品接口返回的服务端整数报价"},
+					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+				}, `{"checkout_pass":"pass-token","expires_in":120}`, []gin.H{
+					schemaField("checkout_pass", "string", true),
+					schemaField("expires_in", "number", true),
+				}),
 				endpointWithSchema("POST", "/api/shop/orders", "创建商城订单", "按商品、收款渠道、游客邮箱和查询密码创建公开商城订单并发起支付", false, []gin.H{
 					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
 					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
@@ -1766,6 +1793,8 @@ func BuildApiDocs() gin.H {
 					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
 					{"name": "display_amount_minor", "type": "number", "required": true, "desc": "商品接口返回的服务端整数报价"},
+					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+					{"name": "checkout_pass", "type": "string", "required": false, "desc": "下单放行凭证；在需要挑战且校验通过后必填"},
 				}, `{"order_no":"ORD202604211000000001","shop_key":"demo-shop","order_token":"short-lived-token","order_token_expires_at":"2026-04-21T12:00:00Z","status":"pending","total_amount":"25.50","currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expires_at":"2026-04-21T10:30:00Z"}`, []gin.H{
 					schemaField("order_no", "string", true),
 					schemaField("shop_key", "string", true),

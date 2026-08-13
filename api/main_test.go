@@ -16,5 +16,18 @@ func TestMain(m *testing.M) {
 	if kit.GlobalRateLimiter == nil {
 		kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	}
-	os.Exit(m.Run())
+	oldRiskLimiter := shopCheckoutRiskLimiter
+	shopCheckoutRiskLimiter = kit.NewDisabledRateLimiter()
+	var cache *kit.CacheManager
+	if kit.GlobalCache == nil {
+		cache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+		kit.GlobalCache = cache
+	}
+	code := m.Run()
+	if cache != nil {
+		_ = cache.Close()
+		kit.GlobalCache = nil
+	}
+	shopCheckoutRiskLimiter = oldRiskLimiter
+	os.Exit(code)
 }

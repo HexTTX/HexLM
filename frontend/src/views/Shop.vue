@@ -40,6 +40,7 @@ interface ShopProduct {
   is_unlimited_points?: boolean
   card_usage_type?: 'login' | 'recharge' | 'unbind'
   unbind_quota?: number
+  max_quantity_per_order?: number
   stock?: number
   sold?: number
   has_discount?: boolean
@@ -86,6 +87,17 @@ interface ShopOrderCreateResponse {
   card_code?: string
   notifications?: Record<string, string>
   notification_status?: string
+}
+
+interface ShopCheckoutChallengeResponse {
+  challenge_id: string
+  image: string
+  expires_in: number
+}
+
+interface ShopCheckoutChallengePassResponse {
+  checkout_pass: string
+  expires_in: number
 }
 
 interface ShopQuoteChangedError {
@@ -157,6 +169,11 @@ const checkoutEmail = ref('')
 const checkoutPassword = ref('')
 const checkoutPasswordConfirm = ref('')
 const checkoutChannel = ref('')
+const checkoutQuantity = ref(1)
+const checkoutPass = ref('')
+const checkoutChallenge = ref<ShopCheckoutChallengeResponse | null>(null)
+const checkoutChallengeAnswer = ref('')
+const checkoutChallengeLoading = ref(false)
 const checkoutError = ref('')
 const checkoutSubmitting = ref(false)
 const showCheckoutPassword = ref(false)
@@ -445,7 +462,7 @@ async function loadChannels(product: ShopProduct | null = checkoutProduct.value)
   channelsError.value = ''
   try {
     const response = await publicApi.get<ShopChannelsResponse>('/api/shop/channels', {
-      params: { ...params, product_id: productID },
+      params: { ...params, product_id: productID, quantity: checkoutQuantity.value },
       timeout: 10000,
     })
     if (requestId !== channelsRequestId || paramsKey !== shopParamsKey.value || checkoutProduct.value?.id !== productID) return
@@ -471,6 +488,11 @@ function openCheckout(product: ShopProduct): void {
   checkoutEmail.value = ''
   checkoutPassword.value = ''
   checkoutPasswordConfirm.value = ''
+  checkoutQuantity.value = 1
+  checkoutPass.value = ''
+  checkoutChallenge.value = null
+  checkoutChallengeAnswer.value = ''
+  checkoutChallengeLoading.value = false
   checkoutError.value = ''
   checkoutResult.value = null
   checkoutOrderToken.value = ''
@@ -485,6 +507,20 @@ function isProductCheckoutAvailable(product: ShopProduct): boolean {
   return checkoutAvailable.value && product.checkout_available !== false
 }
 
+function productMaximumQuantity(product: ShopProduct): number {
+  const maximum = Number(product.max_quantity_per_order ?? 1)
+  return Number.isSafeInteger(maximum) && maximum > 0 ? maximum : 1
+}
+
+const checkoutDisplayAmount = computed(() => {
+  const product = checkoutProduct.value
+  const unitAmountMinor = product ? productDisplayAmountMinor(product) : undefined
+  const quantity = Number(checkoutQuantity.value)
+  if (unitAmountMinor === undefined || !Number.isSafeInteger(quantity) || quantity < 1) return undefined
+  const amount = unitAmountMinor * quantity
+  return Number.isSafeInteger(amount) ? amount / 100 : undefined
+})
+
 function productDisplayAmountMinor(product: ShopProduct): number | undefined {
   if (typeof product.display_amount_minor === 'number' && Number.isSafeInteger(product.display_amount_minor) && product.display_amount_minor >= 0) {
     return product.display_amount_minor
@@ -492,6 +528,10 @@ function productDisplayAmountMinor(product: ShopProduct): number | undefined {
   if (!Number.isFinite(product.price) || product.price < 0) return undefined
   const fallback = Math.round(product.price * 100)
   return Number.isSafeInteger(fallback) && fallback >= 0 ? fallback : undefined
+}
+
+function refreshChannelsForCheckoutQuantity(): void {
+  if (checkoutProduct.value) loadChannels(checkoutProduct.value).catch(() => undefined)
 }
 
 function unicodeScalarLength(value: string): number {
@@ -509,7 +549,65 @@ interface CheckoutSubmission {
   product: ShopProduct
   email: string
   channelID: string
+  quantity: number
   displayAmountMinor: number
+}
+
+function challengePayload(submission: CheckoutSubmission): Record<string, string | number | undefined> {
+  return {
+    ...submission.params,
+    product_id: submission.product.id,
+    buyer_email: submission.email,
+    promotion_id: submission.product.promotion_id || '',
+    display_amount_minor: submission.displayAmountMinor,
+    quantity: submission.quantity,
+  }
+}
+
+async function requestCheckoutChallenge(submission: CheckoutSubmission): Promise<void> {
+  checkoutChallengeLoading.value = true
+  checkoutPass.value = ''
+  try {
+    const response = await publicApi.post<ShopCheckoutChallengeResponse>('/api/shop/checkout-challenges', challengePayload(submission), {
+      timeout: 10000,
+      headers: { 'Cache-Control': 'no-store' },
+    })
+    checkoutChallenge.value = response.data
+    checkoutChallengeAnswer.value = ''
+    checkoutError.value = '请完成图形验证后继续下单'
+  } catch (error: unknown) {
+    checkoutChallenge.value = null
+    checkoutError.value = responseErrorMessage(error, '暂时无法获取图形验证码，请稍后重试')
+  } finally {
+    checkoutChallengeLoading.value = false
+  }
+}
+
+async function verifyCheckoutChallenge(): Promise<void> {
+  const submission = prepareCheckoutSubmission()
+  const challenge = checkoutChallenge.value
+  if (!submission || !challenge || checkoutChallengeLoading.value) return
+  if (!checkoutChallengeAnswer.value.trim()) {
+    checkoutError.value = '请输入图形验证码'
+    return
+  }
+  checkoutChallengeLoading.value = true
+  try {
+    const response = await publicApi.post<ShopCheckoutChallengePassResponse>('/api/shop/checkout-challenges/verify', {
+      ...challengePayload(submission),
+      challenge_id: challenge.challenge_id,
+      answer: checkoutChallengeAnswer.value,
+    }, { timeout: 10000, headers: { 'Cache-Control': 'no-store' } })
+    checkoutPass.value = response.data.checkout_pass
+    checkoutChallenge.value = null
+    checkoutChallengeAnswer.value = ''
+    await submitCheckout()
+  } catch (error: unknown) {
+    checkoutPass.value = ''
+    checkoutError.value = responseErrorMessage(error, '验证码错误或已过期，请刷新后重试')
+  } finally {
+    checkoutChallengeLoading.value = false
+  }
 }
 
 function prepareCheckoutSubmission(): CheckoutSubmission | null {
@@ -539,12 +637,17 @@ function prepareCheckoutSubmission(): CheckoutSubmission | null {
     checkoutError.value = '请选择收款渠道'
     return null
   }
-  const displayAmountMinor = productDisplayAmountMinor(product)
-  if (displayAmountMinor === undefined) {
+  const quantity = Number(checkoutQuantity.value)
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > productMaximumQuantity(product)) {
+    checkoutError.value = '购买数量超过商品单笔上限'
+    return null
+  }
+  const unitAmountMinor = productDisplayAmountMinor(product)
+  if (unitAmountMinor === undefined || unitAmountMinor > Number.MAX_SAFE_INTEGER / quantity) {
     checkoutError.value = '商品报价暂不可用，请刷新商品列表后重试'
     return null
   }
-  return { params, product, email, channelID: checkoutChannel.value, displayAmountMinor }
+  return { params, product, email, channelID: checkoutChannel.value, quantity, displayAmountMinor: unitAmountMinor * quantity }
 }
 
 function isCurrentCheckoutSubmission(requestId: number, paramsKey: string): boolean {
@@ -620,6 +723,8 @@ async function submitCheckout(): Promise<void> {
       payment_channel_id: submission.channelID,
       promotion_id: submission.product.promotion_id || '',
       display_amount_minor: submission.displayAmountMinor,
+      quantity: submission.quantity,
+      checkout_pass: checkoutPass.value || undefined,
     }, { timeout: 15000, headers: { 'Cache-Control': 'no-store' } })
     if (isCurrentCheckoutSubmission(requestId, paramsKey)) storeCheckoutResult(response.data)
   } catch (error: unknown) {
@@ -631,6 +736,10 @@ async function submitCheckout(): Promise<void> {
     }
     if (responseStatus(error) === 409 && responseErrorCode(error) === 'price_changed') {
       await refreshCheckoutQuote(requestId, paramsKey, responseErrorData(error))
+      return
+    }
+    if (responseStatus(error) === 403 && responseErrorCode(error) === 'checkout_challenge_required') {
+      await requestCheckoutChallenge(submission)
       return
     }
     checkoutError.value = responseErrorMessage(error, '暂时无法创建订单，请稍后重试')
@@ -828,8 +937,13 @@ onBeforeUnmount(() => {
 
         <form v-else class="space-y-4" @submit.prevent="submitCheckout">
           <div v-if="checkoutProduct" class="rounded-md border border-border bg-muted/30 p-3 text-sm">
-            <div class="flex items-center justify-between gap-3"><span class="truncate font-medium">{{ checkoutProduct.name }}</span><span class="shrink-0 font-semibold text-primary">{{ formatMoney(checkoutProduct.price) }}</span></div>
+            <div class="flex items-center justify-between gap-3"><span class="truncate font-medium">{{ checkoutProduct.name }}</span><span class="shrink-0 font-semibold text-primary">{{ checkoutDisplayAmount === undefined ? formatMoney(checkoutProduct.price) : formatMoney(checkoutDisplayAmount) }}</span></div>
             <p class="mt-1 text-xs text-muted-foreground">{{ checkoutProduct.description || '数字授权卡，支付后自动发货' }}</p>
+          </div>
+          <div v-if="checkoutProduct" class="space-y-2">
+            <Label for="shop-checkout-quantity">购买数量</Label>
+            <Input id="shop-checkout-quantity" v-model.number="checkoutQuantity" type="number" min="1" :max="productMaximumQuantity(checkoutProduct)" step="1" @change="refreshChannelsForCheckoutQuantity" />
+            <p class="text-xs text-muted-foreground">单笔最多 {{ productMaximumQuantity(checkoutProduct) }} 件</p>
           </div>
           <div class="space-y-2">
             <Label for="shop-checkout-email">邮箱</Label>
@@ -858,6 +972,18 @@ onBeforeUnmount(() => {
             </Select>
             <p v-if="channelsError" class="text-xs text-destructive">{{ channelsError }}</p>
             <p v-else-if="!loadingChannels && channels.length === 0" class="text-xs text-muted-foreground">暂无可用收款渠道</p>
+          </div>
+          <div v-if="checkoutChallenge" data-testid="shop-checkout-challenge" class="space-y-3 rounded-md border border-border bg-muted/30 p-3">
+            <div class="flex items-center justify-between gap-3">
+              <Label for="shop-checkout-challenge-answer">图形验证码</Label>
+              <Button type="button" variant="ghost" size="sm" :disabled="checkoutChallengeLoading" @click="requestCheckoutChallenge(prepareCheckoutSubmission()!)">刷新</Button>
+            </div>
+            <img :src="checkoutChallenge.image" alt="图形验证码" class="h-12 w-40 rounded border border-border bg-background object-contain" />
+            <Input id="shop-checkout-challenge-answer" v-model="checkoutChallengeAnswer" autocomplete="off" maxlength="8" placeholder="输入图中字符" />
+            <Button type="button" class="w-full" :disabled="checkoutChallengeLoading" @click="verifyCheckoutChallenge">
+              <Loader2 v-if="checkoutChallengeLoading" class="mr-2 h-4 w-4 animate-spin" />
+              验证并继续
+            </Button>
           </div>
           <p v-if="checkoutError" data-testid="shop-checkout-error" class="text-sm text-destructive">{{ checkoutError }}</p>
           <DialogFooter>
