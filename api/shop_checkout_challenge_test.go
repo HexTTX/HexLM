@@ -2,11 +2,15 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -141,6 +145,90 @@ func TestShopCheckoutRiskRejectsUnavailableOrInvalidPolicy(t *testing.T) {
 	decision, err = evaluateShopCheckoutRisk(context.Background(), testShopCheckoutScope())
 	require.Equal(t, shopCheckoutRiskRateLimited, decision)
 	require.ErrorIs(t, err, errShopCheckoutProtectionDown)
+}
+
+func TestShopCheckoutChallengeHandlersRequireOrIssueCaptcha(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	setupShopCheckoutChallengeCache(t)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "challenge-handler-product", AppID: "shop-limit-app", Name: "Challenge Product",
+		Type: models.ProductTypeTime, TimeValue: 3600, CardUsageType: models.CardUsageLogin,
+		Price: 20, Status: models.ProductStatusActive, MaxQuantityPerOrder: 1,
+	}).Error)
+
+	request := map[string]any{
+		"app_id": "shop-limit-app", "product_id": "challenge-handler-product",
+		"buyer_email": "buyer@example.test", "display_amount_minor": int64(2000), "quantity": 1,
+	}
+	setupClientIP := func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "198.51.100.10:12345"
+	}
+
+	notRequired := invokeJSONHandler(t, CreateShopCheckoutChallenge, http.MethodPost, "/api/shop/checkout-challenges", request, setupClientIP)
+	require.Equal(t, http.StatusConflict, notRequired.Code)
+	require.Equal(t, "checkout_challenge_not_required", decodeJSONBody(t, notRequired)["code"])
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/shop/checkout-challenges", nil)
+	ctx.Request.RemoteAddr = "198.51.100.10:12345"
+	scope, status, errBody := resolveShopCheckoutChallengeScope(ctx, shopCheckoutChallengeRequest{
+		AppID: "shop-limit-app", ProductID: "challenge-handler-product", BuyerEmail: "buyer@example.test",
+		DisplayAmountMinor: 2000, Quantity: 1,
+	})
+	require.Nil(t, errBody)
+	require.Zero(t, status)
+	require.NoError(t, markShopCheckoutChallengeRequired(context.Background(), scope))
+
+	issued := invokeJSONHandler(t, CreateShopCheckoutChallenge, http.MethodPost, "/api/shop/checkout-challenges", request, setupClientIP)
+	issuedBody := decodeJSONBody(t, issued)
+	require.Equal(t, http.StatusOK, issued.Code)
+	require.NotEmpty(t, issuedBody["challenge_id"])
+	require.NotEmpty(t, issuedBody["image"])
+	require.Equal(t, "no-store", issued.Header().Get(shopCacheControlHeader))
+
+	answerDigest, err := kit.ShopDomainDigest("a1b2", "shop-checkout-captcha-answer")
+	require.NoError(t, err)
+	require.NoError(t, kit.GlobalCache.Set(context.Background(), "shop-checkout:challenge:verify-handler", shopCheckoutChallenge{
+		Scope: scope, AnswerDigest: answerDigest,
+	}, time.Minute))
+	verifyRequest := map[string]any{
+		"app_id": "shop-limit-app", "product_id": "challenge-handler-product",
+		"buyer_email": "buyer@example.test", "display_amount_minor": int64(2000), "quantity": 1,
+		"challenge_id": "verify-handler", "answer": "A1B2",
+	}
+	verified := invokeJSONHandler(t, VerifyShopCheckoutChallenge, http.MethodPost, "/api/shop/checkout-challenges/verify", verifyRequest, setupClientIP)
+	verifiedBody := decodeJSONBody(t, verified)
+	require.Equal(t, http.StatusOK, verified.Code)
+	require.NotEmpty(t, verifiedBody["checkout_pass"])
+	require.Equal(t, float64(shopCheckoutPassTTL.Seconds()), verifiedBody["expires_in"])
+	require.Equal(t, "no-store", verified.Header().Get(shopCacheControlHeader))
+}
+
+func TestShopCheckoutChallengeHandlersRejectMalformedOrInvalidRequests(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	setupShopCheckoutChallengeCache(t)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "challenge-invalid-product", AppID: "shop-limit-app", Name: "Invalid Challenge Product",
+		Type: models.ProductTypeTime, TimeValue: 3600, CardUsageType: models.CardUsageLogin,
+		Price: 20, Status: models.ProductStatusActive, MaxQuantityPerOrder: 1,
+	}).Error)
+
+	malformed := invokeJSONHandler(t, CreateShopCheckoutChallenge, http.MethodPost, "/api/shop/checkout-challenges", nil, nil)
+	require.Equal(t, http.StatusBadRequest, malformed.Code)
+	require.Equal(t, "参数错误", decodeJSONBody(t, malformed)["error"])
+
+	request := map[string]any{
+		"app_id": "shop-limit-app", "product_id": "challenge-invalid-product",
+		"buyer_email": "buyer@example.test", "display_amount_minor": int64(2000), "quantity": 1,
+		"challenge_id": "expired", "answer": "a1b2",
+	}
+	invalid := invokeJSONHandler(t, VerifyShopCheckoutChallenge, http.MethodPost, "/api/shop/checkout-challenges/verify", request, func(c *gin.Context, req *http.Request) {
+		req.RemoteAddr = "198.51.100.20:12345"
+	})
+	require.Equal(t, http.StatusBadRequest, invalid.Code)
+	invalidBody := decodeJSONBody(t, invalid)
+	require.Equal(t, "checkout_challenge_invalid", invalidBody["code"])
+	require.Equal(t, "验证码错误或已过期", invalidBody["error"])
 }
 
 func TestShopCheckoutRiskEscalatesFromAllowToChallengeAndRateLimit(t *testing.T) {
