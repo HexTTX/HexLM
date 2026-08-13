@@ -4,96 +4,116 @@ import { sendImNotification, generateDigestReport } from "./reporter.mjs";
 const originalFetch = global.fetch;
 
 async function testImNotification() {
-  console.log("=== Testing IM Webhook Notifier ===");
+	console.log("=== Testing IM Webhook Notifier ===");
 
-  let lastUrl = "";
-  let lastBody = null;
+	let lastUrl = "";
+	let lastBody = null;
 
-  global.fetch = async (url, options) => {
-    lastUrl = url;
-    lastBody = JSON.parse(options.body);
-    return { ok: true };
-  };
+	global.fetch = async (url, options) => {
+		lastUrl = url;
+		lastBody = JSON.parse(options.body);
+		return { ok: true };
+	};
 
-  // 1. Test WeCom format
-  await sendImNotification({
-    webhookUrl: "https://wecom-webhook.example.com",
-    type: "wecom",
-    title: "Vulnerability Found",
-    markdownContent: "Critical bug in authentication."
-  });
-  assert.strictEqual(lastUrl, "https://wecom-webhook.example.com");
-  assert.strictEqual(lastBody.msgtype, "markdown");
-  assert.strictEqual(lastBody.markdown.content, "### Vulnerability Found\n\nCritical bug in authentication.");
-  console.log("✓ WeCom Webhook Output Verified");
+	// 1. Test WeCom format
+	await sendImNotification({
+		webhookUrl: "https://wecom-webhook.example.com",
+		type: "wecom",
+		title: "Vulnerability Found",
+		markdownContent: "Critical bug in authentication.",
+	});
+	assert.strictEqual(lastUrl, "https://wecom-webhook.example.com");
+	assert.strictEqual(lastBody.msgtype, "markdown");
+	assert.strictEqual(
+		lastBody.markdown.content,
+		"### Vulnerability Found\n\nCritical bug in authentication.",
+	);
+	console.log("✓ WeCom Webhook Output Verified");
 
-  // 2. Test Feishu format
-  await sendImNotification({
-    webhookUrl: "https://feishu-webhook.example.com",
-    type: "feishu",
-    title: "Vulnerability Found",
-    markdownContent: "Critical bug in authentication."
-  });
-  assert.strictEqual(lastUrl, "https://feishu-webhook.example.com");
-  assert.strictEqual(lastBody.msg_type, "interactive");
-  assert.strictEqual(lastBody.card.header.title.content, "Vulnerability Found");
-  console.log("✓ Feishu Webhook Output Verified");
+	// 2. Test Feishu format
+	await sendImNotification({
+		webhookUrl: "https://feishu-webhook.example.com",
+		type: "feishu",
+		title: "Vulnerability Found",
+		markdownContent: "Critical bug in authentication.",
+	});
+	assert.strictEqual(lastUrl, "https://feishu-webhook.example.com");
+	assert.strictEqual(lastBody.msg_type, "interactive");
+	assert.strictEqual(lastBody.card.header.title.content, "Vulnerability Found");
+	console.log("✓ Feishu Webhook Output Verified");
 
-  global.fetch = originalFetch;
+	global.fetch = originalFetch;
 }
 
 async function testDigestReport() {
-  console.log("\n=== Testing Digest Report Compiler ===");
+	console.log("\n=== Testing Digest Report Compiler ===");
 
-  const mockApiKey = "mock-key";
-  const issues = [
-    { number: 1, title: "Auth bypass in GORM key verification", category: "CRITICAL", summary: "Critical security issue in kit/crypto.go.", user: "user1", url: "https://github.com/HexTTX/HexLM/issues/1" },
-    { number: 2, title: "Export users button throws undefined", category: "NORMAL", summary: "Standard Vue UI error on user list toolbar.", user: "user2", url: "https://github.com/HexTTX/HexLM/issues/2" }
-  ];
+	const mockApiKey = "mock-key";
+	const issues = [
+		{
+			number: 1,
+			title: "Auth bypass in GORM key verification",
+			category: "CRITICAL",
+			summary: "Critical security issue in kit/crypto.go.",
+			user: "user1",
+			url: "https://github.com/HexTTX/HexLM/issues/1",
+		},
+		{
+			number: 2,
+			title: "Export users button throws undefined",
+			category: "NORMAL",
+			summary: "Standard Vue UI error on user list toolbar.",
+			user: "user2",
+			url: "https://github.com/HexTTX/HexLM/issues/2",
+		},
+	];
 
-  // Test fallback
-  global.fetch = async () => {
-    return { ok: false, status: 500, text: async () => "Internal error" };
-  };
-  const fallbackReport = await generateDigestReport(issues, mockApiKey);
-  assert.ok(fallbackReport.includes("HexLM Daily Issue Digest (Fallback Report)"));
-  assert.ok(fallbackReport.includes("Auth bypass in GORM key verification"));
-  console.log("✓ Digest Fallback Compilation Verified");
+	// Test fallback
+	global.fetch = async () => {
+		return { ok: false, status: 500, text: async () => "Internal error" };
+	};
+	const fallbackReport = await generateDigestReport(issues, mockApiKey);
+	assert.ok(
+		fallbackReport.includes("HexLM Daily Issue Digest (Fallback Report)"),
+	);
+	assert.ok(fallbackReport.includes("Auth bypass in GORM key verification"));
+	console.log("✓ Digest Fallback Compilation Verified");
 
-  // Test success mock
-  const mockAiOutput = "### 📋 HexLM Daily Issue Digest\n- 🚨 Critical: #1 Auth bypass...\n- 🐛 Bug Fixes: #2 Export users...";
-  const apiResponse = {
-    choices: [
-      {
-        message: {
-          content: mockAiOutput
-        }
-      }
-    ]
-  };
-  global.fetch = async () => {
-    return {
-      ok: true,
-      json: async () => apiResponse,
-      text: async () => JSON.stringify(apiResponse)
-    };
-  };
-  const aiReport = await generateDigestReport(issues, mockApiKey);
-  assert.strictEqual(aiReport, mockAiOutput);
-  console.log("✓ Digest AI Compilation Verified");
+	// Test success mock
+	const mockAiOutput =
+		"### 📋 HexLM Daily Issue Digest\n- 🚨 Critical: #1 Auth bypass...\n- 🐛 Bug Fixes: #2 Export users...";
+	const apiResponse = {
+		choices: [
+			{
+				message: {
+					content: mockAiOutput,
+				},
+			},
+		],
+	};
+	global.fetch = async () => {
+		return {
+			ok: true,
+			json: async () => apiResponse,
+			text: async () => JSON.stringify(apiResponse),
+		};
+	};
+	const aiReport = await generateDigestReport(issues, mockApiKey);
+	assert.strictEqual(aiReport, mockAiOutput);
+	console.log("✓ Digest AI Compilation Verified");
 
-  global.fetch = originalFetch;
+	global.fetch = originalFetch;
 }
 
 async function main() {
-  try {
-    await testImNotification();
-    await testDigestReport();
-    console.log("\n✓ All Reporter Unit Tests Passed!");
-  } catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-  }
+	try {
+		await testImNotification();
+		await testDigestReport();
+		console.log("\n✓ All Reporter Unit Tests Passed!");
+	} catch (error) {
+		console.error("Test failed:", error);
+		process.exit(1);
+	}
 }
 
 main();

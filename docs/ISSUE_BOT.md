@@ -13,10 +13,11 @@
 
 所有核心逻辑均位于 `scripts/issue-bot/` 下，具备零第三方依赖（纯原生 Node.js API）特征，轻量且极易部署：
 
-* `rules.mjs`: 内置的系统诊断规则（人设、多语言回复规则、Spam 判定条件和 Critical 分级）。
-* `triage.mjs`: 调用 LLM 接口获取结构化 Triage 结果的核心函数。
-* `adapter.mjs`: 统一解析 Webhook Payload 以及调用 GitHub/Forgejo 的 REST API 适配层。
+* `rules.mjs`: 内置的系统诊断规则（人设、多语言回复规则、Spam 判定条件和 Critical 分级，附加隐私脱敏、相似度分析和复现用例提炼设计）。
+* `triage.mjs`: 调用 LLM 接口获取结构化 Triage 结果的核心函数（并自动注入 Git Commit 记录供大模型作相似度分析）。
+* `adapter.mjs`: 统一解析 Webhook Payload 以及调用 GitHub/Forgejo 的 REST API 适配层（支持 Issue body 更新和评论发布）。
 * `reporter.mjs`: IM 机器人通道（企业微信/飞书/钉钉）的 Webhook 发送以及定时摘要编译脚本。
+* `release-notifier.mjs`: 发版 Issue 联动通知脚本。在项目发布新版本时自动扫描 changelogs 并给已解决的 Issue 发送通知。
 * `bot-server.mjs`: Webhook 接收网关（微服务守护进程）。
 
 ---
@@ -37,7 +38,7 @@
 | `BOT_PORT` | 否 | `3000` | Bot Webserver 监听的端口 |
 | `CPA_BASE_URL` | 否 | `https://cpa.3l.hk:360/v1` | 大模型 API 接口基址 |
 | `CPA_MODEL` | 否 | `gemini-3.5-flash-extra-low` | 大模型 ID |
-| `IM_WEBHOOK_URL` | 否 | - | 即时通讯软件机器人的 Webhook 地址（配置后才能触发紧急告警） |
+| `IM_WEBHOOK_URL` | 否 | - | 即时通讯软件机器人的 Webhook 地址（配置后才能触发紧急告警与发版广播） |
 | `IM_TYPE` | 否 | `raw` | IM 机器人类型：`wecom`（企业微信）、`feishu`（飞书）、`dingtalk`（钉钉）或 `raw` |
 
 ### 2. 启动服务
@@ -64,6 +65,17 @@ node scripts/issue-bot/bot-server.mjs
 
 ---
 
+## ⚙️ 新增高级诊断特性
+
+助手在 Triage 过程中已被赋予更智能的开发者视角：
+
+1. **日志隐私自动脱敏**：模型分析如果发现用户贴的 Issue 包含密码、Secret 密钥或 Token，会自动对其脱敏替换并保存回 Issue。
+2. **生成最小复现用例草稿**：对于 Bug 报告，AI 会自动在回复下方追加一段可用的 Go（GORM / Test）或 Vue SFC 复现代码块，供您直接在本地复制运行调试。
+3. **相似历史/提交搜索**：服务在拉起 Triage 时会自动注入最近 15 次 Git Commit 的日志，大模型可自动将其与新问题关联起来。
+4. **发版 Issue 联动通知与广播**：您可以在发版脚本中配置运行 `release-notifier.mjs`，它会自动读取发版变更并逐一去已被解决的 Issue 下自动留言通知用户并进行 IM 发版通告。
+
+---
+
 ## 📊 单元测试与开发验证
 
 在本地，您可以通过以下命令验证 AI 判定逻辑与适配器代码是否正常工作：
@@ -73,6 +85,7 @@ node scripts/issue-bot/bot-server.mjs
 node scripts/issue-bot/triage.test.mjs
 node scripts/issue-bot/adapter.test.mjs
 node scripts/issue-bot/reporter.test.mjs
+node scripts/issue-bot/release-notifier.test.mjs
 ```
 
 如果需要在本地运行**真实大模型接口联调测试**，可以设置：

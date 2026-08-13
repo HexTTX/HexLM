@@ -1,11 +1,27 @@
 import { SYSTEM_RULES } from "./rules.mjs";
+import { execSync } from "node:child_process";
 
 const DEFAULT_BASE_URL = "https://cpa.3l.hk:360/v1";
 const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
 
 /**
+ * Gets a clean list of recent git commits to assist the AI model in mapping similarity.
+ * @returns {string} Recent git commits string
+ */
+function getRecentCommits() {
+  try {
+    // Return the last 15 commits with format "hash - message"
+    const stdout = execSync("git log -n 15 --oneline", { encoding: "utf8" });
+    return stdout.trim();
+  } catch (error) {
+    console.warn("Could not retrieve git log context:", error.message);
+    return "No recent commit history available.";
+  }
+}
+
+/**
  * Triages an incoming issue from GitHub or Forgejo.
- * 
+ *
  * @param {Object} params
  * @param {string} params.title - The issue title
  * @param {string} params.body - The issue body description
@@ -16,14 +32,25 @@ const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
  */
 export async function triageIssue({ title, body, user, repo, platform }) {
   const apiKey = process.env.CPA_API_KEY || process.env.OPENAI_API_KEY;
-  const baseUrl = process.env.CPA_BASE_URL || process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
-  const model = process.env.CPA_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL;
+  const baseUrl =
+    process.env.CPA_BASE_URL || process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
+  const model =
+    process.env.CPA_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL;
 
   if (!apiKey) {
-    throw new Error("Missing API Key. Please set CPA_API_KEY or OPENAI_API_KEY environment variable.");
+    throw new Error(
+      "Missing API Key. Please set CPA_API_KEY or OPENAI_API_KEY environment variable.",
+    );
   }
 
+  const commitsContext = getRecentCommits();
+
   const issuePrompt = `
+Recent Git Commits for reference (hash - message):
+"""
+${commitsContext}
+"""
+
 Incoming Issue Details:
 - Platform: ${platform}
 - Repository: ${repo}
@@ -36,26 +63,31 @@ ${body || ""}
 `;
 
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`
+    const response = await fetch(
+      `${baseUrl.replace(/\/$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [
+            { role: "system", content: SYSTEM_RULES },
+            { role: "user", content: issuePrompt },
+          ],
+          temperature: 0.1,
+          response_format: { type: "json_object" },
+        }),
       },
-      body: JSON.stringify({
-        model: model,
-        messages: [
-          { role: "system", content: SYSTEM_RULES },
-          { role: "user", content: issuePrompt }
-        ],
-        temperature: 0.1,
-        response_format: { type: "json_object" }
-      })
-    });
+    );
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`CPA API returned status ${response.status}: ${errorText}`);
+      throw new Error(
+        `CPA API returned status ${response.status}: ${errorText}`,
+      );
     }
 
     const data = await response.json();
@@ -78,10 +110,13 @@ ${body || ""}
     return {
       category: "NORMAL",
       labels: ["needs-triage"],
-      reply: "Hello! Thank you for the feedback. Our automated assistant encountered a temporary processing error. The maintainer team will review your report shortly.",
+      reply:
+        "Hello! Thank you for the feedback. Our automated assistant encountered a temporary processing error. The maintainer team will review your report shortly.",
       should_close: false,
       confidence: 0.0,
-      summary: `Failed to process issue "${title}" due to API error: ${error.message}`
+      summary: `Failed to process issue "${title}" due to API error: ${error.message}`,
+      reproduction_draft: "",
+      related_commits: []
     };
   }
 }

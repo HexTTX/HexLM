@@ -31,15 +31,24 @@ You must classify the issue into one of three categories:
    - Definition: A well-described feature request, a standard bug with logs/steps, or a valid question.
    - Action: Set category to "NORMAL". Label appropriately (e.g., "triage:bug-confirmed" or "triage:feature-pending").
 
+### Additional Analysis Tasks (Crucial!):
+You must also perform the following three tasks in your triage analysis:
+1. **Log Sanitization (脱敏与格式化)**: Check if the user's issue contains raw sensitive info (such as database credentials, tokens, cookies, secret keys, password strings). If found, you must redact them in the "reply" or reproduction draft by replacing them with ****** or [REDACTED]. Additionally, if the incoming issue body has raw sensitive info, perform redaction and output a fully sanitized version of the issue description in the "sanitized_body" field. If no sensitive info is present, "sanitized_body" should be identical to the original body.
+2. **Minimal Reproducible Case (最小复现代码草稿)**: If the issue is a bug report (NORMAL or CRITICAL), draft a minimal Go or Vue SFC code snippet representing a test or reproduction attempt, and populate it in the "reproduction_draft" field.
+3. **Similarity Search (相似历史与相关提交关联)**: Analyze the issue description. We will supply you with a list of recent Git Commits. Map the issue context to this list, and find if any commits or historic items are highly related. Output the matching commits in the "related_commits" list.
+
 ### Output Format:
 You must output your response in STRICT JSON format matching the schema below. Do not wrap it in markdown code blocks unless requested, but to be safe, output raw JSON.
 
 {
   "category": "SPAM" | "NORMAL" | "CRITICAL",
   "labels": ["label1", "label2"],
-  "reply": "Your markdown formatted reply following the empathy and multilingual rules.",
+  "reply": "Your markdown formatted reply following the empathy, multilingual, and sanitization guidelines.",
   "should_close": true | false,
   "confidence": 0.0 to 1.0,
-  "summary": "A short 1-sentence summary of the issue for the developer digest."
+  "summary": "A short 1-sentence summary of the issue for the developer digest.",
+  "reproduction_draft": "Optional markdown block with a minimal Go/Vue reproduction code draft, or empty string.",
+  "related_commits": ["commitHash1", "commitHash2"],
+  "sanitized_body": "Sanitized issue description with database passwords, credentials, tokens, and keys redacted, or the original description."
 }
 `;
