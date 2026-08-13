@@ -542,6 +542,15 @@ func responseFieldDescription(name string) string {
 	return strings.Join(labels, "")
 }
 
+const (
+	apiDocsShopKeyDescription          = "商城公开标识；与 app_id 二选一"
+	apiDocsShopAppIDDescription        = "应用 ID；与 shop_key 二选一"
+	apiDocsShopBuyerEmailDescription   = "订单找回邮箱"
+	apiDocsShopPromotionIDDescription  = "促销活动 ID"
+	apiDocsShopQuotedAmountDescription = "商品接口返回的服务端整数报价"
+	apiDocsShopQuantityDescription     = "购买数量，默认 1"
+)
+
 func isNumericResponseFieldName(name string) bool {
 	if name == "" {
 		return false
@@ -1758,13 +1767,13 @@ func BuildApiDocs() gin.H {
 					schemaField("total", "number", true),
 				}),
 				endpointWithSchema("POST", "/api/shop/checkout-challenges", "获取商城下单验证码", "当商城下单返回需要验证挑战时，获取图形验证码及挑战 ID；受严格速率限制", false, []gin.H{
-					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
-					{"name": "buyer_email", "type": "string", "required": true, "desc": "订单找回邮箱"},
-					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
-					{"name": "display_amount_minor", "type": "number", "required": true, "desc": "商品接口返回的服务端整数报价"},
-					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
+					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
+					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"challenge_id":"uuid-string","image":"data:image/png;base64,...","expires_in":300}`, []gin.H{
 					schemaField("challenge_id", "string", true),
 					schemaField("image", "string", true),
@@ -1773,27 +1782,27 @@ func BuildApiDocs() gin.H {
 				endpointWithSchema("POST", "/api/shop/checkout-challenges/verify", "验证商城下单验证码", "提交验证码答案，校验通过后返回一次性下单放行凭证（checkout_pass）", false, []gin.H{
 					{"name": "challenge_id", "type": "string", "required": true, "desc": "挑战 ID"},
 					{"name": "answer", "type": "string", "required": true, "desc": "验证码答案"},
-					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
-					{"name": "buyer_email", "type": "string", "required": false, "desc": "订单找回邮箱"},
-					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
-					{"name": "display_amount_minor", "type": "number", "required": false, "desc": "商品接口返回的服务端整数报价"},
-					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+					{"name": "buyer_email", "type": "string", "required": false, "desc": apiDocsShopBuyerEmailDescription},
+					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "display_amount_minor", "type": "number", "required": false, "desc": apiDocsShopQuotedAmountDescription},
+					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"checkout_pass":"pass-token","expires_in":120}`, []gin.H{
 					schemaField("checkout_pass", "string", true),
 					schemaField("expires_in", "number", true),
 				}),
 				endpointWithSchema("POST", "/api/shop/orders", "创建商城订单", "按商品、收款渠道、游客邮箱和查询密码创建公开商城订单并发起支付", false, []gin.H{
-					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
 					{"name": "payment_channel_id", "type": "string", "required": true, "desc": "收款渠道 ID"},
-					{"name": "buyer_email", "type": "string", "required": true, "desc": "订单找回邮箱"},
+					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
-					{"name": "promotion_id", "type": "string", "required": false, "desc": "促销活动 ID"},
-					{"name": "display_amount_minor", "type": "number", "required": true, "desc": "商品接口返回的服务端整数报价"},
-					{"name": "quantity", "type": "number", "required": false, "desc": "购买数量，默认 1"},
+					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
+					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 					{"name": "checkout_pass", "type": "string", "required": false, "desc": "下单放行凭证；在需要挑战且校验通过后必填"},
 				}, `{"order_no":"ORD202604211000000001","shop_key":"demo-shop","order_token":"short-lived-token","order_token_expires_at":"2026-04-21T12:00:00Z","status":"pending","total_amount":"25.50","currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","expires_at":"2026-04-21T10:30:00Z"}`, []gin.H{
 					schemaField("order_no", "string", true),
