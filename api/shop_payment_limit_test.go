@@ -424,18 +424,18 @@ func TestFUL010CreateShopOrderReleasesPromotionUsageWhenPaymentInitiationFails(t
 	require.Equal(t, 2, product.Sold)
 }
 
-func TestFUL007CreateShopOrderRejectsUsernameBasedProductLimitForGuests(t *testing.T) {
+func TestFUL007CreateShopOrderEnforcesMaxQuantityPerOrder(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.Create(&models.Product{
-		ProductID:     "product-ful007",
-		AppID:         "shop-limit-app",
-		Name:          "Limited Product",
-		Type:          models.ProductTypeTime,
-		TimeValue:     43200,
-		CardUsageType: models.CardUsageLogin,
-		Price:         20,
-		Status:        models.ProductStatusActive,
-		LimitPerUser:  1,
+		ProductID:           "product-ful007",
+		AppID:               "shop-limit-app",
+		Name:                "Limited Product",
+		Type:                models.ProductTypeTime,
+		TimeValue:           43200,
+		CardUsageType:       models.CardUsageLogin,
+		Price:               20,
+		Status:              models.ProductStatusActive,
+		MaxQuantityPerOrder: 1,
 	}).Error)
 	require.NoError(t, db.Create(&models.PaymentChannel{
 		ID:     "channel-ful007",
@@ -446,20 +446,6 @@ func TestFUL007CreateShopOrderRejectsUsernameBasedProductLimitForGuests(t *testi
 		Status: models.PaymentChannelStatusActive,
 		Config: `{"app_id":""}`,
 	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:       "order-ful007-pending",
-		OrderNo:       "ORD-FUL007-PENDING",
-		AppID:         "shop-limit-app",
-		Username:      "buyer-ful007",
-		ProductID:     "product-ful007",
-		ProductName:   "Limited Product",
-		Quantity:      1,
-		UnitPrice:     20,
-		TotalAmount:   20,
-		PaymentMethod: models.PaymentMethodAlipay,
-		Status:        models.OrderStatusPending,
-		Source:        "shop",
-	}).Error)
 
 	request := map[string]any{
 		"app_id":               "shop-limit-app",
@@ -468,15 +454,12 @@ func TestFUL007CreateShopOrderRejectsUsernameBasedProductLimitForGuests(t *testi
 		"buyer_email":          "buyer@example.com",
 		"query_password":       "password123",
 		"promotion_id":         "",
-		"display_amount_minor": int64(2000),
+		"display_amount_minor": int64(4000),
+		"quantity":             2,
 	}
 	response := invokeJSONHandler(t, CreateShopOrder, http.MethodPost, "/api/shop/orders", request, nil)
 	require.Equal(t, http.StatusBadRequest, response.Code)
-	require.Equal(t, "当前商品暂不支持游客购买", decodeJSONBody(t, response)["error"])
-
-	var orderCount int64
-	require.NoError(t, db.Model(&models.Order{}).Where("product_id = ? AND username = ?", "product-ful007", "buyer-ful007").Count(&orderCount).Error)
-	require.Equal(t, int64(1), orderCount)
+	require.Equal(t, "购买数量超过商品单笔上限", decodeJSONBody(t, response)["error"])
 }
 
 func TestCreateShopOrderRejectsUntrustedHostBeforeCreatingOrder(t *testing.T) {

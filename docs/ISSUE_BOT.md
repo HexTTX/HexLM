@@ -1,0 +1,125 @@
+# 🤖 HexLM AI Issue Assistant Bot
+
+这是一个为 HexLM 项目定制的、跨平台（支持 GitHub 与 Forgejo）的 Issue 智能助手机器人。它能够：
+
+1. **自动过滤垃圾/低质量 Issue** 并自动关闭，引导用户提供充足的排查信息，减少开发者的心智负担。
+2. **多语言智能诊断与回复**。当遇到中文、日文、越南文等非英语 Issue 时，会自动使用**“母语关怀 + 社区英语”的双语混合回复**。
+3. **紧急故障瞬时报警**。如果 Issue 涉及安全漏洞、严重崩溃或大规模服务瘫痪，它会直接绕过定时汇总，向开发者的即时通讯工具（企业微信、飞书、钉钉等）推送秒级告警。
+4. **定时需求/缺陷自动分类汇总**。脚本支持定期将新 Issue 汇总成 Markdown 格式的待办清单推送给开发者。
+
+---
+
+## 📂 目录结构
+
+所有核心逻辑均位于 `scripts/issue-bot/` 下，具备零第三方依赖（纯原生 Node.js API）特征，轻量且极易部署：
+
+* `rules.mjs`: 内置的系统诊断规则（人设、多语言回复规则、Spam 判定条件和 Critical 分级）。
+* `triage.mjs`: 调用 LLM 接口获取结构化 Triage 结果的核心函数。
+* `adapter.mjs`: 统一解析 Webhook Payload 以及调用 GitHub/Forgejo 的 REST API 适配层。
+* `reporter.mjs`: IM 机器人通道（企业微信/飞书/钉钉）的 Webhook 发送以及定时摘要编译脚本。
+* `bot-server.mjs`: Webhook 接收网关（微服务守护进程）。
+
+---
+
+## 🚀 部署与运行方法
+
+您可以通过容器（如 Docker）、PM2 或直接以 Systemd 服务运行 `bot-server.mjs`：
+
+### 1. 环境变量配置
+
+在启动 Bot 服务前，需要配置以下环境变量：
+
+| 变量名 | 必填 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `CPA_API_KEY` | 是 | - | 大模型 API 密钥（可填写 OpenAI Key 或 CPA 代理 Key） |
+| `GIT_TOKEN` | 是 | - | 具备 Issue 写入/修改权限的 GitHub Token 或 Forgejo Token |
+| `FORGEJO_URL` | 是 (仅自建端) | - | 自建 Forgejo 的访问基址（例如 `https://forgejo.3l.hk:360`） |
+| `BOT_PORT` | 否 | `3000` | Bot Webserver 监听的端口 |
+| `CPA_BASE_URL` | 否 | `https://cpa.3l.hk:360/v1` | 大模型 API 接口基址 |
+| `CPA_MODEL` | 否 | `gemini-3.5-flash-extra-low` | 大模型 ID |
+| `IM_WEBHOOK_URL` | 否 | - | 即时通讯软件机器人的 Webhook 地址（配置后才能触发紧急告警） |
+| `IM_TYPE` | 否 | `raw` | IM 机器人类型：`wecom`（企业微信）、`feishu`（飞书）、`dingtalk`（钉钉）或 `raw` |
+
+### 2. 启动服务
+
+```bash
+# PM2 启动
+pm2 start scripts/issue-bot/bot-server.mjs --name hexlm-issue-bot
+
+# 或者使用 Node.js 直接运行
+export CPA_API_KEY="your-api-key"
+export GIT_TOKEN="your-git-token"
+export IM_WEBHOOK_URL="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
+export IM_TYPE="wecom"
+node scripts/issue-bot/bot-server.mjs
+```
+
+### 3. 配置 Git 平台 Webhook
+
+在您的 GitHub 仓库或自建 Forgejo 仓库中配置 Webhook：
+
+1. **Payload URL**: `http://<您的服务器IP>:<BOT_PORT>/`
+2. **Content type**: `application/json`
+3. **Trigger events**: 只需勾选 **Issues**。
+
+---
+
+## 📊 单元测试与开发验证
+
+在本地，您可以通过以下命令验证 AI 判定逻辑与适配器代码是否正常工作：
+
+```bash
+# 运行单元测试 (包含 mock 离线测试)
+node scripts/issue-bot/triage.test.mjs
+node scripts/issue-bot/adapter.test.mjs
+node scripts/issue-bot/reporter.test.mjs
+```
+
+如果需要在本地运行**真实大模型接口联调测试**，可以设置：
+
+```bash
+export CPA_API_KEY="your-real-key"
+export RUN_LIVE_TESTS="true"
+node scripts/issue-bot/triage.test.mjs
+```
+
+---
+
+## 📈 定时汇总发送脚本示例
+
+您可以编写一个极简的定时任务（例如每天下午 6 点执行），拉取仓库最新的 Issue 状态，生成一页汇总 Markdown 发送到您的工作群里。
+
+**汇总任务配置示例 (`scripts/issue-bot/cron-digest.mjs`)**：
+
+```javascript
+import { generateDigestReport, sendImNotification } from "./reporter.mjs";
+
+async function runCron() {
+  const cpaApiKey = process.env.CPA_API_KEY;
+  const gitToken = process.env.GIT_TOKEN;
+  const platform = process.env.PLATFORM || "forgejo";
+  const repo = process.env.REPO || "HexTTX/HexLM";
+  const forgejoUrl = process.env.FORGEJO_URL;
+  const imWebhookUrl = process.env.IM_WEBHOOK_URL;
+  const imType = process.env.IM_TYPE;
+
+  // 1. 调用 GitHub/Forgejo API 获取最近 24 小时的开放中 Issue 列表
+  // (此处省略具体 fetch 调用，实际生产环境可用 GitProviderClient 读取 items)
+  const activeIssues = [
+    { number: 12, title: "卡密批量导入超时", category: "NORMAL", summary: "数据量超 1w 条时后端事务锁超时", user: "customer-a" }
+  ];
+
+  // 2. 编译生成 AI 汇总 Markdown 报告
+  const reportMarkdown = await generateDigestReport(activeIssues, cpaApiKey);
+
+  // 3. 推送至即时通讯工具
+  await sendImNotification({
+    webhookUrl: imWebhookUrl,
+    type: imType,
+    title: "📋 HexLM 新增需求与缺陷分类汇总",
+    markdownContent: reportMarkdown
+  });
+}
+
+runCron();
+```
