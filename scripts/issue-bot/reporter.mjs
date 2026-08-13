@@ -97,21 +97,19 @@ export async function sendImNotification({
 export async function generateDigestReport(
 	issues,
 	cpaApiKey,
-	cpaBaseUrl,
-	cpaModel,
+	cpaBaseUrl = "https://cpa.3l.hk:360/v1",
+	cpaModel = "gemini-3.5-flash-extra-low",
 ) {
 	if (!issues || issues.length === 0) {
 		return "### 📋 HexLM Daily Issue Digest\n\nNo new issues reported in this period. Great job! 🚀";
 	}
 
-	const baseUrl = cpaBaseUrl || "https://cpa.3l.hk:360/v1";
-	const model = cpaModel || "gemini-3.5-flash-extra-low";
-
 	const issuesListText = issues
-		.map(
-			(i) =>
-				`- [#${i.number}](${i.url || `#${i.number}`}) by @${i.user}: [${i.category}] ${i.title}\n  Summary: ${i.summary || "No summary available."}`,
-		)
+		.map((issue) => {
+			const issueURL = issue.url || `#${issue.number}`;
+			const summary = issue.summary || "No summary available.";
+			return `- [#${issue.number}](${issueURL}) by @${issue.user}: [${issue.category}] ${issue.title}\n  Summary: ${summary}`;
+		})
 		.join("\n");
 
 	const prompt = `
@@ -137,7 +135,7 @@ ${issuesListText}
 
 	try {
 		const response = await fetch(
-			`${baseUrl.replace(/\/$/, "")}/chat/completions`,
+			`${cpaBaseUrl.replace(/\/$/, "")}/chat/completions`,
 			{
 				method: "POST",
 				headers: {
@@ -145,7 +143,7 @@ ${issuesListText}
 					Authorization: `Bearer ${cpaApiKey}`,
 				},
 				body: JSON.stringify({
-					model: model,
+					model: cpaModel,
 					messages: [
 						{
 							role: "system",
