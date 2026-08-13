@@ -32,8 +32,13 @@ jobs:
             cd frontend
             npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
           )
-          HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 go test -p 1 -coverprofile=coverage.out ./...
+          node --test --experimental-test-coverage --test-reporter=lcov \
+            scripts/generate-release-notes.test.mjs \
+            scripts/issue-bot/*.test.mjs > coverage/node-scripts.lcov
+          HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 \
+            go test -p 1 -coverprofile=coverage.out ./...
           test -s frontend/coverage/lcov.info
+          test -s coverage/node-scripts.lcov
           test -s coverage.out
 
       - name: Configure SonarQube controller
@@ -78,7 +83,8 @@ jobs:
             already-running)
               ;;
             *)
-              printf 'Unexpected SonarQube start result: %s\n' "$start_result" >&2
+              printf 'Unexpected SonarQube start result: %s\n' \
+                "$start_result" >&2
               exit 1
               ;;
           esac
@@ -127,7 +133,8 @@ jobs:
             fi
             sleep "$sleep_seconds"
           done
-          printf '%s\n' 'SonarQube did not become healthy within eight minutes' >&2
+          printf '%s\n' \
+            'SonarQube did not become healthy within eight minutes' >&2
           exit 1
 
       - name: SonarQube scan
@@ -136,12 +143,14 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
+          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/python/tests/**/*.py'
+          sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'
           sonar-scanner \
             -Dsonar.projectKey=HexLM \
             -Dsonar.sources=. \
             -Dsonar.tests=. \
-            -Dsonar.test.inclusions=**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,sdk/python/tests/**/*.py \
-            -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info \
+            -Dsonar.test.inclusions="$sonar_test_inclusions" \
+            -Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov" \
             -Dsonar.go.coverage.reportPaths=coverage.out
 
       - name: Stop SonarQube started by this run
