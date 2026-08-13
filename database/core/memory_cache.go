@@ -227,39 +227,45 @@ func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration, debugLogging 
 
 	for range ticker.C {
 		mc.mu.Lock()
-		now := time.Now()
-		cleanedCount := 0
-
-		// 清理过期项
-		for key, element := range mc.items {
-			item := element.Value.(*MemoryCacheItem)
-			if now.After(item.Expiration) {
-				delete(mc.items, key)
-				mc.lruList.Remove(element)
-				cleanedCount++
-			}
-		}
-
-		// 如果缓存使用率超过 80%，额外淘汰最久未使用的项
-		usagePercent := float64(len(mc.items)) / float64(mc.maxSize) * 100
-		if usagePercent > 80 {
-			// 淘汰 10% 的最久未使用的项
-			evictCount := int(float64(mc.maxSize) * 0.1)
-			for i := 0; i < evictCount && mc.lruList.Len() > 0; i++ {
-				mc.evict()
-				cleanedCount++
-			}
-			kit.Logger.Warn("memory cache high usage", zap.Float64("usage_percent", usagePercent), zap.Int("evicted", evictCount))
-		}
-
+		cleanedCount := mc.cleanupExpiredItemsLocked(time.Now())
+		cleanedCount += mc.evictHighUsageItemsLocked()
 		mc.mu.Unlock()
 
-		if cleanedCount > 0 {
-			if debugLogging {
-				kit.Logger.Info("memory cache cleanup", zap.Int("removed", cleanedCount))
-			}
+		if cleanedCount > 0 && debugLogging {
+			kit.Logger.Info("memory cache cleanup", zap.Int("removed", cleanedCount))
 		}
 	}
+}
+
+// cleanupExpiredItemsLocked removes expired entries. The caller must hold mc.mu.
+func (mc *MemoryCache) cleanupExpiredItemsLocked(now time.Time) int {
+	cleanedCount := 0
+	for key, element := range mc.items {
+		item := element.Value.(*MemoryCacheItem)
+		if now.After(item.Expiration) {
+			delete(mc.items, key)
+			mc.lruList.Remove(element)
+			cleanedCount++
+		}
+	}
+	return cleanedCount
+}
+
+// evictHighUsageItemsLocked evicts least-recently-used entries above 80% capacity. The caller must hold mc.mu.
+func (mc *MemoryCache) evictHighUsageItemsLocked() int {
+	usagePercent := float64(len(mc.items)) / float64(mc.maxSize) * 100
+	if usagePercent <= 80 {
+		return 0
+	}
+
+	evictCount := int(float64(mc.maxSize) * 0.1)
+	removedCount := 0
+	for i := 0; i < evictCount && mc.lruList.Len() > 0; i++ {
+		mc.evict()
+		removedCount++
+	}
+	kit.Logger.Warn("memory cache high usage", zap.Float64("usage_percent", usagePercent), zap.Int("evicted", evictCount))
+	return removedCount
 }
 
 // GetMemoryCacheStats 获取内存缓存统计信息
