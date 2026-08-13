@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import test from "node:test";
 import { sendImNotification, generateDigestReport } from "./reporter.mjs";
 
 const originalFetch = global.fetch;
@@ -109,11 +110,10 @@ async function testDigestReport() {
 	global.fetch = originalFetch;
 }
 
-try {
+test("sends IM notifications", async () => {
 	await testImNotification();
+});
+
+test("generates digest reports", async () => {
 	await testDigestReport();
-	console.log("\n✓ All Reporter Unit Tests Passed!");
-} catch (error) {
-	console.error("Test failed:", error);
-	process.exit(1);
-}
+});

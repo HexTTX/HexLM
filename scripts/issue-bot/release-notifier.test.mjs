@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import fs from "node:fs";
+import test from "node:test";
 import { notifyIssuesOnRelease } from "./release-notifier.mjs";
 
 const originalFetch = global.fetch;
@@ -101,10 +102,6 @@ async function testReleaseNotifier() {
 	console.log("✓ Release Notifier Tests Passed");
 }
 
-try {
+test("notifies resolved issues for a release", async () => {
 	await testReleaseNotifier();
-	console.log("\n✓ All Release Notifier Unit Tests Passed!");
-} catch (error) {
-	console.error("Test failed:", error);
-	process.exit(1);
-}
+});

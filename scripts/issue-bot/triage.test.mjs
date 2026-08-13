@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import test from "node:test";
 import { triageIssue } from "./triage.mjs";
 
 // Mocking global fetch for offline unit tests
@@ -152,10 +153,10 @@ async function runLiveTests() {
 	console.log("\n✓ All Live Integration Tests Passed!");
 }
 
-try {
+test("triages offline issue classifications", async () => {
 	await runOfflineTests();
+});
+
+test("runs live triage only when explicitly enabled", async () => {
 	await runLiveTests();
-} catch (error) {
-	console.error("Test failed:", error);
-	process.exit(1);
-}
+});

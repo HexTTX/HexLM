@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import test from "node:test";
 import { parseWebhook, createGitClient } from "./adapter.mjs";
 
 function runWebhookParserTests() {
@@ -79,7 +80,15 @@ function runGitClientTests() {
 
 	global.fetch = async (url, options) => {
 		lastRequestUrl = url;
-		lastRequestBody = options.body ? JSON.parse(options.body) : null;
+		if (options.body) {
+			try {
+				lastRequestBody = JSON.parse(options.body);
+			} catch (error) {
+				throw new Error(`Mock request body was not valid JSON: ${error.message}`);
+			}
+		} else {
+			lastRequestBody = null;
+		}
 		lastRequestHeaders = options.headers;
 		return {
 			ok: true,
@@ -156,15 +165,10 @@ function runGitClientTests() {
 	global.fetch = originalFetch;
 }
 
-function main() {
-	try {
-		runWebhookParserTests();
-		runGitClientTests();
-		console.log("\n✓ All Adapter Unit Tests Passed!");
-	} catch (error) {
-		console.error("Test failed:", error);
-		process.exit(1);
-	}
-}
+test("parses supported webhook events", () => {
+	runWebhookParserTests();
+});
 
-main();
+test("creates Git platform clients", () => {
+	runGitClientTests();
+});
