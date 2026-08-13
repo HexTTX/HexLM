@@ -41,8 +41,8 @@ type Product struct {
 	// 排序
 	SortOrder int `gorm:"default:0;column:sort_order" json:"sort_order"`
 
-	// 限购
-	LimitPerUser int `gorm:"default:0;column:limit_per_user" json:"limit_per_user"`
+	// 单笔购买数量上限。它不标识或累计游客身份。
+	MaxQuantityPerOrder int `gorm:"not null;default:1;column:max_quantity_per_order" json:"max_quantity_per_order"`
 }
 
 // TableName 指定表名

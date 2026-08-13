@@ -81,7 +81,7 @@ test('aligns the compact product action divider to the filter and manage midpoin
     points_value: 0,
     stock: 10,
     sold: 2,
-    limit_per_user: 0,
+    max_quantity_per_order: 1,
     status: 'active',
     description: '验证操作列分隔线',
     sort_order: 1,

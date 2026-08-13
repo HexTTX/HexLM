@@ -452,7 +452,7 @@ const materializeProduct = (
         sold: Number(candidate.sold ?? 0),
         status: (candidate.status || 'active') as Product['status'],
         sort_order: Number(candidate.sort_order ?? 0),
-        limit_per_user: Number(candidate.limit_per_user ?? 0),
+        max_quantity_per_order: Math.max(1, Number(candidate.max_quantity_per_order ?? 1)),
         created_at: typeof candidate.created_at === 'string' ? candidate.created_at : now,
         updated_at: typeof candidate.updated_at === 'string' ? candidate.updated_at : now,
         description: typeof candidate.description === 'string' ? candidate.description : '',
@@ -604,6 +604,7 @@ const openEditDialog = (product?: Product) => {
             card_usage_type: 'login',
             unbind_quota: 0,
             stock: 999,
+            max_quantity_per_order: 1,
             status: 'active',
             description: ''
         };
@@ -1131,7 +1132,7 @@ const showHelp = () => {
                                 <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">原价</span>{{ product.original_price > 0 ? formatPrice(product.original_price) : '-' }}</p>
                                 <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">权益</span>{{ productBenefitLabel(product) }}</p>
                                 <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">库存</span>{{ product.stock }}</p>
-                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">限购</span>{{ product.limit_per_user > 0 ? product.limit_per_user : '不限' }}</p>
+                                <p class="min-w-0 truncate px-1 text-center"><span class="mr-1 text-muted-foreground/70">单笔上限</span>{{ product.max_quantity_per_order }}</p>
                                 <div aria-hidden="true" />
                             </div>
                         </div>
@@ -1372,8 +1373,8 @@ const showHelp = () => {
                                     <Input id="market-product-original-price" type="number" v-model.number="editingProduct.original_price" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" step="0.01" min="0" placeholder="19.90" />
                                 </div>
                                 <div class="space-y-1.5 sm:order-4">
-                                    <Label for="market-product-limit-per-user" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">限购</Label>
-                                    <Input id="market-product-limit-per-user" type="number" v-model.number="editingProduct.limit_per_user" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="0" placeholder="0 不限" />
+                                    <Label for="market-product-max-quantity-per-order" class="block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100">单笔最大数量</Label>
+                                    <Input id="market-product-max-quantity-per-order" type="number" v-model.number="editingProduct.max_quantity_per_order" :class="['h-9 w-full min-w-0 rounded-md font-mono', dialogInputClass]" min="1" placeholder="1" />
                                 </div>
                             </div>
                         </div>

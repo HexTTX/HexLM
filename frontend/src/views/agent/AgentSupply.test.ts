@@ -188,7 +188,7 @@ const supplyProducts: Product[] = [
     sold: 0,
     status: 'active',
     sort_order: 1,
-    limit_per_user: 0,
+    max_quantity_per_order: 1,
     created_at: '2026-05-17T01:00:00Z',
     updated_at: '2026-05-17T01:00:00Z',
     description: '月卡'
@@ -206,7 +206,7 @@ const supplyProducts: Product[] = [
     sold: 0,
     status: 'inactive',
     sort_order: 2,
-    limit_per_user: 0,
+    max_quantity_per_order: 1,
     created_at: '2026-05-17T01:00:00Z',
     updated_at: '2026-05-17T01:00:00Z',
     description: '不可供货'

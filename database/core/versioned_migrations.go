@@ -366,6 +366,15 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 32:
+		switch {
+		case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):
+			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+		case strings.HasPrefix(normalized, "update products set max_quantity_per_order"):
+			return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+		case strings.HasPrefix(normalized, "alter table products drop column limit_per_user"):
+			return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+		}
 	case 31:
 		// AutoMigrate runs before the versioned baseline on newly initialized
 		// databases. Treat every 000031 DDL statement as idempotent when that

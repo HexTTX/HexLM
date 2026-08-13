@@ -95,41 +95,41 @@ type AdminProductStats struct {
 
 // AdminProductCreateInput 管理后台创建商品参数。
 type AdminProductCreateInput struct {
-	AppID             string
-	Name              string
-	Description       string
-	Type              string
-	Price             float64
-	OriginalPrice     float64
-	TimeValue         int
-	PointsValue       int
-	IsPermanent       bool
-	IsUnlimitedPoints bool
-	CardUsageType     string
-	UnbindQuota       int
-	Stock             int
-	Status            string
-	SortOrder         int
-	LimitPerUser      int
+	AppID               string
+	Name                string
+	Description         string
+	Type                string
+	Price               float64
+	OriginalPrice       float64
+	TimeValue           int
+	PointsValue         int
+	IsPermanent         bool
+	IsUnlimitedPoints   bool
+	CardUsageType       string
+	UnbindQuota         int
+	Stock               int
+	Status              string
+	SortOrder           int
+	MaxQuantityPerOrder int
 }
 
 // AdminProductUpdateInput 管理后台更新商品参数。
 type AdminProductUpdateInput struct {
-	Name              *string
-	Description       *string
-	Type              *string
-	Price             *float64
-	OriginalPrice     *float64
-	TimeValue         *int
-	PointsValue       *int
-	IsPermanent       *bool
-	IsUnlimitedPoints *bool
-	CardUsageType     *string
-	UnbindQuota       *int
-	Stock             *int
-	Status            *string
-	SortOrder         *int
-	LimitPerUser      *int
+	Name                *string
+	Description         *string
+	Type                *string
+	Price               *float64
+	OriginalPrice       *float64
+	TimeValue           *int
+	PointsValue         *int
+	IsPermanent         *bool
+	IsUnlimitedPoints   *bool
+	CardUsageType       *string
+	UnbindQuota         *int
+	Stock               *int
+	Status              *string
+	SortOrder           *int
+	MaxQuantityPerOrder *int
 }
 
 // AdminProductService 管理后台商品查询 / 写入服务。
@@ -268,22 +268,22 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 	}
 
 	product := &models.Product{
-		AppID:             input.AppID,
-		Name:              input.Name,
-		Description:       input.Description,
-		Type:              input.Type,
-		Price:             input.Price,
-		OriginalPrice:     input.OriginalPrice,
-		TimeValue:         contract.TimeValue,
-		PointsValue:       contract.PointsValue,
-		IsPermanent:       contract.IsPermanent,
-		IsUnlimitedPoints: contract.IsUnlimitedPoints,
-		CardUsageType:     contract.CardUsageType,
-		UnbindQuota:       contract.UnbindQuota,
-		Stock:             stock,
-		Status:            status,
-		SortOrder:         input.SortOrder,
-		LimitPerUser:      input.LimitPerUser,
+		AppID:               input.AppID,
+		Name:                input.Name,
+		Description:         input.Description,
+		Type:                input.Type,
+		Price:               input.Price,
+		OriginalPrice:       input.OriginalPrice,
+		TimeValue:           contract.TimeValue,
+		PointsValue:         contract.PointsValue,
+		IsPermanent:         contract.IsPermanent,
+		IsUnlimitedPoints:   contract.IsUnlimitedPoints,
+		CardUsageType:       contract.CardUsageType,
+		UnbindQuota:         contract.UnbindQuota,
+		Stock:               stock,
+		Status:              status,
+		SortOrder:           input.SortOrder,
+		MaxQuantityPerOrder: maxQuantityPerOrder(input.MaxQuantityPerOrder),
 	}
 
 	result := s.db.Create(product)
@@ -500,14 +500,21 @@ func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interfac
 	if input.SortOrder != nil {
 		updates["sort_order"] = *input.SortOrder
 	}
-	if input.LimitPerUser != nil {
-		updates["limit_per_user"] = *input.LimitPerUser
+	if input.MaxQuantityPerOrder != nil {
+		updates["max_quantity_per_order"] = maxQuantityPerOrder(*input.MaxQuantityPerOrder)
 	}
 	return updates
 }
 
 // NormalizePermanentTimeEntitlement validates permanent time entitlement input
 // and makes its minute value explicit rather than encoding it as a duration.
+func maxQuantityPerOrder(value int) int {
+	if value < 1 {
+		return 1
+	}
+	return value
+}
+
 func NormalizePermanentTimeEntitlement(entitlementType string, isPermanent bool, timeValue int) (int, error) {
 	normalizedTime, _, err := NormalizeProductEntitlements(entitlementType, isPermanent, false, timeValue, 0)
 	return normalizedTime, err

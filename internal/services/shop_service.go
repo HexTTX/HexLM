@@ -40,6 +40,7 @@ var (
 	ErrShopPromotionTotalUsageLimit     = fmt.Errorf("shop promotion total usage limit reached: %w", ErrShopPromotionUsageLimit)
 	ErrShopPromotionBuyerUsageLimit     = fmt.Errorf("shop promotion buyer usage limit reached: %w", ErrShopPromotionUsageLimit)
 	ErrShopQuoteChanged                 = errors.New("shop checkout quote changed")
+	ErrShopProductQuantityInvalid       = errors.New("shop product quantity is invalid")
 	ErrShopAppUnavailable               = errors.New("shop application is unavailable for checkout")
 	ErrShopOrderNoConflict              = errors.New("managed shop order number already exists")
 )
@@ -140,11 +141,6 @@ func quoteGuestCheckout(db *gorm.DB, product models.Product, now time.Time) (Sho
 		ExpiresAt:         now.Add(guestShopQuoteTTL),
 		CheckoutAvailable: true,
 	}
-	if product.LimitPerUser > 0 {
-		quote.CheckoutAvailable = false
-		quote.UnavailableCode = "buyer_identity_required"
-		return quote, nil
-	}
 	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
 		quote.CheckoutAvailable = false
 		quote.UnavailableCode = "invalid_product_contract"
@@ -227,6 +223,19 @@ func guestQuoteExpiresAt(now time.Time, promotionEnd *time.Time) time.Time {
 		return promotionEnd.UTC()
 	}
 	return now.Add(guestShopQuoteTTL)
+}
+
+// QuoteGuestCheckoutForQuantity derives a total quote from the server-selected unit quote.
+func QuoteGuestCheckoutForQuantity(quote ShopGuestQuote, quantity int) (ShopGuestQuote, error) {
+	if quantity < 1 || quote.AmountMinor < 0 {
+		return ShopGuestQuote{}, ErrShopProductQuantityInvalid
+	}
+	if quote.AmountMinor > math.MaxInt64/int64(quantity) {
+		return ShopGuestQuote{}, ErrShopProductQuantityInvalid
+	}
+	quote.AmountMinor *= int64(quantity)
+	quote.Amount = float64(quote.AmountMinor) / 100
+	return quote, nil
 }
 
 func shouldSelectGuestQuote(candidate, current ShopGuestQuote) bool {
@@ -425,13 +434,11 @@ func (s *ShopService) createOrderAndReserveProduct(order *models.Order, product 
 	if err := ValidateProductCardContract(ProductCardContractFromProduct(product)); err != nil {
 		return err
 	}
-	quantity := normalizeOrderQuantity(order.Quantity)
-	if product.LimitPerUser > 0 {
-		order.Username = strings.TrimSpace(order.Username)
-		if order.Username == "" {
-			return ErrShopProductBuyerRequired
-		}
+	quantity, err := validateShopOrderQuantity(order.Quantity, product.MaxQuantityPerOrder)
+	if err != nil {
+		return err
 	}
+	order.Quantity = float64(quantity)
 	reservedProduct := *product
 	selectedChannel := selectedPaymentChannel(paymentChannels)
 
@@ -468,8 +475,15 @@ func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, p
 	if err := ValidateProductCardContract(ProductCardContractFromProduct(&currentProduct)); err != nil {
 		return models.Product{}, nil, err
 	}
+	if _, err := validateShopOrderQuantity(order.Quantity, currentProduct.MaxQuantityPerOrder); err != nil {
+		return models.Product{}, nil, err
+	}
 	if expectedQuote != nil {
 		actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
+		if err != nil {
+			return models.Product{}, nil, err
+		}
+		actualQuote, err = QuoteGuestCheckoutForQuantity(actualQuote, int(order.Quantity))
 		if err != nil {
 			return models.Product{}, nil, err
 		}
@@ -490,11 +504,8 @@ func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, p
 
 func (s *ShopService) persistProductCheckoutReservation(tx *gorm.DB, order *models.Order, reservedProduct, currentProduct *models.Product, quantity int, selectedChannel *models.PaymentChannel, afterCreate func(*gorm.DB) error) error {
 	// The conditional stock update serializes checkout attempts for this product
-	// before the buyer-specific count and order creation are evaluated.
+	// before the order creation is evaluated.
 	if err := reserveProductStock(tx, reservedProduct, quantity); err != nil {
-		return err
-	}
-	if err := checkProductPurchaseLimit(tx, order, currentProduct); err != nil {
 		return err
 	}
 	if err := createOrderWithRetry(tx, order); err != nil {
@@ -608,6 +619,9 @@ func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order,
 	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
 		return nil, models.Product{}, models.Promotion{}, err
 	}
+	if _, err := validateShopOrderQuantity(order.Quantity, product.MaxQuantityPerOrder); err != nil {
+		return nil, models.Product{}, models.Promotion{}, err
+	}
 	if expectedQuote != nil {
 		actualQuote, err := quoteGuestCheckout(tx, product, now)
 		if err != nil {
@@ -654,10 +668,7 @@ func (s *ShopService) preparePromotionCheckoutChannel(tx *gorm.DB, order *models
 }
 
 func reservePromotionProduct(tx *gorm.DB, order *models.Order, product *models.Product, quantity int) error {
-	if err := reserveProductStock(tx, product, quantity); err != nil {
-		return err
-	}
-	return checkProductPurchaseLimit(tx, order, product)
+	return reserveProductStock(tx, product, quantity)
 }
 
 func reservePromotionUsage(tx *gorm.DB, order *models.Order, productPrice float64, promotion models.Promotion, now time.Time) (float64, error) {
@@ -900,33 +911,6 @@ func promotionAppliesToProduct(promotion models.Promotion, productID string) (bo
 	return false, nil
 }
 
-func checkProductPurchaseLimit(tx *gorm.DB, order *models.Order, product *models.Product) error {
-	if product.LimitPerUser <= 0 {
-		return nil
-	}
-
-	var orderCount int64
-	err := tx.Model(&models.Order{}).
-		Where("app_id = ? AND product_id = ? AND source = ? AND username = ? AND status IN ?",
-			order.AppID, product.ProductID, "shop", order.Username,
-			[]string{
-				models.OrderStatusPending,
-				models.OrderStatusPaid,
-				models.OrderStatusRecharging,
-				models.OrderStatusDelivered,
-				models.OrderStatusCompleted,
-				models.OrderStatusRefunding,
-			}).
-		Count(&orderCount).Error
-	if err != nil {
-		return err
-	}
-	if orderCount >= int64(product.LimitPerUser) {
-		return ErrShopProductPurchaseLimit
-	}
-	return nil
-}
-
 // IncrementProductSold 递增商品销量。
 func (s *ShopService) IncrementProductSold(product *models.Product) error {
 	if err := reserveProductStock(s.db, product, 1); err != nil {
@@ -1163,10 +1147,20 @@ func releaseReservedProductStock(db *gorm.DB, product *models.Product, quantity 
 }
 
 func normalizeOrderQuantity(quantity float64) int {
-	if quantity <= 0 {
-		return 1
+	return int(quantity)
+}
+
+func validateShopOrderQuantity(quantity float64, maxQuantity int) (int, error) {
+	if math.IsNaN(quantity) || math.IsInf(quantity, 0) || quantity < 1 || math.Trunc(quantity) != quantity {
+		return 0, ErrShopProductQuantityInvalid
 	}
-	return int(math.Ceil(quantity))
+	if maxQuantity < 1 {
+		maxQuantity = 1
+	}
+	if quantity > float64(maxQuantity) {
+		return 0, ErrShopProductQuantityInvalid
+	}
+	return int(quantity), nil
 }
 
 // GetOrderByNo 按订单号读取订单。

@@ -159,7 +159,7 @@ func TestAPI006ShopMutationsInvalidateOrderAndProductScopeCachesAfterSuccess(t *
 	requireAPI006CacheMissing(t, "order_stats:"+directOrder.AppID)
 	requireAPI006CacheMissing(t, "order_stats:scope:shop-direct")
 
-	product := &models.Product{ProductID: "api006-shop-product", AppID: "api006-shop-app", Name: "Shop Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Stock: 10, Status: models.ProductStatusActive}
+	product := &models.Product{ProductID: "api006-shop-product", AppID: "api006-shop-app", Name: "Shop Product", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Stock: 10, Status: models.ProductStatusActive, MaxQuantityPerOrder: 2}
 	reservedOrder := &models.Order{OrderID: "api006-shop-reserved", OrderNo: "API006-SHOP-RESERVED", AppID: product.AppID, ProductID: product.ProductID, Quantity: 2, Status: models.OrderStatusPending}
 	require.NoError(t, db.Create(product).Error)
 	seedAPI006OrderStatsCache(t, reservedOrder.AppID, "shop-reserved")

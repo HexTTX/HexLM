@@ -102,22 +102,22 @@ func GetProduct(c *gin.Context) {
 
 // CreateProductRequest 创建商品请求
 type CreateProductRequest struct {
-	AppID             string  `json:"app_id" binding:"required"`
-	Name              string  `json:"name" binding:"required"`
-	Description       string  `json:"description"`
-	Type              string  `json:"type" binding:"required"`
-	Price             float64 `json:"price" binding:"gte=0"`
-	OriginalPrice     float64 `json:"original_price"`
-	TimeValue         int     `json:"time_value"`
-	PointsValue       int     `json:"points_value"`
-	IsPermanent       bool    `json:"is_permanent"`
-	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
-	CardUsageType     string  `json:"card_usage_type"`
-	UnbindQuota       int     `json:"unbind_quota"`
-	Stock             int     `json:"stock"`
-	Status            string  `json:"status"`
-	SortOrder         int     `json:"sort_order"`
-	LimitPerUser      int     `json:"limit_per_user"`
+	AppID               string  `json:"app_id" binding:"required"`
+	Name                string  `json:"name" binding:"required"`
+	Description         string  `json:"description"`
+	Type                string  `json:"type" binding:"required"`
+	Price               float64 `json:"price" binding:"gte=0"`
+	OriginalPrice       float64 `json:"original_price"`
+	TimeValue           int     `json:"time_value"`
+	PointsValue         int     `json:"points_value"`
+	IsPermanent         bool    `json:"is_permanent"`
+	IsUnlimitedPoints   bool    `json:"is_unlimited_points"`
+	CardUsageType       string  `json:"card_usage_type"`
+	UnbindQuota         int     `json:"unbind_quota"`
+	Stock               int     `json:"stock"`
+	Status              string  `json:"status"`
+	SortOrder           int     `json:"sort_order"`
+	MaxQuantityPerOrder int     `json:"max_quantity_per_order"`
 }
 
 // CreateProduct 创建商品
@@ -150,22 +150,22 @@ func CreateProduct(c *gin.Context) {
 
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.CreateProduct(services.AdminProductCreateInput{
-		AppID:             req.AppID,
-		Name:              req.Name,
-		Description:       req.Description,
-		Type:              req.Type,
-		Price:             req.Price,
-		OriginalPrice:     req.OriginalPrice,
-		TimeValue:         contract.TimeValue,
-		PointsValue:       contract.PointsValue,
-		IsPermanent:       contract.IsPermanent,
-		IsUnlimitedPoints: contract.IsUnlimitedPoints,
-		CardUsageType:     contract.CardUsageType,
-		UnbindQuota:       contract.UnbindQuota,
-		Stock:             req.Stock,
-		Status:            req.Status,
-		SortOrder:         req.SortOrder,
-		LimitPerUser:      req.LimitPerUser,
+		AppID:               req.AppID,
+		Name:                req.Name,
+		Description:         req.Description,
+		Type:                req.Type,
+		Price:               req.Price,
+		OriginalPrice:       req.OriginalPrice,
+		TimeValue:           contract.TimeValue,
+		PointsValue:         contract.PointsValue,
+		IsPermanent:         contract.IsPermanent,
+		IsUnlimitedPoints:   contract.IsUnlimitedPoints,
+		CardUsageType:       contract.CardUsageType,
+		UnbindQuota:         contract.UnbindQuota,
+		Stock:               req.Stock,
+		Status:              req.Status,
+		SortOrder:           req.SortOrder,
+		MaxQuantityPerOrder: req.MaxQuantityPerOrder,
 	})
 	if err != nil {
 		if isProductCardContractError(err) {
@@ -188,21 +188,21 @@ func CreateProduct(c *gin.Context) {
 
 // UpdateProductRequest 更新商品请求
 type UpdateProductRequest struct {
-	Name              *string  `json:"name"`
-	Description       *string  `json:"description"`
-	Type              *string  `json:"type"`
-	Price             *float64 `json:"price"`
-	OriginalPrice     *float64 `json:"original_price"`
-	TimeValue         *int     `json:"time_value"`
-	PointsValue       *int     `json:"points_value"`
-	IsPermanent       *bool    `json:"is_permanent"`
-	IsUnlimitedPoints *bool    `json:"is_unlimited_points"`
-	CardUsageType     *string  `json:"card_usage_type"`
-	UnbindQuota       *int     `json:"unbind_quota"`
-	Stock             *int     `json:"stock"`
-	Status            *string  `json:"status"`
-	SortOrder         *int     `json:"sort_order"`
-	LimitPerUser      *int     `json:"limit_per_user"`
+	Name                *string  `json:"name"`
+	Description         *string  `json:"description"`
+	Type                *string  `json:"type"`
+	Price               *float64 `json:"price"`
+	OriginalPrice       *float64 `json:"original_price"`
+	TimeValue           *int     `json:"time_value"`
+	PointsValue         *int     `json:"points_value"`
+	IsPermanent         *bool    `json:"is_permanent"`
+	IsUnlimitedPoints   *bool    `json:"is_unlimited_points"`
+	CardUsageType       *string  `json:"card_usage_type"`
+	UnbindQuota         *int     `json:"unbind_quota"`
+	Stock               *int     `json:"stock"`
+	Status              *string  `json:"status"`
+	SortOrder           *int     `json:"sort_order"`
+	MaxQuantityPerOrder *int     `json:"max_quantity_per_order"`
 }
 
 // UpdateProduct 更新商品
@@ -240,21 +240,21 @@ func UpdateProduct(c *gin.Context) {
 	req.UnbindQuota = &contract.UnbindQuota
 
 	updatedProduct, err := productService.UpdateProduct(product, services.AdminProductUpdateInput{
-		Name:              req.Name,
-		Description:       req.Description,
-		Type:              req.Type,
-		Price:             req.Price,
-		OriginalPrice:     req.OriginalPrice,
-		TimeValue:         req.TimeValue,
-		PointsValue:       req.PointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
-		CardUsageType:     req.CardUsageType,
-		UnbindQuota:       req.UnbindQuota,
-		Stock:             req.Stock,
-		Status:            req.Status,
-		SortOrder:         req.SortOrder,
-		LimitPerUser:      req.LimitPerUser,
+		Name:                req.Name,
+		Description:         req.Description,
+		Type:                req.Type,
+		Price:               req.Price,
+		OriginalPrice:       req.OriginalPrice,
+		TimeValue:           req.TimeValue,
+		PointsValue:         req.PointsValue,
+		IsPermanent:         req.IsPermanent,
+		IsUnlimitedPoints:   req.IsUnlimitedPoints,
+		CardUsageType:       req.CardUsageType,
+		UnbindQuota:         req.UnbindQuota,
+		Stock:               req.Stock,
+		Status:              req.Status,
+		SortOrder:           req.SortOrder,
+		MaxQuantityPerOrder: req.MaxQuantityPerOrder,
 	})
 	if err != nil {
 		if isProductCardContractError(err) {

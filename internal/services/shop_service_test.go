@@ -1618,7 +1618,7 @@ func TestShopServicePromotionCheckoutRejectsNonStringProductScope(t *testing.T) 
 	require.ErrorIs(t, err, ErrShopPromotionInvalidProductScope)
 }
 
-func TestShopServicePromotionCheckoutEnforcesProductBuyerLimit(t *testing.T) {
+func TestShopServicePromotionCheckoutRejectsQuantityAboveProductMaximum(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)
 	now := time.Now()
@@ -1626,36 +1626,22 @@ func TestShopServicePromotionCheckoutEnforcesProductBuyerLimit(t *testing.T) {
 	endAt := now.Add(time.Hour)
 
 	require.NoError(t, db.Create(&models.Product{
-		ProductID:    "product-promotion-buyer-limit",
-		AppID:        "shop-app",
-		Name:         "Promotion Buyer Limit Product",
-		Type:         models.ProductTypeTime,
-		TimeValue:    43200,
-		Price:        20,
-		Status:       models.ProductStatusActive,
-		Stock:        3,
-		Sold:         1,
-		LimitPerUser: 1,
-	}).Error)
-	require.NoError(t, db.Create(&models.Order{
-		OrderID:       "existing-promotion-buyer-limit-order",
-		OrderNo:       "ORD-EXISTING-PROMOTION-BUYER-LIMIT",
-		AppID:         "shop-app",
-		Username:      "limited-promotion-buyer",
-		ProductID:     "product-promotion-buyer-limit",
-		ProductName:   "Promotion Buyer Limit Product",
-		Quantity:      1,
-		UnitPrice:     20,
-		TotalAmount:   20,
-		PaymentMethod: models.PaymentMethodAlipay,
-		Status:        models.OrderStatusPending,
-		Source:        "shop",
+		ProductID:           "product-promotion-quantity-limit",
+		AppID:               "shop-app",
+		Name:                "Promotion Quantity Limit Product",
+		Type:                models.ProductTypeTime,
+		TimeValue:           43200,
+		Price:               20,
+		Status:              models.ProductStatusActive,
+		Stock:               3,
+		Sold:                1,
+		MaxQuantityPerOrder: 1,
 	}).Error)
 	require.NoError(t, db.Create(&models.Promotion{
-		ChannelID:       "promotion-product-buyer-limit",
+		ChannelID:       "promotion-product-quantity-limit",
 		AppID:           "shop-app",
 		UserID:          "admin-shop",
-		Name:            "Promotion With Product Buyer Limit",
+		Name:            "Promotion With Product Quantity Limit",
 		Type:            models.PromotionTypeDiscount,
 		DiscountType:    "fixed",
 		DiscountValue:   5,
@@ -1668,21 +1654,20 @@ func TestShopServicePromotionCheckoutEnforcesProductBuyerLimit(t *testing.T) {
 
 	err := service.CreateOrderAndReserveProductWithPromotion(&models.Order{
 		AppID:         "shop-app",
-		ProductID:     "product-promotion-buyer-limit",
-		Username:      "limited-promotion-buyer",
-		Quantity:      1,
+		ProductID:     "product-promotion-quantity-limit",
+		Quantity:      2,
 		PaymentMethod: models.PaymentMethodAlipay,
 		Status:        models.OrderStatusPending,
 		Source:        "shop",
-	}, "promotion-product-buyer-limit", now)
-	require.ErrorIs(t, err, ErrShopProductPurchaseLimit)
+	}, "promotion-product-quantity-limit", now)
+	require.ErrorIs(t, err, ErrShopProductQuantityInvalid)
 
 	var promotion models.Promotion
-	require.NoError(t, db.Where("channel_id = ?", "promotion-product-buyer-limit").First(&promotion).Error)
+	require.NoError(t, db.Where("channel_id = ?", "promotion-product-quantity-limit").First(&promotion).Error)
 	require.Zero(t, promotion.UsageCount)
 
 	var product models.Product
-	require.NoError(t, db.Where("product_id = ?", "product-promotion-buyer-limit").First(&product).Error)
+	require.NoError(t, db.Where("product_id = ?", "product-promotion-quantity-limit").First(&product).Error)
 	require.Equal(t, 1, product.Sold)
 }
 
