@@ -141,11 +141,20 @@ async function handleRequest(req, res) {
 	});
 }
 
-const server = http.createServer(handleRequest);
+export function createWebhookServer() {
+	return http.createServer(handleRequest);
+}
 
-server.listen(PORT, () => {
-	console.log(`====================================================`);
-	console.log(`  🤖 HexLM AI Issue Assistant Bot Server is Running`);
-	console.log(`  Listening on port: ${PORT}`);
-	console.log(`====================================================`);
-});
+function isEntrypoint() {
+	return process.argv[1]?.endsWith("bot-server.mjs");
+}
+
+if (isEntrypoint()) {
+	const server = createWebhookServer();
+	server.listen(PORT, () => {
+		console.log(`====================================================`);
+		console.log(`  🤖 HexLM AI Issue Assistant Bot Server is Running`);
+		console.log(`  Listening on port: ${PORT}`);
+		console.log(`====================================================`);
+	});
+}
