@@ -30,19 +30,24 @@ import (
 // ========== 公开 API（销售页面使用）==========
 
 const (
-	shopCacheControlHeader      = "Cache-Control"
-	shopCacheControlNoStore     = "no-store"
-	shopPragmaHeader            = "Pragma"
-	shopPragmaNoCache           = "no-cache"
-	shopReferrerPolicyHeader    = "Referrer-Policy"
-	shopReferrerNoReferrer      = "no-referrer"
-	shopCodeCheckoutUnavailable = "checkout_unavailable"
-	shopErrorCreateOrder        = "创建订单失败"
-	shopErrorPageNotFound       = "页面不存在"
-	shopErrorQuoteFailed        = "计算商品报价失败"
-	shopResponseExpiresAt       = "expires_at"
-	shopResponseFulfillment     = "fulfillment_status"
-	shopResponseTotal           = "total"
+	shopCacheControlHeader           = "Cache-Control"
+	shopCacheControlNoStore          = "no-store"
+	shopPragmaHeader                 = "Pragma"
+	shopPragmaNoCache                = "no-cache"
+	shopReferrerPolicyHeader         = "Referrer-Policy"
+	shopReferrerNoReferrer           = "no-referrer"
+	shopCodeCheckoutUnavailable      = "checkout_unavailable"
+	shopErrorCreateOrder             = "创建订单失败"
+	shopErrorPageNotFound            = "页面不存在"
+	shopErrorQuoteFailed             = "计算商品报价失败"
+	shopErrorInvalidQuantity         = "购买数量无效"
+	shopErrorProductUnavailable      = "商品不存在或已下架"
+	shopErrorQuantityExceeded        = "购买数量超过商品单笔上限"
+	shopErrorCheckoutProtection      = "下单保护暂时不可用，请稍后重试"
+	shopErrorCheckoutProtectionShort = "下单保护暂时不可用"
+	shopResponseExpiresAt            = "expires_at"
+	shopResponseFulfillment          = "fulfillment_status"
+	shopResponseTotal                = "total"
 )
 
 // ShopProductResponse 销售页面商品响应
@@ -416,7 +421,7 @@ func GetShopChannels(c *gin.Context) {
 	if rawQuantity := strings.TrimSpace(c.Query("quantity")); rawQuantity != "" {
 		parsedQuantity, parseErr := strconv.Atoi(rawQuantity)
 		if parseErr != nil || parsedQuantity < 1 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量无效", "code": "invalid_quantity"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"})
 			return
 		}
 		quantity = parsedQuantity
@@ -427,7 +432,7 @@ func GetShopChannels(c *gin.Context) {
 	shopService := serviceProvider().Shop()
 	product, err := shopService.GetActiveProduct(productID, app.AppID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
+		c.JSON(http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable})
 		return
 	}
 	quote, err := shopService.QuoteGuestCheckout(product, time.Now().UTC())
@@ -436,12 +441,12 @@ func GetShopChannels(c *gin.Context) {
 		return
 	}
 	if quantity > product.MaxQuantityPerOrder {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量超过商品单笔上限", "code": "quantity_exceeds_limit"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"})
 		return
 	}
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, quantity)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量无效", "code": "invalid_quantity"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"})
 		return
 	}
 	channels := []models.PaymentChannel{}
@@ -549,7 +554,7 @@ func CreateShopOrder(c *gin.Context) {
 	shopService := serviceProvider().Shop()
 	product, err := shopService.GetActiveProduct(req.ProductID, app.AppID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在或已下架"})
+		c.JSON(http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable})
 		return
 	}
 	if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
@@ -569,12 +574,12 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 	if req.Quantity > product.MaxQuantityPerOrder {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量超过商品单笔上限", "code": "quantity_exceeds_limit"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"})
 		return
 	}
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, req.Quantity)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量无效", "code": "invalid_quantity"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"})
 		return
 	}
 	if !quote.CheckoutAvailable {
@@ -600,12 +605,12 @@ func CreateShopOrder(c *gin.Context) {
 	}
 	scope, scopeErr := shopCheckoutScopeFor(c, app.AppID, product.ProductID, normalizedEmail, quote.AmountMinor, req.Quantity)
 	if scopeErr != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtection, "code": "checkout_protection_unavailable"})
 		return
 	}
 	decision, riskErr := evaluateShopCheckoutRisk(c.Request.Context(), scope)
 	if riskErr != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtection, "code": "checkout_protection_unavailable"})
 		return
 	}
 	switch decision {
@@ -615,12 +620,12 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	case shopCheckoutRiskChallengeRequired:
 		if err := markShopCheckoutChallengeRequired(c.Request.Context(), scope); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtection, "code": "checkout_protection_unavailable"})
 			return
 		}
 		if err := consumeShopCheckoutPass(c.Request.Context(), req.CheckoutPass, scope); err != nil {
 			if errors.Is(err, errShopCheckoutProtectionDown) {
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtection, "code": "checkout_protection_unavailable"})
 				return
 			}
 			c.JSON(http.StatusForbidden, gin.H{"error": "请先完成图形验证", "code": "checkout_challenge_required"})
@@ -632,7 +637,7 @@ func CreateShopOrder(c *gin.Context) {
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "下单请求过于频繁，请稍后重试", "code": "checkout_rate_limited"})
 			return
 		}
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用，请稍后重试", "code": "checkout_protection_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtection, "code": "checkout_protection_unavailable"})
 		return
 	}
 
@@ -728,7 +733,7 @@ func CreateShopOrder(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, services.ErrShopProductQuantityInvalid) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "购买数量超过商品单笔上限", "code": "quantity_exceeds_limit"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"})
 			return
 		}
 		if isProductCardContractError(err) {

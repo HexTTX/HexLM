@@ -281,7 +281,7 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 		input.Quantity = 1
 	}
 	if input.Quantity < 1 {
-		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": "购买数量无效", "code": "invalid_quantity"}
+		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"}
 	}
 	normalizedEmail, err := kit.NormalizeShopBuyerEmail(input.BuyerEmail)
 	if err != nil {
@@ -293,10 +293,10 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	}
 	product, err := serviceProvider().Shop().GetActiveProduct(input.ProductID, app.AppID)
 	if err != nil {
-		return shopCheckoutScope{}, http.StatusNotFound, gin.H{"error": "商品不存在或已下架"}
+		return shopCheckoutScope{}, http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable}
 	}
 	if input.Quantity > product.MaxQuantityPerOrder {
-		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": "购买数量超过商品单笔上限", "code": "quantity_exceeds_limit"}
+		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"}
 	}
 	quote, err := serviceProvider().Shop().QuoteGuestCheckout(product, time.Now().UTC())
 	if err != nil || !quote.CheckoutAvailable {
@@ -308,7 +308,7 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	}
 	scope, err := shopCheckoutScopeFor(c, app.AppID, product.ProductID, normalizedEmail, quote.AmountMinor, input.Quantity)
 	if err != nil {
-		return shopCheckoutScope{}, http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用", "code": "checkout_protection_unavailable"}
+		return shopCheckoutScope{}, http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtectionShort, "code": "checkout_protection_unavailable"}
 	}
 	return scope, 0, nil
 }
@@ -326,7 +326,7 @@ func CreateShopCheckoutChallenge(c *gin.Context) {
 	}
 	required, err := isShopCheckoutChallengeRequired(c.Request.Context(), scope)
 	if err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用", "code": "checkout_protection_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtectionShort, "code": "checkout_protection_unavailable"})
 		return
 	}
 	if !required {
@@ -335,7 +335,7 @@ func CreateShopCheckoutChallenge(c *gin.Context) {
 	}
 	challengeID, image, err := issueShopCheckoutChallenge(c.Request.Context(), scope)
 	if err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用", "code": "checkout_protection_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtectionShort, "code": "checkout_protection_unavailable"})
 		return
 	}
 	c.Header(shopCacheControlHeader, shopCacheControlNoStore)
@@ -360,7 +360,7 @@ func VerifyShopCheckoutChallenge(c *gin.Context) {
 	pass, err := verifyShopCheckoutChallenge(c.Request.Context(), request.ChallengeID, request.Answer, scope)
 	if err != nil {
 		if errors.Is(err, errShopCheckoutProtectionDown) {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "下单保护暂时不可用", "code": "checkout_protection_unavailable"})
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorCheckoutProtectionShort, "code": "checkout_protection_unavailable"})
 			return
 		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "验证码错误或已过期", "code": "checkout_challenge_invalid"})
