@@ -42,7 +42,9 @@ async function testReleaseNotifier() {
 			try {
 				requestBody = JSON.parse(options.body);
 			} catch (error) {
-				throw new Error(`Mock request body was not valid JSON: ${error.message}`);
+				throw new Error(
+					`Mock request body was not valid JSON: ${error.message}`,
+				);
 			}
 		}
 		requestBodies.push(requestBody);

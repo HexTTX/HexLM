@@ -7,21 +7,24 @@ const DEFAULT_BASE_URL = "https://cpa.3l.hk:360/v1";
 const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
 
 function resolveGitExecutable() {
-  const configured = process.env.GIT_EXECUTABLE;
-  if (configured && path.isAbsolute(configured)) {
-    return configured;
-  }
+	const configured = process.env.GIT_EXECUTABLE;
+	if (configured && path.isAbsolute(configured)) {
+		return configured;
+	}
 
-  const candidates = process.platform === "win32"
-    ? [process.env.ProgramW6432, process.env.ProgramFiles]
-      .filter(Boolean)
-      .map((directory) => path.join(directory, "Git", "cmd", "git.exe"))
-    : ["/usr/bin/git"];
-  const executable = candidates.find((candidate) => fs.existsSync(candidate));
-  if (executable) {
-    return executable;
-  }
-  throw new Error("Git executable is not configured at an approved absolute path.");
+	const candidates =
+		process.platform === "win32"
+			? [process.env.ProgramW6432, process.env.ProgramFiles]
+					.filter(Boolean)
+					.map((directory) => path.join(directory, "Git", "cmd", "git.exe"))
+			: ["/usr/bin/git"];
+	const executable = candidates.find((candidate) => fs.existsSync(candidate));
+	if (executable) {
+		return executable;
+	}
+	throw new Error(
+		"Git executable is not configured at an approved absolute path.",
+	);
 }
 
 const gitExecutable = resolveGitExecutable();
@@ -31,16 +34,20 @@ const gitExecutable = resolveGitExecutable();
  * @returns {string} Recent git commits string
  */
 function getRecentCommits() {
-  try {
-    // Return the last 15 commits with format "hash - message"
-    const stdout = execFileSync(gitExecutable, ["log", "-n", "15", "--oneline"], {
-      encoding: "utf8",
-    });
-    return stdout.trim();
-  } catch (error) {
-    console.warn("Could not retrieve git log context:", error.message);
-    return "No recent commit history available.";
-  }
+	try {
+		// Return the last 15 commits with format "hash - message"
+		const stdout = execFileSync(
+			gitExecutable,
+			["log", "-n", "15", "--oneline"],
+			{
+				encoding: "utf8",
+			},
+		);
+		return stdout.trim();
+	} catch (error) {
+		console.warn("Could not retrieve git log context:", error.message);
+		return "No recent commit history available.";
+	}
 }
 
 /**
@@ -55,21 +62,21 @@ function getRecentCommits() {
  * @returns {Promise<Object>} The parsed LLM response following the JSON schema
  */
 export async function triageIssue({ title, body, user, repo, platform }) {
-  const apiKey = process.env.CPA_API_KEY || process.env.OPENAI_API_KEY;
-  const baseUrl =
-    process.env.CPA_BASE_URL || process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
-  const model =
-    process.env.CPA_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL;
+	const apiKey = process.env.CPA_API_KEY || process.env.OPENAI_API_KEY;
+	const baseUrl =
+		process.env.CPA_BASE_URL || process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
+	const model =
+		process.env.CPA_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL;
 
-  if (!apiKey) {
-    throw new Error(
-      "Missing API Key. Please set CPA_API_KEY or OPENAI_API_KEY environment variable.",
-    );
-  }
+	if (!apiKey) {
+		throw new Error(
+			"Missing API Key. Please set CPA_API_KEY or OPENAI_API_KEY environment variable.",
+		);
+	}
 
-  const commitsContext = getRecentCommits();
+	const commitsContext = getRecentCommits();
 
-  const issuePrompt = `
+	const issuePrompt = `
 Recent Git Commits for reference (hash - message):
 """
 ${commitsContext}
@@ -86,61 +93,61 @@ ${body || ""}
 """
 `;
 
-  try {
-    const response = await fetch(
-      `${baseUrl.replace(/\/$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [
-            { role: "system", content: SYSTEM_RULES },
-            { role: "user", content: issuePrompt },
-          ],
-          temperature: 0.1,
-          response_format: { type: "json_object" },
-        }),
-      },
-    );
+	try {
+		const response = await fetch(
+			`${baseUrl.replace(/\/$/, "")}/chat/completions`,
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${apiKey}`,
+				},
+				body: JSON.stringify({
+					model: model,
+					messages: [
+						{ role: "system", content: SYSTEM_RULES },
+						{ role: "user", content: issuePrompt },
+					],
+					temperature: 0.1,
+					response_format: { type: "json_object" },
+				}),
+			},
+		);
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `CPA API returned status ${response.status}: ${errorText}`,
-      );
-    }
+		if (!response.ok) {
+			const errorText = await response.text();
+			throw new Error(
+				`CPA API returned status ${response.status}: ${errorText}`,
+			);
+		}
 
-    const data = await response.json();
-    const messageContent = data.choices?.[0]?.message?.content;
-    if (!messageContent) {
-      throw new Error("Empty message content returned from CPA API.");
-    }
+		const data = await response.json();
+		const messageContent = data.choices?.[0]?.message?.content;
+		if (!messageContent) {
+			throw new Error("Empty message content returned from CPA API.");
+		}
 
-    // Parse the JSON object from the model
-    try {
-      const result = JSON.parse(messageContent.trim());
-      return result;
-    } catch (parseError) {
-      console.error("Failed to parse JSON response from LLM:", messageContent);
-      throw new Error(`LLM output was not valid JSON: ${parseError.message}`);
-    }
-  } catch (error) {
-    console.error("Error during issue triage:", error);
-    // Return a fallback object indicating triage failure so that the caller can handle gracefully
-    return {
-      category: "NORMAL",
-      labels: ["needs-triage"],
-      reply:
-        "Hello! Thank you for the feedback. Our automated assistant encountered a temporary processing error. The maintainer team will review your report shortly.",
-      should_close: false,
-      confidence: 0.0,
-      summary: `Failed to process issue "${title}" due to API error: ${error.message}`,
-      reproduction_draft: "",
-      related_commits: []
-    };
-  }
+		// Parse the JSON object from the model
+		try {
+			const result = JSON.parse(messageContent.trim());
+			return result;
+		} catch (parseError) {
+			console.error("Failed to parse JSON response from LLM:", messageContent);
+			throw new Error(`LLM output was not valid JSON: ${parseError.message}`);
+		}
+	} catch (error) {
+		console.error("Error during issue triage:", error);
+		// Return a fallback object indicating triage failure so that the caller can handle gracefully
+		return {
+			category: "NORMAL",
+			labels: ["needs-triage"],
+			reply:
+				"Hello! Thank you for the feedback. Our automated assistant encountered a temporary processing error. The maintainer team will review your report shortly.",
+			should_close: false,
+			confidence: 0.0,
+			summary: `Failed to process issue "${title}" due to API error: ${error.message}`,
+			reproduction_draft: "",
+			related_commits: [],
+		};
+	}
 }

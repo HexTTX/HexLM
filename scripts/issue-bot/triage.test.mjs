@@ -45,7 +45,7 @@ async function runOfflineTests() {
 		confidence: 0.95,
 		summary: "Chinese spam issue with empty description.",
 		reproduction_draft: "",
-		related_commits: []
+		related_commits: [],
 	});
 
 	const spamResult = await triageIssue({
@@ -71,7 +71,7 @@ async function runOfflineTests() {
 		confidence: 0.98,
 		summary: "Authentication bypass in login.",
 		reproduction_draft: "func TestRepro(t *testing.T) {}",
-		related_commits: ["ea53711f"]
+		related_commits: ["ea53711f"],
 	});
 
 	const criticalResult = await triageIssue({

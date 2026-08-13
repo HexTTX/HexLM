@@ -18,11 +18,17 @@ function writeJSON(res, status, body) {
 function buildIssueComment(triageResult) {
 	const sections = [triageResult.reply];
 	if (triageResult.reproduction_draft?.trim()) {
-		sections.push(`### 🛠️ AI-Generated Reproduction Draft / 自动生成的复现草稿\n${triageResult.reproduction_draft}`);
+		sections.push(
+			`### 🛠️ AI-Generated Reproduction Draft / 自动生成的复现草稿\n${triageResult.reproduction_draft}`,
+		);
 	}
 	if (triageResult.related_commits?.length) {
-		const commits = triageResult.related_commits.map((commit) => `- \`${commit}\``);
-		sections.push(`### 🔗 Possibly Related Historic Commits / 可能相关的历史提交\n${commits.join("\n")}`);
+		const commits = triageResult.related_commits.map(
+			(commit) => `- \`${commit}\``,
+		);
+		sections.push(
+			`### 🔗 Possibly Related Historic Commits / 可能相关的历史提交\n${commits.join("\n")}`,
+		);
 	}
 	return sections.join("\n\n---\n\n");
 }
@@ -37,15 +43,21 @@ async function applyTriageResult(eventPayload, triageResult) {
 	});
 	if (triageResult.reply) {
 		await gitClient.postComment(buildIssueComment(triageResult));
-		console.log(`[Issue Bot] Comment posted to issue #${eventPayload.issueNumber}`);
+		console.log(
+			`[Issue Bot] Comment posted to issue #${eventPayload.issueNumber}`,
+		);
 	}
 	if (triageResult.labels?.length) {
 		await gitClient.addLabels(triageResult.labels);
-		console.log(`[Issue Bot] Applied labels: ${JSON.stringify(triageResult.labels)}`);
+		console.log(
+			`[Issue Bot] Applied labels: ${JSON.stringify(triageResult.labels)}`,
+		);
 	}
 	if (triageResult.should_close) {
 		await gitClient.closeIssue();
-		console.log(`[Issue Bot] Issue #${eventPayload.issueNumber} has been closed automatically.`);
+		console.log(
+			`[Issue Bot] Issue #${eventPayload.issueNumber} has been closed automatically.`,
+		);
 	}
 }
 
@@ -62,7 +74,12 @@ async function notifyCriticalIssue(eventPayload, triageResult) {
 		"**DescriptionExcerpt**:",
 		`> ${eventPayload.body?.slice(0, 300) || "No description"}`,
 	].join("\n\n");
-	await sendImNotification({ webhookUrl: IM_WEBHOOK_URL, type: IM_TYPE, title, markdownContent });
+	await sendImNotification({
+		webhookUrl: IM_WEBHOOK_URL,
+		type: IM_TYPE,
+		title,
+		markdownContent,
+	});
 	console.log("[Issue Bot] Instant IM alert dispatched for critical issue.");
 }
 
@@ -75,15 +92,27 @@ async function processWebhook(body, headers) {
 	}
 	const eventPayload = parseWebhook(parsedBody, headers);
 	if (!eventPayload) {
-		return { status: 200, body: { message: "Ignored: Not a new issue event." } };
+		return {
+			status: 200,
+			body: { message: "Ignored: Not a new issue event." },
+		};
 	}
 	if (!GIT_TOKEN) {
-		console.error("[Issue Bot] GIT_TOKEN is not configured. Cannot proceed with triage execution.");
-		return { status: 500, body: { error: "GIT_TOKEN environment variable not set on bot server." } };
+		console.error(
+			"[Issue Bot] GIT_TOKEN is not configured. Cannot proceed with triage execution.",
+		);
+		return {
+			status: 500,
+			body: { error: "GIT_TOKEN environment variable not set on bot server." },
+		};
 	}
-	console.log(`[Issue Bot] Received issue #${eventPayload.issueNumber} on repo ${eventPayload.repo} (${eventPayload.platform})`);
+	console.log(
+		`[Issue Bot] Received issue #${eventPayload.issueNumber} on repo ${eventPayload.repo} (${eventPayload.platform})`,
+	);
 	const triageResult = await triageIssue(eventPayload);
-	console.log(`[Issue Bot] Triage completed: Category=${triageResult.category}, ShouldClose=${triageResult.should_close}, Labels=${JSON.stringify(triageResult.labels)}`);
+	console.log(
+		`[Issue Bot] Triage completed: Category=${triageResult.category}, ShouldClose=${triageResult.should_close}, Labels=${JSON.stringify(triageResult.labels)}`,
+	);
 	await applyTriageResult(eventPayload, triageResult);
 	await notifyCriticalIssue(eventPayload, triageResult);
 	return { status: 200, body: { success: true, triage: triageResult } };
@@ -104,7 +133,10 @@ async function handleRequest(req, res) {
 			writeJSON(res, result.status, result.body);
 		} catch (error) {
 			console.error("[Issue Bot] Error processing webhook:", error);
-			writeJSON(res, 500, { error: "Internal processing error", message: error.message });
+			writeJSON(res, 500, {
+				error: "Internal processing error",
+				message: error.message,
+			});
 		}
 	});
 }
