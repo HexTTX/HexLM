@@ -36,8 +36,8 @@ export async function notifyIssuesOnRelease({ version, repo, platform }) {
 
   try {
     const entries = JSON.parse(fs.readFileSync(changelogPath, "utf8"));
-    const release = entries.find(e => e.version === version || e.id === version);
-    if (!release || !release.changes) {
+    const release = entries.find((entry) => entry.version === version || entry.id === version);
+    if (!release?.changes) {
       console.log(`[Release Notifier] No recorded changes for version ${version} in changelogs.`);
       return;
     }
@@ -52,7 +52,7 @@ export async function notifyIssuesOnRelease({ version, repo, platform }) {
       // Reset regex index
       issuePattern.lastIndex = 0;
       while ((match = issuePattern.exec(desc)) !== null) {
-        const num = parseInt(match[1], 10);
+        const num = Number.parseInt(match[1], 10);
         if (!issueNumbers.includes(num)) {
           issueNumbers.push(num);
         }
@@ -95,11 +95,15 @@ Please upgrade to **v${version}** to verify and enjoy the update!
     // Send IM Broadcast Group Notification
     if (imWebhookUrl) {
       const title = `🚀 [HexLM Release] Version v${version} Shipped!`;
+      const resolvedIssues = issueNumbers.map((number) => `#${number}`).join(", ");
+      const highlights = release.changes
+        .slice(0, 5)
+        .map((change) => `- [${change.type.toUpperCase()}] ${change.description}`);
       const markdownContent = [
         `**Version**: v${version}`,
-        `**Resolved Issues**: ${issueNumbers.map(n => `#${n}`).join(", ")}`,
+        `**Resolved Issues**: ${resolvedIssues}`,
         `**Highlights**:`,
-        ...release.changes.slice(0, 5).map(c => `- [${c.type.toUpperCase()}] ${c.description}`)
+        ...highlights
       ].join("\n\n");
 
       await sendImNotification({
