@@ -33,12 +33,12 @@ function buildIssueComment(triageResult) {
 	return sections.join("\n\n---\n\n");
 }
 
-async function applyTriageResult(eventPayload, triageResult) {
-	const gitClient = createGitClient({
+async function applyTriageResult(eventPayload, triageResult, dependencies) {
+	const gitClient = dependencies.createGitClient({
 		platform: eventPayload.platform,
 		repo: eventPayload.repo,
 		issueNumber: eventPayload.issueNumber,
-		token: GIT_TOKEN,
+		token: dependencies.gitToken,
 		forgejoUrl: FORGEJO_URL,
 	});
 	if (triageResult.reply) {
@@ -61,8 +61,8 @@ async function applyTriageResult(eventPayload, triageResult) {
 	}
 }
 
-async function notifyCriticalIssue(eventPayload, triageResult) {
-	if (triageResult.category !== "CRITICAL" || !IM_WEBHOOK_URL) {
+async function notifyCriticalIssue(eventPayload, triageResult, dependencies) {
+	if (triageResult.category !== "CRITICAL" || !dependencies.imWebhookUrl) {
 		return;
 	}
 	const title = `🚨 [HexLM Critical Alert] New Urgent Issue #${eventPayload.issueNumber}`;
@@ -74,30 +74,30 @@ async function notifyCriticalIssue(eventPayload, triageResult) {
 		"**DescriptionExcerpt**:",
 		`> ${eventPayload.body?.slice(0, 300) || "No description"}`,
 	].join("\n\n");
-	await sendImNotification({
-		webhookUrl: IM_WEBHOOK_URL,
-		type: IM_TYPE,
+	await dependencies.sendImNotification({
+		webhookUrl: dependencies.imWebhookUrl,
+		type: dependencies.imType,
 		title,
 		markdownContent,
 	});
 	console.log("[Issue Bot] Instant IM alert dispatched for critical issue.");
 }
 
-async function processWebhook(body, headers) {
+async function processWebhook(body, headers, dependencies) {
 	let parsedBody;
 	try {
 		parsedBody = JSON.parse(body);
 	} catch {
 		return { status: 400, body: { error: "Invalid JSON body" } };
 	}
-	const eventPayload = parseWebhook(parsedBody, headers);
+	const eventPayload = dependencies.parseWebhook(parsedBody, headers);
 	if (!eventPayload) {
 		return {
 			status: 200,
 			body: { message: "Ignored: Not a new issue event." },
 		};
 	}
-	if (!GIT_TOKEN) {
+	if (!dependencies.gitToken) {
 		console.error(
 			"[Issue Bot] GIT_TOKEN is not configured. Cannot proceed with triage execution.",
 		);
@@ -109,16 +109,28 @@ async function processWebhook(body, headers) {
 	console.log(
 		`[Issue Bot] Received issue #${eventPayload.issueNumber} on repo ${eventPayload.repo} (${eventPayload.platform})`,
 	);
-	const triageResult = await triageIssue(eventPayload);
+	const triageResult = await dependencies.triageIssue(eventPayload);
 	console.log(
 		`[Issue Bot] Triage completed: Category=${triageResult.category}, ShouldClose=${triageResult.should_close}, Labels=${JSON.stringify(triageResult.labels)}`,
 	);
-	await applyTriageResult(eventPayload, triageResult);
-	await notifyCriticalIssue(eventPayload, triageResult);
+	await applyTriageResult(eventPayload, triageResult, dependencies);
+	await notifyCriticalIssue(eventPayload, triageResult, dependencies);
 	return { status: 200, body: { success: true, triage: triageResult } };
 }
 
-async function handleRequest(req, res) {
+function defaultDependencies() {
+	return {
+		createGitClient,
+		parseWebhook,
+		triageIssue,
+		sendImNotification,
+		gitToken: GIT_TOKEN,
+		imWebhookUrl: IM_WEBHOOK_URL,
+		imType: IM_TYPE,
+	};
+}
+
+function handleRequest(req, res, dependencies) {
 	if (req.method !== "POST") {
 		writeJSON(res, 405, { error: "Method Not Allowed. Use POST." });
 		return;
@@ -129,7 +141,7 @@ async function handleRequest(req, res) {
 	});
 	req.on("end", async () => {
 		try {
-			const result = await processWebhook(body, req.headers);
+			const result = await processWebhook(body, req.headers, dependencies);
 			writeJSON(res, result.status, result.body);
 		} catch (error) {
 			console.error("[Issue Bot] Error processing webhook:", error);
@@ -141,8 +153,9 @@ async function handleRequest(req, res) {
 	});
 }
 
-export function createWebhookServer() {
-	return http.createServer(handleRequest);
+export function createWebhookServer(dependencies = {}) {
+	const resolvedDependencies = { ...defaultDependencies(), ...dependencies };
+	return http.createServer((req, res) => handleRequest(req, res, resolvedDependencies));
 }
 
 function isEntrypoint() {

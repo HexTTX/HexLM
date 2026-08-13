@@ -3,8 +3,8 @@ import http from "node:http";
 import test from "node:test";
 import { createWebhookServer } from "./bot-server.mjs";
 
-async function withWebhookServer(callback) {
-	const server = createWebhookServer();
+async function withWebhookServer(callback, dependencies) {
+	const server = createWebhookServer(dependencies);
 	await new Promise((resolve, reject) => {
 		server.once("error", reject);
 		server.listen(0, "127.0.0.1", resolve);
@@ -36,7 +36,11 @@ function request(port, { method = "POST", headers = {}, body = "" } = {}) {
 					responseBody += chunk;
 				});
 				res.on("end", () => {
-					resolve({ status: res.statusCode, body: JSON.parse(responseBody) });
+					try {
+						resolve({ status: res.statusCode, body: JSON.parse(responseBody) });
+					} catch (error) {
+						reject(new Error(`Webhook response was not valid JSON: ${error.message}`));
+					}
 				});
 			},
 		);
@@ -75,6 +79,60 @@ test("ignores webhook events that are not newly opened issues", async () => {
 			status: 200,
 			body: { message: "Ignored: Not a new issue event." },
 		});
+	});
+});
+
+test("processes triage results and dispatches critical notifications", async () => {
+	const calls = { comments: [], labels: [], closed: 0, notifications: [] };
+	const payload = {
+		platform: "forgejo", repo: "HexTTX/HexLM", issueNumber: 7, user: "tester",
+		title: "Critical regression", body: "The checkout path is failing.",
+	};
+	const result = {
+		category: "CRITICAL", summary: "Checkout cannot complete", reply: "Investigating.",
+		reproduction_draft: "Open checkout and submit.", related_commits: ["abc123"],
+		labels: ["bug", "critical"], should_close: true,
+	};
+	const dependencies = {
+		gitToken: "test-token",
+		imWebhookUrl: "https://im.example.test/webhook",
+		imType: "raw",
+		parseWebhook: () => payload,
+		triageIssue: async () => result,
+		createGitClient: () => ({
+			postComment: async (comment) => calls.comments.push(comment),
+			addLabels: async (labels) => calls.labels.push(labels),
+			closeIssue: async () => { calls.closed += 1; },
+		}),
+		sendImNotification: async (notification) => calls.notifications.push(notification),
+	};
+	await withWebhookServer(async (port) => {
+		const response = await request(port, { body: "{}" });
+		assert.deepStrictEqual(response, { status: 200, body: { success: true, triage: result } });
+	}, dependencies);
+	assert.match(calls.comments[0], /Investigating/);
+	assert.match(calls.comments[0], /abc123/);
+	assert.deepStrictEqual(calls.labels, [["bug", "critical"]]);
+	assert.strictEqual(calls.closed, 1);
+	assert.deepStrictEqual(calls.notifications, [{
+		webhookUrl: "https://im.example.test/webhook",
+		type: "raw",
+		title: "🚨 [HexLM Critical Alert] New Urgent Issue #7",
+		markdownContent: "**Repo**: HexTTX/HexLM\n\n**Author**: @tester\n\n**Title**: Critical regression\n\n**Summary**: Checkout cannot complete\n\n**DescriptionExcerpt**:\n\n> The checkout path is failing.",
+	}]);
+});
+
+test("returns 500 when triage processing throws", async () => {
+	await withWebhookServer(async (port) => {
+		const response = await request(port, { body: "{}" });
+		assert.deepStrictEqual(response, {
+			status: 500,
+			body: { error: "Internal processing error", message: "triage failed" },
+		});
+	}, {
+		gitToken: "test-token",
+		parseWebhook: () => ({ platform: "forgejo", repo: "HexTTX/HexLM", issueNumber: 8 }),
+		triageIssue: async () => { throw new Error("triage failed"); },
 	});
 });
 
