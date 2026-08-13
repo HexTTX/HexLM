@@ -549,6 +549,7 @@ const (
 	apiDocsShopPromotionIDDescription  = "促销活动 ID"
 	apiDocsShopQuotedAmountDescription = "商品接口返回的服务端整数报价"
 	apiDocsShopQuantityDescription     = "购买数量，默认 1"
+	apiDocsOperationSuccessDescription = "操作是否成功"
 )
 
 func isNumericResponseFieldName(name string) bool {
@@ -587,7 +588,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": "操作是否成功", "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": apiDocsOperationSuccessDescription, "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -1302,7 +1303,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"total": "符合应用、在线状态和关键字筛选的会话总数。", "items": "用于会话监控；强制下线时使用 items.id 调用踢出接口。", "items.device_id": "当前会话绑定的设备标识。", "items.device_info": "客户端上报的设备环境描述。", "items.ip": "会话最近请求来源 IP，用于排查异常登录。", "items.user_agent": "会话最近请求的客户端标识。", "items.last_heartbeat_at": "最后一次有效心跳时间，可据此判断会话是否已经失活。", apiDocsItemsStatusPath: "online 表示当前在线；离线历史会话可能仍保留供审计。"},
 	},
 	"/api/v1/logs/operation": {
-		responseDescriptions: map[string]string{"items": "后台操作审计日志", "items.log_id": "操作日志标识", "items.module": "业务模块", "items.action": "操作动作", "items.target_id": "操作对象标识", "items.detail": "操作详情", "items.success": "操作是否成功", "items.error": "失败原因"},
+		responseDescriptions: map[string]string{"items": "后台操作审计日志", "items.log_id": "操作日志标识", "items.module": "业务模块", "items.action": "操作动作", "items.target_id": "操作对象标识", "items.detail": "操作详情", "items.success": apiDocsOperationSuccessDescription, "items.error": "失败原因"},
 		responseHelp:         map[string]string{"total": "符合筛选条件的后台操作日志总数。", "items": "按时间记录后台写操作及其结果，不能用于重放操作。", "items.module": "稳定模块枚举，如 agent、market 或 system。", "items.action": "稳定动作枚举，如 create、update、delete。", "items.target_id": "被操作对象的 ID，可用于跳转到业务详情。", "items.detail": "服务端记录的脱敏业务摘要，便于人工审计。", "items.success": "为 false 时应结合 error 分析失败，不表示请求一定没有副作用。", "items.error": "操作失败时的诊断信息；不应包含凭据或敏感配置。"},
 	},
 	"/api/v1/logs/script-errors": {

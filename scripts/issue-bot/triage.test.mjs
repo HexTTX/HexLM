@@ -152,14 +152,10 @@ async function runLiveTests() {
 	console.log("\n✓ All Live Integration Tests Passed!");
 }
 
-async function main() {
-	try {
-		await runOfflineTests();
-		await runLiveTests();
-	} catch (error) {
-		console.error("Test failed:", error);
-		process.exit(1);
-	}
+try {
+	await runOfflineTests();
+	await runLiveTests();
+} catch (error) {
+	console.error("Test failed:", error);
+	process.exit(1);
 }
-
-main();

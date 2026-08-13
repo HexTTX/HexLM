@@ -112,7 +112,7 @@ export function resolveGitExecutable() {
 		return configured;
 	}
 	if (process.platform === "win32") {
-		return "C:\\Program Files\\Git\\cmd\\git.exe";
+		return String.raw`C:\Program Files\Git\cmd\git.exe`;
 	}
 	return "/usr/bin/git";
 }

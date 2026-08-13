@@ -11,7 +11,11 @@ async function testImNotification() {
 
 	global.fetch = async (url, options) => {
 		lastUrl = url;
-		lastBody = JSON.parse(options.body);
+		try {
+			lastBody = JSON.parse(options.body);
+		} catch (error) {
+			throw new Error(`Mock request body was not valid JSON: ${error.message}`);
+		}
 		return { ok: true };
 	};
 
@@ -105,15 +109,11 @@ async function testDigestReport() {
 	global.fetch = originalFetch;
 }
 
-async function main() {
-	try {
-		await testImNotification();
-		await testDigestReport();
-		console.log("\n✓ All Reporter Unit Tests Passed!");
-	} catch (error) {
-		console.error("Test failed:", error);
-		process.exit(1);
-	}
+try {
+	await testImNotification();
+	await testDigestReport();
+	console.log("\n✓ All Reporter Unit Tests Passed!");
+} catch (error) {
+	console.error("Test failed:", error);
+	process.exit(1);
 }
-
-main();

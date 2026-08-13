@@ -37,7 +37,15 @@ async function testReleaseNotifier() {
 
 	global.fetch = async (url, options) => {
 		requestedUrls.push(url);
-		requestBodies.push(options.body ? JSON.parse(options.body) : null);
+		let requestBody = null;
+		if (options.body) {
+			try {
+				requestBody = JSON.parse(options.body);
+			} catch (error) {
+				throw new Error(`Mock request body was not valid JSON: ${error.message}`);
+			}
+		}
+		requestBodies.push(requestBody);
 		return {
 			ok: true,
 			json: async () => ({ success: true }),
@@ -91,14 +99,10 @@ async function testReleaseNotifier() {
 	console.log("✓ Release Notifier Tests Passed");
 }
 
-async function main() {
-	try {
-		await testReleaseNotifier();
-		console.log("\n✓ All Release Notifier Unit Tests Passed!");
-	} catch (error) {
-		console.error("Test failed:", error);
-		process.exit(1);
-	}
+try {
+	await testReleaseNotifier();
+	console.log("\n✓ All Release Notifier Unit Tests Passed!");
+} catch (error) {
+	console.error("Test failed:", error);
+	process.exit(1);
 }
-
-main();
