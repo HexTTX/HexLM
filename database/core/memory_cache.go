@@ -45,6 +45,7 @@ type MemoryCachePressureStats struct {
 func InitMemoryCache() {
 	maxSize := config.GetMemoryCacheMaxSize()
 	cleanupInterval := config.GetMemoryCacheCleanupInterval()
+	debugLogging := config.GetLoggingLevel() == "debug"
 
 	memoryCache = &MemoryCache{
 		items:   make(map[string]*list.Element),
@@ -52,10 +53,11 @@ func InitMemoryCache() {
 		maxSize: maxSize,
 	}
 
-	// 启动过期清理任务
-	go memoryCache.cleanupExpiredItems(cleanupInterval)
+	// 启动过期清理任务。捕获初始化时的日志级别，避免后台清理任务
+	// 在测试清理期间读取可能已被替换的全局配置。
+	go memoryCache.cleanupExpiredItems(cleanupInterval, debugLogging)
 
-	if config.GetLoggingLevel() == "debug" {
+	if debugLogging {
 		kit.Logger.Info("memory cache initialized", zap.Int("max_size", maxSize), zap.Duration("cleanup_interval", cleanupInterval))
 	}
 }
@@ -219,7 +221,7 @@ func MemoryCacheExists(key string) (bool, error) {
 }
 
 // cleanupExpiredItems 清理过期的缓存项（后台任务）
-func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration) {
+func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration, debugLogging bool) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -253,7 +255,7 @@ func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration) {
 		mc.mu.Unlock()
 
 		if cleanedCount > 0 {
-			if config.GetLoggingLevel() == "debug" {
+			if debugLogging {
 				kit.Logger.Info("memory cache cleanup", zap.Int("removed", cleanedCount))
 			}
 		}
