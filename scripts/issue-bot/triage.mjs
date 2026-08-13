@@ -1,8 +1,30 @@
 import { SYSTEM_RULES } from "./rules.mjs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const DEFAULT_BASE_URL = "https://cpa.3l.hk:360/v1";
 const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
+
+function resolveGitExecutable() {
+  const configured = process.env.GIT_EXECUTABLE;
+  if (configured && path.isAbsolute(configured)) {
+    return configured;
+  }
+
+  const candidates = process.platform === "win32"
+    ? [process.env.ProgramW6432, process.env.ProgramFiles]
+      .filter(Boolean)
+      .map((directory) => path.join(directory, "Git", "cmd", "git.exe"))
+    : ["/usr/bin/git"];
+  const executable = candidates.find((candidate) => fs.existsSync(candidate));
+  if (executable) {
+    return executable;
+  }
+  throw new Error("Git executable is not configured at an approved absolute path.");
+}
+
+const gitExecutable = resolveGitExecutable();
 
 /**
  * Gets a clean list of recent git commits to assist the AI model in mapping similarity.
@@ -11,7 +33,9 @@ const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
 function getRecentCommits() {
   try {
     // Return the last 15 commits with format "hash - message"
-    const stdout = execSync("git log -n 15 --oneline", { encoding: "utf8" });
+    const stdout = execFileSync(gitExecutable, ["log", "-n", "15", "--oneline"], {
+      encoding: "utf8",
+    });
     return stdout.trim();
   } catch (error) {
     console.warn("Could not retrieve git log context:", error.message);
