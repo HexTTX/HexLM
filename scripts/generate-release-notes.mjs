@@ -12,6 +12,7 @@ const releaseHostUrl = normalizeBaseUrl(
 		process.env.GITHUB_SERVER_URL ||
 		"https://github.com",
 );
+const gitExecutable = resolveGitExecutable();
 
 function main() {
 	const version = normalizeVersion(
@@ -81,7 +82,7 @@ function fail(message) {
 
 function resolveGitSha() {
 	try {
-		return execFileSync("git", ["rev-parse", "HEAD"], {
+		return execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "ignore"],
 		}).trim();
@@ -93,7 +94,7 @@ function resolveGitSha() {
 function resolvePreviousTag(releaseTag) {
 	try {
 		return execFileSync(
-			"git",
+			gitExecutable,
 			["describe", "--tags", "--abbrev=0", `${releaseTag}^`],
 			{
 				encoding: "utf8",
@@ -103,6 +104,17 @@ function resolvePreviousTag(releaseTag) {
 	} catch {
 		return "";
 	}
+}
+
+export function resolveGitExecutable() {
+	const configured = process.env.GIT_EXECUTABLE;
+	if (configured && path.isAbsolute(configured)) {
+		return configured;
+	}
+	if (process.platform === "win32") {
+		return "C:\\Program Files\\Git\\cmd\\git.exe";
+	}
+	return "/usr/bin/git";
 }
 
 function findRelease(targetVersion) {
@@ -200,14 +212,45 @@ function buildDownloadSection(targetVersion, releaseTag) {
 		sums: "SHA256SUMS.txt",
 	};
 
+	const windowsBadge = badge(
+		"ZIP x64",
+		"0078D6",
+		"windows",
+		`${baseUrl}/${assets.windows}`,
+	);
+	const linuxAmd64Badge = badge(
+		"tar.gz x64",
+		"FCC624",
+		"linux",
+		`${baseUrl}/${assets.linuxAmd64}`,
+	);
+	const linuxArm64Badge = badge(
+		"tar.gz arm64",
+		"FCC624",
+		"linux",
+		`${baseUrl}/${assets.linuxArm64}`,
+	);
+	const macAmd64Badge = badge(
+		"tar.gz Intel",
+		"000000",
+		"apple",
+		`${baseUrl}/${assets.macAmd64}`,
+	);
+	const macArm64Badge = badge(
+		"tar.gz Apple Silicon",
+		"000000",
+		"apple",
+		`${baseUrl}/${assets.macArm64}`,
+	);
+
 	return [
 		"## 📦 Download based on your OS",
 		"",
 		"| OS | Download |",
 		"| :--- | :--- |",
-		`| **Windows** | ${badge("ZIP x64", "0078D6", "windows", `${baseUrl}/${assets.windows}`)} |`,
-		`| **Linux** | ${badge("tar.gz x64", "FCC624", "linux", `${baseUrl}/${assets.linuxAmd64}`)} ${badge("tar.gz arm64", "FCC624", "linux", `${baseUrl}/${assets.linuxArm64}`)} |`,
-		`| **macOS** | ${badge("tar.gz Intel", "000000", "apple", `${baseUrl}/${assets.macAmd64}`)} ${badge("tar.gz Apple Silicon", "000000", "apple", `${baseUrl}/${assets.macArm64}`)} |`,
+		`| **Windows** | ${windowsBadge} |`,
+		`| **Linux** | ${linuxAmd64Badge} ${linuxArm64Badge} |`,
+		`| **macOS** | ${macAmd64Badge} ${macArm64Badge} |`,
 		`| **Checksums** | [SHA256SUMS.txt](${baseUrl}/${assets.sums}) |`,
 	].join("\n");
 }
@@ -329,7 +372,7 @@ function extractSection(markdown, heading) {
 		return "";
 	}
 	const pattern = new RegExp(
-		`^##\\s*[^a-zA-Z0-9]*${escapeRegExp(heading)}\\s*$`,
+		String.raw`^##\s*[^a-zA-Z0-9]*${escapeRegExp(heading)}\s*$`,
 		"m",
 	);
 	const match = markdown.match(pattern);
@@ -343,7 +386,7 @@ function extractSection(markdown, heading) {
 }
 
 function escapeRegExp(value) {
-	return value.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
+	return value.replace(/[.*+?^${}()|[\\]\\]/g, String.raw`\$&`);
 }
 
 function joinEnglishList(items) {
