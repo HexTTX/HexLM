@@ -34,12 +34,10 @@ async function testReleaseNotifier() {
 
 	const requestedUrls = [];
 	const requestBodies = [];
-	const requestHeaders = [];
 
 	global.fetch = async (url, options) => {
 		requestedUrls.push(url);
 		requestBodies.push(options.body ? JSON.parse(options.body) : null);
-		requestHeaders.push(options.headers);
 		return {
 			ok: true,
 			json: async () => ({ success: true }),
@@ -76,7 +74,7 @@ async function testReleaseNotifier() {
 
 	// Verify IM notification was sent
 	assert.ok(requestedUrls.some((url) => url.includes("im.example.com")));
-	const imRequest = requestBodies[requestBodies.length - 1];
+	const imRequest = requestBodies.at(-1);
 	assert.strictEqual(imRequest.msgtype, "markdown");
 	assert.ok(imRequest.markdown.content.includes("Version v3.6.8"));
 
