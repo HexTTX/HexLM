@@ -8,38 +8,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sonar-scan:
-    name: Code Quality
+  frontend-coverage:
+    name: Frontend Coverage
     runs-on: security
-    # Coverage generation and Sonar analysis exceed the runner default.
-    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Build embedded frontend
+      - name: Generate frontend coverage
         working-directory: frontend
         shell: bash
         run: |
+          set -euo pipefail
           npm ci
-          npm run build
+          npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
+          test -s coverage/lcov.info
 
-      - name: Generate coverage reports
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+          if-no-files-found: error
+
+  backend-coverage:
+    name: Backend Coverage
+    runs-on: security
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate Node and Go coverage
         shell: bash
         run: |
           set -euo pipefail
-          (
-            cd frontend
-            npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
-          )
           mkdir -p coverage
           node --test --experimental-test-coverage --test-reporter=lcov \
             scripts/generate-release-notes.test.mjs \
             scripts/issue-bot/*.test.mjs > coverage/node-scripts.lcov
           HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 \
             go test -p 1 -coverprofile=coverage.out ./...
+          test -s coverage/node-scripts.lcov
+          test -s coverage.out
+
+      - name: Upload backend coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: |
+            coverage/node-scripts.lcov
+            coverage.out
+          if-no-files-found: error
+
+  sonar-scan:
+    name: Code Quality
+    needs: [frontend-coverage, backend-coverage]
+    runs-on: security
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: .
+
+      - name: Verify coverage reports
+        shell: bash
+        run: |
+          set -euo pipefail
           test -s frontend/coverage/lcov.info
           test -s coverage/node-scripts.lcov
           test -s coverage.out
