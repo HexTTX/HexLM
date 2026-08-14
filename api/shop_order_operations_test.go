@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"hexlm/database/models"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -37,6 +38,27 @@ func TestReconcileShopOrderReceiptRejectsMissingOrCompletedReceipt(t *testing.T)
 	verified := invokeJSONHandler(t, ReconcileShopOrderReceipt, http.MethodPost, "/api/admin/shop/orders/operations-reconcile-verified/reconcile", map[string]any{}, withOrderAndUser("operations-reconcile-verified"))
 	require.Equal(t, http.StatusConflict, verified.Code)
 	require.Equal(t, "当前付款收据无需人工核对", decodeJSONBody(t, verified)["error"])
+}
+
+func TestResendShopOrderNotificationRejectsForbiddenOrInvalidState(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.AutoMigrate(&models.ShopNotificationDelivery{}))
+	order := &models.Order{
+		OrderID: "operations-resend-order", OrderNo: "ORD-OPERATIONS-RESEND", AppID: "shop-limit-app",
+		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,
+	}
+	require.NoError(t, db.Create(order).Error)
+	setup := func(c *gin.Context, _ *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: order.OrderID}}
+		c.Set("user_id", "admin-shop-limit")
+	}
+	forbidden := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/operations-resend-order/notifications", map[string]any{"event_type": services.ShopRecoveryNotificationEvent}, setup)
+	require.Equal(t, http.StatusBadRequest, forbidden.Code)
+	require.Equal(t, "该通知类型不允许重发", decodeJSONBody(t, forbidden)["error"])
+
+	invalidState := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/operations-resend-order/notifications", map[string]any{"event_type": services.ShopDeliveryNotificationEvent}, setup)
+	require.Equal(t, http.StatusConflict, invalidState.Code)
+	require.Equal(t, "当前订单状态不允许重发此通知", decodeJSONBody(t, invalidState)["error"])
 }
 
 func TestShopOrderOperationsEnforceOrderOwnershipAndShopSource(t *testing.T) {
