@@ -44,9 +44,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p coverage
-          node --test --experimental-test-coverage --test-reporter=lcov \
+          if ! node --test --experimental-test-coverage --test-reporter=lcov \
             scripts/generate-release-notes.test.mjs \
-            scripts/issue-bot/*.test.mjs > coverage/node-scripts.lcov
+            scripts/issue-bot/*.test.mjs > coverage/node-scripts.lcov; then
+            cat coverage/node-scripts.lcov >&2
+            exit 1
+          fi
           HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 \
             go test -p 1 -coverprofile=coverage.out ./...
           test -s coverage/node-scripts.lcov
