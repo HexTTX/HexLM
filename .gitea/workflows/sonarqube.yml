@@ -13,8 +13,7 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Generate frontend coverage
         working-directory: frontend
@@ -28,8 +27,7 @@ jobs:
           test -d dist
 
       - name: Upload frontend coverage and build
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
           name: frontend-coverage
           path: |
@@ -43,12 +41,10 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Download frontend coverage and build
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
         with:
           name: frontend-coverage
           path: frontend
@@ -76,8 +72,7 @@ jobs:
           test -s coverage.out
 
       - name: Upload backend coverage
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
           name: backend-coverage
           path: |
@@ -91,21 +86,18 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
       - name: Download frontend coverage
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
         with:
           name: frontend-coverage
           path: frontend
 
       - name: Download backend coverage
-        uses: >-
-          https://forgejo.3l.hk:360/ci-actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
+        uses: actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
         with:
           name: backend-coverage
           path: .
