@@ -1,0 +1,74 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+
+	"hexlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestReconcileShopOrderReceiptRejectsMissingOrCompletedReceipt(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.AutoMigrate(&models.ShopPaymentReceipt{}))
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "operations-reconcile-missing", OrderNo: "ORD-OPERATIONS-MISSING", AppID: "shop-limit-app",
+		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "operations-reconcile-verified", OrderNo: "ORD-OPERATIONS-VERIFIED", AppID: "shop-limit-app",
+		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,
+	}).Error)
+	require.NoError(t, db.Create(&models.ShopPaymentReceipt{
+		ReceiptID: "operations-verified-receipt", OrderID: "operations-reconcile-verified", AppID: "shop-limit-app",
+		Status: models.ShopPaymentReceiptStatusVerified,
+	}).Error)
+	withOrderAndUser := func(orderID string) func(*gin.Context, *http.Request) {
+		return func(c *gin.Context, _ *http.Request) {
+			c.Params = gin.Params{{Key: "id", Value: orderID}}
+			c.Set("user_id", "admin-shop-limit")
+		}
+	}
+	missing := invokeJSONHandler(t, ReconcileShopOrderReceipt, http.MethodPost, "/api/admin/shop/orders/operations-reconcile-missing/reconcile", map[string]any{}, withOrderAndUser("operations-reconcile-missing"))
+	require.Equal(t, http.StatusConflict, missing.Code)
+	require.Equal(t, "该订单没有待核对的付款收据", decodeJSONBody(t, missing)["error"])
+	verified := invokeJSONHandler(t, ReconcileShopOrderReceipt, http.MethodPost, "/api/admin/shop/orders/operations-reconcile-verified/reconcile", map[string]any{}, withOrderAndUser("operations-reconcile-verified"))
+	require.Equal(t, http.StatusConflict, verified.Code)
+	require.Equal(t, "当前付款收据无需人工核对", decodeJSONBody(t, verified)["error"])
+}
+
+func TestShopOrderOperationsEnforceOrderOwnershipAndShopSource(t *testing.T) {
+	db := setupShopPaymentLimitTestEnv(t)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "operations-shop-order", OrderNo: "ORD-OPERATIONS-SHOP", AppID: "shop-limit-app",
+		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "operations-market-order", OrderNo: "ORD-OPERATIONS-MARKET", AppID: "shop-limit-app",
+		Source: "market", Status: models.OrderStatusPaid,
+	}).Error)
+
+	withOrderAndUser := func(orderID, userID string) func(*gin.Context, *http.Request) {
+		return func(c *gin.Context, _ *http.Request) {
+			c.Params = gin.Params{{Key: "id", Value: orderID}}
+			c.Set("user_id", userID)
+		}
+	}
+	missing := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/missing", map[string]any{}, withOrderAndUser("missing", "admin-shop-limit"))
+	require.Equal(t, http.StatusNotFound, missing.Code)
+	require.Equal(t, "订单不存在", decodeJSONBody(t, missing)["error"])
+
+	forbidden := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/operations-shop-order", map[string]any{}, withOrderAndUser("operations-shop-order", "different-user"))
+	require.Equal(t, http.StatusForbidden, forbidden.Code)
+	require.Equal(t, "无权操作此订单", decodeJSONBody(t, forbidden)["error"])
+
+	nonShop := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/operations-market-order", map[string]any{}, withOrderAndUser("operations-market-order", "admin-shop-limit"))
+	require.Equal(t, http.StatusConflict, nonShop.Code)
+	require.Equal(t, "仅商城订单支持此操作", decodeJSONBody(t, nonShop)["error"])
+
+	malformed := invokeJSONHandler(t, ResendShopOrderNotification, http.MethodPost, "/api/admin/shop/orders/operations-shop-order", nil, withOrderAndUser("operations-shop-order", "admin-shop-limit"))
+	require.Equal(t, http.StatusBadRequest, malformed.Code)
+	require.Equal(t, "请选择需要重发的通知类型", decodeJSONBody(t, malformed)["error"])
+}
