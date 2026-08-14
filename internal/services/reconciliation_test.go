@@ -1,6 +1,8 @@
 package services
 
 import (
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1016,6 +1018,97 @@ func TestReconciliationServiceRecordsErrorSummary(t *testing.T) {
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "task_name", Value: models.PaymentReconciliationTaskOrders})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "error_count", Value: "1"})
 	require.Contains(t, payloads[0].Fields, alert.Field{Key: "error_summary", Value: state.ErrorSummary})
+}
+
+func TestReconciliationServiceReconcilesOrdinaryPaymentOutcomes(t *testing.T) {
+	tests := []struct {
+		name               string
+		configure          func(*models.Order, *models.PaymentChannel, *reconciliationQueryProvider)
+		wantAction         string
+		wantMessage        string
+		wantStatus         string
+		wantQueryCall      int
+		useDefaultResolver bool
+	}{
+		{
+			name: "missing payment channel", wantAction: "error", wantMessage: "channel not found", wantStatus: models.OrderStatusPending,
+			configure: func(order *models.Order, _ *models.PaymentChannel, _ *reconciliationQueryProvider) {
+				missing := "missing-channel"
+				order.PaymentChannelID = &missing
+			},
+		},
+		{
+			name: "unsupported provider", wantAction: "error", wantMessage: "unsupported payment channel", wantStatus: models.OrderStatusPending, useDefaultResolver: true,
+			configure: func(_ *models.Order, channel *models.PaymentChannel, _ *reconciliationQueryProvider) {
+				channel.Code = "unsupported"
+			},
+		},
+		{
+			name: "provider query failure", wantAction: "error", wantMessage: "query order failed", wantStatus: models.OrderStatusPending, wantQueryCall: 1,
+			configure: func(_ *models.Order, _ *models.PaymentChannel, provider *reconciliationQueryProvider) {
+				provider.err = errors.New("provider unavailable")
+			},
+		},
+		{
+			name: "mismatched provider order", wantAction: "error", wantMessage: "mismatched order number", wantStatus: models.OrderStatusPending, wantQueryCall: 1,
+			configure: func(_ *models.Order, _ *models.PaymentChannel, provider *reconciliationQueryProvider) {
+				provider.response = &payment.QueryOrderResponse{OrderNo: "ORD-OTHER", Status: payment.PaymentStatusPaid}
+			},
+		},
+		{
+			name: "paid provider order", wantAction: "fixed", wantMessage: "auto fixed", wantStatus: models.OrderStatusPaid, wantQueryCall: 1,
+			configure: func(order *models.Order, _ *models.PaymentChannel, provider *reconciliationQueryProvider) {
+				provider.response = &payment.QueryOrderResponse{OrderNo: order.OrderNo, TradeNo: "trade-paid", Status: payment.PaymentStatusPaid}
+			},
+		},
+		{
+			name: "cancelled provider order", wantAction: "fixed", wantMessage: "channel shows closed", wantStatus: models.OrderStatusCancelled, wantQueryCall: 1,
+			configure: func(order *models.Order, _ *models.PaymentChannel, provider *reconciliationQueryProvider) {
+				provider.response = &payment.QueryOrderResponse{OrderNo: order.OrderNo, Status: payment.PaymentStatusCancelled}
+			},
+		},
+		{
+			name: "recent pending provider order", wantAction: "synced", wantMessage: "status matched (pending)", wantStatus: models.OrderStatusPending, wantQueryCall: 1,
+			configure: func(order *models.Order, _ *models.PaymentChannel, provider *reconciliationQueryProvider) {
+				provider.response = &payment.QueryOrderResponse{OrderNo: order.OrderNo, Status: payment.PaymentStatusPending}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupReconciliationTestDB(t)
+			service := NewReconciliationService(db)
+			order, channel := seedOrdinaryReconciliationOrder(t, db, strings.ReplaceAll(tt.name, " ", "-"))
+			provider := &reconciliationQueryProvider{}
+			tt.configure(order, channel, provider)
+			require.NoError(t, db.Save(channel).Error)
+			require.NoError(t, db.Save(order).Error)
+			if !tt.useDefaultResolver {
+				service.providerResolver = func(*models.PaymentChannel) (payment.Provider, error) { return provider, nil }
+			}
+
+			result := service.reconcileOrder(order)
+
+			require.Equal(t, tt.wantAction, result.Action)
+			require.Contains(t, result.Message, tt.wantMessage)
+			require.Equal(t, tt.wantQueryCall, provider.queryCalls)
+			var stored models.Order
+			require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+			require.Equal(t, tt.wantStatus, stored.Status)
+		})
+	}
+}
+
+func seedOrdinaryReconciliationOrder(t *testing.T, db *gorm.DB, suffix string) (*models.Order, *models.PaymentChannel) {
+	t.Helper()
+	app := &models.App{AppID: "ordinary-" + suffix + "-app", UserID: "ordinary-" + suffix + "-owner", Status: "active"}
+	channel := &models.PaymentChannel{ID: "ordinary-" + suffix + "-channel", UserID: app.UserID, Code: "alipay", Name: "Ordinary " + suffix, Type: "online", Status: models.PaymentChannelStatusActive, Config: `{}`}
+	order := &models.Order{OrderID: "ordinary-" + suffix + "-order", OrderNo: "ORD-ORDINARY-" + suffix, AppID: app.AppID, Status: models.OrderStatusPending, PaymentMethod: "alipay", PaymentChannelID: &channel.ID, CreatedAt: time.Now().UTC()}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, db.Create(order).Error)
+	return order, channel
 }
 
 func TestReconciliationServiceMarkOrderPaid(t *testing.T) {
