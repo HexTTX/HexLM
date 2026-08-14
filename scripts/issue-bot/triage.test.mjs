@@ -160,3 +160,49 @@ test("triages offline issue classifications", async () => {
 test("runs live triage only when explicitly enabled", async () => {
 	await runLiveTests();
 });
+
+test("returns fallback results for triage API failures", async () => {
+	const errors = console.error;
+	console.error = () => {};
+	try {
+		const issue = { title: "Checkout error", body: "Request failed", user: "tester", repo: "HexTTX/HexLM", platform: "forgejo" };
+		const baseDependencies = { apiKey: "test-key", getRecentCommits: () => "abc123 fix: checkout" };
+		const cases = [
+			{
+				name: "non-success response",
+				fetch: async () => ({ ok: false, status: 503, text: async () => "unavailable" }),
+			},
+			{
+				name: "empty completion",
+				fetch: async () => ({ ok: true, json: async () => ({ choices: [] }) }),
+			},
+			{
+				name: "invalid completion JSON",
+				fetch: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: "not-json" } }] }) }),
+			},
+			{
+				name: "network exception",
+				fetch: async () => { throw new Error("network unavailable"); },
+			},
+		];
+		for (const testCase of cases) {
+			const result = await triageIssue(issue, { ...baseDependencies, fetch: testCase.fetch });
+			assert.strictEqual(result.category, "NORMAL", testCase.name);
+			assert.deepStrictEqual(result.labels, ["needs-triage"], testCase.name);
+			assert.strictEqual(result.should_close, false, testCase.name);
+			assert.match(result.summary, /Checkout error/, testCase.name);
+		}
+	} finally {
+		console.error = errors;
+	}
+});
+
+test("rejects triage attempts without an API key", async () => {
+	await assert.rejects(
+		triageIssue(
+			{ title: "Missing key", body: "", user: "tester", repo: "HexTTX/HexLM", platform: "forgejo" },
+			{ apiKey: "", getRecentCommits: () => "" },
+		),
+		/Missing API Key/,
+	);
+});

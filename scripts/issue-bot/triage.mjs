@@ -61,12 +61,15 @@ function getRecentCommits() {
  * @param {string} params.platform - The platform: 'github' or 'forgejo'
  * @returns {Promise<Object>} The parsed LLM response following the JSON schema
  */
-export async function triageIssue({ title, body, user, repo, platform }) {
-	const apiKey = process.env.CPA_API_KEY || process.env.OPENAI_API_KEY;
-	const baseUrl =
-		process.env.CPA_BASE_URL || process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL;
-	const model =
-		process.env.CPA_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL;
+export async function triageIssue(
+	{ title, body, user, repo, platform },
+	dependencies = {},
+) {
+	const apiKey = dependencies.apiKey ?? process.env.CPA_API_KEY ?? process.env.OPENAI_API_KEY;
+	const baseUrl = dependencies.baseUrl ?? process.env.CPA_BASE_URL ?? process.env.OPENAI_BASE_URL ?? DEFAULT_BASE_URL;
+	const model = dependencies.model ?? process.env.CPA_MODEL ?? process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
+	const fetchFn = dependencies.fetch ?? fetch;
+	const recentCommits = dependencies.getRecentCommits ?? getRecentCommits;
 
 	if (!apiKey) {
 		throw new Error(
@@ -74,7 +77,7 @@ export async function triageIssue({ title, body, user, repo, platform }) {
 		);
 	}
 
-	const commitsContext = getRecentCommits();
+	const commitsContext = recentCommits();
 
 	const issuePrompt = `
 Recent Git Commits for reference (hash - message):
@@ -94,7 +97,7 @@ ${body || ""}
 `;
 
 	try {
-		const response = await fetch(
+		const response = await fetchFn(
 			`${baseUrl.replace(/\/$/, "")}/chat/completions`,
 			{
 				method: "POST",
