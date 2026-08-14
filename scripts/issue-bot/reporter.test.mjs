@@ -117,3 +117,49 @@ test("sends IM notifications", async () => {
 test("generates digest reports", async () => {
 	await testDigestReport();
 });
+
+test("covers notification failures and remaining output formats", async () => {
+	const errors = console.error;
+	const warnings = console.warn;
+	console.error = () => {};
+	console.warn = () => {};
+	try {
+		await sendImNotification({ title: "Skipped", markdownContent: "No URL" });
+
+		const bodies = [];
+		global.fetch = async (_url, options) => {
+			bodies.push(JSON.parse(options.body));
+			return { ok: false, status: 502, text: async () => "unavailable" };
+		};
+		await sendImNotification({ webhookUrl: "https://im.example.test", type: "dingtalk", title: "Alert", markdownContent: "Details" });
+		await sendImNotification({ webhookUrl: "https://im.example.test", type: "raw", title: "Alert", markdownContent: "Details" });
+		assert.deepStrictEqual(bodies[0], {
+			msgtype: "markdown",
+			markdown: { title: "Alert", text: "### Alert\n\nDetails" },
+		});
+		assert.deepStrictEqual(bodies[1], { title: "Alert", content: "Details" });
+
+		global.fetch = async () => { throw new Error("network unavailable"); };
+		await sendImNotification({ webhookUrl: "https://im.example.test", title: "Alert", markdownContent: "Details" });
+	} finally {
+		console.error = errors;
+		console.warn = warnings;
+		global.fetch = originalFetch;
+	}
+});
+
+test("covers empty and malformed digest responses", async () => {
+	const errors = console.error;
+	console.error = () => {};
+	try {
+		const empty = await generateDigestReport([], "test-key");
+		assert.match(empty, /No new issues/);
+		const issues = [{ number: 1, title: "Failure", category: "NORMAL", summary: "Fallback", user: "tester" }];
+		global.fetch = async () => ({ ok: true, json: async () => ({ choices: [] }) });
+		const fallback = await generateDigestReport(issues, "test-key");
+		assert.match(fallback, /Fallback Report/);
+	} finally {
+		console.error = errors;
+		global.fetch = originalFetch;
+	}
+});
