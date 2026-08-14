@@ -47,10 +47,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p coverage
+          node_test_files=(
+            scripts/generate-release-notes.test.mjs
+            scripts/issue-bot/*.test.mjs
+          )
           if ! node --test --experimental-test-coverage --test-reporter=lcov \
-            scripts/generate-release-notes.test.mjs \
-            scripts/issue-bot/*.test.mjs > coverage/node-scripts.lcov; then
-            cat coverage/node-scripts.lcov >&2
+            "${node_test_files[@]}" > coverage/node-scripts.lcov; then
+            printf '%s\n' \
+              'Node coverage failed; rerunning tests with TAP output.' >&2
+            node --test "${node_test_files[@]}" >&2 || true
             exit 1
           fi
           HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 \

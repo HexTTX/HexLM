@@ -64,6 +64,8 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('mkdir -p coverage')
     expect(workflow).toContain('node --test --experimental-test-coverage --test-reporter=lcov')
     expect(workflow).toContain('> coverage/node-scripts.lcov')
+    expect(workflow).toContain('Node coverage failed; rerunning tests with TAP output.')
+    expect(workflow).toContain('node --test "${node_test_files[@]}" >&2 || true')
     expect(workflow).toContain('test -s frontend/coverage/lcov.info')
     expect(workflow).toContain('test -s coverage/node-scripts.lcov')
     expect(workflow).toContain('test -s coverage.out')
