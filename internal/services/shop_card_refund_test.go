@@ -125,6 +125,56 @@ func TestShopCardRefundRejectsPartialAmountAndConsumedCardWithoutMutation(t *tes
 	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
 }
 
+func TestShopCardRefundRequestValidatesInputAndCanonicalAmount(t *testing.T) {
+	tests := []struct {
+		name        string
+		currency    string
+		amountMinor int64
+		amount      float64
+		reason      string
+		status      string
+		wantErr     error
+	}{
+		{name: "rejects blank reason", amount: 10, reason: "   ", status: models.OrderStatusDelivered, wantErr: errors.New("refund reason is required")},
+		{name: "rejects currency mismatch", currency: "USD", amount: 10, reason: "currency mismatch", status: models.OrderStatusDelivered, wantErr: ErrRefundAmountInvalid},
+		{name: "rejects completed order", amount: 10, reason: "completed order", status: models.OrderStatusCompleted, wantErr: ErrRefundNotEligible},
+		{name: "defaults omitted amount to full order total", reason: "full refund", status: models.OrderStatusDelivered},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupShopCardRefundTestDB(t)
+			_, order := seedShopRefundLifecycleOrder(t, db, "refund-request-"+tt.name, "active")
+			require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", order.OrderID).Update("status", tt.status).Error)
+
+			refund, err := NewShopCardRefundService(db).request(order.OrderID, tt.currency, tt.amountMinor, tt.amount, tt.reason, "admin")
+			if tt.wantErr != nil {
+				if tt.wantErr.Error() == "refund reason is required" {
+					require.EqualError(t, err, tt.wantErr.Error())
+				} else {
+					require.ErrorIs(t, err, tt.wantErr)
+				}
+				require.Nil(t, refund)
+				var storedOrder models.Order
+				require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+				require.Equal(t, tt.status, storedOrder.Status)
+				var refundCount int64
+				require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", order.OrderID).Count(&refundCount).Error)
+				require.Zero(t, refundCount)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, "CNY", refund.Currency)
+			require.Equal(t, int64(1000), refund.RefundAmountMinor)
+			require.Equal(t, 10.0, refund.RefundAmount)
+			var storedOrder models.Order
+			require.NoError(t, db.First(&storedOrder, "order_id = ?", order.OrderID).Error)
+			require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
+		})
+	}
+}
+
 func TestShopCardRefundCancelsExpiredUnshippedFulfillment(t *testing.T) {
 	db := setupShopCardRefundTestDB(t)
 	app := models.App{AppID: "refund-expired-app", UserID: "refund-expired-owner", Name: "Refund shop", MarketAllowRefund: true}
