@@ -258,7 +258,9 @@ func TestShopCheckoutChallengeHandlersRejectScopeValidationFailures(t *testing.T
 		status   int
 		code     string
 	}{
+		{name: "default quantity", override: map[string]any{"quantity": 0}, status: http.StatusConflict, code: "checkout_challenge_not_required"},
 		{name: "invalid quantity", override: map[string]any{"quantity": -1}, status: http.StatusBadRequest, code: "invalid_quantity"},
+		{name: "quantity exceeds product limit", override: map[string]any{"quantity": 2, "display_amount_minor": int64(4000)}, status: http.StatusBadRequest, code: "quantity_exceeds_limit"},
 		{name: "invalid email", override: map[string]any{"buyer_email": "invalid"}, status: http.StatusBadRequest},
 		{name: "missing product", override: map[string]any{"product_id": "missing-product"}, status: http.StatusNotFound},
 		{name: "stale quote", override: map[string]any{"display_amount_minor": int64(9999)}, status: http.StatusConflict, code: "price_changed"},
