@@ -27,6 +27,20 @@ func setupRechargeServiceTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestRechargeServicePreviewRejectsMissingContextAndCard(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	app := &models.App{AppID: "app-recharge-preview-errors"}
+	user := &models.LicenseUser{UserID: "user-recharge-preview-errors", AppID: app.AppID, Username: "preview_errors", Status: models.UserStatusActive}
+
+	_, err := service.Preview(nil, user, "MISSING", time.Time{})
+	require.EqualError(t, err, "缺少充值上下文")
+	_, err = service.Preview(app, nil, "MISSING", time.Time{})
+	require.EqualError(t, err, "缺少充值上下文")
+	_, err = service.Preview(app, user, "MISSING", time.Time{})
+	require.ErrorIs(t, err, ErrRechargeCardNotExist)
+}
+
 func TestRechargeServicePreviewAvailable(t *testing.T) {
 	db := setupRechargeServiceTestDB(t)
 	service := NewRechargeService(db)
