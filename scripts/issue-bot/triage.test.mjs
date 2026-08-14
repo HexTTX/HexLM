@@ -161,6 +161,37 @@ test("runs live triage only when explicitly enabled", async () => {
 	await runLiveTests();
 });
 
+test("builds authenticated triage requests with injected context", async () => {
+	let requestUrl;
+	let requestOptions;
+	const expected = { category: "NORMAL", labels: ["bug"], should_close: false };
+	const result = await triageIssue(
+		{ title: "Checkout error", body: "Details", user: "tester", repo: "HexTTX/HexLM", platform: "forgejo" },
+		{
+			apiKey: "test-key",
+			baseUrl: "https://cpa.example.test/v1/",
+			model: "triage-model",
+			getRecentCommits: () => "abc123 fix: checkout",
+			fetch: async (url, options) => {
+				requestUrl = url;
+				requestOptions = options;
+				return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(expected) } }] }) };
+			},
+		},
+	);
+	assert.deepStrictEqual(result, expected);
+	assert.strictEqual(requestUrl, "https://cpa.example.test/v1/chat/completions");
+	assert.strictEqual(requestOptions.headers.Authorization, "Bearer test-key");
+	let requestBody;
+	try {
+		requestBody = JSON.parse(requestOptions.body);
+	} catch (error) {
+		throw new Error(`Triage request body was not valid JSON: ${error.message}`);
+	}
+	assert.strictEqual(requestBody.model, "triage-model");
+	assert.match(requestBody.messages[1].content, /abc123 fix: checkout/);
+});
+
 test("returns fallback results for triage API failures", async () => {
 	const errors = console.error;
 	console.error = () => {};
