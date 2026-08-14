@@ -51,6 +51,7 @@ describe('SonarQube new-code regressions', () => {
     expect(vitestConfig).toContain("reporter: ['text', 'json', 'html', 'lcov']")
     expect(vitestConfig).toContain("'dist/',")
     expect(vitestConfig).toContain("'tmp/',")
+    expect(workflow).toContain('timeout-minutes: 30')
     expect(workflow).toContain('npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism')
     expect(workflow).toContain('go test -p 1 -coverprofile=coverage.out ./...')
     expect(workflow).toContain('mkdir -p coverage')
