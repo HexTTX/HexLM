@@ -115,6 +115,12 @@ test("handles release notification guard and recovery paths", async () => {
 	console.warn = () => {};
 	console.error = () => {};
 	try {
+		let readAttempted = false;
+		await notifyIssuesOnRelease({ version: "1.0.0", repo: "HexTTX/HexLM", platform: "forgejo" }, {
+			token: "", fileSystem: { existsSync: () => true, readFileSync: () => { readAttempted = true; } },
+		});
+		assert.strictEqual(readAttempted, false);
+
 		const unavailable = {
 			existsSync: () => false,
 			readFileSync: () => { throw new Error("must not read"); },
@@ -157,6 +163,14 @@ test("handles release notification guard and recovery paths", async () => {
 		assert.deepStrictEqual(comments, [7, 8]);
 		assert.strictEqual(notifications.length, 1);
 		assert.match(notifications[0].markdownContent, /#7, #8/);
+
+		await notifyIssuesOnRelease({ version: "2.0.0", repo: "HexTTX/HexLM", platform: "forgejo" }, {
+			token: "token",
+			imWebhookUrl: "https://im.example.test/release",
+			fileSystem: { existsSync: () => true, readFileSync: () => JSON.stringify([{ version: "2.0.0", changes }]) },
+			createGitClient: () => ({ postComment: async () => {} }),
+			sendImNotification: async () => { throw new Error("notification failed"); },
+		});
 
 		await notifyIssuesOnRelease({ version: "2.0.0", repo: "HexTTX/HexLM", platform: "forgejo" }, {
 			token: "token",
