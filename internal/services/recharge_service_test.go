@@ -279,6 +279,28 @@ func TestRechargeServiceConcurrentRechargeUsesCardOnce(t *testing.T) {
 	require.EqualValues(t, 1, balanceLogCount)
 }
 
+func TestRechargeServiceRechargeRejectsMissingContextAndWrongCardType(t *testing.T) {
+	db := setupRechargeServiceTestDB(t)
+	service := NewRechargeService(db)
+	app := &models.App{AppID: "app-recharge-context-errors"}
+	user := &models.LicenseUser{UserID: "user-recharge-context-errors", AppID: app.AppID, Username: "context_errors", Status: models.UserStatusActive}
+	loginCard := &models.Card{AppID: app.AppID, Code: "LOGIN-ONLY-RECHARGE", Type: "month", UsageType: models.CardUsageLogin, Status: models.CardStatusUnused}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(loginCard).Error)
+
+	_, err := service.Recharge(nil, user, loginCard.Code, RechargeRequestContext{}, time.Time{})
+	require.EqualError(t, err, "缺少充值上下文")
+	_, err = service.Recharge(app, nil, loginCard.Code, RechargeRequestContext{}, time.Time{})
+	require.EqualError(t, err, "缺少充值上下文")
+	_, err = service.Recharge(app, user, loginCard.Code, RechargeRequestContext{}, time.Now())
+	require.ErrorIs(t, err, ErrRechargeCardNotForRecharge)
+
+	var log models.RechargeLog
+	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&log).Error)
+	require.Equal(t, "failed", log.Status)
+	require.Equal(t, "此卡密不支持充值", log.ErrorMsg)
+}
+
 func TestRechargeServiceRechargeErrorsWriteFailureLog(t *testing.T) {
 	db := setupRechargeServiceTestDB(t)
 	service := NewRechargeService(db)
