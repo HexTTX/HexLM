@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism
+          npm run test:coverage -- --run --minWorkers=2 --maxWorkers=2
           test -s coverage/lcov.info
 
       - name: Upload frontend coverage

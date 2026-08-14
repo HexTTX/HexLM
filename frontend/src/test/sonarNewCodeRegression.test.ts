@@ -57,7 +57,7 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('needs: [frontend-coverage, backend-coverage]')
     expect(workflow).toContain('actions/upload-artifact@v3')
     expect(workflow).toContain('actions/download-artifact@v3')
-    expect(workflow).toContain('npm run test:coverage -- --run --maxWorkers=1 --no-file-parallelism')
+    expect(workflow).toContain('npm run test:coverage -- --run --minWorkers=2 --maxWorkers=2')
     expect(workflow).toContain('go test -p 1 -coverprofile=coverage.out ./...')
     expect(workflow).toContain('mkdir -p coverage')
     expect(workflow).toContain('node --test --experimental-test-coverage --test-reporter=lcov')
