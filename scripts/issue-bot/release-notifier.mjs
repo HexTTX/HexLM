@@ -17,11 +17,14 @@ const IM_TYPE = process.env.IM_TYPE || "raw";
  * @param {string} params.repo - Repository (e.g. HexTTX/HexLM)
  * @param {string} params.platform - 'github' | 'forgejo'
  */
-export async function notifyIssuesOnRelease({ version, repo, platform }) {
-	const token = process.env.GIT_TOKEN || GIT_TOKEN;
-	const forgejoUrl = process.env.FORGEJO_URL || FORGEJO_URL;
-	const imWebhookUrl = process.env.IM_WEBHOOK_URL || IM_WEBHOOK_URL;
-	const imType = process.env.IM_TYPE || IM_TYPE || "raw";
+export async function notifyIssuesOnRelease({ version, repo, platform }, dependencies = {}) {
+	const token = dependencies.token ?? process.env.GIT_TOKEN ?? GIT_TOKEN;
+	const forgejoUrl = dependencies.forgejoUrl ?? process.env.FORGEJO_URL ?? FORGEJO_URL;
+	const imWebhookUrl = dependencies.imWebhookUrl ?? process.env.IM_WEBHOOK_URL ?? IM_WEBHOOK_URL;
+	const imType = dependencies.imType ?? process.env.IM_TYPE ?? IM_TYPE ?? "raw";
+	const fileSystem = dependencies.fileSystem ?? fs;
+	const gitClientFactory = dependencies.createGitClient ?? createGitClient;
+	const notify = dependencies.sendImNotification ?? sendImNotification;
 
 	if (!token) {
 		console.error(
@@ -31,13 +34,13 @@ export async function notifyIssuesOnRelease({ version, repo, platform }) {
 	}
 
 	const changelogPath = "assets/changelogs.json";
-	if (!fs.existsSync(changelogPath)) {
+	if (!fileSystem.existsSync(changelogPath)) {
 		console.warn(`[Release Notifier] ${changelogPath} not found. Skipping.`);
 		return;
 	}
 
 	try {
-		const entries = JSON.parse(fs.readFileSync(changelogPath, "utf8"));
+		const entries = JSON.parse(fileSystem.readFileSync(changelogPath, "utf8"));
 		const release = entries.find(
 			(entry) => entry.version === version || entry.id === version,
 		);
@@ -78,7 +81,7 @@ export async function notifyIssuesOnRelease({ version, repo, platform }) {
 
 		for (const issueNumber of issueNumbers) {
 			try {
-				const gitClient = createGitClient({
+				const gitClient = gitClientFactory({
 					platform,
 					repo,
 					issueNumber,
@@ -125,7 +128,7 @@ Please upgrade to **v${version}** to verify and enjoy the update!
 				...highlights,
 			].join("\n\n");
 
-			await sendImNotification({
+			await notify({
 				webhookUrl: imWebhookUrl,
 				type: imType,
 				title,
