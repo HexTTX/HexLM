@@ -13,7 +13,8 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Generate frontend coverage
         working-directory: frontend
@@ -25,7 +26,8 @@ jobs:
           test -s coverage/lcov.info
 
       - name: Upload frontend coverage
-        uses: actions/upload-artifact@v3
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
           name: frontend-coverage
           path: frontend/coverage/lcov.info
@@ -37,7 +39,8 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Generate Node and Go coverage
         shell: bash
@@ -56,7 +59,8 @@ jobs:
           test -s coverage.out
 
       - name: Upload backend coverage
-        uses: actions/upload-artifact@v3
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
           name: backend-coverage
           path: |
@@ -70,18 +74,21 @@ jobs:
     runs-on: security
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
       - name: Download frontend coverage
-        uses: actions/download-artifact@v3
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
         with:
           name: frontend-coverage
           path: frontend/coverage
 
       - name: Download backend coverage
-        uses: actions/download-artifact@v3
+        uses: >-
+          https://forgejo.3l.hk:360/ci-actions/download-artifact@9bc31d5ccc31df68ecc42ccf4149144866c47d8a
         with:
           name: backend-coverage
           path: .
