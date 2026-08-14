@@ -114,7 +114,10 @@ test("generates curated release notes with release metadata and download links",
 
 test("fails fast when no release version is supplied", (t) => {
 	const directory = withReleaseFixture(t, initializeReleaseRepository);
-	const result = runReleaseNotes(directory, []);
+	const result = runReleaseNotes(directory, [], {
+		VERSION: "",
+		GITHUB_REF_NAME: "",
+	});
 
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /Usage: node scripts\/generate-release-notes\.mjs <X\.Y\.Z>/);
