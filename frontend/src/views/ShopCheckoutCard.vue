@@ -66,7 +66,7 @@ function closeCard(): void {
     :class="embedded ? 'shop-checkout-card shop-checkout-card--embedded' : 'shop-checkout-card'"
   >
     <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border/80 bg-background/95 shadow-xl backdrop-blur-sm">
-      <header class="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+      <header data-testid="shop-checkout-header" class="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/70 px-3">
         <div class="flex min-w-0 items-center gap-2">
           <ShoppingCart class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <h2 class="truncate text-sm font-semibold text-foreground">确认订单</h2>
@@ -189,5 +189,9 @@ function closeCard(): void {
 
 .shop-checkout-card--embedded {
   height: 100%;
+}
+
+.shop-checkout-card--embedded .custom-scrollbar {
+  scrollbar-gutter: stable both-edges;
 }
 </style>

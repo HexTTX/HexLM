@@ -508,6 +508,10 @@
   background: hsl(var(--muted-foreground) / 0.4); /* 悬停时加深 */
 }
 
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* 5. 滚动条兼容性写法 */
 * {
   scrollbar-width: thin;

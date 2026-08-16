@@ -61,14 +61,20 @@ const selectedProductID = computed(() => readRouteValue(route.query.product_id))
 // Safari can report a 1280px viewport as 1279px after reserving the scrollbar.
 // Keep that one-pixel case in the wide-desktop inline flow so the mode does not flip by engine.
 const inlineCheckout = computed(() => viewportWidth.value >= 1279)
+const inlineCheckoutOpen = computed(() => inlineCheckout.value && selectedProductID.value.length > 0)
+const compactProductGrid = ref(false)
 const visibleProducts = computed(() => {
   if (productTypeFilter.value === 'all') return products.value
   return products.value.filter(product => (product.type || 'combo') === productTypeFilter.value)
 })
 const hasProducts = computed(() => visibleProducts.value.length > 0)
-const productGridStyle = computed(() => ({
-  '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(visibleProducts.value.length / 4), 2), 3)),
-}))
+const productGridStyle = computed(() => {
+  const columns = compactProductGrid.value ? 2 : 4
+  const minimumRows = compactProductGrid.value ? 1 : 2
+  return {
+    '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(visibleProducts.value.length / columns), minimumRows), 3)),
+  }
+})
 
 let productsRequestID = 0
 
@@ -127,6 +133,14 @@ function updateViewportWidth(): void {
 onMounted(() => window.addEventListener('resize', updateViewportWidth))
 onBeforeUnmount(() => window.removeEventListener('resize', updateViewportWidth))
 
+watch(inlineCheckoutOpen, open => {
+  if (open) compactProductGrid.value = true
+}, { immediate: true })
+
+function handleCheckoutAfterLeave(): void {
+  compactProductGrid.value = false
+}
+
 watch(shopParamsKey, () => {
   loadProducts().catch(() => undefined)
 }, { immediate: true })
@@ -175,7 +189,7 @@ watch(() => readRouteValue(route.query.filter), value => {
             <div data-testid="shop-card-bottom-body" class="flex min-h-0 flex-1 items-center justify-center">
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
               <ListErrorState v-else-if="productsError" data-testid="shop-products-error" embedded title="商品列表暂时不可用" :message="productsError" @retry="loadProducts" />
-              <div v-else-if="hasProducts" data-testid="shop-products-grid" :style="productGridStyle" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
+              <TransitionGroup v-else-if="hasProducts" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="productGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
                 <article v-for="product in visibleProducts" :key="product.id" data-testid="shop-product-card" class="group flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40">
                   <div data-testid="shop-product-visual" :data-product-visual-theme="productVisualTheme(product).id" :style="productVisualStyle(product)" class="shop-product-visual relative flex w-[36%] shrink-0 items-center justify-center">
                     <div class="absolute left-1/2 top-4 h-2 w-10 -translate-x-1/2 rounded-full bg-current opacity-25" aria-hidden="true" />
@@ -203,12 +217,12 @@ watch(() => readRouteValue(route.query.filter), value => {
                     </div>
                   </div>
                 </article>
-              </div>
+              </TransitionGroup>
               <ListEmptyState v-else data-testid="shop-products-empty" :icon="ShoppingCart" message="暂无商品" compact />
             </div>
           </div>
         </div>
-        <Transition name="shop-checkout-slide">
+        <Transition name="shop-checkout-slide" @after-leave="handleCheckoutAfterLeave">
           <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" embedded class="shop-inline-checkout" />
         </Transition>
       </div>
@@ -225,27 +239,60 @@ watch(() => readRouteValue(route.query.filter), value => {
 
 .shop-inline-checkout {
   flex: 0 0 min(40%, 520px);
-  width: min(40%, 520px);
   min-width: 360px;
   min-height: 0;
   overflow: hidden;
+  border-radius: 0.5rem;
+  background: hsl(var(--background) / 0.95);
 }
 
-.shop-checkout-slide-enter-active,
+.shop-checkout-slide-enter-active {
+  transition:
+    flex-basis 400ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 400ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 220ms ease;
+  will-change: flex-basis, transform, opacity;
+}
+
 .shop-checkout-slide-leave-active {
-  transition: flex-basis 260ms ease, width 260ms ease, opacity 260ms ease;
+  transition:
+    flex-basis 320ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 180ms ease;
+  will-change: flex-basis, opacity;
 }
 
-.shop-checkout-slide-enter-from,
+.shop-checkout-slide-enter-from {
+  flex-basis: 0;
+  min-width: 0;
+  opacity: 0;
+  transform: translate3d(0.75rem, 0, 0);
+}
+
 .shop-checkout-slide-leave-to {
   flex-basis: 0;
-  width: 0;
   min-width: 0;
   opacity: 0;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .shop-checkout-slide-enter-active,
+  .shop-checkout-slide-leave-active,
+  .shop-product-card-move {
+    transition: none;
+  }
+}
+
 @media (max-width: 639px) {
   .shop-products-grid { grid-auto-rows: 10rem; }
+}
+
+.shop-products-grid {
+  overflow-x: hidden;
+}
+
+.shop-product-card-move {
+  transition: transform 360ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
 }
 
 @media (max-width: 1278px) {
@@ -256,6 +303,15 @@ watch(() => readRouteValue(route.query.filter), value => {
   .shop-products-grid {
     grid-template-rows: repeat(var(--shop-product-grid-rows), minmax(0, 1fr));
     grid-auto-rows: 10rem;
+  }
+}
+
+@media (min-width: 1279px) {
+  .shop-products-grid.shop-products-grid--inline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(10rem, max-content);
+    align-content: start;
   }
 }
 

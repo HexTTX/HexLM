@@ -97,6 +97,7 @@ for (const viewport of viewports) {
           topHeight: top.height,
           bottomHeight: bottom.height,
           columns: gridStyle.gridTemplateColumns.split(' ').filter(Boolean).length,
+          overflowX: gridStyle.overflowX,
         }
       })
 
@@ -104,6 +105,7 @@ for (const viewport of viewports) {
       expect(Math.abs(geometry.headerLeft - geometry.contentLeft)).toBeLessThanOrEqual(1)
       expect(Math.abs(geometry.headerRight - geometry.contentRight)).toBeLessThanOrEqual(1)
       expect(geometry.columns).toBe(viewport.columns)
+      expect(geometry.overflowX).toBe('hidden')
       expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(3 / 7, 1)
 
       const productTypeGeometry = await page.evaluate(() => {
@@ -175,9 +177,15 @@ for (const viewport of viewports) {
       const checkoutGeometry = await page.evaluate(() => {
         const form = document.querySelector<HTMLElement>('[data-testid="shop-checkout-form"]')!.getBoundingClientRect()
         const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')!.getBoundingClientRect()
-        const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect()
+        const cardShell = document.querySelector<HTMLElement>('.shop-inline-checkout')
+        const cardSurface = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] > div')
+        const checkoutScroll = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] .custom-scrollbar')
+        const gridElement = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')
+        const grid = gridElement?.getBoundingClientRect()
         const top = document.querySelector<HTMLElement>('[data-testid="shop-card-top"]')?.getBoundingClientRect()
         const bottom = document.querySelector<HTMLElement>('[data-testid="shop-card-bottom"]')?.getBoundingClientRect()
+        const announcementHeader = document.querySelector<HTMLElement>('[data-testid="shop-card-top-header"]')?.getBoundingClientRect()
+        const checkoutHeader = document.querySelector<HTMLElement>('[data-testid="shop-checkout-header"]')?.getBoundingClientRect()
         const quantity = document.querySelector<HTMLElement>('#shop-checkout-quantity')!.getBoundingClientRect()
         return {
           documentWidth: document.documentElement.scrollWidth,
@@ -188,10 +196,17 @@ for (const viewport of viewports) {
           cardY: card.y,
           cardWidth: card.width,
           cardHeight: card.height,
+          cardShellBackground: cardShell ? getComputedStyle(cardShell).backgroundColor : null,
+          cardBottomLeftRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomLeftRadius : null,
+          cardBottomRightRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomRightRadius : null,
+          scrollbarGutter: checkoutScroll ? getComputedStyle(checkoutScroll).scrollbarGutter : null,
           gridLeft: grid?.left ?? null,
           gridRight: grid?.right ?? null,
+          gridColumns: gridElement ? getComputedStyle(gridElement).gridTemplateColumns.split(' ').filter(Boolean).length : null,
           topY: top?.y ?? null,
           bottomBottom: bottom?.bottom ?? null,
+          announcementHeaderHeight: announcementHeader?.height ?? null,
+          checkoutHeaderHeight: checkoutHeader?.height ?? null,
           quantityHeight: quantity.height,
         }
       })
@@ -204,11 +219,17 @@ for (const viewport of viewports) {
         expect(checkoutGeometry.bottomBottom).not.toBeNull()
         expect(checkoutGeometry.cardX).toBeGreaterThan(checkoutGeometry.gridLeft! - 1)
         expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridRight! + 8)
+        expect(checkoutGeometry.gridColumns).toBe(2)
         expect(initialInlineGridRight).not.toBeNull()
         expect(checkoutGeometry.gridRight).toBeLessThan(initialInlineGridRight! - 100)
         expect(checkoutGeometry.cardY).toBeLessThanOrEqual(checkoutGeometry.topY! + 1)
         expect(checkoutGeometry.cardY + checkoutGeometry.cardHeight).toBeGreaterThanOrEqual(checkoutGeometry.bottomBottom! - 1)
         expect(checkoutGeometry.cardWidth).toBeGreaterThan(300)
+        expect(checkoutGeometry.checkoutHeaderHeight).toBe(checkoutGeometry.announcementHeaderHeight)
+        expect(checkoutGeometry.cardShellBackground).not.toBe('rgba(0, 0, 0, 0)')
+        expect(checkoutGeometry.cardBottomLeftRadius).not.toBe('0px')
+        expect(checkoutGeometry.cardBottomRightRadius).not.toBe('0px')
+        expect(checkoutGeometry.scrollbarGutter).toBe('stable both-edges')
         expect(await page.locator('[role="dialog"]').count()).toBe(0)
       } else {
         expect(checkoutGeometry.cardY).toBeLessThan(checkoutGeometry.formY + 1)
@@ -218,6 +239,29 @@ for (const viewport of viewports) {
     })
   }
 }
+
+test('desktop checkout retracts before restoring the full product grid', async ({ page }, testInfo) => {
+  const viewportScale = testInfo.project.name === 'webkit' ? 1.25 : 1
+  await page.setViewportSize({ width: Math.round(1440 * viewportScale), height: Math.round(900 * viewportScale) })
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
+  })
+  await mockShopApis(page)
+  await page.goto('/shop/layout-test', { waitUntil: 'domcontentloaded' })
+
+  const grid = page.getByTestId('shop-products-grid')
+  await expect(grid).toBeVisible({ timeout: testInfo.project.name === 'webkit' ? 15000 : 5000 })
+  await page.getByTestId('shop-product-buy').first().click()
+  const checkout = page.getByTestId('shop-checkout-card')
+  await expect(checkout).toBeVisible()
+  await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(2)
+
+  await checkout.getByRole('button', { name: '返回商城' }).first().click()
+  await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(2)
+  await expect(checkout).toHaveCount(0, { timeout: 1500 })
+  await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(4)
+})
 
 for (const resultViewport of [
   { name: 'desktop-result', width: 1440, height: 900, mode: 'light' },
