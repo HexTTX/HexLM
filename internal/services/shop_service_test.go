@@ -82,6 +82,29 @@ func TestShopServicePublicQueries(t *testing.T) {
 	require.Equal(t, "channel-2", channels[0].ID)
 }
 
+func TestShopServiceQuoteGuestCheckoutWithPromotionCode(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	product := &models.Product{ProductID: "coupon-product", AppID: "coupon-app", Name: "Coupon", Type: models.ProductTypeTime, TimeValue: 30, Price: 100, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID: "coupon-promotion", AppID: "coupon-app", UserID: "admin", Name: "Welcome", Code: "WELCOME10",
+		Type: models.PromotionTypeCoupon, DiscountType: "percent", DiscountValue: 10, ApplyToProducts: "all",
+		Status: models.PromotionStatusActive, StartAt: &start, EndAt: &end,
+	}).Error)
+
+	quote, err := service.QuoteGuestCheckoutWithCode(product, "welcome10", now)
+	require.NoError(t, err)
+	require.Equal(t, "coupon-promotion", quote.PromotionID)
+	require.Equal(t, "WELCOME10", quote.PromotionCode)
+	require.EqualValues(t, 9000, quote.AmountMinor)
+
+	_, err = service.QuoteGuestCheckoutWithCode(product, "NOPE", now)
+	require.ErrorIs(t, err, ErrShopPromotionCodeInvalid)
+}
+
 func TestShopServiceOrderDependencyQueries(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)

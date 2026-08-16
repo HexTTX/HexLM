@@ -22,3 +22,6 @@ export * from './agent';
 
 // 应用相关
 export * from './app';
+
+// 公开商城相关
+export * from './shop';

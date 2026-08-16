@@ -39,6 +39,8 @@ var (
 	ErrShopPromotionUsageLimit          = errors.New("shop promotion usage limit reached")
 	ErrShopPromotionTotalUsageLimit     = fmt.Errorf("shop promotion total usage limit reached: %w", ErrShopPromotionUsageLimit)
 	ErrShopPromotionBuyerUsageLimit     = fmt.Errorf("shop promotion buyer usage limit reached: %w", ErrShopPromotionUsageLimit)
+	ErrShopPromotionCodeInvalid         = errors.New("shop promotion code is invalid")
+	ErrShopPromotionCodeConflict        = errors.New("shop promotion code already exists")
 	ErrShopQuoteChanged                 = errors.New("shop checkout quote changed")
 	ErrShopProductQuantityInvalid       = errors.New("shop product quantity is invalid")
 	ErrShopAppUnavailable               = errors.New("shop application is unavailable for checkout")
@@ -50,6 +52,7 @@ var (
 // checkout transaction can reject a stale client quote before reserving stock.
 type ShopGuestQuote struct {
 	PromotionID       string
+	PromotionCode     string
 	Amount            float64
 	AmountMinor       int64
 	Currency          string
@@ -129,6 +132,81 @@ func (s *ShopService) QuoteGuestCheckout(product *models.Product, now time.Time)
 		return ShopGuestQuote{}, gorm.ErrRecordNotFound
 	}
 	return quoteGuestCheckout(s.db, *product, now)
+}
+
+// QuoteGuestCheckoutWithCode applies one explicitly entered coupon code. The
+// automatic public quote remains unchanged when code is empty.
+func (s *ShopService) QuoteGuestCheckoutWithCode(product *models.Product, code string, now time.Time) (ShopGuestQuote, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return s.QuoteGuestCheckout(product, now)
+	}
+	if len([]rune(code)) > 64 {
+		return ShopGuestQuote{}, ErrShopPromotionCodeInvalid
+	}
+	if product == nil || strings.TrimSpace(product.AppID) == "" || strings.TrimSpace(product.ProductID) == "" {
+		return ShopGuestQuote{}, gorm.ErrRecordNotFound
+	}
+	return quoteGuestCheckoutWithCode(s.db, *product, code, now)
+}
+
+func quoteGuestCheckoutWithCode(db *gorm.DB, product models.Product, code string, now time.Time) (ShopGuestQuote, error) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
+		return ShopGuestQuote{}, err
+	}
+	var promotions []models.Promotion
+	if err := db.Where("app_id = ? AND type = ?", product.AppID, models.PromotionTypeCoupon).Find(&promotions).Error; err != nil {
+		return ShopGuestQuote{}, err
+	}
+	for _, promotion := range promotions {
+		if !strings.EqualFold(strings.TrimSpace(promotion.Code), code) {
+			continue
+		}
+		if promotion.Status != models.PromotionStatusActive || (promotion.StartAt != nil && promotion.StartAt.After(now)) || (promotion.EndAt != nil && promotion.EndAt.Before(now)) {
+			return ShopGuestQuote{}, ErrShopPromotionUnavailable
+		}
+		if promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal {
+			return ShopGuestQuote{}, ErrShopPromotionTotalUsageLimit
+		}
+		if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
+			return ShopGuestQuote{}, ErrShopPromotionProductNotEligible
+		}
+		applies, scopeErr := promotionAppliesToProduct(promotion, product.ProductID)
+		if scopeErr != nil {
+			return ShopGuestQuote{}, ErrShopPromotionInvalidProductScope
+		}
+		if !applies {
+			return ShopGuestQuote{}, ErrShopPromotionProductNotEligible
+		}
+		amount := math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion))
+		_, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: amount, Currency: "CNY"})
+		if err != nil {
+			return ShopGuestQuote{}, err
+		}
+		quote := ShopGuestQuote{PromotionID: promotion.ChannelID, PromotionCode: strings.TrimSpace(promotion.Code), Amount: float64(amountMinor) / 100, AmountMinor: amountMinor, Currency: "CNY", ExpiresAt: guestQuoteExpiresAt(now, promotion.EndAt), CheckoutAvailable: amountMinor > 0}
+		if !quote.CheckoutAvailable {
+			quote.UnavailableCode = "zero_amount_checkout"
+		}
+		return quote, nil
+	}
+	return ShopGuestQuote{}, ErrShopPromotionCodeInvalid
+}
+
+func isGuestCouponEligiblePromotion(promotion models.Promotion, product *models.Product) bool {
+	if promotion.Type != models.PromotionTypeCoupon || strings.TrimSpace(promotion.Code) == "" {
+		return false
+	}
+	if promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal {
+		return false
+	}
+	if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
+		return false
+	}
+	applies, err := promotionAppliesToProduct(promotion, product.ProductID)
+	return err == nil && applies
 }
 
 func quoteGuestCheckout(db *gorm.DB, product models.Product, now time.Time) (ShopGuestQuote, error) {
@@ -257,6 +335,7 @@ func shouldSelectGuestQuote(candidate, current ShopGuestQuote) bool {
 func guestQuoteMatches(expected, actual ShopGuestQuote) bool {
 	return expected.CheckoutAvailable && actual.CheckoutAvailable &&
 		expected.PromotionID == actual.PromotionID &&
+		expected.PromotionCode == actual.PromotionCode &&
 		expected.AmountMinor == actual.AmountMinor &&
 		expected.Currency == actual.Currency
 }
@@ -480,6 +559,9 @@ func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, p
 	}
 	if expectedQuote != nil {
 		actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
+		if expectedQuote.PromotionCode != "" {
+			actualQuote, err = quoteGuestCheckoutWithCode(tx, currentProduct, expectedQuote.PromotionCode, time.Now().UTC())
+		}
 		if err != nil {
 			return models.Product{}, nil, err
 		}

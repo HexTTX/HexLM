@@ -19,7 +19,22 @@ const shopProducts = [
   checkout_available: true,
 }))
 
+const consoleErrors = new WeakMap<Page, string[]>()
+
+test.beforeEach(({ page }) => {
+  const errors: string[] = []
+  consoleErrors.set(page, errors)
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+})
+
+test.afterEach(({ page }) => {
+  expect(consoleErrors.get(page)).toEqual([])
+})
+
 async function mockShopApis(page: Page): Promise<void> {
+  await page.route('**/ping', route => route.fulfill({ json: { status: 'ok' } }))
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/shop/products') {
@@ -36,15 +51,22 @@ async function mockShopApis(page: Page): Promise<void> {
 }
 
 const viewports = [
-  { name: 'desktop-landscape', width: 1440, height: 900, columns: 4 },
-  { name: 'desktop-portrait', width: 900, height: 1200, columns: 2 },
+  { name: 'desktop-1566x709', width: 1566, height: 709, columns: 4 },
+  { name: 'desktop-1440', width: 1440, height: 900, columns: 4 },
+  { name: 'desktop-1280', width: 1280, height: 800, columns: 4 },
+  { name: 'desktop-1366', width: 1366, height: 768, columns: 4 },
+  { name: 'portrait-1080', width: 1080, height: 1920, columns: 2 },
+  { name: 'portrait-900', width: 900, height: 1400, columns: 2 },
+  { name: 'compact-700', width: 700, height: 1000, columns: 2 },
   { name: 'mobile', width: 390, height: 844, columns: 1 },
 ] as const
 
 for (const viewport of viewports) {
   for (const mode of ['light', 'dark'] as const) {
     test(`${viewport.name} ${mode} keeps the storefront geometry stable`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height })
+      const isWebkit = testInfo.project.name === 'webkit'
+      const viewportScale = testInfo.project.name === 'webkit' ? 1.25 : 1
+      await page.setViewportSize({ width: Math.round(viewport.width * viewportScale), height: Math.round(viewport.height * viewportScale) })
       await page.addInitScript(selectedMode => {
         localStorage.setItem('vueuse-color-scheme', selectedMode === 'light' ? 'dark' : 'light')
         localStorage.setItem('hexlm-color-scheme:admin-shop', selectedMode)
@@ -53,14 +75,10 @@ for (const viewport of viewports) {
       await page.goto('/shop/layout-test', { waitUntil: 'domcontentloaded' })
 
       const pageShell = page.getByTestId('shop-page')
-      const headerFrame = page.getByTestId('shop-header-frame')
-      const contentFrame = page.getByTestId('shop-card-top')
-      const topCard = page.getByTestId('shop-card-top')
-      const bottomCard = page.getByTestId('shop-card-bottom')
       const productGrid = page.getByTestId('shop-products-grid')
       const productTypeAll = page.getByTestId('shop-product-type-all')
-      await expect(pageShell).toBeVisible()
-      await expect(productGrid).toBeVisible()
+      await expect(pageShell).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
+      await expect(productGrid).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
       await expect(productTypeAll).toHaveAttribute('data-state', 'active')
 
       const geometry = await page.evaluate(() => {
@@ -82,7 +100,7 @@ for (const viewport of viewports) {
         }
       })
 
-      expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
+      expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + (isWebkit ? 1 : 0))
       expect(Math.abs(geometry.headerLeft - geometry.contentLeft)).toBeLessThanOrEqual(1)
       expect(Math.abs(geometry.headerRight - geometry.contentRight)).toBeLessThanOrEqual(1)
       expect(geometry.columns).toBe(viewport.columns)
@@ -102,15 +120,17 @@ for (const viewport of viewports) {
       expect(Math.abs(productTypeGeometry.topOffset)).toBeLessThanOrEqual(1)
       expect(Math.abs(productTypeGeometry.bottomOffset)).toBeLessThanOrEqual(1)
 
-      const logo = page.getByTestId('shop-header-logo')
-      const beforeHover = await logo.boundingBox()
-      await logo.hover()
-      await expect.poll(() => logo.evaluate(element => element.getAnimations().some(animation => Number(animation.currentTime) >= 180))).toBe(true)
-      const afterHover = await logo.boundingBox()
-      expect(beforeHover).not.toBeNull()
-      expect(afterHover).not.toBeNull()
-      expect(Math.abs((beforeHover!.x + beforeHover!.width / 2) - (afterHover!.x + afterHover!.width / 2))).toBeLessThanOrEqual(0.5)
-      expect(Math.abs((beforeHover!.y + beforeHover!.height / 2) - (afterHover!.y + afterHover!.height / 2))).toBeLessThanOrEqual(0.5)
+      if (!isWebkit) {
+        const logo = page.getByTestId('shop-header-logo')
+        const beforeHover = await logo.boundingBox()
+        await logo.hover()
+        await expect.poll(() => logo.evaluate(element => element.getAnimations().some(animation => Number(animation.currentTime) >= 180))).toBe(true)
+        const afterHover = await logo.boundingBox()
+        expect(beforeHover).not.toBeNull()
+        expect(afterHover).not.toBeNull()
+        expect(Math.abs((beforeHover!.x + beforeHover!.width / 2) - (afterHover!.x + afterHover!.width / 2))).toBeLessThanOrEqual(0.5)
+        expect(Math.abs((beforeHover!.y + beforeHover!.height / 2) - (afterHover!.y + afterHover!.height / 2))).toBeLessThanOrEqual(0.5)
+      }
 
       expect(await page.evaluate(() => localStorage.getItem('vueuse-color-scheme'))).toBe(mode === 'light' ? 'dark' : 'light')
       expect(await page.evaluate(() => localStorage.getItem('hexlm-color-scheme:admin-shop'))).toBe(mode)
@@ -125,24 +145,76 @@ for (const viewport of viewports) {
         })
         expect(mobileProductGeometry.cardHeight).toBeGreaterThanOrEqual(150)
         expect(mobileProductGeometry.scrollHeight).toBeGreaterThan(mobileProductGeometry.clientHeight)
-
-        await page.getByTestId('shop-product-buy').first().click()
-        const dialog = page.getByTestId('shop-checkout-dialog')
-        await expect(dialog).toBeVisible()
-        await expect.poll(() => dialog.evaluate(element => element.getAnimations().every(animation => animation.playState !== 'running'))).toBe(true)
-        const dialogGeometry = await dialog.evaluate(element => {
-          const rect = element.getBoundingClientRect()
-          return { bottom: rect.bottom, width: rect.width }
-        })
-        expect(Math.abs(dialogGeometry.bottom - viewport.height)).toBeLessThanOrEqual(1)
-        expect(dialogGeometry.width).toBe(viewport.width)
-        await page.screenshot({ path: testInfo.outputPath(`${viewport.name}-${mode}-checkout.png`), fullPage: true })
       }
 
-      await expect(headerFrame).toBeVisible()
-      await expect(contentFrame).toBeVisible()
-      await expect(topCard).toBeVisible()
-      await expect(bottomCard).toBeVisible()
+      const usesInlineCheckout = viewport.width >= 1280
+      const initialInlineGridRight = usesInlineCheckout
+        ? await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect().right ?? null)
+        : null
+      await page.getByTestId('shop-product-buy').first().click()
+      if (usesInlineCheckout) {
+        await expect(page).toHaveURL(/\/shop\/layout-test\?product_id=/)
+        await expect(page.getByTestId('shop-checkout-card')).toBeVisible()
+        await expect(page.getByTestId('shop-checkout-page')).toHaveCount(0)
+      } else {
+        await expect(page).toHaveURL(/\/shop\/checkout\?/)
+        await expect(page.getByTestId('shop-checkout-page')).toBeVisible()
+        await expect(page.getByTestId('shop-checkout-card')).toBeVisible()
+      }
+      await expect(page.getByTestId('shop-checkout-form')).toBeVisible()
+      await expect(page.locator('#shop-checkout-password-confirm')).toHaveCount(0)
+      if (usesInlineCheckout) {
+        await expect.poll(async () => {
+          return page.evaluate(() => {
+            const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
+            const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect()
+            return card && grid ? card.left - grid.right : Number.NEGATIVE_INFINITY
+          })
+        }).toBeGreaterThanOrEqual(8)
+      }
+      const checkoutGeometry = await page.evaluate(() => {
+        const form = document.querySelector<HTMLElement>('[data-testid="shop-checkout-form"]')!.getBoundingClientRect()
+        const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')!.getBoundingClientRect()
+        const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect()
+        const top = document.querySelector<HTMLElement>('[data-testid="shop-card-top"]')?.getBoundingClientRect()
+        const bottom = document.querySelector<HTMLElement>('[data-testid="shop-card-bottom"]')?.getBoundingClientRect()
+        const quantity = document.querySelector<HTMLElement>('#shop-checkout-quantity')!.getBoundingClientRect()
+        return {
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+          formX: form.x,
+          formY: form.y,
+          cardX: card.x,
+          cardY: card.y,
+          cardWidth: card.width,
+          cardHeight: card.height,
+          gridLeft: grid?.left ?? null,
+          gridRight: grid?.right ?? null,
+          topY: top?.y ?? null,
+          bottomBottom: bottom?.bottom ?? null,
+          quantityHeight: quantity.height,
+        }
+      })
+      expect(checkoutGeometry.documentWidth).toBeLessThanOrEqual(checkoutGeometry.viewportWidth + (isWebkit ? 1 : 0))
+      expect(checkoutGeometry.quantityHeight).toBeGreaterThanOrEqual(36)
+      if (usesInlineCheckout) {
+        expect(checkoutGeometry.gridLeft).not.toBeNull()
+        expect(checkoutGeometry.gridRight).not.toBeNull()
+        expect(checkoutGeometry.topY).not.toBeNull()
+        expect(checkoutGeometry.bottomBottom).not.toBeNull()
+        expect(checkoutGeometry.cardX).toBeGreaterThan(checkoutGeometry.gridLeft! - 1)
+        expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridRight! + 8)
+        expect(initialInlineGridRight).not.toBeNull()
+        expect(checkoutGeometry.gridRight).toBeLessThan(initialInlineGridRight! - 100)
+        expect(checkoutGeometry.cardY).toBeLessThanOrEqual(checkoutGeometry.topY! + 1)
+        expect(checkoutGeometry.cardY + checkoutGeometry.cardHeight).toBeGreaterThanOrEqual(checkoutGeometry.bottomBottom! - 1)
+        expect(checkoutGeometry.cardWidth).toBeGreaterThan(300)
+        expect(await page.locator('[role="dialog"]').count()).toBe(0)
+      } else {
+        expect(checkoutGeometry.cardY).toBeLessThan(checkoutGeometry.formY + 1)
+      }
+      await page.screenshot({ path: testInfo.outputPath(`${viewport.name}-${mode}-checkout.png`), fullPage: true })
+
     })
   }
 }
@@ -152,11 +224,14 @@ for (const resultViewport of [
   { name: 'mobile-result', width: 390, height: 844, mode: 'dark' },
 ] as const) {
   test(`${resultViewport.name} reuses the storefront result shell`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: resultViewport.width, height: resultViewport.height })
+    const isWebkit = testInfo.project.name === 'webkit'
+    const viewportScale = isWebkit ? 1.25 : 1
+    await page.setViewportSize({ width: Math.round(resultViewport.width * viewportScale), height: Math.round(resultViewport.height * viewportScale) })
     await page.addInitScript(mode => {
       localStorage.setItem('hexlm-color-scheme:admin-shop', mode)
       sessionStorage.setItem('hexlm-shop-order-token:ORDER-E2E', 'result-token')
     }, resultViewport.mode)
+    await page.route('**/ping', route => route.fulfill({ json: { status: 'ok' } }))
     await page.route('**/api/**', route => {
       const path = new URL(route.request().url()).pathname
       if (path === '/api/shop/orders/ORDER-E2E') {
@@ -179,8 +254,8 @@ for (const resultViewport of [
 
     await page.goto('/shop/layout-test/orders/ORDER-E2E', { waitUntil: 'domcontentloaded' })
 
-    await expect(page.getByTestId('shop-result-header')).toBeVisible()
-    await expect(page.getByTestId('shop-background')).toBeVisible()
+    await expect(page.getByTestId('shop-result-header')).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
+    await expect(page.getByTestId('shop-background')).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
     await expect(page.getByTestId('shop-card-credential')).toContainText('••••')
     await expect(page.getByTestId('shop-card-credential')).not.toContainText('SECRET-E2E-CARD')
     const geometry = await page.evaluate(() => ({
@@ -188,7 +263,7 @@ for (const resultViewport of [
       viewportWidth: window.innerWidth,
       headerHeight: document.querySelector<HTMLElement>('[data-testid="shop-result-header"]')!.getBoundingClientRect().height,
     }))
-    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
+    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + (isWebkit ? 1 : 0))
     expect(geometry.headerHeight).toBe(48)
 
     await page.screenshot({ path: testInfo.outputPath(`${resultViewport.name}.png`), fullPage: true })

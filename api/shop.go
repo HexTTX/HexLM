@@ -113,10 +113,19 @@ type CreateShopOrderRequest struct {
 	PaymentChannelID   string `json:"payment_channel_id"`
 	BuyerEmail         string `json:"buyer_email"`
 	QueryPassword      string `json:"query_password"`
-	PromotionID        string `json:"promotion_id"` // 优惠活动ID（可选）
+	PromotionID        string `json:"promotion_id"`   // 优惠活动ID（可选）
+	PromotionCode      string `json:"promotion_code"` // 游客输入的优惠代码（可选）
 	DisplayAmountMinor int64  `json:"display_amount_minor"`
 	Quantity           int    `json:"quantity"`
 	CheckoutPass       string `json:"checkout_pass"`
+}
+
+type shopQuoteRequest struct {
+	AppID         string `json:"app_id"`
+	ShopKey       string `json:"shop_key"`
+	ProductID     string `json:"product_id" binding:"required"`
+	PromotionCode string `json:"promotion_code"`
+	Quantity      int    `json:"quantity"`
 }
 
 // CreateShopOrderResponse 创建销售订单响应
@@ -426,6 +435,7 @@ func GetShopChannels(c *gin.Context) {
 		}
 		quantity = parsedQuantity
 	}
+	promotionCode := strings.TrimSpace(c.Query("promotion_code"))
 
 	// The product ID is resolved server-side so a client cannot make an
 	// otherwise inapplicable channel appear by submitting a lower amount.
@@ -435,8 +445,12 @@ func GetShopChannels(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable})
 		return
 	}
-	quote, err := shopService.QuoteGuestCheckout(product, time.Now().UTC())
+	quote, err := shopService.QuoteGuestCheckoutWithCode(product, promotionCode, time.Now().UTC())
 	if err != nil {
+		if promotionCode != "" {
+			writeShopPromotionCodeError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": shopErrorQuoteFailed})
 		return
 	}
@@ -478,6 +492,83 @@ func GetShopChannels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"channels":        response,
 		shopResponseTotal: len(response),
+	})
+}
+
+// GetShopQuote validates an explicitly entered coupon code and returns a
+// short-lived server quote. Sensitive checkout fields are intentionally not
+// accepted or returned.
+func GetShopQuote(c *gin.Context) {
+	var request shopQuoteRequest
+	if err := c.ShouldBindJSON(&request); err != nil || strings.TrimSpace(request.ProductID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误", "code": "invalid_quote_request"})
+		return
+	}
+	if request.Quantity == 0 {
+		request.Quantity = 1
+	}
+	if request.Quantity < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"})
+		return
+	}
+	app, status, errBody := getShopAccessibleAppByRef(request.ShopKey, request.AppID)
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+	code := strings.TrimSpace(request.PromotionCode)
+	if code == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入优惠代码", "code": "promotion_code_required"})
+		return
+	}
+	shopService := serviceProvider().Shop()
+	product, err := shopService.GetActiveProduct(request.ProductID, app.AppID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable})
+		return
+	}
+	if request.Quantity > product.MaxQuantityPerOrder {
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"})
+		return
+	}
+	quote, err := shopService.QuoteGuestCheckoutWithCode(product, code, time.Now().UTC())
+	if err != nil {
+		statusCode := http.StatusBadRequest
+		codeValue := "promotion_code_invalid"
+		switch {
+		case errors.Is(err, services.ErrShopPromotionUnavailable):
+			codeValue = "promotion_expired"
+		case errors.Is(err, services.ErrShopPromotionTotalUsageLimit), errors.Is(err, services.ErrShopPromotionUsageLimit):
+			statusCode = http.StatusConflict
+			codeValue = "promotion_usage_limit"
+		case errors.Is(err, services.ErrShopPromotionProductNotEligible):
+			codeValue = "promotion_not_applicable"
+		case errors.Is(err, services.ErrShopPromotionInvalidProductScope):
+			codeValue = "promotion_invalid_scope"
+		}
+		c.JSON(statusCode, gin.H{"error": "优惠代码无效或暂不可用", "code": codeValue})
+		return
+	}
+	quote, err = services.QuoteGuestCheckoutForQuantity(quote, request.Quantity)
+	if err != nil || !quote.CheckoutAvailable {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "当前优惠代码不可用于此商品", "code": "promotion_not_applicable"})
+		return
+	}
+	unitPrice := quote.Amount / float64(request.Quantity)
+	discountRate := 0.0
+	if product.Price > 0 {
+		discountRate = (product.Price - unitPrice) / product.Price
+	}
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusOK, gin.H{
+		"promotion_id":         quote.PromotionID,
+		"display_amount_minor": quote.AmountMinor,
+		"currency":             quote.Currency,
+		"quote_expires_at":     quote.ExpiresAt.UTC().Format(time.RFC3339),
+		"price":                unitPrice,
+		"original_price":       product.Price,
+		"has_discount":         unitPrice < product.Price,
+		"discount_rate":        discountRate,
 	})
 }
 
@@ -568,8 +659,12 @@ func CreateShopOrder(c *gin.Context) {
 		return
 	}
 
-	quote, err := shopService.QuoteGuestCheckout(product, time.Now().UTC())
+	quote, err := shopService.QuoteGuestCheckoutWithCode(product, req.PromotionCode, time.Now().UTC())
 	if err != nil {
+		if strings.TrimSpace(req.PromotionCode) != "" {
+			writeShopPromotionCodeError(c, err)
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": shopErrorQuoteFailed})
 		return
 	}
@@ -1465,6 +1560,23 @@ func writeShopPromotionCheckoutError(c *gin.Context, err error) bool {
 	return true
 }
 
+func writeShopPromotionCodeError(c *gin.Context, err error) {
+	statusCode := http.StatusBadRequest
+	code := "promotion_code_invalid"
+	switch {
+	case errors.Is(err, services.ErrShopPromotionUnavailable):
+		code = "promotion_expired"
+	case errors.Is(err, services.ErrShopPromotionTotalUsageLimit), errors.Is(err, services.ErrShopPromotionUsageLimit):
+		statusCode = http.StatusConflict
+		code = "promotion_usage_limit"
+	case errors.Is(err, services.ErrShopPromotionProductNotEligible):
+		code = "promotion_not_applicable"
+	case errors.Is(err, services.ErrShopPromotionInvalidProductScope):
+		code = "promotion_invalid_scope"
+	}
+	c.JSON(statusCode, gin.H{"error": "优惠代码无效或暂不可用", "code": code})
+}
+
 // formatAmount 格式化金额显示
 func formatAmount(amount float64) string {
 	if amount == 0 {
@@ -1562,6 +1674,7 @@ func RegisterShopRoutes(r *gin.Engine) {
 		shop.GET("/products", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopProducts)
 		shop.GET("/channels", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopChannels)
 		shop.GET("/promotions", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPromotions)
+		shop.POST("/quote", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), GetShopQuote)
 		shop.POST("/checkout-challenges", middleware.GlobalRateLimitMiddleware(time.Second, 3), CreateShopCheckoutChallenge)
 		shop.POST("/checkout-challenges/verify", middleware.GlobalRateLimitMiddleware(time.Second, 5), VerifyShopCheckoutChallenge)
 		shop.POST("/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), CreateShopOrder)

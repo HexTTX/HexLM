@@ -594,7 +594,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": apiDocsOperationSuccessDescription, "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": apiDocsOperationSuccessDescription, "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "display_amount_minor": "报价的整数最小货币单位金额", "quote_expires_at": "报价有效截止时间", "discount_rate": "优惠折扣比例", "has_discount": "是否应用优惠", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "promotion_id": "促销活动标识", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -1773,12 +1773,29 @@ func BuildApiDocs() gin.H {
 					),
 					schemaField("total", "number", true),
 				}),
+				endpointWithSchema("POST", "/api/shop/quote", "校验商城优惠代码", "按商品、数量和优惠代码返回短期服务端报价；不接受或返回邮箱、密码等敏感字段", false, []gin.H{
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
+					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
+					{"name": "promotion_code", "type": "string", "required": true, "desc": "游客输入的优惠代码；不得写入 URL 或日志"},
+					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
+				}, `{"promotion_id":"promo_001","display_amount_minor":2550,"currency":"CNY","quote_expires_at":"2026-05-01T00:00:00Z","price":25.5,"original_price":30,"has_discount":true,"discount_rate":0.15}`, []gin.H{
+					schemaField("promotion_id", "string", true),
+					schemaField("display_amount_minor", "number", true),
+					schemaField("currency", "string", true),
+					schemaField("quote_expires_at", "string", true),
+					schemaField("price", "number", true),
+					schemaField("original_price", "number", true),
+					schemaField("has_discount", "boolean", true),
+					schemaField("discount_rate", "number", true),
+				}),
 				endpointWithSchema("POST", "/api/shop/checkout-challenges", "获取商城下单验证码", "当商城下单返回需要验证挑战时，获取图形验证码及挑战 ID；受严格速率限制", false, []gin.H{
 					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
 					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
 					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
 					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"challenge_id":"uuid-string","image":"data:image/png;base64,...","expires_in":300}`, []gin.H{
@@ -1794,6 +1811,7 @@ func BuildApiDocs() gin.H {
 					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
 					{"name": "buyer_email", "type": "string", "required": false, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
 					{"name": "display_amount_minor", "type": "number", "required": false, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"checkout_pass":"pass-token","expires_in":120}`, []gin.H{
@@ -1808,6 +1826,7 @@ func BuildApiDocs() gin.H {
 					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
 					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 					{"name": "checkout_pass", "type": "string", "required": false, "desc": "下单放行凭证；在需要挑战且校验通过后必填"},

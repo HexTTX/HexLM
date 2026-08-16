@@ -73,6 +73,7 @@ type shopCheckoutChallengeRequest struct {
 	ProductID          string `json:"product_id"`
 	BuyerEmail         string `json:"buyer_email"`
 	PromotionID        string `json:"promotion_id"`
+	PromotionCode      string `json:"promotion_code"`
 	DisplayAmountMinor int64  `json:"display_amount_minor"`
 	Quantity           int    `json:"quantity"`
 }
@@ -85,6 +86,7 @@ type shopCheckoutChallengeVerifyRequest struct {
 	ProductID          string `json:"product_id"`
 	BuyerEmail         string `json:"buyer_email"`
 	PromotionID        string `json:"promotion_id"`
+	PromotionCode      string `json:"promotion_code"`
 	DisplayAmountMinor int64  `json:"display_amount_minor"`
 	Quantity           int    `json:"quantity"`
 }
@@ -298,8 +300,25 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	if input.Quantity > product.MaxQuantityPerOrder {
 		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"}
 	}
-	quote, err := serviceProvider().Shop().QuoteGuestCheckout(product, time.Now().UTC())
-	if err != nil || !quote.CheckoutAvailable {
+	shopService := serviceProvider().Shop()
+	quote, err := shopService.QuoteGuestCheckoutWithCode(product, input.PromotionCode, time.Now().UTC())
+	if err != nil {
+		if strings.TrimSpace(input.PromotionCode) != "" {
+			code := "promotion_code_invalid"
+			statusCode := http.StatusBadRequest
+			if errors.Is(err, services.ErrShopPromotionUnavailable) {
+				code = "promotion_expired"
+			} else if errors.Is(err, services.ErrShopPromotionTotalUsageLimit) || errors.Is(err, services.ErrShopPromotionUsageLimit) {
+				code = "promotion_usage_limit"
+				statusCode = http.StatusConflict
+			} else if errors.Is(err, services.ErrShopPromotionProductNotEligible) {
+				code = "promotion_not_applicable"
+			}
+			return shopCheckoutScope{}, statusCode, gin.H{"error": "优惠代码无效或暂不可用", "code": code}
+		}
+		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
+	}
+	if !quote.CheckoutAvailable {
 		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
 	}
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, input.Quantity)
@@ -350,7 +369,7 @@ func VerifyShopCheckoutChallenge(c *gin.Context) {
 	}
 	scope, status, errBody := resolveShopCheckoutChallengeScope(c, shopCheckoutChallengeRequest{
 		AppID: request.AppID, ShopKey: request.ShopKey, ProductID: request.ProductID,
-		BuyerEmail: request.BuyerEmail, PromotionID: request.PromotionID,
+		BuyerEmail: request.BuyerEmail, PromotionID: request.PromotionID, PromotionCode: request.PromotionCode,
 		DisplayAmountMinor: request.DisplayAmountMinor, Quantity: request.Quantity,
 	})
 	if errBody != nil {

@@ -83,7 +83,8 @@ type Promotion struct {
 	// 活动信息
 	Name        string `gorm:"size:100;not null" json:"name"`
 	Description string `gorm:"size:500" json:"description"`
-	Banner      string `gorm:"size:255" json:"banner"` // 活动banner图
+	Banner      string `gorm:"size:255" json:"banner"`    // 活动banner图
+	Code        string `gorm:"size:64;index" json:"code"` // coupon 类型的商城优惠代码
 
 	// 活动类型: discount(折扣), gift(赠送), coupon(优惠券), bundle(捆绑)
 	Type string `gorm:"size:20;not null" json:"type"`

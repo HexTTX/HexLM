@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -232,6 +233,7 @@ type promotionUpdateRequest struct {
 	Name            *string                    `json:"name"`
 	Description     *string                    `json:"description"`
 	Banner          *string                    `json:"banner"`
+	Code            *string                    `json:"code"`
 	Type            *string                    `json:"type"`
 	DiscountType    *string                    `json:"discount_type"`
 	DiscountValue   *float64                   `json:"discount_value"`
@@ -257,6 +259,9 @@ func (request promotionUpdateRequest) updates() (map[string]interface{}, error) 
 	}
 	if request.Banner != nil {
 		updates["banner"] = *request.Banner
+	}
+	if request.Code != nil {
+		updates["code"] = strings.TrimSpace(*request.Code)
 	}
 	if request.Type != nil {
 		updates["type"] = *request.Type

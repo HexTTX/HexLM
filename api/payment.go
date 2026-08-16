@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -643,6 +644,7 @@ func CreatePromotion(c *gin.Context) {
 		Name            string  `json:"name" binding:"required"`
 		Description     string  `json:"description"`
 		Banner          string  `json:"banner"`
+		Code            string  `json:"code"`
 		Type            string  `json:"type" binding:"required"`
 		DiscountType    string  `json:"discount_type"`
 		DiscountValue   float64 `json:"discount_value"`
@@ -690,6 +692,7 @@ func CreatePromotion(c *gin.Context) {
 		Name:            req.Name,
 		Description:     req.Description,
 		Banner:          req.Banner,
+		Code:            strings.TrimSpace(req.Code),
 		Type:            req.Type,
 		DiscountType:    req.DiscountType,
 		DiscountValue:   req.DiscountValue,
@@ -706,6 +709,10 @@ func CreatePromotion(c *gin.Context) {
 	}
 
 	if err := serviceProvider().AdminPayment().CreatePromotion(&item); err != nil {
+		if errors.Is(err, services.ErrShopPromotionCodeConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商城优惠代码已存在"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
 	}
@@ -748,6 +755,10 @@ func UpdatePromotion(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
+		if errors.Is(err, services.ErrShopPromotionCodeConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商城优惠代码已存在"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})

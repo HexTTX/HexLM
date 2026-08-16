@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -267,17 +268,40 @@ func (s *AdminPaymentService) GetPromotionForUser(id, userID string) (*models.Pr
 
 // CreatePromotion 创建促销活动。
 func (s *AdminPaymentService) CreatePromotion(promotion *models.Promotion) error {
+	if promotion != nil && strings.TrimSpace(promotion.Code) != "" {
+		promotion.Code = strings.ToUpper(strings.TrimSpace(promotion.Code))
+		var count int64
+		if err := s.db.Model(&models.Promotion{}).Where("app_id = ? AND code = ?", promotion.AppID, strings.TrimSpace(promotion.Code)).Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return errors.New("promotion code already exists")
+		}
+	}
 	return s.db.Create(promotion).Error
 }
 
 // UpdatePromotion 更新促销活动并重新读取。
 func (s *AdminPaymentService) UpdatePromotion(promotion *models.Promotion, updates map[string]interface{}) (*models.Promotion, error) {
 	updates, err := allowUpdateFields(updates,
-		"name", "description", "banner", "type", "discount_type", "discount_value", "gift_time", "gift_points",
+		"name", "description", "banner", "code", "type", "discount_type", "discount_value", "gift_time", "gift_points",
 		"min_purchase", "max_usage_total", "max_usage_user", "apply_to_products", "apply_to_users", "start_at", "end_at", "status",
 	)
 	if err != nil {
 		return nil, err
+	}
+	if rawCode, ok := updates["code"].(string); ok {
+		code := strings.ToUpper(strings.TrimSpace(rawCode))
+		updates["code"] = code
+		if code != "" {
+			var count int64
+			if err := s.db.Model(&models.Promotion{}).Where("app_id = ? AND code = ? AND channel_id <> ?", promotion.AppID, code, promotion.ChannelID).Count(&count).Error; err != nil {
+				return nil, err
+			}
+			if count > 0 {
+				return nil, ErrShopPromotionCodeConflict
+			}
+		}
 	}
 	if err := s.db.Model(promotion).Updates(updates).Error; err != nil {
 		return nil, err

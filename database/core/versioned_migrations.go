@@ -366,6 +366,15 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 33:
+		switch {
+		case strings.HasPrefix(normalized, "alter table promotions add column code"):
+			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
+		case strings.HasPrefix(normalized, "alter table promotions add column code_key"):
+			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn("promotions", "code_key")
+		case strings.Contains(normalized, "create unique index idx_promotions_app_code"):
+			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasIndex(&models.Promotion{}, "idx_promotions_app_code")
+		}
 	case 32:
 		switch {
 		case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):

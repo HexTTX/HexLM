@@ -53,6 +53,7 @@ interface Promotion {
     name: string;
     description: string;
     banner: string;
+    code: string;
     type: PromotionType;
     discount_type: DiscountType;
     discount_value: number;
@@ -241,6 +242,7 @@ const materializePromotion = (
         name,
         description: typeof candidate.description === 'string' ? candidate.description : '',
         banner: typeof candidate.banner === 'string' ? candidate.banner : '',
+        code: typeof candidate.code === 'string' ? candidate.code : '',
         type: (candidate.type || 'discount') as PromotionType,
         discount_type: (candidate.discount_type || '') as DiscountType,
         discount_value: Number(candidate.discount_value || 0),
@@ -404,7 +406,8 @@ const defaultPromotion = (): Partial<Promotion> => ({
     start_at: new Date().toISOString().slice(0, 10),
     end_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     description: '',
-    banner: ''
+    banner: '',
+    code: ''
 });
 
 const openEditDialog = (promotion?: Promotion) => {
@@ -431,6 +434,7 @@ const buildPromotionPayload = (): Partial<Promotion> => ({
     name: editingPromotion.value.name || '',
     description: editingPromotion.value.description || '',
     banner: editingPromotion.value.banner || '',
+    code: editingPromotion.value.type === 'coupon' ? (editingPromotion.value.code || '').trim() : '',
     type: (editingPromotion.value.type || 'discount') as PromotionType,
     discount_type: (editingPromotion.value.discount_type || '') as DiscountType,
     discount_value: Number(editingPromotion.value.discount_value || 0),
@@ -884,6 +888,10 @@ const showHelp = () => {
                 <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        <div v-if="editingPromotion.type === 'coupon'" class="col-span-2 space-y-1.5 sm:col-span-3">
+                            <Label for="market-promotion-code" class="block text-xs font-bold uppercase opacity-70">商城优惠代码</Label>
+                            <Input id="market-promotion-code" v-model="editingPromotion.code" class="h-9 w-full min-w-0 rounded-md" placeholder="游客结算时可输入的代码" maxlength="64" autocomplete="off" />
+                        </div>
                         <div class="space-y-1.5">
                             <Label id="market-promotion-discount-type-label" for="market-promotion-discount-type" class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
                             <Select id="market-promotion-discount-type" v-model="editingPromotion.discount_type">

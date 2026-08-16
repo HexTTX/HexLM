@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { Button } from '@/components/ui/button'
+import ShopShell from '@/components/shop/ShopShell.vue'
+import ShopCheckoutCard from './ShopCheckoutCard.vue'
+const route = useRoute()
+const router = useRouter()
+function returnToShop(): void {
+  const shopKey = typeof route.params.shopKey === 'string' ? route.params.shopKey : typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  if (shopKey) {
+    router.push({ path: `/shop/${encodeURIComponent(shopKey)}`, query: typeof route.query.filter === 'string' ? { filter: route.query.filter } : undefined }).catch(() => undefined)
+    return
+  }
+  const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
+  router.push({ path: '/shop', query: { ...(appId ? { app_id: appId } : {}), ...(typeof route.query.filter === 'string' ? { filter: route.query.filter } : {}) } }).catch(() => undefined)
+}
+</script>
+
+<template>
+  <ShopShell
+    page-test-id="shop-checkout-page"
+    header-test-id="shop-checkout-header"
+    brand-clickable
+    content-class="p-4 sm:py-6"
+    @brand-click="returnToShop"
+  >
+    <template #header-actions>
+      <Button variant="ghost" size="sm" class="h-9 gap-1.5 px-2" @click="returnToShop">
+        <ArrowLeft class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>返回商城</span>
+      </Button>
+    </template>
+    <template #default>
+      <div class="mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col">
+        <ShopCheckoutCard />
+      </div>
+    </template>
+  </ShopShell>
+</template>
