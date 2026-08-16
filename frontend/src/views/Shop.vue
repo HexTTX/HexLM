@@ -825,7 +825,7 @@ onBeforeUnmount(() => {
               test-id="shop-product-type-tabs"
               option-test-id-prefix="shop-product-type"
               class="min-w-0"
-              list-class="h-7 max-w-full overflow-x-auto rounded-md p-0.5"
+              list-class="hexlm-filter-tabs-list--shop h-7 max-w-full overflow-x-auto rounded-md p-0.5"
               trigger-class="h-6 shrink-0 px-2 py-0 text-[11px]"
             />
           </div>

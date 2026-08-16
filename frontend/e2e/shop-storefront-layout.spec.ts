@@ -58,8 +58,10 @@ for (const viewport of viewports) {
       const topCard = page.getByTestId('shop-card-top')
       const bottomCard = page.getByTestId('shop-card-bottom')
       const productGrid = page.getByTestId('shop-products-grid')
+      const productTypeAll = page.getByTestId('shop-product-type-all')
       await expect(pageShell).toBeVisible()
       await expect(productGrid).toBeVisible()
+      await expect(productTypeAll).toHaveAttribute('data-state', 'active')
 
       const geometry = await page.evaluate(() => {
         const rect = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.getBoundingClientRect()
@@ -85,6 +87,20 @@ for (const viewport of viewports) {
       expect(Math.abs(geometry.headerRight - geometry.contentRight)).toBeLessThanOrEqual(1)
       expect(geometry.columns).toBe(viewport.columns)
       expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(3 / 7, 1)
+
+      const productTypeGeometry = await page.evaluate(() => {
+        const trigger = document.querySelector<HTMLElement>('[data-testid="shop-product-type-all"]')!
+        const indicator = document.querySelector<HTMLElement>('.hexlm-tabs-indicator')!
+        const triggerRect = trigger.getBoundingClientRect()
+        const indicatorRect = indicator.getBoundingClientRect()
+        return {
+          topOffset: indicatorRect.top - triggerRect.top,
+          bottomOffset: indicatorRect.bottom - triggerRect.bottom,
+        }
+      })
+
+      expect(Math.abs(productTypeGeometry.topOffset)).toBeLessThanOrEqual(1)
+      expect(Math.abs(productTypeGeometry.bottomOffset)).toBeLessThanOrEqual(1)
 
       const logo = page.getByTestId('shop-header-logo')
       const beforeHover = await logo.boundingBox()
