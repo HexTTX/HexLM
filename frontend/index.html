@@ -7,7 +7,7 @@
       <link rel="icon" type="image/svg+xml" href="/HexLM.svg" />
     </noscript>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HexLM - 管理后台</title>
+    <title>HexLM</title>
     <style data-appearance-first-paint>
       html[data-appearance-background='pending'],
       html[data-appearance-background='pending'] body {
@@ -42,6 +42,12 @@
         if (pathname.startsWith('/agent-portal')) return 'agent'
         if (pathname.startsWith('/shop')) return 'admin-shop'
         return 'admin'
+      }
+
+      function resolveDocumentTitle(pathname) {
+        if (pathname.startsWith('/shop')) return 'HexLM - 在线商城'
+        if (pathname.startsWith('/agent-portal')) return 'HexLM - 代理后台'
+        return 'HexLM - 管理后台'
       }
 
       function clearAppearanceBackground(root) {
@@ -98,7 +104,9 @@
 
       (() => {
         const root = document.documentElement
-        const surface = resolveAppearanceSurface(window.location.pathname)
+        const { pathname } = window.location
+        document.title = resolveDocumentTitle(pathname)
+        const surface = resolveAppearanceSurface(pathname)
         root.dataset.appearanceStyle = readStoredAppearanceStyle(surface)
         const background = readStoredAppearanceBackground(surface)
         applyStoredAppearanceBackground(root, background)

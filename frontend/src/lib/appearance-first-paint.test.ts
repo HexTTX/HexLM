@@ -65,6 +65,22 @@ describe('appearance first-paint bootstrap', () => {
     expect(source).not.toContain('<link id="app-favicon" rel="icon" type="image/svg+xml" href="/HexLM.svg" />')
   })
 
+  it('does not use an admin page title as the static document fallback', () => {
+    const source = readFileSync(indexPath, 'utf8')
+
+    expect(source).toContain('<title>HexLM</title>')
+    expect(source).not.toContain('<title>HexLM - 管理后台</title>')
+  })
+
+  it.each([
+    ['/shop/example', 'HexLM - 在线商城'],
+    ['/agent-portal/dashboard', 'HexLM - 代理后台'],
+    ['/dashboard/overview', 'HexLM - 管理后台'],
+  ])('sets %s document title before Vue mounts', (path, title) => {
+    expect(runFirstPaintBootstrap(path)).toBe(true)
+    expect(document.title).toBe(title)
+  })
+
   it.each([
     ['/dashboard/overview', 'admin', 'https://example.com/admin-wallpaper.jpg'],
     ['/agent-portal/dashboard', 'agent', 'https://example.com/agent-wallpaper.jpg'],
