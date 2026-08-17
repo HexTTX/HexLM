@@ -6,6 +6,10 @@ import { agentMenuItems } from '@/config/agent-menu';
 import { useUserStore } from '@/stores/user';
 import { useAppStore } from '@/stores/app';
 import { publicApi, restoreAuthSession } from '@/lib/axios';
+import {
+  clearDynamicImportRecovery,
+  recoverFromDynamicImportError,
+} from '@/router/navigationRecovery';
 
 async function canEnterShop(shopKey: string | null, appId?: string | null): Promise<boolean> {
   if (!shopKey && !appId) {
@@ -262,6 +266,14 @@ const router = createRouter({
   routes
 });
 
+router.onError((error) => {
+  try {
+    recoverFromDynamicImportError(error, window.sessionStorage, () => window.location.reload());
+  } catch {
+    // Ignore browser storage restrictions; the navigation error remains observable to the caller.
+  }
+});
+
 // 路由守卫 - 使用 appStore 管理安装状态
 router.beforeEach(async (to, _from, next) => {
   const userStore = useUserStore();
@@ -330,6 +342,14 @@ router.beforeEach(async (to, _from, next) => {
 
 router.afterEach((to) => {
   document.title = resolveDocumentTitle(to.path);
+
+  if (to.path !== '/login') {
+    try {
+      clearDynamicImportRecovery(window.sessionStorage);
+    } catch {
+      // Ignore browser storage restrictions.
+    }
+  }
 
   if (to.path !== '/login' || useUserStore().token) return;
 

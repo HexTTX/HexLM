@@ -501,6 +501,30 @@ describe('Login', () => {
     expect(wrapper.text()).toContain('登录成功，但无法进入系统，请刷新后重试')
   })
 
+  it('identifies a dynamic import failure as a resource update', async () => {
+    mockedAuthPost.mockResolvedValueOnce({
+      data: {
+        access_token: 'access-token',
+        user: { username: 'admin', role: 'admin' },
+        expires_in: 3600
+      }
+    })
+    mockedAuthGet
+      .mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: { csrf_token: 'csrf-token' } })
+    push.mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'))
+    const wrapper = await mountLogin()
+
+    await inputByPlaceholder(wrapper, '请输入用户名').setValue('root')
+    await inputByPlaceholder(wrapper, '请输入密码').setValue('secret')
+    await inputByPlaceholder(wrapper, '请输入验证码').setValue('abcd')
+    await loginButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('页面资源正在更新，请刷新后重试')
+    expect(useUserStore().token).toBe('access-token')
+  })
+
   it('requires password change before navigating when login response asks for it', async () => {
     mockedAuthPost.mockResolvedValueOnce({
       data: {

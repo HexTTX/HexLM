@@ -29,7 +29,9 @@ func TestStaticFallbackServesEmbeddedFrontendIndex(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.Contains(t, recorder.Body.String(), "embedded-index")
 	require.Contains(t, recorder.Header().Get("Content-Type"), "text/html")
-	require.Empty(t, recorder.Header().Get("Cache-Control"))
+	require.Equal(t, frontendIndexCacheControl, recorder.Header().Get("Cache-Control"))
+	require.Equal(t, "no-cache", recorder.Header().Get("Pragma"))
+	require.Equal(t, "0", recorder.Header().Get("Expires"))
 }
 
 func TestStaticFallbackServesEmbeddedAssetsAndFavicon(t *testing.T) {
@@ -114,7 +116,9 @@ func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.
 
 	require.Equal(t, http.StatusOK, indexRecorder.Code)
 	require.Contains(t, indexRecorder.Body.String(), "external-index")
-	require.Empty(t, indexRecorder.Header().Get("Cache-Control"))
+	require.Equal(t, frontendIndexCacheControl, indexRecorder.Header().Get("Cache-Control"))
+	require.Equal(t, "no-cache", indexRecorder.Header().Get("Pragma"))
+	require.Equal(t, "0", indexRecorder.Header().Get("Expires"))
 
 	assetRecorder := httptest.NewRecorder()
 	assetRequest := httptest.NewRequest(http.MethodGet, "/assets/external.js", nil)

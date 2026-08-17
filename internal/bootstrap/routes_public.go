@@ -22,6 +22,7 @@ import (
 var embeddedFrontendFS fs.FS
 
 const immutableFrontendAssetCacheControl = "public, max-age=31536000, immutable"
+const frontendIndexCacheControl = "no-cache, no-store, must-revalidate"
 
 // SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
 func SetEmbeddedFrontendFS(fsys fs.FS) {
@@ -136,7 +137,7 @@ func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
-		serveFrontendFSFile(c, frontendFS, "index.html")
+		serveFrontendIndexFSFile(c, frontendFS)
 	})
 }
 
@@ -172,10 +173,10 @@ func registerExternalFrontend(r *gin.Engine) {
 			return
 		}
 		if !core.IsRuntimeInstalled() {
-			c.File(indexFile)
+			serveFrontendIndexFile(c, indexFile)
 			return
 		}
-		c.File(indexFile)
+		serveFrontendIndexFile(c, indexFile)
 	})
 }
 
@@ -213,4 +214,20 @@ func serveFrontendFSFile(c *gin.Context, frontendFS fs.FS, filename string) {
 		modTime = stat.ModTime()
 	}
 	http.ServeContent(c.Writer, c.Request, path.Base(filename), modTime, bytes.NewReader(data))
+}
+
+func serveFrontendIndexFSFile(c *gin.Context, frontendFS fs.FS) {
+	setFrontendIndexCacheHeaders(c)
+	serveFrontendFSFile(c, frontendFS, "index.html")
+}
+
+func serveFrontendIndexFile(c *gin.Context, indexFile string) {
+	setFrontendIndexCacheHeaders(c)
+	c.File(indexFile)
+}
+
+func setFrontendIndexCacheHeaders(c *gin.Context) {
+	c.Header("Cache-Control", frontendIndexCacheControl)
+	c.Header("Pragma", "no-cache")
+	c.Header("Expires", "0")
 }

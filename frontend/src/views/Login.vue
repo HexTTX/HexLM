@@ -14,6 +14,7 @@ import { getApiBaseUrl } from '@/config/api';
 import { usePublicEntryTheme } from '@/composables/usePublicEntryTheme';
 import { useSafeTimers, type SafeTimeoutHandle } from '@/composables/useSafeTimers';
 import { useToast } from '@/composables/useToast';
+import { isDynamicImportError } from '@/router/navigationRecovery';
 import HexLMBrandMark from '@/components/HexLMBrandMark.vue';
 
 const appVersion = __APP_VERSION__;
@@ -210,7 +211,9 @@ const handleLogin = async () => {
     const navigationFailure = await router.push(resolvePostLoginPath(res.data.user?.role)).catch((navigationErr) => navigationErr);
     if (navigationFailure) {
       console.error('登录后导航失败', navigationFailure);
-      error.value = '登录成功，但无法进入系统，请刷新后重试';
+      error.value = isDynamicImportError(navigationFailure)
+        ? '页面资源正在更新，请刷新后重试'
+        : '登录成功，但无法进入系统，请刷新后重试';
     }
   } catch (e: unknown) {
     console.error(e);
