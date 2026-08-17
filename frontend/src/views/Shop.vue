@@ -63,6 +63,8 @@ const selectedProductID = computed(() => readRouteValue(route.query.product_id))
 const inlineCheckout = computed(() => viewportWidth.value >= 1279)
 const inlineCheckoutOpen = computed(() => inlineCheckout.value && selectedProductID.value.length > 0)
 const compactProductGrid = ref(false)
+const productGridFrozen = ref(false)
+const frozenProductGridStyle = ref<Record<string, string>>({})
 const visibleProducts = computed(() => {
   if (productTypeFilter.value === 'all') return products.value
   return products.value.filter(product => (product.type || 'combo') === productTypeFilter.value)
@@ -75,6 +77,7 @@ const productGridStyle = computed(() => {
     '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(visibleProducts.value.length / columns), minimumRows), 3)),
   }
 })
+const activeProductGridStyle = computed(() => ({ ...productGridStyle.value, ...frozenProductGridStyle.value }))
 
 let productsRequestID = 0
 
@@ -120,6 +123,7 @@ function openCheckout(product: ShopProduct): void {
   if (params.app_id) query.app_id = params.app_id
   if (productTypeFilter.value !== 'all') query.filter = productTypeFilter.value
   if (inlineCheckout.value) {
+    freezeProductGrid()
     router.push({ path: route.path, query }).catch(() => undefined)
     return
   }
@@ -130,16 +134,54 @@ function updateViewportWidth(): void {
   viewportWidth.value = window.innerWidth
 }
 
-onMounted(() => window.addEventListener('resize', updateViewportWidth))
+function freezeProductGrid(): void {
+  if (!inlineCheckout.value || productGridFrozen.value) return
+  const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')
+  const card = grid?.querySelector<HTMLElement>('[data-testid="shop-product-card"]')
+  if (!grid || !card) return
+
+  const gridStyle = getComputedStyle(grid)
+  const columns = gridStyle.gridTemplateColumns.split(' ').filter(Boolean).length
+  const rows = gridStyle.gridTemplateRows.split(' ').filter(Boolean).length
+  const cardRect = card.getBoundingClientRect()
+  if (columns === 0 || rows === 0 || cardRect.width === 0 || cardRect.height === 0) return
+
+  frozenProductGridStyle.value = {
+    '--shop-product-grid-frozen-columns': String(columns),
+    '--shop-product-grid-frozen-rows': String(rows),
+    '--shop-product-grid-frozen-card-width': `${cardRect.width}px`,
+    '--shop-product-grid-frozen-card-height': `${cardRect.height}px`,
+  }
+  productGridFrozen.value = true
+}
+
+function releaseProductGrid(): void {
+  productGridFrozen.value = false
+  frozenProductGridStyle.value = {}
+}
+
+onMounted(() => {
+  window.addEventListener('resize', updateViewportWidth)
+})
 onBeforeUnmount(() => window.removeEventListener('resize', updateViewportWidth))
 
-watch(inlineCheckoutOpen, open => {
-  if (open) compactProductGrid.value = true
-}, { immediate: true })
+function handleCheckoutAfterEnter(): void {
+  compactProductGrid.value = true
+  releaseProductGrid()
+}
 
 function handleCheckoutAfterLeave(): void {
   compactProductGrid.value = false
+  releaseProductGrid()
 }
+
+watch(inlineCheckoutOpen, (open, wasOpen) => {
+  if (!open && wasOpen) freezeProductGrid()
+})
+
+watch([hasProducts, inlineCheckoutOpen, compactProductGrid], ([productsReady, checkoutOpen, compact]) => {
+  if (productsReady && checkoutOpen && !compact) freezeProductGrid()
+}, { immediate: true, flush: 'post' })
 
 watch(shopParamsKey, () => {
   loadProducts().catch(() => undefined)
@@ -189,48 +231,50 @@ watch(() => readRouteValue(route.query.filter), value => {
             <div data-testid="shop-card-bottom-body" class="flex min-h-0 flex-1 items-center justify-center">
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
               <ListErrorState v-else-if="productsError" data-testid="shop-products-error" embedded title="商品列表暂时不可用" :message="productsError" @retry="loadProducts" />
-              <TransitionGroup v-else-if="hasProducts" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="productGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
-                <article
-                  v-for="product in visibleProducts"
-                  :key="product.id"
-                  data-testid="shop-product-card"
-                  :data-selected="product.id === selectedProductID || undefined"
-                  :aria-current="product.id === selectedProductID ? 'true' : undefined"
-                  class="group relative flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40"
-                >
-                  <div data-testid="shop-product-visual" :data-product-visual-theme="productVisualTheme(product).id" :style="productVisualStyle(product)" class="shop-product-visual relative flex w-[36%] shrink-0 items-center justify-center">
-                    <div class="absolute left-1/2 top-4 h-2 w-10 -translate-x-1/2 rounded-full bg-current opacity-25" aria-hidden="true" />
-                    <component :is="productVisualIcon(product.type)" class="h-14 w-14 opacity-80 sm:h-16 sm:w-16" aria-hidden="true" />
-                    <span class="absolute inset-x-2 bottom-3 truncate text-center text-[10px] font-semibold opacity-80">{{ productVisualTheme(product).label }}</span>
-                  </div>
-                  <div class="flex min-w-0 flex-1 flex-col justify-between p-3 sm:p-4">
-                    <div class="min-w-0">
-                      <h3 data-testid="shop-product-name" class="line-clamp-2 text-sm font-bold leading-5 text-foreground sm:text-base">{{ product.name }}</h3>
-                      <p class="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
+              <Transition v-else-if="hasProducts" name="shop-product-grid-reflow" mode="out-in">
+                <TransitionGroup :key="compactProductGrid ? 'inline' : 'full'" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="activeProductGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid, 'shop-products-grid--frozen': productGridFrozen }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <article
+                    v-for="product in visibleProducts"
+                    :key="product.id"
+                    data-testid="shop-product-card"
+                    :data-selected="product.id === selectedProductID || undefined"
+                    :aria-current="product.id === selectedProductID ? 'true' : undefined"
+                    class="group relative flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40"
+                  >
+                    <div data-testid="shop-product-visual" :data-product-visual-theme="productVisualTheme(product).id" :style="productVisualStyle(product)" class="shop-product-visual relative flex w-[36%] shrink-0 items-center justify-center">
+                      <div class="absolute left-1/2 top-4 h-2 w-10 -translate-x-1/2 rounded-full bg-current opacity-25" aria-hidden="true" />
+                      <component :is="productVisualIcon(product.type)" class="h-14 w-14 opacity-80 sm:h-16 sm:w-16" aria-hidden="true" />
+                      <span class="absolute inset-x-2 bottom-3 truncate text-center text-[10px] font-semibold opacity-80">{{ productVisualTheme(product).label }}</span>
                     </div>
-                    <div class="mt-3 min-w-0">
-                      <div class="flex min-w-0 items-baseline gap-2">
-                        <span data-testid="shop-product-price" class="truncate text-lg font-semibold tabular-nums text-primary">{{ formatMoney(product.price) }}</span>
-                        <span v-if="(product.original_price ?? 0) > product.price" class="truncate text-xs tabular-nums text-muted-foreground line-through">{{ formatMoney(product.original_price ?? 0) }}</span>
+                    <div class="flex min-w-0 flex-1 flex-col justify-between p-3 sm:p-4">
+                      <div class="min-w-0">
+                        <h3 data-testid="shop-product-name" class="line-clamp-2 text-sm font-bold leading-5 text-foreground sm:text-base">{{ product.name }}</h3>
+                        <p class="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
                       </div>
-                      <div class="mt-2 flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <span class="flex min-w-0 items-center gap-1 truncate"><ShoppingCart class="h-3 w-3 shrink-0" aria-hidden="true" />{{ product.sold ?? 0 }} 已售</span>
-                        <span class="shrink-0 truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}</span>
+                      <div class="mt-3 min-w-0">
+                        <div class="flex min-w-0 items-baseline gap-2">
+                          <span data-testid="shop-product-price" class="truncate text-lg font-semibold tabular-nums text-primary">{{ formatMoney(product.price) }}</span>
+                          <span v-if="(product.original_price ?? 0) > product.price" class="truncate text-xs tabular-nums text-muted-foreground line-through">{{ formatMoney(product.original_price ?? 0) }}</span>
+                        </div>
+                        <div class="mt-2 flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span class="flex min-w-0 items-center gap-1 truncate"><ShoppingCart class="h-3 w-3 shrink-0" aria-hidden="true" />{{ product.sold ?? 0 }} 已售</span>
+                          <span class="shrink-0 truncate">{{ product.type === 'unbind' ? `${product.unbind_quota || 0}次换绑` : product.is_permanent ? '永久' : product.is_unlimited_points ? '无上' : product.time_value ? formatTime(product.time_value, '-') : product.points_value ? `${product.points_value}点` : '暂无权益' }}</span>
+                        </div>
+                        <Button data-testid="shop-product-buy" class="mt-3 h-8 w-full text-xs" size="sm" :disabled="!isProductCheckoutAvailable(product)" @click="openCheckout(product)">
+                          <ShoppingCart class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                          {{ isProductCheckoutAvailable(product) ? '立即购买' : '暂未开放' }}
+                        </Button>
                       </div>
-                      <Button data-testid="shop-product-buy" class="mt-3 h-8 w-full text-xs" size="sm" :disabled="!isProductCheckoutAvailable(product)" @click="openCheckout(product)">
-                        <ShoppingCart class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                        {{ isProductCheckoutAvailable(product) ? '立即购买' : '暂未开放' }}
-                      </Button>
                     </div>
-                  </div>
-                  <div v-if="product.id === selectedProductID" data-testid="shop-product-current-overlay" class="pointer-events-none absolute inset-0 z-10 bg-background/55 backdrop-blur-[1px]" />
-                </article>
-              </TransitionGroup>
+                    <div v-if="product.id === selectedProductID" data-testid="shop-product-current-overlay" class="pointer-events-none absolute inset-0 z-10 bg-background/55 backdrop-blur-[1px]" />
+                  </article>
+                </TransitionGroup>
+              </Transition>
               <ListEmptyState v-else data-testid="shop-products-empty" :icon="ShoppingCart" message="暂无商品" compact />
             </div>
           </div>
         </div>
-        <Transition name="shop-checkout-slide" @after-leave="handleCheckoutAfterLeave">
+        <Transition appear name="shop-checkout-slide" @after-enter="handleCheckoutAfterEnter" @after-leave="handleCheckoutAfterLeave">
           <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" embedded :style="surfaceStyle" class="shop-inline-checkout" />
         </Transition>
       </div>
@@ -285,7 +329,9 @@ watch(() => readRouteValue(route.query.filter), value => {
 @media (prefers-reduced-motion: reduce) {
   .shop-checkout-slide-enter-active,
   .shop-checkout-slide-leave-active,
-  .shop-product-card-move {
+  .shop-product-card-move,
+  .shop-product-grid-reflow-enter-active,
+  .shop-product-grid-reflow-leave-active {
     transition: none;
   }
 }
@@ -303,6 +349,17 @@ watch(() => readRouteValue(route.query.filter), value => {
   will-change: transform;
 }
 
+.shop-product-grid-reflow-enter-active,
+.shop-product-grid-reflow-leave-active {
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.shop-product-grid-reflow-enter-from,
+.shop-product-grid-reflow-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 0.25rem, 0);
+}
+
 @media (max-width: 1278px) {
   .shop-inline-checkout { display: none; }
 }
@@ -315,6 +372,14 @@ watch(() => readRouteValue(route.query.filter), value => {
 }
 
 @media (min-width: 1279px) {
+  .shop-products-grid.shop-products-grid--frozen {
+    grid-template-columns: repeat(var(--shop-product-grid-frozen-columns), var(--shop-product-grid-frozen-card-width)) !important;
+    grid-template-rows: repeat(var(--shop-product-grid-frozen-rows), var(--shop-product-grid-frozen-card-height)) !important;
+    grid-auto-rows: var(--shop-product-grid-frozen-card-height) !important;
+    align-content: start !important;
+    justify-content: start !important;
+  }
+
   .shop-products-grid.shop-products-grid--inline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;

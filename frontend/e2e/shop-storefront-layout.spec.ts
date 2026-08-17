@@ -153,6 +153,9 @@ for (const viewport of viewports) {
       const initialInlineGridRight = usesInlineCheckout
         ? await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect().right ?? null)
         : null
+      const initialInlineProductCard = usesInlineCheckout
+        ? await page.getByTestId('shop-product-card').first().boundingBox()
+        : null
       await page.getByTestId('shop-product-buy').first().click()
       if (usesInlineCheckout) {
         await expect(page).toHaveURL(/\/shop\/layout-test\?product_id=/)
@@ -162,6 +165,12 @@ for (const viewport of viewports) {
         await expect(selectedProduct).toHaveCount(1)
         await expect(selectedProduct).toHaveAttribute('aria-current', 'true')
         await expect(selectedProduct.getByTestId('shop-product-current-overlay')).toBeVisible()
+        await expect.poll(() => productGrid.evaluate(element => element.classList.contains('shop-products-grid--frozen'))).toBe(true)
+        const frozenProductCard = await page.getByTestId('shop-product-card').first().boundingBox()
+        expect(initialInlineProductCard).not.toBeNull()
+        expect(frozenProductCard).not.toBeNull()
+        expect(Math.abs(frozenProductCard!.width - initialInlineProductCard!.width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(frozenProductCard!.height - initialInlineProductCard!.height)).toBeLessThanOrEqual(1)
       } else {
         await expect(page).toHaveURL(/\/shop\/checkout\?/)
         await expect(page.getByTestId('shop-checkout-page')).toBeVisible()
@@ -170,6 +179,9 @@ for (const viewport of viewports) {
       await expect(page.getByTestId('shop-checkout-form')).toBeVisible()
       await expect(page.locator('#shop-checkout-password-confirm')).toHaveCount(0)
       if (usesInlineCheckout) {
+        await expect.poll(() => {
+          return productGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)
+        }).toBe(2)
         await expect.poll(async () => {
           return page.evaluate(() => {
             const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
@@ -275,8 +287,15 @@ test('desktop checkout retracts before restoring the full product grid', async (
   const checkout = page.getByTestId('shop-checkout-card')
   await expect(checkout).toBeVisible()
   await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(2)
+  const compactProductCard = await grid.getByTestId('shop-product-card').first().boundingBox()
 
   await checkout.getByRole('button', { name: '返回商城' }).first().click()
+  await expect.poll(() => grid.evaluate(element => element.classList.contains('shop-products-grid--frozen'))).toBe(true)
+  const frozenProductCard = await grid.getByTestId('shop-product-card').first().boundingBox()
+  expect(compactProductCard).not.toBeNull()
+  expect(frozenProductCard).not.toBeNull()
+  expect(Math.abs(frozenProductCard!.width - compactProductCard!.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(frozenProductCard!.height - compactProductCard!.height)).toBeLessThanOrEqual(1)
   await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(2)
   await expect(checkout).toHaveCount(0, { timeout: 1500 })
   await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)).toBe(4)
