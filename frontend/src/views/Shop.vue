@@ -190,7 +190,14 @@ watch(() => readRouteValue(route.query.filter), value => {
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
               <ListErrorState v-else-if="productsError" data-testid="shop-products-error" embedded title="商品列表暂时不可用" :message="productsError" @retry="loadProducts" />
               <TransitionGroup v-else-if="hasProducts" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="productGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
-                <article v-for="product in visibleProducts" :key="product.id" data-testid="shop-product-card" class="group flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40">
+                <article
+                  v-for="product in visibleProducts"
+                  :key="product.id"
+                  data-testid="shop-product-card"
+                  :data-selected="product.id === selectedProductID || undefined"
+                  :aria-current="product.id === selectedProductID ? 'true' : undefined"
+                  class="group relative flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-background/40 shadow-sm transition-colors hover:border-primary/40"
+                >
                   <div data-testid="shop-product-visual" :data-product-visual-theme="productVisualTheme(product).id" :style="productVisualStyle(product)" class="shop-product-visual relative flex w-[36%] shrink-0 items-center justify-center">
                     <div class="absolute left-1/2 top-4 h-2 w-10 -translate-x-1/2 rounded-full bg-current opacity-25" aria-hidden="true" />
                     <component :is="productVisualIcon(product.type)" class="h-14 w-14 opacity-80 sm:h-16 sm:w-16" aria-hidden="true" />
@@ -216,6 +223,7 @@ watch(() => readRouteValue(route.query.filter), value => {
                       </Button>
                     </div>
                   </div>
+                  <div v-if="product.id === selectedProductID" data-testid="shop-product-current-overlay" class="pointer-events-none absolute inset-0 z-10 bg-background/55 backdrop-blur-[1px]" />
                 </article>
               </TransitionGroup>
               <ListEmptyState v-else data-testid="shop-products-empty" :icon="ShoppingCart" message="暂无商品" compact />
@@ -223,7 +231,7 @@ watch(() => readRouteValue(route.query.filter), value => {
           </div>
         </div>
         <Transition name="shop-checkout-slide" @after-leave="handleCheckoutAfterLeave">
-          <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" embedded class="shop-inline-checkout" />
+          <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" embedded :style="surfaceStyle" class="shop-inline-checkout" />
         </Transition>
       </div>
     </template>

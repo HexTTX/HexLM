@@ -183,7 +183,7 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 	routes := registeredRouteSet(router)
 	for _, route := range []string{
 		http.MethodGet + " /api/shop/products",
-		http.MethodGet + " /api/shop/channels",
+		http.MethodPost + " /api/shop/channels",
 		http.MethodGet + " /api/shop/promotions",
 		http.MethodPost + " /api/shop/orders",
 		http.MethodGet + " /api/shop/orders/:order_no",

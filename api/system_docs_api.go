@@ -594,7 +594,7 @@ var extendedResponseFieldDescriptions = map[string]string{
 
 // #nosec G101 -- static API documentation field labels only; no credential values are stored here.
 var commonResponseFieldDescriptions = map[string]string{
-	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": apiDocsOperationSuccessDescription, "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "display_amount_minor": "报价的整数最小货币单位金额", "quote_expires_at": "报价有效截止时间", "discount_rate": "优惠折扣比例", "has_discount": "是否应用优惠", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "promotion_id": "促销活动标识", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
+	"id": "记录唯一标识", "app_id": "所属应用标识", "user_id": "关联用户标识", "username": "用户名", "name": "名称", "title": "标题", "description": "说明内容", "content": "内容", "message": "处理结果说明", "code": "业务结果码", "status": "当前状态", "type": "类型", "created_at": "创建时间", "updated_at": "更新时间", "deleted_at": "删除时间", "published_at": "发布时间", "expires_at": "到期时间", "total": "记录总数", "items": "记录列表", "page": "当前页码", "page_size": "每页数量", "count": "数量", "enabled": "是否启用", "active": "是否启用", "available": "是否可用", "success": apiDocsOperationSuccessDescription, "reason": "原因代码", "error": "错误信息", "url": "访问地址", "download_url": "下载地址", "version": "版本号", "version_code": "版本代码", "file_size": "文件大小（字节）", "file_hash": "文件完整性校验值", "price": "价格", "amount": "金额", "total_amount": "总金额", "amount_minor": "最小货币单位金额", "total_amount_minor": "总金额的整数最小货币单位", "display_amount_minor": "报价的整数最小货币单位金额", "quote_expires_at": "报价有效截止时间", "quote_token": "短期优惠报价凭据", "discount_rate": "优惠折扣比例", "has_discount": "是否应用优惠", "currency": "货币代码", "payment_init_status": "支付初始化状态", "balance": "余额", "balance_time": apiDocsAvailableTimeBalanceDescription, "balance_points": apiDocsAvailablePointsBalanceDescription, "is_permanent": "是否拥有永久时长权益", "is_unlimited_points": apiDocsUnlimitedPointsEntitlementDescription, "phone": "手机号", "email": "邮箱地址", "ip": "IP 地址", "device_id": "设备标识", "device_info": "设备信息", "token": "会话令牌", "order_no": "订单号", "order_id": "订单标识", "product_id": "商品标识", "product_name": "商品名称", "promotion_id": "促销活动标识", "payment_method": "支付方式", "payment_no": "支付流水号", "image": "图片数据", "icon": "图标标识", "data": "接口业务数据", "challenge_id": "验证挑战标识", "checkout_pass": "下单放行凭证",
 }
 
 var responseFieldTokenLabels = map[string]string{
@@ -1157,9 +1157,9 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"products": "服务端已过滤未上架商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；库存状态仍以创建订单时服务端复验为准。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.max_quantity_per_order": "单笔订单可购买的最大整数数量；不建立或累计游客身份。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "products.promotion_id": "创建订单时原样提交，服务端会在锁定商品后重算。", "products.display_amount_minor": "创建订单时必须原样提交，服务端用它检测报价是否过期或变化。", "products.currency": "创建订单时由服务端固定，不接受客户端覆盖。", "products.quote_expires_at": "仅供展示；最终报价仍以服务端锁定事务为准。", "products.checkout_available": "为 false 时购买按钮必须禁用。", "products.checkout_unavailable_code": "仅用于稳定的 UI 提示，不可替代服务端校验。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前商品数量。", "checkout_available": "为 false 时商城只读，公开 POST 会被发布门拒绝。"},
 	},
 	"/api/shop/channels": {
-		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的商品 ID；服务端按该商品的当前报价筛选渠道。"},
+		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的商品 ID；服务端按该商品的当前报价筛选渠道。", "quantity": apiDocsShopQuantityDescription, "quote_token": "可选的短期优惠报价凭据；仅由 quote 接口返回，用于按服务端确认的折后金额筛选渠道。不得放入 URL 或持久化存储。"},
 		responseDescriptions: map[string]string{"channels": "当前可用支付渠道列表", "channels.code": "创建订单使用的支付渠道代码", "channels.fee_rate": "支付手续费率", "channels.min_amount": "单笔最小支付金额", "channels.max_amount": "单笔最大支付金额", "channels.daily_limit": "当日支付限额", "channels.health_status": "支付渠道健康状态", "channels.latency_ms": "最近支付通道延迟", "total": "可用支付渠道数量"},
-		responseHelp:         map[string]string{"channels": "服务端已按商品当前报价排除未启用、不健康、金额范围或当日额度不适用的渠道；创建订单时仍会事务内复验。", "channels.id": "创建订单时作为 payment_channel_id 提交。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "渠道类型代码，仅用于展示和诊断。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。"},
+		responseHelp:         map[string]string{"channels": "服务端已按商品当前报价排除未启用、不健康、金额范围或当日额度不适用的渠道；传入 quote_token 时只使用其绑定的金额，绝不接受优惠代码或客户端金额。创建订单时仍会事务内复验。", "channels.id": "创建订单时作为 payment_channel_id 提交。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "渠道类型代码，仅用于展示和诊断。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。"},
 	},
 	"/api/shop/promotions": {
 		parameterHelp:        map[string]string{"app_id": "填写商城所属应用 ID，仅返回当前时间有效且公开的促销活动。"},
@@ -1738,10 +1738,12 @@ func BuildApiDocs() gin.H {
 					schemaField("total", "number", true),
 					schemaField("checkout_available", "boolean", true),
 				}),
-				endpointWithSchema("GET", "/api/shop/channels", "获取商城支付渠道", "按指定商品的服务端报价获取可用且健康的支付渠道", false, []gin.H{
-					{"name": "shop_key", "type": "query", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "query", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
-					{"name": "product_id", "type": "query", "required": true, "desc": "用于计算服务端报价的商品 ID"},
+				endpointWithSchema("POST", "/api/shop/channels", "获取商城支付渠道", "按商品服务端报价或短期优惠报价凭据获取可用且健康的支付渠道", false, []gin.H{
+					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "product_id", "type": "string", "required": true, "desc": "用于计算服务端报价的商品 ID"},
+					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
+					{"name": "quote_token", "type": "string", "required": false, "desc": "quote 接口返回的短期优惠报价凭据；不得放入 URL"},
 				}, `{"channels":[{"id":"pay_001","name":"微信支付","code":"wxpay","icon":"wechat","fee_rate":"0.60%","min_amount":"0.01","max_amount":"5000.00","daily_limit":"50000.00","health_status":"healthy","latency_ms":35}],"total":1}`, []gin.H{
 					schemaField("channels", "array", true,
 						schemaField("id", "string", true),
@@ -1779,8 +1781,9 @@ func BuildApiDocs() gin.H {
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
 					{"name": "promotion_code", "type": "string", "required": true, "desc": "游客输入的优惠代码；不得写入 URL 或日志"},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
-				}, `{"promotion_id":"promo_001","display_amount_minor":2550,"currency":"CNY","quote_expires_at":"2026-05-01T00:00:00Z","price":25.5,"original_price":30,"has_discount":true,"discount_rate":0.15}`, []gin.H{
+				}, `{"promotion_id":"promo_001","quote_token":"opaque-short-lived-token","display_amount_minor":2550,"currency":"CNY","quote_expires_at":"2026-05-01T00:00:00Z","price":25.5,"original_price":30,"has_discount":true,"discount_rate":0.15}`, []gin.H{
 					schemaField("promotion_id", "string", true),
+					schemaField("quote_token", "string", true),
 					schemaField("display_amount_minor", "number", true),
 					schemaField("currency", "string", true),
 					schemaField("quote_expires_at", "string", true),

@@ -158,6 +158,10 @@ for (const viewport of viewports) {
         await expect(page).toHaveURL(/\/shop\/layout-test\?product_id=/)
         await expect(page.getByTestId('shop-checkout-card')).toBeVisible()
         await expect(page.getByTestId('shop-checkout-page')).toHaveCount(0)
+        const selectedProduct = page.locator('[data-testid="shop-product-card"][data-selected="true"]')
+        await expect(selectedProduct).toHaveCount(1)
+        await expect(selectedProduct).toHaveAttribute('aria-current', 'true')
+        await expect(selectedProduct.getByTestId('shop-product-current-overlay')).toBeVisible()
       } else {
         await expect(page).toHaveURL(/\/shop\/checkout\?/)
         await expect(page.getByTestId('shop-checkout-page')).toBeVisible()
@@ -181,12 +185,15 @@ for (const viewport of viewports) {
         const cardSurface = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] > div')
         const checkoutScroll = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] .custom-scrollbar')
         const gridElement = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')
+        const announcement = document.querySelector<HTMLElement>('[data-testid="shop-card-top"]')
         const grid = gridElement?.getBoundingClientRect()
         const top = document.querySelector<HTMLElement>('[data-testid="shop-card-top"]')?.getBoundingClientRect()
         const bottom = document.querySelector<HTMLElement>('[data-testid="shop-card-bottom"]')?.getBoundingClientRect()
         const announcementHeader = document.querySelector<HTMLElement>('[data-testid="shop-card-top-header"]')?.getBoundingClientRect()
         const checkoutHeader = document.querySelector<HTMLElement>('[data-testid="shop-checkout-header"]')?.getBoundingClientRect()
         const quantity = document.querySelector<HTMLElement>('#shop-checkout-quantity')!.getBoundingClientRect()
+        const paymentMethod = document.querySelector<HTMLElement>('#shop-checkout-channel-trigger')!.getBoundingClientRect()
+        const submit = document.querySelector<HTMLElement>('[data-testid="shop-checkout-submit"]')!.getBoundingClientRect()
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
@@ -197,6 +204,10 @@ for (const viewport of viewports) {
           cardWidth: card.width,
           cardHeight: card.height,
           cardShellBackground: cardShell ? getComputedStyle(cardShell).backgroundColor : null,
+          cardSurfaceBackground: cardSurface ? getComputedStyle(cardSurface).backgroundColor : null,
+          cardSurfaceBorder: cardSurface ? getComputedStyle(cardSurface).borderTopColor : null,
+          announcementBackground: announcement ? getComputedStyle(announcement).backgroundColor : null,
+          announcementBorder: announcement ? getComputedStyle(announcement).borderTopColor : null,
           cardBottomLeftRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomLeftRadius : null,
           cardBottomRightRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomRightRadius : null,
           scrollbarGutter: checkoutScroll ? getComputedStyle(checkoutScroll).scrollbarGutter : null,
@@ -208,6 +219,10 @@ for (const viewport of viewports) {
           announcementHeaderHeight: announcementHeader?.height ?? null,
           checkoutHeaderHeight: checkoutHeader?.height ?? null,
           quantityHeight: quantity.height,
+          paymentMethodY: paymentMethod.y,
+          paymentMethodHeight: paymentMethod.height,
+          submitY: submit.y,
+          submitHeight: submit.height,
         }
       })
       expect(checkoutGeometry.documentWidth).toBeLessThanOrEqual(checkoutGeometry.viewportWidth + (isWebkit ? 1 : 0))
@@ -227,9 +242,13 @@ for (const viewport of viewports) {
         expect(checkoutGeometry.cardWidth).toBeGreaterThan(300)
         expect(checkoutGeometry.checkoutHeaderHeight).toBe(checkoutGeometry.announcementHeaderHeight)
         expect(checkoutGeometry.cardShellBackground).not.toBe('rgba(0, 0, 0, 0)')
+        expect(checkoutGeometry.cardSurfaceBackground).toBe(checkoutGeometry.announcementBackground)
+        expect(checkoutGeometry.cardSurfaceBorder).toBe(checkoutGeometry.announcementBorder)
         expect(checkoutGeometry.cardBottomLeftRadius).not.toBe('0px')
         expect(checkoutGeometry.cardBottomRightRadius).not.toBe('0px')
         expect(checkoutGeometry.scrollbarGutter).toBe('stable both-edges')
+        expect(checkoutGeometry.submitY).toBe(checkoutGeometry.paymentMethodY)
+        expect(checkoutGeometry.submitHeight).toBe(checkoutGeometry.paymentMethodHeight)
         expect(await page.locator('[role="dialog"]').count()).toBe(0)
       } else {
         expect(checkoutGeometry.cardY).toBeLessThan(checkoutGeometry.formY + 1)

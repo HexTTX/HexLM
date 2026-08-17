@@ -102,9 +102,9 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	require.Equal(t, "product-visible", products[0].(map[string]any)["id"])
 	require.Equal(t, true, products[0].(map[string]any)["is_permanent"])
 
-	missingProductChannels := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001", nil, nil)
+	missingProductChannels := performJSONRequest(t, router, http.MethodPost, "/api/shop/channels", map[string]any{"shop_key": "shop-a001"}, nil)
 	require.Equal(t, http.StatusBadRequest, missingProductChannels.Code)
-	channelsResp := performJSONRequest(t, router, http.MethodGet, "/api/shop/channels?shop_key=shop-a001&product_id=product-visible", nil, nil)
+	channelsResp := performJSONRequest(t, router, http.MethodPost, "/api/shop/channels", map[string]any{"shop_key": "shop-a001", "product_id": "product-visible"}, nil)
 	require.Equal(t, http.StatusOK, channelsResp.Code)
 	channelsBody := decodeJSONBody(t, channelsResp)
 	channels := channelsBody["channels"].([]any)

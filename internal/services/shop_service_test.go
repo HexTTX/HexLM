@@ -105,6 +105,47 @@ func TestShopServiceQuoteGuestCheckoutWithPromotionCode(t *testing.T) {
 	require.ErrorIs(t, err, ErrShopPromotionCodeInvalid)
 }
 
+func TestShopServiceGuestCouponOrderRecomputesCodeQuoteForQuantity(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	app := &models.App{
+		AppID: "coupon-order-app", UserID: "coupon-order-owner", Name: "Coupon Order App",
+		Status: "active", MarketEnabled: true, LifecycleState: "active",
+	}
+	product := &models.Product{
+		ProductID: "coupon-order-product", AppID: app.AppID, Name: "Coupon Order Product",
+		Type: models.ProductTypeTime, TimeValue: 60, CardUsageType: models.CardUsageLogin,
+		Price: 100, Stock: 10, Status: models.ProductStatusActive, MaxQuantityPerOrder: 2,
+	}
+	channel := &models.PaymentChannel{
+		ID: "coupon-order-channel", UserID: app.UserID, Name: "Coupon Order Channel",
+		Code: "alipay", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: "healthy",
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID: "coupon-order-promotion", AppID: app.AppID, UserID: app.UserID, Name: "Coupon Order Promotion", Code: "ORDER20",
+		Type: models.PromotionTypeCoupon, DiscountType: "percent", DiscountValue: 20, ApplyToProducts: "all",
+		Status: models.PromotionStatusActive, StartAt: &start, EndAt: &end,
+	}).Error)
+
+	quote, err := service.QuoteGuestCheckoutWithCode(product, "ORDER20", now)
+	require.NoError(t, err)
+	quote, err = QuoteGuestCheckoutForQuantity(quote, 2)
+	require.NoError(t, err)
+	require.EqualValues(t, 16000, quote.AmountMinor)
+
+	order := &models.Order{
+		AppID: app.AppID, ProductID: product.ProductID, Quantity: 2,
+		PaymentMethod: channel.Code, Status: models.OrderStatusPending, Source: "shop",
+	}
+	require.NoError(t, service.createOrderAndReserveProductWithPromotion(order, quote.PromotionID, now, &quote, nil, channel))
+	require.EqualValues(t, 16000, order.TotalAmountMinor)
+}
+
 func TestShopServiceOrderDependencyQueries(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)

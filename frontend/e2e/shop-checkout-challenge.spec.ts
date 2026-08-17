@@ -16,8 +16,9 @@ const product = {
 
 type OrderHandler = (route: Route, payload: Record<string, unknown>, attempt: number) => Promise<void> | void
 type QuoteHandler = (route: Route, payload: Record<string, unknown>, attempt: number) => Promise<void> | void
+type ChannelHandler = (route: Route, payload: Record<string, unknown>, attempt: number) => Promise<void> | void
 type StorefrontOptions = {
-  channels?: (route: Route, attempt: number) => Promise<void> | void
+  channels?: ChannelHandler
   products?: (route: Route, attempt: number) => Promise<void> | void
   quote?: QuoteHandler
 }
@@ -53,9 +54,9 @@ async function mockStorefront(page: Page, onOrder: OrderHandler, options: Storef
       if (options.products) return options.products(route, productsAttempt)
       return route.fulfill({ json: { checkout_available: true, products: [product] } })
     }
-    if (path === '/api/shop/channels') {
+    if (path === '/api/shop/channels' && request.method() === 'POST') {
       channelsAttempt += 1
-      if (options.channels) return options.channels(route, channelsAttempt)
+      if (options.channels) return options.channels(route, request.postDataJSON() as Record<string, unknown>, channelsAttempt)
       return route.fulfill({ json: { channels: [{ id: 'channel-e2e', name: '测试渠道', code: 'alipay' }] } })
     }
     if (path === '/api/shop/quote' && request.method() === 'POST') {
@@ -155,7 +156,8 @@ test('uses the standalone checkout page below the wide desktop breakpoint', asyn
   await expect(page.getByTestId('shop-page')).toHaveCount(0)
 })
 
-test('applies a visitor coupon code and submits the discounted quote', async ({ page }) => {
+test('quotes a promotion only after explicit confirmation, then requires a second order confirmation', async ({ page }) => {
+	let quoteRequests = 0
   await mockStorefront(page, (route, payload, attempt) => {
     expect(attempt).toBe(1)
     expect(payload.promotion_code).toBe('WELCOME10')
@@ -163,6 +165,7 @@ test('applies a visitor coupon code and submits the discounted quote', async ({ 
     return fulfillOrder(route, 'ORDER-COUPON')
   }, {
     quote: (route, payload, attempt) => {
+		quoteRequests += 1
       expect(attempt).toBe(1)
       expect(payload).toEqual(expect.objectContaining({
         product_id: product.id,
@@ -172,6 +175,7 @@ test('applies a visitor coupon code and submits the discounted quote', async ({ 
       return route.fulfill({
         json: {
           promotion_id: 'promotion-e2e',
+			quote_token: 'quote-token-e2e',
           display_amount_minor: 1000,
           currency: 'CNY',
           price: 10,
@@ -181,27 +185,78 @@ test('applies a visitor coupon code and submits the discounted quote', async ({ 
         },
       })
     },
+		channels: (route, payload, attempt) => {
+			expect(route.request().method()).toBe('POST')
+			if (attempt === 1) return route.fulfill({ json: { channels: [{ id: 'channel-e2e', name: '测试渠道', code: 'alipay' }] } })
+			expect(payload).toEqual(expect.objectContaining({ product_id: product.id, quantity: 1, quote_token: 'quote-token-e2e' }))
+			expect(payload.promotion_code).toBeUndefined()
+			return route.fulfill({ json: { channels: [{ id: 'channel-e2e-discounted', name: '折后测试渠道', code: 'alipay' }] } })
+		},
   })
   await page.goto('/shop/e2e-key')
   await fillCheckout(page, '1')
-  await page.locator('#shop-checkout-promotion-code').fill('WELCOME10')
-  await page.getByRole('button', { name: '应用' }).click()
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
+  const promotionInput = page.locator('#shop-checkout-promotion-code')
+  await promotionInput.fill('WELCOME10')
+  await promotionInput.press('Enter')
+  expect(quoteRequests).toBe(0)
+  await expect(page.getByRole('button', { name: '应用' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '清除优惠代码' })).toHaveCount(0)
+	await expect(page.getByTestId('shop-checkout-submit')).toContainText('确认优惠并继续')
   expect(page.url()).not.toContain('WELCOME10')
   const persistedValues = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage)].join('\n'))
   expect(persistedValues).not.toContain('WELCOME10')
   await page.getByTestId('shop-checkout-submit').click()
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
+  await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
+  await expect(page.locator('[aria-label="正在校验优惠代码"]')).toHaveCount(0)
+  expect(quoteRequests).toBe(1)
+	await expect(page.getByTestId('shop-checkout-submit')).toContainText('提交订单')
+  await page.getByTestId('shop-checkout-submit').click()
   await expect(page).toHaveURL('/shop/e2e-key/orders/ORDER-COUPON')
 })
 
+test('shows a stable progress line while the explicit promotion quote is pending', async ({ page }) => {
+  let resolveQuote: (() => void) | undefined
+  let startQuote: (() => void) | undefined
+  const quoteStarted = new Promise<void>(resolve => { startQuote = resolve })
+  const quote = new Promise<void>(resolve => { resolveQuote = resolve })
+
+  await mockStorefront(page, () => {
+    throw new Error('this checkout must not create an order')
+  }, {
+    quote: async route => {
+      startQuote?.()
+      await quote
+      return route.fulfill({ json: {
+        promotion_id: 'promotion-e2e',
+        quote_token: 'quote-token-e2e',
+        display_amount_minor: 1000,
+        currency: 'CNY',
+        price: 10,
+        original_price: 12.5,
+        has_discount: true,
+        discount_rate: 0.2,
+      } })
+		},
+  })
+  await page.goto('/shop/e2e-key')
+  await fillCheckout(page, '1')
+  await page.locator('#shop-checkout-promotion-code').fill('WELCOME10')
+  await page.getByTestId('shop-checkout-submit').click()
+  await quoteStarted
+  await expect(page.locator('.shop-promotion-progress--pending')).toBeVisible()
+  await expect(page.getByTestId('shop-checkout-submit')).toBeDisabled()
+  await expect(page.locator('[aria-label="正在校验优惠代码"]')).toHaveCount(0)
+  resolveQuote?.()
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
+  await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
+})
+
 for (const scenario of [
-  { name: 'invalid', code: 'NOPE', responseCode: 'promotion_code_invalid', status: 400 },
-  { name: 'expired', code: 'EXPIRED', responseCode: 'promotion_expired', status: 400 },
-  { name: 'below the minimum spend', code: 'MINIMUM', responseCode: 'promotion_not_applicable', status: 400 },
-  { name: 'not applicable to this product', code: 'OTHER', responseCode: 'promotion_not_applicable', status: 400 },
-  { name: 'over its usage limit', code: 'USED-UP', responseCode: 'promotion_usage_limit', status: 409 },
+  { name: 'invalid', code: 'NOPE', responseCode: 'promotion_quote_rejected', status: 400 },
+  { name: 'rate limited', code: 'TOO-MANY', responseCode: 'promotion_quote_rate_limited', status: 429 },
 ] as const) {
-  test(`rejects a ${scenario.name} coupon code without changing the quote`, async ({ page }) => {
+  test(`keeps the base amount and shows a red line when a ${scenario.name} promotion quote is rejected`, async ({ page }) => {
     await mockStorefront(page, () => {
       throw new Error('an invalid coupon must not create an order')
     }, {
@@ -213,40 +268,19 @@ for (const scenario of [
     await page.goto('/shop/e2e-key')
     await fillCheckout(page, '1')
     await page.locator('#shop-checkout-promotion-code').fill(scenario.code)
-    await page.getByRole('button', { name: '应用' }).click()
-    await expect(page.getByTestId('shop-checkout-promotion-error')).toContainText('优惠代码无效或暂不可用')
+    const promotionError = page.getByTestId('shop-checkout-promotion-error')
+    const promotionInput = page.locator('#shop-checkout-promotion-code')
+    await expect(promotionError).toHaveCount(0)
+    await page.getByTestId('shop-checkout-submit').click()
+    await expect(promotionError).toContainText('优惠代码无效或暂不可用')
+    const [errorBox, inputBox] = await Promise.all([promotionError.boundingBox(), promotionInput.boundingBox()])
+    if (!errorBox || !inputBox) throw new Error('expected promotion error and input bounds')
+    expect(errorBox.x + errorBox.width).toBeCloseTo(inputBox.x + inputBox.width, 1)
+    expect(errorBox.y + errorBox.height).toBeLessThanOrEqual(inputBox.y)
     await expect(page.getByTestId('shop-checkout-total')).toContainText('¥12.50')
+    await expect(page.locator('.shop-promotion-progress--invalid')).toBeVisible()
   })
 }
-
-test('refreshes a discounted quote when the server reports a changed price', async ({ page }) => {
-  await mockStorefront(page, (route, payload, attempt) => {
-    expect(attempt).toBe(1)
-    expect(payload.promotion_code).toBe('WELCOME10')
-    return route.fulfill({ status: 409, json: { code: 'price_changed', display_amount_minor: 1250, currency: 'CNY' } })
-  }, {
-    quote: route => route.fulfill({
-      json: {
-        promotion_id: 'promotion-e2e',
-        display_amount_minor: 1000,
-        currency: 'CNY',
-        price: 10,
-        original_price: 12.5,
-        has_discount: true,
-        discount_rate: 0.2,
-      },
-    }),
-  })
-  await page.goto('/shop/e2e-key')
-  await fillCheckout(page, '1')
-  await page.locator('#shop-checkout-promotion-code').fill('WELCOME10')
-  await page.getByRole('button', { name: '应用' }).click()
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
-  await page.getByTestId('shop-checkout-submit').click()
-  await expect(page.getByTestId('shop-checkout-error')).toContainText('商品价格已变化，已刷新最新报价')
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥12.50')
-  await expect(page.locator('#shop-checkout-promotion-code')).toHaveValue('')
-})
 
 test('updates the inline checkout card when a different product is selected', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
@@ -343,7 +377,7 @@ test('keeps the visitor on the checkout page when channels are unavailable', asy
   })
   await page.goto('/shop/e2e-key')
   await page.getByTestId('shop-product-buy').click()
-  await expect(page.getByTestId('shop-checkout-channels-error')).toContainText('收款渠道暂时不可用')
+  await expect(page.getByTestId('shop-checkout-channels-error')).toContainText('支付方式暂时不可用')
   await page.locator('#shop-checkout-email').fill('buyer@example.test')
   await expect(page.locator('#shop-checkout-email')).toHaveValue('buyer@example.test')
   if (await isInlineCheckout(page)) {

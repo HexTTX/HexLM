@@ -706,6 +706,13 @@ func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order,
 	}
 	if expectedQuote != nil {
 		actualQuote, err := quoteGuestCheckout(tx, product, now)
+		if expectedQuote.PromotionCode != "" {
+			actualQuote, err = quoteGuestCheckoutWithCode(tx, product, expectedQuote.PromotionCode, now)
+		}
+		if err != nil {
+			return nil, models.Product{}, models.Promotion{}, err
+		}
+		actualQuote, err = QuoteGuestCheckoutForQuantity(actualQuote, normalizeOrderQuantity(order.Quantity))
 		if err != nil {
 			return nil, models.Product{}, models.Promotion{}, err
 		}

@@ -26,13 +26,14 @@ import (
 
 func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	oldDB, oldConfig, oldGate, oldOrderNoGenerator, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, generateShopCheckoutOrderNo, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter
+	oldDB, oldConfig, oldGate, oldOrderNoGenerator, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter, oldQuoteLimiter := core.DB, config.ConfigData, guestCardCheckoutV1Enabled, generateShopCheckoutOrderNo, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter, shopPromotionQuoteRateLimiter
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	guestCardCheckoutV1Enabled = false
 	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 	shopRecoveryRateLimiter = kit.NewDisabledRateLimiter()
+	shopPromotionQuoteRateLimiter = kit.NewDisabledRateLimiter()
 	t.Setenv("HEXLM_MASTER_SALT", base64.StdEncoding.EncodeToString([]byte("shop-checkout-security-test-salt")))
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
@@ -50,6 +51,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 		kit.GlobalRateLimiter = oldLimiter
 		shopCheckoutRateLimiter = oldCheckoutLimiter
 		shopRecoveryRateLimiter = oldRecoveryLimiter
+		shopPromotionQuoteRateLimiter = oldQuoteLimiter
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
 		}

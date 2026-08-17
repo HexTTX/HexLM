@@ -31,9 +31,9 @@ function returnToShop(): void {
         <span>返回商城</span>
       </Button>
     </template>
-    <template #default>
+    <template #default="{ surfaceStyle }">
       <div class="mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col">
-        <ShopCheckoutCard />
+        <ShopCheckoutCard :style="surfaceStyle" />
       </div>
     </template>
   </ShopShell>
