@@ -65,6 +65,7 @@ const inlineCheckoutOpen = computed(() => inlineCheckout.value && selectedProduc
 const compactProductGrid = ref(false)
 const productGridFrozen = ref(false)
 const frozenProductGridStyle = ref<Record<string, string>>({})
+const inlineProductCardHeight = ref('')
 const visibleProducts = computed(() => {
   if (productTypeFilter.value === 'all') return products.value
   return products.value.filter(product => (product.type || 'combo') === productTypeFilter.value)
@@ -77,7 +78,11 @@ const productGridStyle = computed(() => {
     '--shop-product-grid-rows': String(Math.min(Math.max(Math.ceil(visibleProducts.value.length / columns), minimumRows), 3)),
   }
 })
-const activeProductGridStyle = computed(() => ({ ...productGridStyle.value, ...frozenProductGridStyle.value }))
+const activeProductGridStyle = computed(() => ({
+  ...productGridStyle.value,
+  ...(inlineProductCardHeight.value ? { '--shop-product-grid-inline-card-height': inlineProductCardHeight.value } : {}),
+  ...frozenProductGridStyle.value,
+}))
 
 let productsRequestID = 0
 
@@ -152,12 +157,14 @@ function freezeProductGrid(): void {
     '--shop-product-grid-frozen-card-width': `${cardRect.width}px`,
     '--shop-product-grid-frozen-card-height': `${cardRect.height}px`,
   }
+  inlineProductCardHeight.value = `${cardRect.height}px`
   productGridFrozen.value = true
 }
 
 function releaseProductGrid(): void {
   productGridFrozen.value = false
   frozenProductGridStyle.value = {}
+  if (!compactProductGrid.value) inlineProductCardHeight.value = ''
 }
 
 onMounted(() => {
@@ -290,7 +297,8 @@ watch(() => readRouteValue(route.query.filter), value => {
 }
 
 .shop-inline-checkout {
-  flex: 0 0 min(40%, 520px);
+  /* Keep two checkout-mode product columns the same width as four storefront columns. */
+  flex: 0 0 calc(50% - 1.375rem);
   min-width: 360px;
   min-height: 0;
   overflow: hidden;
@@ -383,7 +391,7 @@ watch(() => readRouteValue(route.query.filter), value => {
   .shop-products-grid.shop-products-grid--inline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: none;
-    grid-auto-rows: minmax(10rem, max-content);
+    grid-auto-rows: var(--shop-product-grid-inline-card-height, minmax(10rem, max-content));
     align-content: start;
   }
 }

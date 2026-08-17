@@ -165,12 +165,6 @@ for (const viewport of viewports) {
         await expect(selectedProduct).toHaveCount(1)
         await expect(selectedProduct).toHaveAttribute('aria-current', 'true')
         await expect(selectedProduct.getByTestId('shop-product-current-overlay')).toBeVisible()
-        await expect.poll(() => productGrid.evaluate(element => element.classList.contains('shop-products-grid--frozen'))).toBe(true)
-        const frozenProductCard = await page.getByTestId('shop-product-card').first().boundingBox()
-        expect(initialInlineProductCard).not.toBeNull()
-        expect(frozenProductCard).not.toBeNull()
-        expect(Math.abs(frozenProductCard!.width - initialInlineProductCard!.width)).toBeLessThanOrEqual(1)
-        expect(Math.abs(frozenProductCard!.height - initialInlineProductCard!.height)).toBeLessThanOrEqual(1)
       } else {
         await expect(page).toHaveURL(/\/shop\/checkout\?/)
         await expect(page.getByTestId('shop-checkout-page')).toBeVisible()
@@ -182,6 +176,11 @@ for (const viewport of viewports) {
         await expect.poll(() => {
           return productGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)
         }).toBe(2)
+        const settledInlineProductCard = await page.getByTestId('shop-product-card').first().boundingBox()
+        expect(initialInlineProductCard).not.toBeNull()
+        expect(settledInlineProductCard).not.toBeNull()
+        expect(Math.abs(settledInlineProductCard!.width - initialInlineProductCard!.width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(settledInlineProductCard!.height - initialInlineProductCard!.height)).toBeLessThanOrEqual(1)
         await expect.poll(async () => {
           return page.evaluate(() => {
             const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
