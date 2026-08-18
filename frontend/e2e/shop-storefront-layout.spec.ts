@@ -381,6 +381,63 @@ test('zoomed narrow checkout keeps the cart and purchase controls in two columns
   expect(summaryGeometry.quantityLeft).toBeGreaterThanOrEqual(summaryGeometry.cartRight - 1)
 })
 
+test('narrow mobile checkout separates its summary and keeps controls in bounds', async ({ page }, testInfo) => {
+  const isWebkit = testInfo.project.name === 'webkit'
+  const viewportScale = isWebkit ? 1.25 : 1
+  await page.setViewportSize({ width: Math.round(279 * viewportScale), height: Math.round(603 * viewportScale) })
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
+  })
+  await mockShopApis(page)
+  await page.goto('/shop/layout-test', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('shop-product-buy').first()).toBeVisible()
+  await page.getByTestId('shop-product-buy').first().click()
+  await expect(page).toHaveURL(/\/shop\/checkout\?/)
+  await expect(page.getByTestId('shop-checkout-form')).toBeVisible()
+
+  const geometry = await page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector<HTMLElement>(selector)!.getBoundingClientRect()
+    const card = rect('[data-testid="shop-checkout-card"]')
+    const total = rect('.shop-checkout-total-field')
+    const cart = rect('[data-testid="shop-checkout-cart-stage"]')
+    const cartIllustration = rect('[data-testid="shop-checkout-cart-illustration"]')
+    const quantity = document.querySelector<HTMLElement>('.shop-checkout-summary-content')!.children[1].getBoundingClientRect()
+    const channel = rect('#shop-checkout-channel-trigger')
+    const submit = rect('[data-testid="shop-checkout-submit"]')
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      cardLeft: card.left,
+      cardRight: card.right,
+      cartRight: cart.right,
+      cartIllustrationRight: cartIllustration.right,
+      totalLeft: total.left,
+      totalBottom: total.bottom,
+      quantityTop: quantity.top,
+      channelLeft: channel.left,
+      channelRight: channel.right,
+      channelBottom: channel.bottom,
+      submitLeft: submit.left,
+      submitRight: submit.right,
+      submitTop: submit.top,
+    }
+  })
+
+  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + (isWebkit ? 1 : 0))
+  expect(geometry.cardLeft).toBeGreaterThanOrEqual(0)
+  expect(geometry.cardRight).toBeLessThanOrEqual(geometry.viewportWidth)
+  expect(geometry.totalLeft).toBeGreaterThanOrEqual(geometry.cartRight)
+  expect(geometry.totalLeft).toBeGreaterThanOrEqual(geometry.cartIllustrationRight)
+  expect(geometry.quantityTop).toBeGreaterThanOrEqual(geometry.totalBottom)
+  expect(geometry.channelLeft).toBeGreaterThanOrEqual(geometry.cardLeft)
+  expect(geometry.channelRight).toBeLessThanOrEqual(geometry.cardRight)
+  expect(geometry.submitLeft).toBeGreaterThanOrEqual(geometry.cardLeft)
+  expect(geometry.submitRight).toBeLessThanOrEqual(geometry.cardRight)
+  expect(geometry.submitTop).toBeGreaterThanOrEqual(geometry.channelBottom + 8)
+  await page.screenshot({ path: testInfo.outputPath('narrow-mobile-checkout.png'), fullPage: true })
+})
+
 test('desktop checkout retracts before restoring the full product grid', async ({ page }, testInfo) => {
   const viewportScale = testInfo.project.name === 'webkit' ? 1.25 : 1
   await page.setViewportSize({ width: Math.round(1440 * viewportScale), height: Math.round(900 * viewportScale) })

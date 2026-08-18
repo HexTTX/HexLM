@@ -26,9 +26,9 @@ function returnToShop(): void {
     @brand-click="returnToShop"
   >
     <template #header-actions>
-      <Button variant="ghost" size="sm" class="h-9 gap-1.5 px-2" @click="returnToShop">
+      <Button variant="ghost" size="sm" class="h-9 gap-1.5 px-2 max-[359px]:w-9 max-[359px]:px-0" @click="returnToShop">
         <ArrowLeft class="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>返回商城</span>
+        <span class="max-[359px]:sr-only">返回商城</span>
       </Button>
     </template>
     <template #default="{ surfaceStyle }">

@@ -70,7 +70,7 @@ function closeCard(): void {
         </TooltipButton>
       </header>
 
-      <div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+      <div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
         <ListLoadingState v-if="loadingProduct && !product" data-testid="shop-checkout-loading" class="min-h-[220px]" />
 
         <div v-else-if="!product" class="flex min-h-[220px] flex-col items-center justify-center text-center">
@@ -108,7 +108,7 @@ function closeCard(): void {
                   <Label for="shop-checkout-quantity" class="shrink-0 text-sm font-medium">购买数量</Label>
                   <span class="text-[11px] text-muted-foreground">最多 {{ maxQuantity }} 件</span>
                 </div>
-                <div class="mt-2 grid grid-cols-[36px_minmax(72px,1fr)_36px] gap-1.5">
+                <div class="shop-checkout-quantity-controls mt-2 grid grid-cols-[36px_minmax(72px,1fr)_36px] gap-1.5">
                   <TooltipButton label="减少数量" variant="outline" size="icon" class="h-9 w-9" type="button" :disabled="quantity <= 1" @click="setQuantity(quantity - 1)"><Minus class="h-3.5 w-3.5" /></TooltipButton>
                   <Input id="shop-checkout-quantity" v-model.number="quantity" type="number" min="1" :max="maxQuantity" step="1" class="h-9 text-center tabular-nums" @change="refreshChannelsForQuantity" />
                   <TooltipButton label="增加数量" variant="outline" size="icon" class="h-9 w-9" type="button" :disabled="quantity >= maxQuantity" @click="setQuantity(quantity + 1)"><Plus class="h-3.5 w-3.5" /></TooltipButton>
@@ -153,7 +153,7 @@ function closeCard(): void {
               <Label for="shop-checkout-channel">支付方式</Label>
               <Button v-if="channelsError" type="button" variant="ghost" size="sm" class="h-7 px-1.5 text-xs" :disabled="loadingChannels" @click="refreshChannelsForQuantity">重试</Button>
             </div>
-            <div class="mt-2 flex min-w-0 items-stretch gap-2">
+            <div class="shop-checkout-payment-actions mt-2 flex min-w-0 items-stretch gap-2">
               <div class="min-w-0 flex-1">
                 <Select id="shop-checkout-channel" v-model="channelID" :disabled="loadingChannels || channels.length === 0">
                   <SelectTrigger id="shop-checkout-channel-trigger" class="h-10 w-full"><SelectValue :placeholder="loadingChannels ? '正在加载支付方式...' : '请选择支付方式'" /></SelectTrigger>
@@ -363,28 +363,92 @@ function closeCard(): void {
 }
 
 @media (max-width: 479px) {
-  .shop-checkout-total-row { grid-template-columns: minmax(0, 1fr); }
-  .shop-checkout-total-field { grid-column: 1; }
+  .shop-checkout-summary {
+    display: grid;
+    grid-template-columns: clamp(5rem, 28vw, 7rem) minmax(0, 1fr);
+    column-gap: 0.5rem;
+    row-gap: 0.5rem;
+  }
 
-  .shop-checkout-product-overview { gap: 0.5rem; }
+  .shop-checkout-total-row {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 2.25rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shop-checkout-total-field {
+    grid-column: 1;
+    transform: none;
+  }
+
+  .shop-checkout-summary-content {
+    display: contents;
+  }
+
+  .shop-checkout-product-overview {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  .shop-checkout-summary-content > :last-child {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .shop-checkout-summary-content > :last-child > .flex.items-center.justify-between {
+    align-items: center;
+    flex-direction: row;
+    gap: 0.25rem;
+  }
 
   .shop-checkout-cart-stage {
-    width: 8rem;
-    height: 6.25rem;
+    margin-top: 0;
+    width: clamp(5rem, 28vw, 7rem);
+    height: clamp(4rem, 20vw, 5.75rem);
   }
 
   .shop-checkout-cart-product {
-    top: 0.75rem;
-    left: 2.875rem;
-    width: 5rem;
-    height: 3.75rem;
+    top: clamp(0.5rem, 2.5vw, 0.75rem);
+    left: clamp(1.5rem, 8vw, 2.25rem);
+    width: clamp(3.25rem, 17.5vw, 4.5rem);
+    height: clamp(2.5rem, 13vw, 3.5rem);
     gap: 0.375rem;
     padding: 0.5rem;
   }
 
   .shop-checkout-cart-illustration {
-    width: 8.5rem;
-    right: -0.25rem;
+    width: clamp(5rem, 28vw, 7rem);
+    right: 0;
+  }
+
+  .shop-checkout-payment-actions {
+    flex-direction: column;
+  }
+
+  .shop-checkout-payment-actions > .flex-1,
+  .shop-checkout-payment-actions > button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 359px) {
+  .shop-checkout-quantity-controls {
+    grid-template-columns: 1.75rem minmax(2rem, 1fr) 1.75rem;
+    gap: 0.25rem;
+  }
+
+  .shop-checkout-quantity-controls > button {
+    width: 1.75rem;
+    height: 2rem;
+  }
+
+  .shop-checkout-quantity-controls > input {
+    height: 2rem;
   }
 }
 </style>
