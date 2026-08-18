@@ -339,7 +339,7 @@ onMounted(async () => {
     <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !hasActiveApp }">
       <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <label for="script-error-search" class="sr-only">搜索脚本错误日志</label>
-        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input id="script-error-search" v-model="searchQuery" aria-label="搜索脚本错误日志" placeholder="搜索错误信息、文件名、用户名或设备ID..." class="app-control-panel h-9 pl-9" :disabled="!hasActiveApp" />
       </div>
       <label for="script-error-module" class="sr-only">按模块筛选</label>

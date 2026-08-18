@@ -248,6 +248,11 @@ describe('MainLayout', () => {
     expect(wrapper.get('[data-app-select-shell] label').attributes('id')).toBe('app-selector-label')
     expect(wrapper.get('[data-app-select-shell] button').attributes('id')).toBe('app-selector')
     expect(wrapper.get('[data-app-select-shell] button').attributes('aria-labelledby')).toBe('app-selector-label')
+    expect(wrapper.get('[data-app-select-shell] button').classes()).toEqual(expect.arrayContaining([
+      'app-control-panel',
+      'h-8',
+      'text-xs',
+    ]))
     expect(wrapper.get('#app-filter-actions').classes()).toEqual(expect.arrayContaining([
       'empty:hidden',
       'shrink-0',

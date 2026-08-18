@@ -492,7 +492,7 @@ onUnmounted(() => {
         >
             <div data-testid="compensation-search-field" class="relative min-w-0 flex-1 sm:flex-1">
                 <label for="compensation-search" class="sr-only">搜索补偿记录</label>
-                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input id="compensation-search" aria-label="搜索补偿记录" v-model="searchQuery" placeholder="搜索用户..." class="app-control-panel h-9 pl-9" :disabled="!appStore.currentAppId" />
             </div>
             <div data-testid="compensation-status-filters" class="flex w-auto shrink-0 items-center gap-2 sm:w-auto sm:gap-2 sm:overflow-visible [&::-webkit-scrollbar]:hidden">

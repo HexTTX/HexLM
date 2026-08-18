@@ -324,7 +324,7 @@ function toggleManageMode() {
         <div data-testid="user-search-filter-row" class="flex w-full min-w-0 items-center gap-2 sm:min-w-[220px] sm:flex-1">
             <div class="relative min-w-0 flex-1">
                 <Label for="user-search" class="sr-only">搜索用户</Label>
-                <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                     id="user-search"
                     data-testid="user-search-field"

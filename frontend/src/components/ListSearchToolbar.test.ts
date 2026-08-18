@@ -19,6 +19,11 @@ describe('ListSearchToolbar', () => {
     expect(input.attributes('placeholder')).toBe('输入用户名')
     expect((input.element as HTMLInputElement).value).toBe('初始关键词')
     expect(input.classes()).toContain('app-control-panel')
+    // Icon must sit above the frosted input surface, not under backdrop-filter.
+    expect(wrapper.get('svg').classes()).toEqual(expect.arrayContaining([
+      'pointer-events-none',
+      'z-10',
+    ]))
 
     await input.setValue('新关键词')
 

@@ -36,7 +36,7 @@
     <div class="flex flex-wrap items-stretch gap-2 sm:items-center" :class="{ 'opacity-50 pointer-events-none': !appStore.currentAppId }">
       <div class="relative min-w-0 flex-1 sm:min-w-[220px] sm:flex-1">
         <label for="sales-search" class="sr-only">搜索销售记录</label>
-        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           id="sales-search"
           aria-label="搜索销售记录"

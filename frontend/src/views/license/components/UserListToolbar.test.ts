@@ -139,6 +139,13 @@ describe("UserListToolbar", () => {
 		expect(wrapper.get("#user-search").classes()).toContain(
 			"app-control-panel",
 		);
+		// Search icon must paint above the frosted input, not under backdrop-filter.
+		const searchIcon = wrapper.get(
+			'[data-testid="user-search-filter-row"] svg',
+		);
+		expect(searchIcon.classes()).toEqual(
+			expect.arrayContaining(["pointer-events-none", "z-10"]),
+		);
 		const statusFilter = wrapper.get(
 			'[data-testid="user-status-filter-select"]',
 		);

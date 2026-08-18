@@ -402,8 +402,8 @@ const breadcrumbChain = computed(() => {
                       :model-value="appStore.currentAppId || ''"
                       @update:model-value="(v) => appStore.setCurrentApp(v ? String(v) : null)"
                     >
-                      <SelectTrigger id="app-selector" aria-labelledby="app-selector-label" class="h-8 w-full min-w-0 text-xs xl:w-36">
-                        <Package class="w-3.5 h-3.5 mr-2 text-muted-foreground" />
+                      <SelectTrigger id="app-selector" aria-labelledby="app-selector-label" class="app-control-panel h-8 w-full min-w-0 text-xs xl:w-36">
+                        <Package class="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
                         <SelectValue placeholder="选择应用" />
                       </SelectTrigger>
                       <SelectContent>
