@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 test.describe('shop order query recovery', () => {
   for (const viewport of [
     { name: 'desktop', width: 1280, height: 800 },
+    { name: 'wide desktop', width: 1440, height: 900 },
     { name: 'mobile', width: 390, height: 844 },
   ]) {
     test(`${viewport.name} opens query and recovery on a dedicated page`, async ({ page }) => {
@@ -30,23 +31,31 @@ test.describe('shop order query recovery', () => {
       const queryPage = page.getByTestId('shop-order-query-page')
       await expect(queryPage).toBeVisible()
       await expect(page.getByTestId('shop-order-query-authorize-form')).toBeVisible()
-      if (viewport.name === 'desktop') {
+      await expect(page.getByTestId('shop-order-query-notice')).toContainText('注意：最多只能查询近5笔订单。')
+      await expect(page.getByTestId('shop-order-query-tab-order')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByTestId('shop-order-query-tab-email')).toHaveAttribute('aria-selected', 'false')
+      await expect(page.getByTestId('shop-order-query-tab-cache')).toHaveAttribute('aria-selected', 'false')
+      await expect(page.getByText('使用订单号和查询密码查看订单状态与已发放的卡密。', { exact: true })).toHaveCount(0)
+      if (viewport.name !== 'mobile') {
         const geometry = await page.evaluate(() => {
           const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!
           const card = document.querySelector<HTMLElement>('[data-testid="shop-order-query-card"]')!
           const contentRect = content.getBoundingClientRect()
           const cardRect = card.getBoundingClientRect()
+          const noticeRect = document.querySelector<HTMLElement>('[data-testid="shop-order-query-notice"]')!.getBoundingClientRect()
+          const storefrontOuterWidth = Math.min(window.innerWidth, 1320)
           return {
-            leftOffset: cardRect.left - contentRect.left,
-            rightOffset: contentRect.right - cardRect.right,
-            topOffset: cardRect.top - contentRect.top,
+            width: cardRect.width,
+            expectedWidth: storefrontOuterWidth - 32,
+            noticeGap: cardRect.top - noticeRect.bottom,
             bottomOffset: contentRect.bottom - cardRect.bottom,
+            contentTopOffset: noticeRect.top - contentRect.top,
           }
         })
 
-        expect(geometry.leftOffset).toBe(16)
-        expect(geometry.rightOffset).toBe(16)
-        expect(geometry.topOffset).toBe(16)
+        expect(geometry.width).toBe(geometry.expectedWidth)
+        expect(geometry.contentTopOffset).toBe(16)
+        expect(geometry.noticeGap).toBe(16)
         expect(geometry.bottomOffset).toBe(16)
       }
       await queryPage.getByTestId('shop-order-forgot-password').click()
