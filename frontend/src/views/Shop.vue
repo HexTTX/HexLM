@@ -10,9 +10,10 @@ import ListLoadingState from '@/components/ListLoadingState.vue'
 import ShopShell from '@/components/shop/ShopShell.vue'
 import ShopCheckoutCard from './ShopCheckoutCard.vue'
 import { productVisualIcon, productVisualStyle, productVisualTheme } from '@/components/shop/shopProductVisuals'
+import { shopPromotionDescription, shopPromotionPresentation } from '@/components/shop/shopPromotionPresentation'
 import { publicApi } from '@/lib/axios'
 import { formatMoney, formatTime } from '@/utils/formatters'
-import type { ShopParams, ShopProduct, ShopProductsResponse } from '@/types'
+import type { ShopParams, ShopProduct, ShopProductsResponse, ShopPromotion, ShopPromotionsResponse } from '@/types'
 
 type ProductTypeFilter = 'all' | 'time' | 'points' | 'combo' | 'unbind'
 
@@ -27,6 +28,7 @@ const productTypeOptions = [
 const route = useRoute()
 const router = useRouter()
 const products = ref<ShopProduct[]>([])
+const promotions = ref<ShopPromotion[]>([])
 const loadingProducts = ref(true)
 const productsError = ref('')
 const checkoutAvailable = ref(false)
@@ -99,6 +101,36 @@ const activeProductGridStyle = computed(() => ({
 }))
 
 let productsRequestID = 0
+let promotionsRequestID = 0
+
+function promotionForProduct(product: ShopProduct): ShopPromotion | undefined {
+  const promotionID = product.promotion_id?.trim()
+  if (!promotionID) return undefined
+  return promotions.value.find(promotion => promotion.id === promotionID)
+}
+
+function promotionPresentation(type?: string) {
+  return shopPromotionPresentation(type)
+}
+
+async function loadPromotions(): Promise<void> {
+  const params = shopParams.value
+  const paramsKey = shopParamsIdentity(params)
+  const requestID = ++promotionsRequestID
+  promotions.value = []
+  if (!params) return
+
+  try {
+    const response = await publicApi.get<ShopPromotionsResponse>('/api/shop/promotions', {
+      params,
+      timeout: 15000,
+    })
+    if (requestID !== promotionsRequestID || paramsKey !== shopParamsKey.value) return
+    promotions.value = Array.isArray(response.data.promotions) ? response.data.promotions : []
+  } catch {
+    if (requestID === promotionsRequestID && paramsKey === shopParamsKey.value) promotions.value = []
+  }
+}
 
 async function loadProducts(): Promise<void> {
   const params = shopParams.value
@@ -212,6 +244,7 @@ watch([hasProducts, inlineCheckoutOpen, compactProductGrid], ([productsReady, ch
 
 watch(shopParamsKey, () => {
   loadProducts().catch(() => undefined)
+  loadPromotions().catch(() => undefined)
 }, { immediate: true })
 
 watch(() => readRouteValue(route.query.filter), value => {
@@ -275,7 +308,19 @@ watch(() => readRouteValue(route.query.filter), value => {
                     </div>
                     <div class="flex min-w-0 flex-1 flex-col justify-between p-3 sm:p-4">
                       <div class="min-w-0">
-                        <h3 data-testid="shop-product-name" class="line-clamp-2 text-sm font-bold leading-5 text-foreground sm:text-base">{{ product.name }}</h3>
+                        <div class="flex min-w-0 items-start justify-between gap-2">
+                          <h3 data-testid="shop-product-name" class="min-w-0 flex-1 line-clamp-2 text-sm font-bold leading-5 text-foreground sm:text-base">{{ product.name }}</h3>
+                          <span
+                            v-if="promotionForProduct(product)"
+                            data-testid="shop-product-promotion"
+                            :class="[promotionPresentation(promotionForProduct(product)?.type).surfaceClass, promotionPresentation(promotionForProduct(product)?.type).colorClass, { 'shop-product-promotion--compact': inlineCheckoutOpen }]"
+                            class="shop-product-promotion shrink-0"
+                            :title="shopPromotionDescription(promotionForProduct(product)!)"
+                          >
+                            <component :is="promotionPresentation(promotionForProduct(product)?.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span class="shop-product-promotion-text">{{ shopPromotionDescription(promotionForProduct(product)!) }}</span>
+                          </span>
+                        </div>
                         <p class="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
                       </div>
                       <div class="mt-3 min-w-0">
@@ -302,7 +347,7 @@ watch(() => readRouteValue(route.query.filter), value => {
           </div>
         </div>
         <Transition appear name="shop-checkout-slide" @after-enter="handleCheckoutAfterEnter" @after-leave="handleCheckoutAfterLeave">
-          <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" embedded :style="surfaceStyle" class="shop-inline-checkout" />
+          <ShopCheckoutCard v-if="inlineCheckout && selectedProductID" :promotions="promotions" embedded :style="surfaceStyle" class="shop-inline-checkout" />
         </Transition>
       </div>
     </template>
@@ -314,6 +359,39 @@ watch(() => readRouteValue(route.query.filter), value => {
   background: var(--shop-product-visual-background);
   border-right: 1px var(--shop-product-visual-border-style) var(--shop-product-visual-border);
   color: var(--shop-product-visual-foreground);
+}
+
+.shop-product-promotion {
+  display: inline-flex;
+  max-width: min(58%, 10rem);
+  height: 1.75rem;
+  align-items: center;
+  gap: 0.3rem;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: 0.375rem;
+  padding: 0 0.45rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+  transition: max-width 180ms ease, padding 180ms ease;
+}
+
+.shop-product-promotion-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-product-promotion--compact {
+  max-width: 1.75rem;
+  padding: 0;
+  justify-content: center;
+}
+
+.shop-product-promotion--compact .shop-product-promotion-text {
+  display: none;
 }
 
 .shop-inline-checkout {

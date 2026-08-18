@@ -12,6 +12,7 @@ const route = reactive<{
   query: {},
 })
 const push = vi.fn()
+const defaultInnerWidth = window.innerWidth
 
 vi.mock('vue-router', () => ({
   useRoute: () => route,
@@ -34,6 +35,7 @@ function mountShop() {
 describe('Shop', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
     push.mockResolvedValue(undefined)
     route.params = { shopKey: 'shop-key' }
     route.query = {}
@@ -42,6 +44,7 @@ describe('Shop', () => {
 
   afterEach(() => {
     mountedWrappers.splice(0).forEach(wrapper => wrapper.unmount())
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: defaultInnerWidth })
     localStorage.clear()
     sessionStorage.clear()
   })
@@ -76,6 +79,30 @@ describe('Shop', () => {
 
     expect(wrapper.get('[data-testid="shop-checkout-unavailable"]').text()).toContain('商城购买功能暂未开放')
     expect((wrapper.get('[data-testid="shop-product-buy"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows the active promotion label returned for a product', async () => {
+    mockedPublicGet
+      .mockResolvedValueOnce({
+        data: {
+          checkout_available: true,
+          products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-gift' }],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          promotions: [{ id: 'promo-gift', name: '首购赠送', type: 'gift', description: '赠送 30 分钟' }],
+        },
+      })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-product-promotion"]').text()).toContain('赠送 30 分钟')
+    expect(wrapper.get('[data-testid="shop-product-promotion"]').classes()).toContain('text-blue-500')
+    expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/promotions', {
+      params: { shop_key: 'shop-key' },
+      timeout: 15000,
+    })
   })
 
   it('filters products without changing the purchase gate', async () => {

@@ -29,6 +29,26 @@ export interface ShopProductsResponse {
   checkout_available?: boolean
 }
 
+export type ShopPromotionType = 'discount' | 'gift' | 'coupon' | 'bundle'
+
+export interface ShopPromotion {
+  id: string
+  name: string
+  description?: string
+  banner?: string
+  type: ShopPromotionType | string
+  discount_type?: string
+  discount_value?: number
+  gift_time?: number
+  gift_points?: number
+  min_purchase?: number
+  end_at?: string
+}
+
+export interface ShopPromotionsResponse {
+  promotions?: ShopPromotion[]
+}
+
 export interface ShopChannel {
   id: string
   name: string

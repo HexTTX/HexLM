@@ -1,16 +1,22 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Minus, Plus, ShoppingCart, Tag } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import ListLoadingState from '@/components/ListLoadingState.vue'
 import { productVisualIcon, productVisualStyle } from '@/components/shop/shopProductVisuals'
+import { shopPromotionDescription, shopPromotionPresentation } from '@/components/shop/shopPromotionPresentation'
 import { useShopCheckoutFlow } from '@/composables/useShopCheckoutFlow'
+import { publicApi } from '@/lib/axios'
 import { formatMoney } from '@/utils/formatters'
+import type { ShopPromotion, ShopPromotionsResponse } from '@/types'
 
-withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const props = withDefaults(defineProps<{ embedded?: boolean; promotions?: ShopPromotion[] }>(), { embedded: false })
 const emit = defineEmits<{ close: [] }>()
+const route = useRoute()
 
 const {
   channelID,
@@ -48,6 +54,41 @@ const {
   verifyChallenge,
 } = useShopCheckoutFlow()
 
+const loadedPromotions = ref<ShopPromotion[]>([])
+const promotions = computed(() => props.promotions ?? loadedPromotions.value)
+const currentPromotion = computed(() => {
+  const promotionID = product.value?.promotion_id?.trim()
+  if (!promotionID) return undefined
+  return promotions.value.find(promotion => promotion.id === promotionID)
+})
+
+function readRouteValue(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return ''
+}
+
+async function loadPromotions(): Promise<void> {
+  if (props.promotions) return
+  const params = {
+    ...(readRouteValue(route.params.shopKey) || readRouteValue(route.query.shop_key)
+      ? { shop_key: readRouteValue(route.params.shopKey) || readRouteValue(route.query.shop_key) }
+      : {}),
+    ...(readRouteValue(route.query.app_id) ? { app_id: readRouteValue(route.query.app_id) } : {}),
+  }
+  if (!params.shop_key && !params.app_id) return
+  try {
+    const response = await publicApi.get<ShopPromotionsResponse>('/api/shop/promotions', { params, timeout: 15000 })
+    loadedPromotions.value = Array.isArray(response.data.promotions) ? response.data.promotions : []
+  } catch {
+    loadedPromotions.value = []
+  }
+}
+
+onMounted(() => {
+  void loadPromotions()
+})
+
 function closeCard(): void {
   emit('close')
   returnToShop()
@@ -83,13 +124,26 @@ function closeCard(): void {
         <form v-else data-testid="shop-checkout-form" class="min-w-0" novalidate @submit.prevent="submit">
           <div data-testid="shop-checkout-summary" class="shop-checkout-summary min-w-0 pb-2">
             <div class="shop-checkout-total-row min-w-0">
-              <div class="shop-checkout-total-field">
-                <span class="shop-checkout-currency-label">CNY</span>
-                <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums" :class="promotionAmountDiscounted ? 'text-orange-500' : 'text-primary'" aria-live="polite">
-                  <Transition name="shop-total-roll">
-                    <span :key="promotionAmountTransitionKey" class="absolute inset-x-0 block">{{ formatMoney(checkoutDisplayAmount ?? product.price, '') }}</span>
-                  </Transition>
-                </p>
+              <div class="shop-checkout-total-actions">
+                <div
+                  v-if="currentPromotion"
+                  data-testid="shop-checkout-promotion-applied"
+                  class="shop-checkout-promotion-applied"
+                  :class="[shopPromotionPresentation(currentPromotion.type).surfaceClass, shopPromotionPresentation(currentPromotion.type).colorClass]"
+                  :title="shopPromotionDescription(currentPromotion)"
+                  role="status"
+                >
+                  <component :is="shopPromotionPresentation(currentPromotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span class="min-w-0 truncate">{{ shopPromotionDescription(currentPromotion) }}</span>
+                </div>
+                <div class="shop-checkout-total-field">
+                  <span class="shop-checkout-currency-label">CNY</span>
+                  <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums" :class="promotionAmountDiscounted ? 'text-orange-500' : 'text-primary'" aria-live="polite">
+                    <Transition name="shop-total-roll">
+                      <span :key="promotionAmountTransitionKey" class="absolute inset-x-0 block">{{ formatMoney(checkoutDisplayAmount ?? product.price, '') }}</span>
+                    </Transition>
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -217,6 +271,32 @@ function closeCard(): void {
   align-items: end;
 }
 
+.shop-checkout-total-actions {
+  grid-column: 2;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  transform: translateY(-0.5rem);
+}
+
+.shop-checkout-promotion-applied {
+  display: flex;
+  min-width: 0;
+  max-width: 52%;
+  height: 2.25rem;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: 0.375rem;
+  padding: 0 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
 .shop-checkout-currency-label {
   position: absolute;
   z-index: 1;
@@ -231,11 +311,11 @@ function closeCard(): void {
 }
 
 .shop-checkout-total-field {
-  grid-column: 2;
-  grid-row: 1;
   position: relative;
   display: flex;
+  min-width: 0;
   width: 100%;
+  flex: 1 1 auto;
   height: 2.25rem;
   align-items: center;
   justify-self: stretch;
@@ -243,7 +323,6 @@ function closeCard(): void {
   border-radius: 0.375rem;
   background: hsl(var(--background) / 0.7);
   padding: 0 0.5rem;
-  transform: translateY(-0.5rem);
 }
 
 .shop-checkout-total {
@@ -380,6 +459,18 @@ function closeCard(): void {
   .shop-checkout-total-field {
     grid-column: 1;
     transform: none;
+  }
+
+  .shop-checkout-total-actions {
+    grid-column: 1;
+    min-width: 0;
+    transform: none;
+  }
+
+  .shop-checkout-promotion-applied {
+    max-width: 52%;
+    padding: 0 0.5rem;
+    font-size: 0.6875rem;
   }
 
   .shop-checkout-summary-content {

@@ -101,6 +101,8 @@ type ShopPromotionResponse struct {
 	Type          string     `json:"type"`
 	DiscountType  string     `json:"discount_type"`
 	DiscountValue float64    `json:"discount_value"`
+	GiftTime      int        `json:"gift_time"`
+	GiftPoints    int        `json:"gift_points"`
 	MinPurchase   float64    `json:"min_purchase"`
 	EndAt         *time.Time `json:"end_at"`
 }
@@ -621,6 +623,8 @@ func GetShopPromotions(c *gin.Context) {
 			Type:          p.Type,
 			DiscountType:  p.DiscountType,
 			DiscountValue: p.DiscountValue,
+			GiftTime:      p.GiftTime,
+			GiftPoints:    p.GiftPoints,
 			MinPurchase:   p.MinPurchase,
 			EndAt:         p.EndAt,
 		})

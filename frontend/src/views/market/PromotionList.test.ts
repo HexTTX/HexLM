@@ -350,7 +350,7 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 427px 72px 150px 155px 84px 104px 76px 100px;'
+      'grid-template-columns: 392px 72px 150px 190px 84px 104px 76px 100px;'
     )
   })
 
@@ -395,7 +395,7 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 427px 72px 150px 155px 84px 104px 76px 100px;'
+      'grid-template-columns: 392px 72px 150px 190px 84px 104px 76px 100px;'
     )
   })
 
@@ -560,14 +560,17 @@ describe('PromotionList', () => {
     const nameInput = dialogInputs(wrapper)[0]
     if (!nameInput) throw new Error('Name input not found')
     await nameInput.setValue('春季限时折扣 Pro')
+    await wrapper.get('#market-promotion-start-at').setValue('2026-06-01')
 
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
     expect(mockedApiPut).toHaveBeenCalledWith('/promotions/promo-1', expect.objectContaining({
       name: '春季限时折扣 Pro',
-      type: 'discount'
+      type: 'discount',
+      start_at: '2026-06-01'
     }))
+    expect(mockedApiPut.mock.calls[mockedApiPut.mock.calls.length - 1]?.[1]).not.toHaveProperty('app_id')
     expect(toast.success).toHaveBeenCalledWith('活动已更新')
   })
 

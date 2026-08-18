@@ -111,10 +111,10 @@ const statusOptions: Array<{ value: PromotionStatusFilter; label: string }> = [
 ];
 
 const typeConfig: Record<PromotionType, { label: string; icon: Component; color: string; bg: string }> = {
-    discount: { label: '限时折扣', icon: Percent, color: 'text-blue-500', bg: 'bg-blue-500/10' },
-    gift: { label: '赠送活动', icon: Gift, color: 'text-green-500', bg: 'bg-green-500/10' },
-    coupon: { label: '优惠券', icon: Ticket, color: 'text-purple-500', bg: 'bg-purple-500/10' },
-    bundle: { label: '组合活动', icon: Package, color: 'text-amber-500', bg: 'bg-amber-500/10' }
+    discount: { label: '限时折扣', icon: Percent, color: 'text-green-500', bg: 'bg-green-500/10' },
+    gift: { label: '赠送活动', icon: Gift, color: 'text-blue-500', bg: 'bg-blue-500/10' },
+    coupon: { label: '优惠代码', icon: Ticket, color: 'text-violet-500', bg: 'bg-violet-500/10' },
+    bundle: { label: '组合活动', icon: Package, color: 'text-orange-500', bg: 'bg-orange-500/10' }
 };
 
 const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: string }> = {
@@ -148,7 +148,7 @@ const syncPromotionDesktopGrid = () => {
     const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
     const typeWidth = 72;
     const ruleWidth = 150;
-    const periodWidth = 155;
+    const periodWidth = 190;
     const usageWidth = 84;
     const amountWidth = 104;
     const statusWidth = 76;
@@ -467,6 +467,9 @@ const savePromotion = async () => {
             }
             toast.success('活动已创建');
         } else {
+            // app_id identifies the target app for creation; the update endpoint
+            // derives ownership from the authenticated promotion and rejects it.
+            delete payload.app_id;
             const res = await api.put(`/promotions/${editingPromotion.value.channel_id}`, payload);
             const updatedPromotion = materializePromotion(res.data as Partial<Promotion>, {
                 ...editingPromotion.value,
@@ -562,7 +565,7 @@ const getRuleText = (promotion: Promotion) => {
             }
             return '折扣规则未配置';
         case 'coupon':
-            return promotion.min_purchase ? `满¥${promotion.min_purchase}用券` : '无门槛优惠券';
+            return promotion.min_purchase ? `满¥${promotion.min_purchase}使用优惠代码` : '无门槛优惠代码';
         case 'gift':
             return `赠送 ${promotion.gift_time || 0} 分钟 / ${promotion.gift_points || 0} 点`;
         case 'bundle':
@@ -584,7 +587,7 @@ const showHelp = () => {
         content: [
             '【限时折扣】\n设置特定时间段内的商品折扣，可设置最低消费门槛。',
             '【赠送活动】\n按消费门槛赠送时长或点数，适合提升用户充值意愿。',
-            '【优惠券】\n配置固定金额或百分比优惠，可限制总使用次数和单用户次数。',
+            '【优惠代码】\n配置固定金额或百分比优惠，可限制总使用次数和单用户次数。',
             '【组合活动】\n用于组合商品促销，可设置最低消费门槛和优惠值。'
         ],
         paged: true,
@@ -759,7 +762,7 @@ const showHelp = () => {
                         data-testid="promotion-desktop-card"
                         :aria-expanded="expandedDesktopPromotionId === promotion.channel_id"
                         :style="promotionDesktopGridStyle"
-                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px] sm:rounded-lg sm:py-0', promotion.status === 'ended' && 'opacity-50')"
+                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px] sm:rounded-lg sm:py-0', promotion.status === 'ended' && 'opacity-50')"
                         @click.stop="toggleDesktopPromotion(promotion.channel_id)"
                     >
                         <div data-testid="promotion-desktop-primary" class="min-w-0 px-3 py-2">
@@ -812,7 +815,7 @@ const showHelp = () => {
                                 <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopPromotionId === promotion.channel_id && 'rotate-180')" />
                             </TooltipButton>
                         </div>
-                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" :style="promotionDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(155px,.9fr)_84px_104px_76px_112px]">
+                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" :style="promotionDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px]">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">活动 ID</span>{{ promotion.channel_id }}</p>
                             <div aria-hidden="true" />
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">总次数</span>{{ promotion.max_usage_total || '不限' }}</p>
@@ -858,7 +861,7 @@ const showHelp = () => {
                                     <SelectContent>
                                         <SelectItem value="discount">限时折扣</SelectItem>
                                         <SelectItem value="gift">赠送活动</SelectItem>
-                                        <SelectItem value="coupon">优惠券</SelectItem>
+                                        <SelectItem value="coupon">优惠代码</SelectItem>
                                         <SelectItem value="bundle">组合活动</SelectItem>
                                     </SelectContent>
                                 </Select>
