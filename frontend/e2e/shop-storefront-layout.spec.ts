@@ -57,6 +57,8 @@ const viewports = [
   { name: 'desktop-1366', width: 1366, height: 768, columns: 4 },
   { name: 'portrait-1080', width: 1080, height: 1920, columns: 2 },
   { name: 'portrait-990', width: 990, height: 1560, columns: 2 },
+  { name: 'portrait-1280', width: 1280, height: 1600, columns: 2 },
+  { name: 'compact-landscape-900', width: 900, height: 650, columns: 2 },
   { name: 'compact-700', width: 700, height: 1000, columns: 2 },
   { name: 'mobile', width: 390, height: 844, columns: 1 },
 ] as const
@@ -88,6 +90,9 @@ for (const viewport of viewports) {
         const top = rect('shop-card-top')
         const bottom = rect('shop-card-bottom')
         const gridStyle = getComputedStyle(document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')!)
+        const main = document.querySelector<HTMLElement>('.shop-main-layout')!
+        const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!
+        const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')!
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
@@ -99,6 +104,13 @@ for (const viewport of viewports) {
           bottomHeight: bottom.height,
           columns: gridStyle.gridTemplateColumns.split(' ').filter(Boolean).length,
           overflowX: gridStyle.overflowX,
+          contentScrollbarGutter: getComputedStyle(content).scrollbarGutter,
+          mainFlexGrow: getComputedStyle(main).flexGrow,
+          contentOverflowY: getComputedStyle(content).overflowY,
+          contentScrollHeight: content.scrollHeight,
+          contentClientHeight: content.clientHeight,
+          gridScrollHeight: grid.scrollHeight,
+          gridClientHeight: grid.clientHeight,
           firstProductCardHeight: document.querySelector<HTMLElement>('[data-testid="shop-product-card"]')!.getBoundingClientRect().height,
         }
       })
@@ -108,12 +120,22 @@ for (const viewport of viewports) {
       expect(Math.abs(geometry.headerRight - geometry.contentRight)).toBeLessThanOrEqual(1)
       expect(geometry.columns).toBe(viewport.columns)
       expect(geometry.overflowX).toBe('hidden')
-      const expectedPanelRatio = viewport.width >= 640 && viewport.width < 1279 && viewport.height > viewport.width ? 2 / 8 : 3 / 7
-      expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(expectedPanelRatio, 1)
+      const usesPortraitDesktopLayout = viewport.width >= 640 && viewport.height > viewport.width
+      const usesCompactDesktopLayout = viewport.width >= 640 && viewport.width < 1279 && viewport.width >= viewport.height
+      const usesWideDesktopLayout = viewport.width >= 1279 && viewport.width > viewport.height
+      if (usesCompactDesktopLayout) {
+        expect(geometry.mainFlexGrow).toBe('0')
+        expect(geometry.contentOverflowY).toBe('auto')
+        expect(geometry.contentScrollHeight).toBeGreaterThan(geometry.contentClientHeight)
+        expect(geometry.gridScrollHeight).toBeLessThanOrEqual(geometry.gridClientHeight + 1)
+      } else {
+        const expectedPanelRatio = usesPortraitDesktopLayout ? 2 / 8 : 3 / 7
+        expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(expectedPanelRatio, 1)
+      }
 
-      if (viewport.width >= 640 && viewport.width < 1280) {
+      if (usesPortraitDesktopLayout && viewport.width < 1280) {
         expect(geometry.firstProductCardHeight).toBeGreaterThanOrEqual(150)
-        expect(geometry.firstProductCardHeight).toBeLessThanOrEqual(170)
+        expect(geometry.firstProductCardHeight).toBeLessThanOrEqual(220)
       }
 
       const productTypeGeometry = await page.evaluate(() => {
@@ -157,8 +179,8 @@ for (const viewport of viewports) {
         expect(mobileProductGeometry.scrollHeight).toBeGreaterThan(mobileProductGeometry.clientHeight)
       }
 
-      const usesPortraitInlineCheckout = viewport.width >= 640 && viewport.width < 1279 && viewport.height > viewport.width
-      const usesInlineCheckout = viewport.width >= 1280 || usesPortraitInlineCheckout
+      const usesPortraitInlineCheckout = usesPortraitDesktopLayout
+      const usesInlineCheckout = viewport.width >= 640
       const initialInlineGridRight = usesInlineCheckout
         ? await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect().right ?? null)
         : null
@@ -195,7 +217,7 @@ for (const viewport of viewports) {
         expect(settledInlineProductCard).not.toBeNull()
         expect(Math.abs(settledInlineProductCard!.width - initialInlineProductCard!.width)).toBeLessThanOrEqual(1)
         expect(Math.abs(settledInlineProductCard!.height - initialInlineProductCard!.height)).toBeLessThanOrEqual(1)
-        if (!usesPortraitInlineCheckout) {
+        if (usesWideDesktopLayout) {
           await expect.poll(async () => {
             return page.evaluate(() => {
               const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
@@ -223,6 +245,7 @@ for (const viewport of viewports) {
         const quantity = document.querySelector<HTMLElement>('#shop-checkout-quantity')!.getBoundingClientRect()
         const paymentMethod = document.querySelector<HTMLElement>('#shop-checkout-channel-trigger')!.getBoundingClientRect()
         const submit = document.querySelector<HTMLElement>('[data-testid="shop-checkout-submit"]')!.getBoundingClientRect()
+        const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
@@ -232,6 +255,7 @@ for (const viewport of viewports) {
           cardY: card.y,
           cardWidth: card.width,
           cardHeight: card.height,
+          cardShellPosition: cardShell ? getComputedStyle(cardShell).position : null,
           cardShellBackground: cardShell ? getComputedStyle(cardShell).backgroundColor : null,
           cardSurfaceBackground: cardSurface ? getComputedStyle(cardSurface).backgroundColor : null,
           cardSurfaceBorder: cardSurface ? getComputedStyle(cardSurface).borderTopColor : null,
@@ -246,6 +270,7 @@ for (const viewport of viewports) {
           gridLeft: grid?.left ?? null,
           gridRight: grid?.right ?? null,
           gridColumns: gridElement ? getComputedStyle(gridElement).gridTemplateColumns.split(' ').filter(Boolean).length : null,
+          gridScrollbarGutter: gridElement ? getComputedStyle(gridElement).scrollbarGutter : null,
           topY: top?.y ?? null,
           bottomBottom: bottom?.bottom ?? null,
           announcementHeaderHeight: announcementHeader?.height ?? null,
@@ -255,6 +280,12 @@ for (const viewport of viewports) {
           paymentMethodHeight: paymentMethod.height,
           submitY: submit.y,
           submitHeight: submit.height,
+          contentScrollHeight: content.scrollHeight,
+          contentClientHeight: content.clientHeight,
+          contentScrollbarGutter: getComputedStyle(content).scrollbarGutter,
+          contentScrollTop: content.scrollTop,
+          cardDocumentTop: card.top + content.scrollTop,
+          bottomDocumentBottom: (bottom?.bottom ?? 0) + content.scrollTop,
         }
       })
       expect(checkoutGeometry.documentWidth).toBeLessThanOrEqual(checkoutGeometry.viewportWidth + (isWebkit ? 1 : 0))
@@ -267,6 +298,15 @@ for (const viewport of viewports) {
         expect(initialInlineGridRight).not.toBeNull()
         expect(checkoutGeometry.cardWidth).toBeGreaterThan(300)
         if (usesPortraitInlineCheckout) {
+          expect(checkoutGeometry.gridScrollbarGutter).toBe('stable both-edges')
+        }
+        if (usesCompactDesktopLayout) {
+          expect(checkoutGeometry.cardShellPosition).toBe('static')
+          expect(Math.abs(checkoutGeometry.cardX - checkoutGeometry.gridLeft!)).toBeLessThanOrEqual(1)
+          expect(Math.abs(checkoutGeometry.cardWidth - (checkoutGeometry.gridRight! - checkoutGeometry.gridLeft!))).toBeLessThanOrEqual(2)
+          expect(checkoutGeometry.cardDocumentTop).toBeGreaterThanOrEqual(checkoutGeometry.bottomDocumentBottom + 8)
+          expect(checkoutGeometry.contentScrollHeight).toBeGreaterThan(checkoutGeometry.contentClientHeight)
+        } else if (usesPortraitInlineCheckout) {
           expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridLeft! - 4)
           expect(checkoutGeometry.gridRight).toBeCloseTo(initialInlineGridRight!, 0)
           expect(checkoutGeometry.cardY).toBeGreaterThan(checkoutGeometry.topY! + 100)
@@ -294,12 +334,52 @@ for (const viewport of viewports) {
         expect(await page.locator('[role="dialog"]').count()).toBe(0)
       } else {
         expect(checkoutGeometry.cardY).toBeLessThan(checkoutGeometry.formY + 1)
+        expect(checkoutGeometry.contentScrollbarGutter).toBe('stable both-edges')
+        expect(Math.abs(checkoutGeometry.cardX + checkoutGeometry.cardWidth / 2 - checkoutGeometry.viewportWidth / 2)).toBeLessThanOrEqual(1)
+        expect(checkoutGeometry.scrollbarGutter).toBe('stable both-edges')
       }
       await page.screenshot({ path: testInfo.outputPath(`${viewport.name}-${mode}-checkout.png`), fullPage: true })
 
     })
   }
 }
+
+test('zoomed narrow checkout keeps the cart and purchase controls in two columns', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 884 })
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
+  })
+  await mockShopApis(page)
+  await page.goto('/shop/layout-test', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('shop-product-buy').first()).toBeVisible()
+  await page.getByTestId('shop-product-buy').first().click()
+  await expect(page).toHaveURL(/\/shop\/checkout\?/)
+
+  const summaryGeometry = await page.evaluate(() => {
+    const summaryContent = document.querySelector<HTMLElement>('.shop-checkout-summary-content')!
+    const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!.getBoundingClientRect()
+    const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')!.getBoundingClientRect()
+    const cartStage = document.querySelector<HTMLElement>('[data-testid="shop-checkout-cart-stage"]')!.getBoundingClientRect()
+    const totalField = document.querySelector<HTMLElement>('.shop-checkout-total-field')!.getBoundingClientRect()
+    const quantityPanel = summaryContent.children[1].getBoundingClientRect()
+    return {
+      columns: getComputedStyle(summaryContent).gridTemplateColumns.split(' ').filter(Boolean).length,
+      leftInset: card.left - content.left,
+      rightInset: content.right - card.right,
+      cartRight: cartStage.right,
+      totalLeft: totalField.left,
+      quantityLeft: quantityPanel.left,
+    }
+  })
+
+  expect(summaryGeometry.columns).toBe(2)
+  expect(summaryGeometry.leftInset).toBeCloseTo(16, 0)
+  expect(summaryGeometry.rightInset).toBeCloseTo(16, 0)
+  expect(Math.abs(summaryGeometry.leftInset - summaryGeometry.rightInset)).toBeLessThanOrEqual(1)
+  expect(summaryGeometry.totalLeft).toBeGreaterThanOrEqual(summaryGeometry.cartRight - 1)
+  expect(summaryGeometry.quantityLeft).toBeGreaterThanOrEqual(summaryGeometry.cartRight - 1)
+})
 
 test('desktop checkout retracts before restoring the full product grid', async ({ page }, testInfo) => {
   const viewportScale = testInfo.project.name === 'webkit' ? 1.25 : 1

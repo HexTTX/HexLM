@@ -199,7 +199,7 @@ function closeCard(): void {
   height: 100%;
 }
 
-.shop-checkout-card--embedded .custom-scrollbar {
+.shop-checkout-card .custom-scrollbar {
   scrollbar-gutter: stable both-edges;
 }
 
@@ -251,13 +251,13 @@ function closeCard(): void {
   font-weight: 400;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 480px) {
   .shop-checkout-summary-content {
     grid-template-columns: 10.75rem minmax(0, 1fr);
   }
 }
 
-@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+@media (min-width: 640px) and (orientation: portrait) {
   .shop-checkout-contact-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -362,7 +362,7 @@ function closeCard(): void {
   .shop-promotion-progress--pending { transform: scaleX(1); }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 479px) {
   .shop-checkout-total-row { grid-template-columns: minmax(0, 1fr); }
   .shop-checkout-total-field { grid-column: 1; }
 

@@ -34,6 +34,7 @@ test.describe('shop order query recovery', () => {
       await expect(page.getByTestId('shop-order-query-authorize-form')).toBeVisible()
       await expect(page.getByTestId('shop-order-query-notice')).toContainText('注意：最多只能查询近5笔订单。')
       await expect(page.getByTestId('shop-order-query-header-row')).toHaveCSS('height', '40px')
+      await expect(page.getByTestId('shop-order-query-scroll')).toHaveCSS('scrollbar-gutter', /stable/)
       await expect(page.getByTestId('shop-order-query-title')).toHaveText('查询')
       await expect(page.getByTestId('shop-order-query-title-icon')).toBeVisible()
       await expect(page.getByTestId('shop-order-query-mode-switcher')).toBeVisible()

@@ -390,7 +390,7 @@ onBeforeUnmount(clearValidationErrorTimer)
     </template>
     <template #default="{ surfaceStyle }">
       <div class="mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 flex-col gap-4 lg:px-4">
-        <aside data-testid="shop-order-query-notice" :style="surfaceStyle" class="app-shell-panel relative shrink-0 rounded-lg border border-border px-5 py-4 text-sm text-muted-foreground sm:px-6">
+        <aside data-testid="shop-order-query-notice" :style="surfaceStyle" class="app-shell-panel shop-order-query-notice relative shrink-0 rounded-lg border border-border px-5 py-4 text-sm text-muted-foreground sm:px-6">
           注意：最多只能查询近5笔订单。
           <div data-testid="shop-order-query-mode-switcher" role="tablist" aria-label="订单查询方式" class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center rounded-lg border border-border bg-background/40 p-1 sm:right-3">
             <button data-testid="shop-order-query-tab-order" type="button" role="tab" :aria-selected="activeTab === 'order'" :class="{ 'bg-primary text-primary-foreground shadow-sm': activeTab === 'order', 'text-muted-foreground hover:text-foreground': activeTab !== 'order' }" class="h-8 min-w-16 rounded-md px-3 text-sm font-medium transition-colors" @click="selectTab('order')">订单</button>
@@ -404,7 +404,7 @@ onBeforeUnmount(clearValidationErrorTimer)
               <span>查询</span>
             </div>
           </div>
-          <div class="custom-scrollbar flex min-h-0 flex-1 items-start overflow-y-auto p-2 sm:px-3 sm:pb-3 sm:pt-[17px]">
+          <div data-testid="shop-order-query-scroll" class="custom-scrollbar shop-order-query-scroll flex min-h-0 flex-1 items-start overflow-y-auto p-2 sm:px-3 sm:pb-3 sm:pt-[17px]">
             <div class="flex min-h-full w-full flex-col">
               <form v-if="activeTab === 'order' && state === 'authorize'" data-testid="shop-order-query-authorize-form" class="-mt-2 w-full max-w-none space-y-3" @submit.prevent="authorize">
                 <div class="space-y-2">
@@ -521,5 +521,14 @@ onBeforeUnmount(clearValidationErrorTimer)
   font-family: 'DSEG7 Classic Mini';
   src: url('/fonts/DSEG7ClassicMini-Regular.woff2') format('woff2');
   font-display: block;
+}
+
+.shop-order-query-scroll {
+  scrollbar-gutter: stable;
+}
+
+.shop-order-query-notice {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 </style>

@@ -61,10 +61,14 @@ const shopParamsKey = computed(() => shopParamsIdentity(shopParams.value))
 const selectedProductID = computed(() => readRouteValue(route.query.product_id))
 // Safari can report a 1280px viewport as 1279px after reserving the scrollbar.
 // Keep that one-pixel case in the wide-desktop inline flow so the mode does not flip by engine.
-const inlineCheckout = computed(() => (
-  viewportWidth.value >= 1279
-  || (viewportWidth.value >= 640 && viewportWidth.value < 1279 && viewportHeight.value > viewportWidth.value)
+const wideDesktopLayout = computed(() => viewportWidth.value >= 1279 && viewportWidth.value > viewportHeight.value)
+const portraitDesktopLayout = computed(() => viewportWidth.value >= 640 && viewportHeight.value > viewportWidth.value)
+const compactDesktopLayout = computed(() => (
+  viewportWidth.value >= 640
+  && !wideDesktopLayout.value
+  && !portraitDesktopLayout.value
 ))
+const inlineCheckout = computed(() => viewportWidth.value >= 640)
 const inlineCheckoutOpen = computed(() => inlineCheckout.value && selectedProductID.value.length > 0)
 const compactProductGrid = ref(false)
 const productGridFrozen = ref(false)
@@ -77,11 +81,10 @@ const visibleProducts = computed(() => {
 const hasProducts = computed(() => visibleProducts.value.length > 0)
 const portraitCheckoutProductScroll = computed(() => (
   inlineCheckoutOpen.value
-  && viewportWidth.value >= 640
-  && viewportWidth.value < 1279
-  && viewportHeight.value > viewportWidth.value
+  && portraitDesktopLayout.value
   && visibleProducts.value.length > 4
 ))
+const portraitProductGutter = computed(() => portraitDesktopLayout.value && visibleProducts.value.length > 4)
 const productGridStyle = computed(() => {
   const columns = compactProductGrid.value ? 2 : 4
   const minimumRows = compactProductGrid.value ? 1 : 2
@@ -152,7 +155,7 @@ function updateViewportWidth(): void {
 }
 
 function freezeProductGrid(): void {
-  if (!inlineCheckout.value || productGridFrozen.value) return
+  if (!wideDesktopLayout.value || productGridFrozen.value) return
   const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')
   const card = grid?.querySelector<HTMLElement>('[data-testid="shop-product-card"]')
   if (!grid || !card) return
@@ -185,8 +188,13 @@ onMounted(() => {
 onBeforeUnmount(() => window.removeEventListener('resize', updateViewportWidth))
 
 function handleCheckoutAfterEnter(): void {
-  compactProductGrid.value = true
+  compactProductGrid.value = wideDesktopLayout.value
   releaseProductGrid()
+  if (!compactDesktopLayout.value) return
+
+  const checkout = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  checkout?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
 }
 
 function handleCheckoutAfterLeave(): void {
@@ -214,7 +222,7 @@ watch(() => readRouteValue(route.query.filter), value => {
 <template>
   <ShopShell content-class="flex-col py-4">
     <template #default="{ surfaceStyle }">
-      <div :class="{ 'shop-main-layout--checkout-open': inlineCheckoutOpen }" class="shop-main-layout mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 gap-4 px-4">
+      <div :class="{ 'shop-main-layout--checkout-open': inlineCheckoutOpen, 'shop-main-layout--compact': compactDesktopLayout }" class="shop-main-layout mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 gap-4 px-4">
         <div class="shop-storefront-column flex min-w-0 min-h-0 flex-1 flex-col gap-4">
           <div data-testid="shop-card-top" :style="surfaceStyle" class="app-shell-panel flex min-h-0 flex-[3] flex-col overflow-hidden rounded-lg border border-border">
             <div data-testid="shop-card-top-header" class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
@@ -251,7 +259,7 @@ watch(() => readRouteValue(route.query.filter), value => {
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
               <ListErrorState v-else-if="productsError" data-testid="shop-products-error" embedded title="商品列表暂时不可用" :message="productsError" @retry="loadProducts" />
               <Transition v-else-if="hasProducts" name="shop-product-grid-reflow" mode="out-in">
-                <TransitionGroup :key="compactProductGrid ? 'inline' : 'full'" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="activeProductGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid, 'shop-products-grid--frozen': productGridFrozen, 'shop-products-grid--portrait-scroll': portraitCheckoutProductScroll }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
+                <TransitionGroup :key="compactProductGrid ? 'inline' : 'full'" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="activeProductGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid, 'shop-products-grid--frozen': productGridFrozen, 'shop-products-grid--portrait-scroll': portraitCheckoutProductScroll, 'shop-products-grid--portrait-gutter': portraitProductGutter }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
                   <article
                     v-for="product in visibleProducts"
                     :key="product.id"
@@ -360,7 +368,7 @@ watch(() => readRouteValue(route.query.filter), value => {
   .shop-products-grid { grid-auto-rows: 10rem; }
 }
 
-@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+@media (min-width: 640px) and (orientation: portrait) {
   .shop-main-layout--checkout-open {
     --shop-portrait-checkout-height: min(56dvh, 34rem);
   }
@@ -386,7 +394,8 @@ watch(() => readRouteValue(route.query.filter), value => {
     align-content: start;
   }
 
-  .shop-products-grid--portrait-scroll {
+  .shop-products-grid.shop-products-grid--portrait-gutter,
+  .shop-products-grid.shop-products-grid--portrait-scroll {
     scrollbar-gutter: stable both-edges;
   }
 }
@@ -411,11 +420,61 @@ watch(() => readRouteValue(route.query.filter), value => {
   transform: translate3d(0, 0.25rem, 0);
 }
 
-@media (max-width: 1278px) {
+@media (min-width: 640px) and (max-width: 1278px) and (orientation: landscape) {
+  .shop-main-layout--compact {
+    flex: 0 0 auto;
+    flex-direction: column;
+    min-height: min-content;
+  }
+
+  .shop-main-layout--compact .shop-storefront-column {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .shop-main-layout--compact [data-testid='shop-card-top'] {
+    flex: 0 0 clamp(8.5rem, 20dvh, 12rem);
+  }
+
+  .shop-main-layout--compact [data-testid='shop-card-bottom'],
+  .shop-main-layout--compact [data-testid='shop-card-bottom-body'] {
+    flex: 0 0 auto;
+  }
+
+  .shop-main-layout--compact .shop-products-grid {
+    height: auto;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(10rem, max-content);
+    align-content: start;
+  }
+
+  .shop-main-layout--compact .shop-inline-checkout {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    flex: 0 0 auto;
+  }
+
+  .shop-main-layout--compact .shop-checkout-slide-enter-active,
+  .shop-main-layout--compact .shop-checkout-slide-leave-active {
+    transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease;
+  }
+
+  .shop-main-layout--compact .shop-checkout-slide-enter-from,
+  .shop-main-layout--compact .shop-checkout-slide-leave-to {
+    min-width: 0;
+    flex-basis: auto;
+    opacity: 0;
+    transform: translate3d(0, 1rem, 0);
+  }
+}
+
+@media (max-width: 639px) {
   .shop-inline-checkout { display: none; }
 }
 
-@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+@media (min-width: 640px) and (orientation: portrait) {
   .shop-inline-checkout {
     display: block;
     position: fixed;
@@ -451,7 +510,7 @@ watch(() => readRouteValue(route.query.filter), value => {
   }
 }
 
-@media (min-width: 1279px) {
+@media (min-width: 1279px) and (orientation: landscape) {
   .shop-products-grid.shop-products-grid--frozen {
     grid-template-columns: repeat(var(--shop-product-grid-frozen-columns), var(--shop-product-grid-frozen-card-width)) !important;
     grid-template-rows: repeat(var(--shop-product-grid-frozen-rows), var(--shop-product-grid-frozen-card-height)) !important;

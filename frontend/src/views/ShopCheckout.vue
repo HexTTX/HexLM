@@ -22,7 +22,7 @@ function returnToShop(): void {
     page-test-id="shop-checkout-page"
     header-test-id="shop-checkout-header"
     brand-clickable
-    content-class="p-4 sm:py-6"
+    content-class="[scrollbar-gutter:stable_both-edges] py-4 sm:py-6"
     @brand-click="returnToShop"
   >
     <template #header-actions>
@@ -32,7 +32,7 @@ function returnToShop(): void {
       </Button>
     </template>
     <template #default="{ surfaceStyle }">
-      <div class="mx-auto flex min-h-0 w-full max-w-[560px] flex-1 flex-col">
+      <div class="relative left-1/2 flex min-h-0 w-screen max-w-[1320px] shrink-0 -translate-x-1/2 flex-col px-4">
         <ShopCheckoutCard :style="surfaceStyle" />
       </div>
     </template>
