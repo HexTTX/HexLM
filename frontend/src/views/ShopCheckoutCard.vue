@@ -5,9 +5,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import ListLoadingState from '@/components/ListLoadingState.vue'
+import { productVisualIcon, productVisualStyle } from '@/components/shop/shopProductVisuals'
 import { useShopCheckoutFlow } from '@/composables/useShopCheckoutFlow'
-import { formatMoney, formatTime } from '@/utils/formatters'
-import type { ShopProduct } from '@/types'
+import { formatMoney } from '@/utils/formatters'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ close: [] }>()
@@ -47,15 +47,6 @@ const {
   verifyChallenge,
 } = useShopCheckoutFlow()
 
-function productBenefit(currentProduct: ShopProduct): string {
-  if (currentProduct.type === 'unbind') return `${currentProduct.unbind_quota || 0} 次换绑`
-  if (currentProduct.is_permanent) return '永久授权'
-  if (currentProduct.is_unlimited_points) return '无上点数'
-  if (currentProduct.time_value) return formatTime(currentProduct.time_value, '-')
-  if (currentProduct.points_value) return `${currentProduct.points_value} 点`
-  return '数字授权卡'
-}
-
 function closeCard(): void {
   emit('close')
   returnToShop()
@@ -79,7 +70,7 @@ function closeCard(): void {
       </header>
 
       <div class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-        <ListLoadingState v-if="loadingProduct" data-testid="shop-checkout-loading" class="min-h-[220px]" />
+        <ListLoadingState v-if="loadingProduct && !product" data-testid="shop-checkout-loading" class="min-h-[220px]" />
 
         <div v-else-if="!product" class="flex min-h-[220px] flex-col items-center justify-center text-center">
           <AlertCircle class="mb-3 h-9 w-9 text-muted-foreground" />
@@ -89,30 +80,29 @@ function closeCard(): void {
         </div>
 
         <form v-else data-testid="shop-checkout-form" class="min-w-0" novalidate @submit.prevent="submit">
-          <div data-testid="shop-checkout-summary" class="min-w-0 pb-2">
-            <div class="flex min-w-0 items-start justify-between gap-3">
-              <p class="text-xs text-muted-foreground">正在购买</p>
-              <div class="shrink-0 text-right">
-                <p class="text-xs text-muted-foreground">应付</p>
-                <p data-testid="shop-checkout-total" class="relative mt-1 h-7 w-[7.5rem] overflow-hidden text-lg font-semibold tabular-nums text-primary" aria-live="polite">
+          <div data-testid="shop-checkout-summary" class="shop-checkout-summary min-w-0 pb-2">
+            <div class="shop-checkout-total-row min-w-0">
+              <div class="shop-checkout-total-field">
+                <span class="shop-checkout-currency-label">CNY</span>
+                <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums text-primary" aria-live="polite">
                   <Transition name="shop-total-roll">
-                    <span :key="promotionAmountTransitionKey" class="absolute inset-x-0 block">{{ formatMoney(checkoutDisplayAmount ?? product.price) }}</span>
+                    <span :key="promotionAmountTransitionKey" class="absolute inset-x-0 block">{{ formatMoney(checkoutDisplayAmount ?? product.price, '') }}</span>
                   </Transition>
                 </p>
               </div>
             </div>
 
-            <div class="mt-3 grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <div class="min-w-0">
-                <h1 data-testid="shop-checkout-product-name" class="truncate text-lg font-semibold text-foreground">{{ product.name }}</h1>
-                <div class="mt-2 flex items-center gap-4 text-xs text-muted-foreground sm:mt-2 sm:gap-8">
-                  <p class="shrink-0">{{ productBenefit(product) }}</p>
-                  <p class="shrink-0">
-                    <span>单价 </span><span class="font-medium tabular-nums text-foreground">{{ formatMoney(product.price) }}</span>
-                  </p>
+            <div class="shop-checkout-summary-content grid min-w-0 items-center gap-3">
+              <div class="shop-checkout-product-overview min-w-0">
+                <div data-testid="shop-checkout-cart-stage" class="shop-checkout-cart-stage" aria-hidden="true">
+                  <article data-testid="shop-checkout-cart-product" :style="productVisualStyle(product)" class="shop-checkout-cart-product">
+                    <component :is="productVisualIcon(product.type)" class="h-5 w-5 shrink-0 opacity-90" />
+                    <span data-testid="shop-checkout-cart-product-name" class="truncate text-[10px] font-semibold leading-3">{{ product.name }}</span>
+                  </article>
+                  <img data-testid="shop-checkout-cart-illustration" class="shop-checkout-cart-illustration" src="/shop-shopping-cart.svg" alt="" draggable="false" />
                 </div>
               </div>
-              <div class="min-w-0 sm:w-[153px]">
+              <div class="min-w-0">
                 <div class="flex items-center justify-between gap-2">
                   <Label for="shop-checkout-quantity" class="shrink-0 text-sm font-medium">购买数量</Label>
                   <span class="text-[11px] text-muted-foreground">最多 {{ maxQuantity }} 件</span>
@@ -171,7 +161,7 @@ function closeCard(): void {
               </div>
               <Button type="submit" data-testid="shop-checkout-submit" class="h-10 shrink-0 px-3" :disabled="submitting || promotionLoading || loadingChannels || channels.length === 0 || !isCheckoutAvailable">
                 <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
-                {{ submitting ? '提交中...' : requiresPromotionConfirmation ? '确认优惠并继续' : `提交订单 · ${formatMoney(checkoutDisplayAmount ?? product.price)}` }}
+                {{ submitting ? '提交中...' : requiresPromotionConfirmation ? '确认优惠并继续' : '提交订单' }}
               </Button>
             </div>
             <p v-if="channelsError" data-testid="shop-checkout-channels-error" class="mt-2 text-xs text-destructive" aria-live="polite">{{ channelsError }}</p>
@@ -194,6 +184,12 @@ function closeCard(): void {
 </template>
 
 <style scoped>
+@font-face {
+  font-family: 'DSEG7 Classic Mini';
+  src: url('/fonts/DSEG7ClassicMini-Regular.woff2') format('woff2');
+  font-display: block;
+}
+
 .shop-checkout-card {
   min-width: 0;
 }
@@ -204,6 +200,100 @@ function closeCard(): void {
 
 .shop-checkout-card--embedded .custom-scrollbar {
   scrollbar-gutter: stable both-edges;
+}
+
+.shop-checkout-product-overview {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.shop-checkout-total-row {
+  display: grid;
+  min-height: 3rem;
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+  align-items: end;
+}
+
+.shop-checkout-currency-label {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 0.5rem;
+  color: hsl(var(--muted-foreground));
+  font-family: var(--theme-font-family, var(--appearance-font-family, sans-serif));
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.shop-checkout-total-field {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 2.25rem;
+  align-items: center;
+  justify-self: stretch;
+  border: 1px solid hsl(var(--input));
+  border-radius: 0.375rem;
+  background: hsl(var(--background) / 0.7);
+  padding: 0 0.5rem;
+  transform: translateY(-0.5rem);
+}
+
+.shop-checkout-total {
+  font-family: 'DSEG7 Classic Mini', var(--theme-font-family, var(--appearance-font-family, sans-serif));
+  font-weight: 400;
+}
+
+@media (min-width: 640px) {
+  .shop-checkout-summary-content {
+    grid-template-columns: 10.75rem minmax(0, 1fr);
+  }
+}
+
+.shop-checkout-cart-stage {
+  position: relative;
+  margin-top: -3.375rem;
+  width: 10.75rem;
+  height: 8.25rem;
+  flex: 0 0 auto;
+}
+
+.shop-checkout-cart-product {
+  position: absolute;
+  z-index: 1;
+  top: 1rem;
+  left: 3.25rem;
+  display: flex;
+  width: 6.5rem;
+  height: 4.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--shop-product-visual-border);
+  border-radius: 0.5rem;
+  background: var(--shop-product-visual-background);
+  box-shadow: 0 0.75rem 1.25rem hsl(var(--background) / 0.3);
+  color: var(--shop-product-visual-foreground);
+  padding: 0.625rem;
+  transform: rotate(-5deg);
+  transform-origin: 50% 100%;
+}
+
+.shop-checkout-cart-illustration {
+  position: absolute;
+  z-index: 2;
+  right: -0.25rem;
+  bottom: 0;
+  width: 11.5rem;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
 }
 
 .shop-promotion-progress--pending {
@@ -250,5 +340,31 @@ function closeCard(): void {
   }
 
   .shop-promotion-progress--pending { transform: scaleX(1); }
+}
+
+@media (max-width: 639px) {
+  .shop-checkout-total-row { grid-template-columns: minmax(0, 1fr); }
+  .shop-checkout-total-field { grid-column: 1; }
+
+  .shop-checkout-product-overview { gap: 0.5rem; }
+
+  .shop-checkout-cart-stage {
+    width: 8rem;
+    height: 6.25rem;
+  }
+
+  .shop-checkout-cart-product {
+    top: 0.75rem;
+    left: 2.875rem;
+    width: 5rem;
+    height: 3.75rem;
+    gap: 0.375rem;
+    padding: 0.5rem;
+  }
+
+  .shop-checkout-cart-illustration {
+    width: 8.5rem;
+    right: -0.25rem;
+  }
 }
 </style>

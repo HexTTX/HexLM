@@ -206,7 +206,7 @@ test('quotes a promotion only after explicit confirmation, then requires a secon
   const persistedValues = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage)].join('\n'))
   expect(persistedValues).not.toContain('WELCOME10')
   await page.getByTestId('shop-checkout-submit').click()
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('10.00')
   await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
   await expect(page.locator('[aria-label="正在校验优惠代码"]')).toHaveCount(0)
   expect(quoteRequests).toBe(1)
@@ -248,7 +248,7 @@ test('shows a stable progress line while the explicit promotion quote is pending
   await expect(page.getByTestId('shop-checkout-submit')).toBeDisabled()
   await expect(page.locator('[aria-label="正在校验优惠代码"]')).toHaveCount(0)
   resolveQuote?.()
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥10.00')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('10.00')
   await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
 })
 
@@ -277,7 +277,7 @@ for (const scenario of [
     if (!errorBox || !inputBox) throw new Error('expected promotion error and input bounds')
     expect(errorBox.x + errorBox.width).toBeCloseTo(inputBox.x + inputBox.width, 1)
     expect(errorBox.y + errorBox.height).toBeLessThanOrEqual(inputBox.y)
-    await expect(page.getByTestId('shop-checkout-total')).toContainText('¥12.50')
+    await expect(page.getByTestId('shop-checkout-total')).toContainText('12.50')
     await expect(page.locator('.shop-promotion-progress--invalid')).toBeVisible()
   })
 }
@@ -294,10 +294,27 @@ test('updates the inline checkout card when a different product is selected', as
   await expect(page.getByTestId('shop-products-grid')).toBeVisible({ timeout: 15000 })
   await expect(page.getByTestId('shop-product-buy')).toHaveCount(2)
   await page.getByTestId('shop-product-buy').nth(0).click()
-  await expect(page.getByTestId('shop-checkout-product-name')).toHaveText(product.name)
+  await expect(page.getByTestId('shop-checkout-cart-product-name')).toHaveText(product.name)
+  await page.evaluate(() => {
+    const total = document.querySelector<HTMLElement>('[data-testid="shop-checkout-total"]')
+    if (!total) throw new Error('checkout total is unavailable')
+    document.documentElement.dataset.shopCheckoutAmountRolled = 'false'
+    const marksAmountRoll = (element: Element): boolean => element.classList.contains('shop-total-roll-enter-active')
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === 'attributes' && marksAmountRoll(record.target)) document.documentElement.dataset.shopCheckoutAmountRolled = 'true'
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && marksAmountRoll(node)) document.documentElement.dataset.shopCheckoutAmountRolled = 'true'
+        }
+      }
+    })
+    observer.observe(total, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true })
+  })
   await page.getByTestId('shop-product-buy').nth(1).click()
   await expect(page).toHaveURL(/product_id=product-e2e-second/)
-  await expect(page.getByTestId('shop-checkout-product-name')).toHaveText(secondProduct.name)
+  await expect(page.getByTestId('shop-checkout-cart-product-name')).toHaveText(secondProduct.name)
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('20.00')
+  await expect(page.locator('html')).toHaveAttribute('data-shop-checkout-amount-rolled', 'true')
 })
 
 test('enforces the per-order quantity maximum before creating an order', async ({ page }) => {
@@ -365,7 +382,7 @@ test('refreshes the server quote in place and preserves completed fields', async
   await fillCheckout(page, '2')
   await page.getByTestId('shop-checkout-submit').click()
   await expect(page.getByTestId('shop-checkout-error')).toContainText('商品价格已变化，已刷新最新报价')
-  await expect(page.getByTestId('shop-checkout-total')).toContainText('¥28.00')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('28.00')
   await expect(page.locator('#shop-checkout-email')).toHaveValue('buyer@example.test')
 })
 

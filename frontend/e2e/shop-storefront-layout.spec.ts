@@ -172,6 +172,11 @@ for (const viewport of viewports) {
       }
       await expect(page.getByTestId('shop-checkout-form')).toBeVisible()
       await expect(page.locator('#shop-checkout-password-confirm')).toHaveCount(0)
+      await expect(page.getByTestId('shop-checkout-cart-illustration')).toBeVisible()
+      await expect(page.getByTestId('shop-checkout-cart-illustration')).toHaveAttribute('src', /^(?:data:image\/svg\+xml,|\/shop-shopping-cart\.svg$)/)
+      await expect(page.getByTestId('shop-checkout-cart-product-name')).toHaveText('天卡')
+      await expect(page.getByText('正在购买', { exact: true })).toHaveCount(0)
+      await expect(page.getByTestId('shop-checkout-product-name')).toHaveCount(0)
       if (usesInlineCheckout) {
         await expect.poll(() => {
           return productGrid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)
@@ -195,6 +200,8 @@ for (const viewport of viewports) {
         const cardShell = document.querySelector<HTMLElement>('.shop-inline-checkout')
         const cardSurface = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] > div')
         const checkoutScroll = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"] .custom-scrollbar')
+        const cartProduct = document.querySelector<HTMLElement>('[data-testid="shop-checkout-cart-product"]')
+        const cartIllustration = document.querySelector<HTMLElement>('[data-testid="shop-checkout-cart-illustration"]')
         const gridElement = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')
         const announcement = document.querySelector<HTMLElement>('[data-testid="shop-card-top"]')
         const grid = gridElement?.getBoundingClientRect()
@@ -222,6 +229,9 @@ for (const viewport of viewports) {
           cardBottomLeftRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomLeftRadius : null,
           cardBottomRightRadius: cardSurface ? getComputedStyle(cardSurface).borderBottomRightRadius : null,
           scrollbarGutter: checkoutScroll ? getComputedStyle(checkoutScroll).scrollbarGutter : null,
+          cartProductTransform: cartProduct ? getComputedStyle(cartProduct).transform : null,
+          cartProductZIndex: cartProduct ? getComputedStyle(cartProduct).zIndex : null,
+          cartIllustrationZIndex: cartIllustration ? getComputedStyle(cartIllustration).zIndex : null,
           gridLeft: grid?.left ?? null,
           gridRight: grid?.right ?? null,
           gridColumns: gridElement ? getComputedStyle(gridElement).gridTemplateColumns.split(' ').filter(Boolean).length : null,
@@ -258,6 +268,9 @@ for (const viewport of viewports) {
         expect(checkoutGeometry.cardBottomLeftRadius).not.toBe('0px')
         expect(checkoutGeometry.cardBottomRightRadius).not.toBe('0px')
         expect(checkoutGeometry.scrollbarGutter).toBe('stable both-edges')
+        expect(checkoutGeometry.cartProductTransform).not.toBe('none')
+        expect(checkoutGeometry.cartProductZIndex).toBe('1')
+        expect(checkoutGeometry.cartIllustrationZIndex).toBe('2')
         expect(checkoutGeometry.submitY).toBe(checkoutGeometry.paymentMethodY)
         expect(checkoutGeometry.submitHeight).toBe(checkoutGeometry.paymentMethodHeight)
         expect(await page.locator('[role="dialog"]').count()).toBe(0)

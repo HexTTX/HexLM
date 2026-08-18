@@ -125,7 +125,6 @@ export function useShopCheckoutFlow() {
   const shopParamsKey = computed(() => shopParamsIdentity(shopParams.value))
   const productID = computed(() => readRouteValue(route.query.product_id))
   const productType = computed(() => readRouteValue(route.query.filter))
-  const routeKey = computed(() => `${shopParamsKey.value}|${productID.value}`)
   const maxQuantity = computed(() => product.value ? productMaximumQuantity(product.value) : 1)
   const checkoutDisplayAmount = computed(() => {
     const unitAmountMinor = product.value ? productDisplayAmountMinor(product.value) : undefined
@@ -160,27 +159,35 @@ export function useShopCheckoutFlow() {
     return Number.isSafeInteger(fallback) && fallback >= 0 ? fallback : undefined
   }
 
-  function resetForRouteChange(): void {
+  function resetForRouteChange(preserveFormState = false): void {
     const retainedEmail = email.value
+    const retainedPassword = password.value
+    const retainedChannelID = channelID.value
+    const retainedPromotionCode = promotionCode.value
+    const retainedPasswordVisibility = showPassword.value
     productRequestID += 1
     channelsRequestID += 1
     submissionRequestID += 1
     promotionRequestID += 1
     promotionInputVersion += 1
-    product.value = null
-    baseProduct.value = null
+    if (!preserveFormState) {
+      product.value = null
+      baseProduct.value = null
+    }
     loadingProduct.value = true
     productError.value = ''
-    checkoutAvailable.value = false
-    channels.value = []
+    if (!preserveFormState) {
+      checkoutAvailable.value = false
+      channels.value = []
+    }
     loadingChannels.value = false
     channelsError.value = ''
     email.value = retainedEmail
-    password.value = ''
-    channelID.value = ''
+    password.value = preserveFormState ? retainedPassword : ''
+    channelID.value = preserveFormState ? retainedChannelID : ''
     quantity.value = 1
     checkoutPass.value = ''
-    promotionCode.value = ''
+    promotionCode.value = preserveFormState ? retainedPromotionCode : ''
     appliedPromotionCode.value = ''
 		promotionQuoteToken.value = ''
     promotionError.value = ''
@@ -192,7 +199,7 @@ export function useShopCheckoutFlow() {
     challengeLoading.value = false
     error.value = ''
     submitting.value = false
-    showPassword.value = false
+    showPassword.value = preserveFormState ? retainedPasswordVisibility : false
   }
 
   async function loadProduct(): Promise<void> {
@@ -200,6 +207,7 @@ export function useShopCheckoutFlow() {
     const requestedProductID = productID.value
     const paramsKey = shopParamsIdentity(params)
     const requestID = ++productRequestID
+    const previousProductID = product.value?.id
     loadingProduct.value = true
     productError.value = ''
 
@@ -221,6 +229,7 @@ export function useShopCheckoutFlow() {
       checkoutAvailable.value = response.data.checkout_available === true
       baseProduct.value = nextProduct
       product.value = nextProduct
+      if (previousProductID && nextProduct && previousProductID !== nextProduct.id) promotionAmountTransitionKey.value += 1
       if (!nextProduct) {
         channels.value = []
         channelID.value = ''
@@ -616,8 +625,10 @@ export function useShopCheckoutFlow() {
     router.push(shopPathFromParams(shopParams.value, productType.value)).catch(() => undefined)
   }
 
-  watch(routeKey, () => {
-    resetForRouteChange()
+  watch([shopParamsKey, productID], ([nextShopParamsKey, nextProductID], previousValues) => {
+    const [previousShopParamsKey, previousProductID] = previousValues ?? []
+    const isProductSwitch = Boolean(previousProductID && nextProductID && nextShopParamsKey === previousShopParamsKey && nextProductID !== previousProductID)
+    resetForRouteChange(isProductSwitch)
     loadProduct().catch(() => undefined)
   }, { immediate: true })
 
