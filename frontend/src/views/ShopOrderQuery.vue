@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Eye, EyeOff, FileCheck2, Loader2, RefreshCw, Search } from 'lucide-vue-next'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { publicApi } from '@/lib/axios'
-import { saveShopOrderToken } from '@/composables/useShopOrderSession'
+import { clearShopOrderToken, readShopOrderTokens, saveShopOrderToken, type ShopOrderTokenEntry } from '@/composables/useShopOrderSession'
 import { isSuccessfulShopOrder, shopOrderStatusLabel, shopOrderStatusMessage } from '@/components/shop/shopOrderPresentation'
 import ShopPaymentQRCode from '@/components/shop/ShopPaymentQRCode.vue'
 import ShopShell from '@/components/shop/ShopShell.vue'
@@ -79,7 +79,9 @@ const inlineOrderToken = ref('')
 const inlineOrderLoading = ref(false)
 const inlineOrderError = ref('')
 const inlineCardVisible = ref(false)
+const cachedOrders = ref<InlineOrderResult[]>([])
 let inlineRequestID = 0
+let cachedRequestID = 0
 let validationErrorTimer: number | undefined
 
 const inlineOrderSuccess = computed(() => isSuccessfulShopOrder(inlineOrderInfo.value))
@@ -96,7 +98,8 @@ const resultOrders = computed<InlineOrderResult[]>(() => {
       total_amount: order.total_amount ?? (typeof order.total_amount_minor === 'number' ? order.total_amount_minor / 100 : undefined),
     }))
   }
-  return inlineOrderInfo.value ? [inlineOrderInfo.value] : []
+  if (inlineOrderInfo.value) return [inlineOrderInfo.value]
+  return cachedOrders.value
 })
 
 function showValidationError(message: string): void {
@@ -118,6 +121,10 @@ function responseMessage(value: unknown, fallback: string): string {
   return typeof data?.error === 'string' ? data.error : fallback
 }
 
+function responseStatus(value: unknown): number | undefined {
+  return (value as { response?: { status?: number } } | undefined)?.response?.status
+}
+
 function unicodeScalarLength(value: string): number {
   return Array.from(value).length
 }
@@ -137,6 +144,7 @@ function resetTransientState(): void {
   notice.value = ''
   passwordVisible.value = false
   emailOrders.value = []
+  clearCachedOrders()
   clearInlineResult()
 }
 
@@ -146,6 +154,7 @@ function openRecovery(): void {
   activeTab.value = 'email'
   queryPassword.value = ''
   emailOrders.value = []
+  clearCachedOrders()
   error.value = ''
   notice.value = ''
   clearInlineResult()
@@ -157,6 +166,7 @@ function selectTab(tab: QueryTab): void {
   activeTab.value = tab
   queryPassword.value = ''
   emailOrders.value = []
+  clearCachedOrders()
   error.value = ''
   notice.value = ''
   clearInlineResult()
@@ -190,6 +200,30 @@ function clearInlineResult(): void {
   inlineOrderLoading.value = false
   inlineOrderError.value = ''
   inlineCardVisible.value = false
+}
+
+function clearCachedOrders(): void {
+  cachedRequestID += 1
+  cachedOrders.value = []
+}
+
+async function loadCachedOrders(): Promise<void> {
+  const entries = readShopOrderTokens()
+  if (entries.length === 0) return
+  const requestID = ++cachedRequestID
+  const orders: Array<InlineOrderResult | null> = await Promise.all(entries.map(async (entry: ShopOrderTokenEntry): Promise<InlineOrderResult | null> => {
+    try {
+      const response = await publicApi.get<InlineOrderResult>(`/api/shop/orders/${encodeURIComponent(entry.orderNo)}`, {
+        headers: { Authorization: `Bearer ${entry.token}`, 'Cache-Control': 'no-store' },
+      })
+      return { ...response.data, order_no: response.data.order_no || entry.orderNo, order_token: entry.token }
+    } catch (requestError: unknown) {
+      if (responseStatus(requestError) === 401) clearShopOrderToken(entry.orderNo)
+      return null
+    }
+  }))
+  if (requestID !== cachedRequestID || inlineOrderInfo.value || emailOrders.value.length > 0) return
+  cachedOrders.value = orders.filter((order): order is InlineOrderResult => order !== null)
 }
 
 async function loadInlineOrder(orderNoValue: string, token: string): Promise<void> {
@@ -245,6 +279,7 @@ async function authorize(): Promise<void> {
   }
   error.value = ''
   notice.value = ''
+  clearCachedOrders()
   submitting.value = true
   try {
     const response = await publicApi.post<OrderAccessResponse>(`/api/shop/orders/${encodeURIComponent(orderNo.value.trim())}/access`, {
@@ -273,6 +308,7 @@ async function authorizeByEmail(): Promise<void> {
   error.value = ''
   notice.value = ''
   emailOrders.value = []
+  clearCachedOrders()
   submitting.value = true
   try {
     const response = await publicApi.post<EmailOrderAccessResponse>('/api/shop/orders/email-access', {
@@ -380,6 +416,9 @@ async function resetPassword(): Promise<void> {
 
 watch([() => route.params.shopKey, () => route.query.shop_key, () => route.query.app_id], resetTransientState)
 
+onMounted(() => {
+  loadCachedOrders().catch(() => undefined)
+})
 onBeforeUnmount(clearValidationErrorTimer)
 </script>
 
@@ -461,7 +500,7 @@ onBeforeUnmount(clearValidationErrorTimer)
                 <div class="flex justify-start gap-2 pt-2"><Button type="button" variant="outline" @click="openRecovery">重新发送</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />更新密码</Button></div>
               </form>
 
-              <section v-if="state === 'authorize'" data-testid="shop-order-query-result" class="mt-3 flex min-h-[220px] flex-1 flex-col border-t border-border/60 pt-4">
+              <section v-if="state === 'authorize' && (resultOrders.length || inlineOrderLoading || inlineOrderError)" data-testid="shop-order-query-result" class="mt-3 flex min-h-[220px] flex-1 flex-col border-t border-border/60 pt-4">
                 <div class="flex items-center gap-2 text-sm font-semibold text-foreground"><FileCheck2 class="h-4 w-4 text-primary" aria-hidden="true" />结果</div>
                 <div v-if="inlineOrderLoading" class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 class="h-4 w-4 animate-spin text-primary" />正在加载订单信息</div>
                 <div v-else-if="inlineOrderError" class="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-destructive">

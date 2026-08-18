@@ -78,7 +78,26 @@ test.describe('shop order query recovery', () => {
         expect(geometry.noticeGap).toBe(16)
         expect(geometry.bottomOffset).toBe(16)
       }
-      await expect(queryPage.getByTestId('shop-order-query-result')).toContainText('结果')
+      await expect(queryPage.getByTestId('shop-order-query-result')).toHaveCount(0)
     })
   }
+})
+
+test('query page restores cached orders from the browser session', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.addInitScript(() => sessionStorage.setItem('hexlm-shop-order-token:CACHED-ORDER-E2E', 'cached-token-e2e'))
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/shop/precheck') return route.fulfill({ json: { ok: true } })
+    if (path === '/api/install/status') return route.fulfill({ json: { installed: true } })
+    if (path === '/api/shop/orders/CACHED-ORDER-E2E') {
+      return route.fulfill({ json: { order_no: 'CACHED-ORDER-E2E', product_name: '缓存商品', data: '100 点', total_amount: '19.90', currency: 'CNY', status: 'pending' } })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/shop/query?shop_key=query-test', { waitUntil: 'domcontentloaded' })
+  const queryPage = page.getByTestId('shop-order-query-page')
+  await expect(queryPage.getByTestId('shop-order-query-result')).toContainText('CACHED-ORDER-E2E')
+  await expect(queryPage.getByTestId('shop-order-query-result')).toContainText('缓存商品')
 })

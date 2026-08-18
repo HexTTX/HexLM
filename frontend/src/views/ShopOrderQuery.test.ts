@@ -104,6 +104,26 @@ describe('ShopOrderQuery', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('loads cached order details when the query page opens', async () => {
+    sessionStorage.setItem('hexlm-shop-order-token:CACHED-1', 'cached-token-1')
+    mockedGet.mockResolvedValueOnce({ data: { order_no: 'CACHED-1', product_name: 'Cached Product', status: 'pending' } })
+
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(mockedGet).toHaveBeenCalledWith('/api/shop/orders/CACHED-1', expect.objectContaining({
+      headers: { Authorization: 'Bearer cached-token-1', 'Cache-Control': 'no-store' },
+    }))
+    expect(wrapper.get('[data-testid="shop-order-query-result"]').text()).toContain('CACHED-1')
+  })
+
+  it('does not render an empty result area when no cached orders exist', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-order-query-result"]').exists()).toBe(false)
+  })
+
   it('switches between order and email query modes', async () => {
     const wrapper = mountPage()
 
