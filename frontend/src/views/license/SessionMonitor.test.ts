@@ -263,8 +263,33 @@ describe('SessionMonitor', () => {
       'sm:contents'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-device-location-row"]').classes()).toContain('sm:border-l')
-    expect(firstSessionCard.get('[data-testid="session-card-duration"]').classes()).toEqual(expect.arrayContaining(['sm:border-l', 'sm:py-[5px]']))
-    expect(firstSessionCard.get('[data-testid="session-card-version"]').classes()).toEqual(expect.arrayContaining(['sm:border-l', 'sm:py-[5px]']))
+    expect(firstSessionCard.get('[data-testid="session-card-duration"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'justify-between',
+      'gap-2',
+      'sm:border-l',
+      'sm:py-[5px]',
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).toEqual(expect.arrayContaining([
+      'w-[5.75rem]',
+      'shrink-0',
+      'text-left',
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).not.toContain('text-right')
+    expect(firstSessionCard.get('[data-testid="session-card-desktop-active"]').classes()).not.toContain('w-[7.25rem]')
+
+    expect(firstSessionCard.get('[data-testid="session-card-version"]').classes()).toEqual(expect.arrayContaining([
+      'flex',
+      'items-center',
+      'justify-center',
+      'sm:border-l',
+      'sm:py-[5px]',
+    ]))
+    expect(firstSessionCard.get('[data-testid="session-card-duration"]').text()).not.toContain('时长')
+    expect(firstSessionCard.get('[data-testid="session-card-version"]').text()).not.toContain('客户端版本')
+    expect(firstSessionCard.get('[data-testid="session-card-version"]').text()).not.toContain('版本')
+
     expect(firstSessionCard.get('[data-testid="session-card-actions"]').classes()).toEqual(expect.arrayContaining([
       'absolute',
       'right-2.5',
@@ -411,8 +436,15 @@ describe('SessionMonitor', () => {
     expect(wrapper.text()).toContain('北京')
     expect(wrapper.text()).not.toContain('10.0.0.2 [北京]')
     expect(wrapper.text()).toContain('1.1.0')
-    expect(wrapper.text()).toContain('时长 2小时5分钟')
-    expect(wrapper.text()).toContain('时长 35分钟')
+    expect(wrapper.text()).toContain('2h 5m')
+    expect(wrapper.text()).toContain('35m')
+    expect(wrapper.text()).not.toContain('2小时5分钟')
+    expect(wrapper.text()).not.toContain('35分钟')
+    expect(wrapper.text()).not.toMatch(/时长\s/)
+    expect(wrapper.get('[data-testid="session-card-desktop-active"]').text()).toContain('最后活跃')
+    expect(wrapper.get('[data-testid="session-card-version"]').text()).toContain('1.0.0')
+    expect(wrapper.get('[data-testid="session-card-version"]').text()).not.toContain('客户端版本')
+
   })
 
   it('computes duration from backend session timestamps when duration is missing', async () => {
@@ -432,9 +464,78 @@ describe('SessionMonitor', () => {
 
     const wrapper = await mountSessionMonitor()
 
-    expect(wrapper.text()).toContain('时长 2小时30分钟')
+    expect(wrapper.text()).toContain('2h 30m')
     expect(wrapper.text()).toContain('活跃于 5分钟前')
     expect(wrapper.text()).not.toContain('NaN')
+    expect(wrapper.text()).not.toContain('2小时30分钟')
+  })
+
+  it('coarsens long last-active ages instead of printing large day counts', async () => {
+    vi.setSystemTime(new Date('2026-07-01T00:00:00Z'))
+    setupCurrentApp('app-1')
+    mockSessionResponses([
+      {
+        ...sessions[0]!,
+        id: 'session-days',
+        last_active: '2026-06-28T00:00:00Z', // 3 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-one-week',
+        username: 'one-week',
+        last_active: '2026-06-22T00:00:00Z', // 9 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-half-month',
+        username: 'half-month',
+        last_active: '2026-06-11T00:00:00Z', // 20 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-one-month',
+        username: 'one-month',
+        last_active: '2026-05-01T00:00:00Z', // 61 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-half-year',
+        username: 'half',
+        last_active: '2025-12-01T00:00:00Z', // ~212 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-one-year',
+        username: 'year1',
+        last_active: '2025-06-01T00:00:00Z', // ~395 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-two-years',
+        username: 'year2',
+        last_active: '2024-06-01T00:00:00Z', // ~760 days
+      },
+      {
+        ...sessions[0]!,
+        id: 'session-three-years',
+        username: 'year3',
+        last_active: '2022-06-01T00:00:00Z', // ~1491 days
+      },
+    ])
+
+    const wrapper = await mountSessionMonitor()
+    const labels = wrapper.findAll('[data-testid="session-card-desktop-active"]').map(item => item.text())
+
+    expect(labels.some(text => text.includes('3天前'))).toBe(true)
+    expect(labels.some(text => text.includes('一周前'))).toBe(true)
+    expect(labels.some(text => text.includes('半月前'))).toBe(true)
+    expect(labels.some(text => text.includes('一月前'))).toBe(true)
+    expect(labels.some(text => text.includes('半年前'))).toBe(true)
+    expect(labels.some(text => text.includes('一年前'))).toBe(true)
+    expect(labels.some(text => text.includes('两年前'))).toBe(true)
+    expect(labels.some(text => text.includes('三年前'))).toBe(true)
+    // Beyond one week must not keep emitting exact multi-digit day counts.
+    expect(labels.every(text => !/(?:[7-9]|[1-9]\d+)天前/.test(text))).toBe(true)
   })
 
   it('labels missing client version instead of rendering a bare dash', async () => {
@@ -448,7 +549,8 @@ describe('SessionMonitor', () => {
 
     const wrapper = await mountSessionMonitor()
 
-    expect(wrapper.text()).toContain('版本 未上报')
+    expect(wrapper.get('[data-testid="session-card-version"]').text()).toContain('未上报')
+    expect(wrapper.get('[data-testid="session-card-version"]').text()).not.toContain('版本')
     expect(wrapper.text()).not.toContain(' - ')
   })
 

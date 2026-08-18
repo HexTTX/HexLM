@@ -373,22 +373,31 @@ const normalizeSession = (session: Partial<Session>): Session => {
 
 const formatDuration = (minutes: number | null | undefined): string => {
     if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) return '未知';
-    if (minutes < 60) return `${minutes}分钟`;
+    if (minutes < 60) return `${minutes}m`;
     const hours = Math.floor(minutes / 60);
     const mins = minutes % 60;
-    return mins > 0 ? `${hours}小时${mins}分钟` : `${hours}小时`;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 };
 
 const getTimeSince = (dateStr: string): string => {
     const activeAt = new Date(dateStr).getTime();
     if (!Number.isFinite(activeAt)) return '未知';
-    const diff = Date.now() - activeAt;
+    const diff = Math.max(0, Date.now() - activeAt);
     const minutes = Math.floor(diff / 60000);
     if (minutes < 1) return '刚刚';
     if (minutes < 60) return `${minutes}分钟前`;
     const hours = Math.floor(minutes / 60);
     if (hours < 24) return `${hours}小时前`;
-    return `${Math.floor(hours / 24)}天前`;
+    const days = Math.floor(hours / 24);
+    // Exact day counts only within one week; older activity uses coarse buckets.
+    if (days < 7) return `${days}天前`;
+    if (days < 15) return '一周前';
+    if (days < 30) return '半月前';
+    if (days < 180) return '一月前';
+    if (days < 365) return '半年前';
+    if (days < 365 * 2) return '一年前';
+    if (days < 365 * 3) return '两年前';
+    return '三年前';
 };
 
 const refreshData = async () => {
@@ -629,7 +638,7 @@ const showHelp = () => {
                                 </div>
                                 <div data-testid="session-card-compact-details" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:hidden">
                                     <span class="flex min-w-0 items-center truncate text-blue-600">
-                                        <Clock class="w-3.5 h-3.5 mr-1 shrink-0" /> 时长 {{ formatDuration(session.duration) }}
+                                        <Clock class="w-3.5 h-3.5 mr-1 shrink-0" /> {{ formatDuration(session.duration) }}
                                     </span>
                                     <span data-testid="session-card-mobile-active" class="min-w-0 truncate text-right text-[10px] text-muted-foreground">
                                         活跃于 {{ getTimeSince(session.last_active) }}
@@ -642,19 +651,18 @@ const showHelp = () => {
 
                             <div data-testid="session-card-metrics" class="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:contents">
                                 <div data-testid="session-card-desktop-health" class="hidden min-w-0 text-left sm:contents">
-                                    <div data-testid="session-card-duration" class="min-w-0 px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
-                                        <span class="flex items-center text-sm text-blue-600 sm:text-foreground">
-                                            <Clock class="w-3.5 h-3.5 mr-1" /> 时长 {{ formatDuration(session.duration) }}
+                                    <div data-testid="session-card-duration" class="flex min-w-0 items-center justify-between gap-2 px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
+                                        <span class="flex min-w-0 items-center truncate text-sm text-blue-600 sm:text-foreground">
+                                            <Clock class="mr-1 h-3.5 w-3.5 shrink-0" /> {{ formatDuration(session.duration) }}
                                         </span>
-                                        <p class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                        <span data-testid="session-card-desktop-active" class="w-[5.75rem] shrink-0 truncate text-left text-[10px] text-muted-foreground">
                                             最后活跃 {{ getTimeSince(session.last_active) }}
-                                        </p>
-                                    </div>
-                                    <div data-testid="session-card-version" class="min-w-0 px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
-                                        <span :class="cn('flex items-center text-sm sm:text-foreground', session.version ? 'text-green-600' : 'text-amber-600')">
-                                            <Zap class="w-3.5 h-3.5 mr-1" /> 版本 {{ session.version || '未上报' }}
                                         </span>
-                                        <p class="mt-0.5 truncate text-[10px] text-muted-foreground">客户端版本</p>
+                                    </div>
+                                    <div data-testid="session-card-version" class="flex min-w-0 items-center justify-center px-3 py-3 sm:border-l sm:border-border/60 sm:py-[5px]">
+                                        <span :class="cn('flex min-w-0 items-center justify-center truncate text-sm sm:text-foreground', session.version ? 'text-green-600' : 'text-amber-600')">
+                                            <Zap class="mr-1 h-3.5 w-3.5 shrink-0" /> {{ session.version || '未上报' }}
+                                        </span>
                                     </div>
                                 </div>
                             </div>
