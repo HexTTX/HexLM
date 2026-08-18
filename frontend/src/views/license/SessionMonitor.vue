@@ -29,15 +29,8 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
-    TooltipDropdownMenuTriggerButton,
-} from '@/components/ui/dropdown-menu';
-import {
     MonitorPlay, RefreshCw,
-    MoreHorizontal, Eye, LogOut, AlertTriangle, Smartphone, Monitor,
+    Eye, LogOut, AlertTriangle, Smartphone, Monitor,
     Laptop, Globe, Clock, Zap, HelpCircle, Lightbulb, ChevronLeft, ChevronRight, XCircle,
     Settings, Info
 } from 'lucide-vue-next';
@@ -193,7 +186,8 @@ const syncSessionDesktopGrid = () => {
     const statusWidth = 88;
     const informationWidth = statusDivider - statusWidth;
     const actionsWidth = listRect.width - statusDivider;
-    if (informationWidth < 700 || actionsWidth < 40) {
+    // Two icon buttons (view + kick) need more room than a single overflow trigger.
+    if (informationWidth < 700 || actionsWidth < 72) {
         sessionDesktopGridStyle.value = {};
         return;
     }
@@ -594,10 +588,10 @@ const showHelp = () => {
                         <div
                             data-testid="session-card-main"
                             :style="sessionDesktopGridStyle"
-                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_52px] sm:items-center sm:gap-0 xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_52px]"
+                            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_80px] sm:items-center sm:gap-0 xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_88px]"
                         >
                             <div data-testid="session-card-body" class="w-full min-w-0 sm:contents">
-                                <div data-testid="session-card-user" class="flex items-start gap-2 pr-9 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">
+                                <div data-testid="session-card-user" class="flex items-start gap-2 pr-20 sm:items-center sm:gap-3 sm:px-3 sm:py-[5px] sm:pr-3">
                                     <div class="relative min-w-0 sm:hidden">
                                         <UserIdentity
                                             :seed="session.user_id"
@@ -619,7 +613,7 @@ const showHelp = () => {
                                     />
                                     <Badge
                                         data-testid="session-card-mobile-status-badge"
-                                        :class="cn('absolute right-11 top-3 h-5 text-[10px] sm:hidden', statusConfig[session.status].bg, statusConfig[session.status].color)"
+                                        :class="cn('absolute right-24 top-3 h-5 text-[10px] sm:hidden', statusConfig[session.status].bg, statusConfig[session.status].color)"
                                     >
                                         {{ statusConfig[session.status].label }}
                                     </Badge>
@@ -669,21 +663,27 @@ const showHelp = () => {
                                     {{ statusConfig[session.status].label }}
                                 </Badge>
                             </div>
-                            <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 sm:static sm:flex sm:w-full sm:items-center sm:justify-end sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px] sm:pr-3" @click.stop>
-                                <DropdownMenu>
-                                    <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100">
-                                        <MoreHorizontal class="w-4 h-4" />
-                                    </TooltipDropdownMenuTriggerButton>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuItem @click="viewDetail(session)">
-                                            <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                        </DropdownMenuItem>
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem @click="confirmKick(session)" class="text-destructive">
-                                            <LogOut class="w-4 h-4 mr-2" /> 强制下线
-                                        </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
+                            <div data-testid="session-card-actions" class="absolute right-2.5 top-2.5 flex items-center gap-0.5 sm:static sm:w-full sm:justify-end sm:justify-self-stretch sm:border-l sm:border-border/60 sm:py-[5px] sm:pr-3" @click.stop>
+                                <TooltipButton
+                                    data-testid="session-view-detail-button"
+                                    label="查看详情"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100"
+                                    @click="viewDetail(session)"
+                                >
+                                    <Eye class="h-4 w-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    data-testid="session-force-offline-button"
+                                    label="强制下线"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-destructive sm:opacity-50 sm:group-hover:opacity-100"
+                                    @click="confirmKick(session)"
+                                >
+                                    <LogOut class="h-4 w-4" />
+                                </TooltipButton>
                             </div>
                         </div>
                         <div

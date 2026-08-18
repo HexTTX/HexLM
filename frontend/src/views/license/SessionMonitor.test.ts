@@ -50,15 +50,6 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogFooter: { template: '<div><slot /></div>' }
 }))
 
-vi.mock('@/components/ui/dropdown-menu', () => ({
-  DropdownMenu: { template: '<div><slot /></div>' },
-  DropdownMenuContent: { template: '<div><slot /></div>' },
-  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
-  DropdownMenuSeparator: { template: '<hr>' },
-  DropdownMenuTrigger: { template: '<div><slot /></div>' },
-  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
-}))
-
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 
@@ -254,8 +245,8 @@ describe('SessionMonitor', () => {
     expect(firstSessionCard.get('[data-testid="session-card-main"]').classes()).toEqual(expect.arrayContaining([
       'flex-col',
       'sm:grid',
-      'sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_52px]',
-      'xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_52px]',
+      'sm:grid-cols-[minmax(190px,1.1fr)_minmax(130px,0.8fr)_minmax(110px,0.7fr)_minmax(100px,0.6fr)_76px_80px]',
+      'xl:grid-cols-[minmax(260px,1.1fr)_minmax(180px,0.8fr)_minmax(150px,0.7fr)_minmax(132px,0.6fr)_88px_88px]',
       'sm:gap-0'
     ]))
     expect(firstSessionCard.get('[data-testid="session-card-body"]').classes()).toEqual(expect.arrayContaining([
@@ -278,6 +269,9 @@ describe('SessionMonitor', () => {
       'absolute',
       'right-2.5',
       'top-2.5',
+      'flex',
+      'items-center',
+      'gap-0.5',
       'sm:static',
       'sm:border-l',
       'sm:justify-end',
@@ -285,13 +279,27 @@ describe('SessionMonitor', () => {
       'sm:py-[5px]',
       'sm:pr-3'
     ]))
-    expect(firstSessionCard.get('button[label="更多操作"]').classes()).toEqual(expect.arrayContaining([
+    const viewDetailButton = firstSessionCard.get('[data-testid="session-view-detail-button"]')
+    const forceOfflineButton = firstSessionCard.get('[data-testid="session-force-offline-button"]')
+    expect(viewDetailButton.attributes('aria-label') || viewDetailButton.attributes('title') || viewDetailButton.attributes('label')).toMatch(/查看详情/)
+    expect(forceOfflineButton.attributes('aria-label') || forceOfflineButton.attributes('title') || forceOfflineButton.attributes('label')).toMatch(/强制下线/)
+    expect(viewDetailButton.classes()).toEqual(expect.arrayContaining([
       'sm:opacity-50',
       'sm:group-hover:opacity-100'
     ]))
+    expect(forceOfflineButton.classes()).toEqual(expect.arrayContaining([
+      'hover:text-destructive',
+      'sm:opacity-50',
+      'sm:group-hover:opacity-100'
+    ]))
+    // Keep detail before force-offline in DOM order.
+    expect(
+      viewDetailButton.element.compareDocumentPosition(forceOfflineButton.element)
+      & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(firstSessionCard.get('[data-testid="session-card-mobile-status-badge"]').classes()).toEqual(expect.arrayContaining([
       'absolute',
-      'right-11',
+      'right-24',
       'top-3',
       'sm:hidden'
     ]))
@@ -481,7 +489,7 @@ describe('SessionMonitor', () => {
     const wrapper = await mountSessionMonitor()
     mockedApiGet.mockClear()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="session-view-detail-button"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('会话详情')
@@ -569,7 +577,7 @@ describe('SessionMonitor', () => {
     setupCurrentApp('app-1')
     const wrapper = await mountSessionMonitor()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="session-view-detail-button"]').trigger('click')
     await flushPromises()
 
     await buttonByText(wrapper, '强制下线').trigger('click')
@@ -596,7 +604,7 @@ describe('SessionMonitor', () => {
     }))
     const wrapper = await mountSessionMonitor()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="session-view-detail-button"]').trigger('click')
     await flushPromises()
     await buttonByText(wrapper, '强制下线').trigger('click')
     await flushPromises()
