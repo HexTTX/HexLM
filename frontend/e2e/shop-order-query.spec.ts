@@ -12,6 +12,7 @@ test.describe('shop order query recovery', () => {
         const path = new URL(route.request().url()).pathname
         if (path === '/api/install/status') return route.fulfill({ json: { installed: true } })
         if (path === '/api/shop/products') return route.fulfill({ json: { checkout_available: false, products: [] } })
+        if (path.endsWith('/email-access')) return route.fulfill({ json: { orders: [{ order_no: 'ORDER-EMAIL-E2E', status: 'pending', created_at: '2026-08-18 13:00:00', total_amount_minor: 1990, currency: 'CNY', order_token: 'email-token-e2e' }] } })
         if (path.endsWith('/recover')) return route.fulfill({ status: 202, json: { message: '如订单信息匹配，验证码将发送至预留邮箱。', recovery_id: 'generation-e2e' } })
         if (path.endsWith('/reset-query-password')) return route.fulfill({ json: { message: '查询密码已更新' } })
         return route.fulfill({ json: {} })
@@ -32,10 +33,19 @@ test.describe('shop order query recovery', () => {
       await expect(queryPage).toBeVisible()
       await expect(page.getByTestId('shop-order-query-authorize-form')).toBeVisible()
       await expect(page.getByTestId('shop-order-query-notice')).toContainText('注意：最多只能查询近5笔订单。')
+      await expect(page.getByTestId('shop-order-query-header-row')).toHaveCSS('height', '40px')
+      await expect(page.getByTestId('shop-order-query-title')).toHaveText('查询')
+      await expect(page.getByTestId('shop-order-query-title-icon')).toBeVisible()
+      await expect(page.getByTestId('shop-order-query-mode-switcher')).toBeVisible()
       await expect(page.getByTestId('shop-order-query-tab-order')).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByTestId('shop-order-query-tab-email')).toHaveAttribute('aria-selected', 'false')
-      await expect(page.getByTestId('shop-order-query-tab-cache')).toHaveAttribute('aria-selected', 'false')
       await expect(page.getByText('使用订单号和查询密码查看订单状态与已发放的卡密。', { exact: true })).toHaveCount(0)
+      await queryPage.getByTestId('shop-order-query-tab-email').click()
+      await queryPage.locator('#shop-email-query-email').fill('buyer@example.test')
+      await queryPage.locator('#shop-email-query-password').fill('query-pass-1')
+      await queryPage.locator('[data-testid="shop-order-query-email-form"]').evaluate(form => (form as HTMLFormElement).requestSubmit())
+      await expect(queryPage.getByTestId('shop-email-order-results')).toContainText('ORDER-EMAIL-E2E')
+      await queryPage.getByTestId('shop-order-query-tab-order').click()
       if (viewport.name !== 'mobile') {
         const geometry = await page.evaluate(() => {
           const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!

@@ -28,6 +28,7 @@ const (
 	ShopOrderSessionLimit         = 5
 	ShopOrderSessionTTL           = 2 * time.Hour
 	ShopOrderSessionTouchInterval = time.Minute
+	ShopEmailOrderLookupLimit     = 5
 	ShopRecoveryCodeTTL           = 10 * time.Minute
 	ShopRecoveryMaxFailures       = 5
 	ShopRecoveryMaxSends          = 5
@@ -430,6 +431,68 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx contex
 	}
 	failureStore.clear(key)
 	return access, nil
+}
+
+// VerifyOrdersByEmailFromIPAtContext authorizes the most recent orders in an
+// application for a normalized buyer email. It always performs the bounded
+// lookup limit worth of password checks, filling missing candidates with the
+// dummy hash, so the public endpoint does not expose email/order cardinality
+// through response timing.
+func (s *ShopOrderSecurityService) VerifyOrdersByEmailFromIPAtContext(ctx context.Context, appID, email, password, sourceIP string, now time.Time) ([]*models.ShopOrderAccess, error) {
+	now = normalizeShopOrderSecurityTime(now)
+	appID = strings.TrimSpace(appID)
+	rawEmail := strings.TrimSpace(email)
+	digest := ""
+	normalizedEmail, normalizeErr := kit.NormalizeShopBuyerEmail(rawEmail)
+	if normalizeErr == nil {
+		digest, normalizeErr = kit.ShopDomainDigest(normalizedEmail, shopOrderBuyerEmailDomain)
+	}
+	if digest == "" {
+		// Keep invalid input on the same opaque failure-key path as unknown
+		// addresses; the raw email is never persisted or returned.
+		digest, _ = kit.ShopDomainDigest(rawEmail, shopOrderBuyerEmailDomain)
+	}
+	scope := "email:" + appID + ":" + digest
+	key, err := shopOrderPasswordFailureKey(sourceIP, scope)
+	if err != nil {
+		return nil, err
+	}
+	failureStore := s.orderPasswordFailureStore()
+	if failureStore.isCoolingDown(key, now) {
+		return nil, ErrShopQueryPasswordRateLimited
+	}
+
+	var candidates []models.ShopOrderAccess
+	if normalizeErr == nil && s != nil && s.db != nil && appID != "" {
+		err = s.db.WithContext(ctx).
+			Where("app_id = ? AND email_digest = ?", appID, digest).
+			Order("created_at DESC, access_id DESC").
+			Limit(ShopEmailOrderLookupLimit).
+			Find(&candidates).Error
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	matched := make([]*models.ShopOrderAccess, 0, len(candidates))
+	for index := 0; index < ShopEmailOrderLookupLimit; index++ {
+		hash := ""
+		if index < len(candidates) {
+			hash = candidates[index].QueryPasswordHash
+		}
+		valid, verifyErr := VerifyShopQueryPassword(password, hash)
+		if verifyErr != nil {
+			return nil, verifyErr
+		}
+		if valid {
+			matched = append(matched, &candidates[index])
+		}
+	}
+	if normalizeErr != nil || len(matched) == 0 {
+		return nil, recordOrderPasswordFailure(failureStore, key, now)
+	}
+	failureStore.clear(key)
+	return matched, nil
 }
 
 // IssueOrderSession creates a short-lived bearer token and revokes only the

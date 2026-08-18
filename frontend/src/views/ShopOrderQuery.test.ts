@@ -54,10 +54,12 @@ describe('ShopOrderQuery', () => {
     const wrapper = mountPage()
 
     expect(wrapper.get('[data-testid="shop-order-query-notice"]').text()).toContain('注意：最多只能查询近5笔订单。')
-    expect(wrapper.get('[data-testid="shop-order-query-header-row"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-b', 'border-border']))
+    expect(wrapper.get('[data-testid="shop-order-query-header-row"]').classes()).toEqual(expect.arrayContaining(['h-10', 'shrink-0', 'border-b', 'border-border', 'justify-between']))
+    expect(wrapper.get('[data-testid="shop-order-query-title"]').text()).toBe('查询')
+    expect(wrapper.get('[data-testid="shop-order-query-title-icon"]').classes()).toEqual(expect.arrayContaining(['h-4', 'w-4', 'text-primary']))
+    expect(wrapper.get('[data-testid="shop-order-query-mode-switcher"]').classes()).toEqual(expect.arrayContaining(['rounded-lg', 'border', 'p-1']))
     expect(wrapper.get('[data-testid="shop-order-query-tab-order"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-testid="shop-order-query-tab-email"]').attributes('aria-selected')).toBe('false')
-    expect(wrapper.get('[data-testid="shop-order-query-tab-cache"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.text()).not.toContain('使用订单号和查询密码查看订单状态与已发放的卡密。')
   })
 
@@ -101,15 +103,38 @@ describe('ShopOrderQuery', () => {
     }), expect.any(Object))
   })
 
-  it('switches between email recovery and cached order sessions', async () => {
+  it('authorizes recent orders by email and saves only the selected order token', async () => {
+    mockedPost.mockResolvedValueOnce({ data: {
+      orders: [{ order_no: 'ORDER-EMAIL-1', status: 'pending', created_at: '2026-08-18 13:00:00', total_amount_minor: 1990, currency: 'CNY', order_token: 'email-token-1' }],
+    } })
+    const wrapper = mountPage()
+    await wrapper.get('[data-testid="shop-order-query-tab-email"]').trigger('click')
+    await wrapper.get('#shop-email-query-email').setValue('buyer@example.test')
+    await wrapper.get('#shop-email-query-password').setValue('query-pass-1')
+    await wrapper.get('[data-testid="shop-order-query-email-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(mockedPost).toHaveBeenCalledWith('/api/shop/orders/email-access', {
+      shop_key: 'demo-shop', email: 'buyer@example.test', query_password: 'query-pass-1',
+    }, expect.any(Object))
+    expect(wrapper.get('[data-testid="shop-email-order-results"]').text()).toContain('ORDER-EMAIL-1')
+    await wrapper.get('[data-testid="shop-email-order-option"]').trigger('click')
+    expect(sessionStorage.getItem('hexlm-shop-order-token:ORDER-EMAIL-1')).toBe('email-token-1')
+    expect(push).toHaveBeenCalledWith('/shop/demo-shop/orders/ORDER-EMAIL-1')
+  })
+
+  it('switches between order and email query modes', async () => {
     const wrapper = mountPage()
 
     await wrapper.get('[data-testid="shop-order-query-tab-email"]').trigger('click')
-    expect(wrapper.find('[data-testid="shop-order-query-recovery-form"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="shop-order-query-email-form"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="shop-order-query-tab-email"]').attributes('aria-selected')).toBe('true')
 
-    await wrapper.get('[data-testid="shop-order-query-tab-cache"]').trigger('click')
-    expect(wrapper.find('[data-testid="shop-order-query-cache"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="shop-order-query-tab-cache"]').attributes('aria-selected')).toBe('true')
+    await wrapper.get('[data-testid="shop-email-forgot-password"]').trigger('click')
+    expect(wrapper.find('[data-testid="shop-order-query-recovery-form"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="shop-order-query-tab-order"]').trigger('click')
+    expect(wrapper.find('[data-testid="shop-order-query-authorize-form"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="shop-order-query-tab-order"]').attributes('aria-selected')).toBe('true')
   })
 })

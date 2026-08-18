@@ -1176,6 +1176,11 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseDescriptions: map[string]string{"message": "统一的找回受理提示", "recovery_id": "本次找回申请的短期代次标识"},
 		responseHelp:         map[string]string{"message": "无论订单或邮箱是否匹配，接口均返回相同的 202 受理响应。", "recovery_id": "仅在当前浏览器内存中配合验证码提交，不应写入 URL、日志或持久化存储。"},
 	},
+	"/api/shop/orders/email-access": {
+		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "email": "填写下单时使用的邮箱地址。", "query_password": "填写订单查询密码。"},
+		responseDescriptions: map[string]string{"orders": "当前商城中已授权的最近订单列表", "orders.order_no": "商城订单号", "orders.status": "订单支付状态", "orders.created_at": "订单创建时间", "orders.total_amount_minor": "订单规范整数金额", "orders.currency": "订单币种", "orders.order_token": "该订单的短期访问令牌", "orders.expires_at": "短期访问令牌到期时间"},
+		responseHelp:         map[string]string{"orders": "最多返回五笔；每笔订单都已通过邮箱和查询密码校验。", "orders.order_no": "仅用于选择订单并构造详情页路径。", "orders.order_token": "仅通过 Authorization Bearer 传递，不应写入 URL 或日志；未选择订单前只保留在当前页面内存。", "orders.total_amount_minor": "使用整数最小货币单位，前端展示时再换算。", "orders.expires_at": "令牌到期后需重新使用邮箱和查询密码授权。"},
+	},
 	"/api/shop/orders/:order_no/reset-query-password": {
 		parameterHelp:        map[string]string{"order_no": "填写找回申请对应的商城订单号。", "recovery_id": "填写 recover 接口返回的代次标识。", "code": "填写邮件中的一次性六位验证码。", "password": "填写新的 8-64 Unicode 标量查询密码。"},
 		responseDescriptions: map[string]string{"message": "查询密码更新结果"},
@@ -1854,6 +1859,22 @@ func BuildApiDocs() gin.H {
 					schemaField("order_no", "string", true),
 					schemaField("order_token", "string", true),
 					schemaField("expires_at", "string", true),
+				}),
+				endpointWithSchema("POST", "/api/shop/orders/email-access", "按邮箱授权商城订单", "使用邮箱地址和查询密码获取当前商城最近订单的短期访问令牌", false, []gin.H{
+					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
+					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "email", "type": "string", "required": true, "desc": "下单时使用的邮箱地址"},
+					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
+				}, `{"orders":[{"order_no":"ORD202604211000000001","status":"pending","created_at":"2026-04-21 10:00:00","total_amount_minor":2550,"currency":"CNY","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}]}`, []gin.H{
+					schemaField("orders", "array", true,
+						schemaField("order_no", "string", true),
+						schemaField("status", "string", true),
+						schemaField("created_at", "string", true),
+						schemaField("total_amount_minor", "number", true),
+						schemaField("currency", "string", true),
+						schemaField("order_token", "string", true),
+						schemaField("expires_at", "string", true),
+					),
 				}),
 				endpointWithSchema("POST", "/api/shop/orders/:order_no/recover", "申请找回商城订单", "使用订单号和预留邮箱申请一次性查询密码验证码；无论是否匹配均返回 202", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},

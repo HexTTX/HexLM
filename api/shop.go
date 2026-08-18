@@ -1272,6 +1272,13 @@ type shopOrderAccessRequest struct {
 	QueryPassword string `json:"query_password" binding:"required"`
 }
 
+type shopOrderEmailAccessRequest struct {
+	AppID         string `json:"app_id"`
+	ShopKey       string `json:"shop_key"`
+	Email         string `json:"email" binding:"required"`
+	QueryPassword string `json:"query_password" binding:"required"`
+}
+
 type shopOrderRecoveryRequest struct {
 	Email string `json:"email" binding:"required"`
 }
@@ -1317,6 +1324,59 @@ func CreateShopOrderAccess(c *gin.Context) {
 	}
 	writeShopSensitiveResponseHeaders(c)
 	c.JSON(http.StatusOK, gin.H{"order_no": orderNo, "order_token": token, shopResponseExpiresAt: session.ExpiresAt.UTC().Format(time.RFC3339)})
+}
+
+// CreateShopEmailOrderAccess authorizes recent guest orders with a buyer email
+// and query password while keeping the lookup scoped to the public shop.
+func CreateShopEmailOrderAccess(c *gin.Context) {
+	var req shopOrderEmailAccessRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Email) == "" || req.QueryPassword == "" {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	app, status, errBody := getShopAccessibleAppByRef(strings.TrimSpace(req.ShopKey), strings.TrimSpace(req.AppID))
+	if errBody != nil {
+		c.JSON(status, errBody)
+		return
+	}
+
+	security := services.NewShopOrderSecurityService(serviceProvider().DB())
+	accesses, err := security.VerifyOrdersByEmailFromIPAtContext(c.Request.Context(), app.AppID, req.Email, req.QueryPassword, c.ClientIP(), time.Now().UTC())
+	if err != nil || len(accesses) == 0 {
+		writeShopOrderAccessError(c, err)
+		return
+	}
+
+	orders := make([]gin.H, 0, len(accesses))
+	for _, access := range accesses {
+		if access == nil || access.AppID != app.AppID {
+			continue
+		}
+		var order models.Order
+		if err := serviceProvider().DB().Where("order_id = ? AND app_id = ?", access.OrderID, app.AppID).First(&order).Error; err != nil {
+			continue
+		}
+		session, token, err := security.IssueOrderSessionContext(c.Request.Context(), order.OrderID, app.AppID, time.Now().UTC(), services.ShopOrderSessionTTL)
+		if err != nil {
+			writeShopOrderTemporarilyUnavailable(c)
+			return
+		}
+		orders = append(orders, gin.H{
+			"order_no":            order.OrderNo,
+			"status":              order.Status,
+			"created_at":          order.CreatedAt.Format("2006-01-02 15:04:05"),
+			"total_amount_minor":  order.TotalAmountMinor,
+			"currency":            order.Currency,
+			"order_token":         token,
+			shopResponseExpiresAt: session.ExpiresAt.UTC().Format(time.RFC3339),
+		})
+	}
+	if len(orders) == 0 {
+		writeShopOrderUnauthorized(c)
+		return
+	}
+	writeShopSensitiveResponseHeaders(c)
+	c.JSON(http.StatusOK, gin.H{"orders": orders})
 }
 
 // RecoverShopOrder creates an email recovery task without revealing whether
@@ -1702,6 +1762,7 @@ func RegisterShopRoutes(r *gin.Engine) {
 		shop.POST("/checkout-challenges/verify", middleware.GlobalRateLimitMiddleware(time.Second, 5), VerifyShopCheckoutChallenge)
 		shop.POST("/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), CreateShopOrder)
 		shop.POST("/orders/:order_no/access", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), CreateShopOrderAccess)
+		shop.POST("/orders/email-access", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), CreateShopEmailOrderAccess)
 		shop.POST("/orders/:order_no/recover", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), RecoverShopOrder)
 		shop.POST("/orders/:order_no/reset-query-password", middleware.GlobalRateLimitMiddleware(500*time.Millisecond, 10), ResetShopOrderQueryPassword)
 		shop.GET("/orders/:order_no", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), GetShopOrderStatus)

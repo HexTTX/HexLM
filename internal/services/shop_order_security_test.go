@@ -301,6 +301,56 @@ func TestShopOrderPasswordSuccessClearsFailureStreak(t *testing.T) {
 	require.ErrorIs(t, err, ErrShopQueryPasswordRateLimited)
 }
 
+func TestShopEmailOrderLookupScopesByAppAndLimitsRecentOrders(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	service.passwordFailureStore = newShopOrderPasswordFailureStore(32)
+	for index := 0; index < ShopEmailOrderLookupLimit+1; index++ {
+		_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+			OrderID:       fmt.Sprintf("email-order-%d", index),
+			AppID:         "email-lookup-app",
+			BuyerEmail:    "buyer@example.test",
+			QueryPassword: "EmailPass123",
+		})
+		require.NoError(t, err)
+	}
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID:       "email-order-other-app",
+		AppID:         "email-lookup-other-app",
+		BuyerEmail:    "buyer@example.test",
+		QueryPassword: "EmailPass123",
+	})
+	require.NoError(t, err)
+
+	matched, err := service.VerifyOrdersByEmailFromIPAtContext(context.Background(), "email-lookup-app", " buyer@EXAMPLE.TEST ", "EmailPass123", "198.51.100.80", time.Now().UTC())
+	require.NoError(t, err)
+	require.Len(t, matched, ShopEmailOrderLookupLimit)
+	for _, access := range matched {
+		require.Equal(t, "email-lookup-app", access.AppID)
+	}
+
+	_, err = service.VerifyOrdersByEmailFromIPAtContext(context.Background(), "email-lookup-other-app", "buyer@example.test", "EmailPass123", "198.51.100.80", time.Now().UTC())
+	require.NoError(t, err)
+}
+
+func TestShopEmailOrderLookupUsesOneErrorForUnknownEmailOrPassword(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	service.passwordFailureStore = newShopOrderPasswordFailureStore(32)
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID:       "email-error-order",
+		AppID:         "email-error-app",
+		BuyerEmail:    "buyer@example.test",
+		QueryPassword: "EmailPass123",
+	})
+	require.NoError(t, err)
+
+	_, unknownErr := service.VerifyOrdersByEmailFromIPAtContext(context.Background(), "email-error-app", "unknown@example.test", "EmailPass123", "198.51.100.81", time.Now().UTC())
+	_, wrongPasswordErr := service.VerifyOrdersByEmailFromIPAtContext(context.Background(), "email-error-app", "buyer@example.test", "WrongPass123", "198.51.100.82", time.Now().UTC())
+	require.ErrorIs(t, unknownErr, ErrShopQueryPasswordInvalid)
+	require.ErrorIs(t, wrongPasswordErr, ErrShopQueryPasswordInvalid)
+}
+
 func TestShopOrderPasswordFailureStoreIsBoundedAndConcurrent(t *testing.T) {
 	setupShopOrderSecurityTestDB(t)
 	store := newShopOrderPasswordFailureStore(8)

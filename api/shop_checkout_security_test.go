@@ -141,6 +141,46 @@ func TestShopRecoveryUsesNonEnumerableAcceptedResponseAndCreatesDurableTask(t *t
 	require.Equal(t, models.ShopNotificationDeliveryStatusPending, delivery.Status)
 }
 
+func TestShopEmailOrderAccessReturnsScopedRecentOrderTokens(t *testing.T) {
+	db := setupShopCheckoutSecurityTestDB(t)
+	appID := "email-access-api-app"
+	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: "email-access-owner", Status: "active", MarketEnabled: true}).Error)
+	for index := 0; index < services.ShopEmailOrderLookupLimit+1; index++ {
+		order := &models.Order{
+			OrderID: fmt.Sprintf("email-access-order-%d", index), OrderNo: fmt.Sprintf("ORD-EMAIL-ACCESS-%d", index),
+			AppID: appID, Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending,
+			TotalAmountMinor: 1990, Currency: "CNY", CreatedAt: time.Now().UTC().Add(time.Duration(index) * time.Minute), UpdatedAt: time.Now().UTC(),
+		}
+		require.NoError(t, db.Create(order).Error)
+		_, err := services.NewShopOrderSecurityService(db).CreateOrderAccess(services.ShopOrderAccessInput{
+			OrderID: order.OrderID, AppID: appID, BuyerEmail: "buyer@example.test", QueryPassword: "EmailPass123",
+		})
+		require.NoError(t, err)
+	}
+
+	matched := invokeJSONHandler(t, CreateShopEmailOrderAccess, http.MethodPost, "/api/shop/orders/email-access", map[string]any{
+		"app_id": appID, "email": "buyer@example.test", "query_password": "EmailPass123",
+	}, nil)
+	require.Equal(t, http.StatusOK, matched.Code)
+	matchedBody := decodeJSONBody(t, matched)
+	orders, ok := matchedBody["orders"].([]any)
+	require.True(t, ok)
+	require.Len(t, orders, services.ShopEmailOrderLookupLimit)
+	require.NotContains(t, matched.Body.String(), "buyer@example.test")
+	require.NotContains(t, matched.Body.String(), "query_password_hash")
+	require.NotContains(t, matched.Body.String(), "card_code")
+
+	unknown := invokeJSONHandler(t, CreateShopEmailOrderAccess, http.MethodPost, "/api/shop/orders/email-access", map[string]any{
+		"app_id": appID, "email": "unknown@example.test", "query_password": "EmailPass123",
+	}, nil)
+	wrongPassword := invokeJSONHandler(t, CreateShopEmailOrderAccess, http.MethodPost, "/api/shop/orders/email-access", map[string]any{
+		"app_id": appID, "email": "buyer@example.test", "query_password": "WrongPass123",
+	}, nil)
+	require.Equal(t, http.StatusUnauthorized, unknown.Code)
+	require.Equal(t, http.StatusUnauthorized, wrongPassword.Code)
+	require.Equal(t, unknown.Body.String(), wrongPassword.Body.String())
+}
+
 func TestShopRecoveryResetRevokesAllExistingOrderSessions(t *testing.T) {
 	db := setupShopCheckoutSecurityTestDB(t)
 	order := &models.Order{OrderID: "shop-recovery-reset-order", OrderNo: "ORD-RECOVERY-RESET", AppID: "shop-recovery-reset-app", Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
