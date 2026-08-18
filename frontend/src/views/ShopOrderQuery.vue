@@ -198,21 +198,24 @@ watch([() => route.query.shop_key, () => route.query.app_id], resetTransientStat
 </script>
 
 <template>
-  <ShopShell page-test-id="shop-order-query-page" header-test-id="shop-order-query-header" :show-order-query="false" content-class="items-center justify-center p-4">
+  <ShopShell page-test-id="shop-order-query-page" header-test-id="shop-order-query-header" :show-order-query="false" content-class="items-start justify-center p-4 lg:items-stretch">
     <template #header-actions>
       <Button variant="ghost" size="sm" class="h-9 gap-1.5 px-2" @click="returnToShop"><ArrowLeft class="h-4 w-4" />返回商城</Button>
     </template>
     <template #default="{ surfaceStyle }">
-      <section :style="surfaceStyle" class="app-shell-panel w-full max-w-[440px] overflow-hidden rounded-lg border border-border shadow-xl">
+      <section data-testid="shop-order-query-card" :style="surfaceStyle" class="app-shell-panel flex w-full max-w-[1320px] flex-col overflow-hidden rounded-lg border border-border shadow-xl">
         <header class="border-b border-border px-5 py-4 sm:px-6">
-          <h1 class="text-lg font-semibold text-foreground">{{ title }}</h1>
-          <p class="mt-1 text-sm text-muted-foreground">
-            <span v-if="state === 'authorize'">使用订单号和查询密码查看订单状态与已发放的卡密。</span>
-            <span v-else-if="state === 'recover'">验证预留邮箱后，系统会发送一次性验证码。</span>
-            <span v-else>验证码仅用于本次重置，更新后所有旧订单会话将失效。</span>
-          </p>
+          <div class="mx-auto w-full max-w-[440px]">
+            <h1 class="text-lg font-semibold text-foreground">{{ title }}</h1>
+            <p class="mt-1 text-sm text-muted-foreground">
+              <span v-if="state === 'authorize'">使用订单号和查询密码查看订单状态与已发放的卡密。</span>
+              <span v-else-if="state === 'recover'">验证预留邮箱后，系统会发送一次性验证码。</span>
+              <span v-else>验证码仅用于本次重置，更新后所有旧订单会话将失效。</span>
+            </p>
+          </div>
         </header>
-        <div class="p-5 sm:p-6">
+        <div class="flex min-h-0 flex-1 items-center p-5 sm:p-6">
+          <div class="mx-auto w-full max-w-[440px]">
 
       <form v-if="state === 'authorize'" data-testid="shop-order-query-authorize-form" class="space-y-4" @submit.prevent="authorize">
         <div class="space-y-2">
@@ -251,6 +254,7 @@ watch([() => route.query.shop_key, () => route.query.app_id], resetTransientStat
         <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
         <div class="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" @click="openRecovery">重新发送</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />更新密码</Button></div>
       </form>
+          </div>
         </div>
       </section>
     </template>

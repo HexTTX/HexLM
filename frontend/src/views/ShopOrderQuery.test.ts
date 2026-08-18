@@ -41,6 +41,13 @@ describe('ShopOrderQuery', () => {
 
   afterEach(() => sessionStorage.clear())
 
+  it('uses the storefront content width and fills the desktop content area', () => {
+    const wrapper = mountPage()
+    const queryCard = wrapper.get('section')
+
+    expect(queryCard.classes()).toEqual(expect.arrayContaining(['w-full', 'max-w-[1320px]', 'flex', 'flex-col']))
+  })
+
   it('authorizes with a short-lived token and routes without placing secrets in the URL', async () => {
     mockedPost.mockResolvedValueOnce({ data: { order_no: 'ORDER-1', order_token: 'token-1' } })
     const wrapper = mountPage()

@@ -30,6 +30,25 @@ test.describe('shop order query recovery', () => {
       const queryPage = page.getByTestId('shop-order-query-page')
       await expect(queryPage).toBeVisible()
       await expect(page.getByTestId('shop-order-query-authorize-form')).toBeVisible()
+      if (viewport.name === 'desktop') {
+        const geometry = await page.evaluate(() => {
+          const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!
+          const card = document.querySelector<HTMLElement>('[data-testid="shop-order-query-card"]')!
+          const contentRect = content.getBoundingClientRect()
+          const cardRect = card.getBoundingClientRect()
+          return {
+            leftOffset: cardRect.left - contentRect.left,
+            rightOffset: contentRect.right - cardRect.right,
+            topOffset: cardRect.top - contentRect.top,
+            bottomOffset: contentRect.bottom - cardRect.bottom,
+          }
+        })
+
+        expect(geometry.leftOffset).toBe(16)
+        expect(geometry.rightOffset).toBe(16)
+        expect(geometry.topOffset).toBe(16)
+        expect(geometry.bottomOffset).toBe(16)
+      }
       await queryPage.getByTestId('shop-order-forgot-password').click()
       await queryPage.locator('#shop-order-recovery-no').fill('ORDER-E2E')
       await queryPage.locator('#shop-order-recovery-email').fill('buyer@example.test')
