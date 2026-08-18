@@ -438,6 +438,44 @@ test('narrow mobile checkout separates its summary and keeps controls in bounds'
   await page.screenshot({ path: testInfo.outputPath('narrow-mobile-checkout.png'), fullPage: true })
 })
 
+test('narrow mobile storefront keeps the buy button fully visible', async ({ page }, testInfo) => {
+  const isWebkit = testInfo.project.name === 'webkit'
+  const viewportScale = isWebkit ? 1.25 : 1
+  await page.setViewportSize({ width: Math.round(279 * viewportScale), height: Math.round(603 * viewportScale) })
+  await page.addInitScript(() => {
+    localStorage.setItem('vueuse-color-scheme', 'dark')
+    localStorage.setItem('hexlm-color-scheme:admin-shop', 'light')
+  })
+  await mockShopApis(page)
+  await page.goto('/shop/layout-test', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('shop-product-buy').first()).toBeVisible()
+
+  const geometry = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('[data-testid="shop-product-card"]')!.getBoundingClientRect()
+    const button = document.querySelector<HTMLElement>('[data-testid="shop-product-buy"]')!
+    const buttonRect = button.getBoundingClientRect()
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      cardRight: card.right,
+      cardBottom: card.bottom,
+      buttonRight: buttonRect.right,
+      buttonBottom: buttonRect.bottom,
+      buttonClientWidth: button.clientWidth,
+      buttonScrollWidth: button.scrollWidth,
+      buttonClientHeight: button.clientHeight,
+      buttonScrollHeight: button.scrollHeight,
+    }
+  })
+
+  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + (isWebkit ? 1 : 0))
+  expect(geometry.buttonRight).toBeLessThanOrEqual(geometry.cardRight)
+  expect(geometry.buttonBottom).toBeLessThanOrEqual(geometry.cardBottom)
+  expect(geometry.buttonScrollWidth).toBeLessThanOrEqual(geometry.buttonClientWidth)
+  expect(geometry.buttonScrollHeight).toBeLessThanOrEqual(geometry.buttonClientHeight)
+  await page.screenshot({ path: testInfo.outputPath('narrow-mobile-storefront.png'), fullPage: true })
+})
+
 test('desktop checkout retracts before restoring the full product grid', async ({ page }, testInfo) => {
   const viewportScale = testInfo.project.name === 'webkit' ? 1.25 : 1
   await page.setViewportSize({ width: Math.round(1440 * viewportScale), height: Math.round(900 * viewportScale) })
