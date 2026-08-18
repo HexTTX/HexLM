@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Eye, EyeOff, Loader2, Search } from 'lucide-vue-next'
+import { ArrowLeft, Eye, EyeOff, FileCheck2, Loader2, RefreshCw, Search } from 'lucide-vue-next'
 import { Button, TooltipButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { publicApi } from '@/lib/axios'
 import { saveShopOrderToken } from '@/composables/useShopOrderSession'
 import { formatMoney } from '@/utils/formatters'
-import { shopOrderStatusLabel } from '@/components/shop/shopOrderPresentation'
+import { isSuccessfulShopOrder, shopOrderStatusLabel, shopOrderStatusMessage } from '@/components/shop/shopOrderPresentation'
+import ShopPaymentQRCode from '@/components/shop/ShopPaymentQRCode.vue'
 import ShopShell from '@/components/shop/ShopShell.vue'
 
 type QueryState = 'authorize' | 'recover' | 'reset'
@@ -37,6 +38,19 @@ interface EmailOrderAccessResponse {
   orders?: EmailOrderAccess[]
 }
 
+interface InlineOrderResult {
+  order_no: string
+  product_name?: string
+  total_amount?: number | string
+  currency?: string
+  status?: string
+  payment_init_status?: string
+  fulfillment_status?: string
+  card_code?: string
+  pay_url?: string
+  qr_code?: string
+}
+
 const route = useRoute()
 const router = useRouter()
 const state = ref<QueryState>('authorize')
@@ -53,6 +67,21 @@ const submitting = ref(false)
 const passwordVisible = ref(false)
 const activeTab = ref<QueryTab>('order')
 const emailOrders = ref<EmailOrderAccess[]>([])
+const inlineOrderInfo = ref<InlineOrderResult | null>(null)
+const inlineOrderNo = ref('')
+const inlineOrderToken = ref('')
+const inlineOrderLoading = ref(false)
+const inlineOrderError = ref('')
+const inlineCardVisible = ref(false)
+let inlineRequestID = 0
+
+const inlineOrderSuccess = computed(() => isSuccessfulShopOrder(inlineOrderInfo.value))
+const inlineOrderStatus = computed(() => inlineOrderInfo.value ? shopOrderStatusLabel(inlineOrderInfo.value) : '')
+const inlineOrderMessage = computed(() => shopOrderStatusMessage(inlineOrderInfo.value, '请输入查询信息后查看订单结果。'))
+const inlinePaymentAvailable = computed(() => {
+  const order = inlineOrderInfo.value
+  return order?.status === 'pending' && order.payment_init_status === 'ready' && !!order.pay_url
+})
 
 function responseMessage(value: unknown, fallback: string): string {
   const data = (value as { response?: { data?: { error?: unknown } } } | undefined)?.response?.data
@@ -77,6 +106,7 @@ function resetTransientState(): void {
   notice.value = ''
   passwordVisible.value = false
   emailOrders.value = []
+  clearInlineResult()
 }
 
 function openRecovery(): void {
@@ -86,6 +116,7 @@ function openRecovery(): void {
   emailOrders.value = []
   error.value = ''
   notice.value = ''
+  clearInlineResult()
 }
 
 function selectTab(tab: QueryTab): void {
@@ -95,6 +126,7 @@ function selectTab(tab: QueryTab): void {
   emailOrders.value = []
   error.value = ''
   notice.value = ''
+  clearInlineResult()
 }
 
 function shopScopePayload(): { shop_key?: string; app_id?: string } {
@@ -104,17 +136,6 @@ function shopScopePayload(): { shop_key?: string; app_id?: string } {
   if (shopKey) return { shop_key: shopKey }
   const appID = typeof route.query.app_id === 'string' ? route.query.app_id : ''
   return appID ? { app_id: appID } : {}
-}
-
-function orderResultPath(authorizedOrderNo: string): string {
-  let shopKey = ''
-  if (typeof route.params.shopKey === 'string') {
-    shopKey = route.params.shopKey
-  } else if (typeof route.query.shop_key === 'string') {
-    shopKey = route.query.shop_key
-  }
-  if (shopKey) return `/shop/${encodeURIComponent(shopKey)}/orders/${encodeURIComponent(authorizedOrderNo)}`
-  return `/shop/result?order_no=${encodeURIComponent(authorizedOrderNo)}`
 }
 
 function shopPath(): string {
@@ -128,10 +149,59 @@ function returnToShop(): void {
   router.push(shopPath()).catch(() => undefined)
 }
 
+function clearInlineResult(): void {
+  inlineRequestID += 1
+  inlineOrderInfo.value = null
+  inlineOrderNo.value = ''
+  inlineOrderToken.value = ''
+  inlineOrderLoading.value = false
+  inlineOrderError.value = ''
+  inlineCardVisible.value = false
+}
+
+async function loadInlineOrder(orderNoValue: string, token: string): Promise<void> {
+  const requestID = ++inlineRequestID
+  inlineOrderNo.value = orderNoValue
+  inlineOrderToken.value = token
+  inlineOrderInfo.value = null
+  inlineOrderError.value = ''
+  inlineOrderLoading.value = true
+  inlineCardVisible.value = false
+  try {
+    const response = await publicApi.get<InlineOrderResult>(`/api/shop/orders/${encodeURIComponent(orderNoValue)}`, {
+      headers: { Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store' },
+    })
+    if (requestID !== inlineRequestID) return
+    inlineOrderInfo.value = response.data
+  } catch (requestError: unknown) {
+    if (requestID !== inlineRequestID) return
+    inlineOrderError.value = responseMessage(requestError, '订单结果暂时不可用，请稍后重试')
+  } finally {
+    if (requestID === inlineRequestID) inlineOrderLoading.value = false
+  }
+}
+
+function refreshInlineOrder(): void {
+  if (!inlineOrderNo.value || !inlineOrderToken.value || inlineOrderLoading.value) return
+  loadInlineOrder(inlineOrderNo.value, inlineOrderToken.value).catch(() => undefined)
+}
+
+function inlineOrderAmount(order: InlineOrderResult): string {
+  if (order.total_amount === undefined || order.total_amount === null) return '--'
+  const prefix = order.currency === 'CNY' || !order.currency ? '¥' : `${order.currency} `
+  return `${prefix}${order.total_amount}`
+}
+
+function openInlinePayment(): void {
+  const payURL = inlineOrderInfo.value?.pay_url
+  if (!payURL || !/^https:\/\//i.test(payURL)) return
+  window.open(payURL, '_blank', 'noopener,noreferrer')
+}
+
 async function authorize(): Promise<void> {
   if (submitting.value) return
   if (!orderNo.value.trim() || !queryPassword.value) {
-    error.value = '请输入订单号和查询密码'
+    error.value = '请输入订单编号和查询密码'
     return
   }
   error.value = ''
@@ -147,9 +217,9 @@ async function authorize(): Promise<void> {
       error.value = '订单授权暂时不可用，请稍后重试'
       return
     }
-    await router.push(orderResultPath(authorizedOrderNo))
+    await loadInlineOrder(authorizedOrderNo, token)
   } catch (requestError: unknown) {
-    error.value = responseMessage(requestError, '订单号或查询密码无效')
+    error.value = responseMessage(requestError, '订单编号或查询密码无效')
   } finally {
     submitting.value = false
   }
@@ -191,7 +261,7 @@ async function openEmailOrder(order: EmailOrderAccess): Promise<void> {
     error.value = '订单授权暂时不可用，请稍后重试'
     return
   }
-  await router.push(orderResultPath(order.order_no))
+  await loadInlineOrder(order.order_no, order.order_token)
 }
 
 function emailOrderAmount(order: EmailOrderAccess): string {
@@ -202,7 +272,7 @@ function emailOrderAmount(order: EmailOrderAccess): string {
 async function requestRecovery(): Promise<void> {
   if (submitting.value) return
   if (!orderNo.value.trim() || !email.value.trim()) {
-    error.value = '请输入订单号和预留邮箱'
+    error.value = '请输入订单编号和预留邮箱'
     return
   }
   error.value = ''
@@ -274,54 +344,55 @@ watch([() => route.params.shopKey, () => route.query.shop_key, () => route.query
     </template>
     <template #default="{ surfaceStyle }">
       <div class="mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 flex-col gap-4 lg:px-4">
-        <aside data-testid="shop-order-query-notice" :style="surfaceStyle" class="app-shell-panel shrink-0 rounded-lg border border-border px-5 py-4 text-sm text-muted-foreground sm:px-6">
+        <aside data-testid="shop-order-query-notice" :style="surfaceStyle" class="app-shell-panel relative shrink-0 rounded-lg border border-border px-5 py-4 text-sm text-muted-foreground sm:px-6">
           注意：最多只能查询近5笔订单。
+          <div data-testid="shop-order-query-mode-switcher" role="tablist" aria-label="订单查询方式" class="absolute right-1 top-1/2 flex -translate-y-1/2 items-center rounded-lg border border-border bg-background/40 p-1 sm:right-3">
+            <button data-testid="shop-order-query-tab-order" type="button" role="tab" :aria-selected="activeTab === 'order'" :class="{ 'bg-primary text-primary-foreground shadow-sm': activeTab === 'order', 'text-muted-foreground hover:text-foreground': activeTab !== 'order' }" class="h-8 min-w-16 rounded-md px-3 text-sm font-medium transition-colors" @click="selectTab('order')">订单</button>
+            <button data-testid="shop-order-query-tab-email" type="button" role="tab" :aria-selected="activeTab === 'email'" :class="{ 'bg-primary text-primary-foreground shadow-sm': activeTab === 'email', 'text-muted-foreground hover:text-foreground': activeTab !== 'email' }" class="h-8 min-w-16 rounded-md px-3 text-sm font-medium transition-colors" @click="selectTab('email')">邮箱</button>
+          </div>
         </aside>
         <section data-testid="shop-order-query-card" :style="surfaceStyle" class="app-shell-panel flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-border shadow-xl">
-          <div data-testid="shop-order-query-header-row" class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
+          <div data-testid="shop-order-query-header-row" class="flex h-10 shrink-0 items-center border-b border-border px-3">
             <div data-testid="shop-order-query-title" class="flex min-w-0 items-center text-sm font-bold tracking-tight text-foreground">
               <Search data-testid="shop-order-query-title-icon" class="mr-2 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               <span>查询</span>
             </div>
-            <div data-testid="shop-order-query-mode-switcher" role="tablist" aria-label="订单查询方式" class="flex items-center rounded-lg border border-border bg-background/40 p-1">
-              <button data-testid="shop-order-query-tab-order" type="button" role="tab" :aria-selected="activeTab === 'order'" :class="{ 'bg-primary text-primary-foreground shadow-sm': activeTab === 'order', 'text-muted-foreground hover:text-foreground': activeTab !== 'order' }" class="h-8 min-w-16 rounded-md px-3 text-sm font-medium transition-colors" @click="selectTab('order')">订单</button>
-              <button data-testid="shop-order-query-tab-email" type="button" role="tab" :aria-selected="activeTab === 'email'" :class="{ 'bg-primary text-primary-foreground shadow-sm': activeTab === 'email', 'text-muted-foreground hover:text-foreground': activeTab !== 'email' }" class="h-8 min-w-16 rounded-md px-3 text-sm font-medium transition-colors" @click="selectTab('email')">邮箱</button>
-            </div>
           </div>
-          <div class="custom-scrollbar flex min-h-0 flex-1 items-start overflow-y-auto p-5 sm:p-6">
-            <div class="w-full">
-              <form v-if="activeTab === 'order' && state === 'authorize'" data-testid="shop-order-query-authorize-form" class="w-full max-w-none space-y-5" @submit.prevent="authorize">
+          <div class="custom-scrollbar flex min-h-0 flex-1 items-start overflow-y-auto p-2 sm:px-3 sm:pb-3 sm:pt-[17px]">
+            <div class="flex min-h-full w-full flex-col">
+              <form v-if="activeTab === 'order' && state === 'authorize'" data-testid="shop-order-query-authorize-form" class="-mt-2 w-full max-w-none space-y-5" @submit.prevent="authorize">
                 <div class="space-y-2">
-                  <Label for="shop-order-query-no">订单号</Label>
+                  <Label for="shop-order-query-no">订单编号</Label>
                   <Input id="shop-order-query-no" v-model="orderNo" placeholder="请输入订单编号" autocomplete="off" />
                 </div>
                 <div class="space-y-2">
                   <Label for="shop-order-query-password">查询密码</Label>
-                  <div class="relative">
-                    <Input id="shop-order-query-password" v-model="queryPassword" placeholder="请输入查询密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" class="pr-10" />
-                    <TooltipButton :label="passwordVisible ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-9" type="button" @click="passwordVisible = !passwordVisible">
-                      <EyeOff v-if="passwordVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" />
-                    </TooltipButton>
+                  <div class="flex items-center gap-2">
+                    <div class="relative min-w-0 flex-1">
+                      <Input id="shop-order-query-password" v-model="queryPassword" placeholder="请输入查询密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" class="pr-10" />
+                      <TooltipButton :label="passwordVisible ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-9" type="button" @click="passwordVisible = !passwordVisible">
+                        <EyeOff v-if="passwordVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" />
+                      </TooltipButton>
+                    </div>
+                    <Button type="submit" :disabled="submitting" class="shrink-0"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />立即查询</Button>
                   </div>
                 </div>
                 <p v-if="notice" class="text-sm text-muted-foreground">{{ notice }}</p>
                 <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
-                <div class="flex flex-wrap items-center gap-2 pt-2">
-                  <Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />立即查询</Button>
-                  <Button type="button" variant="outline" :disabled="submitting" @click="resetTransientState">重置</Button>
-                  <Button data-testid="shop-order-forgot-password" type="button" variant="link" class="ml-1 h-9 px-0" @click="openRecovery">忘记查询密码</Button>
-                </div>
               </form>
 
-              <form v-else-if="activeTab === 'email' && state === 'authorize'" data-testid="shop-order-query-email-form" class="w-full max-w-none space-y-5" @submit.prevent="authorizeByEmail">
+              <form v-else-if="activeTab === 'email' && state === 'authorize'" data-testid="shop-order-query-email-form" class="-mt-2 w-full max-w-none space-y-5" @submit.prevent="authorizeByEmail">
                 <div class="space-y-2"><Label for="shop-email-query-email">邮箱地址</Label><Input id="shop-email-query-email" v-model="email" placeholder="请输入您的邮箱地址" type="email" autocomplete="email" /></div>
                 <div class="space-y-2">
                   <Label for="shop-email-query-password">查询密码</Label>
-                  <div class="relative">
-                    <Input id="shop-email-query-password" v-model="queryPassword" placeholder="请输入查询密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" class="pr-10" />
-                    <TooltipButton :label="passwordVisible ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-9" type="button" @click="passwordVisible = !passwordVisible">
-                      <EyeOff v-if="passwordVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" />
-                    </TooltipButton>
+                  <div class="flex items-center gap-2">
+                    <div class="relative min-w-0 flex-1">
+                      <Input id="shop-email-query-password" v-model="queryPassword" placeholder="请输入查询密码" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" class="pr-10" />
+                      <TooltipButton :label="passwordVisible ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-9" type="button" @click="passwordVisible = !passwordVisible">
+                        <EyeOff v-if="passwordVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" />
+                      </TooltipButton>
+                    </div>
+                    <Button type="submit" :disabled="submitting" class="shrink-0"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />立即查询</Button>
                   </div>
                 </div>
                 <p v-if="notice" class="text-sm text-muted-foreground">{{ notice }}</p>
@@ -343,21 +414,16 @@ watch([() => route.params.shopKey, () => route.query.shop_key, () => route.query
                     <span class="shrink-0 text-sm font-semibold text-foreground">{{ emailOrderAmount(order) }}</span>
                   </button>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 pt-2">
-                  <Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />查询订单</Button>
-                  <Button type="button" variant="outline" :disabled="submitting" @click="resetTransientState">重置</Button>
-                  <Button data-testid="shop-email-forgot-password" type="button" variant="link" class="ml-1 h-9 px-0" @click="openRecovery">忘记查询密码</Button>
-                </div>
               </form>
 
-              <form v-else-if="activeTab === 'email' && state === 'recover'" data-testid="shop-order-query-recovery-form" class="w-full max-w-none space-y-5" @submit.prevent="requestRecovery">
-                <div class="space-y-2"><Label for="shop-order-recovery-no">订单号</Label><Input id="shop-order-recovery-no" v-model="orderNo" placeholder="请输入订单编号" autocomplete="off" /></div>
+              <form v-else-if="activeTab === 'email' && state === 'recover'" data-testid="shop-order-query-recovery-form" class="-mt-2 w-full max-w-none space-y-5" @submit.prevent="requestRecovery">
+                <div class="space-y-2"><Label for="shop-order-recovery-no">订单编号</Label><Input id="shop-order-recovery-no" v-model="orderNo" placeholder="请输入订单编号" autocomplete="off" /></div>
                 <div class="space-y-2"><Label for="shop-order-recovery-email">预留邮箱</Label><Input id="shop-order-recovery-email" v-model="email" placeholder="请输入预留邮箱地址" type="email" autocomplete="email" /></div>
                 <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
                 <div class="flex justify-start gap-2 pt-2"><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />发送验证码</Button><Button type="button" variant="outline" @click="selectTab('email')">返回邮箱查询</Button></div>
               </form>
 
-              <form v-else-if="activeTab === 'email' && state === 'reset'" data-testid="shop-order-query-reset-form" class="w-full max-w-none space-y-5" @submit.prevent="resetPassword">
+              <form v-else-if="activeTab === 'email' && state === 'reset'" data-testid="shop-order-query-reset-form" class="-mt-2 w-full max-w-none space-y-5" @submit.prevent="resetPassword">
                 <p v-if="notice" class="text-sm text-muted-foreground">{{ notice }}</p>
                 <div class="space-y-2"><Label for="shop-order-recovery-code">验证码</Label><Input id="shop-order-recovery-code" v-model="recoveryCode" inputmode="numeric" autocomplete="one-time-code" /></div>
                 <div class="space-y-2"><Label for="shop-order-new-password">新查询密码</Label><Input id="shop-order-new-password" v-model="newPassword" :type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" /></div>
@@ -365,6 +431,35 @@ watch([() => route.params.shopKey, () => route.query.shop_key, () => route.query
                 <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
                 <div class="flex justify-start gap-2 pt-2"><Button type="button" variant="outline" @click="openRecovery">重新发送</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />更新密码</Button></div>
               </form>
+
+              <section v-if="state === 'authorize'" data-testid="shop-order-query-result" class="mt-5 flex min-h-[220px] flex-1 flex-col border-t border-border/60 pt-4">
+                <div class="flex items-center gap-2 text-sm font-semibold text-foreground"><FileCheck2 class="h-4 w-4 text-primary" aria-hidden="true" />结果</div>
+                <div v-if="inlineOrderLoading" class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 class="h-4 w-4 animate-spin text-primary" />正在加载订单信息</div>
+                <div v-else-if="inlineOrderError" class="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-destructive">
+                  <span>{{ inlineOrderError }}</span>
+                  <Button variant="outline" size="sm" @click="refreshInlineOrder"><RefreshCw class="mr-2 h-4 w-4" />重新查询</Button>
+                </div>
+                <div v-else-if="inlineOrderInfo" class="mt-4 space-y-4">
+                  <div class="rounded-md border border-border bg-muted/30 p-4 text-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3"><span class="font-medium text-foreground">{{ inlineOrderStatus }}</span><Button variant="ghost" size="sm" :disabled="inlineOrderLoading" @click="refreshInlineOrder"><RefreshCw class="mr-2 h-4 w-4" />刷新结果</Button></div>
+                    <p class="mt-2 text-muted-foreground">{{ inlineOrderMessage }}</p>
+                    <div class="mt-4 grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+                      <div><span class="block text-xs text-muted-foreground">订单编号</span><span class="mt-1 block font-mono text-xs text-foreground">{{ inlineOrderInfo.order_no }}</span></div>
+                      <div><span class="block text-xs text-muted-foreground">应付金额</span><span class="mt-1 block font-semibold text-primary">{{ inlineOrderAmount(inlineOrderInfo) }}</span></div>
+                      <div v-if="inlineOrderInfo.product_name" class="sm:col-span-2"><span class="block text-xs text-muted-foreground">商品</span><span class="mt-1 block text-foreground">{{ inlineOrderInfo.product_name }}</span></div>
+                    </div>
+                  </div>
+                  <div v-if="inlineOrderSuccess && inlineOrderInfo.card_code" class="rounded-md border border-primary/30 bg-primary/5 p-4">
+                    <div class="flex items-center justify-between gap-3"><span class="text-sm font-medium text-foreground">卡密</span><TooltipButton :label="inlineCardVisible ? '隐藏卡密' : '显示卡密'" variant="ghost" size="icon" class="h-8 w-8" @click="inlineCardVisible = !inlineCardVisible"><EyeOff v-if="inlineCardVisible" class="h-4 w-4" /><Eye v-else class="h-4 w-4" /></TooltipButton></div>
+                    <code class="mt-3 block break-all rounded bg-background/70 p-3 text-center text-sm tracking-wider text-foreground">{{ inlineCardVisible ? inlineOrderInfo.card_code : '•••• •••• •••• ••••' }}</code>
+                  </div>
+                  <div v-if="inlinePaymentAvailable || inlineOrderInfo.qr_code" class="flex flex-wrap items-start justify-center gap-3">
+                    <Button v-if="inlinePaymentAvailable" @click="openInlinePayment">打开支付入口</Button>
+                    <div v-if="inlineOrderInfo.qr_code" class="rounded-md border border-border p-3 text-center text-xs text-muted-foreground"><ShopPaymentQRCode :value="inlineOrderInfo.qr_code" /></div>
+                  </div>
+                </div>
+                <div v-else class="flex flex-1 items-center justify-center text-sm text-muted-foreground">暂无查询结果</div>
+              </section>
 
             </div>
           </div>

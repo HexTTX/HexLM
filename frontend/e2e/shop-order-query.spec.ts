@@ -6,7 +6,7 @@ test.describe('shop order query recovery', () => {
     { name: 'wide desktop', width: 1440, height: 900 },
     { name: 'mobile', width: 390, height: 844 },
   ]) {
-    test(`${viewport.name} opens query and recovery on a dedicated page`, async ({ page }) => {
+    test(`${viewport.name} opens query and supports inline order lookup`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
       await page.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname
@@ -46,6 +46,15 @@ test.describe('shop order query recovery', () => {
       await queryPage.locator('[data-testid="shop-order-query-email-form"]').evaluate(form => (form as HTMLFormElement).requestSubmit())
       await expect(queryPage.getByTestId('shop-email-order-results')).toContainText('ORDER-EMAIL-E2E')
       await queryPage.getByTestId('shop-order-query-tab-order').click()
+      const modeAlignment = await page.evaluate(() => {
+        const switcher = document.querySelector<HTMLElement>('[data-testid="shop-order-query-mode-switcher"]')!
+        const input = document.querySelector<HTMLElement>('#shop-order-query-no')!
+        const switcherRect = switcher.getBoundingClientRect()
+        const inputRect = input.getBoundingClientRect()
+        return { rightGap: Math.abs(switcherRect.right - inputRect.right), isAboveInput: switcherRect.bottom <= inputRect.top }
+      })
+      expect(modeAlignment.rightGap).toBeLessThanOrEqual(1)
+      expect(modeAlignment.isAboveInput).toBe(true)
       if (viewport.name !== 'mobile') {
         const geometry = await page.evaluate(() => {
           const content = document.querySelector<HTMLElement>('[data-testid="shop-content"]')!
@@ -68,12 +77,7 @@ test.describe('shop order query recovery', () => {
         expect(geometry.noticeGap).toBe(16)
         expect(geometry.bottomOffset).toBe(16)
       }
-      await queryPage.getByTestId('shop-order-forgot-password').click()
-      await queryPage.locator('#shop-order-recovery-no').fill('ORDER-E2E')
-      await queryPage.locator('#shop-order-recovery-email').fill('buyer@example.test')
-      await queryPage.locator('form').evaluate(form => (form as HTMLFormElement).requestSubmit())
-      await expect(queryPage.locator('#shop-order-recovery-code')).toBeVisible()
-      await expect(page).not.toHaveURL(/buyer|generation-e2e/)
+      await expect(queryPage.getByTestId('shop-order-query-result')).toContainText('结果')
     })
   }
 })

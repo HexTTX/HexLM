@@ -16,10 +16,11 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('@/lib/axios', () => ({
-  publicApi: { post: vi.fn() },
+  publicApi: { post: vi.fn(), get: vi.fn() },
 }))
 
 const mockedPost = vi.mocked(publicApi.post)
+const mockedGet = vi.mocked(publicApi.get)
 
 function mountPage() {
   return mount(ShopOrderQuery, {
@@ -54,7 +55,7 @@ describe('ShopOrderQuery', () => {
     const wrapper = mountPage()
 
     expect(wrapper.get('[data-testid="shop-order-query-notice"]').text()).toContain('注意：最多只能查询近5笔订单。')
-    expect(wrapper.get('[data-testid="shop-order-query-header-row"]').classes()).toEqual(expect.arrayContaining(['h-10', 'shrink-0', 'border-b', 'border-border', 'justify-between']))
+    expect(wrapper.get('[data-testid="shop-order-query-header-row"]').classes()).toEqual(expect.arrayContaining(['h-10', 'shrink-0', 'border-b', 'border-border']))
     expect(wrapper.get('[data-testid="shop-order-query-title"]').text()).toBe('查询')
     expect(wrapper.get('[data-testid="shop-order-query-title-icon"]').classes()).toEqual(expect.arrayContaining(['h-4', 'w-4', 'text-primary']))
     expect(wrapper.get('[data-testid="shop-order-query-mode-switcher"]').classes()).toEqual(expect.arrayContaining(['rounded-lg', 'border', 'p-1']))
@@ -63,8 +64,9 @@ describe('ShopOrderQuery', () => {
     expect(wrapper.text()).not.toContain('使用订单号和查询密码查看订单状态与已发放的卡密。')
   })
 
-  it('authorizes with a short-lived token and routes without placing secrets in the URL', async () => {
+  it('authorizes with a short-lived token and loads the result inline', async () => {
     mockedPost.mockResolvedValueOnce({ data: { order_no: 'ORDER-1', order_token: 'token-1' } })
+    mockedGet.mockResolvedValueOnce({ data: { order_no: 'ORDER-1', status: 'pending' } })
     const wrapper = mountPage()
     await wrapper.get('#shop-order-query-no').setValue('ORDER-1')
     await wrapper.get('#shop-order-query-password').setValue('query-pass-1')
@@ -72,35 +74,9 @@ describe('ShopOrderQuery', () => {
     await flushPromises()
 
     expect(sessionStorage.getItem('hexlm-shop-order-token:ORDER-1')).toBe('token-1')
-    expect(push).toHaveBeenCalledWith('/shop/demo-shop/orders/ORDER-1')
-    expect(push.mock.calls[0]?.[0]).not.toContain('query-pass-1')
-    expect(push.mock.calls[0]?.[0]).not.toContain('token-1')
-  })
-
-  it('moves from recovery request to verification reset and then back to authorization', async () => {
-    mockedPost
-      .mockResolvedValueOnce({ data: { recovery_id: 'generation-1' } })
-      .mockResolvedValueOnce({ data: { message: '查询密码已更新' } })
-    const wrapper = mountPage()
-    await wrapper.get('[data-testid="shop-order-forgot-password"]').trigger('click')
-    await wrapper.get('#shop-order-recovery-no').setValue('ORDER-2')
-    await wrapper.get('#shop-order-recovery-email').setValue('buyer@example.test')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.text()).toContain('验证码')
-    expect(wrapper.find('#shop-order-recovery-code').exists()).toBe(true)
-
-    await wrapper.get('#shop-order-recovery-code').setValue('123456')
-    await wrapper.get('#shop-order-new-password').setValue('new-pass-1')
-    await wrapper.get('#shop-order-confirm-password').setValue('new-pass-1')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('查询密码已更新')
-    expect(wrapper.find('#shop-order-query-no').exists()).toBe(true)
-    expect(mockedPost).toHaveBeenNthCalledWith(2, '/api/shop/orders/ORDER-2/reset-query-password', expect.objectContaining({
-      recovery_id: 'generation-1', code: '123456', password: 'new-pass-1',
-    }), expect.any(Object))
+    expect(mockedGet).toHaveBeenCalledWith('/api/shop/orders/ORDER-1', expect.any(Object))
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="shop-order-query-result"]').text()).toContain('ORDER-1')
   })
 
   it('authorizes recent orders by email and saves only the selected order token', async () => {
@@ -118,9 +94,11 @@ describe('ShopOrderQuery', () => {
       shop_key: 'demo-shop', email: 'buyer@example.test', query_password: 'query-pass-1',
     }, expect.any(Object))
     expect(wrapper.get('[data-testid="shop-email-order-results"]').text()).toContain('ORDER-EMAIL-1')
+    mockedGet.mockResolvedValueOnce({ data: { order_no: 'ORDER-EMAIL-1', status: 'pending' } })
     await wrapper.get('[data-testid="shop-email-order-option"]').trigger('click')
+    await flushPromises()
     expect(sessionStorage.getItem('hexlm-shop-order-token:ORDER-EMAIL-1')).toBe('email-token-1')
-    expect(push).toHaveBeenCalledWith('/shop/demo-shop/orders/ORDER-EMAIL-1')
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('switches between order and email query modes', async () => {
@@ -129,9 +107,6 @@ describe('ShopOrderQuery', () => {
     await wrapper.get('[data-testid="shop-order-query-tab-email"]').trigger('click')
     expect(wrapper.find('[data-testid="shop-order-query-email-form"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="shop-order-query-tab-email"]').attributes('aria-selected')).toBe('true')
-
-    await wrapper.get('[data-testid="shop-email-forgot-password"]').trigger('click')
-    expect(wrapper.find('[data-testid="shop-order-query-recovery-form"]').exists()).toBe(true)
 
     await wrapper.get('[data-testid="shop-order-query-tab-order"]').trigger('click')
     expect(wrapper.find('[data-testid="shop-order-query-authorize-form"]').exists()).toBe(true)
