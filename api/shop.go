@@ -1176,6 +1176,7 @@ func shopOrderStatusResponse(order *models.Order, fulfillmentStatus string) gin.
 	return gin.H{
 		"order_no":              order.OrderNo,
 		"status":                order.Status,
+		"data":                  shopOrderData(order),
 		"total_amount":          order.TotalAmount,
 		"currency":              order.Currency,
 		"total_amount_minor":    order.TotalAmountMinor,
@@ -1189,6 +1190,51 @@ func shopOrderStatusResponse(order *models.Order, fulfillmentStatus string) gin.
 		"completed_at":          formatTime(order.CompletedAt),
 		shopResponseExpiresAt:   formatRFC3339Time(order.ExpiresAt),
 	}
+}
+
+func shopOrderData(order *models.Order) string {
+	if order == nil {
+		return ""
+	}
+	quantity := int(order.Quantity)
+	if quantity < 1 {
+		quantity = 1
+	}
+
+	parts := make([]string, 0, 3)
+	if order.IsPermanent {
+		parts = append(parts, "永久")
+	} else if order.TimeValue > 0 {
+		parts = append(parts, formatShopOrderMinutes(order.TimeValue*quantity))
+	}
+	if order.IsUnlimitedPoints {
+		parts = append(parts, "无限点数")
+	} else if order.PointsValue > 0 {
+		parts = append(parts, fmt.Sprintf("%d 点", order.PointsValue*quantity))
+	}
+	if order.UnbindQuota > 0 {
+		parts = append(parts, fmt.Sprintf("%d 次解绑", order.UnbindQuota*quantity))
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " + ")
+	}
+	return fmt.Sprintf("%d 件", quantity)
+}
+
+func formatShopOrderMinutes(minutes int) string {
+	if minutes <= 0 {
+		return ""
+	}
+	if minutes >= 43200 && minutes%43200 == 0 {
+		return fmt.Sprintf("%d 月", minutes/43200)
+	}
+	if minutes >= 1440 && minutes%1440 == 0 {
+		return fmt.Sprintf("%d 天", minutes/1440)
+	}
+	if minutes >= 60 && minutes%60 == 0 {
+		return fmt.Sprintf("%d 小时", minutes/60)
+	}
+	return fmt.Sprintf("%d 分钟", minutes)
 }
 
 func addShopOrderPaymentPresentation(response gin.H, order *models.Order) {
@@ -1364,6 +1410,8 @@ func CreateShopEmailOrderAccess(c *gin.Context) {
 		orders = append(orders, gin.H{
 			"order_no":            order.OrderNo,
 			"status":              order.Status,
+			"product_name":        order.ProductName,
+			"data":                shopOrderData(&order),
 			"created_at":          order.CreatedAt.Format("2006-01-02 15:04:05"),
 			"total_amount_minor":  order.TotalAmountMinor,
 			"currency":            order.Currency,

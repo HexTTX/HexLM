@@ -1865,9 +1865,11 @@ func BuildApiDocs() gin.H {
 					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
 					{"name": "email", "type": "string", "required": true, "desc": "下单时使用的邮箱地址"},
 					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
-				}, `{"orders":[{"order_no":"ORD202604211000000001","status":"pending","created_at":"2026-04-21 10:00:00","total_amount_minor":2550,"currency":"CNY","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}]}`, []gin.H{
+				}, `{"orders":[{"order_no":"ORD202604211000000001","product_name":"月卡","data":"1 月","status":"pending","created_at":"2026-04-21 10:00:00","total_amount_minor":2550,"currency":"CNY","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}]}`, []gin.H{
 					schemaField("orders", "array", true,
 						schemaField("order_no", "string", true),
+						schemaField("product_name", "string", true),
+						schemaField("data", "string", true),
 						schemaField("status", "string", true),
 						schemaField("created_at", "string", true),
 						schemaField("total_amount_minor", "number", true),
@@ -1893,8 +1895,9 @@ func BuildApiDocs() gin.H {
 				}),
 				endpointWithSchema("GET", "/api/shop/orders/:order_no", "查询商城订单", "根据商城订单号查询支付状态和商品摘要", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
-				}, `{"order_no":"ORD202604211000000001","status":"paid","total_amount":25.5,"currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","payment_method":"wxpay","product_name":"月卡","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00","delivered_at":"2026-04-21 10:06:00","completed_at":"","expires_at":"2026-04-21T11:00:00Z","fulfillment_status":"delivered","notifications":{"delivery":"sent","refund":""},"notification_status":"sent","card_code":"masked-until-authorized","card_status":"unused","card_expires_at":"2026-05-21 10:05:00","card_usage_type":"login","card":{"id":"card_001","code":"masked-until-authorized","usage_type":"login","type":"month","time_value":2592000,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"unbind_quota":0,"status":"unused","expires_at":"2026-05-21 10:05:00"}}`, []gin.H{
+				}, `{"order_no":"ORD202604211000000001","data":"1 月","status":"paid","total_amount":25.5,"currency":"CNY","total_amount_minor":2550,"payment_init_status":"ready","payment_method":"wxpay","product_name":"月卡","pay_url":"https://pay.example.com/order/ORD202604211000000001","qr_code":"weixin://wxpay/bizpayurl?pr=abc","created_at":"2026-04-21 10:00:00","paid_at":"2026-04-21 10:05:00","delivered_at":"2026-04-21 10:06:00","completed_at":"","expires_at":"2026-04-21T11:00:00Z","fulfillment_status":"delivered","notifications":{"delivery":"sent","refund":""},"notification_status":"sent","card_code":"masked-until-authorized","card_status":"unused","card_expires_at":"2026-05-21 10:05:00","card_usage_type":"login","card":{"id":"card_001","code":"masked-until-authorized","usage_type":"login","type":"month","time_value":2592000,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"unbind_quota":0,"status":"unused","expires_at":"2026-05-21 10:05:00"}}`, []gin.H{
 					schemaField("order_no", "string", true),
+					schemaField("data", "string", true),
 					schemaField("status", "string", true),
 					schemaField("total_amount", "number", true),
 					schemaField("currency", "string", true),

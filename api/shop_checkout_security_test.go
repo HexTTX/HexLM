@@ -149,6 +149,7 @@ func TestShopEmailOrderAccessReturnsScopedRecentOrderTokens(t *testing.T) {
 		order := &models.Order{
 			OrderID: fmt.Sprintf("email-access-order-%d", index), OrderNo: fmt.Sprintf("ORD-EMAIL-ACCESS-%d", index),
 			AppID: appID, Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending,
+			ProductName: fmt.Sprintf("Email Product %d", index), ProductType: models.ProductTypePoints, PointsValue: 100,
 			TotalAmountMinor: 1990, Currency: "CNY", CreatedAt: time.Now().UTC().Add(time.Duration(index) * time.Minute), UpdatedAt: time.Now().UTC(),
 		}
 		require.NoError(t, db.Create(order).Error)
@@ -166,6 +167,10 @@ func TestShopEmailOrderAccessReturnsScopedRecentOrderTokens(t *testing.T) {
 	orders, ok := matchedBody["orders"].([]any)
 	require.True(t, ok)
 	require.Len(t, orders, services.ShopEmailOrderLookupLimit)
+	firstOrder, ok := orders[0].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "Email Product 5", firstOrder["product_name"])
+	require.Equal(t, "100 点", firstOrder["data"])
 	require.NotContains(t, matched.Body.String(), "buyer@example.test")
 	require.NotContains(t, matched.Body.String(), "query_password_hash")
 	require.NotContains(t, matched.Body.String(), "card_code")
@@ -485,7 +490,7 @@ func TestGuestCheckoutReloadsStateWhenPaymentCallbackWinsCancellationRace(t *tes
 
 func TestShopOrderStatusRequiresBearerSessionAndReturnsDeliveredCard(t *testing.T) {
 	db := setupShopCheckoutSecurityTestDB(t)
-	order := &models.Order{OrderID: "checkout-status-order", OrderNo: "ORD-CHECKOUT-STATUS", AppID: "checkout-status-app", ProductName: "Monthly Card", TotalAmount: 10, TotalAmountMinor: 1000, Currency: "CNY", Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1, PaymentInitStatus: "ready"}
+	order := &models.Order{OrderID: "checkout-status-order", OrderNo: "ORD-CHECKOUT-STATUS", AppID: "checkout-status-app", ProductName: "Monthly Card", ProductType: models.ProductTypeTime, TimeValue: 43200, Quantity: 1, TotalAmount: 10, TotalAmountMinor: 1000, Currency: "CNY", Status: models.OrderStatusDelivered, Source: "shop", ShopContractVersion: 1, PaymentInitStatus: "ready"}
 	require.NoError(t, db.Create(order).Error)
 	require.NoError(t, db.Create(&models.ShopOrderAccess{OrderID: order.OrderID, AppID: order.AppID, EmailCiphertext: "cipher", EmailDigest: "digest", EmailPreview: "b***@example.com", QueryPasswordHash: "hash"}).Error)
 	fulfillmentID := "checkout-status-fulfillment"
@@ -514,6 +519,7 @@ func TestShopOrderStatusRequiresBearerSessionAndReturnsDeliveredCard(t *testing.
 	require.Equal(t, http.StatusOK, authorized.Code)
 	body := decodeJSONBody(t, authorized)
 	require.Equal(t, models.OrderFulfillmentStatusDelivered, body["fulfillment_status"])
+	require.Equal(t, "1 月", body["data"])
 	require.EqualValues(t, 1000, body["total_amount_minor"])
 	require.NotContains(t, body, "amount_minor")
 	notifications := body["notifications"].(map[string]any)

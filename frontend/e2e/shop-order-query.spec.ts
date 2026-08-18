@@ -44,7 +44,7 @@ test.describe('shop order query recovery', () => {
       await queryPage.locator('#shop-email-query-email').fill('buyer@example.test')
       await queryPage.locator('#shop-email-query-password').fill('query-pass-1')
       await queryPage.locator('[data-testid="shop-order-query-email-form"]').evaluate(form => (form as HTMLFormElement).requestSubmit())
-      await expect(queryPage.getByTestId('shop-email-order-results')).toContainText('ORDER-EMAIL-E2E')
+      await expect(queryPage.getByTestId('shop-order-query-result')).toContainText('ORDER-EMAIL-E2E')
       await queryPage.getByTestId('shop-order-query-tab-order').click()
       const modeAlignment = await page.evaluate(() => {
         const switcher = document.querySelector<HTMLElement>('[data-testid="shop-order-query-mode-switcher"]')!

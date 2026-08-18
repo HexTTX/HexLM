@@ -83,6 +83,9 @@ describe('ShopOrderQuery', () => {
     mockedPost.mockResolvedValueOnce({ data: {
       orders: [{ order_no: 'ORDER-EMAIL-1', status: 'pending', created_at: '2026-08-18 13:00:00', total_amount_minor: 1990, currency: 'CNY', order_token: 'email-token-1' }],
     } })
+    mockedGet
+      .mockResolvedValueOnce({ data: { order_no: 'ORDER-EMAIL-1', product_name: 'Email Product', data: '100 点', status: 'pending' } })
+      .mockResolvedValueOnce({ data: { order_no: 'ORDER-EMAIL-1', product_name: 'Email Product', data: '100 点', status: 'pending' } })
     const wrapper = mountPage()
     await wrapper.get('[data-testid="shop-order-query-tab-email"]').trigger('click')
     await wrapper.get('#shop-email-query-email').setValue('buyer@example.test')
@@ -93,9 +96,9 @@ describe('ShopOrderQuery', () => {
     expect(mockedPost).toHaveBeenCalledWith('/api/shop/orders/email-access', {
       shop_key: 'demo-shop', email: 'buyer@example.test', query_password: 'query-pass-1',
     }, expect.any(Object))
-    expect(wrapper.get('[data-testid="shop-email-order-results"]').text()).toContain('ORDER-EMAIL-1')
-    mockedGet.mockResolvedValueOnce({ data: { order_no: 'ORDER-EMAIL-1', status: 'pending' } })
-    await wrapper.get('[data-testid="shop-email-order-option"]').trigger('click')
+    expect(wrapper.get('[data-testid="shop-order-query-result"]').text()).toContain('ORDER-EMAIL-1')
+    expect(wrapper.get('[data-testid="shop-order-query-result"]').text()).toContain('100 点')
+    await wrapper.get('[data-testid="shop-order-query-result"] button').trigger('click')
     await flushPromises()
     expect(sessionStorage.getItem('hexlm-shop-order-token:ORDER-EMAIL-1')).toBe('email-token-1')
     expect(push).not.toHaveBeenCalled()
