@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Hexagon } from 'lucide-vue-next'
 import ShopHeader from '@/components/shop/ShopHeader.vue'
-import ShopOrderQueryDialog from '@/components/shop/ShopOrderQueryDialog.vue'
 import {
   hasStoredAppearancePreferences,
   readAppearancePreferences,
@@ -14,17 +14,22 @@ withDefaults(defineProps<{
   pageTestId?: string
   headerTestId?: string
   brandClickable?: boolean
+  showOrderQuery?: boolean
   contentClass?: string
 }>(), {
   pageTestId: 'shop-page',
   headerTestId: 'shop-header',
   brandClickable: false,
+  showOrderQuery: true,
   contentClass: '',
 })
 
 const emit = defineEmits<{
   brandClick: []
 }>()
+
+const route = useRoute()
+const router = useRouter()
 
 const shopSurface: ThemeSurface = 'admin-shop'
 useThemePalette(shopSurface)
@@ -51,7 +56,16 @@ const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
   duration: visualRandom() * 10 + 15,
   rotation: visualRandom() * 360,
 })))
-const orderQueryOpen = ref(false)
+function openOrderQuery(): void {
+  const shopKey = typeof route.params.shopKey === 'string'
+    ? route.params.shopKey
+    : typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
+  const query: Record<string, string> = {}
+  if (shopKey) query.shop_key = shopKey
+  else if (appId) query.app_id = appId
+  router.push({ path: '/shop/query', query }).catch(() => undefined)
+}
 </script>
 
 <template>
@@ -79,14 +93,13 @@ const orderQueryOpen = ref(false)
     <ShopHeader
       :test-id="headerTestId"
       :brand-clickable="brandClickable"
+      :show-order-query="showOrderQuery"
       :style="surfaceStyle"
       @brand-click="emit('brandClick')"
-      @query-orders="orderQueryOpen = true"
+      @query-orders="openOrderQuery"
     >
       <template #actions><slot name="header-actions" /></template>
     </ShopHeader>
-
-    <ShopOrderQueryDialog :open="orderQueryOpen" @update:open="orderQueryOpen = $event" />
 
     <main
       data-testid="shop-content"

@@ -9,9 +9,11 @@ import { runThemeTransition } from '@/lib/theme-transition'
 withDefaults(defineProps<{
   testId?: string
   brandClickable?: boolean
+  showOrderQuery?: boolean
 }>(), {
   testId: 'shop-header',
   brandClickable: false,
+  showOrderQuery: true,
 })
 
 const emit = defineEmits<{
@@ -53,6 +55,7 @@ function setMode(value: 'light' | 'dark'): void {
         </div>
         <div class="flex shrink-0 items-center gap-1">
           <Button
+            v-if="showOrderQuery"
             data-testid="shop-order-query-entry"
             variant="ghost"
             size="sm"

@@ -238,6 +238,17 @@ const routes: RouteRecordRaw[] = [
       return '/404';
     },
   },
+  {
+    path: '/shop/query',
+    component: () => import('@/views/ShopOrderQuery.vue'),
+    meta: { public: true },
+    beforeEnter: async (to) => {
+      const shopKey = typeof to.query.shop_key === 'string' ? to.query.shop_key : null;
+      const appId = typeof to.query.app_id === 'string' ? to.query.app_id : null;
+      if (await canEnterShop(shopKey, appId)) return true;
+      return '/404';
+    },
+  },
   { path: '/shop/result', component: () => import('@/views/ShopResult.vue'), meta: { public: true } },
   {
     path: '/shop/:shopKey/orders/:orderNo',

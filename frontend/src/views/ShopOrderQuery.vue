@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Eye, EyeOff, Loader2 } from 'lucide-vue-next'
+import { ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-vue-next'
 import { Button, TooltipButton } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { publicApi } from '@/lib/axios'
 import { saveShopOrderToken } from '@/composables/useShopOrderSession'
+import ShopShell from '@/components/shop/ShopShell.vue'
 
 type QueryState = 'authorize' | 'recover' | 'reset'
 
@@ -19,14 +19,6 @@ interface OrderAccessResponse {
 interface RecoveryResponse {
   recovery_id?: string
 }
-
-const props = defineProps<{
-  open: boolean
-}>()
-
-const emit = defineEmits<{
-  'update:open': [value: boolean]
-}>()
 
 const route = useRoute()
 const router = useRouter()
@@ -56,10 +48,6 @@ function responseMessage(value: unknown, fallback: string): string {
 
 function unicodeScalarLength(value: string): number {
   return Array.from(value).length
-}
-
-function close(): void {
-  if (!submitting.value) emit('update:open', false)
 }
 
 function resetTransientState(): void {
@@ -104,6 +92,17 @@ function orderResultPath(authorizedOrderNo: string): string {
   return `/shop/result?order_no=${encodeURIComponent(authorizedOrderNo)}`
 }
 
+function shopPath(): string {
+  const shopKey = typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  if (shopKey) return `/shop/${encodeURIComponent(shopKey)}`
+  const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
+  return appId ? `/shop?app_id=${encodeURIComponent(appId)}` : '/shop'
+}
+
+function returnToShop(): void {
+  router.push(shopPath()).catch(() => undefined)
+}
+
 async function authorize(): Promise<void> {
   if (submitting.value) return
   if (!orderNo.value.trim() || !queryPassword.value) {
@@ -123,7 +122,6 @@ async function authorize(): Promise<void> {
       error.value = '订单授权暂时不可用，请稍后重试'
       return
     }
-    emit('update:open', false)
     await router.push(orderResultPath(authorizedOrderNo))
   } catch (requestError: unknown) {
     error.value = responseMessage(requestError, '订单号或查询密码无效')
@@ -196,25 +194,27 @@ async function resetPassword(): Promise<void> {
   }
 }
 
-watch(() => props.open, open => {
-  if (!open) resetTransientState()
-})
+watch([() => route.query.shop_key, () => route.query.app_id], resetTransientState)
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="value => value ? emit('update:open', true) : close()">
-    <DialogContent
-      data-testid="shop-order-query-dialog"
-      class="max-w-[440px] max-sm:bottom-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:-translate-y-0 max-sm:rounded-t-lg max-sm:rounded-b-none"
-    >
-      <DialogHeader>
-        <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription v-if="state === 'authorize'">使用订单号和查询密码查看订单状态与已发放的卡密。</DialogDescription>
-        <DialogDescription v-else-if="state === 'recover'">验证预留邮箱后，系统会发送一次性验证码。</DialogDescription>
-        <DialogDescription v-else>验证码仅用于本次重置，更新后所有旧订单会话将失效。</DialogDescription>
-      </DialogHeader>
+  <ShopShell page-test-id="shop-order-query-page" header-test-id="shop-order-query-header" :show-order-query="false" content-class="items-center justify-center p-4">
+    <template #header-actions>
+      <Button variant="ghost" size="sm" class="h-9 gap-1.5 px-2" @click="returnToShop"><ArrowLeft class="h-4 w-4" />返回商城</Button>
+    </template>
+    <template #default="{ surfaceStyle }">
+      <section :style="surfaceStyle" class="app-shell-panel w-full max-w-[440px] overflow-hidden rounded-lg border border-border shadow-xl">
+        <header class="border-b border-border px-5 py-4 sm:px-6">
+          <h1 class="text-lg font-semibold text-foreground">{{ title }}</h1>
+          <p class="mt-1 text-sm text-muted-foreground">
+            <span v-if="state === 'authorize'">使用订单号和查询密码查看订单状态与已发放的卡密。</span>
+            <span v-else-if="state === 'recover'">验证预留邮箱后，系统会发送一次性验证码。</span>
+            <span v-else>验证码仅用于本次重置，更新后所有旧订单会话将失效。</span>
+          </p>
+        </header>
+        <div class="p-5 sm:p-6">
 
-      <form v-if="state === 'authorize'" class="space-y-4" @submit.prevent="authorize">
+      <form v-if="state === 'authorize'" data-testid="shop-order-query-authorize-form" class="space-y-4" @submit.prevent="authorize">
         <div class="space-y-2">
           <Label for="shop-order-query-no">订单号</Label>
           <Input id="shop-order-query-no" v-model="orderNo" autocomplete="off" />
@@ -230,27 +230,29 @@ watch(() => props.open, open => {
         </div>
         <p v-if="notice" class="text-sm text-muted-foreground">{{ notice }}</p>
         <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
-        <DialogFooter class="gap-2 sm:gap-0">
-          <Button data-testid="shop-order-forgot-password" type="button" variant="link" class="px-0" @click="openRecovery">忘记查询密码</Button>
-          <div class="flex gap-2"><Button type="button" variant="outline" @click="close">取消</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />查询订单</Button></div>
-        </DialogFooter>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <Button data-testid="shop-order-forgot-password" type="button" variant="link" class="h-9 px-0" @click="openRecovery">忘记查询密码</Button>
+          <Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />查询订单</Button>
+        </div>
       </form>
 
-      <form v-else-if="state === 'recover'" class="space-y-4" @submit.prevent="requestRecovery">
+      <form v-else-if="state === 'recover'" data-testid="shop-order-query-recovery-form" class="space-y-4" @submit.prevent="requestRecovery">
         <div class="space-y-2"><Label for="shop-order-recovery-no">订单号</Label><Input id="shop-order-recovery-no" v-model="orderNo" autocomplete="off" /></div>
         <div class="space-y-2"><Label for="shop-order-recovery-email">预留邮箱</Label><Input id="shop-order-recovery-email" v-model="email" type="email" autocomplete="email" /></div>
         <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
-        <DialogFooter class="gap-2 sm:gap-0"><Button type="button" variant="outline" @click="returnToAuthorization">返回</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />发送验证码</Button></DialogFooter>
+        <div class="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" @click="returnToAuthorization">返回</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />发送验证码</Button></div>
       </form>
 
-      <form v-else class="space-y-4" @submit.prevent="resetPassword">
+      <form v-else data-testid="shop-order-query-reset-form" class="space-y-4" @submit.prevent="resetPassword">
         <p v-if="notice" class="text-sm text-muted-foreground">{{ notice }}</p>
         <div class="space-y-2"><Label for="shop-order-recovery-code">验证码</Label><Input id="shop-order-recovery-code" v-model="recoveryCode" inputmode="numeric" autocomplete="one-time-code" /></div>
         <div class="space-y-2"><Label for="shop-order-new-password">新查询密码</Label><Input id="shop-order-new-password" v-model="newPassword" :type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" /></div>
         <div class="space-y-2"><Label for="shop-order-confirm-password">确认新查询密码</Label><Input id="shop-order-confirm-password" v-model="confirmPassword" :type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" /></div>
         <p v-if="error" data-testid="shop-order-query-error" class="text-sm text-destructive">{{ error }}</p>
-        <DialogFooter class="gap-2 sm:gap-0"><Button type="button" variant="outline" @click="openRecovery">重新发送</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />更新密码</Button></DialogFooter>
+        <div class="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" @click="openRecovery">重新发送</Button><Button type="submit" :disabled="submitting"><Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />更新密码</Button></div>
       </form>
-    </DialogContent>
-  </Dialog>
+        </div>
+      </section>
+    </template>
+  </ShopShell>
 </template>

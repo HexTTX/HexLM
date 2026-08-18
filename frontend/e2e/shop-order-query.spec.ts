@@ -5,7 +5,7 @@ test.describe('shop order query recovery', () => {
     { name: 'desktop', width: 1280, height: 800 },
     { name: 'mobile', width: 390, height: 844 },
   ]) {
-    test(`${viewport.name} keeps query and recovery in the shared header dialog`, async ({ page }) => {
+    test(`${viewport.name} opens query and recovery on a dedicated page`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
       await page.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname
@@ -26,13 +26,15 @@ test.describe('shop order query recovery', () => {
       }
 
       await queryEntry.click()
-      const dialog = page.getByTestId('shop-order-query-dialog')
-      await expect(dialog).toBeVisible()
-      await dialog.getByTestId('shop-order-forgot-password').click()
-      await dialog.locator('#shop-order-recovery-no').fill('ORDER-E2E')
-      await dialog.locator('#shop-order-recovery-email').fill('buyer@example.test')
-      await dialog.locator('form').evaluate(form => (form as HTMLFormElement).requestSubmit())
-      await expect(dialog.locator('#shop-order-recovery-code')).toBeVisible()
+      await expect(page).toHaveURL('/shop/query?shop_key=query-test')
+      const queryPage = page.getByTestId('shop-order-query-page')
+      await expect(queryPage).toBeVisible()
+      await expect(page.getByTestId('shop-order-query-authorize-form')).toBeVisible()
+      await queryPage.getByTestId('shop-order-forgot-password').click()
+      await queryPage.locator('#shop-order-recovery-no').fill('ORDER-E2E')
+      await queryPage.locator('#shop-order-recovery-email').fill('buyer@example.test')
+      await queryPage.locator('form').evaluate(form => (form as HTMLFormElement).requestSubmit())
+      await expect(queryPage.locator('#shop-order-recovery-code')).toBeVisible()
       await expect(page).not.toHaveURL(/buyer|generation-e2e/)
     })
   }

@@ -65,6 +65,18 @@ describe('router public shop routes', () => {
     })
   })
 
+  it('prechecks the shop context before entering the order query page', async () => {
+    const { default: router } = await import('./index')
+
+    await router.push('/shop/query?shop_key=shop-key')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/shop/query')
+    expect(mockPublicGet).toHaveBeenCalledWith('/api/shop/precheck', {
+      params: { shop_key: 'shop-key' },
+    })
+  })
+
   it('allows an order result route without prechecking the current shop', async () => {
     mockPublicGet.mockRejectedValue(new Error('shop precheck unavailable'))
     const { default: router } = await import('./index')

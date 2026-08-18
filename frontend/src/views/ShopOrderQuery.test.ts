@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
-import ShopOrderQueryDialog from './ShopOrderQueryDialog.vue'
+import ShopOrderQuery from './ShopOrderQuery.vue'
 import { publicApi } from '@/lib/axios'
 
 const route = reactive<{ params: Record<string, string>; query: Record<string, string> }>({
@@ -21,23 +21,17 @@ vi.mock('@/lib/axios', () => ({
 
 const mockedPost = vi.mocked(publicApi.post)
 
-function mountDialog() {
-  return mount(ShopOrderQueryDialog, {
-    props: { open: true },
+function mountPage() {
+  return mount(ShopOrderQuery, {
     global: {
       stubs: {
-        Dialog: { props: ['open'], template: '<div v-if="open"><slot /></div>' },
-        DialogContent: { template: '<div><slot /></div>' },
-        DialogDescription: { template: '<div><slot /></div>' },
-        DialogFooter: { template: '<div><slot /></div>' },
-        DialogHeader: { template: '<div><slot /></div>' },
-        DialogTitle: { template: '<div><slot /></div>' },
+        ShopShell: { template: '<div><slot :surface-style="{}" /></div>' },
       },
     },
   })
 }
 
-describe('ShopOrderQueryDialog', () => {
+describe('ShopOrderQuery', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
@@ -49,7 +43,7 @@ describe('ShopOrderQueryDialog', () => {
 
   it('authorizes with a short-lived token and routes without placing secrets in the URL', async () => {
     mockedPost.mockResolvedValueOnce({ data: { order_no: 'ORDER-1', order_token: 'token-1' } })
-    const wrapper = mountDialog()
+    const wrapper = mountPage()
     await wrapper.get('#shop-order-query-no').setValue('ORDER-1')
     await wrapper.get('#shop-order-query-password').setValue('query-pass-1')
     await wrapper.get('form').trigger('submit')
@@ -65,7 +59,7 @@ describe('ShopOrderQueryDialog', () => {
     mockedPost
       .mockResolvedValueOnce({ data: { recovery_id: 'generation-1' } })
       .mockResolvedValueOnce({ data: { message: '查询密码已更新' } })
-    const wrapper = mountDialog()
+    const wrapper = mountPage()
     await wrapper.get('[data-testid="shop-order-forgot-password"]').trigger('click')
     await wrapper.get('#shop-order-recovery-no').setValue('ORDER-2')
     await wrapper.get('#shop-order-recovery-email').setValue('buyer@example.test')
