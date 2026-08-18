@@ -35,7 +35,7 @@ const {
   promotionLoading,
 	  promotionQuoteState,
 	  promotionAmountTransitionKey,
-  requiresPromotionConfirmation,
+  promotionAmountDiscounted,
   refreshChallenge,
   refreshChannelsForQuantity,
   returnToShop,
@@ -44,6 +44,7 @@ const {
   submit,
   submitting,
   updatePromotionCode,
+  updateQueryPassword,
   verifyChallenge,
 } = useShopCheckoutFlow()
 
@@ -84,7 +85,7 @@ function closeCard(): void {
             <div class="shop-checkout-total-row min-w-0">
               <div class="shop-checkout-total-field">
                 <span class="shop-checkout-currency-label">CNY</span>
-                <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums text-primary" aria-live="polite">
+                <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums" :class="promotionAmountDiscounted ? 'text-orange-500' : 'text-primary'" aria-live="polite">
                   <Transition name="shop-total-roll">
                     <span :key="promotionAmountTransitionKey" class="absolute inset-x-0 block">{{ formatMoney(checkoutDisplayAmount ?? product.price, '') }}</span>
                   </Transition>
@@ -140,7 +141,7 @@ function closeCard(): void {
               <div class="space-y-1.5">
                 <Label for="shop-checkout-password">查询密码</Label>
                 <div class="relative">
-                  <Input id="shop-checkout-password" v-model="password" class="h-9 pr-10" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" placeholder="设置查询订单的密码" />
+                  <Input id="shop-checkout-password" :model-value="password" class="h-9 pr-10" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" placeholder="设置查询订单的密码" @update:model-value="updateQueryPassword" />
                   <TooltipButton :label="showPassword ? '隐藏查询密码' : '显示查询密码'" variant="ghost" size="icon" class="absolute right-0 top-0 h-9 w-10" type="button" @click="showPassword = !showPassword"><EyeOff v-if="showPassword" class="h-4 w-4" /><Eye v-else class="h-4 w-4" /></TooltipButton>
                 </div>
               </div>
@@ -161,7 +162,7 @@ function closeCard(): void {
               </div>
               <Button type="submit" data-testid="shop-checkout-submit" class="h-10 shrink-0 px-3" :disabled="submitting || promotionLoading || loadingChannels || channels.length === 0 || !isCheckoutAvailable">
                 <Loader2 v-if="submitting" class="mr-2 h-4 w-4 animate-spin" />
-                {{ submitting ? '提交中...' : requiresPromotionConfirmation ? '确认优惠并继续' : '提交订单' }}
+                {{ submitting ? '提交中...' : '提交订单' }}
               </Button>
             </div>
             <p v-if="channelsError" data-testid="shop-checkout-channels-error" class="mt-2 text-xs text-destructive" aria-live="polite">{{ channelsError }}</p>

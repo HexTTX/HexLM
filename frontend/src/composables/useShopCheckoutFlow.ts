@@ -109,6 +109,8 @@ export function useShopCheckoutFlow() {
   const promotionLoading = ref(false)
 	const promotionQuoteState = ref<PromotionQuoteState>('idle')
 	const promotionAmountTransitionKey = ref(0)
+  const promotionAmountDiscounted = ref(false)
+  const promotionPasswordQuoteAttempted = ref(false)
   const challenge = ref<ShopCheckoutChallengeResponse | null>(null)
   const challengeAnswer = ref('')
   const challengeLoading = ref(false)
@@ -134,10 +136,6 @@ export function useShopCheckoutFlow() {
     return Number.isSafeInteger(amount) ? amount / 100 : undefined
   })
   const isCheckoutAvailable = computed(() => checkoutAvailable.value && product.value?.checkout_available !== false)
-	const requiresPromotionConfirmation = computed(() => {
-		const code = promotionCode.value.trim()
-		return Boolean(code) && (code !== appliedPromotionCode.value || !promotionQuoteToken.value)
-	})
 
   let productRequestID = 0
   let channelsRequestID = 0
@@ -192,8 +190,10 @@ export function useShopCheckoutFlow() {
 		promotionQuoteToken.value = ''
     promotionError.value = ''
     promotionLoading.value = false
-		promotionQuoteState.value = 'idle'
+	promotionQuoteState.value = 'idle'
 		promotionAmountTransitionKey.value = 0
+    promotionAmountDiscounted.value = false
+    promotionPasswordQuoteAttempted.value = false
     challenge.value = null
     challengeAnswer.value = ''
     challengeLoading.value = false
@@ -304,7 +304,8 @@ export function useShopCheckoutFlow() {
 
   function refreshChannelsForQuantity(): void {
     promotionError.value = ''
-    promotionQuoteState.value = 'idle'
+	    promotionQuoteState.value = 'idle'
+	    promotionPasswordQuoteAttempted.value = false
     invalidatePromotionQuote()
     if (product.value) loadChannels(product.value).catch(() => undefined)
   }
@@ -407,8 +408,9 @@ export function useShopCheckoutFlow() {
     const hadPromotionQuote = Boolean(appliedPromotionCode.value || promotionQuoteToken.value)
     promotionRequestID += 1
     appliedPromotionCode.value = ''
-		promotionQuoteToken.value = ''
+	promotionQuoteToken.value = ''
 		promotionLoading.value = false
+    promotionAmountDiscounted.value = false
     checkoutPass.value = ''
     challenge.value = null
     challengeAnswer.value = ''
@@ -469,7 +471,8 @@ export function useShopCheckoutFlow() {
         || requestedQuantity !== quantity.value
         || !promotionQuoteToken.value) return
       promotionQuoteState.value = 'valid'
-      if (previousAmount !== checkoutDisplayAmount.value) promotionAmountTransitionKey.value += 1
+      promotionAmountDiscounted.value = previousAmount !== checkoutDisplayAmount.value
+      if (promotionAmountDiscounted.value) promotionAmountTransitionKey.value += 1
     } catch (requestError: unknown) {
       if (requestID !== promotionRequestID
         || inputVersion !== promotionInputVersion
@@ -491,8 +494,33 @@ export function useShopCheckoutFlow() {
     promotionError.value = ''
 		promotionQuoteState.value = 'idle'
 		promotionLoading.value = false
+		promotionPasswordQuoteAttempted.value = false
 		const hadPromotionQuote = invalidatePromotionQuote()
 		if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+  }
+
+  function updateQueryPassword(value: string | number): void {
+    const nextPassword = String(value)
+    const wasEmpty = password.value.length === 0
+    password.value = nextPassword
+
+    if (!nextPassword) {
+      promotionPasswordQuoteAttempted.value = false
+      return
+    }
+    if (!wasEmpty || promotionPasswordQuoteAttempted.value) return
+
+    const code = promotionCode.value.trim()
+    if (!code) return
+    if (promotionQuoteState.value === 'valid'
+      && appliedPromotionCode.value === code
+      && promotionQuoteToken.value) {
+      promotionPasswordQuoteAttempted.value = true
+      return
+    }
+
+    promotionPasswordQuoteAttempted.value = true
+    void confirmPromotionQuote()
   }
 
   async function refreshChallenge(): Promise<void> {
@@ -579,10 +607,6 @@ export function useShopCheckoutFlow() {
   async function submit(): Promise<void> {
     const submission = prepareSubmission()
     if (!submission) return
-    if (requiresPromotionConfirmation.value) {
-      await confirmPromotionQuote()
-      return
-    }
     const paramsKey = shopParamsIdentity(submission.params)
     const requestID = ++submissionRequestID
     submitting.value = true
@@ -652,9 +676,9 @@ export function useShopCheckoutFlow() {
     promotionCode,
     promotionError,
     promotionLoading,
-		promotionQuoteState,
-		promotionAmountTransitionKey,
-    requiresPromotionConfirmation,
+	    promotionQuoteState,
+	    promotionAmountTransitionKey,
+	    promotionAmountDiscounted,
     quantity,
     refreshChallenge,
     refreshChannelsForQuantity,
@@ -664,6 +688,7 @@ export function useShopCheckoutFlow() {
     submit,
     submitting,
     updatePromotionCode,
+    updateQueryPassword,
     verifyChallenge,
   }
 }

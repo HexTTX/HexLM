@@ -156,7 +156,7 @@ test('uses the standalone checkout page below the wide desktop breakpoint', asyn
   await expect(page.getByTestId('shop-page')).toHaveCount(0)
 })
 
-test('quotes a promotion only after explicit confirmation, then requires a second order confirmation', async ({ page }) => {
+test('quotes a promotion on the first query-password character and submits directly', async ({ page }) => {
 	let quoteRequests = 0
   await mockStorefront(page, (route, payload, attempt) => {
     expect(attempt).toBe(1)
@@ -200,19 +200,24 @@ test('quotes a promotion only after explicit confirmation, then requires a secon
   await promotionInput.press('Enter')
   expect(quoteRequests).toBe(0)
   await expect(page.getByRole('button', { name: '应用' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '清除优惠代码' })).toHaveCount(0)
-	await expect(page.getByTestId('shop-checkout-submit')).toContainText('确认优惠并继续')
+	  await expect(page.getByRole('button', { name: '清除优惠代码' })).toHaveCount(0)
+	await expect(page.getByRole('button', { name: '确认优惠并继续' })).toHaveCount(0)
+	await expect(page.getByTestId('shop-checkout-submit')).toContainText('提交订单')
   expect(page.url()).not.toContain('WELCOME10')
   const persistedValues = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage)].join('\n'))
   expect(persistedValues).not.toContain('WELCOME10')
-  await page.getByTestId('shop-checkout-submit').click()
+	const passwordInput = page.locator('#shop-checkout-password')
+	await passwordInput.fill('')
+	await passwordInput.fill('q')
   await expect(page.getByTestId('shop-checkout-total')).toContainText('10.00')
   await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
+	await expect(page.getByTestId('shop-checkout-total')).toHaveClass(/text-orange-500/)
   await expect(page.locator('[aria-label="正在校验优惠代码"]')).toHaveCount(0)
   expect(quoteRequests).toBe(1)
-	await expect(page.getByTestId('shop-checkout-submit')).toContainText('提交订单')
-  await page.getByTestId('shop-checkout-submit').click()
-  await expect(page).toHaveURL('/shop/e2e-key/orders/ORDER-COUPON')
+	await passwordInput.fill('query-password')
+	expect(quoteRequests).toBe(1)
+	await page.getByTestId('shop-checkout-submit').click()
+	await expect(page).toHaveURL('/shop/e2e-key/orders/ORDER-COUPON')
 })
 
 test('shows a stable progress line while the explicit promotion quote is pending', async ({ page }) => {
@@ -242,7 +247,8 @@ test('shows a stable progress line while the explicit promotion quote is pending
   await page.goto('/shop/e2e-key')
   await fillCheckout(page, '1')
   await page.locator('#shop-checkout-promotion-code').fill('WELCOME10')
-  await page.getByTestId('shop-checkout-submit').click()
+	await page.locator('#shop-checkout-password').fill('')
+	await page.locator('#shop-checkout-password').fill('q')
   await quoteStarted
   await expect(page.locator('.shop-promotion-progress--pending')).toBeVisible()
   await expect(page.getByTestId('shop-checkout-submit')).toBeDisabled()
@@ -250,6 +256,48 @@ test('shows a stable progress line while the explicit promotion quote is pending
   resolveQuote?.()
   await expect(page.getByTestId('shop-checkout-total')).toContainText('10.00')
   await expect(page.locator('.shop-promotion-progress--valid')).toBeVisible()
+})
+
+test('re-arms promotion validation only after the password is cleared for a new code', async ({ page }) => {
+  let quoteRequests = 0
+  await mockStorefront(page, () => {
+    throw new Error('this validation test must not create an order')
+  }, {
+    quote: (route, payload, attempt) => {
+      quoteRequests += 1
+      expect(attempt).toBe(quoteRequests)
+      return route.fulfill({
+        json: {
+          promotion_id: `promotion-e2e-${quoteRequests}`,
+          quote_token: `quote-token-e2e-${quoteRequests}`,
+          display_amount_minor: quoteRequests === 1 ? 1000 : 900,
+          currency: 'CNY',
+          price: quoteRequests === 1 ? 10 : 9,
+          original_price: 12.5,
+          has_discount: true,
+          discount_rate: quoteRequests === 1 ? 0.2 : 0.28,
+        },
+      })
+    },
+  })
+  await page.goto('/shop/e2e-key')
+  await fillCheckout(page, '1')
+
+  const promotionInput = page.locator('#shop-checkout-promotion-code')
+  const passwordInput = page.locator('#shop-checkout-password')
+  await promotionInput.fill('WELCOME10')
+  await passwordInput.fill('')
+  await passwordInput.fill('q')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('10.00')
+  expect(quoteRequests).toBe(1)
+
+  await promotionInput.fill('WELCOME20')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('12.50')
+  expect(quoteRequests).toBe(1)
+  await passwordInput.fill('')
+  await passwordInput.fill('z')
+  await expect(page.getByTestId('shop-checkout-total')).toContainText('9.00')
+  expect(quoteRequests).toBe(2)
 })
 
 for (const scenario of [
@@ -268,16 +316,18 @@ for (const scenario of [
     await page.goto('/shop/e2e-key')
     await fillCheckout(page, '1')
     await page.locator('#shop-checkout-promotion-code').fill(scenario.code)
+	await page.locator('#shop-checkout-password').fill('')
     const promotionError = page.getByTestId('shop-checkout-promotion-error')
     const promotionInput = page.locator('#shop-checkout-promotion-code')
     await expect(promotionError).toHaveCount(0)
-    await page.getByTestId('shop-checkout-submit').click()
+	await page.locator('#shop-checkout-password').fill('q')
     await expect(promotionError).toContainText('优惠代码无效或暂不可用')
     const [errorBox, inputBox] = await Promise.all([promotionError.boundingBox(), promotionInput.boundingBox()])
     if (!errorBox || !inputBox) throw new Error('expected promotion error and input bounds')
     expect(errorBox.x + errorBox.width).toBeCloseTo(inputBox.x + inputBox.width, 1)
     expect(errorBox.y + errorBox.height).toBeLessThanOrEqual(inputBox.y)
     await expect(page.getByTestId('shop-checkout-total')).toContainText('12.50')
+	await expect(page.getByTestId('shop-checkout-total')).not.toHaveClass(/text-orange-500/)
     await expect(page.locator('.shop-promotion-progress--invalid')).toBeVisible()
   })
 }
