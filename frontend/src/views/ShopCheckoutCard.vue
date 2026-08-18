@@ -283,9 +283,9 @@ function closeCard(): void {
 .shop-checkout-promotion-applied {
   display: flex;
   min-width: 0;
-  max-width: 52%;
+  max-width: min(14rem, 52%);
   height: 2.25rem;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   align-items: center;
   gap: 0.375rem;
   overflow: hidden;
@@ -468,6 +468,7 @@ function closeCard(): void {
   }
 
   .shop-checkout-promotion-applied {
+    flex: 0 1 auto;
     max-width: 52%;
     padding: 0 0.5rem;
     font-size: 0.6875rem;

@@ -97,8 +97,8 @@ describe('Shop', () => {
     const wrapper = mountShop()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="shop-product-promotion"]').text()).toContain('赠送 30 分钟')
-    expect(wrapper.get('[data-testid="shop-product-promotion"]').classes()).toContain('text-blue-500')
+    expect(wrapper.get('[data-testid="shop-promotion"]').text()).toContain('赠送 30 分钟')
+    expect(wrapper.get('[data-testid="shop-promotion"]').classes()).toContain('text-blue-500')
     expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/promotions', {
       params: { shop_key: 'shop-key' },
       timeout: 15000,

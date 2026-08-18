@@ -109,6 +109,17 @@ function promotionForProduct(product: ShopProduct): ShopPromotion | undefined {
   return promotions.value.find(promotion => promotion.id === promotionID)
 }
 
+const visiblePromotions = computed(() => {
+  const seen = new Set<string>()
+  return visibleProducts.value.reduce<ShopPromotion[]>((result, product) => {
+    const promotion = promotionForProduct(product)
+    if (!promotion || seen.has(promotion.id)) return result
+    seen.add(promotion.id)
+    result.push(promotion)
+    return result
+  }, [])
+})
+
 function promotionPresentation(type?: string) {
   return shopPromotionPresentation(type)
 }
@@ -286,7 +297,22 @@ watch(() => readRouteValue(route.query.filter), value => {
                   trigger-class="h-6 shrink-0 px-2 py-0 text-[11px]"
                 />
               </div>
-              <span v-if="!loadingProducts && !productsError && !checkoutAvailable" data-testid="shop-checkout-unavailable" class="hidden shrink-0 text-xs text-muted-foreground md:block">商城购买功能暂未开放</span>
+              <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
+                <div v-if="visiblePromotions.length" data-testid="shop-promotions" class="shop-promotion-strip custom-scrollbar min-w-0 max-w-full overflow-x-auto overflow-y-hidden">
+                  <span
+                    v-for="promotion in visiblePromotions"
+                    :key="promotion.id"
+                    data-testid="shop-promotion"
+                    :class="[promotionPresentation(promotion.type).surfaceClass, promotionPresentation(promotion.type).colorClass, { 'shop-product-promotion--compact': inlineCheckoutOpen }]"
+                    class="shop-product-promotion shrink-0"
+                    :title="shopPromotionDescription(promotion)"
+                  >
+                    <component :is="promotionPresentation(promotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span class="shop-product-promotion-text">{{ shopPromotionDescription(promotion) }}</span>
+                  </span>
+                </div>
+                <span v-if="!loadingProducts && !productsError && !checkoutAvailable" data-testid="shop-checkout-unavailable" class="hidden shrink-0 text-xs text-muted-foreground md:block">商城购买功能暂未开放</span>
+              </div>
             </div>
             <div data-testid="shop-card-bottom-body" class="flex min-h-0 flex-1 items-center justify-center">
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
@@ -310,16 +336,6 @@ watch(() => readRouteValue(route.query.filter), value => {
                       <div class="min-w-0">
                         <div class="flex min-w-0 items-start justify-between gap-2">
                           <h3 data-testid="shop-product-name" class="min-w-0 flex-1 line-clamp-2 text-sm font-bold leading-5 text-foreground sm:text-base">{{ product.name }}</h3>
-                          <span
-                            v-if="promotionForProduct(product)"
-                            data-testid="shop-product-promotion"
-                            :class="[promotionPresentation(promotionForProduct(product)?.type).surfaceClass, promotionPresentation(promotionForProduct(product)?.type).colorClass, { 'shop-product-promotion--compact': inlineCheckoutOpen }]"
-                            class="shop-product-promotion shrink-0"
-                            :title="shopPromotionDescription(promotionForProduct(product)!)"
-                          >
-                            <component :is="promotionPresentation(promotionForProduct(product)?.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span class="shop-product-promotion-text">{{ shopPromotionDescription(promotionForProduct(product)!) }}</span>
-                          </span>
                         </div>
                         <p class="mt-1 line-clamp-2 text-xs leading-4 text-muted-foreground">{{ product.description || '未填写商品说明' }}</p>
                       </div>
@@ -377,6 +393,26 @@ watch(() => readRouteValue(route.query.filter), value => {
   transition: max-width 180ms ease, padding 180ms ease;
 }
 
+.shop-promotion-strip {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  height: 1.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: center;
+  scrollbar-width: none;
+}
+
+.shop-promotion-strip::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.shop-promotion-strip .shop-product-promotion:not(.shop-product-promotion--compact) {
+  max-width: 14rem;
+}
+
 .shop-product-promotion-text {
   min-width: 0;
   overflow: hidden;
@@ -385,6 +421,8 @@ watch(() => readRouteValue(route.query.filter), value => {
 }
 
 .shop-product-promotion--compact {
+  width: 1.75rem;
+  min-width: 1.75rem;
   max-width: 1.75rem;
   padding: 0;
   justify-content: center;
