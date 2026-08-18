@@ -56,7 +56,7 @@ const viewports = [
   { name: 'desktop-1280', width: 1280, height: 800, columns: 4 },
   { name: 'desktop-1366', width: 1366, height: 768, columns: 4 },
   { name: 'portrait-1080', width: 1080, height: 1920, columns: 2 },
-  { name: 'portrait-900', width: 900, height: 1400, columns: 2 },
+  { name: 'portrait-990', width: 990, height: 1560, columns: 2 },
   { name: 'compact-700', width: 700, height: 1000, columns: 2 },
   { name: 'mobile', width: 390, height: 844, columns: 1 },
 ] as const
@@ -79,6 +79,7 @@ for (const viewport of viewports) {
       const productTypeAll = page.getByTestId('shop-product-type-all')
       await expect(pageShell).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
       await expect(productGrid).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
+      await expect(page.getByTestId('shop-product-card').first()).toBeVisible({ timeout: isWebkit ? 15000 : 5000 })
       await expect(productTypeAll).toHaveAttribute('data-state', 'active')
 
       const geometry = await page.evaluate(() => {
@@ -98,6 +99,7 @@ for (const viewport of viewports) {
           bottomHeight: bottom.height,
           columns: gridStyle.gridTemplateColumns.split(' ').filter(Boolean).length,
           overflowX: gridStyle.overflowX,
+          firstProductCardHeight: document.querySelector<HTMLElement>('[data-testid="shop-product-card"]')!.getBoundingClientRect().height,
         }
       })
 
@@ -106,7 +108,13 @@ for (const viewport of viewports) {
       expect(Math.abs(geometry.headerRight - geometry.contentRight)).toBeLessThanOrEqual(1)
       expect(geometry.columns).toBe(viewport.columns)
       expect(geometry.overflowX).toBe('hidden')
-      expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(3 / 7, 1)
+      const expectedPanelRatio = viewport.width >= 640 && viewport.width < 1279 && viewport.height > viewport.width ? 2 / 8 : 3 / 7
+      expect(geometry.topHeight / geometry.bottomHeight).toBeCloseTo(expectedPanelRatio, 1)
+
+      if (viewport.width >= 640 && viewport.width < 1280) {
+        expect(geometry.firstProductCardHeight).toBeGreaterThanOrEqual(150)
+        expect(geometry.firstProductCardHeight).toBeLessThanOrEqual(170)
+      }
 
       const productTypeGeometry = await page.evaluate(() => {
         const trigger = document.querySelector<HTMLElement>('[data-testid="shop-product-type-all"]')!
@@ -149,7 +157,8 @@ for (const viewport of viewports) {
         expect(mobileProductGeometry.scrollHeight).toBeGreaterThan(mobileProductGeometry.clientHeight)
       }
 
-      const usesInlineCheckout = viewport.width >= 1280
+      const usesPortraitInlineCheckout = viewport.width >= 640 && viewport.width < 1279 && viewport.height > viewport.width
+      const usesInlineCheckout = viewport.width >= 1280 || usesPortraitInlineCheckout
       const initialInlineGridRight = usesInlineCheckout
         ? await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect().right ?? null)
         : null
@@ -186,13 +195,15 @@ for (const viewport of viewports) {
         expect(settledInlineProductCard).not.toBeNull()
         expect(Math.abs(settledInlineProductCard!.width - initialInlineProductCard!.width)).toBeLessThanOrEqual(1)
         expect(Math.abs(settledInlineProductCard!.height - initialInlineProductCard!.height)).toBeLessThanOrEqual(1)
-        await expect.poll(async () => {
-          return page.evaluate(() => {
-            const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
-            const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect()
-            return card && grid ? card.left - grid.right : Number.NEGATIVE_INFINITY
-          })
-        }).toBeGreaterThanOrEqual(8)
+        if (!usesPortraitInlineCheckout) {
+          await expect.poll(async () => {
+            return page.evaluate(() => {
+              const card = document.querySelector<HTMLElement>('[data-testid="shop-checkout-card"]')?.getBoundingClientRect()
+              const grid = document.querySelector<HTMLElement>('[data-testid="shop-products-grid"]')?.getBoundingClientRect()
+              return card && grid ? card.left - grid.right : Number.NEGATIVE_INFINITY
+            })
+          }).toBeGreaterThanOrEqual(8)
+        }
       }
       const checkoutGeometry = await page.evaluate(() => {
         const form = document.querySelector<HTMLElement>('[data-testid="shop-checkout-form"]')!.getBoundingClientRect()
@@ -253,14 +264,21 @@ for (const viewport of viewports) {
         expect(checkoutGeometry.gridRight).not.toBeNull()
         expect(checkoutGeometry.topY).not.toBeNull()
         expect(checkoutGeometry.bottomBottom).not.toBeNull()
-        expect(checkoutGeometry.cardX).toBeGreaterThan(checkoutGeometry.gridLeft! - 1)
-        expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridRight! + 8)
-        expect(checkoutGeometry.gridColumns).toBe(2)
         expect(initialInlineGridRight).not.toBeNull()
-        expect(checkoutGeometry.gridRight).toBeLessThan(initialInlineGridRight! - 100)
-        expect(checkoutGeometry.cardY).toBeLessThanOrEqual(checkoutGeometry.topY! + 1)
-        expect(checkoutGeometry.cardY + checkoutGeometry.cardHeight).toBeGreaterThanOrEqual(checkoutGeometry.bottomBottom! - 1)
         expect(checkoutGeometry.cardWidth).toBeGreaterThan(300)
+        if (usesPortraitInlineCheckout) {
+          expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridLeft! - 4)
+          expect(checkoutGeometry.gridRight).toBeCloseTo(initialInlineGridRight!, 0)
+          expect(checkoutGeometry.cardY).toBeGreaterThan(checkoutGeometry.topY! + 100)
+          expect(checkoutGeometry.cardY + checkoutGeometry.cardHeight).toBeGreaterThanOrEqual(checkoutGeometry.bottomBottom! - 1)
+        } else {
+          expect(checkoutGeometry.cardX).toBeGreaterThan(checkoutGeometry.gridLeft! - 1)
+          expect(checkoutGeometry.cardX).toBeGreaterThanOrEqual(checkoutGeometry.gridRight! + 8)
+          expect(checkoutGeometry.gridColumns).toBe(2)
+          expect(checkoutGeometry.gridRight).toBeLessThan(initialInlineGridRight! - 100)
+          expect(checkoutGeometry.cardY).toBeLessThanOrEqual(checkoutGeometry.topY! + 1)
+          expect(checkoutGeometry.cardY + checkoutGeometry.cardHeight).toBeGreaterThanOrEqual(checkoutGeometry.bottomBottom! - 1)
+        }
         expect(checkoutGeometry.checkoutHeaderHeight).toBe(checkoutGeometry.announcementHeaderHeight)
         expect(checkoutGeometry.cardShellBackground).not.toBe('rgba(0, 0, 0, 0)')
         expect(checkoutGeometry.cardSurfaceBackground).toBe(checkoutGeometry.announcementBackground)

@@ -32,6 +32,7 @@ const productsError = ref('')
 const checkoutAvailable = ref(false)
 const productTypeFilter = ref<ProductTypeFilter>('all')
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
+const viewportHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
 
 function readRouteValue(value: unknown): string {
   if (typeof value === 'string') return value
@@ -60,7 +61,10 @@ const shopParamsKey = computed(() => shopParamsIdentity(shopParams.value))
 const selectedProductID = computed(() => readRouteValue(route.query.product_id))
 // Safari can report a 1280px viewport as 1279px after reserving the scrollbar.
 // Keep that one-pixel case in the wide-desktop inline flow so the mode does not flip by engine.
-const inlineCheckout = computed(() => viewportWidth.value >= 1279)
+const inlineCheckout = computed(() => (
+  viewportWidth.value >= 1279
+  || (viewportWidth.value >= 640 && viewportWidth.value < 1279 && viewportHeight.value > viewportWidth.value)
+))
 const inlineCheckoutOpen = computed(() => inlineCheckout.value && selectedProductID.value.length > 0)
 const compactProductGrid = ref(false)
 const productGridFrozen = ref(false)
@@ -71,6 +75,13 @@ const visibleProducts = computed(() => {
   return products.value.filter(product => (product.type || 'combo') === productTypeFilter.value)
 })
 const hasProducts = computed(() => visibleProducts.value.length > 0)
+const portraitCheckoutProductScroll = computed(() => (
+  inlineCheckoutOpen.value
+  && viewportWidth.value >= 640
+  && viewportWidth.value < 1279
+  && viewportHeight.value > viewportWidth.value
+  && visibleProducts.value.length > 4
+))
 const productGridStyle = computed(() => {
   const columns = compactProductGrid.value ? 2 : 4
   const minimumRows = compactProductGrid.value ? 1 : 2
@@ -137,6 +148,7 @@ function openCheckout(product: ShopProduct): void {
 
 function updateViewportWidth(): void {
   viewportWidth.value = window.innerWidth
+  viewportHeight.value = window.innerHeight
 }
 
 function freezeProductGrid(): void {
@@ -202,7 +214,7 @@ watch(() => readRouteValue(route.query.filter), value => {
 <template>
   <ShopShell content-class="flex-col py-4">
     <template #default="{ surfaceStyle }">
-      <div class="shop-main-layout mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 gap-4 px-4">
+      <div :class="{ 'shop-main-layout--checkout-open': inlineCheckoutOpen }" class="shop-main-layout mx-auto flex min-h-0 w-full max-w-[1320px] flex-1 gap-4 px-4">
         <div class="shop-storefront-column flex min-w-0 min-h-0 flex-1 flex-col gap-4">
           <div data-testid="shop-card-top" :style="surfaceStyle" class="app-shell-panel flex min-h-0 flex-[3] flex-col overflow-hidden rounded-lg border border-border">
             <div data-testid="shop-card-top-header" class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
@@ -215,7 +227,7 @@ watch(() => readRouteValue(route.query.filter), value => {
               <ListEmptyState data-testid="shop-announcement-empty" :icon="Megaphone" message="暂无公告" compact />
             </div>
           </div>
-          <div data-testid="shop-card-bottom" :style="surfaceStyle" class="app-shell-panel flex min-h-0 flex-[7] flex-col overflow-hidden rounded-lg border border-border">
+          <div data-testid="shop-card-bottom" :style="surfaceStyle" :class="{ 'shop-card-bottom--checkout-open': inlineCheckoutOpen }" class="app-shell-panel flex min-h-0 flex-[7] flex-col overflow-hidden rounded-lg border border-border">
             <div data-testid="shop-card-bottom-header" class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
               <div class="flex min-w-0 items-center gap-2">
                 <div class="flex shrink-0 items-center text-sm font-bold tracking-tight text-foreground">
@@ -239,7 +251,7 @@ watch(() => readRouteValue(route.query.filter), value => {
               <ListLoadingState v-if="loadingProducts" data-testid="shop-products-loading" />
               <ListErrorState v-else-if="productsError" data-testid="shop-products-error" embedded title="商品列表暂时不可用" :message="productsError" @retry="loadProducts" />
               <Transition v-else-if="hasProducts" name="shop-product-grid-reflow" mode="out-in">
-                <TransitionGroup :key="compactProductGrid ? 'inline' : 'full'" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="activeProductGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid, 'shop-products-grid--frozen': productGridFrozen }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
+                <TransitionGroup :key="compactProductGrid ? 'inline' : 'full'" name="shop-product-card" tag="div" data-testid="shop-products-grid" :style="activeProductGridStyle" :class="{ 'shop-products-grid--inline': compactProductGrid, 'shop-products-grid--frozen': productGridFrozen, 'shop-products-grid--portrait-scroll': portraitCheckoutProductScroll }" class="custom-scrollbar shop-products-grid grid h-full min-h-0 w-full gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-4">
                   <article
                     v-for="product in visibleProducts"
                     :key="product.id"
@@ -348,6 +360,37 @@ watch(() => readRouteValue(route.query.filter), value => {
   .shop-products-grid { grid-auto-rows: 10rem; }
 }
 
+@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+  .shop-main-layout--checkout-open {
+    --shop-portrait-checkout-height: min(56dvh, 34rem);
+  }
+
+  [data-testid='shop-card-top'] {
+    flex: 2;
+  }
+
+  [data-testid='shop-card-bottom'] {
+    flex: 8;
+  }
+
+  .shop-main-layout--checkout-open [data-testid='shop-card-top'] {
+    flex: 0 0 calc(20% - 0.2rem);
+  }
+
+  .shop-card-bottom--checkout-open {
+    flex: 0 0 calc(80% - var(--shop-portrait-checkout-height) - 1.8rem);
+  }
+
+  .shop-products-grid {
+    grid-auto-rows: 12rem;
+    align-content: start;
+  }
+
+  .shop-products-grid--portrait-scroll {
+    scrollbar-gutter: stable both-edges;
+  }
+}
+
 .shop-products-grid {
   overflow-x: hidden;
 }
@@ -370,6 +413,35 @@ watch(() => readRouteValue(route.query.filter), value => {
 
 @media (max-width: 1278px) {
   .shop-inline-checkout { display: none; }
+}
+
+@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+  .shop-inline-checkout {
+    display: block;
+    position: fixed;
+    z-index: 30;
+    right: 1rem;
+    bottom: 1rem;
+    left: 1rem;
+    width: auto;
+    min-width: 0;
+    height: var(--shop-portrait-checkout-height, min(56dvh, 34rem));
+    flex: none;
+    box-shadow: 0 -1rem 3rem hsl(var(--background) / 0.35);
+  }
+
+  .shop-checkout-slide-enter-active,
+  .shop-checkout-slide-leave-active {
+    transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease;
+  }
+
+  .shop-checkout-slide-enter-from,
+  .shop-checkout-slide-leave-to {
+    min-width: 0;
+    flex-basis: auto;
+    opacity: 0;
+    transform: translate3d(0, calc(100% + 1rem), 0);
+  }
 }
 
 @media (min-width: 1024px) {

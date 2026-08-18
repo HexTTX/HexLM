@@ -66,7 +66,7 @@ function closeCard(): void {
           <h2 class="truncate text-sm font-semibold text-foreground">确认订单</h2>
         </div>
         <TooltipButton label="返回商城" variant="ghost" size="icon" class="h-8 w-8 shrink-0" type="button" @click="closeCard">
-          <ArrowLeft class="h-4 w-4" />
+          <ArrowLeft class="shop-checkout-dismiss-icon h-4 w-4" />
         </TooltipButton>
       </header>
 
@@ -133,7 +133,7 @@ function closeCard(): void {
 
           <section class="mt-4 border-t border-border/60 pt-4">
             <h3 class="text-sm font-semibold text-foreground">订单联系信息</h3>
-            <div class="mt-3 space-y-3">
+            <div class="shop-checkout-contact-fields mt-3 flex flex-col gap-3">
               <div class="space-y-1.5">
                 <Label for="shop-checkout-email">邮箱地址</Label>
                 <Input id="shop-checkout-email" v-model="email" class="h-9" type="email" autocomplete="email" placeholder="请输入您的邮箱地址" />
@@ -254,6 +254,17 @@ function closeCard(): void {
 @media (min-width: 640px) {
   .shop-checkout-summary-content {
     grid-template-columns: 10.75rem minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1278px) and (orientation: portrait) {
+  .shop-checkout-contact-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shop-checkout-dismiss-icon {
+    transform: rotate(-90deg);
   }
 }
 
