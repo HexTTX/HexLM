@@ -127,7 +127,7 @@ function closeCard(): void {
             </div>
             <div class="relative mt-2">
               <Input id="shop-checkout-promotion-code" :model-value="promotionCode" class="h-9 min-w-0" placeholder="优惠代码若无可不填" autocomplete="off" maxlength="64" @update:model-value="updatePromotionCode" @keydown.enter.prevent />
-              <span v-if="promotionQuoteState !== 'idle'" class="pointer-events-none absolute inset-x-0 bottom-0 h-px shop-promotion-progress" :class="`shop-promotion-progress--${promotionQuoteState}`" aria-hidden="true" />
+              <span v-if="promotionQuoteState !== 'idle'" class="pointer-events-none absolute shop-promotion-progress" :class="`shop-promotion-progress--${promotionQuoteState}`" aria-hidden="true" />
             </div>
           </section>
 
@@ -301,6 +301,14 @@ function closeCard(): void {
   transform-origin: left;
   background: hsl(var(--primary));
   animation: shop-promotion-progress 1.1s ease-in-out infinite;
+}
+
+.shop-promotion-progress {
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  height: 1px;
+  border-radius: 0 0 0.3rem 0.3rem;
 }
 
 .shop-promotion-progress--valid {

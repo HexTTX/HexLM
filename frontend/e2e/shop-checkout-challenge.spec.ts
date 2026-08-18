@@ -328,7 +328,13 @@ for (const scenario of [
     expect(errorBox.y + errorBox.height).toBeLessThanOrEqual(inputBox.y)
     await expect(page.getByTestId('shop-checkout-total')).toContainText('12.50')
 	await expect(page.getByTestId('shop-checkout-total')).not.toHaveClass(/text-orange-500/)
-    await expect(page.locator('.shop-promotion-progress--invalid')).toBeVisible()
+    const progressLine = page.locator('.shop-promotion-progress--invalid')
+    await expect(progressLine).toBeVisible()
+    const progressBox = await progressLine.boundingBox()
+    if (!progressBox) throw new Error('expected promotion progress line bounds')
+    expect(progressBox.height).toBeLessThanOrEqual(1.5)
+    expect(progressBox.x).toBeGreaterThan(inputBox.x)
+    expect(progressBox.x + progressBox.width).toBeLessThan(inputBox.x + inputBox.width)
   })
 }
 
