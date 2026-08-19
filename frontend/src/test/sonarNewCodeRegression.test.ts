@@ -64,6 +64,8 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('Upload frontend coverage and build')
     expect(workflow).toContain('frontend/dist')
     expect(workflow).toContain('Download frontend coverage and build')
+    expect(workflow).toContain('Install frontend analysis dependencies')
+    expect(workflow).toContain('npm ci --ignore-scripts')
     expect(workflow).toContain('test -d frontend/dist')
     expect(workflow).toContain('go test -p 1 -coverprofile=coverage.out ./...')
     expect(workflow).toContain('mkdir -p coverage')
@@ -77,6 +79,7 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain("sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'")
     expect(workflow).toContain('-Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov"')
     expect(workflow).toContain('-Dsonar.go.coverage.reportPaths=coverage.out')
+    expect(workflow).toContain("-Dsonar.exclusions='frontend/public/fonts/**'")
   })
 
   it('classifies test-only files outside production coverage', () => {
@@ -86,5 +89,15 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/python/tests/**/*.py'")
     expect(workflow).toContain('-Dsonar.test.inclusions="$sonar_test_inclusions"')
     expect(workflow).not.toContain('sonar.coverage.exclusions')
+  })
+
+  it('fails the workflow when the uploaded analysis does not pass the quality gate', () => {
+    const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
+
+    expect(workflow).toContain('Verify SonarQube quality gate')
+    expect(workflow).toContain("report_path='.scannerwork/report-task.txt'")
+    expect(workflow).toContain('api/qualitygates/project_status?analysisId=$analysis_id')
+    expect(workflow).toContain("if [ \"$quality_gate_status\" = 'OK' ]; then")
+    expect(workflow).toContain("Timed out waiting for the SonarQube quality gate")
   })
 })

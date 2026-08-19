@@ -110,6 +110,13 @@ jobs:
           test -s coverage/node-scripts.lcov
           test -s coverage.out
 
+      - name: Install frontend analysis dependencies
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+
       - name: Configure SonarQube controller
         shell: bash
         env:
@@ -219,8 +226,49 @@ jobs:
             -Dsonar.sources=. \
             -Dsonar.tests=. \
             -Dsonar.test.inclusions="$sonar_test_inclusions" \
+            -Dsonar.exclusions='frontend/public/fonts/**' \
             -Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov" \
             -Dsonar.go.coverage.reportPaths=coverage.out
+
+      - name: Verify SonarQube quality gate
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: |
+          set -euo pipefail
+          report_path='.scannerwork/report-task.txt'
+          test -s "$report_path"
+          ce_task_url="$(awk -F= '$1 == "ceTaskUrl" { print $2 }' "$report_path")"
+          test -n "$ce_task_url"
+          deadline=$((SECONDS + 300))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            task_json="$(curl --fail --silent --show-error \
+              --user "$SONAR_TOKEN:" "$ce_task_url")"
+            task_status="$(jq -r '.task.status // empty' <<<"$task_json")"
+            case "$task_status" in
+              SUCCESS)
+                analysis_id="$(jq -r '.task.analysisId // empty' <<<"$task_json")"
+                test -n "$analysis_id"
+                quality_gate_json="$(curl --fail --silent --show-error \
+                  --user "$SONAR_TOKEN:" \
+                  "$SONAR_HOST_URL/api/qualitygates/project_status?analysisId=$analysis_id")"
+                quality_gate_status="$(jq -r '.projectStatus.status // empty' <<<"$quality_gate_json")"
+                if [ "$quality_gate_status" = 'OK' ]; then
+                  exit 0
+                fi
+                printf 'SonarQube quality gate status: %s\n' "$quality_gate_status" >&2
+                exit 1
+                ;;
+              FAILED|CANCELED)
+                printf 'SonarQube background task status: %s\n' "$task_status" >&2
+                exit 1
+                ;;
+            esac
+            sleep 3
+          done
+          printf '%s\n' 'Timed out waiting for the SonarQube quality gate' >&2
+          exit 1
 
       - name: Stop SonarQube started by this run
         if: always()
