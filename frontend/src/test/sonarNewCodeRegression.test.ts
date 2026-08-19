@@ -96,6 +96,8 @@ describe('SonarQube new-code regressions', () => {
 
     expect(workflow).toContain('Verify SonarQube quality gate')
     expect(workflow).toContain("report_path='.scannerwork/report-task.txt'")
+    expect(workflow).toContain('index($0, "ceTaskUrl=") == 1')
+    expect(workflow).not.toContain("awk -F= '$1 == \"ceTaskUrl\" { print $2 }'")
     expect(workflow).toContain('api/qualitygates/project_status?analysisId=$analysis_id')
     expect(workflow).toContain("if [ \"$quality_gate_status\" = 'OK' ]; then")
     expect(workflow).toContain("Timed out waiting for the SonarQube quality gate")

@@ -239,7 +239,7 @@ jobs:
           set -euo pipefail
           report_path='.scannerwork/report-task.txt'
           test -s "$report_path"
-          ce_task_url="$(awk -F= '$1 == "ceTaskUrl" { print $2 }' "$report_path")"
+          ce_task_url="$(awk 'index($0, "ceTaskUrl=") == 1 { sub(/^ceTaskUrl=/, ""); print; exit }' "$report_path")"
           test -n "$ce_task_url"
           deadline=$((SECONDS + 300))
           while [ "$SECONDS" -lt "$deadline" ]; do
