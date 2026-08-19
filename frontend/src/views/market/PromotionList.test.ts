@@ -63,6 +63,11 @@ vi.mock('@/components/ui/dialog', () => ({
 
 vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: { template: '<div><slot /></div>' },
+  DropdownMenuCheckboxItem: {
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'select'],
+    template: '<button type="button" :data-checked="modelValue"><slot /></button>'
+  },
   DropdownMenuContent: { template: '<div><slot /></div>' },
   DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
   DropdownMenuTrigger: { template: '<div><slot /></div>' },
@@ -310,13 +315,24 @@ describe('PromotionList', () => {
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-primary"]').classes()).toEqual(expect.arrayContaining(['min-w-0', 'px-3']))
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-actions"]').classes()).toEqual(expect.arrayContaining(['shrink-0', 'border-l']))
     const desktopColumns = Array.from(firstDesktopCard.element.children)
+    const scopeColumn = firstDesktopCard.get('[data-testid="promotion-desktop-scope"]')
     const typeColumn = firstDesktopCard.get('[data-testid="promotion-desktop-type"]')
     const ruleColumn = firstDesktopCard.get('[data-testid="promotion-desktop-rule"]')
+    expect(scopeColumn.text()).toContain('全场狂欢')
+    expect(scopeColumn.get('span').classes()).toContain('text-[#c21f30]')
+    expect(scopeColumn.classes()).toContain('self-stretch')
     expect(typeColumn.text()).toContain('限时折扣')
+    expect(desktopColumns.indexOf(scopeColumn.element)).toBeLessThan(desktopColumns.indexOf(typeColumn.element))
     expect(desktopColumns.indexOf(typeColumn.element)).toBeLessThan(desktopColumns.indexOf(ruleColumn.element))
     expect(firstDesktopCard.find('[data-testid="promotion-desktop-details"]').exists()).toBe(false)
     await firstDesktopCard.trigger('click')
     expect(firstDesktopCard.get('[data-testid="promotion-desktop-details"]').text()).toContain('总次数')
+    const minPurchase = firstDesktopCard.get('[data-testid="promotion-desktop-min-purchase"]')
+    expect(minPurchase.text()).toContain('最低消费')
+    expect(minPurchase.classes()).toContain('col-span-2')
+    const promotionProducts = firstDesktopCard.get('[data-testid="promotion-desktop-products"]')
+    expect(promotionProducts.text()).toContain('全部商品')
+    expect(promotionProducts.classes()).toContain('col-span-3')
     const cards = wrapper.findAll('[data-testid="promotion-mobile-card"]')
     expect(cards.length).toBeGreaterThan(1)
     const firstCard = cards[0]!
@@ -331,6 +347,83 @@ describe('PromotionList', () => {
     expect(firstCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(false)
     expect(secondCard.find('[data-testid="promotion-mobile-details"]').exists()).toBe(true)
     expect(firstCard.get('[data-testid="promotion-mobile-actions"]').classes()).toContain('shrink-0')
+  })
+
+  it('labels product-scoped promotions separately from full-scope promotions', async () => {
+    setupCurrentApp()
+    mockPromotionResponses([
+      { ...promotions[0]!, apply_to_products: '["product-1"]' },
+      promotions[1]!
+    ])
+
+    const wrapper = await mountPromotionList()
+    const partialScope = wrapper.findAll('[data-testid="promotion-desktop-scope"]')
+      .find(scope => scope.text().includes('部分商品'))
+
+    expect(partialScope).toBeDefined()
+    expect(partialScope?.get('span').classes()).toContain('text-[#ed5126]')
+  })
+
+  it('shows selected product names in expanded promotion details', async () => {
+    setupCurrentApp()
+    const partialPromotion = { ...promotions[0]!, apply_to_products: '["product-1", "product-2"]' }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'promotions') {
+        return Promise.resolve({ data: { items: [partialPromotion] } })
+      }
+      if (url === '/market/products') {
+        return Promise.resolve({
+          data: {
+            total: 2,
+            items: [
+              { id: 'product-1', name: '月卡套餐示例' },
+              { id: 'product-2', name: '点数包示例' }
+            ]
+          }
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountPromotionList()
+    const card = wrapper.get('[data-testid="promotion-desktop-card"]')
+    await card.trigger('click')
+    await flushPromises()
+
+    expect(card.get('[data-testid="promotion-desktop-products"]').text()).toContain('月卡套餐示例#点数包示例')
+  })
+
+  it('loads product options for partial-scope promotion selection', async () => {
+    setupCurrentApp()
+    const partialPromotion = { ...promotions[0]!, apply_to_products: '["product-1"]' }
+    mockedApiGet.mockImplementation((url: string) => {
+      if (url === 'promotions') {
+        return Promise.resolve({ data: { items: [partialPromotion] } })
+      }
+      if (url === '/market/products') {
+        return Promise.resolve({
+          data: {
+            total: 2,
+            items: [
+              { id: 'product-1', name: '月卡套餐' },
+              { id: 'product-2', name: '点数包' }
+            ]
+          }
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await mountPromotionList()
+    await buttonByText(promotionCard(wrapper, '春季限时折扣'), '编辑').trigger('click')
+    await flushPromises()
+
+    expect(mockedApiGet).toHaveBeenCalledWith('/market/products', { params: { app_id: 'app-1', page_size: 100 } })
+    expect(wrapper.get('[data-testid="market-promotion-edit-usage-fields"]').classes()).toContain('sm:grid-cols-3')
+    expect(wrapper.get('#market-promotion-selected-products').text()).toContain('月卡套餐')
+    expect(wrapper.get('[data-testid="market-promotion-selected-products-menu"]').classes()).toContain('w-[--reka-dropdown-menu-trigger-width]')
+    expect(wrapper.findAll('[data-checked="true"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('点数包')
   })
 
   it('aligns the desktop promotion amount divider to the search and filter midpoint', async () => {
@@ -350,7 +443,7 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 392px 72px 150px 190px 84px 104px 76px 100px;'
+      'grid-template-columns: 312px 80px 72px 150px 190px 84px 104px 76px 100px;'
     )
   })
 
@@ -395,7 +488,7 @@ describe('PromotionList', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="promotion-desktop-card"]').attributes('style')).toContain(
-      'grid-template-columns: 392px 72px 150px 190px 84px 104px 76px 100px;'
+      'grid-template-columns: 312px 80px 72px 150px 190px 84px 104px 76px 100px;'
     )
   })
 
@@ -478,12 +571,11 @@ describe('PromotionList', () => {
     await exactButtonByText(wrapper, '保存').trigger('click')
     expect(toast.warning).toHaveBeenCalledWith('请输入活动名称')
 
-    const inputs = dialogInputs(wrapper)
-    await inputs[0]!.setValue('夏日活动')
-    await inputs[1]!.setValue('300')
-    await inputs[2]!.setValue('2')
-    await inputs[5]!.setValue('30')
-    await inputs[6]!.setValue('50')
+    await wrapper.get('#market-promotion-name').setValue('夏日活动')
+    await wrapper.get('#market-promotion-max-usage-total').setValue('300')
+    await wrapper.get('#market-promotion-max-usage-user').setValue('2')
+    await wrapper.get('#market-promotion-discount-value').setValue('30')
+    await wrapper.get('#market-promotion-discount-min-purchase').setValue('50')
 
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
@@ -511,18 +603,55 @@ describe('PromotionList', () => {
 
     expect(wrapper.get('label[for="market-promotion-name"]').text()).toContain('活动名称')
     expect(wrapper.get('#market-promotion-name').attributes('placeholder')).toBe('输入活动名称...')
+    const headerFields = wrapper.get('[data-testid="market-promotion-edit-header-fields"]')
+    const productField = headerFields.get('#market-promotion-apply-products')
+    const typeField = headerFields.get('#market-promotion-type')
+    expect(productField.element.compareDocumentPosition(typeField.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(wrapper.get('label[for="market-promotion-type"]').text()).toContain('活动类型')
     expect(wrapper.get('label[for="market-promotion-type"]').attributes('id')).toBe('market-promotion-type-label')
     expect(wrapper.get('#market-promotion-type').attributes('id')).toBe('market-promotion-type')
     expect(wrapper.get('#market-promotion-type-trigger').attributes('aria-labelledby')).toBe('market-promotion-type-label')
+    expect(wrapper.get('label[for="market-promotion-apply-products"]').text()).toContain('活动商品')
+    expect(wrapper.get('#market-promotion-apply-products-trigger').attributes('aria-labelledby')).toBe('market-promotion-apply-products-label')
     expect(wrapper.get('label[for="market-promotion-discount-type"]').attributes('id')).toBe('market-promotion-discount-type-label')
     expect(wrapper.get('#market-promotion-discount-type-trigger').attributes('aria-labelledby')).toBe('market-promotion-discount-type-label')
     expect(wrapper.get('label[for="market-promotion-start-at"]').text()).toContain('开始时间')
     expect(wrapper.get('#market-promotion-start-at').attributes('type')).toBe('date')
+    const discountType = wrapper.get('#market-promotion-discount-type')
+    const startAt = wrapper.get('#market-promotion-start-at')
+    expect(discountType.element.compareDocumentPosition(startAt.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(wrapper.get('label[for="market-promotion-discount-min-purchase"]').text()).toContain('最低消费')
     expect(wrapper.get('#market-promotion-discount-min-purchase').element.tagName).toBe('INPUT')
     expect(wrapper.get('label[for="market-promotion-description"]').classes()).toContain('sr-only')
     expect(wrapper.get('#market-promotion-description').element.tagName).toBe('TEXTAREA')
+  })
+
+  it('generates fixed-format coupon codes and copies them', async () => {
+    setupCurrentApp()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText }
+    })
+    const wrapper = await mountPromotionList()
+
+    await buttonByText(promotionCard(wrapper, '新人优惠券'), '编辑').trigger('click')
+    await flushPromises()
+
+    const codeInput = wrapper.get<HTMLInputElement>('#market-promotion-code')
+    const randomizeButton = wrapper.get<HTMLButtonElement>('[data-testid="market-promotion-code-randomize"]')
+    const copyButton = wrapper.get<HTMLButtonElement>('[data-testid="market-promotion-code-copy"]')
+    expect(copyButton.attributes('disabled')).toBeDefined()
+
+    await randomizeButton.trigger('click')
+    const generatedCode = codeInput.element.value
+    expect(generatedCode).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/)
+    expect(copyButton.attributes('disabled')).toBeUndefined()
+
+    await copyButton.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(generatedCode)
+    expect(toast.success).toHaveBeenCalledWith('优惠代码已复制')
   })
 
   it('shows create error and keeps dialog open when promotion save fails', async () => {
@@ -589,9 +718,9 @@ describe('PromotionList', () => {
       'overflow-y-auto',
       'max-sm:max-h-none'
     ]))
-    expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).toContain('grid-cols-2')
-    expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).not.toContain('lg:grid-cols-[132px_132px_minmax(0,1fr)_minmax(0,1fr)]')
-    const dateInputs = wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').findAll('input[type="date"]')
+    expect(wrapper.get('[data-testid="market-promotion-edit-basic-fields"]').classes()).toContain('space-y-2')
+    expect(wrapper.get('[data-testid="market-promotion-edit-usage-fields"]').classes()).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
+    const dateInputs = wrapper.get('[data-testid="market-promotion-edit-date-fields"]').findAll('input[type="date"]')
     const endDateInput = dateInputs[1]
     expect(endDateInput).toBeDefined()
     if (!endDateInput) throw new Error('expected promotion end date input')

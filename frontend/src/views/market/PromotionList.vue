@@ -18,12 +18,13 @@ import {
     Tag, Plus, Edit, Trash2, Gift, Percent, Ticket,
     ChevronDown, Pause, Play, MoreHorizontal,
     Lightbulb, HelpCircle, ChevronLeft, ChevronRight, Package,
-    RefreshCw
+    RefreshCw, Copy, Shuffle
 } from 'lucide-vue-next';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
 import { useToast } from '@/composables/useToast';
+import type { Product } from '@/types/product';
 import ListSearchToolbar from '@/components/ListSearchToolbar.vue';
 import ListLoadingState from '@/components/ListLoadingState.vue';
 import ListEmptyState from '@/components/ListEmptyState.vue';
@@ -117,6 +118,84 @@ const typeConfig: Record<PromotionType, { label: string; icon: Component; color:
     bundle: { label: '组合活动', icon: Package, color: 'text-orange-500', bg: 'bg-orange-500/10' }
 };
 
+const promotionScopeConfig = (promotion: Promotion) => {
+    const scope = promotion.apply_to_products?.trim();
+    return !scope || scope === 'all'
+        ? { label: '全场狂欢', color: 'text-[#c21f30]' }
+        : { label: '部分商品', color: 'text-[#ed5126]' };
+};
+
+type PromotionProductScope = 'all' | 'partial';
+const promotionProductScope = computed<PromotionProductScope>({
+    get: () => {
+        const scope = editingPromotion.value.apply_to_products?.trim();
+        return !scope || scope === 'all' ? 'all' : 'partial';
+    },
+    set: scope => {
+        if (scope === 'all') {
+            editingPromotion.value.apply_to_products = 'all';
+            return;
+        }
+
+        const currentScope = editingPromotion.value.apply_to_products?.trim();
+        if (!currentScope || currentScope === 'all') {
+            editingPromotion.value.apply_to_products = '[]';
+        }
+    }
+});
+
+const promotionProducts = ref<Product[]>([]);
+const promotionProductsLoading = ref(false);
+const promotionProductsError = ref('');
+let promotionProductsLoadedAppId = '';
+
+const parsePromotionProductIds = (value?: string) => {
+    const scope = value?.trim();
+    if (!scope || scope === 'all') return [];
+
+    try {
+        const parsed: unknown = JSON.parse(scope);
+        return Array.isArray(parsed)
+            ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            : [];
+    } catch {
+        return [];
+    }
+};
+
+const selectedPromotionProductIds = computed<string[]>({
+    get: () => parsePromotionProductIds(editingPromotion.value.apply_to_products),
+    set: ids => {
+        editingPromotion.value.apply_to_products = JSON.stringify(Array.from(new Set(ids)));
+    }
+});
+
+const selectedPromotionProductNames = computed(() => {
+    const productNames = new Map(promotionProducts.value.map(product => [product.id, product.name]));
+    return selectedPromotionProductIds.value.map(id => productNames.get(id) || id);
+});
+
+const promotionProductSelectionLabel = computed(() => {
+    const selectedIds = selectedPromotionProductIds.value;
+    if (promotionProductsLoading.value) return '正在加载商品...';
+    if (selectedIds.length === 0) return promotionProductsError.value ? '商品加载失败' : '请选择活动商品';
+
+    const names = selectedPromotionProductNames.value;
+    if (names.length <= 2) return names.join('、');
+    return `${names.slice(0, 2).join('、')} 等 ${names.length} 个商品`;
+});
+
+const promotionProductLabel = (promotion: Promotion) => {
+    const scope = promotion.apply_to_products?.trim();
+    if (!scope || scope === 'all') return '全部商品';
+
+    const ids = parsePromotionProductIds(scope);
+    if (ids.length === 0) return '未选择商品';
+
+    const productNames = new Map(promotionProducts.value.map(product => [product.id, product.name]));
+    return ids.map(id => productNames.get(id) || id).join('#');
+};
+
 const statusConfig: Record<PromotionStatus, { label: string; color: string; bg: string }> = {
     draft: { label: '草稿', color: 'text-blue-500', bg: 'bg-blue-500/10' },
     active: { label: '进行中', color: 'text-green-500', bg: 'bg-green-500/10' },
@@ -146,19 +225,20 @@ const syncPromotionDesktopGrid = () => {
     if (!controlsShareARow || contentRect.width === 0) return;
 
     const amountDivider = (searchRect.right + filterRect.left) / 2 - contentRect.left;
+    const scopeWidth = 80;
     const typeWidth = 72;
     const ruleWidth = 150;
     const periodWidth = 190;
     const usageWidth = 84;
     const amountWidth = 104;
     const statusWidth = 76;
-    const primaryWidth = amountDivider - typeWidth - ruleWidth - periodWidth - usageWidth;
+    const primaryWidth = amountDivider - scopeWidth - typeWidth - ruleWidth - periodWidth - usageWidth;
     const actionsWidth = contentRect.width - amountDivider - amountWidth - statusWidth;
     if (primaryWidth < 180 || actionsWidth < 84) return;
 
     const roundWidth = (width: number) => Math.round(width * 100) / 100;
     promotionDesktopGridStyle.value = {
-        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${typeWidth}px ${ruleWidth}px ${periodWidth}px ${usageWidth}px ${amountWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
+        gridTemplateColumns: `${roundWidth(primaryWidth)}px ${scopeWidth}px ${typeWidth}px ${ruleWidth}px ${periodWidth}px ${usageWidth}px ${amountWidth}px ${statusWidth}px ${roundWidth(actionsWidth)}px`
     };
 };
 
@@ -332,7 +412,44 @@ const refreshPromotions = async () => {
     }
 };
 
+const loadPromotionProducts = async () => {
+    const appId = appStore.currentAppId;
+    if (!appId || promotionProductsLoading.value || promotionProductsLoadedAppId === appId) return;
+
+    promotionProductsLoading.value = true;
+    promotionProductsError.value = '';
+    try {
+        const pageSize = 100;
+        const firstResponse = await api.get('/market/products', { params: { app_id: appId, page_size: pageSize } });
+        const firstItems = Array.isArray(firstResponse.data?.items) ? firstResponse.data.items as Product[] : [];
+        const reportedTotal = Number(firstResponse.data?.total);
+        const total = Number.isFinite(reportedTotal) ? Math.max(reportedTotal, firstItems.length) : firstItems.length;
+        const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
+        const remainingResponses = pageCount > 1
+            ? await Promise.all(
+                Array.from({ length: pageCount - 1 }, (_, index) => api.get('/market/products', {
+                    params: { app_id: appId, page: index + 2, page_size: pageSize }
+                }))
+            )
+            : [];
+        promotionProducts.value = firstItems.concat(
+            ...remainingResponses.map(response => Array.isArray(response.data?.items) ? response.data.items as Product[] : [])
+        );
+        promotionProductsLoadedAppId = appId;
+    } catch (error: unknown) {
+        promotionProducts.value = [];
+        promotionProductsError.value = getErrorMessage(error, '加载商品列表失败，请稍后重试');
+        toast.error(promotionProductsError.value);
+    } finally {
+        promotionProductsLoading.value = false;
+    }
+};
+
 watch(() => appStore.currentAppId, () => {
+    promotionProducts.value = [];
+    promotionProductsError.value = '';
+    promotionProductsLoadedAppId = '';
     checkModuleStatus();
     loadPromotions();
 });
@@ -383,6 +500,56 @@ const isNewPromotion = ref(false);
 const editingPromotion = ref<Partial<Promotion>>({});
 const expandedDesktopPromotionId = ref<string | null>(null);
 
+watch([promotionProductScope, editDialogOpen], ([scope, open]) => {
+    if (open && scope === 'partial') {
+        void loadPromotionProducts();
+    }
+});
+
+const handlePromotionProductMenuOpen = (open: boolean) => {
+    if (open) {
+        void loadPromotionProducts();
+    }
+};
+
+const keepPromotionProductMenuOpen = (event: Event) => {
+    event.preventDefault();
+};
+
+const togglePromotionProduct = (productId: string, checked: boolean) => {
+    const nextIds = new Set(selectedPromotionProductIds.value);
+    if (checked) {
+        nextIds.add(productId);
+    } else {
+        nextIds.delete(productId);
+    }
+    selectedPromotionProductIds.value = Array.from(nextIds);
+};
+
+const handlePromotionProductChecked = (productId: string, checked: unknown) => {
+    togglePromotionProduct(productId, checked === true);
+};
+
+const generatePromotionCode = () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const pick = () => alphabet[Math.floor(Math.random() * alphabet.length)] || 'A';
+    editingPromotion.value.code = Array.from({ length: 3 }, () =>
+        Array.from({ length: 4 }, pick).join('')
+    ).join('-');
+};
+
+const copyPromotionCode = async () => {
+    const code = editingPromotion.value.code?.trim();
+    if (!code) return;
+
+    try {
+        await navigator.clipboard.writeText(code);
+        toast.success('优惠代码已复制');
+    } catch {
+        toast.error('复制优惠代码失败');
+    }
+};
+
 const toDateInputValue = (value?: string | null) => value ? value.slice(0, 10) : '';
 const formatDateRange = (promotion: Promotion) => {
     const start = toDateInputValue(promotion.start_at) || '未设置';
@@ -426,7 +593,16 @@ const openEditDialog = (promotion?: Promotion) => {
 };
 
 const toggleDesktopPromotion = (promotionId: string) => {
-    expandedDesktopPromotionId.value = expandedDesktopPromotionId.value === promotionId ? null : promotionId;
+    const isExpanding = expandedDesktopPromotionId.value !== promotionId;
+    expandedDesktopPromotionId.value = isExpanding ? promotionId : null;
+
+    if (isExpanding) {
+        const promotion = promotions.value.find(item => item.channel_id === promotionId);
+        const scope = promotion?.apply_to_products?.trim();
+        if (scope && scope !== 'all') {
+            void loadPromotionProducts();
+        }
+    }
 };
 
 const buildPromotionPayload = (): Partial<Promotion> => ({
@@ -453,6 +629,10 @@ const buildPromotionPayload = (): Partial<Promotion> => ({
 const savePromotion = async () => {
     if (!editingPromotion.value.name) {
         toast.warning('请输入活动名称');
+        return;
+    }
+    if (promotionProductScope.value === 'partial' && selectedPromotionProductIds.value.length === 0) {
+        toast.warning('请选择至少一个活动商品');
         return;
     }
     try {
@@ -762,7 +942,7 @@ const showHelp = () => {
                         data-testid="promotion-desktop-card"
                         :aria-expanded="expandedDesktopPromotionId === promotion.channel_id"
                         :style="promotionDesktopGridStyle"
-                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px] sm:rounded-lg sm:py-0', promotion.status === 'ended' && 'opacity-50')"
+                        :class="cn('group hidden cursor-pointer items-center transition-colors hover:bg-muted/30 sm:grid sm:grid-cols-[minmax(0,1.5fr)_80px_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px] sm:rounded-lg sm:py-0', promotion.status === 'ended' && 'opacity-50')"
                         @click.stop="toggleDesktopPromotion(promotion.channel_id)"
                     >
                         <div data-testid="promotion-desktop-primary" class="min-w-0 px-3 py-2">
@@ -770,6 +950,9 @@ const showHelp = () => {
                                 <p class="truncate text-sm font-semibold text-foreground">{{ promotion.name }}</p>
                             </div>
                             <p class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ promotion.description || '未填写活动说明' }}</p>
+                        </div>
+                        <div data-testid="promotion-desktop-scope" class="flex min-w-0 self-stretch items-center justify-center border-l border-border/60 px-1 py-2 text-center">
+                            <span :class="cn('truncate text-[10px] font-semibold', promotionScopeConfig(promotion).color)">{{ promotionScopeConfig(promotion).label }}</span>
                         </div>
                         <div data-testid="promotion-desktop-type" class="flex min-w-0 items-center justify-center border-l border-border/60 px-1 py-2 text-center">
                             <Badge :class="cn('h-5 max-w-full truncate px-1.5 text-[10px]', typeConfig[promotion.type].bg, typeConfig[promotion.type].color)">{{ typeConfig[promotion.type].label }}</Badge>
@@ -815,14 +998,12 @@ const showHelp = () => {
                                 <ChevronDown :class="cn('h-4 w-4 transition-transform', expandedDesktopPromotionId === promotion.channel_id && 'rotate-180')" />
                             </TooltipButton>
                         </div>
-                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" :style="promotionDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px]">
+                        <div v-if="expandedDesktopPromotionId === promotion.channel_id" data-testid="promotion-desktop-details" :style="promotionDesktopGridStyle" class="col-span-full hidden border-t border-border/60 bg-muted/10 py-2 text-xs text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.5fr)_80px_72px_minmax(150px,.85fr)_minmax(190px,.9fr)_84px_104px_76px_112px]">
                             <p class="min-w-0 truncate px-3"><span class="mr-1 text-muted-foreground/70">活动 ID</span>{{ promotion.channel_id }}</p>
-                            <div aria-hidden="true" />
+                            <p data-testid="promotion-desktop-min-purchase" class="col-span-2 min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">最低消费</span>{{ formatMoney(promotion.min_purchase || 0) }}</p>
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">总次数</span>{{ promotion.max_usage_total || '不限' }}</p>
                             <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">每人</span>{{ promotion.max_usage_user || '不限' }}</p>
-                            <div aria-hidden="true" />
-                            <p class="min-w-0 truncate px-2 text-center"><span class="mr-1 text-muted-foreground/70">最低消费</span>{{ formatMoney(promotion.min_purchase || 0) }}</p>
-                            <div aria-hidden="true" />
+                            <p data-testid="promotion-desktop-products" class="col-span-3 min-w-0 truncate px-2 text-center">{{ promotionProductLabel(promotion) }}</p>
                             <div aria-hidden="true" />
                         </div>
                     </div>
@@ -849,10 +1030,20 @@ const showHelp = () => {
             <div data-testid="market-promotion-edit-scroll-area" class="max-h-[72vh] min-h-0 space-y-3 overflow-y-auto pr-1 max-sm:max-h-none max-sm:space-y-2 sm:max-h-[66vh]">
                 <div data-testid="market-promotion-edit-basic-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <div class="space-y-3">
-                        <div class="grid grid-cols-[minmax(0,1fr)_104px] gap-2 sm:grid-cols-[minmax(0,1fr)_140px]">
+                        <div data-testid="market-promotion-edit-header-fields" class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_140px_140px]">
                             <div class="space-y-1.5">
                                 <Label for="market-promotion-name" class="block text-xs font-bold opacity-70 uppercase">活动名称</Label>
                                 <Input id="market-promotion-name" v-model="editingPromotion.name" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="输入活动名称..." />
+                            </div>
+                            <div class="space-y-1.5">
+                                <Label id="market-promotion-apply-products-label" for="market-promotion-apply-products" class="block text-xs font-bold opacity-70 uppercase">活动商品</Label>
+                                <Select id="market-promotion-apply-products" v-model="promotionProductScope">
+                                    <SelectTrigger id="market-promotion-apply-products-trigger" aria-labelledby="market-promotion-apply-products-label" :class="['h-9 w-full min-w-0', dialogSelectTriggerClass]"><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">全场狂欢</SelectItem>
+                                        <SelectItem value="partial">部分商品</SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div class="space-y-1.5">
                                 <Label id="market-promotion-type-label" for="market-promotion-type" class="block text-xs font-bold opacity-70 uppercase">活动类型</Label>
@@ -867,33 +1058,78 @@ const showHelp = () => {
                                 </Select>
                             </div>
                         </div>
-                        <div data-testid="market-promotion-edit-basic-fields" class="grid grid-cols-2 gap-2 sm:grid-cols-2">
-                            <div class="space-y-1.5">
-                                <Label for="market-promotion-max-usage-total" class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
-                                <Input id="market-promotion-max-usage-total" type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
-                            </div>
-                            <div class="space-y-1.5">
-                                <Label for="market-promotion-max-usage-user" class="block text-xs font-bold opacity-70 uppercase">每人次数</Label>
-                                <Input id="market-promotion-max-usage-user" type="number" v-model.number="editingPromotion.max_usage_user" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
-                            </div>
-                            <div class="space-y-1.5">
-                                <Label for="market-promotion-start-at" class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
-                                <Input id="market-promotion-start-at" type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
-                            </div>
-                            <div class="space-y-1.5">
-                                <Label for="market-promotion-end-at" class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
-                                <Input id="market-promotion-end-at" type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        <div data-testid="market-promotion-edit-basic-fields" class="space-y-2">
+                            <div data-testid="market-promotion-edit-usage-fields" :class="['grid grid-cols-1 gap-2', promotionProductScope === 'partial' ? 'sm:grid-cols-3' : 'sm:grid-cols-2']">
+                                <div class="space-y-1.5">
+                                    <Label for="market-promotion-max-usage-total" class="block text-xs font-bold opacity-70 uppercase">总次数</Label>
+                                    <Input id="market-promotion-max-usage-total" type="number" v-model.number="editingPromotion.max_usage_total" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                                </div>
+                                <div class="space-y-1.5">
+                                    <Label for="market-promotion-max-usage-user" class="block text-xs font-bold opacity-70 uppercase">每人次数</Label>
+                                    <Input id="market-promotion-max-usage-user" type="number" v-model.number="editingPromotion.max_usage_user" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
+                                </div>
+                                <div v-if="promotionProductScope === 'partial'" class="space-y-1.5">
+                                    <Label id="market-promotion-selected-products-label" for="market-promotion-selected-products" class="block text-xs font-bold opacity-70 uppercase">活动商品</Label>
+                                    <DropdownMenu @update:open="handlePromotionProductMenuOpen">
+                                        <DropdownMenuTrigger as-child>
+                                            <button id="market-promotion-selected-products" type="button" :aria-labelledby="'market-promotion-selected-products-label'" :class="['flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border px-3 text-left text-sm', dialogSelectTriggerClass]">
+                                                <span class="min-w-0 truncate">{{ promotionProductSelectionLabel }}</span>
+                                                <ChevronDown class="h-4 w-4 shrink-0 opacity-60" />
+                                            </button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent data-testid="market-promotion-selected-products-menu" align="start" class="max-h-64 min-w-0 w-[--reka-dropdown-menu-trigger-width] max-w-[calc(100vw-2rem)] overflow-y-auto">
+                                            <div v-if="promotionProductsLoading" class="px-3 py-2 text-xs text-muted-foreground">正在加载商品...</div>
+                                            <div v-else-if="promotionProductsError" class="px-3 py-2 text-xs text-destructive">{{ promotionProductsError }}</div>
+                                            <div v-else-if="promotionProducts.length === 0" class="px-3 py-2 text-xs text-muted-foreground">暂无可选商品</div>
+                                            <template v-else>
+                                                <DropdownMenuCheckboxItem
+                                                    v-for="product in promotionProducts"
+                                                    :key="product.id"
+                                                    :model-value="selectedPromotionProductIds.includes(product.id)"
+                                                    class="min-w-0"
+                                                    @select="keepPromotionProductMenuOpen"
+                                                    @update:model-value="handlePromotionProductChecked(product.id, $event)"
+                                                >
+                                                    <span class="min-w-0 truncate">{{ product.name }}</span>
+                                                </DropdownMenuCheckboxItem>
+                                            </template>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                <div data-testid="market-promotion-edit-rules-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t-0 sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
 
                     <div v-if="editingPromotion.type === 'discount' || editingPromotion.type === 'coupon' || editingPromotion.type === 'bundle'" data-testid="market-promotion-edit-rules" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                         <div v-if="editingPromotion.type === 'coupon'" class="col-span-2 space-y-1.5 sm:col-span-3">
                             <Label for="market-promotion-code" class="block text-xs font-bold uppercase opacity-70">商城优惠代码</Label>
-                            <Input id="market-promotion-code" v-model="editingPromotion.code" class="h-9 w-full min-w-0 rounded-md" placeholder="游客结算时可输入的代码" maxlength="64" autocomplete="off" />
+                            <div class="flex items-center gap-2">
+                                <Input id="market-promotion-code" v-model="editingPromotion.code" class="h-9 min-w-0 flex-1 rounded-md font-mono" placeholder="游客结算时可输入的代码" maxlength="64" autocomplete="off" />
+                                <TooltipButton
+                                    data-testid="market-promotion-code-randomize"
+                                    label="随机生成"
+                                    variant="outline"
+                                    size="icon"
+                                    class="h-9 w-9 shrink-0"
+                                    @click="generatePromotionCode"
+                                >
+                                    <Shuffle class="h-4 w-4" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    data-testid="market-promotion-code-copy"
+                                    label="复制优惠代码"
+                                    variant="outline"
+                                    size="icon"
+                                    class="h-9 w-9 shrink-0"
+                                    :disabled="!editingPromotion.code?.trim()"
+                                    @click="copyPromotionCode"
+                                >
+                                    <Copy class="h-4 w-4" />
+                                </TooltipButton>
+                            </div>
                         </div>
                         <div class="space-y-1.5">
                             <Label id="market-promotion-discount-type-label" for="market-promotion-discount-type" class="block text-xs font-bold opacity-70 uppercase">优惠类型</Label>
@@ -929,9 +1165,20 @@ const showHelp = () => {
                             <Input id="market-promotion-gift-min-purchase" type="number" v-model.number="editingPromotion.min_purchase" :class="['h-9 w-full min-w-0 rounded-md', dialogInputClass]" placeholder="0为不限" />
                         </div>
                     </div>
+
+                    <div data-testid="market-promotion-edit-date-fields" class="mt-2 grid grid-cols-2 gap-2 border-t border-border/60 pt-3">
+                        <div class="space-y-1.5">
+                            <Label for="market-promotion-start-at" class="block text-xs font-bold opacity-70 uppercase">开始时间</Label>
+                            <Input id="market-promotion-start-at" type="date" v-model="editingPromotion.start_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label for="market-promotion-end-at" class="block text-xs font-bold opacity-70 uppercase">结束时间</Label>
+                            <Input id="market-promotion-end-at" type="date" v-model="editingPromotion.end_at" :class="['promotion-date-input h-9 w-full min-w-0 rounded-md', dialogInputClass]" />
+                        </div>
+                    </div>
                 </div>
 
-                <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+                <div data-testid="market-promotion-edit-description-panel" class="rounded-lg border border-border/60 bg-muted/10 p-3 sm:rounded-none sm:border-t-0 sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
                     <Label for="market-promotion-description" class="sr-only">活动描述</Label>
                     <Textarea id="market-promotion-description" v-model="editingPromotion.description" rows="3" :class="['w-full min-w-0 rounded-md', dialogTextareaClass]" placeholder="简短描述活动内容..." />
                 </div>
