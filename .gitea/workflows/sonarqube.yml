@@ -241,19 +241,28 @@ jobs:
           test -s "$report_path"
           ce_task_url="$(awk 'index($0, "ceTaskUrl=") == 1 { sub(/^ceTaskUrl=/, ""); print; exit }' "$report_path")"
           test -n "$ce_task_url"
+          json_value() {
+            node -e '
+              const fs = require("node:fs")
+              const keys = process.argv[1].split(".")
+              let value = JSON.parse(fs.readFileSync(0, "utf8"))
+              for (const key of keys) value = value?.[key]
+              if (typeof value === "string") process.stdout.write(value)
+            ' "$1"
+          }
           deadline=$((SECONDS + 300))
           while [ "$SECONDS" -lt "$deadline" ]; do
             task_json="$(curl --fail --silent --show-error \
               --user "$SONAR_TOKEN:" "$ce_task_url")"
-            task_status="$(jq -r '.task.status // empty' <<<"$task_json")"
+            task_status="$(json_value 'task.status' <<<"$task_json")"
             case "$task_status" in
               SUCCESS)
-                analysis_id="$(jq -r '.task.analysisId // empty' <<<"$task_json")"
+                analysis_id="$(json_value 'task.analysisId' <<<"$task_json")"
                 test -n "$analysis_id"
                 quality_gate_json="$(curl --fail --silent --show-error \
                   --user "$SONAR_TOKEN:" \
                   "$SONAR_HOST_URL/api/qualitygates/project_status?analysisId=$analysis_id")"
-                quality_gate_status="$(jq -r '.projectStatus.status // empty' <<<"$quality_gate_json")"
+                quality_gate_status="$(json_value 'projectStatus.status' <<<"$quality_gate_json")"
                 if [ "$quality_gate_status" = 'OK' ]; then
                   exit 0
                 fi
