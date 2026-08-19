@@ -93,7 +93,6 @@ vi.mock('@/components/ui/select', () => ({
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
-const mockedApiDelete = vi.mocked(api.delete)
 
 const cards: Card[] = [
   {
