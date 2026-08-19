@@ -227,15 +227,6 @@ function exactElementByText(wrapper: ReturnType<typeof mount>, selector: string,
   return element
 }
 
-function iconButtons(wrapper: ReturnType<typeof mount>) {
-  return wrapper.findAll('button').filter(item => item.text().trim() === '')
-}
-
-function lastIconButton(wrapper: ReturnType<typeof mount>) {
-  const buttons = iconButtons(wrapper)
-  return buttons[buttons.length - 1]!
-}
-
 async function fillAnnouncementForm(wrapper: ReturnType<typeof mount>) {
   await inputByPlaceholder(wrapper, '输入公告标题...')!.setValue('测试公告')
   await textareaByPlaceholder(wrapper, '输入公告内容...')!.setValue('测试公告内容')
@@ -307,7 +298,7 @@ describe('AppAnnouncement', () => {
     expect(wrapper.get('[data-testid="announcement-tabs-scroll"]').classes()).toContain('overflow-x-auto')
     expect(wrapper.get('[data-testid="announcement-tabs-list"]').classes()).toEqual(expect.arrayContaining([
       'grid',
-      'grid-cols-3',
+      'grid-cols-4',
       'w-full'
     ]))
     expect(wrapper.get('section[value="publish"]').classes()).not.toContain('sm:mt-4')
@@ -429,7 +420,7 @@ describe('AppAnnouncement', () => {
     expect(wrapper.text()).toContain('维护通知')
     expect(wrapper.text()).not.toContain('版本预告')
 
-    await lastIconButton(wrapper).trigger('click')
+    await wrapper.get('button[aria-label="删除公告"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('确定要对 维护通知 公告执行删除操作')

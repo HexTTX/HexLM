@@ -396,6 +396,7 @@ func databaseSchemaModels() []interface{} {
 		&models.Announcement{},
 		&models.AnnouncementReceipt{},
 		&models.AnnouncementTask{},
+		&models.ShopAnnouncement{},
 		&models.OutboxTask{},
 		&models.QueueTask{},
 		&models.OperationLog{},

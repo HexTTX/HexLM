@@ -65,6 +65,11 @@ func (p Provider) Announcement() *AnnouncementService {
 	return NewAnnouncementService(p.DB())
 }
 
+// ShopAnnouncement creates a shop storefront announcement service with the provider DB.
+func (p Provider) ShopAnnouncement() *ShopAnnouncementService {
+	return NewShopAnnouncementService(p.DB())
+}
+
 // LicenseUserManagement creates a license user management service with the provider DB.
 func (p Provider) LicenseUserManagement() *LicenseUserManagementService {
 	return NewLicenseUserManagementService(p.DB())

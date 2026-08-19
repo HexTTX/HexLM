@@ -33,6 +33,10 @@ func registerAdminRoutes(r *gin.Engine) {
 		// 应用公告
 		appGroup.GET("/:id/announcements", api.GetAppAnnouncements)
 		appGroup.GET("/:id/announcements/tasks", api.GetAppAnnouncementTasks)
+		// 商城公告（应用级唯一配置，覆盖写）
+		appGroup.GET("/:id/shop-announcement", api.GetAppShopAnnouncement)
+		appGroup.PUT("/:id/shop-announcement", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAnnouncement)
+		appGroup.POST("/:id/shop-announcement/qr", middleware.RequestBodyLimit(api.MaxShopAnnouncementQRBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadShopAnnouncementQR)
 		// 版本管理
 		appGroup.GET("/:id/versions", api.GetVersions)
 		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateVersion)

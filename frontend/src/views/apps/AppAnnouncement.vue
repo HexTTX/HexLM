@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Megaphone, Send, History, Users, Loader2,
     ArrowLeft, Settings2, ShieldCheck,
-    ListTodo, AlertCircle
+    ListTodo, AlertCircle, Store
 } from 'lucide-vue-next';
 import { useToast } from '@/composables/useToast';
 import { useSafeTimers, type SafeIntervalHandle } from '@/composables/useSafeTimers';
@@ -21,6 +21,7 @@ import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import AnnouncementPublishPanel from './components/AnnouncementPublishPanel.vue';
 import AnnouncementQueuePanel from './components/AnnouncementQueuePanel.vue';
 import AnnouncementTemplateDialog from './components/AnnouncementTemplateDialog.vue';
+import ShopAnnouncementPanel from './components/ShopAnnouncementPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -584,7 +585,7 @@ onUnmounted(() => {
                     </div>
 
                     <div data-testid="announcement-tabs-scroll" class="mb-4 overflow-x-auto overflow-y-hidden pb-1 sm:overflow-visible">
-                    <TabsList data-testid="announcement-tabs-list" class="grid h-10 w-full grid-cols-3 border sm:inline-flex sm:w-auto sm:min-w-max">
+                    <TabsList data-testid="announcement-tabs-list" class="grid h-10 w-full grid-cols-4 border sm:inline-flex sm:w-auto sm:min-w-max">
                         <TabsTrigger value="publish" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
                             <Send class="w-4 h-4 mr-1 sm:mr-2" /> 发布公告
                         </TabsTrigger>
@@ -596,6 +597,9 @@ onUnmounted(() => {
                         </TabsTrigger>
                         <TabsTrigger value="history" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
                             <History class="w-4 h-4 mr-1 sm:mr-2" /> 公告历史
+                        </TabsTrigger>
+                        <TabsTrigger value="shop" data-testid="announcement-shop-tab" class="justify-center shrink-0 text-xs sm:text-sm px-2 sm:px-3 py-1 h-8 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none transition-all">
+                            <Store class="w-4 h-4 mr-1 sm:mr-2" /> 商城公告
                         </TabsTrigger>
                     </TabsList>
                     </div>
@@ -652,6 +656,11 @@ onUnmounted(() => {
                         @retry-load="loadAnnouncements"
                         @delete-request="requestDeleteAnnouncement"
                     />
+                </TabsContent>
+
+                <!-- 商城公告 Tab -->
+                <TabsContent value="shop" class="mt-0">
+                    <ShopAnnouncementPanel v-if="app" :app-id="app.app_id" />
                 </TabsContent>
             </Tabs>
             </div>

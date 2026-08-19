@@ -1714,6 +1714,25 @@ func BuildApiDocs() gin.H {
 					schemaField("promotion_enabled", "boolean", true),
 					schemaField("checkout_available", "boolean", true),
 				}),
+				endpointWithSchema("GET", "/api/shop/announcement", "获取商城公告", "获取指定商城当前启用的置顶公告及联系客服配置；未启用或无有效内容时返回 enabled=false 的空结构，不返回草稿内容", false, []gin.H{
+					{"name": "shop_key", "type": "query", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "query", "required": false, "desc": apiDocsShopAppIDDescription},
+				}, `{"enabled":true,"title":"店铺公告","content":"今晚 22:00 - 23:00 例行维护","contact_enabled":true,"contact_mode":"link","contact_label":"联系客服","contact_value":"https://example.com/support"}`, []gin.H{
+					schemaField("enabled", "boolean", true),
+					schemaField("title", "string", false),
+					schemaField("content", "string", false),
+					schemaField("contact_enabled", "boolean", true),
+					schemaField("contact_mode", "string", false),
+					schemaField("contact_label", "string", false),
+					schemaField("contact_value", "string", false),
+				}),
+				endpointWithSchema("GET", "/api/shop/announcement/asset/:app_id/:filename", "获取商城公告客服图片", "读取上传模式的客服扫一扫图片（png/jpg/jpeg/webp），图片按应用目录隔离；供公告 contact_value 为本系统相对路径时展示", false, []gin.H{
+					{"name": "app_id", "type": "path", "required": true, "desc": "商城所属应用 ID"},
+					{"name": "filename", "type": "path", "required": true, "desc": "公告接口 contact_value 返回的图片文件名"},
+				}, `{"content_type":"image/png","message":"PNG image binary"}`, []gin.H{
+					schemaField("content_type", "string", true),
+					schemaField("message", "string", true),
+				}),
 				endpointWithSchema("GET", "/api/shop/products", "获取商城商品", "获取指定应用当前上架商品，并返回已应用促销后的展示价格", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
 				}, `{"products":[{"id":"prod_001","name":"月卡","description":"30 天时长商品","type":"time","price":25.5,"original_price":30,"time_value":30,"points_value":0,"is_permanent":false,"is_unlimited_points":false,"card_usage_type":"login","unbind_quota":0,"stock":100,"sold":18,"sort_order":10,"max_quantity_per_order":1,"has_discount":true,"discount_rate":0.85,"promotion_id":"promo_001","display_amount_minor":2550,"currency":"CNY","quote_expires_at":"2026-05-01T00:00:00Z","checkout_available":false,"checkout_unavailable_code":"checkout_unavailable"}],"app_name":"示例应用","app_icon":"data:image/svg+xml;base64,...","total":1,"promotion_enabled":true,"checkout_available":false}`, []gin.H{

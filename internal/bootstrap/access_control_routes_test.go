@@ -185,6 +185,8 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		http.MethodGet + " /api/shop/products",
 		http.MethodPost + " /api/shop/channels",
 		http.MethodGet + " /api/shop/promotions",
+		http.MethodGet + " /api/shop/announcement",
+		http.MethodGet + " /api/shop/announcement/asset/:app_id/:filename",
 		http.MethodPost + " /api/shop/orders",
 		http.MethodGet + " /api/shop/orders/:order_no",
 		http.MethodPost + " /payment/callback/alipay/:channel_code",

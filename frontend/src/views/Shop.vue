@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Megaphone, ShoppingCart } from 'lucide-vue-next'
+import { Headset, Megaphone, ShoppingCart } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import FilterTabs from '@/components/FilterTabs.vue'
 import ListEmptyState from '@/components/ListEmptyState.vue'
@@ -36,6 +36,19 @@ const promotionEnabled = ref<boolean | null>(null)
 const productTypeFilter = ref<ProductTypeFilter>('all')
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
 const viewportHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
+
+interface ShopAnnouncementInfo {
+  enabled: boolean
+  title: string
+  content: string
+  contact_enabled: boolean
+  contact_mode: string
+  contact_label: string
+  contact_value: string
+}
+
+const announcement = ref<ShopAnnouncementInfo | null>(null)
+const announcementLoading = ref(true)
 
 function readRouteValue(value: unknown): string {
   if (typeof value === 'string') return value
@@ -103,6 +116,67 @@ const activeProductGridStyle = computed(() => ({
 
 let productsRequestID = 0
 let promotionsRequestID = 0
+let announcementRequestID = 0
+
+// 公告展示条件：启用且正文或客服至少一项有效（服务端已过滤，此处兜底）
+const announcementVisible = computed(() => {
+  const info = announcement.value
+  if (!info?.enabled) return false
+  const hasContent = info.content.trim() !== ''
+  const hasContact = info.contact_enabled && info.contact_value.trim() !== ''
+  return hasContent || hasContact
+})
+
+const announcementHasContent = computed(() => (announcement.value?.content ?? '').trim() !== '')
+
+// 图片型客服（upload / direct）与链接型客服（link）分别渲染
+const announcementContactImage = computed(() => {
+  const info = announcement.value
+  if (!info?.contact_enabled || info.contact_mode === 'link') return ''
+  return info.contact_value.trim()
+})
+
+const announcementContactHref = computed(() => {
+  const info = announcement.value
+  if (!info?.contact_enabled || info.contact_mode !== 'link') return ''
+  const value = info.contact_value.trim()
+  return /^https?:\/\//i.test(value) ? value : ''
+})
+
+const announcementContactLabel = computed(() => (announcement.value?.contact_label ?? '').trim() || '联系客服')
+
+function openAnnouncementContact(): void {
+  const href = announcementContactHref.value
+  if (!href) return
+  window.open(href, '_blank', 'noopener,noreferrer')
+}
+
+async function loadAnnouncement(): Promise<void> {
+  const params = shopParams.value
+  const paramsKey = shopParamsIdentity(params)
+  const requestID = ++announcementRequestID
+  announcementLoading.value = true
+  announcement.value = null
+
+  if (!params) {
+    announcementLoading.value = false
+    return
+  }
+
+  try {
+    const response = await publicApi.get<ShopAnnouncementInfo>('/api/shop/announcement', {
+      params,
+      timeout: 15000,
+    })
+    if (requestID !== announcementRequestID || paramsKey !== shopParamsKey.value) return
+    announcement.value = response.data
+  } catch {
+    // 公告加载失败不阻塞商城主流程，保持空态
+    if (requestID === announcementRequestID && paramsKey === shopParamsKey.value) announcement.value = null
+  } finally {
+    if (requestID === announcementRequestID && paramsKey === shopParamsKey.value) announcementLoading.value = false
+  }
+}
 
 function promotionForProduct(product: ShopProduct): ShopPromotion | undefined {
   const promotionID = product.promotion_id?.trim()
@@ -266,6 +340,7 @@ watch([hasProducts, inlineCheckoutOpen, compactProductGrid], ([productsReady, ch
 
 watch(shopParamsKey, () => {
   loadProducts().catch(() => undefined)
+  loadAnnouncement().catch(() => undefined)
 }, { immediate: true })
 
 watch(promotionEnabled, enabled => {
@@ -294,8 +369,41 @@ watch(() => readRouteValue(route.query.filter), value => {
                 <span class="truncate">公告</span>
               </div>
             </div>
-            <div data-testid="shop-card-top-body" class="flex min-h-0 flex-1 items-center justify-center">
-              <ListEmptyState data-testid="shop-announcement-empty" :icon="Megaphone" message="暂无公告" compact />
+            <div data-testid="shop-card-top-body" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div v-if="announcementVisible" data-testid="shop-announcement-content" class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
+                <h3 v-if="announcement?.title" data-testid="shop-announcement-title" class="mb-1.5 truncate text-sm font-bold text-foreground">{{ announcement.title }}</h3>
+                <p v-if="announcementHasContent" data-testid="shop-announcement-body" class="whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground">{{ announcement?.content }}</p>
+                <div
+                  v-if="announcementContactImage || announcementContactHref"
+                  data-testid="shop-announcement-contact"
+                  class="mt-2 flex flex-wrap items-center gap-2"
+                  :class="{ 'justify-center': !announcementHasContent && !announcement?.title }"
+                >
+                  <img
+                    v-if="announcementContactImage"
+                    :src="announcementContactImage"
+                    :alt="announcementContactLabel"
+                    data-testid="shop-announcement-contact-image"
+                    class="h-24 w-24 rounded-md border border-border/60 bg-muted/10 object-contain p-1"
+                    loading="lazy"
+                  >
+                  <Button
+                    v-else-if="announcementContactHref"
+                    variant="outline"
+                    size="sm"
+                    class="h-8 text-xs"
+                    data-testid="shop-announcement-contact-button"
+                    @click="openAnnouncementContact"
+                  >
+                    <Headset class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    {{ announcementContactLabel }}
+                  </Button>
+                </div>
+              </div>
+              <div v-else class="flex min-h-0 flex-1 items-center justify-center">
+                <ListLoadingState v-if="announcementLoading" data-testid="shop-announcement-loading" message="加载公告中..." />
+                <ListEmptyState v-else data-testid="shop-announcement-empty" :icon="Megaphone" message="暂无公告" compact />
+              </div>
             </div>
           </div>
           <div data-testid="shop-card-bottom" :style="surfaceStyle" :class="{ 'shop-card-bottom--checkout-open': inlineCheckoutOpen }" class="app-shell-panel flex min-h-0 flex-[7] flex-col overflow-hidden rounded-lg border border-border">

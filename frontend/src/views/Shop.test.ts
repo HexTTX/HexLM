@@ -83,19 +83,25 @@ describe('Shop', () => {
   })
 
   it('shows the active promotion label returned for a product', async () => {
-    mockedPublicGet
-      .mockResolvedValueOnce({
-        data: {
-          checkout_available: true,
-          promotion_enabled: true,
-          products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-gift' }],
-        },
-      })
-      .mockResolvedValueOnce({
-        data: {
-          promotions: [{ id: 'promo-gift', name: '首购赠送', type: 'gift', description: '赠送 30 分钟' }],
-        },
-      })
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/products') {
+        return Promise.resolve({
+          data: {
+            checkout_available: true,
+            promotion_enabled: true,
+            products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-gift' }],
+          },
+        })
+      }
+      if (url === '/api/shop/promotions') {
+        return Promise.resolve({
+          data: {
+            promotions: [{ id: 'promo-gift', name: '首购赠送', type: 'gift', description: '赠送 30 分钟' }],
+          },
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
     const wrapper = mountShop()
     await flushPromises()
 
@@ -171,5 +177,99 @@ describe('Shop', () => {
       path: '/shop/checkout',
       query: { product_id: 'time', shop_key: 'shop-key', filter: 'time' },
     })
+  })
+
+  it('renders the enabled announcement with content and link contact', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/announcement') {
+        return Promise.resolve({
+          data: {
+            enabled: true,
+            title: '店铺公告',
+            content: '今晚 22:00 例行维护',
+            contact_enabled: true,
+            contact_mode: 'link',
+            contact_label: '在线客服',
+            contact_value: 'https://example.com/support',
+          },
+        })
+      }
+      return Promise.resolve({ data: { checkout_available: true, products: [] } })
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-announcement-title"]').text()).toBe('店铺公告')
+    expect(wrapper.get('[data-testid="shop-announcement-body"]').text()).toContain('今晚 22:00 例行维护')
+    expect(wrapper.get('[data-testid="shop-announcement-contact-button"]').text()).toContain('在线客服')
+    expect(wrapper.find('[data-testid="shop-announcement-empty"]').exists()).toBe(false)
+  })
+
+  it('renders contact-only announcement with QR image and no content', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/announcement') {
+        return Promise.resolve({
+          data: {
+            enabled: true,
+            title: '',
+            content: '',
+            contact_enabled: true,
+            contact_mode: 'upload',
+            contact_label: '扫码联系',
+            contact_value: '/api/shop/announcement/asset/app-1/qr_1.png',
+          },
+        })
+      }
+      return Promise.resolve({ data: { checkout_available: true, products: [] } })
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-announcement-body"]').exists()).toBe(false)
+    const image = wrapper.get('[data-testid="shop-announcement-contact-image"]')
+    expect(image.attributes('src')).toBe('/api/shop/announcement/asset/app-1/qr_1.png')
+    expect(image.attributes('alt')).toBe('扫码联系')
+    expect(wrapper.find('[data-testid="shop-announcement-empty"]').exists()).toBe(false)
+  })
+
+  it('keeps the empty announcement state when disabled or invalid', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/announcement') {
+        return Promise.resolve({
+          data: { enabled: false, title: '草稿', content: '游客不可见的草稿', contact_enabled: false, contact_mode: 'link', contact_label: '', contact_value: '' },
+        })
+      }
+      return Promise.resolve({ data: { checkout_available: true, products: [] } })
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-announcement-empty"]').text()).toContain('暂无公告')
+    expect(wrapper.find('[data-testid="shop-announcement-body"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('游客不可见的草稿')
+  })
+
+  it('renders no link contact button when the href is not http(s)', async () => {
+    mockedPublicGet.mockImplementation((url: string) => {
+      if (url === '/api/shop/announcement') {
+        return Promise.resolve({
+          data: {
+            enabled: true,
+            title: '',
+            content: '公告正文',
+            contact_enabled: true,
+            contact_mode: 'link',
+            contact_label: '联系客服',
+            contact_value: 'javascript:alert(1)',
+          },
+        })
+      }
+      return Promise.resolve({ data: { checkout_available: true, products: [] } })
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-announcement-body"]').text()).toContain('公告正文')
+    expect(wrapper.find('[data-testid="shop-announcement-contact-button"]').exists()).toBe(false)
   })
 })
