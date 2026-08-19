@@ -88,6 +88,25 @@ type PromotionStatusFilter = 'all' | PromotionStatus;
 type QueryParamValue = string | number | boolean | null | undefined;
 type QueryParams = Record<string, QueryParamValue>;
 
+const promotionCodeAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+const randomPromotionCodeIndex = (length: number): number => {
+    const crypto = globalThis.crypto;
+    if (!crypto?.getRandomValues) {
+        throw new Error('安全随机源不可用');
+    }
+
+    const limit = Math.floor(256 / length) * length;
+    const bytes = new Uint8Array(1);
+    do {
+        crypto.getRandomValues(bytes);
+    } while (bytes[0]! >= limit);
+    return bytes[0]! % length;
+};
+
+const pickPromotionCodeCharacter = (): string =>
+    promotionCodeAlphabet.charAt(randomPromotionCodeIndex(promotionCodeAlphabet.length));
+
 const statusFilter = ref<PromotionStatusFilter>('all');
 const expandedMobilePromotionId = ref<string | null>(null);
 const promotionDesktopGridContainerRef = ref<HTMLElement | null>(null);
@@ -531,10 +550,8 @@ const handlePromotionProductChecked = (productId: string, checked: unknown) => {
 };
 
 const generatePromotionCode = () => {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    const pick = () => alphabet[Math.floor(Math.random() * alphabet.length)] || 'A';
     editingPromotion.value.code = Array.from({ length: 3 }, () =>
-        Array.from({ length: 4 }, pick).join('')
+        Array.from({ length: 4 }, pickPromotionCodeCharacter).join('')
     ).join('-');
 };
 

@@ -628,6 +628,7 @@ describe('PromotionList', () => {
 
   it('generates fixed-format coupon codes and copies them', async () => {
     setupCurrentApp()
+    const getRandomValues = vi.spyOn(globalThis.crypto, 'getRandomValues')
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -646,6 +647,7 @@ describe('PromotionList', () => {
     await randomizeButton.trigger('click')
     const generatedCode = codeInput.element.value
     expect(generatedCode).toMatch(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/)
+    expect(getRandomValues).toHaveBeenCalled()
     expect(copyButton.attributes('disabled')).toBeUndefined()
 
     await copyButton.trigger('click')
