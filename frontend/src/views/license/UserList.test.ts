@@ -1048,8 +1048,10 @@ describe('UserList', () => {
     ]))
     expect(wrapper.get('[data-testid="user-desktop-summary-email"]').text()).toContain('alpha@example.com')
     expect(wrapper.get('[data-testid="user-desktop-summary-vip"]').classes()).toEqual(expect.arrayContaining([
-      'lg:col-start-2', 'lg:text-center'
+      'lg:col-start-2', 'flex', 'items-center', 'justify-center', 'text-center'
     ]))
+    expect(wrapper.get('[data-testid="user-desktop-summary-vip"]').text()).toBe('高级会员')
+    expect(wrapper.get('[data-testid="user-desktop-summary-vip"]').text()).not.toContain('会员 ')
     expect(wrapper.get('[data-testid="user-desktop-summary-last-login"]').classes()).toEqual(expect.arrayContaining([
       'lg:col-start-3', 'lg:text-center'
     ]))
@@ -1057,6 +1059,17 @@ describe('UserList', () => {
       'lg:col-start-5'
     ]))
     expect(wrapper.get('[data-testid="user-desktop-identity-email"]').classes()).toContain('lg:hidden')
+    await wrapper.setProps({
+      desktopGridStyle: {
+        gridTemplateColumns: '348px 140px 348px 68px 212px 83px',
+      },
+    })
+    expect(wrapper.get('[data-testid="user-row-grid"]').attributes('style')).toContain(
+      'grid-template-columns: 348px 140px 348px 68px 212px 83px',
+    )
+    expect(wrapper.get('[data-testid="user-desktop-summary-panel"]').attributes('style')).toContain(
+      'grid-template-columns: 348px 140px 348px 68px 212px 83px',
+    )
     await wrapper.get('[data-testid="license-user-row"]').trigger('click')
     expect(wrapper.emitted('toggle-mobile-summary')?.[0]).toEqual([rowUser.id])
     await wrapper.get('[data-testid="user-actions-cell"]').trigger('click')

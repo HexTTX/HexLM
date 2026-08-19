@@ -97,9 +97,16 @@ const handleRowClick = () => {
             <div v-else class="hidden h-8 w-8 lg:block" aria-hidden="true" />
 
             <Transition name="list-row-mobile-summary">
-                <div v-if="!isManageMode && isMobileSummaryExpanded" data-testid="user-desktop-summary-panel" class="hidden border-t border-border/60 text-xs text-muted-foreground lg:col-span-6 lg:grid lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:gap-0">
+                <div
+                    v-if="!isManageMode && isMobileSummaryExpanded"
+                    data-testid="user-desktop-summary-panel"
+                    :style="desktopGridStyle"
+                    class="hidden border-t border-border/60 text-xs text-muted-foreground lg:col-span-6 lg:grid lg:grid-cols-[minmax(220px,1fr)_140px_minmax(220px,1fr)_68px_minmax(190px,347px)_83px] lg:gap-0"
+                >
                     <p data-testid="user-desktop-summary-email" class="min-w-0 truncate px-3 py-2.5"><span class="mr-1 text-muted-foreground/70">邮箱</span>{{ user.email || '未设置邮箱' }}</p>
-                    <p data-testid="user-desktop-summary-vip" class="min-w-0 truncate px-3 py-2.5 lg:col-start-2 lg:text-center"><span class="mr-1 text-muted-foreground/70">会员</span>{{ user.vip_level > 0 ? (vipLabels[user.vip_level] || `VIP${user.vip_level}`) : '普通用户' }}</p>
+                    <p data-testid="user-desktop-summary-vip" class="flex min-w-0 items-center justify-center px-3 py-2.5 text-center lg:col-start-2">
+                        <span class="truncate">{{ user.vip_level > 0 ? (vipLabels[user.vip_level] || `VIP${user.vip_level}`) : '普通用户' }}</span>
+                    </p>
                     <p data-testid="user-desktop-summary-last-login" class="min-w-0 truncate px-3 py-2.5 lg:col-start-3 lg:text-center"><span class="mr-1 text-muted-foreground/70">最近登录</span>{{ user.last_login_at ? formatDateTime(user.last_login_at) : '从未登录' }}</p>
                     <p data-testid="user-desktop-summary-id" class="min-w-0 truncate px-3 py-2.5 lg:col-start-5"><span class="mr-1 text-muted-foreground/70">用户 ID</span>{{ user.id }}</p>
                 </div>
