@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -278,12 +279,62 @@ func consumeShopCheckoutPass(ctx context.Context, pass string, scope shopCheckou
 	return nil
 }
 
-func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallengeRequest) (shopCheckoutScope, int, gin.H) {
+func normalizeShopCheckoutChallengeQuantity(input *shopCheckoutChallengeRequest) (int, gin.H) {
 	if input.Quantity == 0 {
 		input.Quantity = 1
 	}
 	if input.Quantity < 1 {
-		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"}
+		return http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"}
+	}
+	return 0, nil
+}
+
+func writeShopCheckoutChallengeQuoteError(err error, hasPromotionCode bool) (int, gin.H) {
+	if errors.Is(err, services.ErrShopPromotionDisabled) {
+		return http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+	}
+	if !hasPromotionCode {
+		return http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
+	}
+	code := "promotion_code_invalid"
+	status := http.StatusBadRequest
+	if errors.Is(err, services.ErrShopPromotionUnavailable) {
+		code = "promotion_expired"
+	} else if errors.Is(err, services.ErrShopPromotionTotalUsageLimit) || errors.Is(err, services.ErrShopPromotionUsageLimit) {
+		code = "promotion_usage_limit"
+		status = http.StatusConflict
+	} else if errors.Is(err, services.ErrShopPromotionProductNotEligible) {
+		code = "promotion_not_applicable"
+	}
+	return status, gin.H{"error": "优惠代码无效或暂不可用", "code": code}
+}
+
+func resolveShopCheckoutChallengeQuote(input shopCheckoutChallengeRequest, app *models.App, product *models.Product) (services.ShopGuestQuote, int, gin.H) {
+	shopService := serviceProvider().Shop()
+	quote, err := shopService.QuoteGuestCheckoutWithCode(product, input.PromotionCode, time.Now().UTC())
+	if err != nil {
+		status, body := writeShopCheckoutChallengeQuoteError(err, strings.TrimSpace(input.PromotionCode) != "")
+		return services.ShopGuestQuote{}, status, body
+	}
+	if !quote.CheckoutAvailable {
+		return services.ShopGuestQuote{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
+	}
+	quote, err = services.QuoteGuestCheckoutForQuantity(quote, input.Quantity)
+	if err != nil {
+		return services.ShopGuestQuote{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
+	}
+	if !app.PromotionEnabled && input.DisplayAmountMinor != quote.AmountMinor {
+		return services.ShopGuestQuote{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+	}
+	if quote.AmountMinor != input.DisplayAmountMinor || strings.TrimSpace(input.PromotionID) != quote.PromotionID {
+		return services.ShopGuestQuote{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
+	}
+	return quote, 0, nil
+}
+
+func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallengeRequest) (shopCheckoutScope, int, gin.H) {
+	if status, errBody := normalizeShopCheckoutChallengeQuantity(&input); errBody != nil {
+		return shopCheckoutScope{}, status, errBody
 	}
 	normalizedEmail, err := kit.NormalizeShopBuyerEmail(input.BuyerEmail)
 	if err != nil {
@@ -303,39 +354,9 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	if input.Quantity > product.MaxQuantityPerOrder {
 		return shopCheckoutScope{}, http.StatusBadRequest, gin.H{"error": shopErrorQuantityExceeded, "code": "quantity_exceeds_limit"}
 	}
-	shopService := serviceProvider().Shop()
-	quote, err := shopService.QuoteGuestCheckoutWithCode(product, input.PromotionCode, time.Now().UTC())
-	if err != nil {
-		if errors.Is(err, services.ErrShopPromotionDisabled) {
-			return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
-		}
-		if strings.TrimSpace(input.PromotionCode) != "" {
-			code := "promotion_code_invalid"
-			statusCode := http.StatusBadRequest
-			if errors.Is(err, services.ErrShopPromotionUnavailable) {
-				code = "promotion_expired"
-			} else if errors.Is(err, services.ErrShopPromotionTotalUsageLimit) || errors.Is(err, services.ErrShopPromotionUsageLimit) {
-				code = "promotion_usage_limit"
-				statusCode = http.StatusConflict
-			} else if errors.Is(err, services.ErrShopPromotionProductNotEligible) {
-				code = "promotion_not_applicable"
-			}
-			return shopCheckoutScope{}, statusCode, gin.H{"error": "优惠代码无效或暂不可用", "code": code}
-		}
-		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
-	}
-	if !quote.CheckoutAvailable {
-		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
-	}
-	quote, err = services.QuoteGuestCheckoutForQuantity(quote, input.Quantity)
-	if err != nil {
-		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
-	}
-	if !app.PromotionEnabled && input.DisplayAmountMinor != quote.AmountMinor {
-		return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
-	}
-	if quote.AmountMinor != input.DisplayAmountMinor || strings.TrimSpace(input.PromotionID) != quote.PromotionID {
-		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
+	quote, status, errBody := resolveShopCheckoutChallengeQuote(input, app, product)
+	if errBody != nil {
+		return shopCheckoutScope{}, status, errBody
 	}
 	scope, err := shopCheckoutScopeFor(c, app.AppID, product.ProductID, normalizedEmail, quote.AmountMinor, input.Quantity)
 	if err != nil {

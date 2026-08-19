@@ -197,42 +197,60 @@ func quoteGuestCheckoutWithCode(db *gorm.DB, product models.Product, code string
 	if !enabled {
 		return ShopGuestQuote{}, ErrShopPromotionDisabled
 	}
-	var promotions []models.Promotion
-	if err := db.Where("app_id = ? AND type = ?", product.AppID, models.PromotionTypeCoupon).Find(&promotions).Error; err != nil {
+	promotion, err := findGuestCouponPromotion(db, product.AppID, code)
+	if err != nil {
 		return ShopGuestQuote{}, err
 	}
-	for _, promotion := range promotions {
-		if !strings.EqualFold(strings.TrimSpace(promotion.Code), code) {
-			continue
-		}
-		if promotion.Status != models.PromotionStatusActive || (promotion.StartAt != nil && promotion.StartAt.After(now)) || (promotion.EndAt != nil && promotion.EndAt.Before(now)) {
-			return ShopGuestQuote{}, ErrShopPromotionUnavailable
-		}
-		if promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal {
-			return ShopGuestQuote{}, ErrShopPromotionTotalUsageLimit
-		}
-		if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
-			return ShopGuestQuote{}, ErrShopPromotionProductNotEligible
-		}
-		applies, scopeErr := promotionAppliesToProduct(promotion, product.ProductID)
-		if scopeErr != nil {
-			return ShopGuestQuote{}, ErrShopPromotionInvalidProductScope
-		}
-		if !applies {
-			return ShopGuestQuote{}, ErrShopPromotionProductNotEligible
-		}
-		amount := math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion))
-		_, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: amount, Currency: "CNY"})
-		if err != nil {
-			return ShopGuestQuote{}, err
-		}
-		quote := ShopGuestQuote{PromotionID: promotion.ChannelID, PromotionCode: strings.TrimSpace(promotion.Code), Amount: float64(amountMinor) / 100, AmountMinor: amountMinor, Currency: "CNY", ExpiresAt: guestQuoteExpiresAt(now, promotion.EndAt), CheckoutAvailable: amountMinor > 0}
-		if !quote.CheckoutAvailable {
-			quote.UnavailableCode = "zero_amount_checkout"
-		}
-		return quote, nil
+	if err := validateGuestCouponPromotion(promotion, product, now); err != nil {
+		return ShopGuestQuote{}, err
 	}
-	return ShopGuestQuote{}, ErrShopPromotionCodeInvalid
+	return buildGuestCouponQuote(product, promotion, now)
+}
+
+func findGuestCouponPromotion(db *gorm.DB, appID, code string) (models.Promotion, error) {
+	var promotions []models.Promotion
+	if err := db.Where("app_id = ? AND type = ?", appID, models.PromotionTypeCoupon).Find(&promotions).Error; err != nil {
+		return models.Promotion{}, err
+	}
+	for _, promotion := range promotions {
+		if strings.EqualFold(strings.TrimSpace(promotion.Code), code) {
+			return promotion, nil
+		}
+	}
+	return models.Promotion{}, ErrShopPromotionCodeInvalid
+}
+
+func validateGuestCouponPromotion(promotion models.Promotion, product models.Product, now time.Time) error {
+	if promotion.Status != models.PromotionStatusActive || (promotion.StartAt != nil && promotion.StartAt.After(now)) || (promotion.EndAt != nil && promotion.EndAt.Before(now)) {
+		return ErrShopPromotionUnavailable
+	}
+	if promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal {
+		return ErrShopPromotionTotalUsageLimit
+	}
+	if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
+		return ErrShopPromotionProductNotEligible
+	}
+	applies, err := promotionAppliesToProduct(promotion, product.ProductID)
+	if err != nil {
+		return ErrShopPromotionInvalidProductScope
+	}
+	if !applies {
+		return ErrShopPromotionProductNotEligible
+	}
+	return nil
+}
+
+func buildGuestCouponQuote(product models.Product, promotion models.Promotion, now time.Time) (ShopGuestQuote, error) {
+	amount := math.Max(0, product.Price-shopPromotionDiscountAmount(product.Price, promotion))
+	_, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: amount, Currency: "CNY"})
+	if err != nil {
+		return ShopGuestQuote{}, err
+	}
+	quote := ShopGuestQuote{PromotionID: promotion.ChannelID, PromotionCode: strings.TrimSpace(promotion.Code), Amount: float64(amountMinor) / 100, AmountMinor: amountMinor, Currency: "CNY", ExpiresAt: guestQuoteExpiresAt(now, promotion.EndAt), CheckoutAvailable: amountMinor > 0}
+	if !quote.CheckoutAvailable {
+		quote.UnavailableCode = "zero_amount_checkout"
+	}
+	return quote, nil
 }
 
 func isGuestCouponEligiblePromotion(promotion models.Promotion, product *models.Product) bool {

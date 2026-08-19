@@ -73,24 +73,36 @@ func enforceShopPromotionQuoteRateLimitsWithPolicies(ctx context.Context, source
 
 	for _, policy := range policies {
 		value := values[policy.Dimension]
-		if value == "" || policy.RateInterval <= 0 || policy.RateBurst < 1 || policy.DailyInterval <= 0 || policy.DailyBurst < 1 {
+		if !validShopPromotionQuoteRatePolicy(policy, value) {
 			return errShopPromotionQuoteProtectionDown
 		}
-		for _, window := range []struct {
-			name     string
-			interval time.Duration
-			burst    int
-		}{
-			{name: "rate", interval: policy.RateInterval, burst: policy.RateBurst},
-			{name: "day", interval: policy.DailyInterval, burst: policy.DailyBurst},
-		} {
-			allowed, err := shopPromotionQuoteRateLimiter.AllowWithLimit(ctx, fmt.Sprintf("shop-promotion-quote:%s:%s:%s", policy.Dimension, window.name, value), window.interval, window.burst)
-			if err != nil {
-				return errShopPromotionQuoteProtectionDown
-			}
-			if !allowed {
-				return errShopPromotionQuoteRateLimited
-			}
+		if err := allowShopPromotionQuoteRatePolicy(ctx, policy, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validShopPromotionQuoteRatePolicy(policy shopPromotionQuoteRatePolicy, value string) bool {
+	return value != "" && policy.RateInterval > 0 && policy.RateBurst > 0 && policy.DailyInterval > 0 && policy.DailyBurst > 0
+}
+
+func allowShopPromotionQuoteRatePolicy(ctx context.Context, policy shopPromotionQuoteRatePolicy, value string) error {
+	windows := []struct {
+		name     string
+		interval time.Duration
+		burst    int
+	}{
+		{name: "rate", interval: policy.RateInterval, burst: policy.RateBurst},
+		{name: "day", interval: policy.DailyInterval, burst: policy.DailyBurst},
+	}
+	for _, window := range windows {
+		allowed, err := shopPromotionQuoteRateLimiter.AllowWithLimit(ctx, fmt.Sprintf("shop-promotion-quote:%s:%s:%s", policy.Dimension, window.name, value), window.interval, window.burst)
+		if err != nil {
+			return errShopPromotionQuoteProtectionDown
+		}
+		if !allowed {
+			return errShopPromotionQuoteRateLimited
 		}
 	}
 	return nil
