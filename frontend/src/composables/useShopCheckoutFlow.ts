@@ -82,12 +82,15 @@ function shopParamsIdentity(params: ShopParams | null): string {
 }
 
 export function shopPathFromParams(params: ShopParams | null, productType = ''): string {
-  if (params?.shop_key) return `/shop/${encodeURIComponent(params.shop_key)}${productType ? `?filter=${encodeURIComponent(productType)}` : ''}`
+  if (params?.shop_key) {
+    const filter = productType ? `?filter=${encodeURIComponent(productType)}` : ''
+    return `/shop/${encodeURIComponent(params.shop_key)}${filter}`
+  }
   const query = new URLSearchParams()
   if (params?.app_id) query.set('app_id', params.app_id)
   if (productType) query.set('filter', productType)
   const suffix = query.toString()
-  return `/shop${suffix ? `?${suffix}` : ''}`
+  return suffix ? `/shop?${suffix}` : '/shop'
 }
 
 export function useShopCheckoutFlow() {
@@ -162,6 +165,49 @@ export function useShopCheckoutFlow() {
     return Number.isSafeInteger(fallback) && fallback >= 0 ? fallback : undefined
   }
 
+  function isProductRequestCurrent(requestID: number, paramsKey: string, requestedProductID: string): boolean {
+    return requestID === productRequestID
+      && paramsKey === shopParamsKey.value
+      && requestedProductID === productID.value
+  }
+
+  async function applyProductResponse(
+    response: ShopProductsResponse,
+    requestedProductID: string,
+    previousProductID: string | undefined,
+  ): Promise<void> {
+    const products = Array.isArray(response.products) ? response.products : []
+    const nextProduct = products.find(item => item.id === requestedProductID) ?? null
+    checkoutAvailable.value = response.checkout_available === true
+    promotionEnabled.value = response.promotion_enabled === true
+    baseProduct.value = nextProduct
+    product.value = nextProduct
+
+    if (promotionEnabled.value === false) {
+      promotionInputVersion += 1
+      promotionCode.value = ''
+      promotionError.value = ''
+      invalidatePromotionQuote()
+      promotionQuoteState.value = 'idle'
+    }
+    if (previousProductID && nextProduct && previousProductID !== nextProduct.id) {
+      promotionAmountTransitionKey.value += 1
+    }
+    if (!nextProduct) {
+      channels.value = []
+      channelID.value = ''
+      productError.value = '商品已下架或暂不可购买'
+      return
+    }
+    if (!checkoutAvailable.value || nextProduct.checkout_available === false) {
+      productError.value = '商城购买功能暂未开放'
+      return
+    }
+    const maximum = productMaximumQuantity(nextProduct)
+    if (quantity.value > maximum) quantity.value = maximum
+    await loadChannels(nextProduct)
+  }
+
   function resetForRouteChange(preserveFormState = false): void {
     const retainedEmail = email.value
     const retainedPassword = password.value
@@ -230,36 +276,10 @@ export function useShopCheckoutFlow() {
         timeout: 15000,
         headers: { 'Cache-Control': 'no-store' },
       })
-      if (requestID !== productRequestID || paramsKey !== shopParamsKey.value || requestedProductID !== productID.value) return
-      const products = Array.isArray(response.data.products) ? response.data.products : []
-      const nextProduct = products.find(item => item.id === requestedProductID) ?? null
-      checkoutAvailable.value = response.data.checkout_available === true
-      // Only an explicit server-side true enables promotion behavior.
-      promotionEnabled.value = response.data.promotion_enabled === true
-      baseProduct.value = nextProduct
-      product.value = nextProduct
-      if (promotionEnabled.value === false) {
-        promotionInputVersion += 1
-        promotionCode.value = ''
-        promotionError.value = ''
-        invalidatePromotionQuote()
-        promotionQuoteState.value = 'idle'
-      }
-      if (previousProductID && nextProduct && previousProductID !== nextProduct.id) promotionAmountTransitionKey.value += 1
-      if (!nextProduct) {
-        channels.value = []
-        channelID.value = ''
-        productError.value = '商品已下架或暂不可购买'
-        return
-      }
-      if (!checkoutAvailable.value || nextProduct.checkout_available === false) {
-        productError.value = '商城购买功能暂未开放'
-        return
-      }
-      if (quantity.value > productMaximumQuantity(nextProduct)) quantity.value = productMaximumQuantity(nextProduct)
-      await loadChannels(nextProduct)
+      if (!isProductRequestCurrent(requestID, paramsKey, requestedProductID)) return
+      await applyProductResponse(response.data, requestedProductID, previousProductID)
     } catch {
-      if (requestID === productRequestID && paramsKey === shopParamsKey.value && requestedProductID === productID.value) {
+      if (isProductRequestCurrent(requestID, paramsKey, requestedProductID)) {
         product.value = null
         channels.value = []
         channelID.value = ''
@@ -267,8 +287,32 @@ export function useShopCheckoutFlow() {
         productError.value = '商品信息暂时不可用，请稍后重试'
       }
     } finally {
-      if (requestID === productRequestID && paramsKey === shopParamsKey.value && requestedProductID === productID.value) loadingProduct.value = false
+      if (isProductRequestCurrent(requestID, paramsKey, requestedProductID)) loadingProduct.value = false
     }
+  }
+
+  function isChannelRequestCurrent(requestID: number, paramsKey: string, productIDValue: string, quoteToken: string): boolean {
+    return requestID === channelsRequestID
+      && paramsKey === shopParamsKey.value
+      && product.value?.id === productIDValue
+      && quoteToken === promotionQuoteToken.value
+  }
+
+  function handleChannelRequestError(requestError: unknown, quoteToken: string, background: boolean): boolean {
+    if (quoteToken && responseErrorCode(requestError) === 'quote_reconfirmation_required') {
+      invalidatePromotionQuote()
+      promotionError.value = '优惠报价已失效，请重新确认'
+      promotionQuoteState.value = 'invalid'
+      if (product.value) void loadChannels(product.value)
+      return true
+    }
+    if (isPromotionDisabledError(requestError)) {
+      const hadPromotionQuote = disablePromotion()
+      promotionError.value = '优惠活动已关闭，已恢复基础价格'
+      if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+      return true
+    }
+    return background
   }
 
   async function loadChannels(currentProduct: ShopProduct | null = product.value, background = false): Promise<void> {
@@ -296,27 +340,14 @@ export function useShopCheckoutFlow() {
         quantity: quantity.value,
         ...(quoteToken ? { quote_token: quoteToken } : {}),
       }, { timeout: 10000, headers: { 'Cache-Control': 'no-store' } })
-      if (requestID !== channelsRequestID || paramsKey !== shopParamsKey.value || product.value?.id !== currentProductID || quoteToken !== promotionQuoteToken.value) return
+      if (!isChannelRequestCurrent(requestID, paramsKey, currentProductID, quoteToken)) return
       const nextChannels = Array.isArray(response.data.channels) ? response.data.channels : []
       channels.value = nextChannels
       channelsError.value = ''
       if (!nextChannels.some(channel => channel.id === channelID.value)) channelID.value = nextChannels[0]?.id || ''
     } catch (requestError: unknown) {
-      if (requestID !== channelsRequestID || paramsKey !== shopParamsKey.value || product.value?.id !== currentProductID || quoteToken !== promotionQuoteToken.value) return
-      if (quoteToken && responseErrorCode(requestError) === 'quote_reconfirmation_required') {
-        invalidatePromotionQuote()
-        promotionError.value = '优惠报价已失效，请重新确认'
-        promotionQuoteState.value = 'invalid'
-        if (product.value) void loadChannels(product.value)
-        return
-      }
-      if (isPromotionDisabledError(requestError)) {
-        const hadPromotionQuote = disablePromotion()
-        promotionError.value = '优惠活动已关闭，已恢复基础价格'
-        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
-        return
-      }
-      if (background) return
+      if (!isChannelRequestCurrent(requestID, paramsKey, currentProductID, quoteToken)) return
+      if (handleChannelRequestError(requestError, quoteToken, background)) return
       channelsError.value = '支付方式暂时不可用，请稍后重试'
       channels.value = []
       channelID.value = ''
@@ -343,50 +374,45 @@ export function useShopCheckoutFlow() {
     return Array.from(value).length
   }
 
+  function submissionValidationError(currentProduct: ShopProduct): string {
+    if (promotionLoading.value) return '正在校验优惠代码，请稍候'
+    if (!isCheckoutAvailable.value) return '商城购买功能暂未开放'
+    const trimmedEmail = email.value.trim()
+    if (!trimmedEmail || !trimmedEmail.includes('@')) return '请输入有效的邮箱地址'
+    const passwordLength = unicodeScalarLength(password.value)
+    if (passwordLength < 8 || passwordLength > 64) return '查询密码需为 8-64 个字符'
+    if (!channelID.value) return '请选择支付方式'
+    const requestedQuantity = Number(quantity.value)
+    if (!Number.isSafeInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > productMaximumQuantity(currentProduct)) {
+      return '购买数量超过商品单笔上限'
+    }
+    const unitAmountMinor = productDisplayAmountMinor(currentProduct)
+    if (unitAmountMinor === undefined || unitAmountMinor > Number.MAX_SAFE_INTEGER / requestedQuantity) {
+      return '商品报价暂不可用，请刷新商品信息后重试'
+    }
+    return ''
+  }
+
   function prepareSubmission(): CheckoutSubmission | null {
     const params = shopParams.value
     const currentProduct = product.value
     if (!currentProduct || !params || submitting.value) return null
-    if (promotionLoading.value) {
-      error.value = '正在校验优惠代码，请稍候'
-      return null
-    }
-    if (!isCheckoutAvailable.value) {
-      error.value = '商城购买功能暂未开放'
+    const validationError = submissionValidationError(currentProduct)
+    if (validationError) {
+      error.value = validationError
       return null
     }
     error.value = ''
     const trimmedEmail = email.value.trim()
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      error.value = '请输入有效的邮箱地址'
-      return null
-    }
-    const passwordLength = unicodeScalarLength(password.value)
-    if (passwordLength < 8 || passwordLength > 64) {
-      error.value = '查询密码需为 8-64 个字符'
-      return null
-    }
-    if (!channelID.value) {
-      error.value = '请选择支付方式'
-      return null
-    }
     const requestedQuantity = Number(quantity.value)
-    if (!Number.isSafeInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > productMaximumQuantity(currentProduct)) {
-      error.value = '购买数量超过商品单笔上限'
-      return null
-    }
     const unitAmountMinor = productDisplayAmountMinor(currentProduct)
-    if (unitAmountMinor === undefined || unitAmountMinor > Number.MAX_SAFE_INTEGER / requestedQuantity) {
-      error.value = '商品报价暂不可用，请刷新商品信息后重试'
-      return null
-    }
     return {
       params,
       product: currentProduct,
       email: trimmedEmail,
       channelID: channelID.value,
       quantity: requestedQuantity,
-      displayAmountMinor: unitAmountMinor * requestedQuantity,
+      displayAmountMinor: unitAmountMinor! * requestedQuantity,
       promotionCode: promotionEnabled.value === true ? appliedPromotionCode.value : '',
     }
   }
@@ -462,6 +488,50 @@ export function useShopCheckoutFlow() {
     return hadPromotionQuote
   }
 
+  function isPromotionQuoteRequestCurrent(
+    requestID: number,
+    inputVersion: number,
+    paramsKey: string,
+    currentProductID: string,
+    requestedQuantity: number,
+  ): boolean {
+    return requestID === promotionRequestID
+      && inputVersion === promotionInputVersion
+      && paramsKey === shopParamsKey.value
+      && currentProductID === productID.value
+      && requestedQuantity === quantity.value
+  }
+
+  function applyPromotionQuote(currentProduct: ShopProduct, quote: ShopPromotionQuoteResponse): void {
+    const requestedQuantity = Math.max(1, quantity.value)
+    const unitMinor = Math.floor(quote.display_amount_minor! / requestedQuantity)
+    product.value = {
+      ...currentProduct,
+      promotion_id: quote.promotion_id || '',
+      display_amount_minor: unitMinor,
+      price: typeof quote.price === 'number' ? quote.price : unitMinor / 100,
+      original_price: typeof quote.original_price === 'number' ? quote.original_price : currentProduct.original_price,
+      has_discount: quote.has_discount ?? true,
+      discount_rate: quote.discount_rate ?? currentProduct.discount_rate,
+      currency: quote.currency || currentProduct.currency,
+      quote_expires_at: quote.quote_expires_at || currentProduct.quote_expires_at,
+    }
+  }
+
+  function handlePromotionQuoteError(requestError: unknown): void {
+    if (isPromotionDisabledError(requestError)) {
+      const hadPromotionQuote = disablePromotion()
+      promotionError.value = '优惠活动已关闭，已恢复基础价格'
+      promotionQuoteState.value = 'idle'
+      if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+      return
+    }
+    const hadPromotionQuote = invalidatePromotionQuote()
+    promotionError.value = responseErrorMessage(requestError, '优惠代码无效或暂不可用')
+    promotionQuoteState.value = 'invalid'
+    if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+  }
+
   async function confirmPromotionQuote(): Promise<void> {
     const code = promotionCode.value.trim()
     const currentProduct = baseProduct.value
@@ -485,55 +555,22 @@ export function useShopCheckoutFlow() {
         quantity: requestedQuantity,
         promotion_code: code,
       }, { timeout: 10000, headers: { 'Cache-Control': 'no-store' } })
-      if (requestID !== promotionRequestID
-        || inputVersion !== promotionInputVersion
-        || paramsKey !== shopParamsKey.value
-        || currentProductID !== productID.value
-        || requestedQuantity !== quantity.value) return
+      if (!isPromotionQuoteRequestCurrent(requestID, inputVersion, paramsKey, currentProductID, requestedQuantity)) return
       const quote = response.data
       if (typeof quote.display_amount_minor !== 'number' || !Number.isSafeInteger(quote.display_amount_minor) || typeof quote.quote_token !== 'string' || !quote.quote_token) throw new Error('优惠报价不可用')
       const previousAmount = checkoutDisplayAmount.value
-      const unitMinor = Math.floor(quote.display_amount_minor / Math.max(1, requestedQuantity))
-      product.value = {
-        ...currentProduct,
-        promotion_id: quote.promotion_id || '',
-        display_amount_minor: unitMinor,
-        price: typeof quote.price === 'number' ? quote.price : unitMinor / 100,
-        original_price: typeof quote.original_price === 'number' ? quote.original_price : currentProduct.original_price,
-        has_discount: quote.has_discount ?? true,
-        discount_rate: quote.discount_rate ?? currentProduct.discount_rate,
-        currency: quote.currency || currentProduct.currency,
-        quote_expires_at: quote.quote_expires_at || currentProduct.quote_expires_at,
-      }
+      applyPromotionQuote(currentProduct, quote)
       appliedPromotionCode.value = code
       promotionQuoteToken.value = quote.quote_token
       await loadChannels(product.value)
-      if (requestID !== promotionRequestID
-        || inputVersion !== promotionInputVersion
-        || paramsKey !== shopParamsKey.value
-        || currentProductID !== productID.value
-        || requestedQuantity !== quantity.value
+      if (!isPromotionQuoteRequestCurrent(requestID, inputVersion, paramsKey, currentProductID, requestedQuantity)
         || !promotionQuoteToken.value) return
       promotionQuoteState.value = 'valid'
       promotionAmountDiscounted.value = previousAmount !== checkoutDisplayAmount.value
       if (promotionAmountDiscounted.value) promotionAmountTransitionKey.value += 1
     } catch (requestError: unknown) {
-      if (requestID !== promotionRequestID
-        || inputVersion !== promotionInputVersion
-        || paramsKey !== shopParamsKey.value
-        || currentProductID !== productID.value
-        || requestedQuantity !== quantity.value) return
-		if (isPromotionDisabledError(requestError)) {
-			const hadPromotionQuote = disablePromotion()
-			promotionError.value = '优惠活动已关闭，已恢复基础价格'
-			promotionQuoteState.value = 'idle'
-			if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
-			return
-		}
-		const hadPromotionQuote = invalidatePromotionQuote()
-		promotionError.value = responseErrorMessage(requestError, '优惠代码无效或暂不可用')
-		promotionQuoteState.value = 'invalid'
-		if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+      if (!isPromotionQuoteRequestCurrent(requestID, inputVersion, paramsKey, currentProductID, requestedQuantity)) return
+      handlePromotionQuoteError(requestError)
     } finally {
       if (requestID === promotionRequestID && inputVersion === promotionInputVersion) promotionLoading.value = false
     }
@@ -665,6 +702,50 @@ export function useShopCheckoutFlow() {
     await router.push(`/shop/${encodeURIComponent(resultShopKey)}/orders/${encodeURIComponent(result.order_no)}`)
   }
 
+  function isSubmissionCurrent(requestID: number, paramsKey: string): boolean {
+    return requestID === submissionRequestID && paramsKey === shopParamsKey.value
+  }
+
+  function isCheckoutUnavailableError(requestError: unknown): boolean {
+    return responseStatus(requestError) === 503 && responseErrorCode(requestError) === 'checkout_unavailable'
+  }
+
+  function isPriceChangedError(requestError: unknown): boolean {
+    return responseStatus(requestError) === 409 && responseErrorCode(requestError) === 'price_changed'
+  }
+
+  function isChallengeRequiredError(requestError: unknown): boolean {
+    return responseStatus(requestError) === 403 && responseErrorCode(requestError) === 'checkout_challenge_required'
+  }
+
+  async function handleSubmissionError(
+    requestError: unknown,
+    requestID: number,
+    paramsKey: string,
+    submission: CheckoutSubmission,
+  ): Promise<boolean> {
+    if (isCheckoutUnavailableError(requestError)) {
+      checkoutAvailable.value = false
+      error.value = '商城购买功能暂未开放'
+      return true
+    }
+    if (isPromotionDisabledError(requestError)) {
+      const hadPromotionQuote = disablePromotion()
+      if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+      error.value = '优惠活动已关闭，已恢复基础价格，请重新提交订单'
+      return true
+    }
+    if (isPriceChangedError(requestError)) {
+      await refreshQuote(requestID, paramsKey, responseErrorData(requestError))
+      return true
+    }
+    if (isChallengeRequiredError(requestError)) {
+      await requestChallenge(submission)
+      return true
+    }
+    return false
+  }
+
   async function submit(): Promise<void> {
     const submission = prepareSubmission()
     if (!submission) return
@@ -689,28 +770,10 @@ export function useShopCheckoutFlow() {
         quantity: submission.quantity,
         checkout_pass: checkoutPass.value || undefined,
       }, { timeout: 15000, headers: { 'Cache-Control': 'no-store' } })
-      if (requestID === submissionRequestID && paramsKey === shopParamsKey.value) await goToOrder(response.data)
+      if (isSubmissionCurrent(requestID, paramsKey)) await goToOrder(response.data)
     } catch (requestError: unknown) {
-      if (requestID !== submissionRequestID || paramsKey !== shopParamsKey.value) return
-      if (responseStatus(requestError) === 503 && responseErrorCode(requestError) === 'checkout_unavailable') {
-        checkoutAvailable.value = false
-        error.value = '商城购买功能暂未开放'
-        return
-      }
-      if (isPromotionDisabledError(requestError)) {
-        const hadPromotionQuote = disablePromotion()
-        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
-        error.value = '优惠活动已关闭，已恢复基础价格，请重新提交订单'
-        return
-      }
-      if (responseStatus(requestError) === 409 && responseErrorCode(requestError) === 'price_changed') {
-        await refreshQuote(requestID, paramsKey, responseErrorData(requestError))
-        return
-      }
-      if (responseStatus(requestError) === 403 && responseErrorCode(requestError) === 'checkout_challenge_required') {
-        await requestChallenge(submission)
-        return
-      }
+      if (!isSubmissionCurrent(requestID, paramsKey)) return
+      if (await handleSubmissionError(requestError, requestID, paramsKey, submission)) return
       error.value = responseErrorMessage(requestError, '暂时无法创建订单，请稍后重试')
     } finally {
       if (requestID === submissionRequestID) submitting.value = false

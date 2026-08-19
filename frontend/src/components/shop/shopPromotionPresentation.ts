@@ -44,7 +44,18 @@ const fallbackPresentation: ShopPromotionPresentation = {
 }
 
 export function shopPromotionPresentation(type?: string): ShopPromotionPresentation {
-  return presentations[type || ''] || fallbackPresentation
+  return presentations[type ?? ''] ?? fallbackPresentation
+}
+
+function giftDescription(presentation: ShopPromotionPresentation, promotion: ShopPromotion): string {
+  const time = Number(promotion.gift_time || 0)
+  const points = Number(promotion.gift_points || 0)
+  if (!time && !points) return presentation.label
+
+  const rewards: string[] = []
+  if (time) rewards.push(`${time}分钟`)
+  if (points) rewards.push(`${points}点`)
+  return `${presentation.label} · ${rewards.join(' / ')}`
 }
 
 export function shopPromotionDescription(promotion: ShopPromotion): string {
@@ -62,10 +73,7 @@ export function shopPromotionDescription(promotion: ShopPromotion): string {
       }
       break
     case 'gift': {
-      const time = Number(promotion.gift_time || 0)
-      const points = Number(promotion.gift_points || 0)
-      if (time || points) return `${presentation.label} · ${time ? `${time}分钟` : ''}${time && points ? ' / ' : ''}${points ? `${points}点` : ''}`
-      break
+      return giftDescription(presentation, promotion)
     }
     case 'bundle':
       return `${presentation.label} · 组合优惠`
