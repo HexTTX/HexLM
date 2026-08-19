@@ -12,6 +12,8 @@ describe('navigation recovery', () => {
     expect(isDynamicImportError(new TypeError('Failed to fetch dynamically imported module'))).toBe(true);
     expect(isDynamicImportError(new Error('Loading chunk 7 failed.'))).toBe(true);
     expect(isDynamicImportError(new Error('request failed'))).toBe(false);
+    expect(isDynamicImportError({ message: 'Loading chunk 8 failed.' })).toBe(true);
+    expect(isDynamicImportError({ code: 'CHUNK_LOAD_FAILED' })).toBe(false);
   });
 
   it('allows one recovery per browser tab and clears it after success', () => {

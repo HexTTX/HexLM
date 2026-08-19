@@ -68,9 +68,7 @@ const currentPromotionDiscount = computed(() => {
   const discountValue = promotion?.discount_value
   if (!promotion || typeof discountValue !== 'number' || !Number.isFinite(discountValue) || discountValue <= 0) return ''
 
-  const formattedValue = Number.isInteger(discountValue)
-    ? String(discountValue)
-    : discountValue.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+  const formattedValue = String(Number(discountValue.toFixed(2)))
   return promotion.discount_type === 'percent' ? `-${formattedValue}%` : `-${formattedValue}¥`
 })
 
@@ -141,17 +139,17 @@ function closeCard(): void {
           <div data-testid="shop-checkout-summary" class="shop-checkout-summary min-w-0 pb-2">
             <div class="shop-checkout-total-row min-w-0">
               <div class="shop-checkout-total-actions">
-                <div
+                <output
                   v-if="currentPromotion"
                   data-testid="shop-checkout-promotion-applied"
                   class="shop-checkout-promotion-applied"
                   :class="[shopPromotionPresentation(currentPromotion.type).surfaceClass, shopPromotionPresentation(currentPromotion.type).colorClass]"
                   :title="shopPromotionPresentation(currentPromotion.type).label"
-                  role="status"
+                  aria-live="polite"
                 >
                   <component :is="shopPromotionPresentation(currentPromotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span class="min-w-0 truncate">{{ shopPromotionPresentation(currentPromotion.type).label }}</span>
-                </div>
+                </output>
                 <div class="shop-checkout-total-field">
                   <span class="shop-checkout-currency-label">CNY</span>
                   <p data-testid="shop-checkout-total" class="shop-checkout-total relative h-7 w-full overflow-hidden text-center text-lg font-semibold tabular-nums" :class="promotionAmountDiscounted ? 'text-orange-500' : 'text-primary'" aria-live="polite">

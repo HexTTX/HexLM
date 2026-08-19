@@ -91,12 +91,20 @@ const inlinePaymentAvailable = computed(() => {
   const order = inlineOrderInfo.value
   return order?.status === 'pending' && order.payment_init_status === 'ready' && !!order.pay_url
 })
+
+function normalizeEmailOrder(order: EmailOrderAccess): InlineOrderResult {
+  const totalAmount = order.total_amount ?? getMinorUnitAmount(order.total_amount_minor)
+  return { ...order, total_amount: totalAmount }
+}
+
+function getMinorUnitAmount(amountMinor: number | undefined): number | undefined {
+  if (typeof amountMinor !== 'number') return undefined
+  return amountMinor / 100
+}
+
 const resultOrders = computed<InlineOrderResult[]>(() => {
   if (emailOrders.value.length) {
-    return emailOrders.value.map(order => ({
-      ...order,
-      total_amount: order.total_amount ?? (typeof order.total_amount_minor === 'number' ? order.total_amount_minor / 100 : undefined),
-    }))
+    return emailOrders.value.map(normalizeEmailOrder)
   }
   if (inlineOrderInfo.value) return [inlineOrderInfo.value]
   return cachedOrders.value
@@ -173,9 +181,12 @@ function selectTab(tab: QueryTab): void {
 }
 
 function shopScopePayload(): { shop_key?: string; app_id?: string } {
-  const shopKey = typeof route.params.shopKey === 'string' && route.params.shopKey
-    ? route.params.shopKey
-    : typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  let shopKey = ''
+  if (typeof route.params.shopKey === 'string' && route.params.shopKey) {
+    shopKey = route.params.shopKey
+  } else if (typeof route.query.shop_key === 'string') {
+    shopKey = route.query.shop_key
+  }
   if (shopKey) return { shop_key: shopKey }
   const appID = typeof route.query.app_id === 'string' ? route.query.app_id : ''
   return appID ? { app_id: appID } : {}
@@ -185,7 +196,8 @@ function shopPath(): string {
   const shopKey = typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
   if (shopKey) return `/shop/${encodeURIComponent(shopKey)}`
   const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
-  return appId ? `/shop?app_id=${encodeURIComponent(appId)}` : '/shop'
+  if (appId) return `/shop?app_id=${encodeURIComponent(appId)}`
+  return '/shop'
 }
 
 function returnToShop(): void {
