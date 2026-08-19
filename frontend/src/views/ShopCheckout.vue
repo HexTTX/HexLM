@@ -7,13 +7,16 @@ import ShopCheckoutCard from './ShopCheckoutCard.vue'
 const route = useRoute()
 const router = useRouter()
 function returnToShop(): void {
-  const shopKey = typeof route.params.shopKey === 'string' ? route.params.shopKey : typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  const routeShopKey = typeof route.params.shopKey === 'string' ? route.params.shopKey : ''
+  const queryShopKey = typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  const shopKey = routeShopKey || queryShopKey
+  const filter = typeof route.query.filter === 'string' ? route.query.filter : ''
   if (shopKey) {
-    router.push({ path: `/shop/${encodeURIComponent(shopKey)}`, query: typeof route.query.filter === 'string' ? { filter: route.query.filter } : undefined }).catch(() => undefined)
+    router.push({ path: `/shop/${encodeURIComponent(shopKey)}`, query: filter ? { filter } : undefined }).catch(() => undefined)
     return
   }
   const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
-  router.push({ path: '/shop', query: { ...(appId ? { app_id: appId } : {}), ...(typeof route.query.filter === 'string' ? { filter: route.query.filter } : {}) } }).catch(() => undefined)
+  router.push({ path: '/shop', query: { ...(appId ? { app_id: appId } : {}), ...(filter ? { filter } : {}) } }).catch(() => undefined)
 }
 </script>
 

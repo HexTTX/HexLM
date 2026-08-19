@@ -19,9 +19,11 @@ import (
 )
 
 const (
-	shopCheckoutChallengeTTL = 5 * time.Minute
-	shopCheckoutPassTTL      = 2 * time.Minute
-	shopCheckoutRiskTTL      = time.Minute
+	shopCheckoutChallengeTTL             = 5 * time.Minute
+	shopCheckoutPassTTL                  = 2 * time.Minute
+	shopCheckoutRiskTTL                  = time.Minute
+	shopCheckoutPromotionDisabledMessage = "优惠活动当前未启用"
+	shopCheckoutPromotionRejectedMessage = "优惠代码无效或暂不可用"
 )
 
 var (
@@ -291,7 +293,7 @@ func normalizeShopCheckoutChallengeQuantity(input *shopCheckoutChallengeRequest)
 
 func writeShopCheckoutChallengeQuoteError(err error, hasPromotionCode bool) (int, gin.H) {
 	if errors.Is(err, services.ErrShopPromotionDisabled) {
-		return http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+		return http.StatusForbidden, gin.H{"error": shopCheckoutPromotionDisabledMessage, "code": shopCodePromotionDisabled}
 	}
 	if !hasPromotionCode {
 		return http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
@@ -306,7 +308,7 @@ func writeShopCheckoutChallengeQuoteError(err error, hasPromotionCode bool) (int
 	} else if errors.Is(err, services.ErrShopPromotionProductNotEligible) {
 		code = "promotion_not_applicable"
 	}
-	return status, gin.H{"error": "优惠代码无效或暂不可用", "code": code}
+	return status, gin.H{"error": shopCheckoutPromotionRejectedMessage, "code": code}
 }
 
 func resolveShopCheckoutChallengeQuote(input shopCheckoutChallengeRequest, app *models.App, product *models.Product) (services.ShopGuestQuote, int, gin.H) {
@@ -324,7 +326,7 @@ func resolveShopCheckoutChallengeQuote(input shopCheckoutChallengeRequest, app *
 		return services.ShopGuestQuote{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
 	}
 	if !app.PromotionEnabled && input.DisplayAmountMinor != quote.AmountMinor {
-		return services.ShopGuestQuote{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+		return services.ShopGuestQuote{}, http.StatusForbidden, gin.H{"error": shopCheckoutPromotionDisabledMessage, "code": shopCodePromotionDisabled}
 	}
 	if quote.AmountMinor != input.DisplayAmountMinor || strings.TrimSpace(input.PromotionID) != quote.PromotionID {
 		return services.ShopGuestQuote{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
@@ -345,7 +347,7 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 		return shopCheckoutScope{}, status, errBody
 	}
 	if !app.PromotionEnabled && shopPromotionInputProvided(input.PromotionID, input.PromotionCode) {
-		return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+		return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": shopCheckoutPromotionDisabledMessage, "code": shopCodePromotionDisabled}
 	}
 	product, err := serviceProvider().Shop().GetActiveProduct(input.ProductID, app.AppID)
 	if err != nil {

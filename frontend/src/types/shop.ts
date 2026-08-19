@@ -45,7 +45,7 @@ export interface ShopPromotion {
   name: string
   description?: string
   banner?: string
-  type: ShopPromotionType | string
+  type: ShopPromotionType | (string & {})
   discount_type?: string
   discount_value?: number
   gift_time?: number

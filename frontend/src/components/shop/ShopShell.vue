@@ -57,9 +57,9 @@ const shapes = ref(Array.from({ length: 15 }, (_, id) => ({
   rotation: visualRandom() * 360,
 })))
 function openOrderQuery(): void {
-  const shopKey = typeof route.params.shopKey === 'string'
-    ? route.params.shopKey
-    : typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  const routeShopKey = typeof route.params.shopKey === 'string' ? route.params.shopKey : ''
+  const queryShopKey = typeof route.query.shop_key === 'string' ? route.query.shop_key : ''
+  const shopKey = routeShopKey || queryShopKey
   const appId = typeof route.query.app_id === 'string' ? route.query.app_id : ''
   const query: Record<string, string> = {}
   if (shopKey) query.shop_key = shopKey

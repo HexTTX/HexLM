@@ -359,7 +359,7 @@ function closeCard(): void {
   }
 }
 
-@media (min-width: 640px) and (orientation: portrait) {
+@media (min-width: 640px) and (max-aspect-ratio: 1/1) {
   .shop-checkout-contact-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

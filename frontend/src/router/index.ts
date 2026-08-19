@@ -139,7 +139,7 @@ menuItems.forEach(item => {
       const lazyLoader = componentMap[sub.path];
       rootRoute.children?.push({
         path: sub.path,
-        component: lazyLoader ? lazyLoader : PlaceholderComponent,
+        component: lazyLoader ?? PlaceholderComponent,
         meta: { title: sub.title, preserveQueryState: sub.preserveQueryState }
       });
     });
@@ -154,7 +154,7 @@ agentMenuItems.forEach(item => {
       const relativePath = sub.path.replace('/agent-portal/', '');
       agentRootRoute.children?.push({
         path: relativePath,
-        component: lazyLoader ? lazyLoader : PlaceholderComponent,
+        component: lazyLoader ?? PlaceholderComponent,
         meta: { title: sub.title, isAgent: true }
       });
     });

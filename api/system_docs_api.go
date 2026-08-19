@@ -547,6 +547,10 @@ const (
 	apiDocsShopAppIDDescription            = "应用 ID；与 shop_key 二选一"
 	apiDocsShopBuyerEmailDescription       = "订单找回邮箱"
 	apiDocsShopPromotionIDDescription      = "促销活动 ID"
+	apiDocsShopPromotionCodeDescription    = "游客输入的优惠代码；服务端会重新校验"
+	apiDocsShopQueryPasswordDescription    = "订单查询密码"
+	apiDocsShopKeyParameterDescription     = "填写商城公开标识；与 app_id 二选一。"
+	apiDocsShopAppIDParameterDescription   = "填写商城所属应用 ID；与 shop_key 二选一。"
 	apiDocsShopQuotedAmountDescription     = "商品接口返回的服务端整数报价"
 	apiDocsShopQuantityDescription         = "购买数量，默认 1"
 	apiDocsOperationSuccessDescription     = "操作是否成功"
@@ -1157,7 +1161,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"products": "服务端已过滤未上架商品；按返回顺序展示。", "products.id": "创建订单时作为 product_id 提交。", "products.name": "商城展示名称。", "products.description": "商城展示的商品说明。", "products.type": "商品权益类型，通常为 time 或 points。", "products.price": "已应用当前促销后的实际支付单价；promotion_enabled 为 false 时为基础商品价格。", "products.original_price": "未应用促销时的标价，用于展示划线价。", "products.time_value": "时长型商品成功支付后增加的时长，单位由商品定义。", "products.points_value": "点数型商品成功支付后增加的点数。", "products.is_permanent": "为 true 时权益为永久，time_value 固定为 0，展示层应优先显示永久。", "products.stock": "-1 通常表示无限库存；库存状态仍以创建订单时服务端复验为准。", "products.sold": "累计销售数量，仅用于展示统计。", "products.sort_order": "用于客户端按后台设定的顺序展示商品。", "products.max_quantity_per_order": "单笔订单可购买的最大整数数量；不建立或累计游客身份。", "products.has_discount": "为 true 时 price 已是优惠价。", "products.discount_rate": "折扣系数，例如 0.85 表示八五折。", "products.promotion_id": "创建订单时原样提交，服务端会在锁定商品后重算；优惠活动关闭时为空。", "products.display_amount_minor": "创建订单时必须原样提交，服务端用它检测报价是否过期或变化。", "products.currency": "创建订单时由服务端固定，不接受客户端覆盖。", "products.quote_expires_at": "仅供展示；最终报价仍以服务端锁定事务为准。", "products.checkout_available": "为 false 时购买按钮必须禁用。", "products.checkout_unavailable_code": "仅用于稳定的 UI 提示，不可替代服务端校验。", "app_name": "用于商城页标题或品牌展示。", "app_icon": "可直接用于商城顶栏的应用图标地址或数据 URL。", "total": "当前商品数量。", "promotion_enabled": "为 false 时不得展示优惠区域，也不得向公开优惠、渠道、挑战或下单接口提交优惠字段。", "checkout_available": "为 false 时商城只读，公开 POST 会被发布门拒绝。"},
 	},
 	"/api/shop/channels": {
-		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的商品 ID；服务端按该商品的当前报价筛选渠道。", "quantity": apiDocsShopQuantityDescription, "quote_token": "可选的短期优惠报价凭据；仅由 quote 接口返回，用于按服务端确认的折后金额筛选渠道。不得放入 URL 或持久化存储。"},
+		parameterHelp:        map[string]string{"shop_key": apiDocsShopKeyParameterDescription, "app_id": apiDocsShopAppIDParameterDescription, "product_id": "填写 products 接口返回的商品 ID；服务端按该商品的当前报价筛选渠道。", "quantity": apiDocsShopQuantityDescription, "quote_token": "可选的短期优惠报价凭据；仅由 quote 接口返回，用于按服务端确认的折后金额筛选渠道。不得放入 URL 或持久化存储。"},
 		responseDescriptions: map[string]string{"channels": "当前可用支付渠道列表", "channels.code": "创建订单使用的支付渠道代码", "channels.fee_rate": "支付手续费率", "channels.min_amount": "单笔最小支付金额", "channels.max_amount": "单笔最大支付金额", "channels.daily_limit": "当日支付限额", "channels.health_status": "支付渠道健康状态", "channels.latency_ms": "最近支付通道延迟", "total": "可用支付渠道数量"},
 		responseHelp:         map[string]string{"channels": "服务端已按商品当前报价排除未启用、不健康、金额范围或当日额度不适用的渠道；传入 quote_token 时只使用其绑定的金额，绝不接受优惠代码或客户端金额。创建订单时仍会事务内复验。", "channels.id": "创建订单时作为 payment_channel_id 提交。", "channels.name": "可直接展示给购买用户的支付方式名称。", "channels.code": "渠道类型代码，仅用于展示和诊断。", "channels.icon": "客户端可用来选择支付方式图标。", "channels.fee_rate": "用于在支付前向用户说明可能的通道手续费。", "channels.min_amount": "低于该金额不能使用此渠道。", "channels.max_amount": "高于该金额不能使用此渠道。", "channels.daily_limit": "渠道的单日累计金额上限。", "channels.health_status": "仅供状态展示；列表中的渠道应已可用。", "channels.latency_ms": "单位为毫秒，仅用于诊断或排序参考。", "total": "当前可选择的支付渠道数量。", "errors.promotion_disabled": "HTTP 403；应用关闭优惠活动时，带 quote_token、promotion_id 或其他优惠凭据的请求统一返回 code=promotion_disabled，且不创建预留。"},
 	},
@@ -1167,7 +1171,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"promotions": "仅包含当前有效活动；优惠活动开关关闭时返回空数组和 total=0；创建订单时仍应提交 promotion_id 让服务端重新校验。", "promotions.id": "创建订单时作为 promotion_id 提交。", "promotions.name": "商城展示的促销名称。", "promotions.description": "商城展示的促销规则说明。", "promotions.banner": "可作为商城促销区域的图片来源。", "promotions.type": "促销业务类型，用于选择展示样式。", "promotions.discount_type": "例如 percent 或 fixed，决定 discount_value 的计算方式。", "promotions.discount_value": "percent 通常表示百分比数值；fixed 表示固定减免金额。", "promotions.gift_time": "gift 或 bundle 活动赠送的时长权益，单位由应用计费规则定义。", "promotions.gift_points": "gift 或 bundle 活动赠送的点数权益。", "promotions.min_purchase": "订单金额未达到该值时不应承诺优惠生效。", "promotions.end_at": "超过该服务端时间后活动不再适用。", "total": "当前可选择的促销活动数量。"},
 	},
 	"/api/shop/orders": {
-		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "product_id": "填写 products 接口返回的可购买商品 ID。", "payment_channel_id": "填写 channels 接口返回的收款渠道 ID。", "buyer_email": "用于订单找回的邮箱。", "query_password": "8-64 个 Unicode 字符的订单查询密码。", "promotion_id": "填写 products 接口返回的服务端促销 ID。", "display_amount_minor": "填写 products 接口返回的整数报价；服务端会在事务内重算，变化时返回 409。"},
+		parameterHelp:        map[string]string{"shop_key": apiDocsShopKeyParameterDescription, "app_id": apiDocsShopAppIDParameterDescription, "product_id": "填写 products 接口返回的可购买商品 ID。", "payment_channel_id": "填写 channels 接口返回的收款渠道 ID。", "buyer_email": "用于订单找回的邮箱。", "query_password": "8-64 个 Unicode 字符的订单查询密码。", "promotion_id": "填写 products 接口返回的服务端促销 ID。", "display_amount_minor": "填写 products 接口返回的整数报价；服务端会在事务内重算，变化时返回 409。"},
 		responseDescriptions: map[string]string{"order_no": "新创建的商城订单号", "shop_key": "商城公开标识", "order_token": "短期订单访问令牌", "order_token_expires_at": "短期订单访问令牌到期时间", "total_amount": "实际应支付金额", "total_amount_minor": "实际应支付的整数最小货币单位金额", "pay_url": "支付跳转地址", "qr_code": "支付二维码内容", "expires_at": "订单支付截止时间"},
 		responseHelp:         map[string]string{"order_no": "查询支付状态时作为路径参数使用。", "order_token": "仅通过 Authorization Bearer 传递，不应写入 URL 或日志。", "order_token_expires_at": "令牌到期后需使用查询密码重新授权。", "total_amount": "已按商品和有效促销计算；前端不能自行修改金额。", "total_amount_minor": "支付和回调对账使用的规范整数金额。", "pay_url": "浏览器支付场景跳转到该地址；使用前应按支付渠道规则处理。", "qr_code": "扫码支付场景将该内容编码为二维码；为空时优先使用 pay_url。", "expires_at": "超过该 RFC3339 时间不得继续使用原支付入口。"},
 	},
@@ -1177,7 +1181,7 @@ var endpointDocumentationByPath = map[string]endpointDocumentation{
 		responseHelp:         map[string]string{"message": "无论订单或邮箱是否匹配，接口均返回相同的 202 受理响应。", "recovery_id": "仅在当前浏览器内存中配合验证码提交，不应写入 URL、日志或持久化存储。"},
 	},
 	"/api/shop/orders/email-access": {
-		parameterHelp:        map[string]string{"shop_key": "填写商城公开标识；与 app_id 二选一。", "app_id": "填写商城所属应用 ID；与 shop_key 二选一。", "email": "填写下单时使用的邮箱地址。", "query_password": "填写订单查询密码。"},
+		parameterHelp:        map[string]string{"shop_key": apiDocsShopKeyParameterDescription, "app_id": apiDocsShopAppIDParameterDescription, "email": "填写下单时使用的邮箱地址。", "query_password": "填写订单查询密码。"},
 		responseDescriptions: map[string]string{"orders": "当前商城中已授权的最近订单列表", "orders.order_no": "商城订单号", "orders.status": "订单支付状态", "orders.created_at": "订单创建时间", "orders.total_amount_minor": "订单规范整数金额", "orders.currency": "订单币种", "orders.order_token": "该订单的短期访问令牌", "orders.expires_at": "短期访问令牌到期时间"},
 		responseHelp:         map[string]string{"orders": "最多返回五笔；每笔订单都已通过邮箱和查询密码校验。", "orders.order_no": "仅用于选择订单并构造详情页路径。", "orders.order_token": "仅通过 Authorization Bearer 传递，不应写入 URL 或日志；未选择订单前只保留在当前页面内存。", "orders.total_amount_minor": "使用整数最小货币单位，前端展示时再换算。", "orders.expires_at": "令牌到期后需重新使用邮箱和查询密码授权。"},
 	},
@@ -1746,8 +1750,8 @@ func BuildApiDocs() gin.H {
 					schemaField("checkout_available", "boolean", true),
 				}),
 				endpointWithSchema("POST", "/api/shop/channels", "获取商城支付渠道", "按商品服务端报价或短期优惠报价凭据获取可用且健康的支付渠道", false, []gin.H{
-					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "product_id", "type": "string", "required": true, "desc": "用于计算服务端报价的商品 ID"},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 					{"name": "quote_token", "type": "string", "required": false, "desc": "quote 接口返回的短期优惠报价凭据；不得放入 URL"},
@@ -1807,7 +1811,7 @@ func BuildApiDocs() gin.H {
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
 					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
-					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": apiDocsShopPromotionCodeDescription},
 					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"challenge_id":"uuid-string","image":"data:image/png;base64,...","expires_in":300}`, []gin.H{
@@ -1823,7 +1827,7 @@ func BuildApiDocs() gin.H {
 					{"name": "product_id", "type": "string", "required": false, "desc": "商品 ID"},
 					{"name": "buyer_email", "type": "string", "required": false, "desc": apiDocsShopBuyerEmailDescription},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
-					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": apiDocsShopPromotionCodeDescription},
 					{"name": "display_amount_minor", "type": "number", "required": false, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 				}, `{"checkout_pass":"pass-token","expires_in":120}`, []gin.H{
@@ -1836,9 +1840,9 @@ func BuildApiDocs() gin.H {
 					{"name": "product_id", "type": "string", "required": true, "desc": "商品 ID"},
 					{"name": "payment_channel_id", "type": "string", "required": true, "desc": "收款渠道 ID"},
 					{"name": "buyer_email", "type": "string", "required": true, "desc": apiDocsShopBuyerEmailDescription},
-					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
+					{"name": "query_password", "type": "string", "required": true, "desc": apiDocsShopQueryPasswordDescription},
 					{"name": "promotion_id", "type": "string", "required": false, "desc": apiDocsShopPromotionIDDescription},
-					{"name": "promotion_code", "type": "string", "required": false, "desc": "游客输入的优惠代码；服务端会重新校验"},
+					{"name": "promotion_code", "type": "string", "required": false, "desc": apiDocsShopPromotionCodeDescription},
 					{"name": "display_amount_minor", "type": "number", "required": true, "desc": apiDocsShopQuotedAmountDescription},
 					{"name": "quantity", "type": "number", "required": false, "desc": apiDocsShopQuantityDescription},
 					{"name": "checkout_pass", "type": "string", "required": false, "desc": "下单放行凭证；在需要挑战且校验通过后必填"},
@@ -1858,17 +1862,17 @@ func BuildApiDocs() gin.H {
 				}),
 				endpointWithSchema("POST", "/api/shop/orders/:order_no/access", "授权商城订单", "使用订单查询密码签发短期订单访问令牌", false, []gin.H{
 					{"name": "order_no", "type": "path", "required": true, "desc": "订单号"},
-					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
+					{"name": "query_password", "type": "string", "required": true, "desc": apiDocsShopQueryPasswordDescription},
 				}, `{"order_no":"ORD202604211000000001","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}`, []gin.H{
 					schemaField("order_no", "string", true),
 					schemaField("order_token", "string", true),
 					schemaField("expires_at", "string", true),
 				}),
 				endpointWithSchema("POST", "/api/shop/orders/email-access", "按邮箱授权商城订单", "使用邮箱地址和查询密码获取当前商城最近订单的短期访问令牌", false, []gin.H{
-					{"name": "shop_key", "type": "string", "required": false, "desc": "商城公开标识；与 app_id 二选一"},
-					{"name": "app_id", "type": "string", "required": false, "desc": "应用 ID；与 shop_key 二选一"},
+					{"name": "shop_key", "type": "string", "required": false, "desc": apiDocsShopKeyDescription},
+					{"name": "app_id", "type": "string", "required": false, "desc": apiDocsShopAppIDDescription},
 					{"name": "email", "type": "string", "required": true, "desc": "下单时使用的邮箱地址"},
-					{"name": "query_password", "type": "string", "required": true, "desc": "订单查询密码"},
+					{"name": "query_password", "type": "string", "required": true, "desc": apiDocsShopQueryPasswordDescription},
 				}, `{"orders":[{"order_no":"ORD202604211000000001","product_name":"月卡","data":"1 月","status":"pending","created_at":"2026-04-21 10:00:00","total_amount_minor":2550,"currency":"CNY","order_token":"short-lived-token","expires_at":"2026-04-21T10:00:00Z"}]}`, []gin.H{
 					schemaField("orders", "array", true,
 						schemaField("order_no", "string", true),

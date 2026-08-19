@@ -46,6 +46,10 @@ const (
 	shopErrorQuantityExceeded        = "购买数量超过商品单笔上限"
 	shopErrorCheckoutProtection      = "下单保护暂时不可用，请稍后重试"
 	shopErrorCheckoutProtectionShort = "下单保护暂时不可用"
+	shopErrorPromotionUnavailable    = "优惠代码暂时不可用，请稍后重试"
+	shopErrorPromotionRejected       = "优惠代码无效或暂不可用"
+	shopOrderLookupWhere             = "order_id = ? AND app_id = ?"
+	shopResponseTimeLayout           = "2006-01-02 15:04:05"
 	shopResponseExpiresAt            = "expires_at"
 	shopResponseFulfillment          = "fulfillment_status"
 	shopResponseTotal                = "total"
@@ -600,10 +604,10 @@ func prepareShopPromotionQuote(c *gin.Context, request shopQuoteRequest, app *mo
 	}
 	if err := enforceShopPromotionQuoteRateLimits(c.Request.Context(), c.ClientIP(), app.AppID, product.ProductID); err != nil {
 		if errors.Is(err, errShopPromotionQuoteRateLimited) {
-			c.JSON(http.StatusTooManyRequests, gin.H{"error": "优惠代码暂时不可用，请稍后重试", "code": "promotion_quote_rate_limited"})
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": shopErrorPromotionUnavailable, "code": "promotion_quote_rate_limited"})
 			return nil, services.ShopGuestQuote{}, "", time.Time{}, false
 		}
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "优惠代码暂时不可用，请稍后重试", "code": "promotion_quote_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorPromotionUnavailable, "code": "promotion_quote_unavailable"})
 		return nil, services.ShopGuestQuote{}, "", time.Time{}, false
 	}
 	quote, err := shopService.QuoteGuestCheckoutWithCode(product, code, time.Now().UTC())
@@ -611,18 +615,18 @@ func prepareShopPromotionQuote(c *gin.Context, request shopQuoteRequest, app *mo
 		if errors.Is(err, services.ErrShopPromotionDisabled) {
 			writeShopPromotionDisabled(c)
 		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "优惠代码无效或暂不可用", "code": "promotion_quote_rejected"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorPromotionRejected, "code": "promotion_quote_rejected"})
 		}
 		return nil, services.ShopGuestQuote{}, "", time.Time{}, false
 	}
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, request.Quantity)
 	if err != nil || !quote.CheckoutAvailable {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠代码无效或暂不可用", "code": "promotion_quote_rejected"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorPromotionRejected, "code": "promotion_quote_rejected"})
 		return nil, services.ShopGuestQuote{}, "", time.Time{}, false
 	}
 	quoteToken, expiresAt, err := issueShopPromotionQuoteCredential(c.Request.Context(), app.AppID, product.ProductID, request.Quantity, quote, time.Now().UTC())
 	if err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "优惠代码暂时不可用，请稍后重试", "code": "promotion_quote_unavailable"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": shopErrorPromotionUnavailable, "code": "promotion_quote_unavailable"})
 		return nil, services.ShopGuestQuote{}, "", time.Time{}, false
 	}
 	return product, quote, quoteToken, expiresAt, true
@@ -1292,7 +1296,7 @@ func authorizedShopOrder(c *gin.Context) (*models.Order, bool) {
 
 func readShopOrderFulfillment(c *gin.Context, db *gorm.DB, order *models.Order) (*models.OrderFulfillment, bool) {
 	fulfillment := &models.OrderFulfillment{}
-	err := db.Where("order_id = ? AND app_id = ?", order.OrderID, order.AppID).First(fulfillment).Error
+	err := db.Where(shopOrderLookupWhere, order.OrderID, order.AppID).First(fulfillment).Error
 	if err == nil {
 		return fulfillment, true
 	}
@@ -1315,7 +1319,7 @@ func shopOrderStatusResponse(order *models.Order, fulfillmentStatus string) gin.
 		"payment_method":        order.PaymentMethod,
 		"product_name":          order.ProductName,
 		shopResponseFulfillment: fulfillmentStatus,
-		"created_at":            order.CreatedAt.Format("2006-01-02 15:04:05"),
+		"created_at":            order.CreatedAt.Format(shopResponseTimeLayout),
 		"paid_at":               formatTime(order.PaidAt),
 		"delivered_at":          formatTime(order.DeliveredAt),
 		"completed_at":          formatTime(order.CompletedAt),
@@ -1386,7 +1390,7 @@ func addShopOrderPaymentPresentation(response gin.H, order *models.Order) {
 func readShopOrderNotifications(db *gorm.DB, order *models.Order) map[string]string {
 	notifications := map[string]string{}
 	var deliveries []models.ShopNotificationDelivery
-	if err := db.Where("order_id = ? AND app_id = ?", order.OrderID, order.AppID).
+	if err := db.Where(shopOrderLookupWhere, order.OrderID, order.AppID).
 		Order("created_at ASC, delivery_id ASC").Find(&deliveries).Error; err != nil {
 		return notifications
 	}
@@ -1530,7 +1534,7 @@ func CreateShopEmailOrderAccess(c *gin.Context) {
 			continue
 		}
 		var order models.Order
-		if err := serviceProvider().DB().Where("order_id = ? AND app_id = ?", access.OrderID, app.AppID).First(&order).Error; err != nil {
+		if err := serviceProvider().DB().Where(shopOrderLookupWhere, access.OrderID, app.AppID).First(&order).Error; err != nil {
 			continue
 		}
 		session, token, err := security.IssueOrderSessionContext(c.Request.Context(), order.OrderID, app.AppID, time.Now().UTC(), services.ShopOrderSessionTTL)
@@ -1543,7 +1547,7 @@ func CreateShopEmailOrderAccess(c *gin.Context) {
 			"status":              order.Status,
 			"product_name":        order.ProductName,
 			"data":                shopOrderData(&order),
-			"created_at":          order.CreatedAt.Format("2006-01-02 15:04:05"),
+			"created_at":          order.CreatedAt.Format(shopResponseTimeLayout),
 			"total_amount_minor":  order.TotalAmountMinor,
 			"currency":            order.Currency,
 			"order_token":         token,
@@ -1842,7 +1846,7 @@ func writeShopPromotionCodeError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrShopPromotionInvalidProductScope):
 		code = "promotion_invalid_scope"
 	}
-	c.JSON(statusCode, gin.H{"error": "优惠代码无效或暂不可用", "code": code})
+	c.JSON(statusCode, gin.H{"error": shopErrorPromotionRejected, "code": code})
 }
 
 // formatAmount 格式化金额显示
@@ -1924,7 +1928,7 @@ func formatTime(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	return t.Format("2006-01-02 15:04:05")
+	return t.Format(shopResponseTimeLayout)
 }
 
 func formatRFC3339Time(t *time.Time) string {

@@ -69,6 +69,22 @@ function isPromotionDisabledError(error: unknown): boolean {
   return responseStatus(error) === 403 && responseErrorCode(error) === 'promotion_disabled'
 }
 
+function unicodeScalarLength(value: string): number {
+  return Array.from(value).length
+}
+
+function isCheckoutUnavailableError(requestError: unknown): boolean {
+  return responseStatus(requestError) === 503 && responseErrorCode(requestError) === 'checkout_unavailable'
+}
+
+function isPriceChangedError(requestError: unknown): boolean {
+  return responseStatus(requestError) === 409 && responseErrorCode(requestError) === 'price_changed'
+}
+
+function isChallengeRequiredError(requestError: unknown): boolean {
+  return responseStatus(requestError) === 403 && responseErrorCode(requestError) === 'checkout_challenge_required'
+}
+
 function responseErrorData(error: unknown): ShopQuoteChangedError | undefined {
   if (!error || typeof error !== 'object') return undefined
   const data = (error as { response?: { data?: unknown } }).response?.data
@@ -370,15 +386,11 @@ export function useShopCheckoutFlow() {
     refreshChannelsForQuantity()
   }
 
-  function unicodeScalarLength(value: string): number {
-    return Array.from(value).length
-  }
-
   function submissionValidationError(currentProduct: ShopProduct): string {
     if (promotionLoading.value) return '正在校验优惠代码，请稍候'
     if (!isCheckoutAvailable.value) return '商城购买功能暂未开放'
     const trimmedEmail = email.value.trim()
-    if (!trimmedEmail || !trimmedEmail.includes('@')) return '请输入有效的邮箱地址'
+    if (!trimmedEmail?.includes('@')) return '请输入有效的邮箱地址'
     const passwordLength = unicodeScalarLength(password.value)
     if (passwordLength < 8 || passwordLength > 64) return '查询密码需为 8-64 个字符'
     if (!channelID.value) return '请选择支付方式'
@@ -704,18 +716,6 @@ export function useShopCheckoutFlow() {
 
   function isSubmissionCurrent(requestID: number, paramsKey: string): boolean {
     return requestID === submissionRequestID && paramsKey === shopParamsKey.value
-  }
-
-  function isCheckoutUnavailableError(requestError: unknown): boolean {
-    return responseStatus(requestError) === 503 && responseErrorCode(requestError) === 'checkout_unavailable'
-  }
-
-  function isPriceChangedError(requestError: unknown): boolean {
-    return responseStatus(requestError) === 409 && responseErrorCode(requestError) === 'price_changed'
-  }
-
-  function isChallengeRequiredError(requestError: unknown): boolean {
-    return responseStatus(requestError) === 403 && responseErrorCode(requestError) === 'checkout_challenge_required'
   }
 
   async function handleSubmissionError(

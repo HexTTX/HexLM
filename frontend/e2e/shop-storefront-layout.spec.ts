@@ -331,7 +331,7 @@ for (const viewport of viewports) {
         expect(checkoutGeometry.cartIllustrationZIndex).toBe('2')
         expect(checkoutGeometry.submitY).toBe(checkoutGeometry.paymentMethodY)
         expect(checkoutGeometry.submitHeight).toBe(checkoutGeometry.paymentMethodHeight)
-        expect(await page.locator('[role="dialog"]').count()).toBe(0)
+        await expect(page.locator('[role="dialog"]')).toHaveCount(0)
       } else {
         expect(checkoutGeometry.cardY).toBeLessThan(checkoutGeometry.formY + 1)
         expect(checkoutGeometry.contentScrollbarGutter).toBe('stable both-edges')
