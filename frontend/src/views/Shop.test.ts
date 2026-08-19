@@ -64,6 +64,7 @@ describe('Shop', () => {
     expect(mockedPublicGet).toHaveBeenCalledWith('/api/shop/products', {
       params: { shop_key: 'shop-key' },
       timeout: 15000,
+      headers: { 'Cache-Control': 'no-store' },
     })
   })
 
@@ -86,6 +87,7 @@ describe('Shop', () => {
       .mockResolvedValueOnce({
         data: {
           checkout_available: true,
+          promotion_enabled: true,
           products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-gift' }],
         },
       })
@@ -103,6 +105,35 @@ describe('Shop', () => {
       params: { shop_key: 'shop-key' },
       timeout: 15000,
     })
+  })
+
+  it('does not load or render promotions when the application disables them', async () => {
+    mockedPublicGet.mockResolvedValueOnce({
+      data: {
+        checkout_available: true,
+        promotion_enabled: false,
+        products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-disabled' }],
+      },
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-promotion"]').exists()).toBe(false)
+    expect(mockedPublicGet.mock.calls.some(([url]) => url === '/api/shop/promotions')).toBe(false)
+  })
+
+  it('fails closed when the promotion state is missing', async () => {
+    mockedPublicGet.mockResolvedValueOnce({
+      data: {
+        checkout_available: true,
+        products: [{ id: 'month', name: '月卡', type: 'time', price: 38, promotion_id: 'promo-unknown' }],
+      },
+    })
+    const wrapper = mountShop()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="shop-promotion"]').exists()).toBe(false)
+    expect(mockedPublicGet.mock.calls.some(([url]) => url === '/api/shop/promotions')).toBe(false)
   })
 
   it('filters products without changing the purchase gate', async () => {

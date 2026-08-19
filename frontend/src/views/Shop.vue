@@ -32,6 +32,7 @@ const promotions = ref<ShopPromotion[]>([])
 const loadingProducts = ref(true)
 const productsError = ref('')
 const checkoutAvailable = ref(false)
+const promotionEnabled = ref<boolean | null>(null)
 const productTypeFilter = ref<ProductTypeFilter>('all')
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
 const viewportHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
@@ -110,6 +111,7 @@ function promotionForProduct(product: ShopProduct): ShopPromotion | undefined {
 }
 
 const visiblePromotions = computed(() => {
+  if (promotionEnabled.value !== true) return []
   const seen = new Set<string>()
   return visibleProducts.value.reduce<ShopPromotion[]>((result, product) => {
     const promotion = promotionForProduct(product)
@@ -125,6 +127,10 @@ function promotionPresentation(type?: string) {
 }
 
 async function loadPromotions(): Promise<void> {
+  if (promotionEnabled.value !== true) {
+    promotions.value = []
+    return
+  }
   const params = shopParams.value
   const paramsKey = shopParamsIdentity(params)
   const requestID = ++promotionsRequestID
@@ -151,6 +157,7 @@ async function loadProducts(): Promise<void> {
   productsError.value = ''
   products.value = []
   checkoutAvailable.value = false
+  promotionEnabled.value = null
 
   if (!params) {
     loadingProducts.value = false
@@ -162,10 +169,14 @@ async function loadProducts(): Promise<void> {
     const response = await publicApi.get<ShopProductsResponse>('/api/shop/products', {
       params,
       timeout: 15000,
+      headers: { 'Cache-Control': 'no-store' },
     })
     if (requestID !== productsRequestID || paramsKey !== shopParamsKey.value) return
     products.value = Array.isArray(response.data.products) ? response.data.products : []
     checkoutAvailable.value = response.data.checkout_available === true
+    // Promotion state is a server-controlled security boundary. Missing or
+    // malformed fields must fail closed instead of enabling promotion UI.
+    promotionEnabled.value = response.data.promotion_enabled === true
   } catch {
     if (requestID === productsRequestID && paramsKey === shopParamsKey.value) productsError.value = '商品列表暂时不可用，请稍后重试'
   } finally {
@@ -255,8 +266,16 @@ watch([hasProducts, inlineCheckoutOpen, compactProductGrid], ([productsReady, ch
 
 watch(shopParamsKey, () => {
   loadProducts().catch(() => undefined)
-  loadPromotions().catch(() => undefined)
 }, { immediate: true })
+
+watch(promotionEnabled, enabled => {
+  promotionsRequestID += 1
+  if (enabled === true) {
+    loadPromotions().catch(() => undefined)
+    return
+  }
+  promotions.value = []
+})
 
 watch(() => readRouteValue(route.query.filter), value => {
   productTypeFilter.value = isProductTypeFilter(value) ? value : 'all'

@@ -293,6 +293,9 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	if errBody != nil {
 		return shopCheckoutScope{}, status, errBody
 	}
+	if !app.PromotionEnabled && shopPromotionInputProvided(input.PromotionID, input.PromotionCode) {
+		return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+	}
 	product, err := serviceProvider().Shop().GetActiveProduct(input.ProductID, app.AppID)
 	if err != nil {
 		return shopCheckoutScope{}, http.StatusNotFound, gin.H{"error": shopErrorProductUnavailable}
@@ -303,6 +306,9 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 	shopService := serviceProvider().Shop()
 	quote, err := shopService.QuoteGuestCheckoutWithCode(product, input.PromotionCode, time.Now().UTC())
 	if err != nil {
+		if errors.Is(err, services.ErrShopPromotionDisabled) {
+			return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+		}
 		if strings.TrimSpace(input.PromotionCode) != "" {
 			code := "promotion_code_invalid"
 			statusCode := http.StatusBadRequest
@@ -322,7 +328,13 @@ func resolveShopCheckoutChallengeScope(c *gin.Context, input shopCheckoutChallen
 		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品报价已变化", "code": "price_changed"}
 	}
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, input.Quantity)
-	if err != nil || quote.AmountMinor != input.DisplayAmountMinor || strings.TrimSpace(input.PromotionID) != quote.PromotionID {
+	if err != nil {
+		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
+	}
+	if !app.PromotionEnabled && input.DisplayAmountMinor != quote.AmountMinor {
+		return shopCheckoutScope{}, http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled}
+	}
+	if quote.AmountMinor != input.DisplayAmountMinor || strings.TrimSpace(input.PromotionID) != quote.PromotionID {
 		return shopCheckoutScope{}, http.StatusConflict, gin.H{"error": "商品价格已变化", "code": "price_changed"}
 	}
 	scope, err := shopCheckoutScopeFor(c, app.AppID, product.ProductID, normalizedEmail, quote.AmountMinor, input.Quantity)

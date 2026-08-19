@@ -82,6 +82,41 @@ func TestShopServicePublicQueries(t *testing.T) {
 	require.Equal(t, "channel-2", channels[0].ID)
 }
 
+func TestShopServicePromotionSwitchDisablesPublicPromotionEvaluation(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	app := &models.App{
+		AppID: "promotion-disabled-app", UserID: "promotion-disabled-owner", Name: "Promotion Disabled",
+		Status: "active", MarketEnabled: true, PromotionEnabled: false,
+	}
+	product := &models.Product{
+		ProductID: "promotion-disabled-product", AppID: app.AppID, Name: "Promotion Disabled Product",
+		Type: models.ProductTypeTime, TimeValue: 30, CardUsageType: models.CardUsageLogin, Price: 100, Status: models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Update("promotion_enabled", false).Error)
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID: "promotion-disabled-coupon", AppID: app.AppID, UserID: app.UserID, Name: "Disabled Coupon",
+		Code: "DISABLED20", Type: models.PromotionTypeCoupon, DiscountType: "percent", DiscountValue: 20,
+		ApplyToProducts: "all", Status: models.PromotionStatusActive, StartAt: &start, EndAt: &end,
+	}).Error)
+
+	promotions, err := service.ListActivePromotions(app.AppID, now)
+	require.NoError(t, err)
+	require.Empty(t, promotions)
+
+	baseQuote, err := service.QuoteGuestCheckout(product, now)
+	require.NoError(t, err)
+	require.Empty(t, baseQuote.PromotionID)
+	require.EqualValues(t, 10000, baseQuote.AmountMinor)
+
+	_, err = service.QuoteGuestCheckoutWithCode(product, "DISABLED20", now)
+	require.ErrorIs(t, err, ErrShopPromotionDisabled)
+}
+
 func TestShopServiceQuoteGuestCheckoutWithPromotionCode(t *testing.T) {
 	db := setupShopServiceTestDB(t)
 	service := NewShopService(db)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Minus, Plus, ShoppingCart, Tag } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import { Button, TooltipButton } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import ListLoadingState from '@/components/ListLoadingState.vue'
 import { productVisualIcon, productVisualStyle } from '@/components/shop/shopProductVisuals'
-import { shopPromotionDescription, shopPromotionPresentation } from '@/components/shop/shopPromotionPresentation'
+import { shopPromotionPresentation } from '@/components/shop/shopPromotionPresentation'
 import { useShopCheckoutFlow } from '@/composables/useShopCheckoutFlow'
 import { publicApi } from '@/lib/axios'
 import { formatMoney } from '@/utils/formatters'
@@ -35,6 +35,7 @@ const {
   password,
   product,
   productError,
+  promotionEnabled,
   quantity,
   promotionCode,
   promotionError,
@@ -57,9 +58,20 @@ const {
 const loadedPromotions = ref<ShopPromotion[]>([])
 const promotions = computed(() => props.promotions ?? loadedPromotions.value)
 const currentPromotion = computed(() => {
+  if (promotionEnabled.value !== true) return undefined
   const promotionID = product.value?.promotion_id?.trim()
   if (!promotionID) return undefined
   return promotions.value.find(promotion => promotion.id === promotionID)
+})
+const currentPromotionDiscount = computed(() => {
+  const promotion = currentPromotion.value
+  const discountValue = promotion?.discount_value
+  if (!promotion || typeof discountValue !== 'number' || !Number.isFinite(discountValue) || discountValue <= 0) return ''
+
+  const formattedValue = Number.isInteger(discountValue)
+    ? String(discountValue)
+    : discountValue.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+  return promotion.discount_type === 'percent' ? `-${formattedValue}%` : `-${formattedValue}¥`
 })
 
 function readRouteValue(value: unknown): string {
@@ -85,8 +97,12 @@ async function loadPromotions(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  void loadPromotions()
+watch(promotionEnabled, enabled => {
+  if (enabled === true) {
+    void loadPromotions()
+    return
+  }
+  loadedPromotions.value = []
 })
 
 function closeCard(): void {
@@ -130,11 +146,11 @@ function closeCard(): void {
                   data-testid="shop-checkout-promotion-applied"
                   class="shop-checkout-promotion-applied"
                   :class="[shopPromotionPresentation(currentPromotion.type).surfaceClass, shopPromotionPresentation(currentPromotion.type).colorClass]"
-                  :title="shopPromotionDescription(currentPromotion)"
+                  :title="shopPromotionPresentation(currentPromotion.type).label"
                   role="status"
                 >
                   <component :is="shopPromotionPresentation(currentPromotion.type).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span class="min-w-0 truncate">{{ shopPromotionDescription(currentPromotion) }}</span>
+                  <span class="min-w-0 truncate">{{ shopPromotionPresentation(currentPromotion.type).label }}</span>
                 </div>
                 <div class="shop-checkout-total-field">
                   <span class="shop-checkout-currency-label">CNY</span>
@@ -171,7 +187,7 @@ function closeCard(): void {
             </div>
           </div>
 
-          <section class="mt-2 border-t border-border/60 pt-4">
+          <section v-if="promotionEnabled === true" class="mt-2 border-t border-border/60 pt-4">
             <div class="flex items-center justify-between gap-3">
               <div class="flex min-w-0 items-center gap-2">
                 <Tag class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -179,9 +195,18 @@ function closeCard(): void {
               </div>
               <p v-if="promotionError" data-testid="shop-checkout-promotion-error" class="min-w-0 max-w-[60%] text-right text-xs leading-4 text-destructive" aria-live="polite">{{ promotionError }}</p>
             </div>
-            <div class="relative mt-2">
-              <Input id="shop-checkout-promotion-code" :model-value="promotionCode" class="h-9 min-w-0" placeholder="优惠代码若无可不填" autocomplete="off" maxlength="64" @update:model-value="updatePromotionCode" @keydown.enter.prevent />
-              <span v-if="promotionQuoteState !== 'idle'" class="pointer-events-none absolute shop-promotion-progress" :class="`shop-promotion-progress--${promotionQuoteState}`" aria-hidden="true" />
+            <div class="mt-2 flex min-w-0 items-center gap-2">
+              <div class="relative min-w-0 flex-1">
+                <Input id="shop-checkout-promotion-code" :model-value="promotionCode" class="h-9 min-w-0" placeholder="优惠代码若无可不填" autocomplete="off" maxlength="64" @update:model-value="updatePromotionCode" @keydown.enter.prevent />
+                <span v-if="promotionQuoteState !== 'idle'" class="pointer-events-none absolute shop-promotion-progress" :class="`shop-promotion-progress--${promotionQuoteState}`" aria-hidden="true" />
+              </div>
+              <div
+                v-if="currentPromotionDiscount"
+                data-testid="shop-checkout-promotion-discount"
+                class="flex h-9 min-w-[4.5rem] shrink-0 items-center justify-center rounded-md border border-orange-500/40 bg-orange-500/10 px-2 text-sm font-semibold tabular-nums text-orange-500"
+              >
+                {{ currentPromotionDiscount }}
+              </div>
             </div>
           </section>
 

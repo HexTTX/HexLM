@@ -27,6 +27,15 @@ export interface ShopProduct {
 export interface ShopProductsResponse {
   products?: ShopProduct[]
   checkout_available?: boolean
+  promotion_enabled?: boolean
+}
+
+export interface ShopPrecheckResponse {
+  exists?: boolean
+  active?: boolean
+  market_enabled?: boolean
+  promotion_enabled?: boolean
+  checkout_available?: boolean
 }
 
 export type ShopPromotionType = 'discount' | 'gift' | 'coupon' | 'bundle'

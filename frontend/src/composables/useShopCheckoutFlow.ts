@@ -65,6 +65,10 @@ function responseErrorCode(error: unknown): string {
   return typeof code === 'string' ? code : ''
 }
 
+function isPromotionDisabledError(error: unknown): boolean {
+  return responseStatus(error) === 403 && responseErrorCode(error) === 'promotion_disabled'
+}
+
 function responseErrorData(error: unknown): ShopQuoteChangedError | undefined {
   if (!error || typeof error !== 'object') return undefined
   const data = (error as { response?: { data?: unknown } }).response?.data
@@ -94,6 +98,7 @@ export function useShopCheckoutFlow() {
   const loadingProduct = ref(true)
   const productError = ref('')
   const checkoutAvailable = ref(false)
+  const promotionEnabled = ref<boolean | null>(null)
   const channels = ref<ShopChannel[]>([])
   const loadingChannels = ref(false)
   const channelsError = ref('')
@@ -178,6 +183,7 @@ export function useShopCheckoutFlow() {
       checkoutAvailable.value = false
       channels.value = []
     }
+    promotionEnabled.value = null
     loadingChannels.value = false
     channelsError.value = ''
     email.value = retainedEmail
@@ -222,13 +228,23 @@ export function useShopCheckoutFlow() {
       const response = await publicApi.get<ShopProductsResponse>('/api/shop/products', {
         params,
         timeout: 15000,
+        headers: { 'Cache-Control': 'no-store' },
       })
       if (requestID !== productRequestID || paramsKey !== shopParamsKey.value || requestedProductID !== productID.value) return
       const products = Array.isArray(response.data.products) ? response.data.products : []
       const nextProduct = products.find(item => item.id === requestedProductID) ?? null
       checkoutAvailable.value = response.data.checkout_available === true
+      // Only an explicit server-side true enables promotion behavior.
+      promotionEnabled.value = response.data.promotion_enabled === true
       baseProduct.value = nextProduct
       product.value = nextProduct
+      if (promotionEnabled.value === false) {
+        promotionInputVersion += 1
+        promotionCode.value = ''
+        promotionError.value = ''
+        invalidatePromotionQuote()
+        promotionQuoteState.value = 'idle'
+      }
       if (previousProductID && nextProduct && previousProductID !== nextProduct.id) promotionAmountTransitionKey.value += 1
       if (!nextProduct) {
         channels.value = []
@@ -247,6 +263,7 @@ export function useShopCheckoutFlow() {
         product.value = null
         channels.value = []
         channelID.value = ''
+        promotionEnabled.value = null
         productError.value = '商品信息暂时不可用，请稍后重试'
       }
     } finally {
@@ -258,7 +275,7 @@ export function useShopCheckoutFlow() {
     const params = shopParams.value
     const paramsKey = shopParamsIdentity(params)
     const currentProductID = currentProduct?.id || ''
-    const quoteToken = promotionQuoteToken.value
+    const quoteToken = promotionEnabled.value === true ? promotionQuoteToken.value : ''
     const requestID = ++channelsRequestID
 
     if (!params || !currentProductID) {
@@ -277,7 +294,7 @@ export function useShopCheckoutFlow() {
         ...params,
         product_id: currentProductID,
         quantity: quantity.value,
-        quote_token: quoteToken || undefined,
+        ...(quoteToken ? { quote_token: quoteToken } : {}),
       }, { timeout: 10000, headers: { 'Cache-Control': 'no-store' } })
       if (requestID !== channelsRequestID || paramsKey !== shopParamsKey.value || product.value?.id !== currentProductID || quoteToken !== promotionQuoteToken.value) return
       const nextChannels = Array.isArray(response.data.channels) ? response.data.channels : []
@@ -291,6 +308,12 @@ export function useShopCheckoutFlow() {
         promotionError.value = '优惠报价已失效，请重新确认'
         promotionQuoteState.value = 'invalid'
         if (product.value) void loadChannels(product.value)
+        return
+      }
+      if (isPromotionDisabledError(requestError)) {
+        const hadPromotionQuote = disablePromotion()
+        promotionError.value = '优惠活动已关闭，已恢复基础价格'
+        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
         return
       }
       if (background) return
@@ -364,20 +387,23 @@ export function useShopCheckoutFlow() {
       channelID: channelID.value,
       quantity: requestedQuantity,
       displayAmountMinor: unitAmountMinor * requestedQuantity,
-      promotionCode: appliedPromotionCode.value,
+      promotionCode: promotionEnabled.value === true ? appliedPromotionCode.value : '',
     }
   }
 
   function challengePayload(submission: CheckoutSubmission): Record<string, string | number | undefined> {
-    return {
+    const payload: Record<string, string | number | undefined> = {
       ...submission.params,
       product_id: submission.product.id,
       buyer_email: submission.email,
-      promotion_id: submission.product.promotion_id || '',
-      promotion_code: submission.promotionCode,
       display_amount_minor: submission.displayAmountMinor,
       quantity: submission.quantity,
     }
+    if (promotionEnabled.value === true) {
+      payload.promotion_id = submission.product.promotion_id || ''
+      payload.promotion_code = submission.promotionCode
+    }
+    return payload
   }
 
   async function requestChallenge(submission: CheckoutSubmission): Promise<void> {
@@ -393,6 +419,12 @@ export function useShopCheckoutFlow() {
       error.value = '请完成图形验证后继续下单'
     } catch (requestError: unknown) {
       challenge.value = null
+      if (isPromotionDisabledError(requestError)) {
+        const hadPromotionQuote = disablePromotion()
+        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+        error.value = '优惠活动已关闭，已恢复基础价格，请继续提交订单'
+        return
+      }
       error.value = responseErrorMessage(requestError, '暂时无法获取图形验证码，请稍后重试')
     } finally {
       challengeLoading.value = false
@@ -418,11 +450,23 @@ export function useShopCheckoutFlow() {
 		return hadPromotionQuote
   }
 
+  function disablePromotion(): boolean {
+    const hadPromotionQuote = Boolean(appliedPromotionCode.value || promotionQuoteToken.value)
+    promotionEnabled.value = false
+    promotionInputVersion += 1
+    promotionCode.value = ''
+    promotionError.value = ''
+    invalidatePromotionQuote()
+    promotionQuoteState.value = 'idle'
+    promotionPasswordQuoteAttempted.value = false
+    return hadPromotionQuote
+  }
+
   async function confirmPromotionQuote(): Promise<void> {
     const code = promotionCode.value.trim()
     const currentProduct = baseProduct.value
     const params = shopParams.value
-    if (!code || !currentProduct || !params) {
+    if (promotionEnabled.value !== true || !code || !currentProduct || !params) {
       return
     }
 
@@ -479,8 +523,15 @@ export function useShopCheckoutFlow() {
         || paramsKey !== shopParamsKey.value
         || currentProductID !== productID.value
         || requestedQuantity !== quantity.value) return
+		if (isPromotionDisabledError(requestError)) {
+			const hadPromotionQuote = disablePromotion()
+			promotionError.value = '优惠活动已关闭，已恢复基础价格'
+			promotionQuoteState.value = 'idle'
+			if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+			return
+		}
 		const hadPromotionQuote = invalidatePromotionQuote()
-      promotionError.value = responseErrorMessage(requestError, '优惠代码无效或暂不可用')
+		promotionError.value = responseErrorMessage(requestError, '优惠代码无效或暂不可用')
 		promotionQuoteState.value = 'invalid'
 		if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
     } finally {
@@ -489,6 +540,10 @@ export function useShopCheckoutFlow() {
   }
 
   function updatePromotionCode(value: string | number): void {
+    if (promotionEnabled.value !== true) {
+      promotionCode.value = ''
+      return
+    }
     promotionInputVersion += 1
     promotionCode.value = String(value)
     promotionError.value = ''
@@ -549,6 +604,12 @@ export function useShopCheckoutFlow() {
       await submit()
     } catch (requestError: unknown) {
       checkoutPass.value = ''
+      if (isPromotionDisabledError(requestError)) {
+        const hadPromotionQuote = disablePromotion()
+        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+        error.value = '优惠活动已关闭，已恢复基础价格，请重新提交订单'
+        return
+      }
       error.value = responseErrorMessage(requestError, '验证码错误或已过期，请刷新后重试')
     } finally {
       challengeLoading.value = false
@@ -611,14 +672,19 @@ export function useShopCheckoutFlow() {
     const requestID = ++submissionRequestID
     submitting.value = true
     try {
+      const promotionFields = promotionEnabled.value === true
+        ? {
+            promotion_id: submission.product.promotion_id || '',
+            promotion_code: submission.promotionCode,
+          }
+        : {}
       const response = await publicApi.post<ShopOrderCreateResponse>('/api/shop/orders', {
         ...submission.params,
         product_id: submission.product.id,
         buyer_email: submission.email,
         query_password: password.value,
         payment_channel_id: submission.channelID,
-        promotion_id: submission.product.promotion_id || '',
-        promotion_code: submission.promotionCode,
+        ...promotionFields,
         display_amount_minor: submission.displayAmountMinor,
         quantity: submission.quantity,
         checkout_pass: checkoutPass.value || undefined,
@@ -629,6 +695,12 @@ export function useShopCheckoutFlow() {
       if (responseStatus(requestError) === 503 && responseErrorCode(requestError) === 'checkout_unavailable') {
         checkoutAvailable.value = false
         error.value = '商城购买功能暂未开放'
+        return
+      }
+      if (isPromotionDisabledError(requestError)) {
+        const hadPromotionQuote = disablePromotion()
+        if (hadPromotionQuote && product.value) void loadChannels(product.value, true)
+        error.value = '优惠活动已关闭，已恢复基础价格，请重新提交订单'
         return
       }
       if (responseStatus(requestError) === 409 && responseErrorCode(requestError) === 'price_changed') {
@@ -673,6 +745,7 @@ export function useShopCheckoutFlow() {
     password,
     product,
     productError,
+    promotionEnabled,
     promotionCode,
     promotionError,
     promotionLoading,

@@ -112,6 +112,58 @@ func TestShopPublicReadsRequireActiveMarketEnabledAppAndActiveRecords(t *testing
 	require.Equal(t, "channel-visible", channels[0].(map[string]any)["id"])
 }
 
+func TestShopPublicPromotionSwitchHidesAndRejectsPromotionInputs(t *testing.T) {
+	db := setupShopPublicBoundaryAPITestEnv(t)
+	now := time.Now().UTC()
+	startAt, endAt := now.Add(-time.Hour), now.Add(time.Hour)
+	require.NoError(t, db.Create(&models.App{
+		AppID: "shop-promotion-disabled", UserID: "owner-promotion-disabled", Name: "Promotion Disabled",
+		Status: "active", MarketEnabled: true, PromotionEnabled: false,
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "shop-promotion-disabled").Update("promotion_enabled", false).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "product-promotion-disabled", AppID: "shop-promotion-disabled", Name: "Base Product",
+		Type: models.ProductTypeTime, Price: 100, Status: models.ProductStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID: "promotion-disabled", AppID: "shop-promotion-disabled", UserID: "owner-promotion-disabled",
+		Name: "Disabled Coupon", Code: "DISABLED20", Type: models.PromotionTypeCoupon,
+		DiscountType: "percent", DiscountValue: 20, ApplyToProducts: "all",
+		Status: models.PromotionStatusActive, StartAt: &startAt, EndAt: &endAt,
+	}).Error)
+
+	router := gin.New()
+	RegisterShopRoutes(router)
+
+	precheck := performJSONRequest(t, router, http.MethodGet, "/api/shop/precheck?app_id=shop-promotion-disabled", nil, nil)
+	require.Equal(t, http.StatusOK, precheck.Code)
+	require.Equal(t, false, decodeJSONBody(t, precheck)["promotion_enabled"])
+
+	products := performJSONRequest(t, router, http.MethodGet, "/api/shop/products?app_id=shop-promotion-disabled", nil, nil)
+	require.Equal(t, http.StatusOK, products.Code)
+	productsBody := decodeJSONBody(t, products)
+	require.Equal(t, false, productsBody["promotion_enabled"])
+	product := productsBody["products"].([]any)[0].(map[string]any)
+	require.Equal(t, float64(100), product["price"])
+	require.Empty(t, product["promotion_id"])
+
+	promotions := performJSONRequest(t, router, http.MethodGet, "/api/shop/promotions?app_id=shop-promotion-disabled", nil, nil)
+	require.Equal(t, http.StatusOK, promotions.Code)
+	require.Empty(t, decodeJSONBody(t, promotions)["promotions"])
+
+	quote := performJSONRequest(t, router, http.MethodPost, "/api/shop/quote", map[string]any{
+		"app_id": "shop-promotion-disabled", "product_id": "product-promotion-disabled", "promotion_code": "DISABLED20",
+	}, nil)
+	require.Equal(t, http.StatusForbidden, quote.Code)
+	require.Equal(t, shopCodePromotionDisabled, decodeJSONBody(t, quote)["code"])
+
+	channels := performJSONRequest(t, router, http.MethodPost, "/api/shop/channels", map[string]any{
+		"app_id": "shop-promotion-disabled", "product_id": "product-promotion-disabled", "quote_token": "stale-token",
+	}, nil)
+	require.Equal(t, http.StatusForbidden, channels.Code)
+	require.Equal(t, shopCodePromotionDisabled, decodeJSONBody(t, channels)["code"])
+}
+
 func TestShopPublicReadsResolveLegacyLongShopKey(t *testing.T) {
 	db := setupShopPublicBoundaryAPITestEnv(t)
 	shortKey := "demo-1234"

@@ -37,6 +37,7 @@ const (
 	shopReferrerPolicyHeader         = "Referrer-Policy"
 	shopReferrerNoReferrer           = "no-referrer"
 	shopCodeCheckoutUnavailable      = "checkout_unavailable"
+	shopCodePromotionDisabled        = "promotion_disabled"
 	shopErrorCreateOrder             = "创建订单失败"
 	shopErrorPageNotFound            = "页面不存在"
 	shopErrorQuoteFailed             = "计算商品报价失败"
@@ -131,11 +132,12 @@ type shopQuoteRequest struct {
 }
 
 type shopChannelsRequest struct {
-	AppID      string `json:"app_id"`
-	ShopKey    string `json:"shop_key"`
-	ProductID  string `json:"product_id" binding:"required"`
-	Quantity   int    `json:"quantity"`
-	QuoteToken string `json:"quote_token"`
+	AppID         string `json:"app_id"`
+	ShopKey       string `json:"shop_key"`
+	ProductID     string `json:"product_id" binding:"required"`
+	Quantity      int    `json:"quantity"`
+	PromotionCode string `json:"promotion_code"`
+	QuoteToken    string `json:"quote_token"`
 }
 
 // CreateShopOrderResponse 创建销售订单响应
@@ -302,6 +304,7 @@ type ShopPrecheckResponse struct {
 	Exists            bool `json:"exists"`
 	Active            bool `json:"active"`
 	MarketEnabled     bool `json:"market_enabled"`
+	PromotionEnabled  bool `json:"promotion_enabled"`
 	CheckoutAvailable bool `json:"checkout_available"`
 }
 
@@ -333,23 +336,46 @@ func getShopAccessibleAppByRef(shopKey, appID string) (*models.App, int, gin.H) 
 	return app, 0, nil
 }
 
+func writeShopPromotionDisabled(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"error": "优惠活动当前未启用", "code": shopCodePromotionDisabled})
+}
+
+func shopPromotionInputProvided(values ...string) bool {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func rejectDisabledShopPromotion(c *gin.Context, app *models.App, values ...string) bool {
+	if app == nil || app.PromotionEnabled || !shopPromotionInputProvided(values...) {
+		return false
+	}
+	writeShopPromotionDisabled(c)
+	return true
+}
+
 func GetShopPrecheck(c *gin.Context) {
+	writeShopSensitiveResponseHeaders(c)
 	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
 		return
 	}
-
 	c.JSON(http.StatusOK, ShopPrecheckResponse{
 		Exists:            true,
 		Active:            app.Status == "active",
 		MarketEnabled:     app.MarketEnabled,
+		PromotionEnabled:  app.PromotionEnabled,
 		CheckoutAvailable: guestCardCheckoutV1Enabled,
 	})
 }
 
 // GetShopProducts 获取销售页面商品列表
 func GetShopProducts(c *gin.Context) {
+	writeShopSensitiveResponseHeaders(c)
 	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
@@ -383,6 +409,7 @@ func GetShopProducts(c *gin.Context) {
 		"app_name":           app.Name,
 		"app_icon":           app.Icon,
 		shopResponseTotal:    len(response),
+		"promotion_enabled":  app.PromotionEnabled,
 		"checkout_available": guestCardCheckoutV1Enabled,
 	})
 }
@@ -442,6 +469,9 @@ func GetShopChannels(c *gin.Context) {
 	app, status, errBody := getShopAccessibleAppByRef(request.ShopKey, request.AppID)
 	if errBody != nil {
 		c.JSON(status, errBody)
+		return
+	}
+	if rejectDisabledShopPromotion(c, app, request.PromotionCode, request.QuoteToken) {
 		return
 	}
 
@@ -541,6 +571,9 @@ func GetShopQuote(c *gin.Context) {
 		c.JSON(status, errBody)
 		return
 	}
+	if rejectDisabledShopPromotion(c, app, request.PromotionCode) {
+		return
+	}
 	code := strings.TrimSpace(request.PromotionCode)
 	if code == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入优惠代码", "code": "promotion_code_required"})
@@ -566,6 +599,10 @@ func GetShopQuote(c *gin.Context) {
 	}
 	quote, err := shopService.QuoteGuestCheckoutWithCode(product, code, time.Now().UTC())
 	if err != nil {
+		if errors.Is(err, services.ErrShopPromotionDisabled) {
+			writeShopPromotionDisabled(c)
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠代码无效或暂不可用", "code": "promotion_quote_rejected"})
 		return
 	}
@@ -599,9 +636,14 @@ func GetShopQuote(c *gin.Context) {
 
 // GetShopPromotions 获取销售页面优惠活动
 func GetShopPromotions(c *gin.Context) {
+	writeShopSensitiveResponseHeaders(c)
 	app, status, errBody := getShopAccessibleAppByRef(c.Query("shop_key"), c.Query("app_id"))
 	if errBody != nil {
 		c.JSON(status, errBody)
+		return
+	}
+	if !app.PromotionEnabled {
+		c.JSON(http.StatusOK, gin.H{"promotions": []ShopPromotionResponse{}, shopResponseTotal: 0})
 		return
 	}
 
@@ -667,6 +709,9 @@ func CreateShopOrder(c *gin.Context) {
 		c.JSON(status, errBody)
 		return
 	}
+	if rejectDisabledShopPromotion(c, app, req.PromotionID, req.PromotionCode) {
+		return
+	}
 
 	// 验证商品
 	shopService := serviceProvider().Shop()
@@ -702,6 +747,10 @@ func CreateShopOrder(c *gin.Context) {
 	quote, err = services.QuoteGuestCheckoutForQuantity(quote, req.Quantity)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": shopErrorInvalidQuantity, "code": "invalid_quantity"})
+		return
+	}
+	if !app.PromotionEnabled && req.DisplayAmountMinor != quote.AmountMinor {
+		writeShopPromotionDisabled(c)
 		return
 	}
 	if !quote.CheckoutAvailable {
@@ -1675,6 +1724,8 @@ func newShopPaymentRequest(order *models.Order, notifyURL, returnURL string) *pa
 
 func writeShopPromotionCheckoutError(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, services.ErrShopPromotionDisabled):
+		writeShopPromotionDisabled(c)
 	case errors.Is(err, services.ErrShopPromotionUnavailable):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "优惠活动不存在或当前不可用"})
 	case errors.Is(err, services.ErrShopPromotionInvalidProductScope):
@@ -1696,6 +1747,10 @@ func writeShopPromotionCheckoutError(c *gin.Context, err error) bool {
 }
 
 func writeShopPromotionCodeError(c *gin.Context, err error) {
+	if errors.Is(err, services.ErrShopPromotionDisabled) {
+		writeShopPromotionDisabled(c)
+		return
+	}
 	statusCode := http.StatusBadRequest
 	code := "promotion_code_invalid"
 	switch {

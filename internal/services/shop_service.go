@@ -41,6 +41,7 @@ var (
 	ErrShopPromotionBuyerUsageLimit     = fmt.Errorf("shop promotion buyer usage limit reached: %w", ErrShopPromotionUsageLimit)
 	ErrShopPromotionCodeInvalid         = errors.New("shop promotion code is invalid")
 	ErrShopPromotionCodeConflict        = errors.New("shop promotion code already exists")
+	ErrShopPromotionDisabled            = errors.New("shop promotions are disabled")
 	ErrShopQuoteChanged                 = errors.New("shop checkout quote changed")
 	ErrShopProductQuantityInvalid       = errors.New("shop product quantity is invalid")
 	ErrShopAppUnavailable               = errors.New("shop application is unavailable for checkout")
@@ -114,6 +115,13 @@ func (s *ShopService) ListActiveProducts(appID string) ([]models.Product, error)
 
 // ListActivePromotions 获取当前有效优惠活动。
 func (s *ShopService) ListActivePromotions(appID string, now time.Time) ([]models.Promotion, error) {
+	enabled, err := promotionEnabledForApp(s.db, appID)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return []models.Promotion{}, nil
+	}
 	var promotions []models.Promotion
 	if err := s.db.Where("app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?)",
 		appID, models.PromotionStatusActive, now, now).
@@ -141,13 +149,38 @@ func (s *ShopService) QuoteGuestCheckoutWithCode(product *models.Product, code s
 	if code == "" {
 		return s.QuoteGuestCheckout(product, now)
 	}
-	if len([]rune(code)) > 64 {
-		return ShopGuestQuote{}, ErrShopPromotionCodeInvalid
-	}
 	if product == nil || strings.TrimSpace(product.AppID) == "" || strings.TrimSpace(product.ProductID) == "" {
 		return ShopGuestQuote{}, gorm.ErrRecordNotFound
 	}
+	enabled, err := promotionEnabledForApp(s.db, product.AppID)
+	if err != nil {
+		return ShopGuestQuote{}, err
+	}
+	if !enabled {
+		return ShopGuestQuote{}, ErrShopPromotionDisabled
+	}
+	if len([]rune(code)) > 64 {
+		return ShopGuestQuote{}, ErrShopPromotionCodeInvalid
+	}
 	return quoteGuestCheckoutWithCode(s.db, *product, code, now)
+}
+
+// promotionEnabledForApp reads the application feature gate used by public
+// promotion evaluation. Missing app rows are tolerated for service-level
+// tests and legacy callers; public handlers resolve the app before reaching
+// this layer and therefore always enforce the persisted value.
+func promotionEnabledForApp(db *gorm.DB, appID string) (bool, error) {
+	if db == nil || strings.TrimSpace(appID) == "" {
+		return true, nil
+	}
+	var app models.App
+	if err := db.Select("app_id", "promotion_enabled").Where(shopAppIDScope, appID).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true, nil
+		}
+		return false, err
+	}
+	return app.PromotionEnabled, nil
 }
 
 func quoteGuestCheckoutWithCode(db *gorm.DB, product models.Product, code string, now time.Time) (ShopGuestQuote, error) {
@@ -156,6 +189,13 @@ func quoteGuestCheckoutWithCode(db *gorm.DB, product models.Product, code string
 	}
 	if err := ValidateProductCardContract(ProductCardContractFromProduct(&product)); err != nil {
 		return ShopGuestQuote{}, err
+	}
+	enabled, err := promotionEnabledForApp(db, product.AppID)
+	if err != nil {
+		return ShopGuestQuote{}, err
+	}
+	if !enabled {
+		return ShopGuestQuote{}, ErrShopPromotionDisabled
 	}
 	var promotions []models.Promotion
 	if err := db.Where("app_id = ? AND type = ?", product.AppID, models.PromotionTypeCoupon).Find(&promotions).Error; err != nil {
@@ -233,6 +273,13 @@ func quoteGuestCheckout(db *gorm.DB, product models.Product, now time.Time) (Sho
 	quote.Amount = float64(baseMinor) / 100
 
 	var promotions []models.Promotion
+	enabled, err := promotionEnabledForApp(db, product.AppID)
+	if err != nil {
+		return ShopGuestQuote{}, err
+	}
+	if !enabled {
+		return quote, nil
+	}
 	if err := db.Where("app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?)",
 		product.AppID, models.PromotionStatusActive, now, now).
 		Find(&promotions).Error; err != nil {
@@ -542,7 +589,7 @@ func (s *ShopService) reserveProductCheckout(order *models.Order, product, reser
 }
 
 func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, product *models.Product, selectedChannel *models.PaymentChannel, expectedQuote *ShopGuestQuote) (models.Product, *models.PaymentChannel, error) {
-	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil, expectedQuote != nil && expectedQuote.PromotionID != ""); err != nil {
 		return models.Product{}, nil, err
 	}
 	var currentProduct models.Product
@@ -687,7 +734,7 @@ func (s *ShopService) reservePromotionCheckoutInTransaction(tx *gorm.DB, order *
 }
 
 func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, paymentChannels []*models.PaymentChannel) (*models.PaymentChannel, models.Product, models.Promotion, error) {
-	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil); err != nil {
+	if err := lockGuestCheckoutApp(tx, order, expectedQuote != nil, expectedQuote != nil); err != nil {
 		return nil, models.Product{}, models.Promotion{}, err
 	}
 	selectedChannel, err := s.preparePromotionCheckoutChannel(tx, order, paymentChannels, expectedQuote != nil)
@@ -723,7 +770,7 @@ func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order,
 	return selectedChannel, product, promotion, nil
 }
 
-func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error {
+func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required, requirePromotionEnabled bool) error {
 	if !required {
 		return nil
 	}
@@ -732,7 +779,7 @@ func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error
 	}
 	var app models.App
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("app_id", "status", "market_enabled", "lifecycle_state", "lifecycle_fence").
+		Select("app_id", "status", "market_enabled", "promotion_enabled", "lifecycle_state", "lifecycle_fence").
 		Where(shopAppIDScope, order.AppID).
 		First(&app).Error
 	if err != nil {
@@ -743,6 +790,9 @@ func lockGuestCheckoutApp(tx *gorm.DB, order *models.Order, required bool) error
 	}
 	if app.Status != "active" || !app.MarketEnabled || app.LifecycleState != "active" {
 		return ErrShopAppUnavailable
+	}
+	if requirePromotionEnabled && !app.PromotionEnabled {
+		return ErrShopPromotionDisabled
 	}
 	order.LifecycleFence = app.LifecycleFence
 	return nil
