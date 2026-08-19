@@ -6,7 +6,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button, TooltipButton } from '@/components/ui/button';
 import CompactDesktopRefreshButton from '@/components/CompactDesktopRefreshButton.vue';
-import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue';
 import BatchConfirmDialog from '@/components/BatchConfirmDialog.vue';
 import FilterTabs from '@/components/FilterTabs.vue';
 import { Input } from '@/components/ui/input';
@@ -14,12 +13,11 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, TooltipDropdownMenuTriggerButton } from '@/components/ui/dropdown-menu';
 import {
     CreditCard, Plus, Copy, Download, Eye,
     Clock, Zap, Lightbulb, HelpCircle, ChevronLeft, ChevronRight,
     CheckCircle2, XCircle, Timer, Trash2, Loader2, AlertTriangle,
-    Square, CheckSquare, Layers, Ban, Check, RefreshCw, Settings, MoreHorizontal
+    Square, CheckSquare, Layers, Ban, Check, RefreshCw, Settings
 } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { dialogInputClass, dialogSelectTriggerClass, dialogTextareaClass } from '@/lib/dialogFormStyles';
@@ -105,8 +103,8 @@ const statusOptions: Array<{ value: CardStatusFilter; label: string }> = [
 const { hasAppHeaderActions, hasAppFilterActions } = useTeleportTargetAvailability();
 const managementButtonClass = 'app-control-panel h-8 w-full sm:w-20 shrink-0 border-primary/30 text-xs text-primary shadow-sm hover:bg-primary/10 hover:text-primary';
 const manageActionButtonClass = 'h-8 w-full justify-start text-xs';
-const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]';
-const cardActionRailWidth = 64;
+const cardDesktopGridClass = 'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_80px] xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_88px]';
+const cardActionRailWidth = 80;
 const cardListRowsRef = ref<HTMLElement | null>(null);
 const cardDesktopGridStyle = ref<Record<string, string>>({});
 const dialogFieldLabelClass = 'block text-xs font-bold opacity-70 uppercase sm:font-medium sm:normal-case sm:opacity-100 sm:text-muted-foreground';
@@ -637,31 +635,6 @@ const saveDetailEdit = async () => {
         toast.error(getErrorMessage(err, '保存失败'));
     } finally {
         isDetailSaving.value = false;
-    }
-};
-
-const singleDeleteDialogOpen = ref(false);
-const deletingCard = ref<CardItem | null>(null);
-const deletingCardId = ref('');
-
-const confirmDeleteCard = (card: CardItem) => {
-    deletingCard.value = card;
-    singleDeleteDialogOpen.value = true;
-};
-
-const deleteCard = async (card: CardItem) => {
-    if (deletingCardId.value) return;
-    deletingCardId.value = card.id;
-    try {
-        await api.delete(`${apiBase.value}/${card.id}`);
-        toast.deleted('卡密已删除');
-        loadCards();
-    } catch (err: unknown) {
-        toast.error(getErrorMessage(err, '删除失败'));
-    } finally {
-        deletingCardId.value = '';
-        singleDeleteDialogOpen.value = false;
-        deletingCard.value = null;
     }
 };
 
@@ -1267,7 +1240,7 @@ const exportCards = async () => {
                         @click="handleCardRowClick(card)"
                         :aria-expanded="isCardMobileSummaryExpanded(card.id)"
                         :class="cn(
-                            'px-3 py-2.5 hover:bg-muted/30 transition-colors sm:px-0 sm:py-0',
+                            'group px-3 py-2.5 hover:bg-muted/30 transition-colors sm:px-0 sm:py-0',
                             isManageMode && 'cursor-pointer',
                             !isManageMode && 'max-sm:cursor-pointer',
                             isManageMode && isCardSelected(card.id) && 'bg-primary/5 border-l-4 border-l-primary first:rounded-tl-xl last:rounded-bl-xl'
@@ -1316,37 +1289,47 @@ const exportCards = async () => {
                                 {{ cardTargetLabel(card) }}
                             </div>
 
-                            <div data-testid="card-actions-cell" class="flex justify-end sm:w-full sm:justify-self-stretch sm:p-3 sm:py-[5px] max-sm:col-start-3 max-sm:row-start-1" @click.stop>
+                            <div data-testid="card-actions-cell" class="flex items-center justify-end sm:w-full sm:justify-self-stretch sm:px-2 sm:py-[5px] max-sm:col-start-3 max-sm:row-start-1" @click.stop>
                                 <Transition name="list-row-actions-fade" mode="out-in">
                                     <div
                                         v-if="isManageMode"
                                         key="manage-actions-placeholder"
-                                        class="list-row-actions-transition list-row-actions-fade h-8 w-8"
+                                        class="list-row-actions-transition list-row-actions-fade h-8 w-20"
                                         :data-testid="`card-row-actions-transition-${card.id}`"
                                         aria-hidden="true"
                                     />
                                     <div
                                         v-else
-                                        key="row-actions-menu"
-                                        class="list-row-actions-transition list-row-actions-fade"
+                                        key="row-actions-icons"
+                                        class="list-row-actions-transition list-row-actions-fade flex items-center gap-0.5"
                                         :data-testid="`card-row-actions-transition-${card.id}`"
                                     >
-                                        <DropdownMenu>
-                                            <TooltipDropdownMenuTriggerButton label="更多操作" class="h-8 w-8">
-                                                <MoreHorizontal class="w-4 h-4" />
-                                            </TooltipDropdownMenuTriggerButton>
-                                            <DropdownMenuContent align="end">
-                                                <DropdownMenuItem @click="openCardDetail(card)">
-                                                    <Eye class="w-4 h-4 mr-2" /> 查看详情
-                                                </DropdownMenuItem>
-                                                <DropdownMenuItem @click="updateSingleCardStatus(card)" :class="card.status === 'disabled' ? 'text-green-600' : 'text-destructive'">
-                                                    <Ban class="w-4 h-4 mr-2" /> {{ card.status === 'disabled' ? '启用卡密' : '禁用卡密' }}
-                                                </DropdownMenuItem>
-                                                <DropdownMenuItem v-if="card.status === 'unused'" class="text-destructive" @click="confirmDeleteCard(card)">
-                                                    <Trash2 class="w-4 h-4 mr-2" /> 删除卡密
-                                                </DropdownMenuItem>
-                                            </DropdownMenuContent>
-                                        </DropdownMenu>
+                                        <TooltipButton
+                                            data-testid="card-view-detail-button"
+                                            label="查看详情"
+                                            variant="ghost"
+                                            size="icon"
+                                            class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100"
+                                            @click="openCardDetail(card)"
+                                        >
+                                            <Eye class="h-4 w-4" />
+                                        </TooltipButton>
+                                        <TooltipButton
+                                            data-testid="card-toggle-status-button"
+                                            :label="card.status === 'disabled' ? '启用卡密' : '禁用卡密'"
+                                            variant="ghost"
+                                            size="icon"
+                                            :class="cn(
+                                                'h-8 w-8 opacity-100 transition-opacity sm:opacity-50 sm:group-hover:opacity-100',
+                                                card.status === 'disabled'
+                                                    ? 'text-muted-foreground hover:text-green-600'
+                                                    : 'text-muted-foreground hover:text-destructive',
+                                            )"
+                                            @click="updateSingleCardStatus(card)"
+                                        >
+                                            <Check v-if="card.status === 'disabled'" class="h-4 w-4" />
+                                            <Ban v-else class="h-4 w-4" />
+                                        </TooltipButton>
                                     </div>
                                 </Transition>
                             </div>
@@ -1817,16 +1800,6 @@ const exportCards = async () => {
             </DialogFooter>
         </DialogContent>
     </Dialog>
-
-    <!-- 单条卡密删除确认弹窗 -->
-    <ConfirmDeleteDialog
-        :open="singleDeleteDialogOpen"
-        :object-name="deletingCard?.code ?? ''"
-        object-label="卡密"
-        :is-processing="deletingCardId !== ''"
-        @update:open="v => singleDeleteDialogOpen = v"
-        @confirm="deletingCard && deleteCard(deletingCard)"
-    />
 
     <!-- 批量操作确认弹窗 -->
     <BatchConfirmDialog

@@ -90,14 +90,6 @@ vi.mock('@/components/ui/select', () => ({
   SelectValue: { template: '<span><slot /></span>' }
 }))
 
-vi.mock('@/components/ui/dropdown-menu', () => ({
-  DropdownMenu: { template: '<div><slot /></div>' },
-  DropdownMenuContent: { template: '<div><slot /></div>' },
-  DropdownMenuItem: { template: '<button type="button"><slot /></button>' },
-  DropdownMenuTrigger: { template: '<button type="button"><slot /></button>' },
-  TooltipDropdownMenuTriggerButton: { template: '<button type="button"><slot /></button>' }
-}))
-
 const mockedApiGet = vi.mocked(api.get)
 const mockedApiPost = vi.mocked(api.post)
 const mockedApiPut = vi.mocked(api.put)
@@ -136,10 +128,13 @@ const cards: Card[] = [
   }
 ]
 
+const mountedWrappers: Array<ReturnType<typeof mount>> = []
+
 async function mountCardList() {
   const wrapper = mount(CardList, {
     attachTo: document.body
   })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -236,6 +231,9 @@ describe('CardList', () => {
   })
 
   afterEach(() => {
+    while (mountedWrappers.length > 0) {
+      mountedWrappers.pop()?.unmount()
+    }
     document.body.innerHTML = ''
     vi.restoreAllMocks()
   })
@@ -301,8 +299,8 @@ describe('CardList', () => {
       'sm:py-0'
     ]))
     expect(rows[0]!.get('[data-testid="card-row-grid"]').classes()).toEqual(expect.arrayContaining([
-      'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_40px]',
-      'xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_40px]',
+      'sm:grid-cols-[minmax(190px,1.45fr)_minmax(110px,0.8fr)_minmax(120px,0.85fr)_minmax(150px,1fr)_80px]',
+      'xl:grid-cols-[minmax(260px,1.45fr)_minmax(150px,0.8fr)_minmax(160px,0.85fr)_minmax(200px,1fr)_88px]',
       'sm:divide-x',
       'max-sm:items-start',
       'max-sm:gap-y-2'
@@ -359,9 +357,18 @@ describe('CardList', () => {
       'max-sm:col-start-3',
       'max-sm:row-start-1',
       'sm:justify-self-stretch',
-      'sm:w-full'
+      'sm:w-full',
+      'items-center',
     ]))
     expect(rows[0]!.get('[data-testid="card-actions-cell"]').classes()).not.toContain('sm:justify-self-end')
+    expect(rows[0]!.get('[data-testid="card-view-detail-button"]').attributes('aria-label')).toBe('查看详情')
+    expect(rows[0]!.get('[data-testid="card-toggle-status-button"]').attributes('aria-label')).toBe('禁用卡密')
+    expect(rows[0]!.find('[data-testid="card-delete-button"]').exists()).toBe(false)
+    expect(
+      rows[0]!.get('[data-testid="card-view-detail-button"]').element
+        .compareDocumentPosition(rows[0]!.get('[data-testid="card-toggle-status-button"]').element)
+        & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
     await rows[0]!.trigger('click')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
@@ -391,8 +398,9 @@ describe('CardList', () => {
 
     await rows[0]!.get('[data-testid="card-actions-cell"]').trigger('click')
     expect(rows[0]!.find('[data-testid="card-mobile-summary-panel"]').exists()).toBe(false)
-    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('查看详情')
-    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('禁用卡密')
+    expect(rows[0]!.get('[data-testid="card-view-detail-button"]').attributes('aria-label')).toBe('查看详情')
+    expect(rows[0]!.get('[data-testid="card-toggle-status-button"]').attributes('aria-label')).toBe('禁用卡密')
+    expect(rows[0]!.find('[data-testid="card-delete-button"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="license-card-page"]').classes()).toEqual(expect.arrayContaining([
       'overflow-hidden',
       'p-3',
@@ -406,7 +414,6 @@ describe('CardList', () => {
       'md:px-4'
     ]))
     expect(wrapper.get('[data-testid="license-card-content"]').classes()).toContain('space-y-3')
-    expect(rows[0]!.find('[data-testid="card-actions-cell"]').text()).toContain('删除卡密')
     expect(wrapper.get('[data-testid="list-search-field"]').classes()).toEqual(expect.arrayContaining([
       'flex-1',
       'sm:min-w-[220px]'
@@ -541,7 +548,7 @@ describe('CardList', () => {
     const wrapper = await mountCardList()
 
     expect(wrapper.get('[data-testid="card-row-grid"]').attributes('style')).toContain(
-      'grid-template-columns: 472px 260px 72px 331px 64px;'
+      'grid-template-columns: 472px 260px 72px 315px 80px;'
     )
   })
 
@@ -888,11 +895,11 @@ describe('CardList', () => {
     expect(toast.disabled).toHaveBeenCalledWith('已禁用 2 张卡密')
   })
 
-  it('runs single card status actions from the row menu', async () => {
+  it('runs single card status actions from the row icon buttons', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '禁用卡密').trigger('click')
+    await wrapper.get('[data-testid="card-toggle-status-button"]').trigger('click')
     await flushPromises()
 
     expect(mockedApiPost).toHaveBeenCalledWith('/license/cards/batch', {
@@ -902,11 +909,11 @@ describe('CardList', () => {
     expect(toast.disabled).toHaveBeenCalledWith('已禁用 1 张卡密')
   })
 
-  it('opens card detail from the row menu', async () => {
+  it('opens card detail from the row icon buttons', async () => {
     setupStores('admin', 'app-1')
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="card-view-detail-button"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('卡密详情')
@@ -978,7 +985,7 @@ describe('CardList', () => {
     })
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="card-view-detail-button"]').trigger('click')
     await flushPromises()
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await flushPromises()
@@ -1034,7 +1041,7 @@ describe('CardList', () => {
     mockedApiPut.mockResolvedValueOnce({ data: {} })
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="card-view-detail-button"]').trigger('click')
     await flushPromises()
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await flushPromises()
@@ -1067,7 +1074,7 @@ describe('CardList', () => {
     mockedApiPut.mockResolvedValue({ data: {} })
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '查看详情').trigger('click')
+    await wrapper.get('[data-testid="card-view-detail-button"]').trigger('click')
     await flushPromises()
     await exactButtonByText(wrapper, '编辑').trigger('click')
     await flushPromises()
@@ -1104,33 +1111,19 @@ describe('CardList', () => {
     }))
   })
 
-  it('confirms single card deletion and disables confirm while deleting', async () => {
+  it('keeps card deletion in manage mode instead of row icon actions', async () => {
     setupStores('admin', 'app-1')
-    let resolveDelete: (value: unknown) => void = () => undefined
-    mockedApiDelete.mockImplementationOnce(() => new Promise(resolve => {
-      resolveDelete = resolve
-    }))
     const wrapper = await mountCardList()
 
-    await buttonByText(wrapper, '删除卡密').trigger('click')
+    expect(wrapper.find('[data-testid="card-delete-button"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="card-view-detail-button"]').length).toBeGreaterThan(0)
+    expect(wrapper.findAll('[data-testid="card-toggle-status-button"]').length).toBeGreaterThan(0)
+
+    await buttonByText(wrapper, '管理').trigger('click')
     await flushPromises()
 
-    expect(mockedApiDelete).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('确定要对 HEXLM-AAAA-BBBB-CCCC 卡密执行删除操作')
-    expect(wrapper.text()).toContain('删除后将无法恢复')
-    expect(wrapper.get('[data-testid="confirm-delete-dialog"]').classes()).toContain('sm:p-6')
-
-    const confirmButton = exactButtonByText(wrapper, '确认删除')
-    await confirmButton.trigger('click')
-    await flushPromises()
-
-    expect(mockedApiDelete).toHaveBeenCalledWith('/license/cards/card-1')
-    expect(confirmButton.attributes('disabled')).toBeDefined()
-
-    resolveDelete({ data: {} })
-    await flushPromises()
-
-    expect(toast.deleted).toHaveBeenCalledWith('卡密已删除')
+    expect(manageActionButtonByText('删除').textContent?.trim()).toBe('删除')
+    expect(wrapper.find('[data-testid="card-delete-button"]').exists()).toBe(false)
   })
 
   it('exports cards through backend export endpoint', async () => {
