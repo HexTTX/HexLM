@@ -538,7 +538,7 @@ onMounted(() => {
                     </div>
                     <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
                         <div v-if="viewingRecord.time_value" data-testid="activation-log-detail-time-change" class="flex min-w-0 items-baseline justify-between gap-3 sm:col-span-2"><span class="shrink-0 text-xs text-muted-foreground">时长变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.time_value }} 分钟 ({{ viewingRecord.before_time }} -> {{ viewingRecord.after_time }})</span></div>
-                        <div v-if="viewingRecord.points_value" class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">点数变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} -> {{ viewingRecord.after_points }})</span></div>
+                        <div v-if="viewingRecord.points_value" data-testid="activation-log-detail-points-change" class="flex min-w-0 items-baseline justify-between gap-4 sm:col-span-2"><span class="shrink-0 text-xs text-muted-foreground">点数变化</span><span class="min-w-0 truncate text-right tabular-nums">+{{ viewingRecord.points_value }} ({{ viewingRecord.before_points }} -> {{ viewingRecord.after_points }})</span></div>
                     </div>
                 </div>
             </div>

@@ -429,6 +429,17 @@ describe('ActivationLog', () => {
     expect(desktopDetail.classes()).toEqual(expect.arrayContaining(['hidden', 'sm:block']))
     expect(desktopDetail.text()).toContain('时长变化')
     expect(wrapper.get('[data-testid="activation-log-detail-time-change"]').classes()).toContain('sm:col-span-2')
+
+    await recordRow(wrapper, 'CARD-002').find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('点数变化')
+    const pointsChange = wrapper.get('[data-testid="activation-log-detail-points-change"]')
+    expect(pointsChange.classes()).toEqual(expect.arrayContaining([
+      'sm:col-span-2',
+      'justify-between',
+    ]))
+    expect(pointsChange.get('span:last-child').classes()).toContain('text-right')
   })
 
   it('exports records as csv', async () => {
