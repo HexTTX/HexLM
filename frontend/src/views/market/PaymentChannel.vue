@@ -454,13 +454,43 @@ const showHelp = () => {
             <Card v-if="isDesktopListViewport" class="app-content-panel hidden border-muted shadow-none sm:block">
                 <CardContent class="p-0">
                     <div class="divide-y">
-                        <div v-for="channel in channels" :key="channel.id" data-testid="payment-channel-desktop-row" class="hidden items-center sm:grid sm:grid-cols-[minmax(0,1.5fr)_90px_120px_90px_76px_112px] sm:py-0">
+                        <div v-for="channel in channels" :key="channel.id" data-testid="payment-channel-desktop-row" class="group hidden items-center sm:grid sm:grid-cols-[minmax(0,1.5fr)_90px_120px_90px_76px_112px] sm:py-0">
                             <div class="min-w-0 px-3 py-2"><div class="flex min-w-0 items-center gap-2"><component :is="iconComponents[channel.icon] || CreditCard" :class="cn('h-4 w-4 shrink-0', iconColors[channel.icon]?.text || 'text-muted-foreground')" /><p class="truncate text-sm font-semibold text-foreground">{{ channel.name }}</p></div><p class="mt-0.5 truncate text-[10px] text-muted-foreground">手续费 {{ channel.fee_rate }}% · 单笔 {{ formatLimit(channel.min_amount) }}-{{ formatLimit(channel.max_amount) }}</p></div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ channel.stats?.today_count || 0 }}</p><p class="text-[10px] text-muted-foreground">今日笔数</p></div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ formatMoney(channel.stats?.today_amount || 0) }}</p><p class="text-[10px] text-muted-foreground">今日金额</p></div>
                             <div class="min-w-0 border-l border-border/60 px-2 py-2 text-center"><p class="truncate text-sm font-semibold text-foreground">{{ channel.stats?.success_rate || 0 }}%</p><p class="text-[10px] text-muted-foreground">成功率</p></div>
                             <div class="flex min-w-0 items-center justify-center border-l border-border/60 py-2"><Badge :class="cn('h-5 shrink-0 text-[10px]', statusConfig[channel.status]?.bg, statusConfig[channel.status]?.color)">{{ statusConfig[channel.status]?.label || channel.status }}</Badge></div>
-                            <div class="flex min-w-0 items-center justify-end gap-1 border-l border-border px-2 py-2"><TooltipButton label="测试渠道" variant="ghost" size="icon" class="h-8 w-8" @click="testChannel(channel)" :disabled="!channel.enabled || isTestingChannel(channel.id)"><TestTube2 class="h-3.5 w-3.5" /></TooltipButton><TooltipButton label="渠道配置" variant="ghost" size="icon" class="h-8 w-8" @click="channel.id && router.push(`/market/payment/edit/${channel.id}`)" :disabled="!channel.enabled"><Settings class="h-3.5 w-3.5" /></TooltipButton><TooltipButton label="删除渠道" variant="ghost" size="icon" class="h-8 w-8 text-destructive" @click="openDeleteDialog(channel)"><Trash2 class="h-3.5 w-3.5" /></TooltipButton></div>
+                            <div data-testid="payment-channel-desktop-actions" class="flex min-w-0 items-center justify-end gap-0.5 border-l border-border px-2 py-2">
+                                <TooltipButton
+                                    label="测试渠道"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100"
+                                    :disabled="!channel.enabled || isTestingChannel(channel.id)"
+                                    @click="testChannel(channel)"
+                                >
+                                    <TestTube2 class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    label="渠道配置"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-foreground sm:opacity-50 sm:group-hover:opacity-100"
+                                    :disabled="!channel.enabled"
+                                    @click="channel.id && router.push(`/market/payment/edit/${channel.id}`)"
+                                >
+                                    <Settings class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                                <TooltipButton
+                                    label="删除渠道"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-8 w-8 opacity-100 text-muted-foreground transition-opacity hover:text-destructive sm:opacity-50 sm:group-hover:opacity-100"
+                                    @click="openDeleteDialog(channel)"
+                                >
+                                    <Trash2 class="h-3.5 w-3.5" />
+                                </TooltipButton>
+                            </div>
                         </div>
                     </div>
                 </CardContent>

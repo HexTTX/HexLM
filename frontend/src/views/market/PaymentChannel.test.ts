@@ -242,6 +242,25 @@ describe('PaymentChannel', () => {
     expect(wrapper.find('[data-testid="payment-channel-desktop-row"]').exists()).toBe(false)
   })
 
+  it('keeps desktop row action icons muted until the row is hovered', async () => {
+    setupCurrentApp()
+    const wrapper = await mountPaymentChannel()
+
+    const desktopRow = wrapper.get('[data-testid="payment-channel-desktop-row"]')
+    expect(desktopRow.classes()).toContain('group')
+    const actionButtons = desktopRow.get('[data-testid="payment-channel-desktop-actions"]').findAll('button')
+    expect(actionButtons).toHaveLength(3)
+    for (const button of actionButtons) {
+      expect(button.classes()).toEqual(expect.arrayContaining([
+        'text-muted-foreground',
+        'sm:opacity-50',
+        'sm:group-hover:opacity-100',
+      ]))
+      expect(button.classes()).not.toContain('text-destructive')
+    }
+    expect(actionButtons[2]!.classes()).toContain('hover:text-destructive')
+  })
+
   it('places an icon-only add action after the app selector on mobile', async () => {
     setListViewport(false)
     setupCurrentApp()
