@@ -603,94 +603,27 @@ func CreateCard(c *gin.Context) {
 		return
 	}
 
-	// 检查卡密码是否已存在
 	cardService := serviceProvider().AdminCard()
-	exists, err := cardService.CardCodeExists(req.Code)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "检查卡密失败"})
-		return
-	}
-	if exists {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "卡密已存在，请重新生成"})
-		return
-	}
-
-	// 确定时间和点数值
-	timeValue := req.TimeValue
-	pointsValue := req.PointsValue
-	if cardType, ok := models.CardTypes[req.Type]; ok {
-		if timeValue == 0 {
-			timeValue = cardType.Time
-		}
-		if pointsValue == 0 {
-			pointsValue = cardType.Points
-		}
-	}
-	timeValue, pointsValue, err = services.NormalizeProductEntitlements(req.Type, req.IsPermanent, req.IsUnlimitedPoints, timeValue, pointsValue)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 确定用途类型，默认为登录卡
-	usageType := req.UsageType
-	if usageType == "" {
-		usageType = models.CardUsageLogin
-	} else if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
-		return
-	}
-	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
-		CardType:          req.Type,
-		UsageType:         usageType,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
-		UnbindQuota:       req.UnbindQuota,
-	})
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	timeValue = cardContract.TimeValue
-	pointsValue = cardContract.PointsValue
-	usageType = cardContract.UsageType
-
-	// 解析过期时间
-	var expiresAt *time.Time
-	if req.ExpiresAt != "" {
-		t, err := time.Parse("2006-01-02", req.ExpiresAt)
-		if err == nil {
-			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-			expiresAt = &t
-		}
-	}
-
-	card := models.Card{
+	card, err := cardService.CreateAdminCard(services.AdminCardCreateInput{
 		AppID:             req.AppID,
 		Code:              req.Code,
 		Type:              req.Type,
-		UsageType:         usageType,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
-		IsPermanent:       cardContract.IsPermanent,
-		IsUnlimitedPoints: cardContract.IsUnlimitedPoints,
-		UnbindQuota:       cardContract.UnbindQuota,
-		Status:            models.CardStatusUnused,
-		ExpiresAt:         expiresAt,
-		BatchNo:           "M" + time.Now().Format("20060102150405"), // M = Manual
-	}
-
-	if err := cardService.CreateCard(&card); err != nil {
-		if errors.Is(err, services.ErrInvalidCardUsageContract) || errors.Is(err, services.ErrInvalidProductCardContract) || errors.Is(err, services.ErrEntitlementKindsConflict) {
+		UsageType:         req.UsageType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		UnbindQuota:       req.UnbindQuota,
+		ExpiresAt:         req.ExpiresAt,
+	})
+	if err != nil {
+		if errors.Is(err, services.ErrAdminCardCreateCodeExists) || services.IsAdminCardCreateValidationError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 		kit.Logger.Error("创建卡密失败",
-			zap.String("card_code", card.Code),
-			zap.String("app_id", card.AppID),
-			zap.String("card_type", card.Type),
+			zap.String("app_id", req.AppID),
+			zap.String("card_type", req.Type),
 			zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建卡密失败，请稍后再试"})
 		return

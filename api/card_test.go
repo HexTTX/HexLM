@@ -219,6 +219,33 @@ func TestCreateCardAPISupportComboPermanentEntitlement(t *testing.T) {
 	require.Zero(t, cards[1].PointsValue)
 }
 
+func TestCreateCardAPIRejectsInvalidExpiryAndDuplicateCode(t *testing.T) {
+	db := setupCardAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-card-validation", UserID: "owner-card", Name: "Validation App"}).Error)
+	require.NoError(t, db.Create(&models.Card{
+		AppID: "app-card-validation", Code: "EXISTING-CARD", Type: "month", Status: models.CardStatusUnused,
+	}).Error)
+
+	duplicate := invokeJSONHandler(t, CreateCard, http.MethodPost, "/api/v1/license/cards", map[string]any{
+		"app_id": "app-card-validation",
+		"code":   "EXISTING-CARD",
+		"type":   "month",
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusBadRequest, duplicate.Code)
+
+	invalidExpiry := invokeJSONHandler(t, CreateCard, http.MethodPost, "/api/v1/license/cards", map[string]any{
+		"app_id":     "app-card-validation",
+		"code":       "INVALID-EXPIRY",
+		"type":       "month",
+		"expires_at": "2026-02-30",
+	}, withCardAPIUser("owner-card"))
+	require.Equal(t, http.StatusBadRequest, invalidExpiry.Code)
+
+	var count int64
+	require.NoError(t, db.Model(&models.Card{}).Count(&count).Error)
+	require.Equal(t, int64(1), count)
+}
+
 func TestShopCardsAreMaskedUntilExplicitlyRevealedAndAudited(t *testing.T) {
 	db := setupCardAPITestEnv(t)
 	require.NoError(t, db.AutoMigrate(&models.Order{}, &models.OrderFulfillment{}))

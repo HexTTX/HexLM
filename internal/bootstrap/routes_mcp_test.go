@@ -188,7 +188,7 @@ func TestMCPRouteToolCatalogRespectsRoleAndPermission(t *testing.T) {
 		{
 			name:     "admin operations",
 			issue:    issueMCPRouteOperationsToken,
-			includes: []string{"dashboard_stats", "create_card_batch", "grant_trial", "reconcile_payment"},
+			includes: []string{"dashboard_stats", "create_card", "create_card_batch", "grant_trial", "reconcile_payment"},
 			excludes: []string{"agent_dashboard_stats", "create_supply_order"},
 		},
 		{
@@ -204,8 +204,8 @@ func TestMCPRouteToolCatalogRespectsRoleAndPermission(t *testing.T) {
 			issue: func(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
 				return issueMCPRouteAgentToken(t, db, models.MCPTokenPermissionOperations)
 			},
-			includes: []string{"agent_dashboard_stats", "create_card", "batch_create_cards", "create_supply_order"},
-			excludes: []string{"create_card_batch", "grant_trial", "reconcile_payment"},
+			includes: []string{"agent_dashboard_stats", "batch_create_cards", "create_supply_order"},
+			excludes: []string{"create_card", "create_card_batch", "grant_trial", "reconcile_payment"},
 		},
 	}
 
