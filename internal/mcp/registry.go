@@ -240,7 +240,7 @@ var toolRegistry = []ToolDefinition{
 	listUsersTool(),
 	getUserTool(),
 	searchUsersTool(),
-	readTool("list_cards", "列出卡密", ToolRoleBoth, ToolScopeRoleScoped),
+	listCardsTool(),
 	readTool("query_card", "查询卡密状态", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("card_stats", "获取卡密统计", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("list_supply_orders", "列出供货订单", ToolRoleBoth, ToolScopeRoleScoped),
@@ -384,6 +384,30 @@ func searchUsersTool() ToolDefinition {
 			},
 		},
 		Handler:  searchUsersHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func listCardsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "list_cards",
+		Description: "列出卡密",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"app_id"},
+			"properties": map[string]any{
+				"app_id":    map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"status":    map[string]any{"type": "string", "enum": []string{"all", models.CardStatusUnused, models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired, models.CardStatusDisabled}},
+				"type":      map[string]any{"type": "string", "maxLength": 32},
+				"batch_no":  map[string]any{"type": "string", "maxLength": 32},
+				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  listCardsHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,
