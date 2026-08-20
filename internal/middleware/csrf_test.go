@@ -157,6 +157,7 @@ func TestCSRFMiddlewareAllowsExplicitPublicPostRoutesWithoutToken(t *testing.T) 
 	}{
 		{name: "login", path: "/auth/login", pattern: "/auth/login"},
 		{name: "register", path: "/auth/register", pattern: "/auth/register"},
+		{name: "MCP", path: "/mcp", pattern: "/mcp"},
 		{name: "shop order", path: "/api/shop/orders", pattern: "/api/shop/orders"},
 		{name: "shop access", path: "/api/shop/orders/ORD-123/access", pattern: "/api/shop/orders/:order_no/access"},
 		{name: "shop recovery", path: "/api/shop/orders/ORD-123/recover", pattern: "/api/shop/orders/:order_no/recover"},

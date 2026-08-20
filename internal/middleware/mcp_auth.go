@@ -1,0 +1,87 @@
+package middleware
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"hexlm/internal/mcp"
+	"hexlm/internal/services"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+const mcpPrincipalContextKey = "mcp_principal"
+
+// MCPAuthMiddleware accepts only HexLM MCP bearer tokens. It rechecks the
+// credential and account state against the database for every request.
+func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
+	authenticationService := services.NewMCPAuthenticationService(db...)
+
+	return func(c *gin.Context) {
+		secret, ok := mcpBearerSecret(c.Request.Header.Values("Authorization"))
+		if !ok {
+			writeMCPUnauthorized(c)
+			return
+		}
+
+		token, user, err := authenticationService.Authenticate(secret, time.Now())
+		if err != nil {
+			if errors.Is(err, services.ErrMCPTokenInvalidSecret) || errors.Is(err, services.ErrMCPTokenInactive) {
+				writeMCPUnauthorized(c)
+				return
+			}
+			if errors.Is(err, services.ErrMCPAccountNotEligible) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "当前账户无权使用 MCP"})
+				c.Abort()
+				return
+			}
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "MCP 服务暂不可用"})
+			c.Abort()
+			return
+		}
+
+		principal := mcp.Principal{
+			TokenID:         token.TokenID,
+			TokenPrefix:     token.Prefix,
+			UserID:          user.UserID,
+			Username:        user.Username,
+			Role:            user.Role,
+			PermissionLevel: token.PermissionLevel,
+		}
+		c.Set(mcpPrincipalContextKey, principal)
+		c.Request = c.Request.WithContext(mcp.WithPrincipal(c.Request.Context(), principal))
+		c.Next()
+	}
+}
+
+// MCPPrincipalFromContext returns the MCP identity established by
+// MCPAuthMiddleware for Gin handlers that need it.
+func MCPPrincipalFromContext(c *gin.Context) (mcp.Principal, bool) {
+	principal, ok := c.Get(mcpPrincipalContextKey)
+	value, isPrincipal := principal.(mcp.Principal)
+	return value, ok && isPrincipal
+}
+
+func mcpBearerSecret(authorizationValues []string) (string, bool) {
+	if len(authorizationValues) != 1 {
+		return "", false
+	}
+
+	scheme, secret, found := strings.Cut(authorizationValues[0], " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") || secret == "" || secret != strings.TrimSpace(secret) {
+		return "", false
+	}
+	if !strings.HasPrefix(secret, services.MCPTokenSecretPrefix) {
+		return "", false
+	}
+	return secret, true
+}
+
+func writeMCPUnauthorized(c *gin.Context) {
+	c.Header("WWW-Authenticate", "Bearer")
+	c.JSON(http.StatusUnauthorized, gin.H{"error": "MCP Token 无效或已失效"})
+	c.Abort()
+}

@@ -139,6 +139,7 @@ func isCSRFExemptPostRoute(c *gin.Context) bool {
 	switch c.FullPath() {
 	case "/auth/login",
 		"/auth/register",
+		"/mcp",
 		"/api/shop/orders",
 		"/api/shop/orders/:order_no/access",
 		"/api/shop/orders/:order_no/recover",
