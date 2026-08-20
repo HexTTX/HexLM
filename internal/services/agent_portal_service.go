@@ -157,9 +157,8 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 	stats.CompletedOrders = orderStats.CompletedOrders
 
 	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	if err := s.db.Model(&models.SupplyOrder{}).
-		Where("user_id = ? AND agent_id = ? AND status = ? AND created_at >= ?",
-			agent.UserID, agent.AgentID, models.SupplyOrderStatusCompleted, firstOfMonth).
+	if err := s.dashboardOrderQuery(agent, appIDs).
+		Where("status = ? AND created_at >= ?", models.SupplyOrderStatusCompleted, firstOfMonth).
 		Select("COALESCE(SUM(total_price), 0)").
 		Scan(&stats.MonthSales).Error; err != nil {
 		return AgentPortalDashboardStats{}, fmt.Errorf("sum agent monthly sales: %w", err)
@@ -178,7 +177,7 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 		}
 	}
 
-	if err := s.db.Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID).
+	if err := s.dashboardOrderQuery(agent, appIDs).
 		Order("created_at DESC").
 		Limit(5).
 		Find(&stats.RecentOrders).Error; err != nil {
@@ -256,8 +255,8 @@ func (s *AgentPortalService) countOnlineSessionsByApp(appIDs []string, agentID s
 func (s *AgentPortalService) dashboardOrderQuery(agent *models.Agent, appIDs []string) *gorm.DB {
 	query := s.db.Model(&models.SupplyOrder{}).
 		Where("user_id = ? AND agent_id = ?", agent.UserID, agent.AgentID)
-	if len(appIDs) > 0 {
-		query = query.Where("app_id IN ?", appIDs)
+	if len(appIDs) == 0 {
+		return query.Where("1 = 0")
 	}
-	return query
+	return query.Where("app_id IN ?", appIDs)
 }

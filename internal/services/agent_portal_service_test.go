@@ -148,6 +148,7 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 		{OrderNo: "SUP-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-2", ProductName: "C", Status: models.SupplyOrderStatusCompleted, TotalPrice: 20, CreatedAt: now.Add(-3 * time.Hour)},
 		{OrderNo: "SUP-4", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "D", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999, CreatedAt: lastMonth},
 		{OrderNo: "SUP-5", UserID: "owner-1", AgentID: "agent-2", AppID: "app-1", ProductName: "E", Status: models.SupplyOrderStatusCompleted, TotalPrice: 500, CreatedAt: now},
+		{OrderNo: "SUP-6", UserID: "owner-1", AgentID: "agent-1", AppID: "app-3", ProductName: "F", Status: models.SupplyOrderStatusCompleted, TotalPrice: 777, CreatedAt: now},
 	}
 	for _, order := range orders {
 		require.NoError(t, db.Create(&order).Error)
@@ -171,6 +172,29 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, int64(2), stats.CardCount)
 	require.Len(t, stats.RecentOrders, 4)
 	require.Equal(t, "SUP-1", stats.RecentOrders[0].OrderNo)
+}
+
+func TestAgentPortalServiceGetDashboardStatsReturnsEmptyForNoAuthorizedApps(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
+
+	require.NoError(t, db.Create(&models.SupplyOrder{
+		OrderNo: "SUP-NO-ACCESS", UserID: agent.UserID, AgentID: agent.AgentID, AppID: "app-unassigned",
+		ProductName: "Unassigned", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now,
+	}).Error)
+
+	stats, err := service.GetDashboardStats(agent, nil, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, stats.AppCount)
+	require.Zero(t, stats.TotalOrders)
+	require.Zero(t, stats.PendingOrders)
+	require.Zero(t, stats.CompletedOrders)
+	require.Zero(t, stats.MonthSales)
+	require.Zero(t, stats.UserCount)
+	require.Zero(t, stats.CardCount)
+	require.Empty(t, stats.RecentOrders)
 }
 
 func ptrTime(t time.Time) *time.Time {
