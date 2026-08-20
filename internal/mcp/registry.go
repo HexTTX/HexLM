@@ -260,7 +260,7 @@ var toolRegistry = []ToolDefinition{
 	createUserTool(),
 	batchCreateUsersTool(),
 	grantTrialTool(),
-	writeTool("update_user", "更新授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update"),
+	updateUserTool(),
 	writeTool("delete_user", "删除授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.delete"),
 	writeTool("unbind_device", "解绑授权设备", ToolRoleAgent, ToolScopeAgentApp, "agent.user.unbind"),
 	writeTool("reset_password", "重置授权用户密码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.reset_password"),
