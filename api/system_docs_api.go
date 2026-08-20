@@ -77,6 +77,58 @@ func docsEndpoint(method, path, name, desc string, auth bool, params []gin.H, re
 	return endpoint
 }
 
+func docsMCPTokenEndpoint(method, path, name, desc string, auth bool, params []gin.H, response string) gin.H {
+	endpoint := docsEndpoint(method, path, name, desc, auth, params, response)
+	schema, _ := endpoint["response_schema"].([]gin.H)
+	applyMCPTokenResponseDocumentation(schema)
+	endpoint["response_schema"] = schema
+	return endpoint
+}
+
+func applyMCPTokenResponseDocumentation(fields []gin.H) {
+	descriptions := map[string]string{
+		"token":            "创建成功时一次性返回的 MCP Token 明文",
+		"metadata":         "MCP Token 安全元数据",
+		"id":               "MCP Token 标识",
+		"owner_user_id":    "Token 所属账户标识",
+		"name":             "Token 名称",
+		"prefix":           "可安全展示的 Token 前缀",
+		"permission_level": "Token 权限级别",
+		"expires_at":       "Token 到期时间",
+		"revoked_at":       "Token 撤销时间",
+		"last_used_at":     "Token 最近使用时间",
+		"created_at":       "Token 创建时间",
+		"total":            "Token 总数",
+		"items":            "MCP Token 列表",
+	}
+	helps := map[string]string{
+		"token":            "只在创建成功响应中出现一次；客户端必须立即安全保存，后续接口不会再次返回。",
+		"metadata":         "用于后续展示和管理，不包含 Token 明文或哈希。",
+		"id":               "用于撤销指定的 MCP Token。",
+		"owner_user_id":    "表示该 Token 归属的后台账户。",
+		"name":             "用于在账户安全页区分不同的自动化集成。",
+		"prefix":           "仅供人工识别 Token，不能用于认证。",
+		"permission_level": "read_only 只允许读取，operations 允许本提案开放的低风险操作。",
+		"expires_at":       "到达该时间后 Token 会立即失效。",
+		"revoked_at":       "非空表示 Token 已永久撤销，无法恢复。",
+		"last_used_at":     "Token 尚未使用时为 null。",
+		"created_at":       "用于审计 Token 的创建时间。",
+		"total":            "当前账户下返回的 MCP Token 数量。",
+		"items":            "仅含可安全展示的 Token 元数据，包含已撤销记录。",
+	}
+
+	for _, field := range fields {
+		name, _ := field["name"].(string)
+		if description, ok := descriptions[name]; ok {
+			field["desc"] = description
+			field["help"] = helps[name]
+		}
+		if children, ok := field["fields"].([]gin.H); ok {
+			applyMCPTokenResponseDocumentation(children)
+		}
+	}
+}
+
 type endpointWorkflowLink struct {
 	Path  string `json:"path"`
 	Name  string `json:"name"`
@@ -3211,6 +3263,15 @@ func BuildApiDocs() gin.H {
 					),
 				}),
 				endpoint("GET", "/api/v1/system/accounts/:id", "获取后台账户详情", "根据账户 ID 返回账户管理抽屉使用的账户详情", true, mergeParams(adminAuthHeader, idPathParam), `{"id":"admin","username":"admin","display_name":"系统管理员","email":"admin@hexlm.local","role":"super_admin","status":"enabled","email_state":"verified","active_sessions":1,"created_at":"2026-07-01T10:18:00Z","last_login_at":"2026-07-05T01:48:00Z","last_changed_at":"2026-07-04T23:16:00Z","two_factor_enabled":false,"password_state":"正常","failed_login_count":0,"locked_reason":"无","last_success_login":"2026-07-05 01:48","last_failed_login":"无","note":"","force_password_change":false,"last_login_ip":"127.0.0.1","last_failed_login_ip":"","locked_at":null,"password_changed_at":"2026-07-01T10:18:00Z","avatar":{"seed":"admin","color":"#2563eb","initials":"A"}}`),
+				docsMCPTokenEndpoint("GET", "/api/v1/system/accounts/:id/mcp-tokens", "获取账户 MCP Token", "仅 super-admin 可读取账户的 MCP Token 安全元数据；响应不会包含 Token 明文或哈希", true, mergeParams(adminAuthHeader, idPathParam), `{"total":1,"items":[{"id":"mcp_token_001","owner_user_id":"admin","name":"生产自动化","prefix":"hlm_mcp_a1b2","permission_level":"operations","expires_at":"2026-11-18T00:00:00Z","revoked_at":null,"last_used_at":"2026-08-20T01:30:00Z","created_at":"2026-08-20T01:00:00Z"}]}`),
+				docsMCPTokenEndpoint("POST", "/api/v1/system/accounts/:id/mcp-tokens", "创建账户 MCP Token", "仅 super-admin 可创建账户 MCP Token。Token 明文仅在本次成功响应中返回一次，之后只能读取安全元数据", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "name", "type": "string", "required": true, "desc": "Token 名称，最多 80 个字符"},
+					{"name": "permission_level", "type": "string", "required": true, "desc": "权限级别，支持 read_only 或 operations"},
+					{"name": "expires_at", "type": "string", "required": true, "desc": "到期时间，必须晚于当前时间，RFC 3339 格式"},
+				}), `{"token":"hlm_mcp_example_not_real","metadata":{"id":"mcp_token_001","owner_user_id":"admin","name":"生产自动化","prefix":"hlm_mcp_a1b2","permission_level":"operations","expires_at":"2026-11-18T00:00:00Z","revoked_at":null,"last_used_at":null,"created_at":"2026-08-20T01:00:00Z"}}`),
+				docsMCPTokenEndpoint("DELETE", "/api/v1/system/accounts/:id/mcp-tokens/:token_id", "撤销账户 MCP Token", "仅 super-admin 可不可逆撤销指定账户的 MCP Token；响应不会包含 Token 明文或哈希", true, mergeParams(adminAuthHeader, idPathParam, []gin.H{
+					{"name": "token_id", "type": "path", "required": true, "desc": "MCP Token ID"},
+				}), `{"id":"mcp_token_001","owner_user_id":"admin","name":"生产自动化","prefix":"hlm_mcp_a1b2","permission_level":"operations","expires_at":"2026-11-18T00:00:00Z","revoked_at":"2026-08-20T02:00:00Z","last_used_at":"2026-08-20T01:30:00Z","created_at":"2026-08-20T01:00:00Z"}`),
 				endpoint("POST", "/api/v1/system/accounts", "创建后台账户", "仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志", true, mergeParams(adminAuthHeader, []gin.H{
 					{"name": "username", "type": "string", "required": true, "desc": "登录用户名"},
 					{"name": "password", "type": "string", "required": true, "desc": "初始密码，需满足账户密码规则"},

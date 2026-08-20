@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func setupSystemAccountAPITestEnv(t *testing.T) *gorm.DB {
 	oldDB := core.DB
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Session{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Session{}, &models.OperationLog{}, &models.MCPToken{}))
 	core.DB = db
 
 	t.Cleanup(func() {
@@ -117,6 +118,64 @@ func TestSystemAccountAPICreateGetUpdateAndDelete(t *testing.T) {
 	require.Equal(t, int64(3), logCount)
 }
 
+func TestSystemAccountMCPTokenAPIOnlyReturnsPlaintextOnCreation(t *testing.T) {
+	db := setupSystemAccountAPITestEnv(t)
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-root", Username: "root", PasswordHash: "hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled},
+		{UserID: "mcp-account", Username: "mcp", PasswordHash: "hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
+	}).Error)
+
+	createResp := invokeJSONHandler(t, CreateSystemAccountMCPToken, http.MethodPost, "/api/v1/system/accounts/mcp-account/mcp-tokens", map[string]any{
+		"name":             "Production assistant",
+		"permission_level": models.MCPTokenPermissionReadOnly,
+		"expires_at":       time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
+	}, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "mcp-account"}))
+	require.Equal(t, http.StatusOK, createResp.Code)
+	created := decodeJSONBody(t, createResp)
+	plaintext := created["token"].(string)
+	require.True(t, strings.HasPrefix(plaintext, "hlm_mcp_"))
+	metadata := created["metadata"].(map[string]any)
+	tokenID := metadata["id"].(string)
+	require.Equal(t, "mcp-account", metadata["owner_user_id"])
+	require.Equal(t, "Production assistant", metadata["name"])
+	require.Equal(t, models.MCPTokenPermissionReadOnly, metadata["permission_level"])
+	require.NotContains(t, createResp.Body.String(), "token_hash")
+
+	var stored models.MCPToken
+	require.NoError(t, db.Where("token_id = ?", tokenID).First(&stored).Error)
+	require.NotEqual(t, plaintext, stored.TokenHash)
+
+	listResp := invokeJSONHandler(t, GetSystemAccountMCPTokens, http.MethodGet, "/api/v1/system/accounts/mcp-account/mcp-tokens", nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "mcp-account"}))
+	require.Equal(t, http.StatusOK, listResp.Code)
+	listed := decodeJSONBody(t, listResp)
+	require.Equal(t, float64(1), listed["total"])
+	items := listed["items"].([]any)
+	require.Len(t, items, 1)
+	item := items[0].(map[string]any)
+	require.Equal(t, tokenID, item["id"])
+	require.Equal(t, metadata["prefix"], item["prefix"])
+	require.NotContains(t, listResp.Body.String(), plaintext)
+	require.NotContains(t, listResp.Body.String(), stored.TokenHash)
+	require.NotContains(t, listResp.Body.String(), "token_hash")
+
+	revokeResp := invokeJSONHandler(t, RevokeSystemAccountMCPToken, http.MethodDelete, "/api/v1/system/accounts/mcp-account/mcp-tokens/"+tokenID, nil, withSystemWebhookAPIUser("admin-root", gin.Param{Key: "id", Value: "mcp-account"}, gin.Param{Key: "token_id", Value: tokenID}))
+	require.Equal(t, http.StatusOK, revokeResp.Code)
+	revoked := decodeJSONBody(t, revokeResp)
+	require.Equal(t, tokenID, revoked["id"])
+	require.NotNil(t, revoked["revoked_at"])
+	require.NotContains(t, revokeResp.Body.String(), plaintext)
+	require.NotContains(t, revokeResp.Body.String(), stored.TokenHash)
+
+	var logs []models.OperationLog
+	require.NoError(t, db.Where("module = ? AND target_id = ?", "account", "mcp-account").Order("created_at ASC").Find(&logs).Error)
+	require.Len(t, logs, 3)
+	require.ElementsMatch(t, []string{"mcp_token_create", "mcp_token_view", "mcp_token_revoke"}, []string{logs[0].Action, logs[1].Action, logs[2].Action})
+	for _, log := range logs {
+		require.NotContains(t, log.Detail, plaintext)
+		require.NotContains(t, log.Detail, stored.TokenHash)
+	}
+}
+
 func TestSystemAccountAPIRejectsNonSuperAdminWriteOperations(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -200,6 +259,30 @@ func TestSystemAccountAPIRejectsNonSuperAdminWriteOperations(t *testing.T) {
 			path:    "/api/v1/system/accounts/account-target/sessions/session-target/revoke",
 			params:  []gin.Param{{Key: "id", Value: "account-target"}, {Key: "session_id", Value: "session-target"}},
 		},
+		{
+			name:    "list MCP tokens",
+			handler: GetSystemAccountMCPTokens,
+			method:  http.MethodGet,
+			path:    "/api/v1/system/accounts/account-target/mcp-tokens",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "create MCP token",
+			handler: CreateSystemAccountMCPToken,
+			method:  http.MethodPost,
+			path:    "/api/v1/system/accounts/account-target/mcp-tokens",
+			body: map[string]any{
+				"name": "Forbidden MCP token", "permission_level": models.MCPTokenPermissionReadOnly, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+			},
+			params: []gin.Param{{Key: "id", Value: "account-target"}},
+		},
+		{
+			name:    "revoke MCP token",
+			handler: RevokeSystemAccountMCPToken,
+			method:  http.MethodDelete,
+			path:    "/api/v1/system/accounts/account-target/mcp-tokens/token-target",
+			params:  []gin.Param{{Key: "id", Value: "account-target"}, {Key: "token_id", Value: "token-target"}},
+		},
 	}
 
 	for _, testCase := range cases {
@@ -245,6 +328,10 @@ func assertSystemAccountAuthorizationTargetUnchanged(t *testing.T, db *gorm.DB) 
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ?", "account").Count(&logCount).Error)
 	require.Zero(t, logCount)
+
+	var tokenCount int64
+	require.NoError(t, db.Model(&models.MCPToken{}).Count(&tokenCount).Error)
+	require.Zero(t, tokenCount)
 }
 
 func TestGetSystemAccountAuditLogsReturnsTargetAccountLogs(t *testing.T) {

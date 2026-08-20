@@ -505,6 +505,74 @@ func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminA
 	return AdminAccountAuditLogListResult{Total: total, Items: newAdminAccountAuditLogDTOs(items)}, nil
 }
 
+// ListMCPTokenMetadata returns safe MCP token metadata for an account and
+// records that an account administrator viewed the integration credentials.
+func (s *AdminAccountService) ListMCPTokenMetadata(id string, ctx AdminAccountOperationContext) ([]MCPTokenMetadata, error) {
+	var tokens []MCPTokenMetadata
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
+		if _, err := findAdminAccountByID(tx, id); err != nil {
+			return err
+		}
+
+		var err error
+		tokens, err = NewMCPTokenService(tx).ListByOwner(id)
+		if err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "mcp_token_view", id, fmt.Sprintf("查看 MCP Token 列表: %d 个", len(tokens)))
+	})
+	return tokens, err
+}
+
+// IssueMCPToken creates an independently revocable MCP credential for a
+// managed account. The bearer value is intentionally available only to the
+// immediate caller through IssuedMCPToken.Plaintext.
+func (s *AdminAccountService) IssueMCPToken(id string, input MCPTokenIssueInput, ctx AdminAccountOperationContext) (IssuedMCPToken, error) {
+	var issued IssuedMCPToken
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
+		if _, err := findAdminAccountByID(tx, id); err != nil {
+			return err
+		}
+
+		input.OwnerUserID = id
+		var err error
+		issued, err = NewMCPTokenService(tx).Issue(input)
+		if err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "mcp_token_create", id, fmt.Sprintf("创建 MCP Token: id=%s, prefix=%s", issued.Token.ID, issued.Token.Prefix))
+	})
+	return issued, err
+}
+
+// RevokeMCPToken permanently disables a credential belonging to the managed
+// account and records only its safe identifier and prefix in the audit trail.
+func (s *AdminAccountService) RevokeMCPToken(id, tokenID string, ctx AdminAccountOperationContext) (MCPTokenMetadata, error) {
+	var revoked MCPTokenMetadata
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
+			return err
+		}
+		if _, err := findAdminAccountByID(tx, id); err != nil {
+			return err
+		}
+
+		var err error
+		revoked, err = NewMCPTokenService(tx).Revoke(id, tokenID)
+		if err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "mcp_token_revoke", id, fmt.Sprintf("撤销 MCP Token: id=%s, prefix=%s", revoked.ID, revoked.Prefix))
+	})
+	return revoked, err
+}
+
 func revokeAdminAccountSessionsInTx(tx *gorm.DB, userID string) error {
 	return tx.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ? AND status = ?", models.AdminConsoleAppID, userID, models.SessionStatusOnline).

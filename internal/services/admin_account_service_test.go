@@ -18,7 +18,7 @@ func setupAdminAccountServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Session{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Session{}, &models.OperationLog{}, &models.MCPToken{}))
 	return db
 }
 
@@ -481,6 +481,57 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 	require.Len(t, result.Items, 2)
 	require.Equal(t, "account-log-new", result.Items[0].LogID)
 	require.Equal(t, "account-log-old", result.Items[1].LogID)
+}
+
+func TestAdminAccountServiceMCPTokenLifecycleWritesSafeAuditEvents(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&[]models.User{
+		{UserID: "admin-root", Username: "root", PasswordHash: "root-hash", Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled},
+		{UserID: "mcp-target", Username: "target", PasswordHash: "target-hash", Role: models.UserRoleAdmin, Status: models.AdminAccountStatusEnabled},
+	}).Error)
+	ctx := AdminAccountOperationContext{UserID: "admin-root", IP: "127.0.0.1", UserAgent: "test"}
+
+	issued, err := service.IssueMCPToken("mcp-target", MCPTokenIssueInput{
+		Name:            "Operational automation",
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		ExpiresAt:       time.Now().Add(24 * time.Hour),
+	}, ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, issued.Plaintext)
+
+	listed, err := service.ListMCPTokenMetadata("mcp-target", ctx)
+	require.NoError(t, err)
+	require.Equal(t, []MCPTokenMetadata{issued.Token}, listed)
+
+	revoked, err := service.RevokeMCPToken("mcp-target", issued.Token.ID, ctx)
+	require.NoError(t, err)
+	require.NotNil(t, revoked.RevokedAt)
+
+	var stored models.MCPToken
+	require.NoError(t, db.Where("token_id = ?", issued.Token.ID).First(&stored).Error)
+	var logs []models.OperationLog
+	require.NoError(t, db.Where("module = ? AND target_id = ?", "account", "mcp-target").Find(&logs).Error)
+	require.Len(t, logs, 3)
+	for _, log := range logs {
+		require.NotContains(t, log.Detail, issued.Plaintext)
+		require.NotContains(t, log.Detail, stored.TokenHash)
+	}
+}
+
+func TestAdminAccountServiceMCPTokenLifecycleRequiresSuperAdmin(t *testing.T) {
+	db := setupAdminAccountServiceTestDB(t)
+	service := NewAdminAccountService(db)
+	seedAdminAccountAuthorizationServiceTestData(t, db)
+	ctx := AdminAccountOperationContext{UserID: "admin-operator"}
+
+	_, err := service.ListMCPTokenMetadata("account-target", ctx)
+	require.ErrorIs(t, err, ErrAdminAccountForbidden)
+	_, err = service.IssueMCPToken("account-target", MCPTokenIssueInput{}, ctx)
+	require.ErrorIs(t, err, ErrAdminAccountForbidden)
+	_, err = service.RevokeMCPToken("account-target", "missing-token", ctx)
+	require.ErrorIs(t, err, ErrAdminAccountForbidden)
+	assertAdminAccountAuthorizationServiceTargetUnchanged(t, db)
 }
 
 func TestAdminAccountServiceRejectsWeakAccountPasswords(t *testing.T) {

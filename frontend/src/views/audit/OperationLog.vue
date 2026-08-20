@@ -718,6 +718,7 @@ import {
   HelpCircle,
   Database,
   Copy,
+  KeyRound,
 } from 'lucide-vue-next';
 
 interface OperationLog {
@@ -1063,7 +1064,10 @@ const getActionIcon = (action: string) => {
 		reconcile_receipt: CheckCircle,
 		resend_notification: Activity,
 		reveal: Eye,
-		copy: Copy,
+    copy: Copy,
+		mcp_token_create: KeyRound,
+		mcp_token_view: Eye,
+		mcp_token_revoke: KeyRound,
 			reconcile_key: CheckCircle,
   };
   return icons[action] || Activity;
@@ -1129,6 +1133,9 @@ const getActionLabel = (action: string) => {
 		resend_notification: '重发通知',
 		reveal: '查看',
 		copy: '复制',
+		mcp_token_create: '创建 MCP Token',
+		mcp_token_view: '查看 MCP Token',
+		mcp_token_revoke: '撤销 MCP Token',
 			reconcile_key: '处理配置键冲突',
     batch_ban: '批量封禁',
     batch_unban: '批量解封',

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"hexlm/internal/services"
 
@@ -34,6 +35,12 @@ type systemAccountResetPasswordRequest struct {
 
 type systemAccountForcePasswordChangeRequest struct {
 	Force bool `json:"force"`
+}
+
+type systemAccountMCPTokenCreateRequest struct {
+	Name            string    `json:"name"`
+	PermissionLevel string    `json:"permission_level"`
+	ExpiresAt       time.Time `json:"expires_at"`
 }
 
 func GetSystemAccounts(c *gin.Context) {
@@ -69,6 +76,57 @@ func GetSystemAccountAuditLogs(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+func GetSystemAccountMCPTokens(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
+
+	tokens, err := serviceProvider().AdminAccount().ListMCPTokenMetadata(c.Param("id"), systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "获取 MCP Token 列表失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"items": tokens, "total": len(tokens)})
+}
+
+func CreateSystemAccountMCPToken(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
+	var req systemAccountMCPTokenCreateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求参数无效"})
+		return
+	}
+
+	issued, err := serviceProvider().AdminAccount().IssueMCPToken(c.Param("id"), services.MCPTokenIssueInput{
+		Name:            req.Name,
+		PermissionLevel: req.PermissionLevel,
+		ExpiresAt:       req.ExpiresAt,
+	}, systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "创建 MCP Token 失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"token": issued.Plaintext, "metadata": issued.Token})
+}
+
+func RevokeSystemAccountMCPToken(c *gin.Context) {
+	if _, ok := requireSystemAccountSuperAdmin(c); !ok {
+		return
+	}
+
+	token, err := serviceProvider().AdminAccount().RevokeMCPToken(c.Param("id"), c.Param("token_id"), systemAccountOperationContext(c))
+	if err != nil {
+		writeSystemAccountError(c, err, "撤销 MCP Token 失败")
+		return
+	}
+
+	c.JSON(http.StatusOK, token)
 }
 
 func CreateSystemAccount(c *gin.Context) {
@@ -272,6 +330,10 @@ func writeSystemAccountError(c *gin.Context, err error, fallback string) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "账户邮箱未配置"})
 	case errors.Is(err, services.ErrAdminAccountEmailVerificationUnavailable):
 		c.JSON(http.StatusNotImplemented, gin.H{"error": "账户邮箱验证发送暂未接入"})
+	case errors.Is(err, services.ErrMCPTokenNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "MCP Token 不存在"})
+	case errors.Is(err, services.ErrMCPTokenInvalidInput), errors.Is(err, services.ErrMCPTokenOwnerNotFound):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "MCP Token 参数无效"})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fallback})
 	}

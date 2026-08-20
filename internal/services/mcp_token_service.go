@@ -44,15 +44,15 @@ type MCPTokenIssueInput struct {
 // MCPTokenMetadata contains only information that is safe to return after a
 // token is created. It deliberately excludes the token hash and bearer value.
 type MCPTokenMetadata struct {
-	ID              string
-	OwnerUserID     string
-	Name            string
-	Prefix          string
-	PermissionLevel string
-	ExpiresAt       time.Time
-	RevokedAt       *time.Time
-	LastUsedAt      *time.Time
-	CreatedAt       time.Time
+	ID              string     `json:"id"`
+	OwnerUserID     string     `json:"owner_user_id"`
+	Name            string     `json:"name"`
+	Prefix          string     `json:"prefix"`
+	PermissionLevel string     `json:"permission_level"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	RevokedAt       *time.Time `json:"revoked_at"`
+	LastUsedAt      *time.Time `json:"last_used_at"`
+	CreatedAt       time.Time  `json:"created_at"`
 }
 
 // IssuedMCPToken holds the one-time bearer value. Plaintext has no JSON tag so
