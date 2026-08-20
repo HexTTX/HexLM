@@ -271,6 +271,7 @@ var toolRegistry = []ToolDefinition{
 	deleteCardTool(),
 	createSupplyOrderTool(),
 	reconcilePaymentTool(),
+	refundOrderTool(),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
