@@ -121,6 +121,93 @@ func TestListUsersHandlerScopesAdministratorToOwnedApplications(t *testing.T) {
 	require.Equal(t, int64(1), response.Total)
 	require.Len(t, response.Items, 1)
 	require.Equal(t, "user-owned", response.Items[0].UserID)
+
+	result, err = getUserTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+	}, toolCallRequest(`{"user_id":"user-other"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolUserNotFound.Error(), toolErrorText(t, result))
+}
+
+func TestGetUserHandlerScopesUsersAndRedactsSensitiveFields(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPAgentAppsTestService(t, db)
+	useMCPUserTestServices(t, db)
+	discardMCPToolCallAudit(t)
+
+	for _, app := range []models.App{
+		{AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", Status: "active", AgentEnabled: true},
+		{AppID: "app-unassigned", UserID: "owner-a", Name: "Unassigned", Status: "active", AgentEnabled: true},
+	} {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	}
+	for _, user := range []models.LicenseUser{
+		{UserID: "user-authorized", AppID: "app-authorized", AgentID: "agent-a", Username: "authorized", Email: "MCP-MUST-NOT-LEAK@example.test", Status: models.UserStatusActive},
+		{UserID: "user-unassigned", AppID: "app-unassigned", AgentID: "agent-a", Username: "unassigned", Status: models.UserStatusActive},
+	} {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	principal := Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized"},
+	}
+	result, err := getUserTool().call(context.Background(), principal, toolCallRequest(`{"user_id":"user-authorized"}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	payload := toolErrorText(t, result)
+	require.Contains(t, payload, `"id":"user-authorized"`)
+	require.NotContains(t, payload, "MCP-MUST-NOT-LEAK")
+
+	result, err = getUserTool().call(context.Background(), principal, toolCallRequest(`{"user_id":"user-unassigned"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolUserNotFound.Error(), toolErrorText(t, result))
+}
+
+func TestSearchUsersHandlerScopesAgentUsers(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPAgentAppsTestService(t, db)
+	useMCPUserTestServices(t, db)
+	discardMCPToolCallAudit(t)
+
+	for _, app := range []models.App{
+		{AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", Status: "active", AgentEnabled: true},
+		{AppID: "app-unassigned", UserID: "owner-a", Name: "Unassigned", Status: "active", AgentEnabled: true},
+	} {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	}
+	for _, user := range []models.LicenseUser{
+		{UserID: "user-authorized", AppID: "app-authorized", AgentID: "agent-a", Username: "shared-keyword", Status: models.UserStatusActive},
+		{UserID: "user-unassigned", AppID: "app-unassigned", AgentID: "agent-a", Username: "shared-keyword", Status: models.UserStatusActive},
+	} {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	result, err := searchUsersTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized"},
+	}, toolCallRequest(`{"keyword":"shared-keyword"}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	var response listUsersResult
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &response))
+	require.Equal(t, int64(1), response.Total)
+	require.Len(t, response.Items, 1)
+	require.Equal(t, "user-authorized", response.Items[0].UserID)
 }
 
 func TestListUsersHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
@@ -145,4 +232,35 @@ func TestListUsersHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolListUsersInvalidArguments.Error(), toolErrorText(t, result))
+}
+
+func TestUserReadToolsRejectInvalidArgumentsBeforeQuerying(t *testing.T) {
+	originalPortal := mcpAgentPortalService
+	mcpAgentPortalService = func() *services.AgentPortalService {
+		t.Fatal("user read tools must reject invalid arguments before querying")
+		return nil
+	}
+	t.Cleanup(func() { mcpAgentPortalService = originalPortal })
+	discardMCPToolCallAudit(t)
+
+	principal := Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}
+	for _, testCase := range []struct {
+		definition ToolDefinition
+		arguments  string
+		expected   error
+	}{
+		{definition: getUserTool(), arguments: `{}`, expected: ErrToolGetUserInvalidArguments},
+		{definition: searchUsersTool(), arguments: `{}`, expected: ErrToolSearchUsersInvalidArgs},
+	} {
+		result, err := testCase.definition.call(context.Background(), principal, toolCallRequest(testCase.arguments))
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		require.Equal(t, testCase.expected.Error(), toolErrorText(t, result))
+	}
 }

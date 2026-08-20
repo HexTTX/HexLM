@@ -238,8 +238,8 @@ func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey 
 var toolRegistry = []ToolDefinition{
 	readTool("dashboard_stats", "获取运营仪表盘统计", ToolRoleAdmin, ToolScopeGlobal),
 	listUsersTool(),
-	readTool("get_user", "获取授权用户详情", ToolRoleBoth, ToolScopeRoleScoped),
-	readTool("search_user", "搜索授权用户", ToolRoleBoth, ToolScopeRoleScoped),
+	getUserTool(),
+	searchUsersTool(),
 	readTool("list_cards", "列出卡密", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("query_card", "查询卡密状态", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("card_stats", "获取卡密统计", ToolRoleBoth, ToolScopeRoleScoped),
@@ -343,6 +343,47 @@ func listUsersTool() ToolDefinition {
 			},
 		},
 		Handler:  listUsersHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func getUserTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "get_user",
+		Description: "获取授权用户详情",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"user_id"},
+			"properties": map[string]any{
+				"user_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+			},
+		},
+		Handler:  getUserHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func searchUsersTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "search_user",
+		Description: "搜索授权用户",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"keyword"},
+			"properties": map[string]any{
+				"app_id":    map[string]any{"type": "string", "maxLength": 36},
+				"keyword":   map[string]any{"type": "string", "minLength": 1, "maxLength": maxMCPProductKeywordRunes},
+				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  searchUsersHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,
