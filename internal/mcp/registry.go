@@ -267,7 +267,7 @@ var toolRegistry = []ToolDefinition{
 	generateResetCodeTool(),
 	updateCardStatusTool(),
 	deleteCardTool(),
-	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),
+	createSupplyOrderTool(),
 	reconcilePaymentTool(),
 }
 
