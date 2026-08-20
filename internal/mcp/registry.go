@@ -241,7 +241,7 @@ var toolRegistry = []ToolDefinition{
 	getUserTool(),
 	searchUsersTool(),
 	listCardsTool(),
-	readTool("query_card", "查询卡密状态", ToolRoleBoth, ToolScopeRoleScoped),
+	queryCardTool(),
 	readTool("card_stats", "获取卡密统计", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("list_supply_orders", "列出供货订单", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("sales_stats", "获取销售统计", ToolRoleBoth, ToolScopeRoleScoped),
@@ -408,6 +408,26 @@ func listCardsTool() ToolDefinition {
 			},
 		},
 		Handler:  listCardsHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func queryCardTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "query_card",
+		Description: "查询卡密状态",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"app_id", "card_id"},
+			"properties": map[string]any{
+				"app_id":  map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"card_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+			},
+		},
+		Handler:  queryCardHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,

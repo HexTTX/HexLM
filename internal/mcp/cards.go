@@ -14,11 +14,15 @@ import (
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 var (
 	ErrToolListCardsInvalidArguments = errors.New("MCP list_cards requires a valid app_id, optional filters, and pagination")
 	ErrToolListCardsUnavailable      = errors.New("MCP list_cards is temporarily unavailable")
+	ErrToolQueryCardInvalidArguments = errors.New("MCP query_card requires valid app_id and card_id")
+	ErrToolQueryCardUnavailable      = errors.New("MCP query_card is temporarily unavailable")
+	ErrToolCardNotFound              = errors.New("MCP card was not found in the authorized scope")
 )
 
 type listCardsArguments struct {
@@ -59,6 +63,10 @@ var mcpAdminCardService = func() *services.AdminCardService {
 	return services.DefaultProvider().AdminCard()
 }
 
+var mcpAgentPortalCardService = func() *services.AgentPortalCardService {
+	return services.DefaultProvider().AgentPortalCard()
+}
+
 func listCardsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseListCardsArguments(request)
 	if err != nil {
@@ -83,6 +91,36 @@ func listCardsHandler(_ context.Context, invocation ToolInvocation, request *mcp
 	if err != nil {
 		kit.Logger.Error("MCP 序列化卡密列表失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", arguments.AppID), zap.Error(err))
 		return toolErrorResult(ErrToolListCardsUnavailable), nil
+	}
+	return &mcpgo.CallToolResult{
+		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
+	}, nil
+}
+
+func queryCardHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	arguments, err := parseQueryCardArguments(request)
+	if err != nil {
+		return toolErrorResult(err), nil
+	}
+
+	var card *models.Card
+	if invocation.Principal.Role == models.UserRoleAgent {
+		card, err = queryAgentCard(invocation, arguments)
+	} else {
+		card, err = queryAdminCard(invocation, arguments)
+	}
+	if err != nil {
+		if errors.Is(err, ErrToolAppNotAuthorized) || errors.Is(err, ErrToolCardNotFound) {
+			return toolErrorResult(err), nil
+		}
+		kit.Logger.Error("MCP 查询卡密状态失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", arguments.AppID), zap.String("card_id", arguments.CardID), zap.Error(err))
+		return toolErrorResult(ErrToolQueryCardUnavailable), nil
+	}
+
+	payload, err := json.Marshal(mcpCardSummaryFor(*card))
+	if err != nil {
+		kit.Logger.Error("MCP 序列化卡密状态失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", arguments.AppID), zap.String("card_id", arguments.CardID), zap.Error(err))
+		return toolErrorResult(ErrToolQueryCardUnavailable), nil
 	}
 	return &mcpgo.CallToolResult{
 		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
@@ -120,6 +158,48 @@ func listAdminCards(invocation ToolInvocation, arguments listCardsArguments) (*s
 		Type:    arguments.Type,
 		BatchNo: arguments.BatchNo,
 	}, arguments.Page, arguments.PageSize)
+}
+
+type queryCardArguments struct {
+	AppID  string
+	CardID string
+}
+
+func queryAgentCard(invocation ToolInvocation, arguments queryCardArguments) (*models.Card, error) {
+	agent, err := agentFromInvocation(invocation)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := mcpAgentPortalService().GetAuthorizedApp(agent, arguments.AppID); !ok {
+		return nil, ErrToolAppNotAuthorized
+	}
+	card, err := mcpAgentPortalCardService().GetCard(agent.AgentID, arguments.AppID, arguments.CardID)
+	if err != nil {
+		if errors.Is(err, services.ErrAgentPortalCardNotFound) || errors.Is(err, services.ErrAgentPortalCardForbidden) {
+			return nil, ErrToolCardNotFound
+		}
+		return nil, err
+	}
+	return card, nil
+}
+
+func queryAdminCard(invocation ToolInvocation, arguments queryCardArguments) (*models.Card, error) {
+	service := mcpAdminCardService()
+	appIDs, err := service.ListOwnerAppIDs(invocation.Principal.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if !containsAppID(appIDs, arguments.AppID) {
+		return nil, ErrToolAppNotAuthorized
+	}
+	card, err := service.GetCardInApps(arguments.CardID, []string{arguments.AppID})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrToolCardNotFound
+		}
+		return nil, err
+	}
+	return card, nil
 }
 
 func parseListCardsArguments(request *mcpgo.CallToolRequest) (listCardsArguments, error) {
@@ -185,6 +265,34 @@ func parseListCardsArguments(request *mcpgo.CallToolRequest) (listCardsArguments
 	return arguments, nil
 }
 
+func parseQueryCardArguments(request *mcpgo.CallToolRequest) (queryCardArguments, error) {
+	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil || len(raw) != 2 {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+	appIDRaw, hasAppID := raw["app_id"]
+	cardIDRaw, hasCardID := raw["card_id"]
+	if !hasAppID || !hasCardID || isJSONNull(appIDRaw) || isJSONNull(cardIDRaw) {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+
+	var arguments queryCardArguments
+	if json.Unmarshal(appIDRaw, &arguments.AppID) != nil || json.Unmarshal(cardIDRaw, &arguments.CardID) != nil {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+	arguments.AppID = strings.TrimSpace(arguments.AppID)
+	arguments.CardID = strings.TrimSpace(arguments.CardID)
+	if arguments.AppID == "" || arguments.CardID == "" ||
+		utf8.RuneCountInString(arguments.AppID) > 36 || utf8.RuneCountInString(arguments.CardID) > 36 {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+	return arguments, nil
+}
+
 func isMCPListCardStatus(status string) bool {
 	switch status {
 	case "", "all", models.CardStatusUnused, models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired, models.CardStatusDisabled:
@@ -197,23 +305,27 @@ func isMCPListCardStatus(status string) bool {
 func mcpCardSummaries(cards []models.Card) []mcpCardSummary {
 	items := make([]mcpCardSummary, 0, len(cards))
 	for _, card := range cards {
-		items = append(items, mcpCardSummary{
-			CardID:            card.CardID,
-			AppID:             card.AppID,
-			Type:              card.Type,
-			UsageType:         card.UsageType,
-			TimeValue:         card.TimeValue,
-			PointsValue:       card.PointsValue,
-			IsPermanent:       card.IsPermanent,
-			IsUnlimitedPoints: card.IsUnlimitedPoints,
-			UnbindQuota:       card.UnbindQuota,
-			Status:            card.Status,
-			UsedAt:            card.UsedAt,
-			ExpiresAt:         card.ExpiresAt,
-			BatchNo:           card.BatchNo,
-			CreatedAt:         card.CreatedAt,
-			UpdatedAt:         card.UpdatedAt,
-		})
+		items = append(items, mcpCardSummaryFor(card))
 	}
 	return items
+}
+
+func mcpCardSummaryFor(card models.Card) mcpCardSummary {
+	return mcpCardSummary{
+		CardID:            card.CardID,
+		AppID:             card.AppID,
+		Type:              card.Type,
+		UsageType:         card.UsageType,
+		TimeValue:         card.TimeValue,
+		PointsValue:       card.PointsValue,
+		IsPermanent:       card.IsPermanent,
+		IsUnlimitedPoints: card.IsUnlimitedPoints,
+		UnbindQuota:       card.UnbindQuota,
+		Status:            card.Status,
+		UsedAt:            card.UsedAt,
+		ExpiresAt:         card.ExpiresAt,
+		BatchNo:           card.BatchNo,
+		CreatedAt:         card.CreatedAt,
+		UpdatedAt:         card.UpdatedAt,
+	}
 }

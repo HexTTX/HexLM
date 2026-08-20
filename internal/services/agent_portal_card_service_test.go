@@ -41,6 +41,21 @@ func TestAgentPortalCardServiceCreateCards(t *testing.T) {
 	require.Equal(t, int64(2), count)
 }
 
+func TestAgentPortalCardServiceGetCardScopesApplication(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	card := models.Card{CardID: "card-get", AppID: "app-1", AgentID: "agent-1", Code: "CARD-GET", Type: "month", Status: models.CardStatusUnused}
+	require.NoError(t, db.Create(&card).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{RecordID: "record-get", AgentID: "agent-1", AppID: "app-1", CardID: card.CardID, CardCode: card.Code}).Error)
+
+	found, err := service.GetCard("agent-1", "app-1", card.CardID)
+	require.NoError(t, err)
+	require.Equal(t, card.CardID, found.CardID)
+
+	_, err = service.GetCard("agent-1", "app-2", card.CardID)
+	require.ErrorIs(t, err, ErrAgentPortalCardNotFound)
+}
+
 func TestAgentPortalCardServiceDeleteCardChecksAgentIDOwnership(t *testing.T) {
 	db := setupAgentPortalCardServiceTestDB(t)
 	service := NewAgentPortalCardService(db)

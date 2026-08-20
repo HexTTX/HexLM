@@ -22,11 +22,22 @@ func useMCPCardTestService(t *testing.T, db *gorm.DB) {
 	t.Cleanup(func() { mcpAdminCardService = original })
 }
 
+func useMCPAgentCardTestService(t *testing.T, db *gorm.DB) {
+	t.Helper()
+
+	original := mcpAgentPortalCardService
+	mcpAgentPortalCardService = func() *services.AgentPortalCardService {
+		return services.NewAgentPortalCardService(db)
+	}
+	t.Cleanup(func() { mcpAgentPortalCardService = original })
+}
+
 func TestListCardsHandlerScopesAgentCardsAndRedactsSensitiveFields(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
 	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}))
 	useMCPAgentAppsTestService(t, db)
 	useMCPCardTestService(t, db)
+	useMCPAgentCardTestService(t, db)
 	discardMCPToolCallAudit(t)
 
 	for _, app := range []models.App{
@@ -71,6 +82,16 @@ func TestListCardsHandlerScopesAgentCardsAndRedactsSensitiveFields(t *testing.T)
 	require.Len(t, response.Items, 1)
 	require.Equal(t, "card-authorized", response.Items[0].CardID)
 
+	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-authorized","card_id":"card-authorized"}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.NotContains(t, toolErrorText(t, result), "MCP-MUST-NOT-LEAK")
+
+	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-authorized","card_id":"card-unassigned"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolCardNotFound.Error(), toolErrorText(t, result))
+
 	result, err = listCardsTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-unassigned"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -107,6 +128,11 @@ func TestListCardsHandlerScopesAdministratorToOwnedApplication(t *testing.T) {
 	require.Len(t, response.Items, 1)
 	require.Equal(t, "card-owned", response.Items[0].CardID)
 
+	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-owned","card_id":"card-other"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolCardNotFound.Error(), toolErrorText(t, result))
+
 	result, err = listCardsTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-other"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -132,4 +158,15 @@ func TestListCardsHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolListCardsInvalidArguments.Error(), toolErrorText(t, result))
+
+	result, err = queryCardTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}, toolCallRequest(`{"app_id":"app-a"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolQueryCardInvalidArguments.Error(), toolErrorText(t, result))
 }

@@ -38,7 +38,7 @@ func (s *AgentPortalCardService) CreateCards(cards []models.Card) error {
 // DeleteCard 删除代理卡密及关联审计记录。
 func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID string) (*models.Card, error) {
 	db := s.db.WithContext(ctx)
-	card, err := s.getOwnedCard(db, agentID, cardID)
+	card, err := s.getOwnedCard(db, agentID, cardID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID
 // UpdateCardStatus 更新代理卡密状态。
 func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, cardID, status string) (*models.Card, error) {
 	db := s.db.WithContext(ctx)
-	card, err := s.getOwnedCard(db, agentID, cardID)
+	card, err := s.getOwnedCard(db, agentID, cardID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -81,9 +81,18 @@ func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, 
 	return card, nil
 }
 
-func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID string) (*models.Card, error) {
+// GetCard reads an agent-owned card inside one already-authorized app scope.
+func (s *AgentPortalCardService) GetCard(agentID, appID, cardID string) (*models.Card, error) {
+	return s.getOwnedCard(s.db, agentID, cardID, appID)
+}
+
+func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID, appID string) (*models.Card, error) {
 	var card models.Card
-	if err := db.Where(agentPortalCardIDCondition, cardID).First(&card).Error; err != nil {
+	query := db.Where(agentPortalCardIDCondition, cardID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+	if err := query.First(&card).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalCardNotFound
 		}

@@ -140,6 +140,11 @@ func TestAdminCardServiceCreateExportAndDelete(t *testing.T) {
 
 	card, err := service.GetCardByID("card-c")
 	require.NoError(t, err)
+	ownedCard, err := service.GetCardInApps("card-c", []string{"app-1"})
+	require.NoError(t, err)
+	require.Equal(t, "card-c", ownedCard.CardID)
+	_, err = service.GetCardInApps("card-c", []string{"app-2"})
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	require.NoError(t, kit.GlobalCache.Set(context.Background(), "card:app-1:CODE-C", *card, time.Minute))
 	require.NoError(t, service.DeleteCard(card))
 	_, err = service.GetCardByID("card-c")

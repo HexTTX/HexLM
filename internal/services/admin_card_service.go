@@ -222,6 +222,18 @@ func (s *AdminCardService) GetCardByID(id string) (*models.Card, error) {
 	return &card, nil
 }
 
+// GetCardInApps reads one card only when it belongs to the supplied apps.
+func (s *AdminCardService) GetCardInApps(id string, appIDs []string) (*models.Card, error) {
+	if len(appIDs) == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var card models.Card
+	if err := s.db.Where("card_id = ? AND app_id IN ?", id, appIDs).First(&card).Error; err != nil {
+		return nil, err
+	}
+	return &card, nil
+}
+
 // DeleteCard 删除卡密。
 func (s *AdminCardService) DeleteCard(card *models.Card) error {
 	if err := s.db.Delete(card).Error; err != nil {
