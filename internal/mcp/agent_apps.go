@@ -30,14 +30,9 @@ func listAppsHandler(_ context.Context, invocation ToolInvocation, request *mcpg
 	if err := requireEmptyToolArguments(request); err != nil {
 		return toolErrorResult(err), nil
 	}
-	if invocation.AgentScope == nil {
-		return toolErrorResult(ErrToolAgentScopeRequired), nil
-	}
-
-	agent := &models.Agent{
-		AgentID:        invocation.AgentScope.AgentID,
-		UserID:         invocation.AgentScope.AgentOwnerUserID,
-		AuthorizedApps: append(models.StringArray(nil), invocation.AgentScope.AuthorizedAppIDs...),
+	agent, err := agentFromInvocation(invocation)
+	if err != nil {
+		return toolErrorResult(err), nil
 	}
 	portal := mcpAgentPortalService()
 	apps, err := portal.ListAuthorizedApps(agent)
@@ -58,6 +53,17 @@ func listAppsHandler(_ context.Context, invocation ToolInvocation, request *mcpg
 	}
 	return &mcpgo.CallToolResult{
 		Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}},
+	}, nil
+}
+
+func agentFromInvocation(invocation ToolInvocation) (*models.Agent, error) {
+	if invocation.AgentScope == nil {
+		return nil, ErrToolAgentScopeRequired
+	}
+	return &models.Agent{
+		AgentID:        invocation.AgentScope.AgentID,
+		UserID:         invocation.AgentScope.AgentOwnerUserID,
+		AuthorizedApps: append(models.StringArray(nil), invocation.AgentScope.AuthorizedAppIDs...),
 	}, nil
 }
 

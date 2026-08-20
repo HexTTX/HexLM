@@ -249,7 +249,7 @@ var toolRegistry = []ToolDefinition{
 	readTool("audit_records", "列出审计记录", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("agent_dashboard_stats", "获取代理商仪表盘统计", ToolRoleAgent, ToolScopeAgentApp),
-	readTool("list_products", "列出商品", ToolRoleAgent, ToolScopeAgentApp),
+	listProductsTool(),
 	readTool("product_stats", "获取商品统计", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("supply_order_stats", "获取供货订单统计", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
@@ -292,6 +292,26 @@ func listAppsTool() ToolDefinition {
 		Role:        ToolRoleAgent,
 		Scope:       ToolScopeAgentApp,
 		Severity:    ToolSeverityRead,
+	}
+}
+
+func listProductsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "list_products",
+		Description: "列出商品",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"app_id"},
+			"properties": map[string]any{
+				"app_id":  map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"keyword": map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+			},
+		},
+		Handler:  listProductsHandler,
+		Role:     ToolRoleAgent,
+		Scope:    ToolScopeAgentApp,
+		Severity: ToolSeverityRead,
 	}
 }
 
