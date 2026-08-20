@@ -253,7 +253,7 @@ var toolRegistry = []ToolDefinition{
 	productStatsTool(),
 	supplyOrderStatsTool(),
 	salesRecordsTool(),
-	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
+	balanceStatsTool(),
 	listAppsTool(),
 	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "agent.card.create"),
 	writeTool("create_card_batch", "批量创建卡密", ToolRoleAdmin, ToolScopeGlobal, "card.batch_create"),
@@ -400,6 +400,18 @@ func agentDashboardStatsTool() ToolDefinition {
 		Description: "获取代理商仪表盘统计",
 		InputSchema: strictEmptyObjectSchema(),
 		Handler:     agentDashboardStatsHandler,
+		Role:        ToolRoleAgent,
+		Scope:       ToolScopeAgentApp,
+		Severity:    ToolSeverityRead,
+	}
+}
+
+func balanceStatsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "balance_stats",
+		Description: "获取余额统计",
+		InputSchema: strictEmptyObjectSchema(),
+		Handler:     balanceStatsHandler,
 		Role:        ToolRoleAgent,
 		Scope:       ToolScopeAgentApp,
 		Severity:    ToolSeverityRead,

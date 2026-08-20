@@ -126,6 +126,33 @@ func TestAgentPortalFinanceServiceGetTotalExpense(t *testing.T) {
 	require.Equal(t, 140.0, totalExpense)
 }
 
+func TestAgentPortalFinanceServiceGetBalanceStatsForAppsScopesHistoricalAmounts(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-balance-stats", UserID: "owner-1", Name: "余额统计代理", Balance: 88.5}).Error)
+
+	for _, order := range []models.SupplyOrder{
+		{OrderNo: "SUP-STATS-AUTHORIZED", UserID: "owner-1", AgentID: "agent-balance-stats", AppID: "app-authorized", Status: models.SupplyOrderStatusCompleted, TotalPrice: 120},
+		{OrderNo: "SUP-STATS-PENDING", UserID: "owner-1", AgentID: "agent-balance-stats", AppID: "app-authorized", Status: models.SupplyOrderStatusPending, TotalPrice: 30},
+		{OrderNo: "SUP-STATS-OUTSIDE", UserID: "owner-1", AgentID: "agent-balance-stats", AppID: "app-outside", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999},
+		{OrderNo: "SUP-STATS-OTHER", UserID: "owner-1", AgentID: "agent-other", AppID: "app-authorized", Status: models.SupplyOrderStatusCompleted, TotalPrice: 888},
+	} {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	stats, err := service.GetBalanceStatsForApps("owner-1", "agent-balance-stats", []string{"app-authorized"})
+	require.NoError(t, err)
+	require.Equal(t, 88.5, stats.Balance)
+	require.Equal(t, 120.0, stats.TotalIncome)
+	require.Equal(t, 120.0, stats.TotalExpense)
+
+	empty, err := service.GetBalanceStatsForApps("owner-1", "agent-balance-stats", nil)
+	require.NoError(t, err)
+	require.Equal(t, 88.5, empty.Balance)
+	require.Zero(t, empty.TotalIncome)
+	require.Zero(t, empty.TotalExpense)
+}
+
 func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {
 	db := setupAgentPortalFinanceServiceTestDB(t)
 	service := NewAgentPortalFinanceService(db)

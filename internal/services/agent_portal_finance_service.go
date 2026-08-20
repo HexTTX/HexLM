@@ -52,6 +52,18 @@ type AgentPortalBalanceRecordListResult struct {
 	Items []AgentPortalBalanceRecord
 }
 
+// AgentPortalBalanceStats 是代理门户余额统计。
+//
+// TotalIncome and TotalExpense intentionally use the completed supply-order
+// volume. The existing portal treats completed supply orders as both the
+// agent's sales total and balance expense approximation because it has no
+// dedicated balance ledger yet.
+type AgentPortalBalanceStats struct {
+	Balance      float64
+	TotalIncome  float64
+	TotalExpense float64
+}
+
 // AgentPortalFinanceService 管理代理门户财务只读查询。
 type AgentPortalFinanceService struct {
 	db *gorm.DB
@@ -129,6 +141,39 @@ func (s *AgentPortalFinanceService) GetTotalExpense(userID, agentID string) (flo
 		return 0, err
 	}
 	return totalExpense, nil
+}
+
+// GetBalanceStatsForApps returns the current agent balance together with the
+// completed supply-order aggregate limited to a non-empty authorized app set.
+// The balance belongs to the agent account, while the historical amounts are
+// limited in SQL so scoped integrations cannot infer out-of-scope activity.
+func (s *AgentPortalFinanceService) GetBalanceStatsForApps(userID, agentID string, appIDs []string) (AgentPortalBalanceStats, error) {
+	if userID == "" || agentID == "" {
+		return AgentPortalBalanceStats{}, nil
+	}
+
+	balance, err := s.GetAgentBalance(userID, agentID)
+	if err != nil {
+		return AgentPortalBalanceStats{}, err
+	}
+	stats := AgentPortalBalanceStats{Balance: balance}
+	if len(appIDs) == 0 {
+		return stats, nil
+	}
+
+	var historical struct {
+		TotalIncome  float64
+		TotalExpense float64
+	}
+	if err := s.salesBaseQuery(userID, agentID, appIDs).
+		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Select("COALESCE(SUM(total_price), 0) AS total_income, COALESCE(SUM(total_price), 0) AS total_expense").
+		Scan(&historical).Error; err != nil {
+		return AgentPortalBalanceStats{}, err
+	}
+	stats.TotalIncome = historical.TotalIncome
+	stats.TotalExpense = historical.TotalExpense
+	return stats, nil
 }
 
 // ListBalanceRecords 从已完成供货订单生成余额支出记录。
