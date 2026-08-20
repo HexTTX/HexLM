@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"net/url"
 	"sort"
@@ -65,6 +66,46 @@ func TestProviderSignCanBeVerifiedWithConfiguredPublicKey(t *testing.T) {
 	signatureBytes, err := base64.StdEncoding.DecodeString(signature)
 	require.NoError(t, err)
 	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signatureBytes))
+}
+
+func TestCreatePaymentKeepsH5AndRedirectContractsDistinct(t *testing.T) {
+	privatePEM, publicPEM, _, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{
+		AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM,
+		NotifyURL: "https://shop.example/payment/callback/alipay/channel-1",
+		ReturnURL: "https://shop.example/shop/demo/orders/ORDER-1",
+	})
+	require.NoError(t, err)
+
+	for _, testCase := range []struct {
+		name        string
+		paymentType payment.PaymentType
+		method      string
+		productCode string
+	}{
+		{name: "h5", paymentType: payment.PaymentTypeH5, method: "alipay.trade.wap.pay", productCode: "QUICK_WAP_WAY"},
+		{name: "redirect", paymentType: payment.PaymentTypeRedirect, method: "alipay.trade.page.pay", productCode: "FAST_INSTANT_TRADE_PAY"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			response, err := provider.CreatePayment(&payment.CreatePaymentRequest{
+				OrderNo: "ORDER-1", AmountMinor: 1990, Currency: "CNY", Subject: "Product",
+				PaymentType: testCase.paymentType,
+			})
+			require.NoError(t, err)
+
+			payURL, err := url.Parse(response.PayURL)
+			require.NoError(t, err)
+			query := payURL.Query()
+			require.Equal(t, testCase.method, query.Get("method"))
+			require.Equal(t, "https://shop.example/payment/callback/alipay/channel-1", query.Get("notify_url"))
+			require.Equal(t, "https://shop.example/shop/demo/orders/ORDER-1", query.Get("return_url"))
+
+			var bizContent map[string]string
+			require.NoError(t, json.Unmarshal([]byte(query.Get("biz_content")), &bizContent))
+			require.Equal(t, testCase.productCode, bizContent["product_code"])
+			require.Equal(t, "19.90", bizContent["total_amount"])
+		})
+	}
 }
 
 func TestVerifyNotificationParsesSignedTradeStatus(t *testing.T) {

@@ -104,8 +104,10 @@ func (p *Provider) CreatePayment(req *payment.CreatePaymentRequest) (*payment.Cr
 	switch req.PaymentType {
 	case payment.PaymentTypeNative:
 		return p.createPrecreate(req)
-	case payment.PaymentTypeH5, payment.PaymentTypeRedirect:
+	case payment.PaymentTypeH5:
 		return p.createWapPay(req)
+	case payment.PaymentTypeRedirect:
+		return p.createPagePay(req)
 	default:
 		return nil, payment.NewPaymentError(payment.ErrCodeChannelNotSupport, "unsupported payment type: "+string(req.PaymentType))
 	}
@@ -162,6 +164,15 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 
 // createWapPay H5支付
 func (p *Provider) createWapPay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	return p.createRedirectPayment(req, "alipay.trade.wap.pay", "QUICK_WAP_WAY")
+}
+
+// createPagePay creates desktop website payment requests.
+func (p *Provider) createPagePay(req *payment.CreatePaymentRequest) (*payment.CreatePaymentResponse, error) {
+	return p.createRedirectPayment(req, "alipay.trade.page.pay", "FAST_INSTANT_TRADE_PAY")
+}
+
+func (p *Provider) createRedirectPayment(req *payment.CreatePaymentRequest, method, productCode string) (*payment.CreatePaymentResponse, error) {
 	_, amountMinor, err := payment.CanonicalCreateAmount(req)
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, err.Error())
@@ -170,11 +181,11 @@ func (p *Provider) createWapPay(req *payment.CreatePaymentRequest) (*payment.Cre
 		"out_trade_no": req.OrderNo,
 		"total_amount": formatMinorAmount(amountMinor),
 		"subject":      req.Subject,
-		"product_code": "QUICK_WAP_WAY",
+		"product_code": productCode,
 	}
 
 	params := map[string]string{
-		"method":      "alipay.trade.wap.pay",
+		"method":      method,
 		"notify_url":  p.config.NotifyURL,
 		"return_url":  p.config.ReturnURL,
 		"biz_content": toJSON(bizContent),
