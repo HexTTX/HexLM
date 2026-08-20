@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -209,36 +208,6 @@ type CreateLicenseUserRequest struct {
 	BalancePoints int    `json:"balance_points"`
 }
 
-// validateEmail 验证邮箱格式
-func validateLicenseUserEmail(email string) error {
-	if email == "" {
-		return nil // 邮箱是可选的
-	}
-
-	// 基本邮箱格式验证
-	regex := regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
-	if !regex.MatchString(email) {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
-	}
-
-	// 邮箱长度验证
-	if len(email) > 128 {
-		return &ValidationError{Field: "email", Message: "邮箱长度不能超过128位"}
-	}
-
-	// 检查邮箱是否包含连续的点
-	if regexp.MustCompile(`\.\.`).MatchString(email) {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
-	}
-
-	// 检查邮箱是否以点开头或结尾
-	if email[0] == '.' || email[len(email)-1] == '.' {
-		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
-	}
-
-	return nil
-}
-
 // CreateLicenseUser 创建授权用户
 func CreateLicenseUser(c *gin.Context) {
 	service := serviceProvider().LicenseUserManagement()
@@ -250,7 +219,7 @@ func CreateLicenseUser(c *gin.Context) {
 
 	// 验证邮箱格式
 	if req.Email != "" {
-		if err := validateLicenseUserEmail(req.Email); err != nil {
+		if err := services.ValidateLicenseUserEmail(req.Email); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

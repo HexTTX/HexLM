@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,7 +15,26 @@ import (
 var (
 	ErrLicenseUserManagementUnknownAction  = errors.New("license user management unknown action")
 	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
+	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
+
+// ValidateLicenseUserEmail keeps the optional email contract shared by the
+// REST and MCP user-creation paths.
+func ValidateLicenseUserEmail(email string) error {
+	if email == "" {
+		return nil
+	}
+	if !licenseUserEmailPattern.MatchString(email) {
+		return errors.New("邮箱格式不正确")
+	}
+	if len(email) > 128 {
+		return errors.New("邮箱长度不能超过128位")
+	}
+	if strings.Contains(email, "..") || email[0] == '.' || email[len(email)-1] == '.' {
+		return errors.New("邮箱格式不正确")
+	}
+	return nil
+}
 
 // LicenseUserFilters 是管理后台终端用户列表过滤条件。
 type LicenseUserFilters struct {

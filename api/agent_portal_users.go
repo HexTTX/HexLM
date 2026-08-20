@@ -103,7 +103,7 @@ func CreateAgentLicenseUser(c *gin.Context) {
 	}
 
 	if req.Email != "" {
-		if err := validateLicenseUserEmail(req.Email); err != nil {
+		if err := services.ValidateLicenseUserEmail(req.Email); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -204,7 +204,7 @@ func UpdateAgentLicenseUser(c *gin.Context) {
 	updates := make(map[string]interface{})
 	if req.Email != nil {
 		if *req.Email != "" {
-			if err := validateLicenseUserEmail(*req.Email); err != nil {
+			if err := services.ValidateLicenseUserEmail(*req.Email); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
 			}
