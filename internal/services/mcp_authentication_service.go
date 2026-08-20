@@ -30,6 +30,7 @@ type MCPAuthenticationSubject struct {
 	Username         string
 	Role             string
 	AgentID          string
+	AgentOwnerUserID string
 	AuthorizedAppIDs []string
 }
 
@@ -115,6 +116,7 @@ func (s *MCPAuthenticationService) resolveAgentSubject(agentID string) (MCPAuthe
 		Username:         agent.Username,
 		Role:             models.UserRoleAgent,
 		AgentID:          agent.AgentID,
+		AgentOwnerUserID: agent.UserID,
 		AuthorizedAppIDs: append([]string(nil), agent.AuthorizedApps...),
 	}, nil
 }

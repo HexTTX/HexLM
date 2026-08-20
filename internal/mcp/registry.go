@@ -254,7 +254,7 @@ var toolRegistry = []ToolDefinition{
 	readTool("supply_order_stats", "获取供货订单统计", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
-	readTool("list_apps", "列出已授权应用", ToolRoleAgent, ToolScopeAgentApp),
+	listAppsTool(),
 	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "agent.card.create"),
 	writeTool("create_card_batch", "批量创建卡密", ToolRoleAdmin, ToolScopeGlobal, "card.batch_create"),
 	writeTool("batch_create_cards", "批量创建卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.batch_create"),
@@ -279,6 +279,18 @@ func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefi
 		InputSchema: emptyObjectSchema(),
 		Role:        role,
 		Scope:       scope,
+		Severity:    ToolSeverityRead,
+	}
+}
+
+func listAppsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "list_apps",
+		Description: "列出已授权应用",
+		InputSchema: strictEmptyObjectSchema(),
+		Handler:     listAppsHandler,
+		Role:        ToolRoleAgent,
+		Scope:       ToolScopeAgentApp,
 		Severity:    ToolSeverityRead,
 	}
 }
@@ -311,6 +323,13 @@ func emptyObjectSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
 		"additionalProperties": true,
+	}
+}
+
+func strictEmptyObjectSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
 	}
 }
 

@@ -52,6 +52,7 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 			Role:             subject.Role,
 			PermissionLevel:  token.PermissionLevel,
 			AgentID:          subject.AgentID,
+			AgentOwnerUserID: subject.AgentOwnerUserID,
 			AuthorizedAppIDs: subject.AuthorizedAppIDs,
 		}
 		c.Set(mcpPrincipalContextKey, principal)

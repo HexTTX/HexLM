@@ -135,6 +135,7 @@ func TestToolInvocationInjectsAuthenticatedAgentScope(t *testing.T) {
 		Role:             models.UserRoleAgent,
 		PermissionLevel:  models.MCPTokenPermissionReadOnly,
 		AgentID:          "agent-a",
+		AgentOwnerUserID: "admin-a",
 		AuthorizedAppIDs: []string{"app-a"},
 	}, nil)
 	require.NoError(t, err)
@@ -251,6 +252,7 @@ func TestToolInvocationAuditRecordsAgentIDWithoutAuthorizedApps(t *testing.T) {
 		Role:             models.UserRoleAgent,
 		PermissionLevel:  models.MCPTokenPermissionReadOnly,
 		AgentID:          "agent-audit",
+		AgentOwnerUserID: "admin-owner",
 		AuthorizedAppIDs: []string{"app-one", "app-two"},
 	}, nil)
 	require.NoError(t, err)
@@ -302,6 +304,19 @@ func TestToolInvocationRejectsMissingAgentScope(t *testing.T) {
 	require.Contains(t, toolErrorText(t, result), ErrToolAgentScopeRequired.Error())
 }
 
+func TestToolInvocationRejectsAgentScopeWithoutOwnerUserID(t *testing.T) {
+	definition := readTool("scoped_read", "test", ToolRoleAgent, ToolScopeAgentApp)
+	result, err := definition.call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		Role:            models.UserRoleAgent,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+		AgentID:         "agent-a",
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, toolErrorText(t, result), ErrToolAgentScopeRequired.Error())
+}
+
 func TestAgentWriteToolsReuseAgentPortalRateLimits(t *testing.T) {
 	originalAllow := allowMCPAgentWrite
 	t.Cleanup(func() { allowMCPAgentWrite = originalAllow })
@@ -315,10 +330,11 @@ func TestAgentWriteToolsReuseAgentPortalRateLimits(t *testing.T) {
 	definition := writeTool("update_user", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update")
 	ctx := WithClientIP(context.Background(), "127.0.0.1")
 	result, err := definition.call(ctx, Principal{
-		OwnerType:       models.MCPTokenOwnerTypeAgent,
-		Role:            models.UserRoleAgent,
-		PermissionLevel: models.MCPTokenPermissionOperations,
-		AgentID:         "agent-a",
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionOperations,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "admin-a",
 	}, nil)
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -334,10 +350,11 @@ func TestAgentWriteToolsFailClosedWhenRateLimiterFails(t *testing.T) {
 	}
 	definition := writeTool("delete_card", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete")
 	result, err := definition.call(WithClientIP(context.Background(), "127.0.0.1"), Principal{
-		OwnerType:       models.MCPTokenOwnerTypeAgent,
-		Role:            models.UserRoleAgent,
-		PermissionLevel: models.MCPTokenPermissionOperations,
-		AgentID:         "agent-a",
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionOperations,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "admin-a",
 	}, nil)
 	require.NoError(t, err)
 	require.True(t, result.IsError)

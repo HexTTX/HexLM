@@ -1,0 +1,126 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"hexlm/database/models"
+	"hexlm/internal/services"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func setupMCPAgentAppsTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}))
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+func useMCPAgentAppsTestService(t *testing.T, db *gorm.DB) {
+	t.Helper()
+
+	original := mcpAgentPortalService
+	mcpAgentPortalService = func() *services.AgentPortalService {
+		return services.NewAgentPortalService(db)
+	}
+	t.Cleanup(func() { mcpAgentPortalService = original })
+}
+
+func discardMCPToolCallAudit(t *testing.T) {
+	t.Helper()
+
+	original := persistMCPToolCallAudit
+	persistMCPToolCallAudit = func(*models.OperationLog) error { return nil }
+	t.Cleanup(func() { persistMCPToolCallAudit = original })
+}
+
+func TestListAppsHandlerReturnsOnlyAuthorizedAppsAndAgentStatistics(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPAgentAppsTestService(t, db)
+	discardMCPToolCallAudit(t)
+	now := time.Now()
+
+	apps := []models.App{
+		{AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", Status: "active", AgentEnabled: true},
+		{AppID: "app-unassigned", UserID: "owner-a", Name: "Unassigned", Status: "active", AgentEnabled: true},
+		{AppID: "app-disabled", UserID: "owner-a", Name: "Disabled", Status: "active", AgentEnabled: false},
+		{AppID: "app-other-owner", UserID: "owner-b", Name: "Other owner", Status: "active", AgentEnabled: true},
+	}
+	for _, app := range apps {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	}
+	require.NoError(t, db.Model(&models.App{}).
+		Where("app_id = ?", "app-disabled").
+		Update("agent_enabled", false).Error)
+
+	users := []models.LicenseUser{
+		{UserID: "user-authorized", AppID: "app-authorized", AgentID: "agent-a", Username: "authorized"},
+		{UserID: "user-other-agent", AppID: "app-authorized", AgentID: "agent-b", Username: "other-agent"},
+		{UserID: "user-unassigned", AppID: "app-unassigned", AgentID: "agent-a", Username: "unassigned"},
+	}
+	for _, user := range users {
+		require.NoError(t, db.Create(&user).Error)
+	}
+	sessions := []models.Session{
+		{SessionID: "session-authorized", AppID: "app-authorized", UserID: "user-authorized", SessionToken: "authorized", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
+		{SessionID: "session-other-agent", AppID: "app-authorized", UserID: "user-other-agent", SessionToken: "other-agent", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-time.Minute)},
+	}
+	for _, session := range sessions {
+		require.NoError(t, db.Create(&session).Error)
+	}
+
+	result, err := listAppsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized", "app-disabled", "app-other-owner"},
+	}, toolCallRequest("{}"))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	var summaries []services.AgentAppSummary
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &summaries))
+	require.Equal(t, []services.AgentAppSummary{{
+		AppID:       "app-authorized",
+		Name:        "Authorized",
+		Status:      "active",
+		UserCount:   1,
+		OnlineCount: 1,
+	}}, summaries)
+}
+
+func TestListAppsHandlerRejectsUnexpectedArgumentsBeforeQuerying(t *testing.T) {
+	original := mcpAgentPortalService
+	mcpAgentPortalService = func() *services.AgentPortalService {
+		t.Fatal("list_apps must reject unexpected arguments before querying")
+		return nil
+	}
+	t.Cleanup(func() { mcpAgentPortalService = original })
+	discardMCPToolCallAudit(t)
+
+	result, err := listAppsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}, toolCallRequest(`{"app_id":"app-outside-scope"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolUnexpectedArguments.Error(), toolErrorText(t, result))
+}

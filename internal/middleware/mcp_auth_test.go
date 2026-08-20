@@ -85,15 +85,17 @@ func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"token_id":           principal.TokenID,
-			"request_token_id":   requestPrincipal.TokenID,
-			"user_id":            principal.UserID,
-			"owner_type":         principal.OwnerType,
-			"role":               principal.Role,
-			"agent_id":           principal.AgentID,
-			"authorized_app_ids": principal.AuthorizedAppIDs,
-			"request_agent_id":   requestPrincipal.AgentID,
-			"request_user_agent": requestUserAgent,
+			"token_id":                    principal.TokenID,
+			"request_token_id":            requestPrincipal.TokenID,
+			"user_id":                     principal.UserID,
+			"owner_type":                  principal.OwnerType,
+			"role":                        principal.Role,
+			"agent_id":                    principal.AgentID,
+			"agent_owner_user_id":         principal.AgentOwnerUserID,
+			"authorized_app_ids":          principal.AuthorizedAppIDs,
+			"request_agent_id":            requestPrincipal.AgentID,
+			"request_agent_owner_user_id": requestPrincipal.AgentOwnerUserID,
+			"request_user_agent":          requestUserAgent,
 		})
 	})
 	return router
@@ -215,8 +217,10 @@ func TestMCPAuthMiddlewareInjectsAgentScopeAndRechecksAgentStatus(t *testing.T) 
 		"owner_type":"agent",
 		"role":"agent",
 		"agent_id":"mcp-agent",
+		"agent_owner_user_id":"admin-owner",
 		"authorized_app_ids":["app-a","app-b"],
 		"request_agent_id":"mcp-agent",
+		"request_agent_owner_user_id":"admin-owner",
 		"request_user_agent":"HexLM MCP auth test"
 	}`, rec.Body.String())
 

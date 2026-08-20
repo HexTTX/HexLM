@@ -23,6 +23,7 @@ type Principal struct {
 	Role             string
 	PermissionLevel  string
 	AgentID          string
+	AgentOwnerUserID string
 	AuthorizedAppIDs []string
 }
 
@@ -41,6 +42,7 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 // deliberately has no caller-provided agent identity or application list.
 type AgentScope struct {
 	AgentID          string
+	AgentOwnerUserID string
 	AuthorizedAppIDs []string
 }
 
@@ -49,11 +51,13 @@ type AgentScope struct {
 func AgentScopeFromPrincipal(principal Principal) (AgentScope, bool) {
 	if principal.OwnerType != models.MCPTokenOwnerTypeAgent ||
 		principal.Role != models.UserRoleAgent ||
-		strings.TrimSpace(principal.AgentID) == "" {
+		strings.TrimSpace(principal.AgentID) == "" ||
+		strings.TrimSpace(principal.AgentOwnerUserID) == "" {
 		return AgentScope{}, false
 	}
 	return AgentScope{
 		AgentID:          principal.AgentID,
+		AgentOwnerUserID: principal.AgentOwnerUserID,
 		AuthorizedAppIDs: append([]string(nil), principal.AuthorizedAppIDs...),
 	}, true
 }
