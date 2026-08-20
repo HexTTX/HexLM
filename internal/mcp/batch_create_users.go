@@ -63,7 +63,7 @@ func batchCreateUsersTool() ToolDefinition {
 		Role:         ToolRoleBoth,
 		Scope:        ToolScopeRoleScoped,
 		Severity:     ToolSeverityLowRisk,
-		RateLimitKey: "agent.user.batch_create",
+		RateLimitKey: "agent.user.batch_update",
 	}
 }
 

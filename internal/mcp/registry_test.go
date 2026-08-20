@@ -342,6 +342,51 @@ func TestAgentWriteToolsReuseAgentPortalRateLimits(t *testing.T) {
 	require.Equal(t, kit.AgentWriteRateLimit{Interval: 2 * time.Second, Burst: 10}, received)
 }
 
+func TestAgentBulkWritesShareTheRESTRateLimitBucket(t *testing.T) {
+	originalLimiter := kit.GlobalRateLimiter
+	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+		Enabled:    true,
+		Algorithm:  "token_bucket",
+		Capacity:   100,
+		Rate:       100,
+		WindowSize: time.Minute,
+	})
+	t.Cleanup(func() { kit.GlobalRateLimiter = originalLimiter })
+	discardMCPToolCallAudit(t)
+
+	definition := batchCreateUsersTool()
+	definition.Handler = func(context.Context, ToolInvocation, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+		return &mcpgo.CallToolResult{}, nil
+	}
+	restLimit, ok := kit.AgentWriteRateLimitFor("agent.user.batch_update")
+	require.True(t, ok)
+	require.Equal(t, "agent.user.batch_update", definition.RateLimitKey)
+
+	clientIP := "198.51.100.241"
+	for range restLimit.Burst - 1 {
+		allowed, err := kit.GlobalRateLimiter.AllowWithLimit(context.Background(), clientIP, restLimit.Interval, restLimit.Burst)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+
+	principal := Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionOperations,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "admin-a",
+	}
+	ctx := WithClientIP(context.Background(), clientIP)
+	result, err := definition.call(ctx, principal, toolCallRequest(`{"users":[{"app_id":"app-a","username":"batch-user"}]}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	result, err = definition.call(ctx, principal, toolCallRequest(`{"users":[{"app_id":"app-a","username":"batch-user"}]}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolRateLimited.Error(), toolErrorText(t, result))
+}
+
 func TestAgentWriteToolsFailClosedWhenRateLimiterFails(t *testing.T) {
 	originalAllow := allowMCPAgentWrite
 	t.Cleanup(func() { allowMCPAgentWrite = originalAllow })

@@ -144,7 +144,7 @@ func TestBatchCreateUsersToolUsesDedicatedRateLimit(t *testing.T) {
 	require.NotNil(t, definition.Handler)
 	require.Equal(t, ToolRoleBoth, definition.Role)
 	require.Equal(t, ToolScopeRoleScoped, definition.Scope)
-	require.Equal(t, "agent.user.batch_create", definition.RateLimitKey)
+	require.Equal(t, "agent.user.batch_update", definition.RateLimitKey)
 	_, ok := kit.AgentWriteRateLimitFor(definition.RateLimitKey)
 	require.True(t, ok)
 }
