@@ -65,8 +65,8 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 				PermissionLevel: models.MCPTokenPermissionOperations,
 				AgentID:         "agent-a",
 			},
-			includes: []string{"batch_create_cards", "create_supply_order", "update_user"},
-			excludes: []string{"create_card", "create_card_batch", "grant_trial", "reconcile_payment"},
+			includes: []string{"create_supply_order", "update_user"},
+			excludes: []string{"create_card", "create_card_batch", "batch_create_cards", "grant_trial", "reconcile_payment"},
 		},
 	}
 

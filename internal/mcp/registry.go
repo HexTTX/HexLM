@@ -257,7 +257,6 @@ var toolRegistry = []ToolDefinition{
 	listAppsTool(),
 	createCardTool(),
 	createCardBatchTool(),
-	writeTool("batch_create_cards", "批量创建卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.batch_create"),
 	createUserTool(),
 	batchCreateUsersTool(),
 	writeTool("grant_trial", "发放试用授权", ToolRoleAdmin, ToolScopeGlobal, "user.grant_trial"),
