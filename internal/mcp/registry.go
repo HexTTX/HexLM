@@ -245,7 +245,7 @@ var toolRegistry = []ToolDefinition{
 	cardStatsTool(),
 	listSupplyOrdersTool(),
 	salesStatsTool(),
-	readTool("balance_records", "列出余额流水", ToolRoleBoth, ToolScopeRoleScoped),
+	balanceRecordsTool(),
 	readTool("audit_records", "列出审计记录", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
 	agentDashboardStatsTool(),
@@ -493,6 +493,40 @@ func salesStatsTool() ToolDefinition {
 			},
 		},
 		Handler:  salesStatsHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func balanceRecordsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "balance_records",
+		Description: "列出余额流水",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"app_id":          map[string]any{"type": "string", "maxLength": 36},
+				"license_user_id": map[string]any{"type": "string", "maxLength": 36},
+				"type": map[string]any{"type": "string", "enum": []string{
+					"all",
+					"expense",
+					models.BalanceLogTypeRecharge,
+					models.BalanceLogTypeConsume,
+					models.BalanceLogTypeDeduct,
+					models.BalanceLogTypeCompensate,
+					models.BalanceLogTypeExpire,
+					models.BalanceLogTypeAdmin,
+				}},
+				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+				"start_date": map[string]any{"type": "string", "maxLength": 10},
+				"end_date":   map[string]any{"type": "string", "maxLength": 10},
+				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  balanceRecordsHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,

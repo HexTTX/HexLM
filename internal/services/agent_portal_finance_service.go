@@ -132,7 +132,43 @@ func (s *AgentPortalFinanceService) GetTotalExpense(userID, agentID string) (flo
 }
 
 // ListBalanceRecords 从已完成供货订单生成余额支出记录。
+//
+// This preserves the existing agent portal behavior, which lists every
+// completed order owned by the agent. Scoped callers such as MCP must use
+// ListBalanceRecordsForApps so their authorized application set is enforced
+// in the database query.
 func (s *AgentPortalFinanceService) ListBalanceRecords(userID, agentID string, balanceAfter float64, filters AgentPortalBalanceFilters, page, pageSize int) (*AgentPortalBalanceRecordListResult, error) {
+	return s.listBalanceRecords(s.db.Model(&models.SupplyOrder{}).
+		Where("user_id = ? AND agent_id = ? AND status = ?", userID, agentID, models.SupplyOrderStatusCompleted), userID, agentID, balanceAfter, filters, page, pageSize)
+}
+
+// ListBalanceRecordsForApps returns balance records only from a non-empty,
+// already-authorized application set. It is intended for scoped integrations
+// whose application scope must be enforced below the transport layer.
+func (s *AgentPortalFinanceService) ListBalanceRecordsForApps(userID, agentID string, appIDs []string, balanceAfter float64, filters AgentPortalBalanceFilters, page, pageSize int) (*AgentPortalBalanceRecordListResult, error) {
+	if len(appIDs) == 0 {
+		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
+	}
+	return s.listBalanceRecords(s.salesBaseQuery(userID, agentID, appIDs).
+		Where("status = ?", models.SupplyOrderStatusCompleted), userID, agentID, balanceAfter, filters, page, pageSize)
+}
+
+// GetAgentBalance reads the current balance for one agent owned by userID.
+// The owner predicate keeps scoped callers from resolving another owner's
+// financial data through an arbitrary agent ID.
+func (s *AgentPortalFinanceService) GetAgentBalance(userID, agentID string) (float64, error) {
+	if userID == "" || agentID == "" {
+		return 0, nil
+	}
+
+	var agent models.Agent
+	if err := s.db.Select("balance").Where("user_id = ? AND agent_id = ?", userID, agentID).First(&agent).Error; err != nil {
+		return 0, err
+	}
+	return agent.Balance, nil
+}
+
+func (s *AgentPortalFinanceService) listBalanceRecords(query *gorm.DB, userID, agentID string, balanceAfter float64, filters AgentPortalBalanceFilters, page, pageSize int) (*AgentPortalBalanceRecordListResult, error) {
 	if userID == "" || agentID == "" {
 		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
 	}
@@ -146,8 +182,6 @@ func (s *AgentPortalFinanceService) ListBalanceRecords(userID, agentID string, b
 		pageSize = 20
 	}
 
-	query := s.db.Model(&models.SupplyOrder{}).
-		Where("user_id = ? AND agent_id = ? AND status = ?", userID, agentID, models.SupplyOrderStatusCompleted)
 	if filters.Keyword != "" {
 		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
 	}

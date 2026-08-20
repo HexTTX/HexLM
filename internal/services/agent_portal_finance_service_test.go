@@ -17,7 +17,7 @@ func setupAgentPortalFinanceServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.SupplyOrder{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.SupplyOrder{}))
 	return db
 }
 
@@ -158,4 +158,42 @@ func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, empty.Total)
 	require.Empty(t, empty.Items)
+}
+
+func TestAgentPortalFinanceServiceListBalanceRecordsForAppsScopesOrders(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	newer := time.Date(2026, 5, 12, 9, 0, 0, 0, time.UTC)
+	older := newer.Add(-time.Hour)
+	for _, order := range []models.SupplyOrder{
+		{OrderNo: "SUP-BAL-SCOPED", UserID: "owner-1", AgentID: "agent-1", AppID: "app-authorized", ProductName: "授权套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: newer},
+		{OrderNo: "SUP-BAL-OUTSIDE", UserID: "owner-1", AgentID: "agent-1", AppID: "app-outside", ProductName: "越权套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999, CreatedAt: older},
+		{OrderNo: "SUP-BAL-PENDING", UserID: "owner-1", AgentID: "agent-1", AppID: "app-authorized", ProductName: "待处理套餐", Status: models.SupplyOrderStatusPending, TotalPrice: 50, CreatedAt: newer},
+	} {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	result, err := service.ListBalanceRecordsForApps("owner-1", "agent-1", []string{"app-authorized"}, 88.5, AgentPortalBalanceFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "SUP-BAL-SCOPED", result.Items[0].ID)
+
+	empty, err := service.ListBalanceRecordsForApps("owner-1", "agent-1", nil, 88.5, AgentPortalBalanceFilters{}, 1, 20)
+	require.NoError(t, err)
+	require.Zero(t, empty.Total)
+	require.Empty(t, empty.Items)
+}
+
+func TestAgentPortalFinanceServiceGetAgentBalanceScopesOwner(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-balance", UserID: "owner-1", Name: "余额代理", Balance: 88.5}).Error)
+
+	balance, err := service.GetAgentBalance("owner-1", "agent-balance")
+	require.NoError(t, err)
+	require.Equal(t, 88.5, balance)
+
+	_, err = service.GetAgentBalance("owner-2", "agent-balance")
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 }
