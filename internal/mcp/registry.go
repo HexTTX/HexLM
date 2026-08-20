@@ -236,7 +236,7 @@ func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey 
 }
 
 var toolRegistry = []ToolDefinition{
-	readTool("dashboard_stats", "获取运营仪表盘统计", ToolRoleAdmin, ToolScopeGlobal),
+	dashboardStatsTool(),
 	listUsersTool(),
 	getUserTool(),
 	searchUsersTool(),
@@ -279,6 +279,18 @@ func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefi
 		InputSchema: emptyObjectSchema(),
 		Role:        role,
 		Scope:       scope,
+		Severity:    ToolSeverityRead,
+	}
+}
+
+func dashboardStatsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "dashboard_stats",
+		Description: "获取运营仪表盘统计",
+		InputSchema: strictEmptyObjectSchema(),
+		Handler:     dashboardStatsHandler,
+		Role:        ToolRoleAdmin,
+		Scope:       ToolScopeGlobal,
 		Severity:    ToolSeverityRead,
 	}
 }
