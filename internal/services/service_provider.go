@@ -55,6 +55,11 @@ func (p Provider) AdminPayment() *AdminPaymentService {
 	return NewAdminPaymentService(p.DB())
 }
 
+// Reconciliation creates an order reconciliation service with the provider DB.
+func (p Provider) Reconciliation() *ReconciliationService {
+	return NewReconciliationService(p.DB())
+}
+
 // LogManagement creates a log management service with the provider DB.
 func (p Provider) LogManagement() *LogManagementService {
 	return NewLogManagementService(p.DB())

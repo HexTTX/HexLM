@@ -87,6 +87,7 @@ const (
 )
 
 var ErrShopPaymentClaimLost = errors.New("shop payment claim is no longer valid")
+var ErrReconciliationOrderNotFound = errors.New("reconciliation order not found")
 
 var reconciliationService *ReconciliationService
 var reconciliationOnce sync.Once
@@ -1608,7 +1609,24 @@ func WaitReconciliationScheduler(ctx context.Context) error {
 func (s *ReconciliationService) ReconcileSingleOrder(orderNo string) (*ReconciliationResult, error) {
 	var order models.Order
 	if err := s.db.Where("order_no = ?", orderNo).First(&order).Error; err != nil {
-		return nil, fmt.Errorf("order not found: %s", orderNo)
+		return nil, fmt.Errorf("order not found: %s: %w", orderNo, ErrReconciliationOrderNotFound)
+	}
+
+	result := s.reconcileOrderWithMode(&order, true)
+	return &result, nil
+}
+
+// ReconcileSingleOrderForOwner performs the same manual reconciliation only
+// after proving that the order belongs to an application owned by userID.
+// Keeping this predicate in the service prevents alternate adapters from
+// turning an order number into a cross-application mutation primitive.
+func (s *ReconciliationService) ReconcileSingleOrderForOwner(userID, orderNo string) (*ReconciliationResult, error) {
+	var order models.Order
+	if err := s.db.Model(&models.Order{}).
+		Joins("JOIN apps ON apps.app_id = orders.app_id").
+		Where("orders.order_no = ? AND apps.user_id = ?", orderNo, userID).
+		First(&order).Error; err != nil {
+		return nil, fmt.Errorf("order not found: %s: %w", orderNo, ErrReconciliationOrderNotFound)
 	}
 
 	result := s.reconcileOrderWithMode(&order, true)

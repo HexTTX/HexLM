@@ -269,7 +269,7 @@ var toolRegistry = []ToolDefinition{
 	writeTool("update_card_status", "更新卡密状态", ToolRoleAgent, ToolScopeAgentApp, "agent.card.update_status"),
 	writeTool("delete_card", "删除卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete"),
 	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),
-	destructiveTool("reconcile_payment", "执行支付订单对账", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile"),
+	reconcilePaymentTool(),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
