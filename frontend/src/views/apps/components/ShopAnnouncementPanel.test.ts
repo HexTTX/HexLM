@@ -53,7 +53,7 @@ describe('ShopAnnouncementPanel', () => {
     const wrapper = await mountPanel()
 
     expect(mockedApiGet).toHaveBeenCalledWith('/apps/app-1/shop-announcement')
-    expect(wrapper.get('[data-testid="shop-announcement-status"]').text()).toBe('已停用')
+    expect(wrapper.find('[data-testid="shop-announcement-live-preview"]').exists()).toBe(true)
     expect(wrapper.find('form[data-testid="shop-announcement-form"]').exists()).toBe(true)
   })
 
@@ -69,7 +69,7 @@ describe('ShopAnnouncementPanel', () => {
     })
     const wrapper = await mountPanel()
 
-    expect(wrapper.get('[data-testid="shop-announcement-status"]').text()).toBe('已启用')
+    expect(wrapper.get('[data-testid="shop-announcement-preview-status"]').text()).toBe('游客可见')
     const content = wrapper.get('[data-testid="shop-announcement-rich-editor-input"]').element as HTMLElement
     expect(content.innerHTML).toContain('今晚维护')
     expect(wrapper.find('[data-testid="shop-announcement-contact-mode-row"]').exists()).toBe(true)

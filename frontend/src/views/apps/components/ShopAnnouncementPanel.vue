@@ -20,7 +20,6 @@ import {
     Image as ImageIcon,
     Loader2,
     Megaphone,
-    RefreshCw,
     Save,
     Store,
     Upload,
@@ -170,29 +169,6 @@ onMounted(() => { void load(); });
 
 <template>
     <div data-testid="shop-announcement-panel" class="space-y-3 md:space-y-4">
-        <Card class="app-content-panel shadow-none border-muted/50">
-            <CardHeader class="pb-2">
-                <div data-testid="shop-announcement-panel-header" class="flex items-center justify-between gap-2">
-                    <CardTitle data-testid="shop-announcement-panel-title" class="min-w-0 truncate text-base font-bold flex items-center">
-                        <Store class="w-4 h-4 mr-2 text-primary" /> 商城公告
-                    </CardTitle>
-                    <div class="flex shrink-0 items-center gap-2">
-                        <Badge v-if="form.enabled" data-testid="shop-announcement-status" class="h-5 bg-green-500/10 text-green-600 text-[10px] border-transparent">已启用</Badge>
-                        <Badge v-else data-testid="shop-announcement-status" variant="secondary" class="h-5 text-[10px]">已停用</Badge>
-                        <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="loading" @click="load()">
-                            <RefreshCw class="w-3.5 h-3.5 mr-1.5" :class="{ 'animate-spin': loading }" /> 刷新
-                        </Button>
-                    </div>
-                </div>
-            </CardHeader>
-            <CardContent>
-                <div class="flex items-start gap-2 rounded-lg border border-border/40 bg-background/45 px-3 py-2 text-xs text-muted-foreground">
-                    <Megaphone class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70" />
-                    <span>下面的预览会跟随当前编辑内容实时更新；保存后才会对商城游客生效。</span>
-                </div>
-            </CardContent>
-        </Card>
-
         <ListLoadingState v-if="loading" message="加载商城公告配置中..." />
         <ListErrorState v-else-if="loadError" embedded title="商城公告配置暂时不可用" :message="loadError" @retry="load()" />
         <template v-else>
@@ -201,7 +177,7 @@ onMounted(() => { void load(); });
                 <CardHeader class="border-b border-border/50 py-2.5">
                     <CardTitle class="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         <span class="flex items-center gap-2"><Store class="h-3.5 w-3.5 text-primary" /> 商城端预览</span>
-                        <Badge variant="outline" class="h-5 text-[10px]">{{ form.enabled ? '游客可见' : '仅后台预览' }}</Badge>
+                        <Badge data-testid="shop-announcement-preview-status" variant="outline" class="h-5 text-[10px]">{{ form.enabled ? '游客可见' : '仅后台预览' }}</Badge>
                     </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 md:p-4">
