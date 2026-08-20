@@ -256,7 +256,7 @@ var toolRegistry = []ToolDefinition{
 	balanceStatsTool(),
 	listAppsTool(),
 	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "agent.card.create"),
-	writeTool("create_card_batch", "批量创建卡密", ToolRoleAdmin, ToolScopeGlobal, "card.batch_create"),
+	createCardBatchTool(),
 	writeTool("batch_create_cards", "批量创建卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.batch_create"),
 	createUserTool(),
 	writeTool("batch_create_users", "批量创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "agent.user.batch_update"),

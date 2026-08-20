@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -287,156 +286,36 @@ func GenerateCards(c *gin.Context) {
 		return
 	}
 
-	// 安全检查：限制最大生成数量
-	if req.Count < 1 || req.Count > 1000 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "生成数量必须在 1-1000 之间"})
-		return
-	}
-
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}
 
-	// 确定时间和点数值
-	timeValue := req.TimeValue
-	pointsValue := req.PointsValue
-	if cardType, ok := models.CardTypes[req.Type]; ok {
-		if timeValue == 0 {
-			timeValue = cardType.Time
-		}
-		if pointsValue == 0 {
-			pointsValue = cardType.Points
-		}
-	}
-	timeValue, pointsValue, err := services.NormalizeProductEntitlements(req.Type, req.IsPermanent, req.IsUnlimitedPoints, timeValue, pointsValue)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 确定用途类型，默认为登录卡
-	usageType := req.UsageType
-	if usageType == "" {
-		usageType = models.CardUsageLogin
-	} else if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
-		return
-	}
-	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
-		CardType:          req.Type,
-		UsageType:         usageType,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
+	adminCardService := serviceProvider().AdminCard()
+	result, err := adminCardService.GenerateCardBatch(services.AdminCardBatchInput{
+		AppID:             req.AppID,
+		Type:              req.Type,
+		UsageType:         req.UsageType,
+		Count:             req.Count,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
 		IsPermanent:       req.IsPermanent,
 		IsUnlimitedPoints: req.IsUnlimitedPoints,
 		UnbindQuota:       req.UnbindQuota,
+		ExpiresAt:         req.ExpiresAt,
+		Prefix:            req.Prefix,
+		Remark:            req.Remark,
+		CodeGenerator:     generateAdminCardCode,
 	})
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	timeValue = cardContract.TimeValue
-	pointsValue = cardContract.PointsValue
-	usageType = cardContract.UsageType
-
-	// 解析过期时间
-	var expiresAt *time.Time
-	if req.ExpiresAt != "" {
-		t, err := time.Parse("2006-01-02", req.ExpiresAt)
-		if err == nil {
-			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second) // 设为当天最后一秒
-			expiresAt = &t
+		if services.IsAdminCardBatchValidationError(err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
 		}
-	}
-
-	// 生成批次号
-	batchNo := fmt.Sprintf("B%s", time.Now().Format("20060102150405"))
-
-	// 批量生成（使用并发控制）
-	const maxConcurrency = 10 // 最大并发数
-	sem := make(chan struct{}, maxConcurrency)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	cards := make([]models.Card, req.Count)
-	generatedCodes := make(map[string]bool) // 用于防止并发时生成重复卡密
-	var generateErr error
-
-	for i := 0; i < req.Count; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			sem <- struct{}{}        // 获取信号量
-			defer func() { <-sem }() // 释放信号量
-
-			var code string
-			var exists bool
-
-			for {
-				generatedCode, err := generateAdminCardCode(req.Prefix)
-				if err != nil {
-					mu.Lock()
-					if generateErr == nil {
-						generateErr = err
-					}
-					mu.Unlock()
-					return
-				}
-				code = generatedCode
-
-				mu.Lock()
-				exists = generatedCodes[code]
-				if !exists {
-					generatedCodes[code] = true
-				}
-				mu.Unlock()
-
-				if !exists {
-					break
-				}
-				// 如果已存在，继续生成
-			}
-
-			card := models.Card{
-				AppID:             req.AppID,
-				Code:              code,
-				Type:              req.Type,
-				UsageType:         usageType,
-				TimeValue:         timeValue,
-				PointsValue:       pointsValue,
-				IsPermanent:       cardContract.IsPermanent,
-				IsUnlimitedPoints: cardContract.IsUnlimitedPoints,
-				UnbindQuota:       cardContract.UnbindQuota,
-				Status:            models.CardStatusUnused,
-				ExpiresAt:         expiresAt,
-				BatchNo:           batchNo,
-				Remark:            req.Remark,
-			}
-
-			mu.Lock()
-			cards[idx] = card
-			mu.Unlock()
-		}(i)
-	}
-
-	wg.Wait() // 等待所有 goroutine 完成
-	if generateErr != nil {
-		kit.Logger.Error("生成卡密随机源失败",
-			zap.String("app_id", req.AppID),
-			zap.Int("count", req.Count),
-			zap.Error(generateErr))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败，请稍后再试"})
-		return
-	}
-
-	// 批量插入（数据库有唯一约束，会自动处理重复）
-	adminCardService := serviceProvider().AdminCard()
-	if err := adminCardService.CreateCards(cards); err != nil {
 		kit.Logger.Error("批量生成卡密失败",
 			zap.String("app_id", req.AppID),
 			zap.Int("count", req.Count),
-			zap.String("batch_no", batchNo),
 			zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败，请稍后再试"})
 		return
@@ -445,7 +324,7 @@ func GenerateCards(c *gin.Context) {
 	userID, _ := getUserID(c)
 
 	// 记录敏感操作日志
-	detail := fmt.Sprintf("生成卡密 %d 张, 类型: %s, 批次: %s", req.Count, req.Type, batchNo)
+	detail := fmt.Sprintf("生成卡密 %d 张, 类型: %s, 批次: %s", req.Count, req.Type, result.BatchNo)
 	_ = adminCardService.CreateOperationLog(&models.OperationLog{
 		LogID:     uuid.New().String(),
 		AppID:     req.AppID,
@@ -461,13 +340,13 @@ func GenerateCards(c *gin.Context) {
 	kit.Logger.Info("批量生成卡密成功",
 		zap.String("app_id", req.AppID),
 		zap.Int("count", req.Count),
-		zap.String("batch_no", batchNo),
+		zap.String("batch_no", result.BatchNo),
 		zap.String("card_type", req.Type))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":  "生成成功",
 		"count":    req.Count,
-		"batch_no": batchNo,
+		"batch_no": result.BatchNo,
 	})
 }
 
