@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -140,6 +141,36 @@ func TestToolInvocationInjectsAuthenticatedAgentScope(t *testing.T) {
 	require.False(t, result.IsError)
 }
 
+func TestDestructiveToolRequiresExplicitConfirmationAndReason(t *testing.T) {
+	definition := destructiveTool("reconcile_payment", "test", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile")
+	principal := Principal{
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+	}
+
+	for _, testCase := range []struct {
+		name string
+		args string
+		want error
+	}{
+		{name: "missing arguments", want: ErrToolConfirmationRequired},
+		{name: "confirmation omitted", args: `{}`, want: ErrToolConfirmationRequired},
+		{name: "confirmation false", args: `{"confirm":false,"reason":"approved"}`, want: ErrToolConfirmationRequired},
+		{name: "reason omitted", args: `{"confirm":true}`, want: ErrToolConfirmationReason},
+		{name: "blank reason", args: `{"confirm":true,"reason":"  "}`, want: ErrToolConfirmationReason},
+		{name: "invalid arguments", args: `{`, want: ErrToolConfirmationRequired},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := definition.authorizeInvocation(context.Background(), principal, toolCallRequest(testCase.args))
+			require.ErrorIs(t, err, testCase.want)
+		})
+	}
+
+	invocation, err := definition.authorizeInvocation(context.Background(), principal, toolCallRequest(`{"confirm":true,"reason":"monthly reconciliation"}`))
+	require.NoError(t, err)
+	require.Equal(t, principal, invocation.Principal)
+}
+
 func TestToolInvocationRejectsMissingAgentScope(t *testing.T) {
 	definition := readTool("scoped_read", "test", ToolRoleAgent, ToolScopeAgentApp)
 	result, err := definition.call(context.Background(), Principal{
@@ -200,4 +231,11 @@ func toolErrorText(t *testing.T, result *mcpgo.CallToolResult) string {
 	text, ok := result.Content[0].(*mcpgo.TextContent)
 	require.True(t, ok)
 	return text.Text
+}
+
+func toolCallRequest(arguments string) *mcpgo.CallToolRequest {
+	if arguments == "" {
+		return &mcpgo.CallToolRequest{Params: &mcpgo.CallToolParamsRaw{}}
+	}
+	return &mcpgo.CallToolRequest{Params: &mcpgo.CallToolParamsRaw{Arguments: json.RawMessage(arguments)}}
 }

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -38,6 +39,8 @@ const (
 var (
 	ErrToolNotAuthorized        = errors.New("MCP tool is not authorized for this principal")
 	ErrToolAgentScopeRequired   = errors.New("MCP tool requires an authenticated agent scope")
+	ErrToolConfirmationRequired = errors.New("MCP destructive tool requires confirm:true")
+	ErrToolConfirmationReason   = errors.New("MCP destructive tool requires a non-empty reason")
 	ErrToolRateLimitConfig      = errors.New("MCP tool rate limit configuration is missing")
 	ErrToolRateLimitUnavailable = errors.New("MCP tool rate limiter is unavailable")
 	ErrToolRateLimited          = errors.New("MCP tool request rate limited")
@@ -122,7 +125,7 @@ func (definition ToolDefinition) allowsRole(role string) bool {
 }
 
 func (definition ToolDefinition) call(ctx context.Context, principal Principal, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	invocation, err := definition.authorizeInvocation(ctx, principal)
+	invocation, err := definition.authorizeInvocation(ctx, principal, request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
@@ -135,7 +138,7 @@ func (definition ToolDefinition) call(ctx context.Context, principal Principal, 
 	}, nil
 }
 
-func (definition ToolDefinition) authorizeInvocation(ctx context.Context, principal Principal) (ToolInvocation, error) {
+func (definition ToolDefinition) authorizeInvocation(ctx context.Context, principal Principal, request *mcpgo.CallToolRequest) (ToolInvocation, error) {
 	if !definition.allows(principal) {
 		return ToolInvocation{}, ErrToolNotAuthorized
 	}
@@ -149,12 +152,36 @@ func (definition ToolDefinition) authorizeInvocation(ctx context.Context, princi
 		invocation.AgentScope = &agentScope
 	}
 
+	if definition.Severity == ToolSeverityDestructive {
+		if err := requireToolConfirmation(request); err != nil {
+			return ToolInvocation{}, err
+		}
+	}
+
 	if principal.Role == models.UserRoleAgent && definition.Severity != ToolSeverityRead {
 		if err := allowAgentWriteTool(ctx, principal, definition.RateLimitKey); err != nil {
 			return ToolInvocation{}, err
 		}
 	}
 	return invocation, nil
+}
+
+func requireToolConfirmation(request *mcpgo.CallToolRequest) error {
+	if request == nil || request.Params == nil {
+		return ErrToolConfirmationRequired
+	}
+
+	var arguments struct {
+		Confirm bool   `json:"confirm"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal(request.Params.Arguments, &arguments); err != nil || !arguments.Confirm {
+		return ErrToolConfirmationRequired
+	}
+	if strings.TrimSpace(arguments.Reason) == "" {
+		return ErrToolConfirmationReason
+	}
+	return nil
 }
 
 func toolErrorResult(err error) *mcpgo.CallToolResult {
@@ -224,7 +251,7 @@ var toolRegistry = []ToolDefinition{
 	writeTool("update_card_status", "更新卡密状态", ToolRoleAgent, ToolScopeAgentApp, "agent.card.update_status"),
 	writeTool("delete_card", "删除卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete"),
 	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),
-	writeTool("reconcile_payment", "执行支付订单对账", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile"),
+	destructiveTool("reconcile_payment", "执行支付订单对账", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile"),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
@@ -250,9 +277,30 @@ func writeTool(name, description string, role ToolRole, scope ToolScope, rateLim
 	}
 }
 
+func destructiveTool(name, description string, role ToolRole, scope ToolScope, rateLimitKey string) ToolDefinition {
+	return ToolDefinition{
+		Name:         name,
+		Description:  description,
+		InputSchema:  confirmationObjectSchema(),
+		Role:         role,
+		Scope:        scope,
+		Severity:     ToolSeverityDestructive,
+		RateLimitKey: strings.TrimSpace(rateLimitKey),
+	}
+}
+
 func emptyObjectSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
 		"additionalProperties": true,
 	}
+}
+
+func confirmationObjectSchema() map[string]any {
+	schema := emptyObjectSchema()
+	schema["properties"] = map[string]any{
+		"confirm": map[string]any{"type": "boolean"},
+		"reason":  map[string]any{"type": "string", "minLength": 1},
+	}
+	return schema
 }
