@@ -17,6 +17,7 @@ var (
 	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
 	ErrLicenseUserManagementBatchEmpty     = errors.New("license user management batch is empty")
 	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
+	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
 	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
@@ -339,6 +340,59 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 		}
 	}
 	return updatedUser, nil
+}
+
+// GrantTrial adds administrator-issued trial entitlements and records the
+// mutation in the balance ledger atomically.
+func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, timeValue, pointsValue int, operatorID, reason string) (*models.LicenseUser, error) {
+	if user == nil || (timeValue <= 0 && pointsValue <= 0) {
+		return nil, ErrLicenseUserManagementTrialValues
+	}
+
+	var updated models.LicenseUser
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.LicenseUser
+		if err := tx.Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+			return err
+		}
+		beforeTime, beforePoints := current.BalanceTime, current.BalancePoints
+		updates := map[string]interface{}{
+			"balance_time":   gorm.Expr("balance_time + ?", timeValue),
+			"balance_points": gorm.Expr("balance_points + ?", pointsValue),
+			"trial_used":     true,
+		}
+		if current.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+		if err := tx.Model(&models.LicenseUser{}).Where("user_id = ?", current.UserID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", current.UserID).First(&updated).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.BalanceLog{
+			AppID:         current.AppID,
+			LicenseUserID: current.UserID,
+			Username:      current.Username,
+			Type:          models.BalanceLogTypeAdmin,
+			TimeChange:    timeValue,
+			PointsChange:  pointsValue,
+			BeforeTime:    beforeTime,
+			BeforePoints:  beforePoints,
+			AfterTime:     updated.BalanceTime,
+			AfterPoints:   updated.BalancePoints,
+			RelatedType:   "trial",
+			RelatedID:     current.UserID,
+			Remark:        strings.TrimSpace(reason),
+			UserID:        operatorID,
+		}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	invalidateSessionAuthUserCache(updated.AppID, updated.UserID)
+	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
+	return &updated, nil
 }
 
 // DeleteLicenseUser 删除终端用户及关联会话 / 云存储。

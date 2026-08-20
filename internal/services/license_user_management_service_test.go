@@ -20,7 +20,7 @@ func setupLicenseUserManagementServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.UserStorage{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.UserStorage{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -33,6 +33,37 @@ func seedLicenseUserManagementApp(t *testing.T, db *gorm.DB, appID, ownerID, bil
 		BillingMode: billingMode,
 		Status:      "active",
 	}).Error)
+}
+
+func TestLicenseUserManagementServiceGrantTrialIsAtomicAndLedgered(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	user := models.LicenseUser{UserID: "trial-user", AppID: "app-trial", Username: "trial", Status: models.UserStatusExpired, BalanceTime: 5, BalancePoints: 2}
+	require.NoError(t, db.Create(&user).Error)
+
+	updated, err := service.GrantTrial(&user, 30, 8, "admin-1", "welcome trial")
+	require.NoError(t, err)
+	require.Equal(t, 35, updated.BalanceTime)
+	require.Equal(t, 10, updated.BalancePoints)
+	require.Equal(t, models.UserStatusActive, updated.Status)
+	require.True(t, updated.TrialUsed)
+
+	var log models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", user.UserID).First(&log).Error)
+	require.Equal(t, models.BalanceLogTypeAdmin, log.Type)
+	require.Equal(t, 5, log.BeforeTime)
+	require.Equal(t, 35, log.AfterTime)
+	require.Equal(t, 2, log.BeforePoints)
+	require.Equal(t, 10, log.AfterPoints)
+	require.Equal(t, "trial", log.RelatedType)
+	require.Equal(t, "admin-1", log.UserID)
+	require.Equal(t, "welcome trial", log.Remark)
+}
+
+func TestLicenseUserManagementServiceGrantTrialRejectsEmptyValues(t *testing.T) {
+	service := NewLicenseUserManagementService(setupLicenseUserManagementServiceTestDB(t))
+	_, err := service.GrantTrial(&models.LicenseUser{UserID: "trial-user"}, 0, 0, "admin-1", "")
+	require.ErrorIs(t, err, ErrLicenseUserManagementTrialValues)
 }
 
 func TestLicenseUserManagementServiceAppIDsSyncAndEffectiveStatuses(t *testing.T) {

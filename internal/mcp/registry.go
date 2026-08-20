@@ -259,7 +259,7 @@ var toolRegistry = []ToolDefinition{
 	createCardBatchTool(),
 	createUserTool(),
 	batchCreateUsersTool(),
-	writeTool("grant_trial", "发放试用授权", ToolRoleAdmin, ToolScopeGlobal, "user.grant_trial"),
+	grantTrialTool(),
 	writeTool("update_user", "更新授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update"),
 	writeTool("delete_user", "删除授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.delete"),
 	writeTool("unbind_device", "解绑授权设备", ToolRoleAgent, ToolScopeAgentApp, "agent.user.unbind"),
