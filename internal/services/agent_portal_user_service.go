@@ -14,6 +14,8 @@ var (
 	ErrAgentPortalUserNotFound      = errors.New("agent portal user not found")
 	ErrAgentPortalUserConflict      = errors.New("agent portal user conflict")
 	ErrAgentPortalUserForbidden     = errors.New("agent portal user forbidden")
+	ErrAgentPortalUserBatchEmpty    = errors.New("agent portal user batch is empty")
+	ErrAgentPortalUserBatchTooLarge = errors.New("agent portal user batch is too large")
 	ErrAgentPortalUserUnknownAction = errors.New("agent portal user unknown action")
 )
 
@@ -93,6 +95,40 @@ func (s *AgentPortalUserService) CreateUser(user models.LicenseUser) (*models.Li
 		return nil, err
 	}
 	return &user, nil
+}
+
+// CreateUsersBatch creates all users atomically. The appUnbindQuotas map is
+// resolved from the authenticated agent's current application scope; the
+// service injects the agent identity and default quota instead of trusting
+// caller-supplied model fields.
+func (s *AgentPortalUserService) CreateUsersBatch(agentID string, appUnbindQuotas map[string]int, users []models.LicenseUser) ([]models.LicenseUser, error) {
+	if agentID == "" || len(users) == 0 {
+		return nil, ErrAgentPortalUserBatchEmpty
+	}
+	if len(users) > MaxLicenseUserBatchCreateCount {
+		return nil, ErrAgentPortalUserBatchTooLarge
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		for i := range users {
+			quota, ok := appUnbindQuotas[users[i].AppID]
+			if !ok {
+				return ErrAgentPortalUserForbidden
+			}
+			users[i].AgentID = agentID
+			users[i].UnbindQuota = quota
+			if err := tx.Create(&users[i]).Error; err != nil {
+				if isLicenseUserManagementDuplicateError(err) {
+					return ErrAgentPortalUserConflict
+				}
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 // GetUser 获取代理名下单个终端用户。

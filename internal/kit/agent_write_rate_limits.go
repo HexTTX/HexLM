@@ -17,6 +17,7 @@ var agentWriteRateLimits = map[string]AgentWriteRateLimit{
 	"agent.card.update_status":       {Interval: 2 * time.Second, Burst: 10},
 	"agent.supply_order.create":      {Interval: 3 * time.Second, Burst: 10},
 	"agent.user.create":              {Interval: 6 * time.Second, Burst: 20},
+	"agent.user.batch_create":        {Interval: 12 * time.Second, Burst: 10},
 	"agent.user.batch_update":        {Interval: 12 * time.Second, Burst: 10},
 	"agent.user.delete":              {Interval: 3 * time.Second, Burst: 10},
 	"agent.user.generate_reset_code": {Interval: 20 * time.Second, Burst: 5},

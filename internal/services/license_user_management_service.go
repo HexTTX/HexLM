@@ -15,8 +15,13 @@ import (
 var (
 	ErrLicenseUserManagementUnknownAction  = errors.New("license user management unknown action")
 	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
+	ErrLicenseUserManagementBatchEmpty     = errors.New("license user management batch is empty")
+	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
 	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
+
+// MaxLicenseUserBatchCreateCount caps one atomic user-creation request.
+const MaxLicenseUserBatchCreateCount = 100
 
 // ValidateLicenseUserEmail keeps the optional email contract shared by the
 // REST and MCP user-creation paths.
@@ -269,6 +274,33 @@ func (s *LicenseUserManagementService) CreateLicenseUser(user *models.LicenseUse
 		return err
 	}
 	return nil
+}
+
+// CreateLicenseUsers creates all users in one transaction. A conflict or
+// storage failure rolls back the complete batch so callers never observe a
+// partially-created request.
+func (s *LicenseUserManagementService) CreateLicenseUsers(users []models.LicenseUser) ([]models.LicenseUser, error) {
+	if len(users) == 0 {
+		return nil, ErrLicenseUserManagementBatchEmpty
+	}
+	if len(users) > MaxLicenseUserBatchCreateCount {
+		return nil, ErrLicenseUserManagementBatchTooLarge
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		for i := range users {
+			if err := tx.Create(&users[i]).Error; err != nil {
+				if isLicenseUserManagementDuplicateError(err) {
+					return ErrLicenseUserManagementUsernameExists
+				}
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 func isLicenseUserManagementDuplicateError(err error) bool {

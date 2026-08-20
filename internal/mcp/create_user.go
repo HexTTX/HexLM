@@ -156,6 +156,13 @@ func parseCreateUserArguments(request *mcpgo.CallToolRequest) (createUserArgumen
 	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}
+	return parseCreateUserRaw(raw)
+}
+
+func parseCreateUserRaw(raw map[string]json.RawMessage) (createUserArguments, error) {
+	if raw == nil {
+		return createUserArguments{}, ErrToolCreateUserInvalidArguments
+	}
 	for key := range raw {
 		switch key {
 		case "app_id", "username", "password", "email", "vip_level", "balance_time", "balance_points":
