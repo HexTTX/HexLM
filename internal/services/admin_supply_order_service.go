@@ -126,6 +126,15 @@ func (s *AdminSupplyOrderService) ListSupplyOrders(userID string, filters AdminS
 	return &AdminSupplyOrderListResult{Total: total, Items: orders}, nil
 }
 
+// ListOwnerAppIDs returns the applications currently owned by an administrator.
+func (s *AdminSupplyOrderService) ListOwnerAppIDs(userID string) ([]string, error) {
+	var appIDs []string
+	if err := s.db.Model(&models.App{}).Where("user_id = ?", userID).Pluck("app_id", &appIDs).Error; err != nil {
+		return nil, err
+	}
+	return appIDs, nil
+}
+
 // GetSupplyOrderStats 获取管理后台供货订单统计。
 func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (AdminSupplyOrderStats, error) {
 	var stats AdminSupplyOrderStats
