@@ -264,7 +264,7 @@ var toolRegistry = []ToolDefinition{
 	deleteUserTool(),
 	unbindDeviceTool(),
 	resetPasswordTool(),
-	writeTool("generate_reset_code", "生成授权用户重置代码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.generate_reset_code"),
+	generateResetCodeTool(),
 	writeTool("update_card_status", "更新卡密状态", ToolRoleAgent, ToolScopeAgentApp, "agent.card.update_status"),
 	writeTool("delete_card", "删除卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete"),
 	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),

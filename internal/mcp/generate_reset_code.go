@@ -1,0 +1,90 @@
+package mcp
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.uber.org/zap"
+)
+
+var (
+	ErrToolGenerateResetCodeInvalidArguments = errors.New("MCP generate_reset_code requires a valid user_id")
+	ErrToolGenerateResetCodeUnavailable      = errors.New("MCP generate_reset_code is temporarily unavailable")
+)
+
+func generateResetCodeTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "generate_reset_code",
+		Description: "生成代理商授权用户重置代码",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"user_id"},
+			"properties": map[string]any{
+				"user_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+			},
+		},
+		Handler:      generateResetCodeHandler,
+		Role:         ToolRoleAgent,
+		Scope:        ToolScopeAgentApp,
+		Severity:     ToolSeverityLowRisk,
+		RateLimitKey: "agent.user.generate_reset_code",
+	}
+}
+
+func generateResetCodeHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	userID, err := parseGenerateResetCodeArguments(request)
+	if err != nil {
+		return toolErrorResult(err), nil
+	}
+	agent, err := agentFromInvocation(invocation)
+	if err != nil {
+		return toolErrorResult(ErrToolAgentScopeRequired), nil
+	}
+	codeBytes := make([]byte, 4)
+	if _, err := rand.Read(codeBytes); err != nil {
+		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
+	}
+	code := hex.EncodeToString(codeBytes)
+	expiresAt := time.Now().Add(24 * time.Hour)
+	if err := mcpAgentPortalUserService().SetManualResetCode(agent.AgentID, userID, code, expiresAt); err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+			return toolErrorResult(ErrToolUserNotFound), nil
+		}
+		kit.Logger.Error("MCP 生成代理授权用户重置码失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", userID), zap.Error(err))
+		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
+	}
+	payload, err := json.Marshal(map[string]any{"reset_code": code, "expires_at": expiresAt})
+	if err != nil {
+		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
+	}
+	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
+}
+
+func parseGenerateResetCodeArguments(request *mcpgo.CallToolRequest) (string, error) {
+	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+		return "", ErrToolGenerateResetCodeInvalidArguments
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil || len(raw) != 1 {
+		return "", ErrToolGenerateResetCodeInvalidArguments
+	}
+	var userID string
+	if !decodeRequiredMCPString(raw, "user_id", &userID) {
+		return "", ErrToolGenerateResetCodeInvalidArguments
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" || len(userID) > 36 {
+		return "", ErrToolGenerateResetCodeInvalidArguments
+	}
+	return userID, nil
+}
