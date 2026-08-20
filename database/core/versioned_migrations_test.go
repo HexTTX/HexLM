@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 33
+const expectedMigrationCount = 34
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -506,6 +506,77 @@ func TestGuestOrderSecurityMigrationIndexSkipMatchesExactName(t *testing.T) {
 		migration,
 		"CREATE INDEX IF NOT EXISTS idx_cards_source ON cards(source)",
 	))
+}
+
+func TestMCPTokenMigrationIsIdempotentAfterAutoMigrate(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	for _, migration := range migrations[:33] {
+		require.NoError(t, db.Create(&SchemaMigration{
+			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
+		}).Error)
+	}
+
+	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.True(t, db.Migrator().HasTable(&models.MCPToken{}))
+	for _, index := range []string{
+		"idx_mcp_tokens_prefix",
+		"idx_mcp_tokens_token_hash",
+		"idx_mcp_tokens_owner_created",
+		"idx_mcp_tokens_expiry",
+		"idx_mcp_tokens_revoked_at",
+	} {
+		require.True(t, db.Migrator().HasIndex(&models.MCPToken{}, index), index)
+	}
+
+	var record SchemaMigration
+	require.NoError(t, db.Where("version = ?", 34).First(&record).Error)
+	require.Equal(t, "mcp_tokens", record.Name)
+}
+
+func TestMCPTokenMigrationCreatesTableOnLegacySchema(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	require.NoError(t, applyVersionedMigration(db, migrations[len(migrations)-1]))
+
+	require.True(t, db.Migrator().HasTable(&models.MCPToken{}))
+	for _, index := range []string{
+		"idx_mcp_tokens_prefix",
+		"idx_mcp_tokens_token_hash",
+		"idx_mcp_tokens_owner_created",
+		"idx_mcp_tokens_expiry",
+		"idx_mcp_tokens_revoked_at",
+	} {
+		require.True(t, db.Migrator().HasIndex(&models.MCPToken{}, index), index)
+	}
+}
+
+func TestMCPTokenMigrationResourcesAreDefinedForEveryDialect(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[len(migrations)-1]
+			require.EqualValues(t, 34, migration.Version)
+			require.Equal(t, "mcp_tokens", migration.Name)
+			require.Contains(t, migration.SQL, "CREATE TABLE IF NOT EXISTS mcp_tokens")
+			require.Contains(t, migration.SQL, "idx_mcp_tokens_prefix")
+			require.Contains(t, migration.SQL, "idx_mcp_tokens_token_hash")
+			require.Contains(t, migration.SQL, "idx_mcp_tokens_owner_created")
+			require.Contains(t, migration.SQL, "idx_mcp_tokens_expiry")
+			require.Contains(t, migration.SQL, "idx_mcp_tokens_revoked_at")
+		})
+	}
 }
 
 func TestProductCardFulfillmentContractMigrationBackfillsLegacySnapshots(t *testing.T) {

@@ -366,6 +366,21 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 34:
+		switch {
+		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "mcp_tokens"):
+			return db.Migrator().HasTable(&models.MCPToken{})
+		case strings.Contains(normalized, "idx_mcp_tokens_prefix"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_prefix")
+		case strings.Contains(normalized, "idx_mcp_tokens_token_hash"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_token_hash")
+		case strings.Contains(normalized, "idx_mcp_tokens_owner_created"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_created")
+		case strings.Contains(normalized, "idx_mcp_tokens_expiry"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_expiry")
+		case strings.Contains(normalized, "idx_mcp_tokens_revoked_at"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_revoked_at")
+		}
 	case 33:
 		switch {
 		case strings.HasPrefix(normalized, "alter table promotions add column code"):

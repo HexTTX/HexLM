@@ -177,6 +177,11 @@ func (p Provider) AdminAccount() *AdminAccountService {
 	return NewAdminAccountService(p.DB())
 }
 
+// MCPToken creates an MCP token lifecycle service with the provider DB.
+func (p Provider) MCPToken() *MCPTokenService {
+	return NewMCPTokenService(p.DB())
+}
+
 // AgentPortalFinance creates an agent portal finance service with the provider DB.
 func (p Provider) AgentPortalFinance() *AgentPortalFinanceService {
 	return NewAgentPortalFinanceService(p.DB())
