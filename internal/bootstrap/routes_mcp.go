@@ -23,10 +23,11 @@ func registerMCPRoutes(r *gin.Engine) {
 
 func registerMCPRoutesWithDatabase(r *gin.Engine, db *gorm.DB) {
 	handler := mcpgo.NewStreamableHTTPHandler(func(request *http.Request) *mcpgo.Server {
-		if _, ok := mcp.PrincipalFromContext(request.Context()); !ok {
+		principal, ok := mcp.PrincipalFromContext(request.Context())
+		if !ok {
 			return nil
 		}
-		return newMCPTransportServer()
+		return newMCPTransportServer(principal)
 	}, &mcpgo.StreamableHTTPOptions{
 		Stateless:           true,
 		JSONResponse:        true,
@@ -36,13 +37,13 @@ func registerMCPRoutesWithDatabase(r *gin.Engine, db *gorm.DB) {
 	r.Any(mcpRoutePath, middleware.MCPAuthMiddleware(db), gin.WrapH(handler))
 }
 
-func newMCPTransportServer() *mcpgo.Server {
-	return mcpgo.NewServer(&mcpgo.Implementation{
+func newMCPTransportServer(principal mcp.Principal) *mcpgo.Server {
+	server := mcpgo.NewServer(&mcpgo.Implementation{
 		Name:    "hexlm",
 		Version: api.Version,
 	}, &mcpgo.ServerOptions{
-		// Keep the tools capability visible while the registry is introduced in
-		// the next step. tools/list therefore returns an explicit empty set.
 		Capabilities: &mcpgo.ServerCapabilities{Tools: &mcpgo.ToolCapabilities{}},
 	})
+	mcp.AddAvailableTools(server, principal)
+	return server
 }

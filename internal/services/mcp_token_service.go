@@ -35,6 +35,7 @@ var (
 // MCPTokenIssueInput contains the safe metadata required to issue a new MCP
 // credential. The expiration is mandatory so tokens cannot live indefinitely.
 type MCPTokenIssueInput struct {
+	OwnerType       string
 	OwnerUserID     string
 	Name            string
 	PermissionLevel string
@@ -45,6 +46,7 @@ type MCPTokenIssueInput struct {
 // token is created. It deliberately excludes the token hash and bearer value.
 type MCPTokenMetadata struct {
 	ID              string     `json:"id"`
+	OwnerType       string     `json:"owner_type"`
 	OwnerUserID     string     `json:"owner_user_id"`
 	Name            string     `json:"name"`
 	Prefix          string     `json:"prefix"`
@@ -83,7 +85,7 @@ func (s *MCPTokenService) Issue(input MCPTokenIssueInput) (IssuedMCPToken, error
 	if err != nil {
 		return IssuedMCPToken{}, err
 	}
-	if err := s.ensureOwnerExists(input.OwnerUserID); err != nil {
+	if err := s.ensureOwnerExists(input.OwnerType, input.OwnerUserID); err != nil {
 		return IssuedMCPToken{}, err
 	}
 
@@ -92,6 +94,7 @@ func (s *MCPTokenService) Issue(input MCPTokenIssueInput) (IssuedMCPToken, error
 		return IssuedMCPToken{}, err
 	}
 	token := models.MCPToken{
+		OwnerType:       input.OwnerType,
 		OwnerUserID:     input.OwnerUserID,
 		Name:            input.Name,
 		Prefix:          prefix,
@@ -110,19 +113,26 @@ func (s *MCPTokenService) Issue(input MCPTokenIssueInput) (IssuedMCPToken, error
 	}, nil
 }
 
-// ListByOwner returns all token metadata for one account without exposing any
+// ListByOwner returns all administrator token metadata without exposing any
 // verifier material. Revoked tokens remain visible for auditability.
 func (s *MCPTokenService) ListByOwner(ownerUserID string) ([]MCPTokenMetadata, error) {
+	return s.ListByOwnerType(models.MCPTokenOwnerTypeAdmin, ownerUserID)
+}
+
+// ListByOwnerType returns token metadata for one unambiguous account domain.
+// An owner ID is never resolved against a fallback table.
+func (s *MCPTokenService) ListByOwnerType(ownerType, ownerUserID string) ([]MCPTokenMetadata, error) {
+	ownerType = strings.TrimSpace(ownerType)
 	ownerUserID = strings.TrimSpace(ownerUserID)
-	if ownerUserID == "" {
+	if ownerUserID == "" || !models.IsValidMCPTokenOwnerType(ownerType) {
 		return nil, ErrMCPTokenInvalidInput
 	}
-	if err := s.ensureOwnerExists(ownerUserID); err != nil {
+	if err := s.ensureOwnerExists(ownerType, ownerUserID); err != nil {
 		return nil, err
 	}
 
 	var tokens []models.MCPToken
-	if err := s.db.Where("owner_user_id = ?", ownerUserID).
+	if err := s.db.Where("owner_type = ? AND owner_user_id = ?", ownerType, ownerUserID).
 		Order("created_at DESC, token_id DESC").
 		Find(&tokens).Error; err != nil {
 		return nil, err
@@ -137,16 +147,24 @@ func (s *MCPTokenService) ListByOwner(ownerUserID string) ([]MCPTokenMetadata, e
 // Revoke permanently disables one token. Repeating a successful revocation is
 // idempotent and does not restore the credential.
 func (s *MCPTokenService) Revoke(ownerUserID, tokenID string) (MCPTokenMetadata, error) {
+	return s.RevokeByOwnerType(models.MCPTokenOwnerTypeAdmin, ownerUserID, tokenID)
+}
+
+// RevokeByOwnerType permanently disables one token within its declared owner
+// domain. Repeating a successful revocation is idempotent and does not
+// restore the credential.
+func (s *MCPTokenService) RevokeByOwnerType(ownerType, ownerUserID, tokenID string) (MCPTokenMetadata, error) {
+	ownerType = strings.TrimSpace(ownerType)
 	ownerUserID = strings.TrimSpace(ownerUserID)
 	tokenID = strings.TrimSpace(tokenID)
-	if ownerUserID == "" || tokenID == "" {
+	if ownerUserID == "" || tokenID == "" || !models.IsValidMCPTokenOwnerType(ownerType) {
 		return MCPTokenMetadata{}, ErrMCPTokenInvalidInput
 	}
 
 	var result models.MCPToken
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var token models.MCPToken
-		if err := tx.Where("owner_user_id = ? AND token_id = ?", ownerUserID, tokenID).First(&token).Error; err != nil {
+		if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrMCPTokenNotFound
 			}
@@ -155,7 +173,7 @@ func (s *MCPTokenService) Revoke(ownerUserID, tokenID string) (MCPTokenMetadata,
 		if token.RevokedAt == nil {
 			now := s.now().UTC()
 			update := tx.Model(&models.MCPToken{}).
-				Where("token_id = ? AND owner_user_id = ? AND revoked_at IS NULL", token.TokenID, ownerUserID).
+				Where("token_id = ? AND owner_type = ? AND owner_user_id = ? AND revoked_at IS NULL", token.TokenID, ownerType, ownerUserID).
 				Updates(map[string]interface{}{"revoked_at": now, "updated_at": now})
 			if update.Error != nil {
 				return update.Error
@@ -163,7 +181,7 @@ func (s *MCPTokenService) Revoke(ownerUserID, tokenID string) (MCPTokenMetadata,
 			if update.RowsAffected == 1 {
 				token.RevokedAt = &now
 				token.UpdatedAt = now
-			} else if err := tx.Where("owner_user_id = ? AND token_id = ?", ownerUserID, tokenID).First(&token).Error; err != nil {
+			} else if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return ErrMCPTokenNotFound
 				}
@@ -229,10 +247,19 @@ func (s *MCPTokenService) TouchLastUsed(tokenID string, now time.Time) error {
 	return nil
 }
 
-func (s *MCPTokenService) ensureOwnerExists(ownerUserID string) error {
+func (s *MCPTokenService) ensureOwnerExists(ownerType, ownerUserID string) error {
 	var count int64
-	if err := s.db.Model(&models.User{}).Where("user_id = ?", ownerUserID).Count(&count).Error; err != nil {
-		return err
+	switch ownerType {
+	case models.MCPTokenOwnerTypeAdmin:
+		if err := s.db.Model(&models.User{}).Where("user_id = ?", ownerUserID).Count(&count).Error; err != nil {
+			return err
+		}
+	case models.MCPTokenOwnerTypeAgent:
+		if err := s.db.Model(&models.Agent{}).Where("agent_id = ?", ownerUserID).Count(&count).Error; err != nil {
+			return err
+		}
+	default:
+		return ErrMCPTokenInvalidInput
 	}
 	if count != 1 {
 		return ErrMCPTokenOwnerNotFound
@@ -254,11 +281,15 @@ func (s *MCPTokenService) ensureTokenActive(tokenID string, now time.Time) error
 }
 
 func validateMCPTokenIssueInput(input MCPTokenIssueInput, now time.Time) (MCPTokenIssueInput, error) {
+	input.OwnerType = strings.TrimSpace(input.OwnerType)
+	if input.OwnerType == "" {
+		input.OwnerType = models.MCPTokenOwnerTypeAdmin
+	}
 	input.OwnerUserID = strings.TrimSpace(input.OwnerUserID)
 	input.Name = strings.TrimSpace(input.Name)
 	input.PermissionLevel = strings.TrimSpace(input.PermissionLevel)
 	input.ExpiresAt = input.ExpiresAt.UTC()
-	if input.OwnerUserID == "" || !isValidMCPTokenName(input.Name) ||
+	if !models.IsValidMCPTokenOwnerType(input.OwnerType) || input.OwnerUserID == "" || !isValidMCPTokenName(input.Name) ||
 		!models.IsValidMCPTokenPermissionLevel(input.PermissionLevel) || !input.ExpiresAt.After(now) {
 		return MCPTokenIssueInput{}, ErrMCPTokenInvalidInput
 	}
@@ -307,6 +338,7 @@ func mcpTokenPrefix(secret string) (string, bool) {
 func newMCPTokenMetadata(token models.MCPToken) MCPTokenMetadata {
 	return MCPTokenMetadata{
 		ID:              token.TokenID,
+		OwnerType:       token.OwnerType,
 		OwnerUserID:     token.OwnerUserID,
 		Name:            token.Name,
 		Prefix:          token.Prefix,

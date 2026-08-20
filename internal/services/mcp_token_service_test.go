@@ -19,7 +19,7 @@ func setupMCPTokenServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.MCPToken{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}, &models.MCPToken{}))
 	return db
 }
 
@@ -31,6 +31,19 @@ func createMCPTokenOwner(t *testing.T, db *gorm.DB, userID string) {
 		PasswordHash: "hash",
 		Role:         models.UserRoleAdmin,
 		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+}
+
+func createMCPTokenAgent(t *testing.T, db *gorm.DB, agentID string, authorizedApps []string) {
+	t.Helper()
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        agentID,
+		Name:           "MCP agent " + agentID,
+		UserID:         "admin-owner",
+		Username:       agentID,
+		PasswordHash:   "hash",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray(authorizedApps),
 	}).Error)
 }
 
@@ -232,4 +245,64 @@ func TestMCPTokenServiceScopesRevocationToOwner(t *testing.T) {
 	require.ErrorIs(t, err, ErrMCPTokenNotFound)
 	_, err = service.FindActiveBySecret(issued.Plaintext, time.Now())
 	require.NoError(t, err)
+}
+
+func TestMCPTokenServiceSeparatesImmutableOwnerTypes(t *testing.T) {
+	db := setupMCPTokenServiceTestDB(t)
+	createMCPTokenOwner(t, db, "shared-owner")
+	createMCPTokenAgent(t, db, "shared-owner", []string{"app-a", "app-b"})
+	createMCPTokenAgent(t, db, "agent-only", []string{"app-c"})
+	service := NewMCPTokenService(db)
+
+	adminIssued, err := service.Issue(MCPTokenIssueInput{
+		OwnerUserID:     "shared-owner",
+		Name:            "Admin token",
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	agentIssued, err := service.Issue(MCPTokenIssueInput{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		OwnerUserID:     "shared-owner",
+		Name:            "Agent token",
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	agentOnlyIssued, err := service.Issue(MCPTokenIssueInput{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		OwnerUserID:     "agent-only",
+		Name:            "Agent-only token",
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+
+	adminTokens, err := service.ListByOwner("shared-owner")
+	require.NoError(t, err)
+	require.Equal(t, []MCPTokenMetadata{adminIssued.Token}, adminTokens)
+	agentTokens, err := service.ListByOwnerType(models.MCPTokenOwnerTypeAgent, "shared-owner")
+	require.NoError(t, err)
+	require.Equal(t, []MCPTokenMetadata{agentIssued.Token}, agentTokens)
+
+	_, subject, err := NewMCPAuthenticationService(db).Authenticate(agentIssued.Plaintext, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, models.MCPTokenOwnerTypeAgent, subject.OwnerType)
+	require.Equal(t, "shared-owner", subject.AgentID)
+	require.Equal(t, models.UserRoleAgent, subject.Role)
+	require.Equal(t, []string{"app-a", "app-b"}, subject.AuthorizedAppIDs)
+
+	// A mismatched type must not fall back to agents when the declared admin
+	// owner is absent, even if an agent with that ID exists.
+	require.NoError(t, db.Model(&models.MCPToken{}).
+		Where("token_id = ?", agentOnlyIssued.Token.ID).
+		Update("owner_type", models.MCPTokenOwnerTypeAdmin).Error)
+	_, _, err = NewMCPAuthenticationService(db).Authenticate(agentOnlyIssued.Plaintext, time.Now())
+	require.ErrorIs(t, err, ErrMCPTokenInactive)
+
+	revoked, err := service.RevokeByOwnerType(models.MCPTokenOwnerTypeAgent, "shared-owner", agentIssued.Token.ID)
+	require.NoError(t, err)
+	require.NotNil(t, revoked.RevokedAt)
+	_, err = service.Revoke("shared-owner", agentIssued.Token.ID)
+	require.ErrorIs(t, err, ErrMCPTokenNotFound)
 }

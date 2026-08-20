@@ -8,12 +8,15 @@ type principalContextKey struct{}
 // Principal is the authenticated identity attached to one MCP HTTP request.
 // It only contains safe token metadata and never the bearer secret or hash.
 type Principal struct {
-	TokenID         string
-	TokenPrefix     string
-	UserID          string
-	Username        string
-	Role            string
-	PermissionLevel string
+	TokenID          string
+	TokenPrefix      string
+	OwnerType        string
+	UserID           string
+	Username         string
+	Role             string
+	PermissionLevel  string
+	AgentID          string
+	AuthorizedAppIDs []string
 }
 
 // WithPrincipal attaches an authenticated MCP identity to a request context.

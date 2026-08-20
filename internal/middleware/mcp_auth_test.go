@@ -24,7 +24,7 @@ func setupMCPAuthMiddlewareTestDB(t *testing.T) *gorm.DB {
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.MCPToken{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}, &models.MCPToken{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -52,6 +52,28 @@ func createMCPAuthToken(t *testing.T, db *gorm.DB, userID string) services.Issue
 	return issued
 }
 
+func createMCPAuthAgentToken(t *testing.T, db *gorm.DB, agentID string) services.IssuedMCPToken {
+	t.Helper()
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        agentID,
+		Name:           "MCP agent " + agentID,
+		UserID:         "admin-owner",
+		Username:       agentID,
+		PasswordHash:   "hash",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-a", "app-b"},
+	}).Error)
+	issued, err := services.NewMCPTokenService(db).Issue(services.MCPTokenIssueInput{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		OwnerUserID:     agentID,
+		Name:            "MCP agent integration",
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	return issued
+}
+
 func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 	router := gin.New()
 	router.GET("/mcp", MCPAuthMiddleware(db), func(c *gin.Context) {
@@ -62,9 +84,14 @@ func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
-			"token_id":         principal.TokenID,
-			"request_token_id": requestPrincipal.TokenID,
-			"user_id":          principal.UserID,
+			"token_id":           principal.TokenID,
+			"request_token_id":   requestPrincipal.TokenID,
+			"user_id":            principal.UserID,
+			"owner_type":         principal.OwnerType,
+			"role":               principal.Role,
+			"agent_id":           principal.AgentID,
+			"authorized_app_ids": principal.AuthorizedAppIDs,
+			"request_agent_id":   requestPrincipal.AgentID,
 		})
 	})
 	return router
@@ -169,4 +196,30 @@ func TestMCPAuthMiddlewareRechecksTokenAndAccountState(t *testing.T) {
 			require.NotContains(t, rec.Body.String(), issued.Plaintext)
 		})
 	}
+}
+
+func TestMCPAuthMiddlewareInjectsAgentScopeAndRechecksAgentStatus(t *testing.T) {
+	db := setupMCPAuthMiddlewareTestDB(t)
+	issued := createMCPAuthAgentToken(t, db, "mcp-agent")
+	router := mcpAuthTestRouter(db)
+
+	rec := callMCPAuthEndpoint(router, issued.Plaintext)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{
+		"token_id":"`+issued.Token.ID+`",
+		"request_token_id":"`+issued.Token.ID+`",
+		"user_id":"mcp-agent",
+		"owner_type":"agent",
+		"role":"agent",
+		"agent_id":"mcp-agent",
+		"authorized_app_ids":["app-a","app-b"],
+		"request_agent_id":"mcp-agent"
+	}`, rec.Body.String())
+
+	require.NoError(t, db.Model(&models.Agent{}).
+		Where("agent_id = ?", "mcp-agent").
+		Update("status", models.AgentStatusInactive).Error)
+	rec = callMCPAuthEndpoint(router, issued.Plaintext)
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.NotContains(t, rec.Body.String(), issued.Plaintext)
 }

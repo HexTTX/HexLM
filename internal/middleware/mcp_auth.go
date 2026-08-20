@@ -27,7 +27,7 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		token, user, err := authenticationService.Authenticate(secret, time.Now())
+		token, subject, err := authenticationService.Authenticate(secret, time.Now())
 		if err != nil {
 			if errors.Is(err, services.ErrMCPTokenInvalidSecret) || errors.Is(err, services.ErrMCPTokenInactive) {
 				writeMCPUnauthorized(c)
@@ -44,12 +44,15 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 		}
 
 		principal := mcp.Principal{
-			TokenID:         token.TokenID,
-			TokenPrefix:     token.Prefix,
-			UserID:          user.UserID,
-			Username:        user.Username,
-			Role:            user.Role,
-			PermissionLevel: token.PermissionLevel,
+			TokenID:          token.TokenID,
+			TokenPrefix:      token.Prefix,
+			OwnerType:        subject.OwnerType,
+			UserID:           subject.UserID,
+			Username:         subject.Username,
+			Role:             subject.Role,
+			PermissionLevel:  token.PermissionLevel,
+			AgentID:          subject.AgentID,
+			AuthorizedAppIDs: subject.AuthorizedAppIDs,
 		}
 		c.Set(mcpPrincipalContextKey, principal)
 		c.Request = c.Request.WithContext(mcp.WithPrincipal(c.Request.Context(), principal))

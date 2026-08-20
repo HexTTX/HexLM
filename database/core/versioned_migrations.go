@@ -366,6 +366,13 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 35:
+		switch {
+		case strings.HasPrefix(normalized, "alter table mcp_tokens add column owner_type"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasColumn(&models.MCPToken{}, "owner_type")
+		case strings.Contains(normalized, "idx_mcp_tokens_owner_type_created"):
+			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_type_created")
+		}
 	case 34:
 		switch {
 		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "mcp_tokens"):

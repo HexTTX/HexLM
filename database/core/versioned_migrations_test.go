@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 34
+const expectedMigrationCount = 35
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -508,14 +508,14 @@ func TestGuestOrderSecurityMigrationIndexSkipMatchesExactName(t *testing.T) {
 	))
 }
 
-func TestMCPTokenMigrationIsIdempotentAfterAutoMigrate(t *testing.T) {
+func TestMCPTokenOwnerTypeMigrationIsIdempotentAfterAutoMigrate(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(append(databaseSchemaModels(), &SchemaMigration{})...))
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
 	require.Len(t, migrations, expectedMigrationCount)
-	for _, migration := range migrations[:33] {
+	for _, migration := range migrations[:34] {
 		require.NoError(t, db.Create(&SchemaMigration{
 			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
 		}).Error)
@@ -527,7 +527,7 @@ func TestMCPTokenMigrationIsIdempotentAfterAutoMigrate(t *testing.T) {
 	for _, index := range []string{
 		"idx_mcp_tokens_prefix",
 		"idx_mcp_tokens_token_hash",
-		"idx_mcp_tokens_owner_created",
+		"idx_mcp_tokens_owner_type_created",
 		"idx_mcp_tokens_expiry",
 		"idx_mcp_tokens_revoked_at",
 	} {
@@ -535,8 +535,8 @@ func TestMCPTokenMigrationIsIdempotentAfterAutoMigrate(t *testing.T) {
 	}
 
 	var record SchemaMigration
-	require.NoError(t, db.Where("version = ?", 34).First(&record).Error)
-	require.Equal(t, "mcp_tokens", record.Name)
+	require.NoError(t, db.Where("version = ?", 35).First(&record).Error)
+	require.Equal(t, "mcp_token_owner_types", record.Name)
 }
 
 func TestMCPTokenMigrationCreatesTableOnLegacySchema(t *testing.T) {
@@ -546,7 +546,9 @@ func TestMCPTokenMigrationCreatesTableOnLegacySchema(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
 	require.Len(t, migrations, expectedMigrationCount)
-	require.NoError(t, applyVersionedMigration(db, migrations[len(migrations)-1]))
+	// Version 35 upgrades an existing table, so a legacy database must first
+	// receive the original table-creation migration.
+	require.NoError(t, applyVersionedMigration(db, migrations[33]))
 
 	require.True(t, db.Migrator().HasTable(&models.MCPToken{}))
 	for _, index := range []string{
@@ -560,21 +562,55 @@ func TestMCPTokenMigrationCreatesTableOnLegacySchema(t *testing.T) {
 	}
 }
 
+func TestMCPTokenOwnerTypeMigrationBackfillsLegacyTokens(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	require.NoError(t, applyVersionedMigration(db, migrations[33]))
+
+	now := time.Now().UTC()
+	require.NoError(t, db.Exec(`INSERT INTO mcp_tokens (
+		token_id, owner_user_id, name, prefix, token_hash, permission_level,
+		expires_at, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"legacy-mcp-token", "legacy-admin", "Legacy automation", "hlm_mcp_legacy",
+		"legacy-hash", models.MCPTokenPermissionReadOnly, now.Add(time.Hour), now, now,
+	).Error)
+
+	require.NoError(t, applyVersionedMigration(db, migrations[34]))
+	require.True(t, db.Migrator().HasColumn(&models.MCPToken{}, "owner_type"))
+	require.True(t, db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_type_created"))
+
+	var token models.MCPToken
+	require.NoError(t, db.Where("token_id = ?", "legacy-mcp-token").First(&token).Error)
+	require.Equal(t, models.MCPTokenOwnerTypeAdmin, token.OwnerType)
+}
+
 func TestMCPTokenMigrationResourcesAreDefinedForEveryDialect(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
 			require.Len(t, migrations, expectedMigrationCount)
-			migration := migrations[len(migrations)-1]
-			require.EqualValues(t, 34, migration.Version)
-			require.Equal(t, "mcp_tokens", migration.Name)
-			require.Contains(t, migration.SQL, "CREATE TABLE IF NOT EXISTS mcp_tokens")
-			require.Contains(t, migration.SQL, "idx_mcp_tokens_prefix")
-			require.Contains(t, migration.SQL, "idx_mcp_tokens_token_hash")
-			require.Contains(t, migration.SQL, "idx_mcp_tokens_owner_created")
-			require.Contains(t, migration.SQL, "idx_mcp_tokens_expiry")
-			require.Contains(t, migration.SQL, "idx_mcp_tokens_revoked_at")
+
+			createMigration := migrations[33]
+			require.EqualValues(t, 34, createMigration.Version)
+			require.Equal(t, "mcp_tokens", createMigration.Name)
+			require.Contains(t, createMigration.SQL, "CREATE TABLE IF NOT EXISTS mcp_tokens")
+			require.Contains(t, createMigration.SQL, "idx_mcp_tokens_prefix")
+			require.Contains(t, createMigration.SQL, "idx_mcp_tokens_token_hash")
+			require.Contains(t, createMigration.SQL, "idx_mcp_tokens_owner_created")
+			require.Contains(t, createMigration.SQL, "idx_mcp_tokens_expiry")
+			require.Contains(t, createMigration.SQL, "idx_mcp_tokens_revoked_at")
+
+			ownerTypeMigration := migrations[34]
+			require.EqualValues(t, 35, ownerTypeMigration.Version)
+			require.Equal(t, "mcp_token_owner_types", ownerTypeMigration.Name)
+			require.Contains(t, ownerTypeMigration.SQL, "owner_type")
+			require.Contains(t, ownerTypeMigration.SQL, "idx_mcp_tokens_owner_type_created")
 		})
 	}
 }

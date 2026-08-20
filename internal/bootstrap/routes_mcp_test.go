@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func setupMCPRouteTestDB(t *testing.T) *gorm.DB {
 	gin.SetMode(gin.TestMode)
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.MCPToken{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}, &models.MCPToken{}))
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {
 			_ = sqlDB.Close()
@@ -52,6 +53,47 @@ func issueMCPRouteTestToken(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
 	return issued
 }
 
+func issueMCPRouteOperationsToken(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
+	t.Helper()
+	require.NoError(t, db.Create(&models.User{
+		UserID:       "mcp-route-operations-user",
+		Username:     "mcp-route-operations-user",
+		PasswordHash: "hash",
+		Role:         models.UserRoleAdmin,
+		Status:       models.AdminAccountStatusEnabled,
+	}).Error)
+	issued, err := services.NewMCPTokenService(db).Issue(services.MCPTokenIssueInput{
+		OwnerUserID:     "mcp-route-operations-user",
+		Name:            "MCP operations route test",
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	return issued
+}
+
+func issueMCPRouteAgentToken(t *testing.T, db *gorm.DB, permissionLevel string) services.IssuedMCPToken {
+	t.Helper()
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        "mcp-route-agent",
+		Name:           "MCP route agent",
+		UserID:         "admin-owner",
+		Username:       "mcp-route-agent",
+		PasswordHash:   "hash",
+		Status:         models.AgentStatusActive,
+		AuthorizedApps: models.StringArray{"app-a"},
+	}).Error)
+	issued, err := services.NewMCPTokenService(db).Issue(services.MCPTokenIssueInput{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		OwnerUserID:     "mcp-route-agent",
+		Name:            "MCP agent route test",
+		PermissionLevel: permissionLevel,
+		ExpiresAt:       time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	return issued
+}
+
 func callMCPRoute(t *testing.T, router *gin.Engine, token string, payload string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, mcpRoutePath, bytes.NewBufferString(payload))
@@ -65,6 +107,27 @@ func callMCPRoute(t *testing.T, router *gin.Engine, token string, payload string
 	return rec
 }
 
+func listMCPRouteToolNames(t *testing.T, router *gin.Engine, token string) []string {
+	t.Helper()
+	rec := callMCPRoute(t, router, token, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var body struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	names := make([]string, 0, len(body.Result.Tools))
+	for _, tool := range body.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
 func TestMCPRouteRequiresDedicatedToken(t *testing.T) {
 	db := setupMCPRouteTestDB(t)
 	router := gin.New()
@@ -75,7 +138,7 @@ func TestMCPRouteRequiresDedicatedToken(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), "browser.jwt.token")
 }
 
-func TestMCPRouteInitializesAndListsNoTools(t *testing.T) {
+func TestMCPRouteInitializesAndListsReadOnlyAdminTools(t *testing.T) {
 	db := setupMCPRouteTestDB(t)
 	issued := issueMCPRouteTestToken(t, db)
 	router := gin.New()
@@ -93,16 +156,73 @@ func TestMCPRouteInitializesAndListsNoTools(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "hexlm", serverInfo["name"])
 
-	tools := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
-	require.Equal(t, http.StatusOK, tools.Code)
+	require.Equal(t, []string{
+		"audit_records",
+		"balance_records",
+		"card_stats",
+		"dashboard_stats",
+		"get_user",
+		"list_cards",
+		"list_supply_orders",
+		"list_users",
+		"query_card",
+		"sales_stats",
+		"search_user",
+		"system_status",
+	}, listMCPRouteToolNames(t, router, issued.Plaintext))
+}
 
-	var toolsBody struct {
-		Result struct {
-			Tools []any `json:"tools"`
-		} `json:"result"`
+func TestMCPRouteToolCatalogRespectsRoleAndPermission(t *testing.T) {
+	testCases := []struct {
+		name     string
+		issue    func(t *testing.T, db *gorm.DB) services.IssuedMCPToken
+		includes []string
+		excludes []string
+	}{
+		{
+			name:     "admin read only",
+			issue:    issueMCPRouteTestToken,
+			includes: []string{"dashboard_stats", "list_users"},
+			excludes: []string{"create_card", "grant_trial", "agent_dashboard_stats"},
+		},
+		{
+			name:     "admin operations",
+			issue:    issueMCPRouteOperationsToken,
+			includes: []string{"dashboard_stats", "create_card_batch", "grant_trial", "reconcile_payment"},
+			excludes: []string{"agent_dashboard_stats", "create_supply_order"},
+		},
+		{
+			name: "agent read only",
+			issue: func(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
+				return issueMCPRouteAgentToken(t, db, models.MCPTokenPermissionReadOnly)
+			},
+			includes: []string{"agent_dashboard_stats", "list_apps", "list_users"},
+			excludes: []string{"create_card", "create_supply_order", "grant_trial", "reconcile_payment"},
+		},
+		{
+			name: "agent operations",
+			issue: func(t *testing.T, db *gorm.DB) services.IssuedMCPToken {
+				return issueMCPRouteAgentToken(t, db, models.MCPTokenPermissionOperations)
+			},
+			includes: []string{"agent_dashboard_stats", "create_card", "batch_create_cards", "create_supply_order"},
+			excludes: []string{"create_card_batch", "grant_trial", "reconcile_payment"},
+		},
 	}
-	require.NoError(t, json.Unmarshal(tools.Body.Bytes(), &toolsBody))
-	require.Empty(t, toolsBody.Result.Tools)
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			db := setupMCPRouteTestDB(t)
+			router := gin.New()
+			registerMCPRoutesWithDatabase(router, db)
+			names := listMCPRouteToolNames(t, router, testCase.issue(t, db).Plaintext)
+			for _, name := range testCase.includes {
+				require.Contains(t, names, name)
+			}
+			for _, name := range testCase.excludes {
+				require.NotContains(t, names, name)
+			}
+		})
+	}
 }
 
 func TestMCPRouteRejectsUnknownToolThroughProtocol(t *testing.T) {
@@ -114,6 +234,25 @@ func TestMCPRouteRejectsUnknownToolThroughProtocol(t *testing.T) {
 	rec := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"does_not_exist","arguments":{}}}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 
+	var body struct {
+		Error struct {
+			Code    float64 `json:"code"`
+			Message string  `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, float64(-32602), body.Error.Code)
+	require.Contains(t, body.Error.Message, "unknown tool")
+}
+
+func TestMCPRouteRejectsToolHiddenByReadOnlyPermission(t *testing.T) {
+	db := setupMCPRouteTestDB(t)
+	issued := issueMCPRouteTestToken(t, db)
+	router := gin.New()
+	registerMCPRoutesWithDatabase(router, db)
+
+	rec := callMCPRoute(t, router, issued.Plaintext, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_card","arguments":{}}}`)
+	require.Equal(t, http.StatusOK, rec.Code)
 	var body struct {
 		Error struct {
 			Code    float64 `json:"code"`

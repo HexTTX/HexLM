@@ -1,0 +1,180 @@
+package mcp
+
+import (
+	"context"
+	"strings"
+
+	"hexlm/database/models"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type ToolRole string
+
+const (
+	ToolRoleAdmin ToolRole = "admin"
+	ToolRoleAgent ToolRole = "agent"
+	ToolRoleBoth  ToolRole = "both"
+)
+
+type ToolScope string
+
+const (
+	ToolScopeGlobal     ToolScope = "global"
+	ToolScopeAgentApp   ToolScope = "agent_app"
+	ToolScopeRoleScoped ToolScope = "role_scoped"
+)
+
+type ToolSeverity string
+
+const (
+	ToolSeverityRead        ToolSeverity = "read"
+	ToolSeverityLowRisk     ToolSeverity = "low_risk"
+	ToolSeverityDestructive ToolSeverity = "destructive"
+)
+
+// ToolHandler is the business handler contract used by later MCP tool
+// implementations. It deliberately receives the authenticated principal so
+// agent scope cannot be sourced from caller-controlled arguments.
+type ToolHandler func(context.Context, Principal, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error)
+
+// ToolDefinition describes the security-relevant properties of one MCP tool.
+// The catalog is the single discovery and dispatch policy source; REST route
+// paths are not exposed to MCP clients.
+type ToolDefinition struct {
+	Name         string
+	Description  string
+	InputSchema  map[string]any
+	Handler      ToolHandler
+	Role         ToolRole
+	Scope        ToolScope
+	Severity     ToolSeverity
+	RateLimitKey string
+}
+
+// AvailableTools returns a copy of every catalog entry available to the
+// current principal. read_only credentials never discover write tools.
+func AvailableTools(principal Principal) []ToolDefinition {
+	available := make([]ToolDefinition, 0, len(toolRegistry))
+	for _, definition := range toolRegistry {
+		if definition.allows(principal) {
+			available = append(available, definition)
+		}
+	}
+	return available
+}
+
+// AddAvailableTools attaches only the current principal's discoverable tools
+// to the short-lived stateless MCP server for this request.
+func AddAvailableTools(server *mcpgo.Server, principal Principal) {
+	for _, definition := range AvailableTools(principal) {
+		definition := definition
+		server.AddTool(&mcpgo.Tool{
+			Name:        definition.Name,
+			Description: definition.Description,
+			InputSchema: definition.InputSchema,
+		}, func(ctx context.Context, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			return definition.call(ctx, principal, request)
+		})
+	}
+}
+
+func (definition ToolDefinition) allows(principal Principal) bool {
+	if !definition.allowsRole(principal.Role) {
+		return false
+	}
+	if definition.Severity != ToolSeverityRead && principal.PermissionLevel != models.MCPTokenPermissionOperations {
+		return false
+	}
+	return true
+}
+
+func (definition ToolDefinition) allowsRole(role string) bool {
+	switch definition.Role {
+	case ToolRoleAdmin:
+		return models.IsLoginCapableAdminRole(role)
+	case ToolRoleAgent:
+		return role == models.UserRoleAgent
+	case ToolRoleBoth:
+		return models.IsLoginCapableAdminRole(role) || role == models.UserRoleAgent
+	default:
+		return false
+	}
+}
+
+func (definition ToolDefinition) call(ctx context.Context, principal Principal, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	if definition.Handler != nil {
+		return definition.Handler(ctx, principal, request)
+	}
+	return &mcpgo.CallToolResult{
+		Content: []mcpgo.Content{&mcpgo.TextContent{Text: "该 MCP 工具正在准备中，暂不可调用"}},
+		IsError: true,
+	}, nil
+}
+
+var toolRegistry = []ToolDefinition{
+	readTool("dashboard_stats", "获取运营仪表盘统计", ToolRoleAdmin, ToolScopeGlobal),
+	readTool("list_users", "列出授权用户", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("get_user", "获取授权用户详情", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("search_user", "搜索授权用户", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("list_cards", "列出卡密", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("query_card", "查询卡密状态", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("card_stats", "获取卡密统计", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("list_supply_orders", "列出供货订单", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("sales_stats", "获取销售统计", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("balance_records", "列出余额流水", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("audit_records", "列出审计记录", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
+	readTool("agent_dashboard_stats", "获取代理商仪表盘统计", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("list_products", "列出商品", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("product_stats", "获取商品统计", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("supply_order_stats", "获取供货订单统计", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
+	readTool("list_apps", "列出已授权应用", ToolRoleAgent, ToolScopeAgentApp),
+	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "card.create"),
+	writeTool("create_card_batch", "批量创建卡密", ToolRoleAdmin, ToolScopeGlobal, "card.batch_create"),
+	writeTool("batch_create_cards", "批量创建卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.batch_create"),
+	writeTool("create_user", "创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "user.create"),
+	writeTool("batch_create_users", "批量创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "user.batch_create"),
+	writeTool("grant_trial", "发放试用授权", ToolRoleAdmin, ToolScopeGlobal, "user.grant_trial"),
+	writeTool("update_user", "更新授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update"),
+	writeTool("delete_user", "删除授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.delete"),
+	writeTool("unbind_device", "解绑授权设备", ToolRoleAgent, ToolScopeAgentApp, "agent.user.unbind"),
+	writeTool("reset_password", "重置授权用户密码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.reset_password"),
+	writeTool("generate_reset_code", "生成授权用户重置代码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.generate_reset_code"),
+	writeTool("update_card_status", "更新卡密状态", ToolRoleAgent, ToolScopeAgentApp, "agent.card.update_status"),
+	writeTool("delete_card", "删除卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete"),
+	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),
+	writeTool("reconcile_payment", "执行支付订单对账", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile"),
+}
+
+func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
+	return ToolDefinition{
+		Name:        name,
+		Description: description,
+		InputSchema: emptyObjectSchema(),
+		Role:        role,
+		Scope:       scope,
+		Severity:    ToolSeverityRead,
+	}
+}
+
+func writeTool(name, description string, role ToolRole, scope ToolScope, rateLimitKey string) ToolDefinition {
+	return ToolDefinition{
+		Name:         name,
+		Description:  description,
+		InputSchema:  emptyObjectSchema(),
+		Role:         role,
+		Scope:        scope,
+		Severity:     ToolSeverityLowRisk,
+		RateLimitKey: strings.TrimSpace(rateLimitKey),
+	}
+}
+
+func emptyObjectSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": true,
+	}
+}
