@@ -43,7 +43,7 @@ func TestMCPToolAuditPersistsMetadataWithoutToolArguments(t *testing.T) {
 			return &mcpgo.CallToolResult{}, nil
 		},
 	}
-	result, err := successfulTool.call(ctx, principal, toolCallRequest(`{"password":"never-persist-this","app_id":"app-authorized"}`))
+	result, err := successfulTool.call(ctx, principal, toolCallRequest(`{"password":"never-persist-this","app_id":"app-authorized","reveal":true}`))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 
@@ -63,12 +63,12 @@ func TestMCPToolAuditPersistsMetadataWithoutToolArguments(t *testing.T) {
 	require.Equal(t, "HexLM MCP audit test", logs[0].UserAgent)
 	require.False(t, logs[0].Success)
 	require.Equal(t, "confirmation_required", logs[0].Error)
-	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-a","mcp_token_id":"mcp-token-audit","mcp_token_prefix":"mcp_live_audit","mcp_tool":"audit_persist_rejected","mcp_confirm":false}`, logs[0].Detail)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-a","mcp_token_id":"mcp-token-audit","mcp_token_prefix":"mcp_live_audit","mcp_tool":"audit_persist_rejected","mcp_confirm":false,"mcp_reveal":false}`, logs[0].Detail)
 
 	require.Equal(t, "audit_persist_success", logs[1].TargetID)
 	require.True(t, logs[1].Success)
 	require.Empty(t, logs[1].Error)
-	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-a","mcp_token_id":"mcp-token-audit","mcp_token_prefix":"mcp_live_audit","mcp_tool":"audit_persist_success","mcp_confirm":false}`, logs[1].Detail)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-a","mcp_token_id":"mcp-token-audit","mcp_token_prefix":"mcp_live_audit","mcp_tool":"audit_persist_success","mcp_confirm":false,"mcp_reveal":true}`, logs[1].Detail)
 
 	for _, log := range logs {
 		require.Equal(t, mcpAuditModule, log.Module)

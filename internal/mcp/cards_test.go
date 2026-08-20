@@ -87,6 +87,11 @@ func TestListCardsHandlerScopesAgentCardsAndRedactsSensitiveFields(t *testing.T)
 	require.False(t, result.IsError)
 	require.NotContains(t, toolErrorText(t, result), "MCP-MUST-NOT-LEAK")
 
+	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-authorized","card_id":"card-authorized","reveal":true}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolSensitiveRevealDenied.Error(), toolErrorText(t, result))
+
 	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-authorized","card_id":"card-unassigned"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -137,6 +142,23 @@ func TestListCardsHandlerScopesAdministratorToOwnedApplication(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
+
+	result, err = queryCardTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-owned","card_id":"card-owned","reveal":true}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolSensitiveRevealDenied.Error(), toolErrorText(t, result))
+
+	result, err = queryCardTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+	}, toolCallRequest(`{"app_id":"app-owned","card_id":"card-owned","reveal":true}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	var revealed mcpCardQueryResult
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &revealed))
+	require.Equal(t, "OWNED", revealed.Code)
 }
 
 func TestCardStatsHandlerScopesAuthorizedApplications(t *testing.T) {

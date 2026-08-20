@@ -72,6 +72,11 @@ type mcpCardSummary struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
+type mcpCardQueryResult struct {
+	mcpCardSummary
+	Code string `json:"code,omitempty"`
+}
+
 var mcpAdminCardService = func() *services.AdminCardService {
 	return services.DefaultProvider().AdminCard()
 }
@@ -115,6 +120,9 @@ func queryCardHandler(_ context.Context, invocation ToolInvocation, request *mcp
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if arguments.Reveal && !canRevealCardCode(invocation.Principal) {
+		return toolErrorResult(ErrToolSensitiveRevealDenied), nil
+	}
 
 	var card *models.Card
 	if invocation.Principal.Role == models.UserRoleAgent {
@@ -130,7 +138,11 @@ func queryCardHandler(_ context.Context, invocation ToolInvocation, request *mcp
 		return toolErrorResult(ErrToolQueryCardUnavailable), nil
 	}
 
-	payload, err := json.Marshal(mcpCardSummaryFor(*card))
+	result := mcpCardQueryResult{mcpCardSummary: mcpCardSummaryFor(*card)}
+	if arguments.Reveal {
+		result.Code = card.Code
+	}
+	payload, err := json.Marshal(result)
 	if err != nil {
 		kit.Logger.Error("MCP 序列化卡密状态失败", zap.String("role", invocation.Principal.Role), zap.String("app_id", arguments.AppID), zap.String("card_id", arguments.CardID), zap.Error(err))
 		return toolErrorResult(ErrToolQueryCardUnavailable), nil
@@ -206,6 +218,13 @@ func listAdminCards(invocation ToolInvocation, arguments listCardsArguments) (*s
 type queryCardArguments struct {
 	AppID  string
 	CardID string
+	Reveal bool
+}
+
+func canRevealCardCode(principal Principal) bool {
+	return principal.OwnerType == models.MCPTokenOwnerTypeAdmin &&
+		models.IsLoginCapableAdminRole(principal.Role) &&
+		principal.PermissionLevel == models.MCPTokenPermissionOperations
 }
 
 func queryAgentCard(invocation ToolInvocation, arguments queryCardArguments) (*models.Card, error) {
@@ -369,8 +388,15 @@ func parseQueryCardArguments(request *mcpgo.CallToolRequest) (queryCardArguments
 	}
 
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil || len(raw) != 2 {
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
 		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+	for key := range raw {
+		switch key {
+		case "app_id", "card_id", "reveal":
+		default:
+			return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+		}
 	}
 	appIDRaw, hasAppID := raw["app_id"]
 	cardIDRaw, hasCardID := raw["card_id"]
@@ -380,6 +406,9 @@ func parseQueryCardArguments(request *mcpgo.CallToolRequest) (queryCardArguments
 
 	var arguments queryCardArguments
 	if json.Unmarshal(appIDRaw, &arguments.AppID) != nil || json.Unmarshal(cardIDRaw, &arguments.CardID) != nil {
+		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
+	}
+	if revealRaw, ok := raw["reveal"]; ok && (isJSONNull(revealRaw) || json.Unmarshal(revealRaw, &arguments.Reveal) != nil) {
 		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
 	}
 	arguments.AppID = strings.TrimSpace(arguments.AppID)

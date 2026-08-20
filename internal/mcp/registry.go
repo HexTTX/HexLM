@@ -37,13 +37,15 @@ const (
 )
 
 var (
-	ErrToolNotAuthorized        = errors.New("MCP tool is not authorized for this principal")
-	ErrToolAgentScopeRequired   = errors.New("MCP tool requires an authenticated agent scope")
-	ErrToolConfirmationRequired = errors.New("MCP destructive tool requires confirm:true")
-	ErrToolConfirmationReason   = errors.New("MCP destructive tool requires a non-empty reason")
-	ErrToolRateLimitConfig      = errors.New("MCP tool rate limit configuration is missing")
-	ErrToolRateLimitUnavailable = errors.New("MCP tool rate limiter is unavailable")
-	ErrToolRateLimited          = errors.New("MCP tool request rate limited")
+	ErrToolNotAuthorized           = errors.New("MCP tool is not authorized for this principal")
+	ErrToolAgentScopeRequired      = errors.New("MCP tool requires an authenticated agent scope")
+	ErrToolConfirmationRequired    = errors.New("MCP destructive tool requires confirm:true")
+	ErrToolConfirmationReason      = errors.New("MCP destructive tool requires a non-empty reason")
+	ErrToolSensitiveRevealRequired = errors.New("MCP sensitive field requires reveal:true")
+	ErrToolSensitiveRevealDenied   = errors.New("MCP sensitive field reveal is not authorized for this principal")
+	ErrToolRateLimitConfig         = errors.New("MCP tool rate limit configuration is missing")
+	ErrToolRateLimitUnavailable    = errors.New("MCP tool rate limiter is unavailable")
+	ErrToolRateLimited             = errors.New("MCP tool request rate limited")
 )
 
 // ToolInvocation is the server-side context passed to MCP business handlers.
@@ -515,6 +517,7 @@ func queryCardTool() ToolDefinition {
 			"properties": map[string]any{
 				"app_id":  map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
 				"card_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"reveal":  map[string]any{"type": "boolean", "description": "管理员 operations Token 显式请求返回卡密原文"},
 			},
 		},
 		Handler:  queryCardHandler,

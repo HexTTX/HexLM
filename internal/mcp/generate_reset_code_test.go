@@ -35,7 +35,7 @@ func TestGenerateResetCodeHandlerStoresVerifierAndReturnsExpiry(t *testing.T) {
 		AgentID:          "agent-a",
 		AgentOwnerUserID: "owner-a",
 		AuthorizedAppIDs: []string{"app-agent"},
-	}, toolCallRequest(`{"user_id":"user-agent"}`))
+	}, toolCallRequest(`{"user_id":"user-agent","reveal":true}`))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	var response struct {
@@ -51,6 +51,39 @@ func TestGenerateResetCodeHandlerStoresVerifierAndReturnsExpiry(t *testing.T) {
 	require.NotNil(t, user.PendingVerifyExpires)
 }
 
+func TestGenerateResetCodeHandlerRequiresExplicitReveal(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPUserTestServices(t, db)
+	useMCPAgentAppsTestService(t, db)
+	discardMCPToolCallAudit(t)
+	original := allowMCPAgentWrite
+	allowMCPAgentWrite = func(context.Context, string, kit.AgentWriteRateLimit) (bool, error) { return true, nil }
+	t.Cleanup(func() { allowMCPAgentWrite = original })
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: "app-agent", UserID: "owner-a", Name: "Agent", AgentEnabled: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "user-agent", AppID: "app-agent", AgentID: "agent-a", Username: "agent-user",
+	}).Error)
+
+	result, err := generateResetCodeTool().call(WithClientIP(context.Background(), "127.0.0.1"), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionOperations,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-agent"},
+	}, toolCallRequest(`{"user_id":"user-agent"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolSensitiveRevealRequired.Error(), toolErrorText(t, result))
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-agent").First(&user).Error)
+	require.Empty(t, user.PendingVerifyCode)
+	require.Nil(t, user.PendingVerifyExpires)
+}
+
 func TestGenerateResetCodeHandlerRejectsUnknownArguments(t *testing.T) {
 	original := allowMCPAgentWrite
 	allowMCPAgentWrite = func(context.Context, string, kit.AgentWriteRateLimit) (bool, error) { return true, nil }
@@ -61,7 +94,7 @@ func TestGenerateResetCodeHandlerRejectsUnknownArguments(t *testing.T) {
 		PermissionLevel:  models.MCPTokenPermissionOperations,
 		AgentID:          "agent-a",
 		AgentOwnerUserID: "owner-a",
-	}, toolCallRequest(`{"user_id":"user-agent","reveal":true}`))
+	}, toolCallRequest(`{"user_id":"user-agent","reveal":true,"unexpected":true}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolGenerateResetCodeInvalidArguments.Error(), toolErrorText(t, result))

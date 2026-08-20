@@ -29,6 +29,7 @@ type toolCallAuditDetail struct {
 	MCPTokenPrefix string `json:"mcp_token_prefix,omitempty"`
 	MCPTool        string `json:"mcp_tool"`
 	MCPConfirm     bool   `json:"mcp_confirm"`
+	MCPReveal      bool   `json:"mcp_reveal"`
 }
 
 var persistMCPToolCallAudit = func(log *models.OperationLog) error {
@@ -49,6 +50,7 @@ func recordMCPToolCall(ctx context.Context, definition ToolDefinition, principal
 		MCPTokenPrefix: strings.TrimSpace(principal.TokenPrefix),
 		MCPTool:        definition.Name,
 		MCPConfirm:     toolRequestConfirmed(request),
+		MCPReveal:      toolRequestReveal(request),
 	})
 	if err != nil {
 		logMCPToolAuditError("序列化 MCP 工具调用审计日志失败", definition.Name, principal.TokenID, err)
@@ -105,6 +107,16 @@ func toolRequestConfirmed(request *mcpgo.CallToolRequest) bool {
 	return json.Unmarshal(request.Params.Arguments, &arguments) == nil && arguments.Confirm
 }
 
+func toolRequestReveal(request *mcpgo.CallToolRequest) bool {
+	if request == nil || request.Params == nil {
+		return false
+	}
+	var arguments struct {
+		Reveal bool `json:"reveal"`
+	}
+	return json.Unmarshal(request.Params.Arguments, &arguments) == nil && arguments.Reveal
+}
+
 func mcpToolAuditFailureCode(err error) string {
 	switch {
 	case err == nil:
@@ -117,6 +129,10 @@ func mcpToolAuditFailureCode(err error) string {
 		return "confirmation_required"
 	case errors.Is(err, ErrToolConfirmationReason):
 		return "confirmation_reason_required"
+	case errors.Is(err, ErrToolSensitiveRevealRequired):
+		return "sensitive_reveal_required"
+	case errors.Is(err, ErrToolSensitiveRevealDenied):
+		return "sensitive_reveal_denied"
 	case errors.Is(err, ErrToolRateLimitConfig):
 		return "rate_limit_configuration_error"
 	case errors.Is(err, ErrToolRateLimitUnavailable):

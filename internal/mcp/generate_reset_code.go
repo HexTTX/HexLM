@@ -31,6 +31,7 @@ func generateResetCodeTool() ToolDefinition {
 			"required":             []string{"user_id"},
 			"properties": map[string]any{
 				"user_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+				"reveal":  map[string]any{"type": "boolean", "description": "显式确认返回一次性重置代码原文"},
 			},
 		},
 		Handler:      generateResetCodeHandler,
@@ -42,9 +43,12 @@ func generateResetCodeTool() ToolDefinition {
 }
 
 func generateResetCodeHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	userID, err := parseGenerateResetCodeArguments(request)
+	arguments, err := parseGenerateResetCodeArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if !arguments.Reveal {
+		return toolErrorResult(ErrToolSensitiveRevealRequired), nil
 	}
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
@@ -56,11 +60,11 @@ func generateResetCodeHandler(_ context.Context, invocation ToolInvocation, requ
 	}
 	code := hex.EncodeToString(codeBytes)
 	expiresAt := time.Now().Add(24 * time.Hour)
-	if err := mcpAgentPortalUserService().SetManualResetCode(agent.AgentID, userID, code, expiresAt); err != nil {
+	if err := mcpAgentPortalUserService().SetManualResetCode(agent.AgentID, arguments.UserID, code, expiresAt); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
-		kit.Logger.Error("MCP 生成代理授权用户重置码失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", userID), zap.Error(err))
+		kit.Logger.Error("MCP 生成代理授权用户重置码失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", arguments.UserID), zap.Error(err))
 		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
 	}
 	payload, err := json.Marshal(map[string]any{"reset_code": code, "expires_at": expiresAt})
@@ -70,21 +74,36 @@ func generateResetCodeHandler(_ context.Context, invocation ToolInvocation, requ
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
-func parseGenerateResetCodeArguments(request *mcpgo.CallToolRequest) (string, error) {
+type generateResetCodeArguments struct {
+	UserID string
+	Reveal bool
+}
+
+func parseGenerateResetCodeArguments(request *mcpgo.CallToolRequest) (generateResetCodeArguments, error) {
 	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return "", ErrToolGenerateResetCodeInvalidArguments
+		return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
 	}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil || len(raw) != 1 {
-		return "", ErrToolGenerateResetCodeInvalidArguments
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+		return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
 	}
-	var userID string
-	if !decodeRequiredMCPString(raw, "user_id", &userID) {
-		return "", ErrToolGenerateResetCodeInvalidArguments
+	for key := range raw {
+		switch key {
+		case "user_id", "reveal":
+		default:
+			return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
+		}
 	}
-	userID = strings.TrimSpace(userID)
-	if userID == "" || len(userID) > 36 {
-		return "", ErrToolGenerateResetCodeInvalidArguments
+	var arguments generateResetCodeArguments
+	if !decodeRequiredMCPString(raw, "user_id", &arguments.UserID) {
+		return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
 	}
-	return userID, nil
+	if revealRaw, ok := raw["reveal"]; ok && (isJSONNull(revealRaw) || json.Unmarshal(revealRaw, &arguments.Reveal) != nil) {
+		return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
+	}
+	arguments.UserID = strings.TrimSpace(arguments.UserID)
+	if arguments.UserID == "" || len(arguments.UserID) > 36 {
+		return generateResetCodeArguments{}, ErrToolGenerateResetCodeInvalidArguments
+	}
+	return arguments, nil
 }

@@ -189,12 +189,12 @@ func TestToolInvocationAuditsSuccessfulAndRejectedCallsWithoutArguments(t *testi
 	require.Equal(t, "HexLM MCP test client", logs[0].UserAgent)
 	require.True(t, logs[0].Success)
 	require.Empty(t, logs[0].Error)
-	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_success","mcp_confirm":false}`, logs[0].Detail)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_success","mcp_confirm":false,"mcp_reveal":false}`, logs[0].Detail)
 	require.NotContains(t, logs[0].Detail, "mcp_live_plaintext_must_not_be_logged")
 
 	require.False(t, logs[1].Success)
 	require.Equal(t, "confirmation_required", logs[1].Error)
-	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_confirmation","mcp_confirm":false}`, logs[1].Detail)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_confirmation","mcp_confirm":false,"mcp_reveal":false}`, logs[1].Detail)
 	require.NotContains(t, logs[1].Detail, "mcp_live_plaintext_must_not_be_logged")
 }
 
@@ -257,7 +257,7 @@ func TestToolInvocationAuditRecordsAgentIDWithoutAuthorizedApps(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-audit","mcp_token_id":"token-agent-audit","mcp_tool":"agent_audit_scope","mcp_confirm":false}`, log.Detail)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-audit","mcp_token_id":"token-agent-audit","mcp_tool":"agent_audit_scope","mcp_confirm":false,"mcp_reveal":false}`, log.Detail)
 	require.NotContains(t, log.Detail, "app-one")
 	require.NotContains(t, log.Detail, "app-two")
 }
