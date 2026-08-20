@@ -1,9 +1,15 @@
 // Package mcp contains HexLM-specific MCP transport identities.
 package mcp
 
-import "context"
+import (
+	"context"
+	"strings"
+
+	"hexlm/database/models"
+)
 
 type principalContextKey struct{}
+type clientIPContextKey struct{}
 
 // Principal is the authenticated identity attached to one MCP HTTP request.
 // It only contains safe token metadata and never the bearer secret or hash.
@@ -28,4 +34,51 @@ func WithPrincipal(ctx context.Context, principal Principal) context.Context {
 func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 	principal, ok := ctx.Value(principalContextKey{}).(Principal)
 	return principal, ok
+}
+
+// AgentScope is server-derived ownership data for agent MCP handlers. It
+// deliberately has no caller-provided agent identity or application list.
+type AgentScope struct {
+	AgentID          string
+	AuthorizedAppIDs []string
+}
+
+// AgentScopeFromPrincipal returns the immutable scope attached during MCP
+// authentication. Administrators do not receive an agent scope.
+func AgentScopeFromPrincipal(principal Principal) (AgentScope, bool) {
+	if principal.OwnerType != models.MCPTokenOwnerTypeAgent ||
+		principal.Role != models.UserRoleAgent ||
+		strings.TrimSpace(principal.AgentID) == "" {
+		return AgentScope{}, false
+	}
+	return AgentScope{
+		AgentID:          principal.AgentID,
+		AuthorizedAppIDs: append([]string(nil), principal.AuthorizedAppIDs...),
+	}, true
+}
+
+// AllowsApp reports whether an app belongs to the authenticated agent scope.
+func (s AgentScope) AllowsApp(appID string) bool {
+	appID = strings.TrimSpace(appID)
+	if appID == "" {
+		return false
+	}
+	for _, authorizedAppID := range s.AuthorizedAppIDs {
+		if appID == authorizedAppID {
+			return true
+		}
+	}
+	return false
+}
+
+// WithClientIP attaches the server-resolved request address for the MCP tool
+// rate-limit layer. It is never derived from JSON-RPC tool arguments.
+func WithClientIP(ctx context.Context, clientIP string) context.Context {
+	return context.WithValue(ctx, clientIPContextKey{}, strings.TrimSpace(clientIP))
+}
+
+// ClientIPFromContext returns the server-resolved request address when set.
+func ClientIPFromContext(ctx context.Context) (string, bool) {
+	clientIP, ok := ctx.Value(clientIPContextKey{}).(string)
+	return clientIP, ok && clientIP != ""
 }

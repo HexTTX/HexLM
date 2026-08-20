@@ -55,7 +55,9 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 			AuthorizedAppIDs: subject.AuthorizedAppIDs,
 		}
 		c.Set(mcpPrincipalContextKey, principal)
-		c.Request = c.Request.WithContext(mcp.WithPrincipal(c.Request.Context(), principal))
+		requestContext := mcp.WithPrincipal(c.Request.Context(), principal)
+		requestContext = mcp.WithClientIP(requestContext, c.ClientIP())
+		c.Request = c.Request.WithContext(requestContext)
 		c.Next()
 	}
 }

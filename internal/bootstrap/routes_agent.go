@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"hexlm/api"
+	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"time"
 
@@ -22,29 +23,29 @@ func registerAgentRoutes(r *gin.Engine) {
 
 	// 用户管理
 	agentAPI.GET("/license/users", api.GetAgentLicenseUsers)
-	agentAPI.POST("/license/users", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateAgentLicenseUser)
-	agentAPI.POST("/license/users/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateAgentLicenseUsers)
+	agentAPI.POST("/license/users", agentWriteRateLimit("agent.user.create"), api.CreateAgentLicenseUser)
+	agentAPI.POST("/license/users/batch", agentWriteRateLimit("agent.user.batch_update"), api.BatchUpdateAgentLicenseUsers)
 	agentAPI.GET("/license/users/:id", api.GetAgentLicenseUser)
-	agentAPI.PUT("/license/users/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgentLicenseUser)
-	agentAPI.DELETE("/license/users/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteAgentLicenseUser)
-	agentAPI.POST("/license/users/:id/unbind", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnbindAgentLicenseUser)
-	agentAPI.POST("/license/users/:id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.ResetAgentLicenseUserPassword)
-	agentAPI.POST("/license/users/:id/generate-reset-code", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateAgentLicenseUserResetCode)
+	agentAPI.PUT("/license/users/:id", agentWriteRateLimit("agent.user.update"), api.UpdateAgentLicenseUser)
+	agentAPI.DELETE("/license/users/:id", agentWriteRateLimit("agent.user.delete"), api.DeleteAgentLicenseUser)
+	agentAPI.POST("/license/users/:id/unbind", agentWriteRateLimit("agent.user.unbind"), api.UnbindAgentLicenseUser)
+	agentAPI.POST("/license/users/:id/reset-password", agentWriteRateLimit("agent.user.reset_password"), api.ResetAgentLicenseUserPassword)
+	agentAPI.POST("/license/users/:id/generate-reset-code", agentWriteRateLimit("agent.user.generate_reset_code"), api.GenerateAgentLicenseUserResetCode)
 
 	// 卡密管理
 	agentAPI.GET("/cards", api.GetAgentCards)
 	agentAPI.GET("/cards/stats", api.GetAgentCardStats)
-	agentAPI.POST("/cards", middleware.GlobalRateLimitMiddleware(3*time.Second, 40), api.CreateAgentCard)
-	agentAPI.POST("/cards/batch", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.BatchCreateAgentCards)
-	agentAPI.DELETE("/cards/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteAgentCard)
-	agentAPI.PUT("/cards/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAgentCardStatus)
+	agentAPI.POST("/cards", agentWriteRateLimit("agent.card.create"), api.CreateAgentCard)
+	agentAPI.POST("/cards/batch", agentWriteRateLimit("agent.card.batch_create"), api.BatchCreateAgentCards)
+	agentAPI.DELETE("/cards/:id", agentWriteRateLimit("agent.card.delete"), api.DeleteAgentCard)
+	agentAPI.PUT("/cards/:id/status", agentWriteRateLimit("agent.card.update_status"), api.UpdateAgentCardStatus)
 
 	// 产品和订单
 	agentAPI.GET("/products", api.GetAgentProducts)
 	agentAPI.GET("/products/stats", api.GetAgentProductStats)
 	agentAPI.GET("/supply/orders", api.GetAgentSupplyOrders)
 	agentAPI.GET("/supply/orders/stats", api.GetAgentSupplyOrderStats)
-	agentAPI.POST("/supply/orders", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateAgentSupplyOrder)
+	agentAPI.POST("/supply/orders", agentWriteRateLimit("agent.supply_order.create"), api.CreateAgentSupplyOrder)
 
 	// 审计
 	agentAPI.GET("/audit/records", api.GetAgentAuditRecordsPortal)
@@ -62,4 +63,12 @@ func registerAgentRoutes(r *gin.Engine) {
 	agentSystem.GET("/status", api.GetAgentSystemStatus)
 	agentSystem.GET("/metrics", api.GetAgentSystemMetrics)
 	agentSystem.GET("/services", api.GetAgentSystemServices)
+}
+
+func agentWriteRateLimit(rateLimitKey string) gin.HandlerFunc {
+	limit, ok := kit.AgentWriteRateLimitFor(rateLimitKey)
+	if !ok {
+		panic("missing agent write rate-limit policy: " + rateLimitKey)
+	}
+	return middleware.GlobalRateLimitMiddleware(limit.Interval, limit.Burst)
 }

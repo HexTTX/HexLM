@@ -1,10 +1,15 @@
 package mcp
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -91,4 +96,108 @@ func TestToolRegistryDefinitionsHaveRequiredSecurityMetadata(t *testing.T) {
 			require.NotEmpty(t, definition.RateLimitKey)
 		}
 	}
+}
+
+func TestEveryAgentWriteToolHasAnAgentPortalRateLimit(t *testing.T) {
+	tools := AvailableTools(Principal{
+		Role:            models.UserRoleAgent,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		AgentID:         "agent-a",
+	})
+	for _, definition := range tools {
+		if definition.Severity == ToolSeverityRead {
+			continue
+		}
+		_, ok := kit.AgentWriteRateLimitFor(definition.RateLimitKey)
+		require.True(t, ok, definition.Name)
+	}
+}
+
+func TestToolInvocationInjectsAuthenticatedAgentScope(t *testing.T) {
+	definition := ToolDefinition{
+		Name:        "scoped_read",
+		Description: "test",
+		InputSchema: emptyObjectSchema(),
+		Role:        ToolRoleAgent,
+		Scope:       ToolScopeAgentApp,
+		Severity:    ToolSeverityRead,
+		Handler: func(_ context.Context, invocation ToolInvocation, _ *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			require.Equal(t, "agent-a", invocation.AgentScope.AgentID)
+			require.True(t, invocation.AgentScope.AllowsApp("app-a"))
+			require.False(t, invocation.AgentScope.AllowsApp("app-b"))
+			return &mcpgo.CallToolResult{}, nil
+		},
+	}
+
+	result, err := definition.call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AuthorizedAppIDs: []string{"app-a"},
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+}
+
+func TestToolInvocationRejectsMissingAgentScope(t *testing.T) {
+	definition := readTool("scoped_read", "test", ToolRoleAgent, ToolScopeAgentApp)
+	result, err := definition.call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		Role:            models.UserRoleAgent,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, toolErrorText(t, result), ErrToolAgentScopeRequired.Error())
+}
+
+func TestAgentWriteToolsReuseAgentPortalRateLimits(t *testing.T) {
+	originalAllow := allowMCPAgentWrite
+	t.Cleanup(func() { allowMCPAgentWrite = originalAllow })
+
+	var received kit.AgentWriteRateLimit
+	allowMCPAgentWrite = func(_ context.Context, clientIP string, limit kit.AgentWriteRateLimit) (bool, error) {
+		require.Equal(t, "127.0.0.1", clientIP)
+		received = limit
+		return false, nil
+	}
+	definition := writeTool("update_user", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update")
+	ctx := WithClientIP(context.Background(), "127.0.0.1")
+	result, err := definition.call(ctx, Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		Role:            models.UserRoleAgent,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		AgentID:         "agent-a",
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, toolErrorText(t, result), ErrToolRateLimited.Error())
+	require.Equal(t, kit.AgentWriteRateLimit{Interval: 2 * time.Second, Burst: 10}, received)
+}
+
+func TestAgentWriteToolsFailClosedWhenRateLimiterFails(t *testing.T) {
+	originalAllow := allowMCPAgentWrite
+	t.Cleanup(func() { allowMCPAgentWrite = originalAllow })
+	allowMCPAgentWrite = func(context.Context, string, kit.AgentWriteRateLimit) (bool, error) {
+		return false, errors.New("rate limiter unavailable")
+	}
+	definition := writeTool("delete_card", "test", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete")
+	result, err := definition.call(WithClientIP(context.Background(), "127.0.0.1"), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAgent,
+		Role:            models.UserRoleAgent,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+		AgentID:         "agent-a",
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, toolErrorText(t, result), ErrToolRateLimitUnavailable.Error())
+}
+
+func toolErrorText(t *testing.T, result *mcpgo.CallToolResult) string {
+	t.Helper()
+	require.Len(t, result.Content, 1)
+	text, ok := result.Content[0].(*mcpgo.TextContent)
+	require.True(t, ok)
+	return text.Text
 }

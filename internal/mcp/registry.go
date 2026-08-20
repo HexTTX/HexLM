@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -33,10 +35,27 @@ const (
 	ToolSeverityDestructive ToolSeverity = "destructive"
 )
 
+var (
+	ErrToolNotAuthorized        = errors.New("MCP tool is not authorized for this principal")
+	ErrToolAgentScopeRequired   = errors.New("MCP tool requires an authenticated agent scope")
+	ErrToolRateLimitConfig      = errors.New("MCP tool rate limit configuration is missing")
+	ErrToolRateLimitUnavailable = errors.New("MCP tool rate limiter is unavailable")
+	ErrToolRateLimited          = errors.New("MCP tool request rate limited")
+)
+
+// ToolInvocation is the server-side context passed to MCP business handlers.
+// AgentScope is populated only from the authenticated token owner, never from
+// an MCP argument, so handlers can require an authorized application before
+// querying or mutating scoped records.
+type ToolInvocation struct {
+	Principal  Principal
+	AgentScope *AgentScope
+}
+
 // ToolHandler is the business handler contract used by later MCP tool
-// implementations. It deliberately receives the authenticated principal so
-// agent scope cannot be sourced from caller-controlled arguments.
-type ToolHandler func(context.Context, Principal, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error)
+// implementations. It receives only the server-derived invocation, so agent
+// scope cannot be sourced from caller-controlled arguments.
+type ToolHandler func(context.Context, ToolInvocation, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error)
 
 // ToolDefinition describes the security-relevant properties of one MCP tool.
 // The catalog is the single discovery and dispatch policy source; REST route
@@ -103,13 +122,72 @@ func (definition ToolDefinition) allowsRole(role string) bool {
 }
 
 func (definition ToolDefinition) call(ctx context.Context, principal Principal, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	invocation, err := definition.authorizeInvocation(ctx, principal)
+	if err != nil {
+		return toolErrorResult(err), nil
+	}
 	if definition.Handler != nil {
-		return definition.Handler(ctx, principal, request)
+		return definition.Handler(ctx, invocation, request)
 	}
 	return &mcpgo.CallToolResult{
 		Content: []mcpgo.Content{&mcpgo.TextContent{Text: "该 MCP 工具正在准备中，暂不可调用"}},
 		IsError: true,
 	}, nil
+}
+
+func (definition ToolDefinition) authorizeInvocation(ctx context.Context, principal Principal) (ToolInvocation, error) {
+	if !definition.allows(principal) {
+		return ToolInvocation{}, ErrToolNotAuthorized
+	}
+
+	invocation := ToolInvocation{Principal: principal}
+	if principal.Role == models.UserRoleAgent && definition.Scope != ToolScopeGlobal {
+		agentScope, ok := AgentScopeFromPrincipal(principal)
+		if !ok {
+			return ToolInvocation{}, ErrToolAgentScopeRequired
+		}
+		invocation.AgentScope = &agentScope
+	}
+
+	if principal.Role == models.UserRoleAgent && definition.Severity != ToolSeverityRead {
+		if err := allowAgentWriteTool(ctx, principal, definition.RateLimitKey); err != nil {
+			return ToolInvocation{}, err
+		}
+	}
+	return invocation, nil
+}
+
+func toolErrorResult(err error) *mcpgo.CallToolResult {
+	return &mcpgo.CallToolResult{
+		Content: []mcpgo.Content{&mcpgo.TextContent{Text: err.Error()}},
+		IsError: true,
+	}
+}
+
+var allowMCPAgentWrite = func(ctx context.Context, clientIP string, limit kit.AgentWriteRateLimit) (bool, error) {
+	if kit.GlobalRateLimiter == nil {
+		return false, ErrToolRateLimitUnavailable
+	}
+	return kit.GlobalRateLimiter.AllowWithLimit(ctx, clientIP, limit.Interval, limit.Burst)
+}
+
+func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey string) error {
+	limit, ok := kit.AgentWriteRateLimitFor(rateLimitKey)
+	if !ok {
+		return ErrToolRateLimitConfig
+	}
+	clientIP, ok := ClientIPFromContext(ctx)
+	if !ok {
+		return ErrToolRateLimitUnavailable
+	}
+	allowed, err := allowMCPAgentWrite(ctx, clientIP, limit)
+	if err != nil {
+		return ErrToolRateLimitUnavailable
+	}
+	if !allowed {
+		return ErrToolRateLimited
+	}
+	return nil
 }
 
 var toolRegistry = []ToolDefinition{
@@ -132,11 +210,11 @@ var toolRegistry = []ToolDefinition{
 	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("list_apps", "列出已授权应用", ToolRoleAgent, ToolScopeAgentApp),
-	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "card.create"),
+	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "agent.card.create"),
 	writeTool("create_card_batch", "批量创建卡密", ToolRoleAdmin, ToolScopeGlobal, "card.batch_create"),
 	writeTool("batch_create_cards", "批量创建卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.batch_create"),
-	writeTool("create_user", "创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "user.create"),
-	writeTool("batch_create_users", "批量创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "user.batch_create"),
+	writeTool("create_user", "创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "agent.user.create"),
+	writeTool("batch_create_users", "批量创建授权用户", ToolRoleBoth, ToolScopeRoleScoped, "agent.user.batch_update"),
 	writeTool("grant_trial", "发放试用授权", ToolRoleAdmin, ToolScopeGlobal, "user.grant_trial"),
 	writeTool("update_user", "更新授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.update"),
 	writeTool("delete_user", "删除授权用户", ToolRoleAgent, ToolScopeAgentApp, "agent.user.delete"),
