@@ -246,7 +246,7 @@ var toolRegistry = []ToolDefinition{
 	listSupplyOrdersTool(),
 	salesStatsTool(),
 	balanceRecordsTool(),
-	readTool("audit_records", "列出审计记录", ToolRoleBoth, ToolScopeRoleScoped),
+	auditRecordsTool(),
 	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
 	agentDashboardStatsTool(),
 	listProductsTool(),
@@ -527,6 +527,36 @@ func balanceRecordsTool() ToolDefinition {
 			},
 		},
 		Handler:  balanceRecordsHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func auditRecordsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "audit_records",
+		Description: "列出代理提卡审计记录",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"app_id":   map[string]any{"type": "string", "maxLength": 36},
+				"agent_id": map[string]any{"type": "string", "maxLength": 36},
+				"status": map[string]any{"type": "string", "enum": []string{
+					"all",
+					models.AuditRecordStatusUnused,
+					models.AuditRecordStatusUsed,
+					models.AuditRecordStatusExpired,
+				}},
+				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+				"start_date": map[string]any{"type": "string", "maxLength": 10},
+				"end_date":   map[string]any{"type": "string", "maxLength": 10},
+				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  auditRecordsHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,
