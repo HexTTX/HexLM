@@ -135,10 +135,25 @@ const apiAccounts = [
   },
 ]
 
+const mcpTokenMetadata = {
+  id: 'mcp-token-existing',
+  owner_user_id: 'admin',
+  name: '现有自动化',
+  prefix: 'hlm_mcp_existing',
+  permission_level: 'read_only',
+  expires_at: '2030-12-31T23:59:59Z',
+  revoked_at: null,
+  last_used_at: '2026-07-05T01:48:00Z',
+  created_at: '2026-07-01T10:18:00Z',
+}
+
 const mockDefaultAccountApi = () => {
   mockedApiGet.mockImplementation((url: string) => {
     if (url === 'system/accounts') {
       return Promise.resolve({ data: { total: apiAccounts.length, items: apiAccounts } })
+    }
+    if (url.endsWith('/mcp-tokens')) {
+      return Promise.resolve({ data: { total: 1, items: [mcpTokenMetadata] } })
     }
     if (url.endsWith('/sessions')) {
       return Promise.resolve({
@@ -999,6 +1014,108 @@ describe('SystemAccountManagement', () => {
 
     expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts/admin/reset-password', { new_password: 'secret123' })
+  })
+
+  it('manages MCP tokens with one-time plaintext reveal and metadata-only follow-up views', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('admin-token', { id: 'admin', username: 'admin', role: 'super_admin' })
+    const clipboardWrite = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText: clipboardWrite } })
+    const issuedPlaintext = 'hlm_mcp_issued_plaintext_value'
+    const issuedMetadata = {
+      ...mcpTokenMetadata,
+      id: 'mcp-token-issued',
+      name: '生产自动化',
+      prefix: 'hlm_mcp_issued',
+      permission_level: 'operations',
+      last_used_at: null,
+    }
+    mockedApiPost.mockImplementation((url: string) => {
+      if (url === 'system/accounts/admin/mcp-tokens') {
+        return Promise.resolve({ data: { token: issuedPlaintext, metadata: issuedMetadata } })
+      }
+      return Promise.resolve({ data: { success: true } })
+    })
+    mockedApiDelete.mockResolvedValue({
+      data: {
+        ...issuedMetadata,
+        revoked_at: '2026-08-20T02:00:00Z',
+      },
+    })
+
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+
+    const tokenSection = getBodyElement('[data-testid="account-security-mcp-tokens"]')
+    expect(tokenSection.className).toContain('space-y-2')
+    expect(getBodyElement('[data-testid="account-mcp-token-create"]').getAttribute('aria-label')).toBe('创建 MCP Token')
+    const existingTokenRow = getBodyElement('[data-testid="account-mcp-token-mcp-token-existing"]')
+    expect(existingTokenRow.className).toContain('grid-cols-[minmax(0,1fr)_64px_104px_32px]')
+    expect(existingTokenRow.className).toContain('max-sm:grid-cols-[minmax(0,1fr)_32px]')
+    expect(existingTokenRow.className).toContain('max-sm:divide-x-0')
+    expect(existingTokenRow.textContent).toContain('现有自动化')
+    expect(existingTokenRow.textContent).not.toContain('hlm_mcp_existing')
+
+    getBodyElement('[data-testid="account-mcp-token-mcp-token-existing-detail"]').click()
+    await flushPromises()
+    const detailDialog = getBodyElement('[data-testid="account-mcp-token-detail-dialog"]')
+    expect(detailDialog.textContent).toContain('hlm_mcp_existing')
+    expect(detailDialog.textContent).not.toContain(issuedPlaintext)
+    getBodyElement('[data-testid="account-mcp-token-create"]').click()
+    await flushPromises()
+
+    await setBodyInput('[data-testid="account-mcp-token-name"]', '生产自动化')
+    await setBodyInput('[data-testid="account-mcp-token-expires-at"]', '2030-12-31')
+    const operationsOption = Array.from(document.body.querySelectorAll('button'))
+      .find(button => button.textContent?.trim() === '可操作')
+    expect(operationsOption).toBeTruthy()
+    operationsOption!.click()
+    await flushPromises()
+    getBodyElement('[data-testid="account-mcp-token-issue"]').click()
+    await flushPromises()
+
+    expect(mockedApiPost).toHaveBeenCalledWith('system/accounts/admin/mcp-tokens', {
+      name: '生产自动化',
+      permission_level: 'operations',
+      expires_at: expect.any(String),
+    })
+    const revealDialog = getBodyElement('[data-testid="account-mcp-token-reveal-dialog"]')
+    expect((getBodyElement('[data-testid="account-mcp-token-plaintext"]') as HTMLInputElement).value).toBe(issuedPlaintext)
+    expect(revealDialog.textContent).toContain('关闭后将无法再次查看')
+    getBodyElement('[data-testid="account-mcp-token-copy"]').click()
+    await flushPromises()
+    expect(clipboardWrite).toHaveBeenCalledWith(issuedPlaintext)
+    getBodyElement('[data-testid="account-mcp-token-reveal-close"]').click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="account-mcp-token-reveal-dialog"]')).toBeNull()
+    expect(document.body.innerHTML).not.toContain(issuedPlaintext)
+
+    getBodyElement('[data-testid="account-mcp-token-mcp-token-issued-revoke"]').click()
+    await flushPromises()
+    expect(getBodyElement('[data-testid="account-mcp-token-revoke-dialog"]').textContent).toContain('撤销“生产自动化”')
+    getBodyElement('[data-testid="account-mcp-token-revoke-confirm"]').click()
+    await flushPromises()
+    expect(mockedApiDelete).toHaveBeenCalledWith('system/accounts/admin/mcp-tokens/mcp-token-issued')
+    expect(getBodyElement('[data-testid="account-mcp-token-mcp-token-issued"]').textContent).toContain('已撤销')
+    expect(document.body.querySelector('[data-testid="account-mcp-token-mcp-token-issued-revoke"]')).toBeNull()
+  })
+
+  it('hides MCP token controls and skips metadata loading for non-super-admin operators', async () => {
+    const userStore = useUserStore()
+    userStore.setLogin('admin-token', { id: 'auditor', username: 'audit', role: 'admin' })
+    const wrapper = mount(SystemAccountManagement)
+    await flushPromises()
+    await wrapper.get('[data-testid="account-row-action-admin-detail"]').trigger('click')
+    await flushPromises()
+    getBodyElement('[data-testid="account-detail-tab-security"]').click()
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="account-security-mcp-tokens"]')).toBeNull()
+    expect(mockedApiGet).not.toHaveBeenCalledWith('system/accounts/admin/mcp-tokens')
   })
 
   it('syncs local user state when forcing password change for the current account', async () => {
