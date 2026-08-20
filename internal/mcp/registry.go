@@ -244,7 +244,7 @@ var toolRegistry = []ToolDefinition{
 	queryCardTool(),
 	cardStatsTool(),
 	listSupplyOrdersTool(),
-	readTool("sales_stats", "获取销售统计", ToolRoleBoth, ToolScopeRoleScoped),
+	salesStatsTool(),
 	readTool("balance_records", "列出余额流水", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("audit_records", "列出审计记录", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
@@ -475,6 +475,24 @@ func listSupplyOrdersTool() ToolDefinition {
 			},
 		},
 		Handler:  listSupplyOrdersHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func salesStatsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "sales_stats",
+		Description: "获取销售统计",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"app_id": map[string]any{"type": "string", "maxLength": 36},
+			},
+		},
+		Handler:  salesStatsHandler,
 		Role:     ToolRoleBoth,
 		Scope:    ToolScopeRoleScoped,
 		Severity: ToolSeverityRead,
