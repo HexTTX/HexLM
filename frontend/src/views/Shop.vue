@@ -13,6 +13,7 @@ import { productVisualIcon, productVisualStyle, productVisualTheme } from '@/com
 import { shopPromotionDescription, shopPromotionPresentation } from '@/components/shop/shopPromotionPresentation'
 import { publicApi } from '@/lib/axios'
 import { formatMoney, formatTime } from '@/utils/formatters'
+import { hasRenderableShopAnnouncementHTML, renderShopAnnouncementHTML } from '@/utils/shopAnnouncementHtml'
 import type { ShopParams, ShopProduct, ShopProductsResponse, ShopPromotion, ShopPromotionsResponse } from '@/types'
 
 type ProductTypeFilter = 'all' | 'time' | 'points' | 'combo' | 'unbind'
@@ -122,12 +123,13 @@ let announcementRequestID = 0
 const announcementVisible = computed(() => {
   const info = announcement.value
   if (!info?.enabled) return false
-  const hasContent = info.content.trim() !== ''
+  const hasContent = hasRenderableShopAnnouncementHTML(info.content)
   const hasContact = info.contact_enabled && info.contact_value.trim() !== ''
   return hasContent || hasContact
 })
 
-const announcementHasContent = computed(() => (announcement.value?.content ?? '').trim() !== '')
+const announcementHasContent = computed(() => hasRenderableShopAnnouncementHTML(announcement.value?.content ?? ''))
+const announcementContentHTML = computed(() => renderShopAnnouncementHTML(announcement.value?.content ?? ''))
 
 // 图片型客服（upload / direct）与链接型客服（link）分别渲染
 const announcementContactImage = computed(() => {
@@ -372,7 +374,7 @@ watch(() => readRouteValue(route.query.filter), value => {
             <div data-testid="shop-card-top-body" class="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div v-if="announcementVisible" data-testid="shop-announcement-content" class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
                 <h3 v-if="announcement?.title" data-testid="shop-announcement-title" class="mb-1.5 truncate text-sm font-bold text-foreground">{{ announcement.title }}</h3>
-                <p v-if="announcementHasContent" data-testid="shop-announcement-body" class="whitespace-pre-line break-words text-xs leading-relaxed text-muted-foreground">{{ announcement?.content }}</p>
+                <div v-if="announcementHasContent" data-testid="shop-announcement-body" class="shop-announcement-rich-content break-words text-xs leading-relaxed text-muted-foreground" v-html="announcementContentHTML" />
                 <div
                   v-if="announcementContactImage || announcementContactHref"
                   data-testid="shop-announcement-contact"
@@ -498,6 +500,26 @@ watch(() => readRouteValue(route.query.filter), value => {
 </template>
 
 <style scoped>
+.shop-announcement-rich-content :deep(p) {
+  margin: 0 0 0.5rem;
+}
+
+.shop-announcement-rich-content :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.shop-announcement-rich-content :deep(ul),
+.shop-announcement-rich-content :deep(ol) {
+  margin: 0.35rem 0;
+  padding-left: 1.25rem;
+}
+
+.shop-announcement-rich-content :deep(a) {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .shop-product-visual {
   background: var(--shop-product-visual-background);
   border-right: 1px var(--shop-product-visual-border-style) var(--shop-product-visual-border);

@@ -1,0 +1,71 @@
+import DOMPurify from 'dompurify'
+
+const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ul', 'ol', 'li', 'a']
+const ALLOWED_ATTR = ['href', 'title', 'target', 'rel']
+const SAFE_URI = /^(?:https?:)\/\//i
+const HTML_MARKUP = /<\/?(?:p|br|strong|b|em|i|u|s|del|ul|ol|li|a)(?:\s[^>]*)?\/?>|<!--[\s\S]*?-->|<\/?[a-z][^>]*>/i
+
+const escapeHTML = (value: string): string => value
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;')
+
+const hasHTMLMarkup = (value: string): boolean => HTML_MARKUP.test(value)
+
+const clean = (value: string): string => DOMPurify.sanitize(value, {
+  ALLOWED_TAGS,
+  ALLOWED_ATTR,
+  ALLOW_DATA_ATTR: false,
+  ALLOWED_URI_REGEXP: SAFE_URI,
+})
+
+export function sanitizeShopAnnouncementHTML(value: string): string {
+  const sanitized = clean(value)
+  if (!sanitized) return ''
+
+  const container = document.createElement('div')
+  container.innerHTML = sanitized
+  container.querySelectorAll('a').forEach(anchor => {
+    const href = anchor.getAttribute('href') ?? ''
+    try {
+      const url = new URL(href)
+      if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) {
+        anchor.removeAttribute('href')
+        anchor.removeAttribute('target')
+        anchor.removeAttribute('rel')
+        return
+      }
+      anchor.setAttribute('target', '_blank')
+      anchor.setAttribute('rel', 'noopener noreferrer')
+    } catch {
+      anchor.removeAttribute('href')
+      anchor.removeAttribute('target')
+      anchor.removeAttribute('rel')
+    }
+  })
+  return container.innerHTML
+}
+
+export function renderShopAnnouncementHTML(value: string): string {
+  const input = value.trim()
+  if (!input) return ''
+  if (!hasHTMLMarkup(input)) return escapeHTML(input).replace(/\r\n|\r|\n/g, '<br>')
+
+  const sanitized = sanitizeShopAnnouncementHTML(input)
+  if (!sanitized) return ''
+  if (/<[a-z][^>]*>/i.test(sanitized)) return sanitized
+
+  return escapeHTML(sanitized).replace(/\r\n|\r|\n/g, '<br>')
+}
+
+export function hasRenderableShopAnnouncementHTML(value: string): boolean {
+  const html = sanitizeShopAnnouncementHTML(value)
+  if (!html) return false
+  const container = document.createElement('div')
+  container.innerHTML = html
+  return (container.textContent ?? '').trim() !== ''
+}
+
+export { ALLOWED_ATTR as SHOP_ANNOUNCEMENT_ALLOWED_ATTR, ALLOWED_TAGS as SHOP_ANNOUNCEMENT_ALLOWED_TAGS }

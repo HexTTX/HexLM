@@ -104,11 +104,11 @@ func shopAnnouncementAuditDetail(configRow models.ShopAnnouncement) string {
 	return "保存商城公告: 已停用"
 }
 
-// GetShopAnnouncementPublicResponse 公开商城公告响应。
+// GetShopAnnouncementPublicResponse 公开商城公告响应；Content 为服务端清洗后的受限 HTML。
 type GetShopAnnouncementPublicResponse struct {
 	Enabled        bool   `json:"enabled"`
 	Title          string `json:"title"`
-	Content        string `json:"content"`
+	Content        string `json:"content"` // 服务端清洗后的受限 HTML
 	ContactEnabled bool   `json:"contact_enabled"`
 	ContactMode    string `json:"contact_mode"`
 	ContactLabel   string `json:"contact_label"`
@@ -138,7 +138,7 @@ func GetShopAnnouncementPublic(c *gin.Context) {
 		return
 	}
 
-	hasContent := strings.TrimSpace(configRow.Content) != ""
+	hasContent := services.HasShopAnnouncementContent(configRow.Content)
 	hasContact := configRow.ContactEnabled && configRow.ContactValue != ""
 	if !hasContent && !hasContact {
 		c.JSON(http.StatusOK, response)

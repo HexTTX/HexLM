@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 
 	"hexlm/database/models"
@@ -85,8 +84,8 @@ func normalizeShopAnnouncement(config models.ShopAnnouncement) (models.ShopAnnou
 		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
 	}
 	config.Title = truncateString(strings.TrimSpace(config.Title), shopAnnouncementMaxTitleLen)
-	config.Content = strings.TrimSpace(config.Content)
-	if len(config.Content) > shopAnnouncementMaxContentLen {
+	config.Content = strings.TrimSpace(NormalizeShopAnnouncementContent(config.Content))
+	if shopAnnouncementVisibleTextLength(config.Content) > shopAnnouncementMaxContentLen {
 		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
 	}
 	config.ContactMode = strings.TrimSpace(config.ContactMode)
@@ -113,7 +112,7 @@ func validateShopAnnouncement(config models.ShopAnnouncement) error {
 	if !config.Enabled {
 		return nil
 	}
-	hasContent := config.Content != ""
+	hasContent := hasShopAnnouncementText(config.Content)
 	hasContact := false
 	if config.ContactEnabled {
 		if err := validateShopAnnouncementContactValue(config.ContactMode, config.ContactValue); err != nil {
@@ -150,11 +149,7 @@ func validateShopAnnouncementContactValue(mode, value string) error {
 
 // isHTTPURL 仅接受 http(s) 绝对地址，拒绝 javascript:、data: 等协议。
 func isHTTPURL(raw string) bool {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	return isSafeShopAnnouncementURL(raw)
 }
 
 func truncateString(value string, maxLength int) string {

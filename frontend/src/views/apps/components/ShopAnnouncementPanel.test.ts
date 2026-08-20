@@ -70,11 +70,28 @@ describe('ShopAnnouncementPanel', () => {
     const wrapper = await mountPanel()
 
     expect(wrapper.get('[data-testid="shop-announcement-status"]').text()).toBe('已启用')
-    const content = wrapper.get('[data-testid="shop-announcement-content-input"]').element as HTMLTextAreaElement
-    expect(content.value).toBe('今晚维护')
+    const content = wrapper.get('[data-testid="shop-announcement-rich-editor-input"]').element as HTMLElement
+    expect(content.innerHTML).toContain('今晚维护')
     expect(wrapper.find('[data-testid="shop-announcement-contact-mode-row"]').exists()).toBe(true)
     const value = wrapper.get('[data-testid="shop-announcement-contact-value-input"]').element as HTMLInputElement
     expect(value.value).toBe('https://example.com/support')
+  })
+
+  it('renders a full-width live preview and updates rich text locally', async () => {
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-testid="shop-announcement-live-preview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="shop-announcement-content-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="shop-announcement-contact-card"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="shop-announcement-enabled-switch"]').trigger('click')
+    const editor = wrapper.get('[data-testid="shop-announcement-rich-editor-input"]')
+    editor.element.innerHTML = '<p><strong>实时预览</strong></p>'
+    await editor.trigger('input')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="shop-announcement-preview-body"] strong').text()).toBe('实时预览')
+    expect(mockedApiPut).not.toHaveBeenCalled()
   })
 
   it('blocks save when enabled but content and contact are both empty', async () => {
@@ -92,7 +109,9 @@ describe('ShopAnnouncementPanel', () => {
     const wrapper = await mountPanel()
 
     await wrapper.get('[data-testid="shop-announcement-enabled-switch"]').trigger('click')
-    await wrapper.get('[data-testid="shop-announcement-content-input"]').setValue('维护通知：今晚 22:00')
+    const editor = wrapper.get('[data-testid="shop-announcement-rich-editor-input"]')
+    editor.element.innerHTML = '维护通知：今晚 22:00'
+    await editor.trigger('input')
     await wrapper.get('form[data-testid="shop-announcement-form"]').trigger('submit')
     await flushPromises()
 
@@ -113,7 +132,9 @@ describe('ShopAnnouncementPanel', () => {
     const wrapper = await mountPanel()
 
     await wrapper.get('[data-testid="shop-announcement-enabled-switch"]').trigger('click')
-    await wrapper.get('[data-testid="shop-announcement-content-input"]').setValue('正文')
+    const editor = wrapper.get('[data-testid="shop-announcement-rich-editor-input"]')
+    editor.element.innerHTML = '正文'
+    await editor.trigger('input')
     await wrapper.get('form[data-testid="shop-announcement-form"]').trigger('submit')
     await flushPromises()
 

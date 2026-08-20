@@ -18,7 +18,7 @@ type ShopAnnouncement struct {
 	// 启用状态：关闭或无有效内容时商城保持「暂无公告」
 	Enabled bool `gorm:"not null;default:false;column:enabled" json:"enabled"`
 
-	// 公告正文（纯文本，可空；title 首版可空）
+	// 公告正文（服务端清洗后的受限 HTML，可空；title 首版可空）
 	Title   string `gorm:"size:200;not null;default:'';column:title" json:"title"`
 	Content string `gorm:"type:text;column:content" json:"content"`
 

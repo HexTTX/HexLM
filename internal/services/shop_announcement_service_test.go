@@ -30,7 +30,7 @@ func TestShopAnnouncementSaveIsUpsertPerApp(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, first.Enabled)
-	require.Equal(t, "首次内容", first.Content)
+	require.Equal(t, "<p>首次内容</p>", first.Content)
 
 	second, err := service.SaveShopAnnouncement(models.ShopAnnouncement{
 		AppID:   "app-1",
@@ -38,7 +38,7 @@ func TestShopAnnouncementSaveIsUpsertPerApp(t *testing.T) {
 		Content: "覆盖后的内容",
 	})
 	require.NoError(t, err)
-	require.Equal(t, "覆盖后的内容", second.Content)
+	require.Equal(t, "<p>覆盖后的内容</p>", second.Content)
 
 	var count int64
 	require.NoError(t, db.Model(&models.ShopAnnouncement{}).Where("app_id = ?", "app-1").Count(&count).Error)
@@ -164,7 +164,7 @@ func TestShopAnnouncementNormalization(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, "标题", saved.Title)
-	require.Equal(t, "正文", saved.Content)
+	require.Equal(t, "<p>正文</p>", saved.Content)
 	require.Equal(t, models.ShopAnnouncementContactModeLink, saved.ContactMode, "缺省模式为 link")
 	require.Equal(t, "联系客服", saved.ContactLabel, "空标签回退默认文案")
 

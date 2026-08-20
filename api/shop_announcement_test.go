@@ -88,7 +88,7 @@ func TestShopAnnouncementAdminSaveAndAudit(t *testing.T) {
 	}, nil)
 	require.Equal(t, http.StatusOK, resp.Code)
 	body = decodeJSONBody(t, resp)
-	require.Equal(t, "新内容", body["content"])
+	require.Equal(t, "<p>新内容</p>", body["content"])
 	require.Equal(t, false, body["contact_enabled"])
 
 	var count int64
@@ -104,7 +104,7 @@ func TestShopAnnouncementAdminSaveAndAudit(t *testing.T) {
 	resp = performJSONRequest(t, router, http.MethodGet, "/api/v1/apps/shop-ann-app/shop-announcement", nil, nil)
 	require.Equal(t, http.StatusOK, resp.Code)
 	body = decodeJSONBody(t, resp)
-	require.Equal(t, "新内容", body["content"])
+	require.Equal(t, "<p>新内容</p>", body["content"])
 }
 
 func TestShopAnnouncementAdminGetMissingReturnsZeroConfig(t *testing.T) {
