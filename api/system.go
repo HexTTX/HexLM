@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 
@@ -590,84 +589,12 @@ func markDBUnhealthy() {
 
 // measureAuthHealth verifies that the active JWT key can serve authentication.
 func measureAuthHealth() (string, int) {
-	start := time.Now()
-	finish := func(status string) (string, int) {
-		latency := int(time.Since(start).Microseconds()) / 1000
-		if latency < 1 {
-			latency = 1
-		}
-		return status, latency
-	}
-
-	if len(kit.SecretKey) == 0 {
-		return finish("outage")
-	}
-
-	probeID := fmt.Sprintf("system-health-probe-%d", time.Now().UnixNano())
-	token, err := kit.GenerateTokenWithSession(probeID, "system-health-probe", "health", "")
-	if err != nil {
-		return finish("outage")
-	}
-
-	claims, err := kit.ParseToken(token)
-	if err != nil || claims.UserID != probeID {
-		return finish("outage")
-	}
-
-	return finish("operational")
+	return serviceProvider().SystemHealth().MeasureAuthHealth()
 }
 
 // measureCacheHealth verifies that the active cache facade can serve a round trip.
 func measureCacheHealth() (string, int) {
-	start := time.Now()
-	finish := func(status string) (string, int) {
-		latency := int(time.Since(start).Microseconds()) / 1000
-		if latency < 1 {
-			latency = 1
-		}
-		return status, latency
-	}
-
-	if core.Cache == nil {
-		return finish("outage")
-	}
-
-	probeID := fmt.Sprintf("%d", time.Now().UnixNano())
-	key := "system-health-probe:" + probeID
-	value := fmt.Sprintf("%q", "system-health-probe:"+probeID)
-	if err := core.Cache.Set(key, value, time.Minute); err != nil {
-		return finish("outage")
-	}
-
-	cleanupNeeded := true
-	defer func() {
-		if cleanupNeeded {
-			_ = core.Cache.Delete(key)
-		}
-	}()
-
-	stored, err := core.Cache.Get(key)
-	if err != nil || stored != value {
-		return finish("outage")
-	}
-
-	if err := core.Cache.Delete(key); err != nil {
-		cleanupNeeded = false
-		return finish("outage")
-	}
-	cleanupNeeded = false
-
-	if config.IsRedisRequired() && (!core.RedisEnabled || core.RedisClient == nil) {
-		return finish("outage")
-	}
-	if core.RedisEnabled && core.RedisClient == nil {
-		return finish("outage")
-	}
-	if config.IsRedisEnabled() && !core.RedisEnabled {
-		return finish("degraded")
-	}
-
-	return finish("operational")
+	return serviceProvider().SystemHealth().MeasureCacheHealth()
 }
 
 // formatUptime 格式化运行时间

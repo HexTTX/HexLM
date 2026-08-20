@@ -1,7 +1,13 @@
 package services
 
 import (
+	"context"
+	"fmt"
 	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
@@ -12,6 +18,36 @@ const (
 	SystemHealthStatusOutage      = "outage"
 	SystemHealthFailedLatency     = 999
 )
+
+// SystemHealthServiceStatus is a non-sensitive dependency health summary.
+// It intentionally omits runtime configuration and diagnostic error details.
+type SystemHealthServiceStatus struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Latency int    `json:"latency"`
+}
+
+// AdminSystemHealthStatus contains the dependency status an administrator can
+// query through a trusted management surface.
+type AdminSystemHealthStatus struct {
+	Services []SystemHealthServiceStatus `json:"services"`
+}
+
+// AgentPortalServiceStatus contains the only system availability information
+// exposed to an agent: whether its own portal is available.
+type AgentPortalServiceStatus struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// AgentPortalSystemHealthStatus is intentionally separate from the
+// administrator status to make infrastructure metrics impossible to expose by
+// accident through an agent result.
+type AgentPortalSystemHealthStatus struct {
+	Services []AgentPortalServiceStatus `json:"services"`
+}
 
 // SystemHealthService 管理系统健康探测。
 type SystemHealthService struct {
@@ -63,4 +99,119 @@ func (s *SystemHealthService) MeasureDBLatency() (int, bool) {
 		latency = 1
 	}
 	return latency, true
+}
+
+// MeasureAuthHealth verifies that the active JWT key can serve authentication.
+func (s *SystemHealthService) MeasureAuthHealth() (string, int) {
+	start := time.Now()
+	finish := func(status string) (string, int) {
+		latency := int(time.Since(start).Microseconds()) / 1000
+		if latency < 1 {
+			latency = 1
+		}
+		return status, latency
+	}
+
+	if len(kit.SecretKey) == 0 {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	probeID := fmt.Sprintf("system-health-probe-%d", time.Now().UnixNano())
+	token, err := kit.GenerateTokenWithSession(probeID, "system-health-probe", "health", "")
+	if err != nil {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	claims, err := kit.ParseToken(token)
+	if err != nil || claims.UserID != probeID {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	return finish(SystemHealthStatusOperational)
+}
+
+// MeasureCacheHealth verifies that the active cache facade can serve a round trip.
+func (s *SystemHealthService) MeasureCacheHealth() (string, int) {
+	start := time.Now()
+	finish := func(status string) (string, int) {
+		latency := int(time.Since(start).Microseconds()) / 1000
+		if latency < 1 {
+			latency = 1
+		}
+		return status, latency
+	}
+
+	if core.Cache == nil {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	probeID := fmt.Sprintf("%d", time.Now().UnixNano())
+	key := "system-health-probe:" + probeID
+	value := fmt.Sprintf("%q", "system-health-probe:"+probeID)
+	if err := core.Cache.Set(key, value, time.Minute); err != nil {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	cleanupNeeded := true
+	defer func() {
+		if cleanupNeeded {
+			_ = core.Cache.Delete(key)
+		}
+	}()
+
+	stored, err := core.Cache.Get(key)
+	if err != nil || stored != value {
+		return finish(SystemHealthStatusOutage)
+	}
+
+	if err := core.Cache.Delete(key); err != nil {
+		cleanupNeeded = false
+		return finish(SystemHealthStatusOutage)
+	}
+	cleanupNeeded = false
+
+	if config.IsRedisRequired() && (!core.RedisEnabled || core.RedisClient == nil) {
+		return finish(SystemHealthStatusOutage)
+	}
+	if core.RedisEnabled && core.RedisClient == nil {
+		return finish(SystemHealthStatusOutage)
+	}
+	if config.IsRedisEnabled() && !core.RedisEnabled {
+		return finish(SystemHealthStatusDegraded)
+	}
+
+	return finish(SystemHealthStatusOperational)
+}
+
+// GetAdminSystemHealth returns a concise dependency summary. Reaching this
+// service already proves the API request path is available, so the API entry
+// reports that established fact without exposing host diagnostics.
+func (s *SystemHealthService) GetAdminSystemHealth(ctx context.Context) (AdminSystemHealthStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return AdminSystemHealthStatus{}, err
+	}
+
+	dbStatus := s.GetDatabaseStatus()
+	dbLatency, dbHealthy := s.MeasureDBLatency()
+	if !dbHealthy && dbStatus == SystemHealthStatusOperational {
+		dbStatus = SystemHealthStatusDegraded
+	}
+	authStatus, authLatency := s.MeasureAuthHealth()
+	cacheStatus, cacheLatency := s.MeasureCacheHealth()
+
+	return AdminSystemHealthStatus{Services: []SystemHealthServiceStatus{
+		{ID: "api", Name: "API 服务", Status: SystemHealthStatusOperational, Latency: 1},
+		{ID: "db", Name: "数据库", Status: dbStatus, Latency: dbLatency},
+		{ID: "auth", Name: "认证服务", Status: authStatus, Latency: authLatency},
+		{ID: "cache", Name: "缓存服务", Status: cacheStatus, Latency: cacheLatency},
+	}}, nil
+}
+
+// GetAgentPortalSystemHealth returns the agent-safe status surface only.
+func (s *SystemHealthService) GetAgentPortalSystemHealth() AgentPortalSystemHealthStatus {
+	return AgentPortalSystemHealthStatus{Services: []AgentPortalServiceStatus{{
+		ID:     "agent_portal",
+		Name:   "代理门户",
+		Status: SystemHealthStatusOperational,
+	}}}
 }

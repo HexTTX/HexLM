@@ -247,7 +247,7 @@ var toolRegistry = []ToolDefinition{
 	salesStatsTool(),
 	balanceRecordsTool(),
 	auditRecordsTool(),
-	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
+	systemStatusTool(),
 	agentDashboardStatsTool(),
 	listProductsTool(),
 	productStatsTool(),

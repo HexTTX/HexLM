@@ -1,12 +1,57 @@
 package services
 
 import (
+	"context"
 	"testing"
+	"time"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+type systemHealthServiceCache struct {
+	entries map[string]string
+}
+
+func (c *systemHealthServiceCache) Get(key string) (string, error) {
+	return c.entries[key], nil
+}
+
+func (c *systemHealthServiceCache) Set(key string, value string, _ time.Duration) error {
+	if c.entries == nil {
+		c.entries = make(map[string]string)
+	}
+	c.entries[key] = value
+	return nil
+}
+
+func (c *systemHealthServiceCache) Delete(key string) error {
+	delete(c.entries, key)
+	return nil
+}
+
+func setupSystemHealthRuntime(t *testing.T) {
+	t.Helper()
+
+	oldSecretKey := append([]byte(nil), kit.SecretKey...)
+	oldCache := core.Cache
+	oldRedisEnabled := core.RedisEnabled
+	oldRedisClient := core.RedisClient
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	t.Cleanup(func() {
+		kit.SecretKey = oldSecretKey
+		core.Cache = oldCache
+		core.RedisEnabled = oldRedisEnabled
+		core.RedisClient = oldRedisClient
+		config.ConfigData = oldConfig
+	})
+}
 
 func setupSystemHealthServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -47,4 +92,38 @@ func TestSystemHealthServicePingFailure(t *testing.T) {
 	latency, healthy := service.MeasureDBLatency()
 	require.Equal(t, SystemHealthFailedLatency, latency)
 	require.False(t, healthy)
+}
+
+func TestSystemHealthServiceReturnsAdminAndAgentSafeStatus(t *testing.T) {
+	setupSystemHealthRuntime(t)
+	kit.SecretKey = []byte("12345678901234567890123456789012")
+	core.Cache = &systemHealthServiceCache{}
+	service := NewSystemHealthService(setupSystemHealthServiceTestDB(t))
+
+	adminStatus, err := service.GetAdminSystemHealth(context.Background())
+	require.NoError(t, err)
+	require.Len(t, adminStatus.Services, 4)
+	require.Equal(t, []string{"api", "db", "auth", "cache"}, []string{
+		adminStatus.Services[0].ID,
+		adminStatus.Services[1].ID,
+		adminStatus.Services[2].ID,
+		adminStatus.Services[3].ID,
+	})
+	for _, status := range adminStatus.Services {
+		require.NotEmpty(t, status.Status)
+		require.GreaterOrEqual(t, status.Latency, 1)
+	}
+
+	agentStatus := service.GetAgentPortalSystemHealth()
+	require.Equal(t, AgentPortalSystemHealthStatus{Services: []AgentPortalServiceStatus{{
+		ID: "agent_portal", Name: "代理门户", Status: SystemHealthStatusOperational,
+	}}}, agentStatus)
+}
+
+func TestSystemHealthServiceRejectsCanceledAdminStatusRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := NewSystemHealthService(nil).GetAdminSystemHealth(ctx)
+	require.ErrorIs(t, err, context.Canceled)
 }
