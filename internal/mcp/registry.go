@@ -266,7 +266,7 @@ var toolRegistry = []ToolDefinition{
 	resetPasswordTool(),
 	generateResetCodeTool(),
 	updateCardStatusTool(),
-	writeTool("delete_card", "删除卡密", ToolRoleAgent, ToolScopeAgentApp, "agent.card.delete"),
+	deleteCardTool(),
 	writeTool("create_supply_order", "创建供货订单", ToolRoleAgent, ToolScopeAgentApp, "agent.supply_order.create"),
 	reconcilePaymentTool(),
 }
