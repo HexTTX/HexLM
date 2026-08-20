@@ -79,7 +79,8 @@ func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 	router.GET("/mcp", MCPAuthMiddleware(db), func(c *gin.Context) {
 		principal, ok := MCPPrincipalFromContext(c)
 		requestPrincipal, requestOK := mcp.PrincipalFromContext(c.Request.Context())
-		if !ok || !requestOK {
+		requestUserAgent, userAgentOK := mcp.ClientUserAgentFromContext(c.Request.Context())
+		if !ok || !requestOK || !userAgentOK {
 			c.Status(http.StatusInternalServerError)
 			return
 		}
@@ -92,6 +93,7 @@ func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 			"agent_id":           principal.AgentID,
 			"authorized_app_ids": principal.AuthorizedAppIDs,
 			"request_agent_id":   requestPrincipal.AgentID,
+			"request_user_agent": requestUserAgent,
 		})
 	})
 	return router
@@ -99,6 +101,7 @@ func mcpAuthTestRouter(db *gorm.DB) *gin.Engine {
 
 func callMCPAuthEndpoint(router *gin.Engine, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+	req.Header.Set("User-Agent", "HexLM MCP auth test")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -213,7 +216,8 @@ func TestMCPAuthMiddlewareInjectsAgentScopeAndRechecksAgentStatus(t *testing.T) 
 		"role":"agent",
 		"agent_id":"mcp-agent",
 		"authorized_app_ids":["app-a","app-b"],
-		"request_agent_id":"mcp-agent"
+		"request_agent_id":"mcp-agent",
+		"request_user_agent":"HexLM MCP auth test"
 	}`, rec.Body.String())
 
 	require.NoError(t, db.Model(&models.Agent{}).

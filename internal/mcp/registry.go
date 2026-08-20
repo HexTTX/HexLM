@@ -127,11 +127,29 @@ func (definition ToolDefinition) allowsRole(role string) bool {
 func (definition ToolDefinition) call(ctx context.Context, principal Principal, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	invocation, err := definition.authorizeInvocation(ctx, principal, request)
 	if err != nil {
+		recordMCPToolCall(ctx, definition, principal, request, false, err)
 		return toolErrorResult(err), nil
 	}
 	if definition.Handler != nil {
-		return definition.Handler(ctx, invocation, request)
+		result, handlerErr := definition.Handler(ctx, invocation, request)
+		if handlerErr != nil {
+			recordMCPToolCall(ctx, definition, principal, request, false, handlerErr)
+			return result, handlerErr
+		}
+		if result == nil {
+			err := errors.New("MCP tool handler returned no result")
+			recordMCPToolCall(ctx, definition, principal, request, false, err)
+			return toolErrorResult(err), nil
+		}
+		if result.IsError {
+			recordMCPToolCall(ctx, definition, principal, request, false, errors.New("MCP tool handler returned an error result"))
+			return result, nil
+		}
+		recordMCPToolCall(ctx, definition, principal, request, true, nil)
+		return result, nil
 	}
+	err = errors.New("MCP tool handler is unavailable")
+	recordMCPToolCall(ctx, definition, principal, request, false, err)
 	return &mcpgo.CallToolResult{
 		Content: []mcpgo.Content{&mcpgo.TextContent{Text: "该 MCP 工具正在准备中，暂不可调用"}},
 		IsError: true,

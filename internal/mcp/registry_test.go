@@ -141,6 +141,125 @@ func TestToolInvocationInjectsAuthenticatedAgentScope(t *testing.T) {
 	require.False(t, result.IsError)
 }
 
+func TestToolInvocationAuditsSuccessfulAndRejectedCallsWithoutArguments(t *testing.T) {
+	originalPersist := persistMCPToolCallAudit
+	t.Cleanup(func() { persistMCPToolCallAudit = originalPersist })
+
+	var logs []models.OperationLog
+	persistMCPToolCallAudit = func(log *models.OperationLog) error {
+		logs = append(logs, *log)
+		return nil
+	}
+	principal := Principal{
+		TokenID:         "token-audit",
+		TokenPrefix:     "mcp_live_abcd",
+		UserID:          "admin-audit",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+	}
+	ctx := WithClientUserAgent(WithClientIP(context.Background(), "127.0.0.1"), "HexLM MCP test client")
+
+	successfulTool := ToolDefinition{
+		Name:        "audit_success",
+		Description: "test",
+		InputSchema: emptyObjectSchema(),
+		Role:        ToolRoleAdmin,
+		Scope:       ToolScopeGlobal,
+		Severity:    ToolSeverityRead,
+		Handler: func(context.Context, ToolInvocation, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			return &mcpgo.CallToolResult{}, nil
+		},
+	}
+	result, err := successfulTool.call(ctx, principal, toolCallRequest(`{"secret":"mcp_live_plaintext_must_not_be_logged"}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	rejectedTool := destructiveTool("audit_confirmation", "test", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile")
+	result, err = rejectedTool.call(ctx, principal, toolCallRequest(`{"confirm":false,"reason":"mcp_live_plaintext_must_not_be_logged"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+
+	require.Len(t, logs, 2)
+	require.Equal(t, mcpAuditModule, logs[0].Module)
+	require.Equal(t, mcpAuditAction, logs[0].Action)
+	require.Equal(t, "audit_success", logs[0].TargetID)
+	require.Equal(t, "admin-audit", logs[0].UserID)
+	require.Equal(t, "127.0.0.1", logs[0].IP)
+	require.Equal(t, "HexLM MCP test client", logs[0].UserAgent)
+	require.True(t, logs[0].Success)
+	require.Empty(t, logs[0].Error)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_success","mcp_confirm":false}`, logs[0].Detail)
+	require.NotContains(t, logs[0].Detail, "mcp_live_plaintext_must_not_be_logged")
+
+	require.False(t, logs[1].Success)
+	require.Equal(t, "confirmation_required", logs[1].Error)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"admin","operator_scope":"global","mcp_token_id":"token-audit","mcp_token_prefix":"mcp_live_abcd","mcp_tool":"audit_confirmation","mcp_confirm":false}`, logs[1].Detail)
+	require.NotContains(t, logs[1].Detail, "mcp_live_plaintext_must_not_be_logged")
+}
+
+func TestToolInvocationAuditDoesNotChangeToolResponseWhenPersistenceFails(t *testing.T) {
+	originalPersist := persistMCPToolCallAudit
+	t.Cleanup(func() { persistMCPToolCallAudit = originalPersist })
+	persistMCPToolCallAudit = func(*models.OperationLog) error {
+		return errors.New("audit database unavailable")
+	}
+
+	definition := ToolDefinition{
+		Name:        "audit_persistence_failure",
+		Description: "test",
+		InputSchema: emptyObjectSchema(),
+		Role:        ToolRoleAdmin,
+		Scope:       ToolScopeGlobal,
+		Severity:    ToolSeverityRead,
+		Handler: func(context.Context, ToolInvocation, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			return &mcpgo.CallToolResult{}, nil
+		},
+	}
+	result, err := definition.call(context.Background(), Principal{
+		UserID:          "admin-audit",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+}
+
+func TestToolInvocationAuditRecordsAgentIDWithoutAuthorizedApps(t *testing.T) {
+	originalPersist := persistMCPToolCallAudit
+	t.Cleanup(func() { persistMCPToolCallAudit = originalPersist })
+
+	var log models.OperationLog
+	persistMCPToolCallAudit = func(record *models.OperationLog) error {
+		log = *record
+		return nil
+	}
+	definition := ToolDefinition{
+		Name:        "agent_audit_scope",
+		Description: "test",
+		InputSchema: emptyObjectSchema(),
+		Role:        ToolRoleAgent,
+		Scope:       ToolScopeAgentApp,
+		Severity:    ToolSeverityRead,
+		Handler: func(context.Context, ToolInvocation, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			return &mcpgo.CallToolResult{}, nil
+		},
+	}
+	result, err := definition.call(context.Background(), Principal{
+		TokenID:          "token-agent-audit",
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		UserID:           "admin-owner",
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-audit",
+		AuthorizedAppIDs: []string{"app-one", "app-two"},
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.JSONEq(t, `{"operator_type":"MCP","operator_role":"agent","operator_scope":"agent:agent-audit","mcp_token_id":"token-agent-audit","mcp_tool":"agent_audit_scope","mcp_confirm":false}`, log.Detail)
+	require.NotContains(t, log.Detail, "app-one")
+	require.NotContains(t, log.Detail, "app-two")
+}
+
 func TestDestructiveToolRequiresExplicitConfirmationAndReason(t *testing.T) {
 	definition := destructiveTool("reconcile_payment", "test", ToolRoleAdmin, ToolScopeGlobal, "payment.reconcile")
 	principal := Principal{

@@ -10,6 +10,7 @@ import (
 
 type principalContextKey struct{}
 type clientIPContextKey struct{}
+type clientUserAgentContextKey struct{}
 
 // Principal is the authenticated identity attached to one MCP HTTP request.
 // It only contains safe token metadata and never the bearer secret or hash.
@@ -81,4 +82,20 @@ func WithClientIP(ctx context.Context, clientIP string) context.Context {
 func ClientIPFromContext(ctx context.Context) (string, bool) {
 	clientIP, ok := ctx.Value(clientIPContextKey{}).(string)
 	return clientIP, ok && clientIP != ""
+}
+
+// WithClientUserAgent attaches the MCP client's HTTP user agent for operation
+// auditing. It is an HTTP header value, never an MCP tool argument.
+func WithClientUserAgent(ctx context.Context, userAgent string) context.Context {
+	userAgent = strings.TrimSpace(userAgent)
+	if len(userAgent) > 255 {
+		userAgent = userAgent[:255]
+	}
+	return context.WithValue(ctx, clientUserAgentContextKey{}, userAgent)
+}
+
+// ClientUserAgentFromContext returns the server-received MCP user agent.
+func ClientUserAgentFromContext(ctx context.Context) (string, bool) {
+	userAgent, ok := ctx.Value(clientUserAgentContextKey{}).(string)
+	return userAgent, ok && userAgent != ""
 }
