@@ -237,7 +237,7 @@ func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey 
 
 var toolRegistry = []ToolDefinition{
 	readTool("dashboard_stats", "获取运营仪表盘统计", ToolRoleAdmin, ToolScopeGlobal),
-	readTool("list_users", "列出授权用户", ToolRoleBoth, ToolScopeRoleScoped),
+	listUsersTool(),
 	readTool("get_user", "获取授权用户详情", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("search_user", "搜索授权用户", ToolRoleBoth, ToolScopeRoleScoped),
 	readTool("list_cards", "列出卡密", ToolRoleBoth, ToolScopeRoleScoped),
@@ -324,6 +324,28 @@ func agentDashboardStatsTool() ToolDefinition {
 		Role:        ToolRoleAgent,
 		Scope:       ToolScopeAgentApp,
 		Severity:    ToolSeverityRead,
+	}
+}
+
+func listUsersTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "list_users",
+		Description: "列出授权用户",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"app_id":    map[string]any{"type": "string", "maxLength": 36},
+				"status":    map[string]any{"type": "string", "enum": []string{"all", models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden}},
+				"keyword":   map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+				"page":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size": map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  listUsersHandler,
+		Role:     ToolRoleBoth,
+		Scope:    ToolScopeRoleScoped,
+		Severity: ToolSeverityRead,
 	}
 }
 
