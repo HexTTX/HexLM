@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sort"
 	"strings"
@@ -106,6 +108,24 @@ func TestCreatePaymentKeepsH5AndRedirectContractsDistinct(t *testing.T) {
 			require.Equal(t, "19.90", bizContent["total_amount"])
 		})
 	}
+}
+
+func TestProviderRejectsUnsignedAlipayCreateResponse(t *testing.T) {
+	privatePEM, publicPEM, _, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"alipay_trade_precreate_response":{"code":"10000","qr_code":"https://pay.example/qr"}}`))
+	}))
+	defer server.Close()
+	provider.(*Provider).client.gatewayURL = server.URL
+
+	_, err = provider.CreatePayment(&payment.CreatePaymentRequest{
+		OrderNo: "ORDER-UNSIGNED", AmountMinor: 1990, Currency: "CNY", Subject: "Product", PaymentType: payment.PaymentTypeNative,
+	})
+	requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
 }
 
 func TestVerifyNotificationParsesSignedTradeStatus(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -481,9 +482,18 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// 读取响应
+	// Authenticate the original response before its fields influence payment state.
+	rawBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to read response", err)
+	}
+	if err := p.verifyResponseSignature(resp.Header, rawBody); err != nil {
+		return nil, err
+	}
+
+	// 解析已验证的响应
 	var result map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.Unmarshal(rawBody, &result); err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
 	}
 
@@ -495,6 +505,35 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	}
 
 	return result, nil
+}
+
+func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) error {
+	timestamp := strings.TrimSpace(headers.Get("Wechatpay-Timestamp"))
+	nonce := strings.TrimSpace(headers.Get("Wechatpay-Nonce"))
+	serial := strings.TrimSpace(headers.Get("Wechatpay-Serial"))
+	signatureText := strings.TrimSpace(headers.Get("Wechatpay-Signature"))
+	if timestamp == "" || nonce == "" || serial == "" || signatureText == "" {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing WeChat Pay response signature headers")
+	}
+
+	cert := p.config.GetCertBySerial(serial)
+	if cert == nil || cert.ExpireAt != nil && !cert.ExpireAt.After(time.Now()) {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay response certificate is unavailable")
+	}
+	_, publicKey, err := ParseCertificate(cert.Certificate)
+	if err != nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid WeChat Pay response certificate", err)
+	}
+	signature, err := base64.StdEncoding.DecodeString(signatureText)
+	if err != nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid WeChat Pay response signature", err)
+	}
+	message := fmt.Sprintf("%s\n%s\n%s\n", timestamp, nonce, rawBody)
+	hashed := sha256.Sum256([]byte(message))
+	if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature); err != nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay response signature verification failed", err)
+	}
+	return nil
 }
 
 // signRequest 对请求签名

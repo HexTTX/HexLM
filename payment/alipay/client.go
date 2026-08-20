@@ -20,16 +20,23 @@ import (
 
 // Client 支付宝客户端
 type Client struct {
-	appID      string
-	gatewayURL string
-	httpClient *http.Client
+	appID             string
+	gatewayURL        string
+	httpClient        *http.Client
+	responsePublicKey *rsa.PublicKey
 }
 
 // NewClient 创建客户端
-func NewClient(appID, gatewayURL string) *Client {
+
+func NewClient(appID, gatewayURL string, responsePublicKey ...*rsa.PublicKey) *Client {
+	var publicKey *rsa.PublicKey
+	if len(responsePublicKey) > 0 {
+		publicKey = responsePublicKey[0]
+	}
 	return &Client{
-		appID:      appID,
-		gatewayURL: gatewayURL,
+		appID:             appID,
+		gatewayURL:        gatewayURL,
+		responsePublicKey: publicKey,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -62,13 +69,67 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to read response", err)
 	}
 
-	// 解析响应
+	if c.responsePublicKey != nil {
+		if err := verifyResponseSignature(body, params["method"], c.responsePublicKey); err != nil {
+			return nil, err
+		}
+	}
+
+	// 解析已验证的响应
 	var result map[string]interface{}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
 	}
 
 	return &Response{Data: result}, nil
+}
+
+func verifyResponseSignature(body []byte, method string, publicKey *rsa.PublicKey) error {
+	if publicKey == nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "Alipay response public key is not configured")
+	}
+	var rawResponse map[string]json.RawMessage
+	if err := json.Unmarshal(body, &rawResponse); err != nil {
+		return payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response for verification", err)
+	}
+	var signatureText string
+	if rawSign, ok := rawResponse["sign"]; ok && json.Unmarshal(rawSign, &signatureText) == nil {
+		signatureText = strings.TrimSpace(signatureText)
+	}
+	if signatureText == "" {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing Alipay response signature")
+	}
+	if rawSignType, ok := rawResponse["sign_type"]; ok {
+		var signType string
+		if json.Unmarshal(rawSignType, &signType) != nil || strings.TrimSpace(signType) != "" && signType != "RSA2" {
+			return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "unsupported Alipay response signature type")
+		}
+	}
+	responseKey := alipayResponseKey(method)
+	responseBody, ok := rawResponse[responseKey]
+	if !ok {
+		responseBody, ok = rawResponse["error_response"]
+	}
+	if !ok {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "missing Alipay response body")
+	}
+	signature, err := base64.StdEncoding.DecodeString(signatureText)
+	if err != nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "invalid Alipay response signature", err)
+	}
+	hashed := sha256.Sum256(responseBody)
+	if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature); err != nil {
+		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "Alipay response signature verification failed", err)
+	}
+	return nil
+}
+
+func alipayResponseKey(method string) string {
+	method = strings.TrimSpace(method)
+	if method == "" {
+		return ""
+	}
+	return strings.ReplaceAll(method, ".", "_") + "_response"
 }
 
 // BuildPayURL 构建支付URL

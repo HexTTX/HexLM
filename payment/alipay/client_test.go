@@ -2,6 +2,7 @@ package alipay
 
 import (
 	"crypto"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
@@ -94,6 +95,82 @@ func TestClientExecuteRejectsInvalidJSONResponse(t *testing.T) {
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to parse response")
+}
+
+func TestClientExecuteVerifiesAlipayResponseSignatures(t *testing.T) {
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
+	responseBody := []byte(`{"code":"10000","out_trade_no":"ORDER-1"}`)
+	validSignature := signAlipayResponse(t, responseBody, privateKey)
+
+	for _, testCase := range []struct {
+		name       string
+		method     string
+		response   string
+		wantVerify bool
+	}{
+		{
+			name:     "valid create response",
+			method:   "alipay.trade.precreate",
+			response: signedAlipayResponse("alipay_trade_precreate_response", responseBody, validSignature, "RSA2"),
+		},
+		{
+			name:     "valid query response",
+			method:   "alipay.trade.query",
+			response: signedAlipayResponse("alipay_trade_query_response", responseBody, validSignature, "RSA2"),
+		},
+		{
+			name:     "valid refund response",
+			method:   "alipay.trade.refund",
+			response: signedAlipayResponse("alipay_trade_refund_response", responseBody, validSignature, "RSA2"),
+		},
+		{
+			name:     "valid close response",
+			method:   "alipay.trade.close",
+			response: signedAlipayResponse("alipay_trade_close_response", responseBody, validSignature, "RSA2"),
+		},
+		{
+			name:     "valid gateway error response",
+			method:   "alipay.trade.query",
+			response: signedAlipayResponse("error_response", responseBody, validSignature, "RSA2"),
+		},
+		{
+			name:       "missing signature",
+			method:     "alipay.trade.query",
+			response:   `{"alipay_trade_query_response":{"code":"10000"}}`,
+			wantVerify: true,
+		},
+		{
+			name:       "forged signature",
+			method:     "alipay.trade.query",
+			response:   signedAlipayResponse("alipay_trade_query_response", responseBody, signAlipayResponse(t, []byte(`{"code":"forged"}`), privateKey), "RSA2"),
+			wantVerify: true,
+		},
+		{
+			name:       "unsupported signature type",
+			method:     "alipay.trade.query",
+			response:   signedAlipayResponse("alipay_trade_query_response", responseBody, validSignature, "RSA"),
+			wantVerify: true,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(testCase.response))
+			}))
+			defer server.Close()
+
+			response, err := NewClient("app-id", server.URL, publicKey).Execute(map[string]string{
+				"method": testCase.method,
+			}, privateKey)
+			if testCase.wantVerify {
+				requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
+				require.Nil(t, response)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, response)
+		})
+	}
 }
 
 func TestFUL012ClientBuildPayURLSignsCanonicalParameters(t *testing.T) {
@@ -227,4 +304,16 @@ func clientSigningString(values url.Values) string {
 		parts = append(parts, key+"="+values.Get(key))
 	}
 	return strings.Join(parts, "&")
+}
+
+func signAlipayResponse(t *testing.T, responseBody []byte, privateKey *rsa.PrivateKey) string {
+	t.Helper()
+	hashed := sha256.Sum256(responseBody)
+	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, hashed[:])
+	require.NoError(t, err)
+	return base64.StdEncoding.EncodeToString(signature)
+}
+
+func signedAlipayResponse(responseKey string, responseBody []byte, signature, signType string) string {
+	return `{"` + responseKey + `":` + string(responseBody) + `,"sign":"` + signature + `","sign_type":"` + signType + `"}`
 }

@@ -66,7 +66,7 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 		privateKey: privateKey,
 		publicKey:  publicKey,
 		gatewayURL: gatewayURL,
-		client:     NewClient(alipayConfig.AppID, gatewayURL),
+		client:     NewClient(alipayConfig.AppID, gatewayURL, publicKey),
 	}, nil
 }
 

@@ -1,12 +1,18 @@
 package wxpay
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +129,95 @@ func TestSignJSAPIPayloadReturnsTimestampAndBase64Signature(t *testing.T) {
 	require.NotEmpty(t, signatureBytes)
 }
 
+func TestProviderVerifiesWechatResponseSignatures(t *testing.T) {
+	merchantKey, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	const serial = "response-review-serial"
+
+	for _, testCase := range []struct {
+		name       string
+		mode       string
+		operation  func(t *testing.T, provider *Provider) error
+		wantVerify bool
+	}{
+		{
+			name: "valid create response",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.CreatePayment(&payment.CreatePaymentRequest{OrderNo: "CREATE-1", AmountMinor: 1990, Currency: "CNY", Subject: "Product", PaymentType: payment.PaymentTypeNative})
+				return err
+			},
+		},
+		{
+			name: "valid query response",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "QUERY-1"})
+				return err
+			},
+		},
+		{
+			name: "valid refund response",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.Refund(&payment.RefundRequest{OrderNo: "REFUND-1", RefundNo: "REFUND-NO-1", AmountMinor: 1990, TotalAmountMinor: 1990, Currency: "CNY"})
+				return err
+			},
+		},
+		{
+			name: "valid close response",
+			operation: func(_ *testing.T, provider *Provider) error {
+				return provider.CloseOrder("CLOSE-1")
+			},
+		},
+		{
+			name: "missing signature",
+			mode: "missing",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.CreatePayment(&payment.CreatePaymentRequest{OrderNo: "CREATE-2", AmountMinor: 1990, Currency: "CNY", Subject: "Product", PaymentType: payment.PaymentTypeNative})
+				return err
+			},
+			wantVerify: true,
+		},
+		{
+			name: "forged signature",
+			mode: "forged",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "QUERY-2"})
+				return err
+			},
+			wantVerify: true,
+		},
+		{
+			name: "unknown serial",
+			mode: "unknown-serial",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.Refund(&payment.RefundRequest{OrderNo: "REFUND-2", RefundNo: "REFUND-NO-2", AmountMinor: 1990, TotalAmountMinor: 1990, Currency: "CNY"})
+				return err
+			},
+			wantVerify: true,
+		},
+		{
+			name: "expired certificate",
+			mode: "expired-certificate",
+			operation: func(_ *testing.T, provider *Provider) error {
+				_, err := provider.CreatePayment(&payment.CreatePaymentRequest{OrderNo: "CREATE-3", AmountMinor: 1990, Currency: "CNY", Subject: "Product", PaymentType: payment.PaymentTypeNative})
+				return err
+			},
+			wantVerify: true,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			provider, server := newWxpayResponseTestProvider(t, merchantKey, platformCert, serial, platformKey, testCase.mode)
+			defer server.Close()
+
+			err := testCase.operation(t, provider)
+			if testCase.wantVerify {
+				requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestWxpayUtilityParsers(t *testing.T) {
 	require.Equal(t, payment.PaymentStatusPaid, parseTradeStatus("SUCCESS"))
 	require.Equal(t, payment.PaymentStatusRefunded, parseTradeStatus("REFUND"))
@@ -152,6 +247,72 @@ func generateWxpayTestKey(t *testing.T) (string, *rsa.PublicKey) {
 	require.NoError(t, err)
 	privatePEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateBytes})
 	return string(privatePEM), &privateKey.PublicKey
+}
+
+func newWxpayResponseTestProvider(t *testing.T, merchantKeyPEM, platformCert, serial string, platformKey *rsa.PrivateKey, mode string) (*Provider, *httptest.Server) {
+	t.Helper()
+	expiresAt := time.Now().Add(time.Hour)
+	if mode == "expired-certificate" {
+		expiresAt = time.Now().Add(-time.Hour)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		body := wxpayResponseForPath(request.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if mode != "missing" {
+			responseSerial := serial
+			if mode == "unknown-serial" {
+				responseSerial = "unknown-serial"
+			}
+			w.Header().Set("Wechatpay-Timestamp", "1760000000")
+			w.Header().Set("Wechatpay-Nonce", "response-nonce")
+			w.Header().Set("Wechatpay-Serial", responseSerial)
+			w.Header().Set("Wechatpay-Signature", signWechatResponse(t, "1760000000", "response-nonce", body, platformKey, mode == "forged"))
+		}
+		_, _ = w.Write(body)
+	}))
+
+	provider, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012",
+		PrivateKey: merchantKeyPEM, SerialNo: "merchant-serial",
+		PlatformCerts: []payment.PlatformCert{{SerialNo: serial, Certificate: platformCert, ExpireAt: &expiresAt}},
+	})
+	require.NoError(t, err)
+	wxProvider := provider.(*Provider)
+	wxProvider.gatewayURL = server.URL
+	return wxProvider, server
+}
+
+func wxpayResponseForPath(path string) []byte {
+	switch {
+	case strings.Contains(path, "/refund/"):
+		return []byte(`{"refund_id":"WX-REFUND-1","status":"SUCCESS"}`)
+	case strings.Contains(path, "/out-trade-no/"):
+		return []byte(`{"out_trade_no":"QUERY-1","transaction_id":"WX-TRADE-1","trade_state":"SUCCESS","amount":{"currency":"CNY","total":1990}}`)
+	default:
+		return []byte(`{"code_url":"weixin://wxpay/review"}`)
+	}
+}
+
+func generateWxpayPlatformCertificate(t *testing.T) (string, *rsa.PrivateKey) {
+	t.Helper()
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
+	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER})), privateKey
+}
+
+func signWechatResponse(t *testing.T, timestamp, nonce string, body []byte, privateKey *rsa.PrivateKey, forge bool) string {
+	t.Helper()
+	message := timestamp + "\n" + nonce + "\n" + string(body) + "\n"
+	if forge {
+		message = timestamp + "\n" + nonce + "\nforged\n"
+	}
+	hashed := sha256.Sum256([]byte(message))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, hashed[:])
+	require.NoError(t, err)
+	return base64.StdEncoding.EncodeToString(signature)
 }
 
 func requirePaymentErrorCode(t *testing.T, err error, code payment.ErrorCode) {
