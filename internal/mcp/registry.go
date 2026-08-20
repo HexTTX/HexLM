@@ -250,7 +250,7 @@ var toolRegistry = []ToolDefinition{
 	readTool("system_status", "获取系统状态", ToolRoleBoth, ToolScopeRoleScoped),
 	agentDashboardStatsTool(),
 	listProductsTool(),
-	readTool("product_stats", "获取商品统计", ToolRoleAgent, ToolScopeAgentApp),
+	productStatsTool(),
 	readTool("supply_order_stats", "获取供货订单统计", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
 	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
@@ -321,6 +321,25 @@ func listProductsTool() ToolDefinition {
 			},
 		},
 		Handler:  listProductsHandler,
+		Role:     ToolRoleAgent,
+		Scope:    ToolScopeAgentApp,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func productStatsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "product_stats",
+		Description: "获取商品统计",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"app_id"},
+			"properties": map[string]any{
+				"app_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 36},
+			},
+		},
+		Handler:  productStatsHandler,
 		Role:     ToolRoleAgent,
 		Scope:    ToolScopeAgentApp,
 		Severity: ToolSeverityRead,
