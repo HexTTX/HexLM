@@ -252,7 +252,7 @@ var toolRegistry = []ToolDefinition{
 	listProductsTool(),
 	productStatsTool(),
 	supplyOrderStatsTool(),
-	readTool("sales_records", "列出销售流水", ToolRoleAgent, ToolScopeAgentApp),
+	salesRecordsTool(),
 	readTool("balance_stats", "获取余额统计", ToolRoleAgent, ToolScopeAgentApp),
 	listAppsTool(),
 	writeTool("create_card", "创建单张卡密", ToolRoleBoth, ToolScopeRoleScoped, "agent.card.create"),
@@ -358,6 +358,36 @@ func supplyOrderStatsTool() ToolDefinition {
 			},
 		},
 		Handler:  supplyOrderStatsHandler,
+		Role:     ToolRoleAgent,
+		Scope:    ToolScopeAgentApp,
+		Severity: ToolSeverityRead,
+	}
+}
+
+func salesRecordsTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "sales_records",
+		Description: "列出销售流水",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"app_id": map[string]any{"type": "string", "maxLength": 36},
+				"status": map[string]any{"type": "string", "enum": []string{
+					"all",
+					models.SupplyOrderStatusPending,
+					models.SupplyOrderStatusProcessing,
+					models.SupplyOrderStatusCompleted,
+					models.SupplyOrderStatusFailed,
+				}},
+				"keyword":    map[string]any{"type": "string", "maxLength": maxMCPProductKeywordRunes},
+				"start_date": map[string]any{"type": "string", "maxLength": 10},
+				"end_date":   map[string]any{"type": "string", "maxLength": 10},
+				"page":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPage},
+				"page_size":  map[string]any{"type": "integer", "minimum": 1, "maximum": maxMCPListUsersPageSize},
+			},
+		},
+		Handler:  salesRecordsHandler,
 		Role:     ToolRoleAgent,
 		Scope:    ToolScopeAgentApp,
 		Severity: ToolSeverityRead,
