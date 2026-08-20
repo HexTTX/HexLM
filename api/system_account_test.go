@@ -167,12 +167,22 @@ func TestSystemAccountMCPTokenAPIOnlyReturnsPlaintextOnCreation(t *testing.T) {
 	require.NotContains(t, revokeResp.Body.String(), stored.TokenHash)
 
 	var logs []models.OperationLog
-	require.NoError(t, db.Where("module = ? AND target_id = ?", "account", "mcp-account").Order("created_at ASC").Find(&logs).Error)
-	require.Len(t, logs, 3)
-	require.ElementsMatch(t, []string{"mcp_token_create", "mcp_token_view", "mcp_token_revoke"}, []string{logs[0].Action, logs[1].Action, logs[2].Action})
+	require.NoError(t, db.Where("module = ? AND action IN ?", "account", []string{"mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}).Order("created_at ASC").Find(&logs).Error)
+	require.Len(t, logs, 4)
+	logsByAction := make(map[string]models.OperationLog, len(logs))
 	for _, log := range logs {
+		logsByAction[log.Action] = log
 		require.NotContains(t, log.Detail, plaintext)
 		require.NotContains(t, log.Detail, stored.TokenHash)
+	}
+	require.Equal(t, tokenID, logsByAction["mcp_token_create"].TargetID)
+	require.Equal(t, tokenID, logsByAction["mcp_token_reveal"].TargetID)
+	require.Equal(t, "mcp-account", logsByAction["mcp_token_view"].TargetID)
+	require.Equal(t, tokenID, logsByAction["mcp_token_revoke"].TargetID)
+	for _, action := range []string{"mcp_token_create", "mcp_token_reveal", "mcp_token_revoke"} {
+		require.Contains(t, logsByAction[action].Detail, "account_id=mcp-account")
+		require.Contains(t, logsByAction[action].Detail, tokenID)
+		require.Contains(t, logsByAction[action].Detail, metadata["prefix"])
 	}
 }
 

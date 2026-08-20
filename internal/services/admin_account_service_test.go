@@ -443,6 +443,26 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 			Success:   true,
 		},
 		{
+			LogID:     "mcp-token-log",
+			CreatedAt: now.Add(-30 * time.Minute),
+			UserID:    "operator-admin",
+			Module:    "account",
+			Action:    "mcp_token_create",
+			TargetID:  "mcp-token-target",
+			Detail:    "创建 MCP Token: account_id=account-target, id=mcp-token-target, prefix=hlm_mcp_test",
+			Success:   true,
+		},
+		{
+			LogID:     "mcp-token-log-other-account",
+			CreatedAt: now.Add(-45 * time.Minute),
+			UserID:    "operator-admin",
+			Module:    "account",
+			Action:    "mcp_token_revoke",
+			TargetID:  "mcp-token-other-target",
+			Detail:    "撤销 MCP Token: account_id=other-account, id=mcp-token-other-target, prefix=hlm_mcp_other",
+			Success:   true,
+		},
+		{
 			LogID:     "account-log-old",
 			CreatedAt: now.Add(-time.Hour),
 			UserID:    "operator-admin",
@@ -477,10 +497,11 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 
 	result, err := service.ListAccountAuditLogs("account-target", 10)
 	require.NoError(t, err)
-	require.Equal(t, int64(2), result.Total)
-	require.Len(t, result.Items, 2)
+	require.Equal(t, int64(3), result.Total)
+	require.Len(t, result.Items, 3)
 	require.Equal(t, "account-log-new", result.Items[0].LogID)
-	require.Equal(t, "account-log-old", result.Items[1].LogID)
+	require.Equal(t, "mcp-token-log", result.Items[1].LogID)
+	require.Equal(t, "account-log-old", result.Items[2].LogID)
 }
 
 func TestAdminAccountServiceMCPTokenLifecycleWritesSafeAuditEvents(t *testing.T) {
@@ -511,11 +532,22 @@ func TestAdminAccountServiceMCPTokenLifecycleWritesSafeAuditEvents(t *testing.T)
 	var stored models.MCPToken
 	require.NoError(t, db.Where("token_id = ?", issued.Token.ID).First(&stored).Error)
 	var logs []models.OperationLog
-	require.NoError(t, db.Where("module = ? AND target_id = ?", "account", "mcp-target").Find(&logs).Error)
-	require.Len(t, logs, 3)
+	require.NoError(t, db.Where("module = ? AND action IN ?", "account", []string{"mcp_token_create", "mcp_token_reveal", "mcp_token_view", "mcp_token_revoke"}).Find(&logs).Error)
+	require.Len(t, logs, 4)
+	logsByAction := make(map[string]models.OperationLog, len(logs))
 	for _, log := range logs {
+		logsByAction[log.Action] = log
 		require.NotContains(t, log.Detail, issued.Plaintext)
 		require.NotContains(t, log.Detail, stored.TokenHash)
+	}
+	require.Equal(t, issued.Token.ID, logsByAction["mcp_token_create"].TargetID)
+	require.Equal(t, issued.Token.ID, logsByAction["mcp_token_reveal"].TargetID)
+	require.Equal(t, "mcp-target", logsByAction["mcp_token_view"].TargetID)
+	require.Equal(t, issued.Token.ID, logsByAction["mcp_token_revoke"].TargetID)
+	for _, action := range []string{"mcp_token_create", "mcp_token_reveal", "mcp_token_revoke"} {
+		require.Contains(t, logsByAction[action].Detail, "account_id=mcp-target")
+		require.Contains(t, logsByAction[action].Detail, issued.Token.ID)
+		require.Contains(t, logsByAction[action].Detail, issued.Token.Prefix)
 	}
 }
 

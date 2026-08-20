@@ -492,7 +492,14 @@ func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminA
 		limit = 10
 	}
 
-	query := s.db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", id)
+	query := s.db.Model(&models.OperationLog{}).
+		Where(
+			"module = ? AND (target_id = ? OR (action IN ? AND detail LIKE ?))",
+			"account",
+			id,
+			[]string{"mcp_token_create", "mcp_token_reveal", "mcp_token_revoke"},
+			fmt.Sprintf("%%account_id=%s,%%", id),
+		)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return AdminAccountAuditLogListResult{}, err
@@ -546,7 +553,10 @@ func (s *AdminAccountService) IssueMCPToken(id string, input MCPTokenIssueInput,
 		if err != nil {
 			return err
 		}
-		return createAdminAccountOperationLog(tx, ctx, "mcp_token_create", id, fmt.Sprintf("创建 MCP Token: id=%s, prefix=%s", issued.Token.ID, issued.Token.Prefix))
+		if err := createAdminAccountOperationLog(tx, ctx, "mcp_token_create", issued.Token.ID, fmt.Sprintf("创建 MCP Token: account_id=%s, id=%s, prefix=%s", id, issued.Token.ID, issued.Token.Prefix)); err != nil {
+			return err
+		}
+		return createAdminAccountOperationLog(tx, ctx, "mcp_token_reveal", issued.Token.ID, fmt.Sprintf("展示 MCP Token: account_id=%s, id=%s, prefix=%s", id, issued.Token.ID, issued.Token.Prefix))
 	})
 	return issued, err
 }
@@ -568,7 +578,7 @@ func (s *AdminAccountService) RevokeMCPToken(id, tokenID string, ctx AdminAccoun
 		if err != nil {
 			return err
 		}
-		return createAdminAccountOperationLog(tx, ctx, "mcp_token_revoke", id, fmt.Sprintf("撤销 MCP Token: id=%s, prefix=%s", revoked.ID, revoked.Prefix))
+		return createAdminAccountOperationLog(tx, ctx, "mcp_token_revoke", revoked.ID, fmt.Sprintf("撤销 MCP Token: account_id=%s, id=%s, prefix=%s", id, revoked.ID, revoked.Prefix))
 	})
 	return revoked, err
 }
