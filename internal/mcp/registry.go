@@ -262,7 +262,7 @@ var toolRegistry = []ToolDefinition{
 	grantTrialTool(),
 	updateUserTool(),
 	deleteUserTool(),
-	writeTool("unbind_device", "解绑授权设备", ToolRoleAgent, ToolScopeAgentApp, "agent.user.unbind"),
+	unbindDeviceTool(),
 	writeTool("reset_password", "重置授权用户密码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.reset_password"),
 	writeTool("generate_reset_code", "生成授权用户重置代码", ToolRoleAgent, ToolScopeAgentApp, "agent.user.generate_reset_code"),
 	writeTool("update_card_status", "更新卡密状态", ToolRoleAgent, ToolScopeAgentApp, "agent.card.update_status"),
