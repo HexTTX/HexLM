@@ -308,4 +308,11 @@ func TestAdminCardServiceAgentCardsAndStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.Bound)
 	require.Equal(t, int64(1), stats.Recharged)
 	require.ElementsMatch(t, []AgentCardAppCount{{AppID: "app-1", Count: 2}, {AppID: "app-2", Count: 1}}, stats.ByApp)
+
+	scopedStats, err := service.GetAgentCardStatsForApps("agent-1", []string{"app-1"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), scopedStats.Total)
+	require.Equal(t, int64(1), scopedStats.Unused)
+	require.Equal(t, int64(1), scopedStats.Bound)
+	require.ElementsMatch(t, []AgentCardAppCount{{AppID: "app-1", Count: 2}}, scopedStats.ByApp)
 }

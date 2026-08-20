@@ -477,11 +477,27 @@ func (s *AdminCardService) ListAgentCards(agentID string, filters AgentCardFilte
 
 // GetAgentCardStats 查询代理商卡密统计。
 func (s *AdminCardService) GetAgentCardStats(agentID, appID string) (*AgentCardStats, error) {
+	if appID == "" {
+		return s.getAgentCardStats(agentID, nil)
+	}
+	return s.getAgentCardStats(agentID, []string{appID})
+}
+
+// GetAgentCardStatsForApps aggregates an agent's cards inside an already
+// authorized non-empty application set.
+func (s *AdminCardService) GetAgentCardStatsForApps(agentID string, appIDs []string) (*AgentCardStats, error) {
+	if len(appIDs) == 0 {
+		return &AgentCardStats{ByApp: []AgentCardAppCount{}}, nil
+	}
+	return s.getAgentCardStats(agentID, appIDs)
+}
+
+func (s *AdminCardService) getAgentCardStats(agentID string, appIDs []string) (*AgentCardStats, error) {
 	stats := &AgentCardStats{}
 	base := func() *gorm.DB {
 		query := s.agentCardBaseQuery(agentID)
-		if appID != "" {
-			query = query.Where("cards.app_id = ?", appID)
+		if appIDs != nil {
+			query = query.Where("cards.app_id IN ?", appIDs)
 		}
 		return query
 	}
@@ -506,7 +522,7 @@ func (s *AdminCardService) GetAgentCardStats(agentID, appID string) (*AgentCardS
 	}
 
 	var appCounts []AgentCardAppCount
-	if err := s.agentCardBaseQuery(agentID).
+	if err := base().
 		Select("cards.app_id, COUNT(*) as count").
 		Group("cards.app_id").
 		Find(&appCounts).Error; err != nil {

@@ -139,6 +139,65 @@ func TestListCardsHandlerScopesAdministratorToOwnedApplication(t *testing.T) {
 	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
 }
 
+func TestCardStatsHandlerScopesAuthorizedApplications(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}))
+	useMCPAgentAppsTestService(t, db)
+	useMCPCardTestService(t, db)
+	discardMCPToolCallAudit(t)
+
+	for _, app := range []models.App{
+		{AppID: "app-authorized", UserID: "owner-a", Name: "Authorized", Status: "active", AgentEnabled: true},
+		{AppID: "app-unassigned", UserID: "owner-a", Name: "Unassigned", Status: "active", AgentEnabled: true},
+	} {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	}
+	for _, card := range []models.Card{
+		{CardID: "card-authorized", AppID: "app-authorized", Code: "AUTHORIZED", Type: "month", Status: models.CardStatusUnused},
+		{CardID: "card-unassigned", AppID: "app-unassigned", Code: "UNASSIGNED", Type: "month", Status: models.CardStatusDisabled},
+	} {
+		require.NoError(t, db.Create(&card).Error)
+	}
+	for _, record := range []models.AgentAuditRecord{
+		{RecordID: "record-authorized", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized", CardID: "card-authorized", CardCode: "AUTHORIZED"},
+		{RecordID: "record-unassigned", UserID: "owner-a", AgentID: "agent-a", AppID: "app-unassigned", CardID: "card-unassigned", CardCode: "UNASSIGNED"},
+	} {
+		require.NoError(t, db.Create(&record).Error)
+	}
+
+	result, err := cardStatsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized"},
+	}, toolCallRequest(`{}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	var agentStats mcpCardStatsResult
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &agentStats))
+	require.Equal(t, int64(1), agentStats.Total)
+	require.Equal(t, int64(1), agentStats.Unused)
+	require.Len(t, agentStats.ByApp, 1)
+	require.Equal(t, "app-authorized", agentStats.ByApp[0].AppID)
+
+	result, err = cardStatsTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+	}, toolCallRequest(`{"app_id":"app-authorized"}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	var adminStats mcpCardStatsResult
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &adminStats))
+	require.Equal(t, int64(1), adminStats.Total)
+	require.Equal(t, int64(1), adminStats.Unused)
+}
+
 func TestListCardsHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	original := mcpAgentPortalService
 	mcpAgentPortalService = func() *services.AgentPortalService {
@@ -169,4 +228,15 @@ func TestListCardsHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolQueryCardInvalidArguments.Error(), toolErrorText(t, result))
+
+	result, err = cardStatsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}, toolCallRequest(`{"unexpected":true}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolCardStatsInvalidArguments.Error(), toolErrorText(t, result))
 }
