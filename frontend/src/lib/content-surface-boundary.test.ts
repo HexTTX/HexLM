@@ -58,7 +58,6 @@ const batchFourSystemAuditSurfaces = [
   'views/audit/OperationLog.vue',
   'views/audit/SalesFlow.vue',
   'views/audit/ScriptErrorLog.vue',
-  'views/license/ResetList.vue',
   'views/market/PromotionList.vue',
 ]
 
