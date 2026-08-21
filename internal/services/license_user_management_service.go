@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -18,6 +19,7 @@ var (
 	ErrLicenseUserManagementBatchEmpty     = errors.New("license user management batch is empty")
 	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
 	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
+	ErrLicenseUserManagementNotFrozen      = errors.New("license user is not frozen")
 	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
@@ -579,19 +581,42 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 
 // UnfreezeLicenseUser 解冻终端用户，并按余额决定 active / expired。
 func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseUser) (string, error) {
-	var app models.App
-	if err := s.db.Select("billing_mode").Where("app_id = ?", user.AppID).First(&app).Error; err != nil {
+	if user == nil || user.UserID == "" {
+		return "", gorm.ErrRecordNotFound
+	}
+	var updated models.LicenseUser
+	var newStatus string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+			return err
+		}
+		if current.Status != models.UserStatusFrozen {
+			return ErrLicenseUserManagementNotFrozen
+		}
+		var app models.App
+		if err := tx.Select("billing_mode").Where("app_id = ?", current.AppID).First(&app).Error; err != nil {
+			return err
+		}
+		statusUser := current
+		statusUser.Status = models.UserStatusActive
+		newStatus = licenseUserManagementEffectiveStatus(statusUser, app.BillingMode)
+		result := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND status = ?", current.UserID, models.UserStatusFrozen).
+			Update("status", newStatus)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrLicenseUserManagementNotFrozen
+		}
+		return tx.Where("user_id = ?", current.UserID).First(&updated).Error
+	})
+	if err != nil {
 		return "", err
 	}
-	statusUser := *user
-	statusUser.Status = models.UserStatusActive
-	newStatus := licenseUserManagementEffectiveStatus(statusUser, app.BillingMode)
-
-	if err := s.db.Model(user).Update("status", newStatus).Error; err != nil {
-		return "", err
-	}
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	refreshSessionAuthUserCache(s.db, updated.AppID, updated.UserID)
+	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
 	return newStatus, nil
 }
 

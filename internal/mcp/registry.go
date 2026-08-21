@@ -276,6 +276,7 @@ var toolRegistry = []ToolDefinition{
 	manualFulfillOrderTool(),
 	rotateAppKeysTool(),
 	resetSecretTool(),
+	restoreUserActivationTool(),
 }
 
 func readTool(name, description string, role ToolRole, scope ToolScope) ToolDefinition {
