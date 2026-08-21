@@ -21,6 +21,12 @@ import (
 	"go.uber.org/zap"
 )
 
+const (
+	shopAnnouncementReadError      = "读取商城公告失败"
+	shopAnnouncementImageSizeError = "图片大小超过限制（最大5MB）"
+	shopAnnouncementImageSaveError = "图片保存失败"
+)
+
 // GetAppShopAnnouncement 读取应用商城公告配置（管理端）。
 func GetAppShopAnnouncement(c *gin.Context) {
 	appID := c.Param("id")
@@ -30,8 +36,8 @@ func GetAppShopAnnouncement(c *gin.Context) {
 	}
 	configRow, err := serviceProvider().ShopAnnouncement().GetShopAnnouncement(appID)
 	if err != nil {
-		kit.Logger.Error("读取商城公告失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取商城公告失败"})
+		kit.Logger.Error(shopAnnouncementReadError, zap.String("app_id", appID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": shopAnnouncementReadError})
 		return
 	}
 	c.JSON(http.StatusOK, configRow)
@@ -127,7 +133,7 @@ func GetShopAnnouncementPublic(c *gin.Context) {
 
 	configRow, err := serviceProvider().ShopAnnouncement().GetShopAnnouncement(app.AppID)
 	if err != nil {
-		kit.Logger.Error("读取商城公告失败", zap.String("app_id", app.AppID), zap.Error(err))
+		kit.Logger.Error(shopAnnouncementReadError, zap.String("app_id", app.AppID), zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取公告失败"})
 		return
 	}
@@ -198,7 +204,7 @@ func UploadShopAnnouncementQR(c *gin.Context) {
 	defer func() { _ = file.Close() }()
 
 	if header.Size > MaxShopAnnouncementQRFileSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "图片大小超过限制（最大5MB）"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopAnnouncementImageSizeError})
 		return
 	}
 
@@ -215,7 +221,7 @@ func UploadShopAnnouncementQR(c *gin.Context) {
 		return
 	}
 	if int64(len(imageData)) > MaxShopAnnouncementQRFileSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "图片大小超过限制（最大5MB）"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": shopAnnouncementImageSizeError})
 		return
 	}
 	if !isShopAnnouncementAllowedImage(imageData) {
@@ -246,20 +252,20 @@ func UploadShopAnnouncementQR(c *gin.Context) {
 	dst, err := os.Create(filePath) // #nosec G304 -- path is server-generated and containment validated above
 	if err != nil {
 		kit.Logger.Error("保存图片失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "图片保存失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": shopAnnouncementImageSaveError})
 		return
 	}
 	if _, err := dst.Write(imageData); err != nil {
 		_ = dst.Close()
 		_ = os.Remove(filePath)
 		kit.Logger.Error("写入图片失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "图片保存失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": shopAnnouncementImageSaveError})
 		return
 	}
 	if err := dst.Close(); err != nil {
 		_ = os.Remove(filePath)
 		kit.Logger.Error("关闭图片文件失败", zap.String("app_id", appID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "图片保存失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": shopAnnouncementImageSaveError})
 		return
 	}
 

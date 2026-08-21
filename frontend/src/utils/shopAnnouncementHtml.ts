@@ -3,7 +3,6 @@ import DOMPurify from 'dompurify'
 const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ul', 'ol', 'li', 'a']
 const ALLOWED_ATTR = ['href', 'title', 'target', 'rel']
 const SAFE_URI = /^(?:https?:)\/\//i
-const HTML_MARKUP = /<\/?(?:p|br|strong|b|em|i|u|s|del|ul|ol|li|a)(?:\s[^>]*)?\/?>|<!--[\s\S]*?-->|<\/?[a-z][^>]*>/i
 
 const escapeHTML = (value: string): string => value
   .replace(/&/g, '&amp;')
@@ -12,7 +11,13 @@ const escapeHTML = (value: string): string => value
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;')
 
-const hasHTMLMarkup = (value: string): boolean => HTML_MARKUP.test(value)
+const hasHTMLMarkup = (value: string): boolean => {
+  const container = document.createElement('div')
+  container.innerHTML = value
+  return Array.from(container.childNodes).some(node => (
+    node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.COMMENT_NODE
+  ))
+}
 
 const clean = (value: string): string => DOMPurify.sanitize(value, {
   ALLOWED_TAGS,
@@ -65,7 +70,7 @@ export function renderShopAnnouncementHTML(value: string): string {
 
   const sanitized = sanitizeShopAnnouncementHTML(input)
   if (!sanitized) return ''
-  if (/<[a-z][^>]*>/i.test(sanitized)) return sanitized
+  if (hasHTMLMarkup(sanitized)) return sanitized
 
   return escapeHTML(sanitized).replace(/\r\n|\r|\n/g, '<br>')
 }
