@@ -247,7 +247,7 @@ onBeforeUnmount(clearAutosaveTimer);
                     <CardContent class="space-y-4">
                         <div data-testid="shop-announcement-content-row" class="flex flex-col gap-1.5">
                             <div class="flex items-center justify-between gap-2">
-                                <Label class="text-xs font-bold uppercase opacity-70">公告正文（支持基础格式）</Label>
+                                <span class="text-xs font-bold uppercase opacity-70">公告正文（支持基础格式）</span>
                                 <span class="text-[10px] text-muted-foreground">粗体 · 列表 · 安全链接</span>
                             </div>
                             <ShopAnnouncementRichTextEditor v-model="form.content">
@@ -277,6 +277,7 @@ onBeforeUnmount(clearAutosaveTimer);
                                                 >
                                                     <Power class="h-4 w-4" />
                                                 </TooltipButton>
+                                                <Label for="shop-announcement-group-mode" class="sr-only">加群方式</Label>
                                                 <Select :model-value="form.group_mode" :disabled="!form.group_enabled" @update:model-value="value => form.group_mode = value as ContactMode">
                                                     <SelectTrigger id="shop-announcement-group-mode" data-testid="shop-announcement-group-mode-select" class="h-9 min-w-0 flex-1 text-sm" :disabled="!form.group_enabled">
                                                         <SelectValue placeholder="选择加群方式" />
@@ -290,10 +291,10 @@ onBeforeUnmount(clearAutosaveTimer);
                                             </div>
                                             <div v-if="form.group_mode === 'upload'" data-testid="shop-announcement-group-upload-row" class="space-y-1.5" :class="{ 'opacity-50': !form.group_enabled }">
                                                 <div class="flex items-center justify-between gap-2">
-                                                    <Label class="text-xs font-bold uppercase opacity-70">上传图片</Label>
+                                                    <Label for="shop-announcement-group-upload-input" class="text-xs font-bold uppercase opacity-70">上传图片</Label>
                                                     <span class="text-[10px] text-muted-foreground">png / jpg / webp，最大 5MB</span>
                                                 </div>
-                                                <input ref="groupUploadInput" type="file" class="hidden" accept="image/png,image/jpeg,image/webp" data-testid="shop-announcement-group-upload-input" @change="event => { const target = event.target as HTMLInputElement; const file = target.files?.[0]; if (file) void handleGroupUpload(file); target.value = ''; }" />
+                                                <input id="shop-announcement-group-upload-input" ref="groupUploadInput" type="file" class="hidden" accept="image/png,image/jpeg,image/webp" data-testid="shop-announcement-group-upload-input" @change="event => { const target = event.target as HTMLInputElement; const file = target.files?.[0]; if (file) void handleGroupUpload(file); target.value = ''; }" />
                                                 <Button type="button" variant="outline" class="h-9 w-full justify-start text-sm" :disabled="groupUploading || !form.group_enabled" data-testid="shop-announcement-group-upload-button" @click="triggerGroupUpload"><Loader2 v-if="groupUploading" class="mr-2 h-4 w-4 animate-spin" /><Upload v-else class="mr-2 h-4 w-4" />{{ form.group_value ? '重新上传图片' : '上传图片' }}</Button>
                                                 <Badge v-if="form.group_value" variant="outline" class="h-5 max-w-full text-[10px]"><ImageIcon class="mr-1 h-3 w-3" />已上传</Badge>
                                             </div>
@@ -332,6 +333,7 @@ onBeforeUnmount(clearAutosaveTimer);
                                                 >
                                                     <Power class="h-4 w-4" />
                                                 </TooltipButton>
+                                                <Label for="shop-announcement-contact-mode" class="sr-only">客服方式</Label>
                                                 <Select :model-value="form.contact_mode" :disabled="!form.contact_enabled" @update:model-value="value => form.contact_mode = value as ContactMode">
                                                     <SelectTrigger id="shop-announcement-contact-mode" data-testid="shop-announcement-contact-mode-select" class="h-9 min-w-0 flex-1 text-sm" :disabled="!form.contact_enabled">
                                                         <SelectValue placeholder="选择客服方式" />
@@ -345,10 +347,10 @@ onBeforeUnmount(clearAutosaveTimer);
                                             </div>
                                             <div v-if="form.contact_mode === 'upload'" data-testid="shop-announcement-upload-row" class="space-y-1.5" :class="{ 'opacity-50': !form.contact_enabled }">
                                                 <div class="flex items-center justify-between gap-2">
-                                                    <Label class="text-xs font-bold uppercase opacity-70">上传图片</Label>
+                                                    <Label for="shop-announcement-upload-input" class="text-xs font-bold uppercase opacity-70">上传图片</Label>
                                                     <span class="text-[10px] text-muted-foreground">png / jpg / webp，最大 5MB</span>
                                                 </div>
-                                                <input ref="uploadInput" type="file" class="hidden" accept="image/png,image/jpeg,image/webp" data-testid="shop-announcement-upload-input" @change="event => { const target = event.target as HTMLInputElement; const file = target.files?.[0]; if (file) void handleUpload(file); target.value = ''; }" />
+                                                <input id="shop-announcement-upload-input" ref="uploadInput" type="file" class="hidden" accept="image/png,image/jpeg,image/webp" data-testid="shop-announcement-upload-input" @change="event => { const target = event.target as HTMLInputElement; const file = target.files?.[0]; if (file) void handleUpload(file); target.value = ''; }" />
                                                 <Button type="button" variant="outline" class="h-9 w-full justify-start text-sm" :disabled="uploading || !form.contact_enabled" data-testid="shop-announcement-upload-button" @click="triggerUpload"><Loader2 v-if="uploading" class="mr-2 h-4 w-4 animate-spin" /><Upload v-else class="mr-2 h-4 w-4" />{{ form.contact_value ? '重新上传图片' : '上传图片' }}</Button>
                                                 <Badge v-if="form.contact_value" variant="outline" class="h-5 max-w-full text-[10px]"><ImageIcon class="mr-1 h-3 w-3" />已上传</Badge>
                                             </div>

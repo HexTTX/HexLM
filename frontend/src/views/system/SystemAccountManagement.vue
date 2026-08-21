@@ -1810,9 +1810,9 @@ onMounted(loadAccounts);
                             />
                         </label>
                         <div class="space-y-2 text-sm font-medium">
-                            <span>权限级别</span>
+                            <label for="account-mcp-token-permission">权限级别</label>
                             <Select v-model="mcpTokenForm.permissionLevel">
-                                <SelectTrigger class="h-9 bg-background text-sm" data-testid="account-mcp-token-permission">
+                                <SelectTrigger id="account-mcp-token-permission" class="h-9 bg-background text-sm" data-testid="account-mcp-token-permission">
                                     <span>{{ formatMCPTokenPermission(mcpTokenForm.permissionLevel) }}</span>
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1853,7 +1853,9 @@ onMounted(loadAccounts);
                         <DialogDescription>请立即保存此 Token。关闭后将无法再次查看。</DialogDescription>
                     </DialogHeader>
                     <div class="mt-4 flex items-center gap-2">
+                        <label for="account-mcp-token-plaintext" class="sr-only">MCP Token</label>
                         <Input
+                            id="account-mcp-token-plaintext"
                             :model-value="issuedMCPTokenPlaintext"
                             readonly
                             class="h-9 min-w-0 font-mono text-xs"
