@@ -60,29 +60,6 @@ func (a *globalCacheAdapter) Delete(key string) error {
 	return a.cache.Delete(context.Background(), key)
 }
 
-// RedisCache Redis 缓存实现
-type RedisCache struct {
-	client *redis.Client
-}
-
-func (r *RedisCache) Get(key string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return r.client.Get(ctx, key).Result()
-}
-
-func (r *RedisCache) Set(key string, value string, expiration time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return r.client.Set(ctx, key, value, expiration).Err()
-}
-
-func (r *RedisCache) Delete(key string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return r.client.Del(ctx, key).Err()
-}
-
 // MemoryCacheInterface 内存缓存实现
 type MemoryCacheInterface struct {
 	cache *MemoryCache
@@ -208,66 +185,4 @@ func CacheExists(key string) (bool, error) {
 		return kit.GlobalCache.Exists(context.Background(), key)
 	}
 	return MemoryCacheExists(key)
-}
-
-// ========== Redis缓存函数 ==========
-
-// CacheGetFromRedis 从Redis获取数据
-func CacheGetFromRedis(key string, dest interface{}) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	val, err := RedisClient.Get(ctx, key).Result()
-	if err != nil {
-		return err
-	}
-
-	return json.Unmarshal([]byte(val), dest)
-}
-
-// CacheSetToRedis 设置Redis缓存
-func CacheSetToRedis(key string, value interface{}, expiration time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-
-	return RedisClient.Set(ctx, key, data, expiration).Err()
-}
-
-// CacheDeleteFromRedis 删除Redis缓存
-func CacheDeleteFromRedis(key string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	return RedisClient.Del(ctx, key).Err()
-}
-
-// CacheDeleteByPatternFromRedis 根据模式删除Redis缓存
-func CacheDeleteByPatternFromRedis(pattern string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	iter := RedisClient.Scan(ctx, 0, pattern, 0).Iterator()
-	for iter.Next(ctx) {
-		RedisClient.Del(ctx, iter.Val())
-	}
-
-	return iter.Err()
-}
-
-// CacheExistsInRedis 检查Redis缓存是否存在
-func CacheExistsInRedis(key string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	count, err := RedisClient.Exists(ctx, key).Result()
-	if err != nil {
-		return false, err
-	}
-
-	return count > 0, nil
 }
