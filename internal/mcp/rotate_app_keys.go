@@ -1,0 +1,110 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.uber.org/zap"
+)
+
+var (
+	ErrToolRotateAppKeysInvalidArguments = errors.New("MCP rotate_app_keys requires a valid dry_run flag")
+	ErrToolRotateAppKeysUnavailable      = errors.New("MCP rotate_app_keys is temporarily unavailable")
+)
+
+type rotateAppKeysArguments struct {
+	DryRun bool
+}
+
+var mcpRotateAppKeys = func(input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	return services.DefaultProvider().SecurityCenter().ReencryptAppKeys(input)
+}
+
+func rotateAppKeysTool() ToolDefinition {
+	return ToolDefinition{
+		Name:        "rotate_app_keys",
+		Description: "重新封装应用密钥密文",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"confirm", "reason"},
+			"properties": map[string]any{
+				"dry_run": map[string]any{"type": "boolean", "default": false},
+				"confirm": map[string]any{"type": "boolean"},
+				"reason":  map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+			},
+		},
+		Handler:      rotateAppKeysHandler,
+		Role:         ToolRoleAdmin,
+		Scope:        ToolScopeGlobal,
+		Severity:     ToolSeverityDestructive,
+		RateLimitKey: "security.app_keys.rotate",
+	}
+}
+
+func rotateAppKeysHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+	arguments, err := parseRotateAppKeysArguments(request)
+	if err != nil {
+		return toolErrorResult(err), nil
+	}
+
+	result, err := mcpRotateAppKeys(services.AppKeyReencryptionRequest{
+		DryRun:  arguments.DryRun,
+		Confirm: true,
+		UserID:  invocation.Principal.UserID,
+	})
+	if err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("MCP 应用密钥轮换失败", zap.Bool("dry_run", arguments.DryRun), zap.Error(err))
+		}
+		return toolErrorResult(ErrToolRotateAppKeysUnavailable), nil
+	}
+	if result == nil {
+		return toolErrorResult(ErrToolRotateAppKeysUnavailable), nil
+	}
+
+	payload, err := json.Marshal(result)
+	if err != nil {
+		return toolErrorResult(ErrToolRotateAppKeysUnavailable), nil
+	}
+	response := &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}
+	if result.FailedFields > 0 {
+		response.IsError = true
+		if kit.Logger != nil {
+			kit.Logger.Error("MCP 应用密钥轮换存在失败字段", zap.Int("failed_fields", result.FailedFields), zap.Bool("dry_run", arguments.DryRun))
+		}
+	}
+	return response, nil
+}
+
+func parseRotateAppKeysArguments(request *mcpgo.CallToolRequest) (rotateAppKeysArguments, error) {
+	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+	}
+	for key := range raw {
+		switch key {
+		case "dry_run", "confirm", "reason":
+		default:
+			return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+		}
+	}
+	arguments := rotateAppKeysArguments{}
+	if dryRunRaw, ok := raw["dry_run"]; ok {
+		if isJSONNull(dryRunRaw) || json.Unmarshal(dryRunRaw, &arguments.DryRun) != nil {
+			return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+		}
+	}
+	if reasonRaw, ok := raw["reason"]; ok && isJSONNull(reasonRaw) {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+	}
+	return arguments, nil
+}
