@@ -1,11 +1,8 @@
 package middleware
 
 import (
-	"hexlm/internal/kit"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 // RequestIDMiddleware 为每个请求分配唯一ID，用于日志追踪
@@ -35,18 +32,4 @@ func GetRequestID(c *gin.Context) string {
 		}
 	}
 	return ""
-}
-
-// GetRequestLogger 从上下文获取带请求ID的日志器
-func GetRequestLogger(c *gin.Context) *zap.Logger {
-	requestID := GetRequestID(c)
-	if requestID != "" {
-		return kit.Logger.With(
-			zap.String("request_id", requestID),
-			zap.String("method", c.Request.Method),
-			zap.String("path", c.Request.URL.Path),
-			zap.String("client_ip", c.ClientIP()),
-		)
-	}
-	return kit.Logger
 }

@@ -198,22 +198,3 @@ func CSRFTokenPair(c *gin.Context) gin.H {
 		"csrf_token_body": csrfToken, // 同时在响应体中返回，供前端存储到 localStorage
 	}
 }
-
-// ValidateCSRFToken 验证 CSRF token（用于手动验证）
-func ValidateCSRFToken(c *gin.Context) bool {
-	csrfToken, err := c.Cookie(CSRFTokenCookieName)
-	if err != nil || csrfToken == "" {
-		return false
-	}
-
-	clientToken := c.GetHeader(CSRFTokenHeaderName)
-	if clientToken == "" {
-		clientToken = c.PostForm("csrf_token")
-	}
-
-	if clientToken == "" {
-		return false
-	}
-
-	return subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) == 1
-}
