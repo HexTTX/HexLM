@@ -469,16 +469,6 @@ func (s *SessionService) KickUserSessions(userID string) (int64, error) {
 	return s.markSessionsOffline("user_id = ? AND status = ?", userID, models.SessionStatusOnline)
 }
 
-// CleanOfflineSessions 清理离线会话
-// 删除超过指定天数的离线会话
-func (s *SessionService) CleanOfflineSessions(appIDs []string, days int) (int64, error) {
-	expireTime := time.Now().AddDate(0, 0, -days)
-	result := s.db.Where("app_id IN ? AND status = ? AND last_heartbeat_at < ?",
-		appIDs, models.SessionStatusOffline, expireTime).
-		Delete(&models.Session{})
-	return result.RowsAffected, result.Error
-}
-
 // ListAdminSessions 查询管理后台可见的会话列表。
 func (s *SessionService) ListAdminSessions(userID string, filters AdminSessionFilters, page, pageSize int, now time.Time) (*AdminSessionListResult, error) {
 	if now.IsZero() {
@@ -616,17 +606,6 @@ func heartbeatPersistInterval(app *models.App) time.Duration {
 		interval = maxHeartbeatPersistInterval
 	}
 	return interval
-}
-
-// GetOnlineCount 获取在线会话数
-func (s *SessionService) GetOnlineCount(appID string, timeoutSeconds int) int64 {
-	timeout := time.Now().Add(-time.Duration(timeoutSeconds) * time.Second)
-	var count int64
-	s.db.Model(&models.Session{}).
-		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?",
-			appID, models.SessionStatusOnline, timeout).
-		Count(&count)
-	return count
 }
 
 // CountUserOnlineSessions 统计指定应用用户当前在线会话数。

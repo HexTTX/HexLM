@@ -393,13 +393,6 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordContext(ctx context.Contex
 	return s.VerifyOrderPasswordFromIPAtContext(ctx, orderID, password, "", time.Now().UTC())
 }
 
-// VerifyOrderPasswordFromIP applies the public guest password-failure limit
-// using the request source IP and an HMAC/domain-separated order fingerprint.
-// The source IP is used only to select the in-memory failure bucket.
-func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIP(orderID, password, sourceIP string) (*models.ShopOrderAccess, error) {
-	return s.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, password, sourceIP, time.Now().UTC())
-}
-
 // VerifyOrderPasswordFromIPAtContext is the deterministic-time form used by
 // API callers that already carry a request context and by service tests.
 func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx context.Context, orderID, password, sourceIP string, now time.Time) (*models.ShopOrderAccess, error) {
@@ -559,21 +552,6 @@ func (s *ShopOrderSecurityService) ValidateOrderSessionContext(ctx context.Conte
 		return nil, err
 	}
 	return session, nil
-}
-
-func (s *ShopOrderSecurityService) RevokeOrderSessions(orderID string) error {
-	return s.RevokeOrderSessionsContext(context.Background(), orderID, time.Now().UTC())
-}
-
-func (s *ShopOrderSecurityService) RevokeOrderSessionsContext(ctx context.Context, orderID string, now time.Time) error {
-	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" {
-		return ErrShopOrderSessionInvalid
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	return s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
-		Where("order_id = ? AND revoked_at IS NULL", orderID).Update("revoked_at", now).Error
 }
 
 // BeginRecovery atomically creates a new generation only for a matching email.
