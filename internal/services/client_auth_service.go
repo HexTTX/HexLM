@@ -122,17 +122,6 @@ func (s *ClientAuthService) WithContext(ctx context.Context) *ClientAuthService 
 	return &ClientAuthService{db: db, userService: NewUserService(db)}
 }
 
-// AccountLoginResult 账密登录结果
-type AccountLoginResult struct {
-	User       *models.LicenseUser
-	ErrCode    int
-	ErrMsg     string
-	IsLocked   bool
-	IsExpired  bool
-	IsBanned   bool
-	NeedVerify bool // 是否需要人机验证
-}
-
 type AccountLoginCheckFailure string
 
 const (
@@ -610,33 +599,6 @@ func (err deviceUnbindLimitReachedError) Error() string {
 
 func (err deviceUnbindLimitReachedError) Is(target error) bool {
 	return target == errDeviceUnbindLimitReached
-}
-
-// ValidateAccountLogin 验证账密登录
-// 返回用户信息和验证结果
-func (s *ClientAuthService) ValidateAccountLogin(app *models.App, username, password, deviceID string) *AccountLoginResult {
-	result, err := s.CheckAccountLogin(AccountLoginCheckInput{
-		App:      app,
-		Username: username,
-		Password: password,
-	})
-	if err != nil {
-		return &AccountLoginResult{ErrCode: 500, ErrMsg: err.Error()}
-	}
-	switch result.Failure {
-	case AccountLoginCheckFailureInvalidCredentials:
-		return &AccountLoginResult{User: result.User, ErrCode: 400, ErrMsg: "用户名或密码错误"}
-	case AccountLoginCheckFailureLocked:
-		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已被锁定，请稍后再试", IsLocked: true}
-	case AccountLoginCheckFailureLockedByFailures:
-		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "登录失败次数过多，账号已被锁定", IsLocked: true}
-	case AccountLoginCheckFailureBanned:
-		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已被禁用", IsBanned: true}
-	}
-	if result.IsExpired && !app.AllowExpiredLogin {
-		return &AccountLoginResult{User: result.User, ErrCode: 403, ErrMsg: "账号已过期，请充值", IsExpired: true}
-	}
-	return &AccountLoginResult{User: result.User, ErrCode: 0, IsExpired: result.IsExpired}
 }
 
 // CheckAccountLogin 完成账密登录认证校验和失败锁定写入，不处理验证码、设备换绑和 session 收尾。
@@ -1917,31 +1879,6 @@ func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionI
 	return result, nil
 }
 
-// CheckDeviceBinding 检查设备绑定
-// 返回：是否需要换绑、错误信息
-func (s *ClientAuthService) CheckDeviceBinding(app *models.App, user *models.LicenseUser, deviceID string) (needUnbind bool, errMsg string) {
-	if user.DeviceID == "" || deviceID == "" {
-		return false, ""
-	}
-
-	if user.DeviceID == deviceID {
-		return false, ""
-	}
-
-	// 设备不匹配，检查是否允许换绑
-	// 检查每日换绑限制
-	if app.MaxUnbindsDaily > 0 && user.UnbindCountToday >= app.MaxUnbindsDaily {
-		return false, "今日换绑次数已用完，请明天再试"
-	}
-
-	// 检查总换绑配额
-	if user.UnbindQuota > 0 && user.AdminUnbindCount >= user.UnbindQuota {
-		return false, "换绑次数已用完，请联系客服"
-	}
-
-	return true, ""
-}
-
 // CheckDeviceBlacklist 检查设备是否在黑名单中
 func (s *ClientAuthService) CheckDeviceBlacklist(appID, deviceID string) (bool, error) {
 	if deviceID == "" {
@@ -2417,37 +2354,6 @@ func (s *ClientAuthService) isUserExpired(user *models.LicenseUser, app *models.
 	default:
 		return !user.IsPermanent && user.BalanceTime <= 0
 	}
-}
-
-// ResetLoginFailCount 重置登录失败次数
-func (s *ClientAuthService) ResetLoginFailCount(user *models.LicenseUser) error {
-	return s.db.Model(user).Updates(map[string]interface{}{
-		"login_fail_count": 0,
-		"locked_until":     nil,
-	}).Error
-}
-
-// UpdateDeviceBinding 更新设备绑定
-func (s *ClientAuthService) UpdateDeviceBinding(user *models.LicenseUser, deviceID string) error {
-	return s.db.Model(user).Updates(map[string]interface{}{
-		"device_id":          deviceID,
-		"unbind_count_today": user.UnbindCountToday + 1,
-		"admin_unbind_count": user.AdminUnbindCount + 1,
-		"last_unbind_at":     time.Now(),
-	}).Error
-}
-
-// ValidateUserStatus 验证用户状态是否允许登录
-func (s *ClientAuthService) ValidateUserStatus(user *models.LicenseUser) (valid bool, errMsg string) {
-	switch user.Status {
-	case models.UserStatusBanned:
-		return false, "账号已被禁用"
-	case models.UserStatusFrozen:
-		if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
-			return false, "账号已被冻结"
-		}
-	}
-	return true, ""
 }
 
 // FinalizeAccountLogin 完成账密登录成功后的 DB 写入：首次设备绑定、会话控制、创建 session 和登录元数据更新。
