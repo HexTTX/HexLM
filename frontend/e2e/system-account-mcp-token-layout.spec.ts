@@ -74,6 +74,11 @@ async function openSecurityDrawer(page: Page, mobile: boolean) {
   await action.click()
 
   await expect(page.getByTestId('account-management-drawer-panel')).toBeVisible()
+  await expect.poll(async () => {
+    const drawer = await page.getByTestId('account-management-drawer-panel').boundingBox()
+    const viewport = page.viewportSize()
+    return drawer !== null && viewport !== null && Math.abs(drawer.x + drawer.width - viewport.width) <= 1
+  }).toBe(true)
   await expect(page.getByTestId('account-detail-tab-security')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('account-security-mcp-tokens')).toBeVisible()
   await expect(page.getByTestId('account-mcp-token-list')).toBeVisible()

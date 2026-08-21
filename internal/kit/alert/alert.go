@@ -108,12 +108,13 @@ type noopSender struct{}
 func (noopSender) Send(Payload) error { return nil }
 
 var (
-	mu         sync.Mutex
-	current    Sender = noopSender{}
-	cfg        Config
-	dedup      = map[string]time.Time{} // key -> 上次发送时间
-	configured bool
-	outbox     Outbox
+	mu              sync.Mutex
+	current         Sender = noopSender{}
+	cfg             Config
+	dedup           = map[string]time.Time{} // key -> 上次发送时间
+	configured      bool
+	outbox          Outbox
+	asyncDeliveries sync.WaitGroup
 )
 
 // Configure 初始化告警通道。由 bootstrap 在启动期调用一次。
@@ -238,7 +239,7 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 		}
 		if err := queue.Global.Enqueue(qTask); err != nil {
 			// 入队失败时降级为裸 goroutine
-			go func() {
+			runAsyncDelivery(func() {
 				if err := sender.Send(payload); err != nil {
 					logError("alert send failed",
 						zap.String("alert_key", alertKey),
@@ -246,11 +247,11 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 						zap.String("error", err.Error()),
 					)
 				}
-			}()
+			})
 		}
 	} else {
 		// 异步发送，绝不阻塞调用方
-		go func() {
+		runAsyncDelivery(func() {
 			if err := sender.Send(payload); err != nil {
 				// 发送失败只记日志，不影响业务，也不重试（避免雪崩）
 				logError("alert send failed",
@@ -259,11 +260,11 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 					zap.String("error", err.Error()),
 				)
 			}
-		}()
+		})
 	}
 
 	if outboxEnabled {
-		go func() {
+		runAsyncDelivery(func() {
 			if err := outboxSender.Enqueue(outboxEvent); err != nil {
 				logError("alert outbox enqueue failed",
 					zap.String("alert_key", alertKey),
@@ -271,8 +272,22 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 					zap.String("error", err.Error()),
 				)
 			}
-		}()
+		})
 	}
+}
+
+func runAsyncDelivery(delivery func()) {
+	asyncDeliveries.Add(1)
+	go func() {
+		defer asyncDeliveries.Done()
+		delivery()
+	}()
+}
+
+// WaitForAsyncDeliveriesForTest waits for direct async alert deliveries.
+// It is used by package tests before they replace shared test dependencies.
+func WaitForAsyncDeliveriesForTest() {
+	asyncDeliveries.Wait()
 }
 
 func alertFieldsToMap(fields []Field) map[string]string {

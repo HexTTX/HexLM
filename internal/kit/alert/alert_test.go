@@ -34,16 +34,13 @@ func (c *captureSender) count() int {
 	return len(c.payloads)
 }
 
-// setup 注入 capture sender + no-op logger，返回 capture 和还原函数。
+// setup 注入 capture sender，返回 capture 和还原函数。
 func setup(t *testing.T) (*captureSender, func()) {
 	t.Helper()
-	oldLogger := kit.Logger
-	kit.Logger = zap.NewNop()
 	c := &captureSender{}
 	restore := SetSenderForTest(c)
 	return c, func() {
 		restore()
-		kit.Logger = oldLogger // 恢复原值，不设 nil（避免破坏其他测试的 logger 状态）
 	}
 }
 
@@ -110,8 +107,7 @@ func TestSend_SendFailureDoesNotPanic(t *testing.T) {
 	require.NotPanics(t, func() {
 		Send(LevelCritical, "fail-key", "will fail", "msg")
 	})
-	// 给异步 goroutine 时间执行
-	time.Sleep(50 * time.Millisecond)
+	WaitForAsyncDeliveriesForTest()
 	// 失败时 payload 不进 capture（因为返回了 error）
 	require.Equal(t, 0, c.count(), "发送失败的 payload 不应被记录为成功")
 }
