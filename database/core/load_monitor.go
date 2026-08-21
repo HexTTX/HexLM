@@ -331,22 +331,6 @@ func NewHeartbeatManager(config HeartbeatConfig) *HeartbeatManager {
 	}
 }
 
-// SetBaseInterval 设置应用的基准心跳间隔
-func (m *HeartbeatManager) SetBaseInterval(appID uint, interval int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.baseIntervals[appID] = interval
-	// 初始化当前间隔
-	if _, exists := m.appIntervals[appID]; !exists {
-		m.appIntervals[appID] = interval
-	}
-}
-
-// GetDynamicInterval 获取动态心跳间隔（使用全局配置）
-func (m *HeartbeatManager) GetDynamicInterval(appID uint, baseInterval int) int {
-	return m.GetDynamicIntervalWithConfig(baseInterval, true, m.config.MinInterval, m.config.MaxInterval)
-}
-
 // AppHeartbeatConfig 应用级心跳配置
 type AppHeartbeatConfig struct {
 	BaseInterval    int  // 基准心跳间隔
