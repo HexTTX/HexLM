@@ -433,11 +433,6 @@ func (s *PlatformCertScheduler) refreshAllCerts() {
 }
 
 // RefreshChannelCert 手动刷新指定渠道的证书
-func RefreshChannelCert(channelID string, db ...*gorm.DB) error {
-	return NewPlatformCertService(db...).RefreshChannelCert(channelID)
-}
-
-// RefreshChannelCert 手动刷新指定渠道的证书
 func (s *PlatformCertService) RefreshChannelCert(channelID string) error {
 	channel, err := s.findChannel(channelID)
 	if err != nil {
@@ -478,11 +473,6 @@ func (s *PlatformCertService) RefreshChannelCert(channelID string) error {
 
 	kit.SugaredLogger.Infof("manually refreshed %d certs for channel %s", len(certs), channel.ID)
 	return nil
-}
-
-// GetChannelCertStatus 获取渠道证书状态
-func GetChannelCertStatus(channelID string, db ...*gorm.DB) ([]payment.CertStatus, error) {
-	return NewPlatformCertService(db...).GetChannelCertStatus(channelID)
 }
 
 // GetChannelCertStatus 获取渠道证书状态
