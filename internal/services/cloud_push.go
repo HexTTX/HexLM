@@ -152,10 +152,6 @@ func (s *CloudPushScheduler) handlePanic(r interface{}) {
 	)
 }
 
-func ProcessDueCloudPushes() error {
-	return ProcessDueCloudPushesWithContext(context.Background())
-}
-
 // ProcessDueCloudPushesWithContext processes due cloud pushes with an explicitly owned context.
 func ProcessDueCloudPushesWithContext(ctx context.Context) error {
 	return NewCloudPushDispatchService().WithContext(ctx).ProcessDueCloudPushes()
@@ -195,15 +191,6 @@ func (s *CloudPushDispatchService) ProcessDueCloudPushes() error {
 	}
 
 	return nil
-}
-
-func DispatchCloudPushByID(id string) (int64, error) {
-	return DispatchCloudPushByIDWithContext(context.Background(), id)
-}
-
-// DispatchCloudPushByIDWithContext dispatches a cloud push with an explicitly owned context.
-func DispatchCloudPushByIDWithContext(ctx context.Context, id string) (int64, error) {
-	return NewCloudPushDispatchService().WithContext(ctx).DispatchCloudPushByID(id)
 }
 
 // DispatchCloudPushByID 按 ID 派发云推送。

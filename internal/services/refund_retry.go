@@ -631,11 +631,6 @@ func decodePaymentChannelConfig(configJSON string, config payment.ChannelConfig)
 	return nil
 }
 
-// CreateRefund 创建退款（带重试机制）
-func CreateRefund(db *gorm.DB, order *models.Order, amount float64, reason, applicantID string) (*models.Refund, error) {
-	return NewRefundRetryService(db).RequestRefund(order.OrderID, amount, reason, applicantID)
-}
-
 // RequestRefund admits an order into the refund workflow and creates its
 // pending refund record atomically. No channel call is made here.
 func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reason, applicantID string) (*models.Refund, error) {
@@ -1011,11 +1006,6 @@ func generateRefundNo() string {
 	return fmt.Sprintf("REF%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
 }
 
-// ManualRetryRefund 手动重试退款
-func ManualRetryRefund(refundID string) error {
-	return NewRefundRetryService().ManualRetryRefund(refundID)
-}
-
 // ManualRetryRefund 手动重试退款。
 func (s *RefundRetryService) ManualRetryRefund(refundID string) error {
 	var refund models.Refund
@@ -1093,11 +1083,6 @@ func (s *RefundRetryService) retryLegacyRefund(refund *models.Refund) error {
 	refund.NextRetryAt = &now
 
 	return s.db.Save(refund).Error
-}
-
-// CancelRefund 取消退款
-func CancelRefund(refundID, reason string) error {
-	return NewRefundRetryService().CancelRefund(refundID, reason)
 }
 
 // CancelRefund 取消退款。

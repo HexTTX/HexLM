@@ -506,18 +506,11 @@ func buildAdminProductUpdates(input AdminProductUpdateInput) map[string]interfac
 	return updates
 }
 
-// NormalizePermanentTimeEntitlement validates permanent time entitlement input
-// and makes its minute value explicit rather than encoding it as a duration.
 func maxQuantityPerOrder(value int) int {
 	if value < 1 {
 		return 1
 	}
 	return value
-}
-
-func NormalizePermanentTimeEntitlement(entitlementType string, isPermanent bool, timeValue int) (int, error) {
-	normalizedTime, _, err := NormalizeProductEntitlements(entitlementType, isPermanent, false, timeValue, 0)
-	return normalizedTime, err
 }
 
 // NormalizeProductEntitlements validates mutually exclusive product entitlements

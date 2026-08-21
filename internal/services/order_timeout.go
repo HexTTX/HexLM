@@ -213,21 +213,6 @@ func (s *OrderTimeoutService) releaseExpiredOrderReservations(tx *gorm.DB, order
 	return nil
 }
 
-// GetOrderExpireTime 获取订单过期时间
-func GetOrderExpireTime(createdAt time.Time) time.Time {
-	return createdAt.Add(DefaultOrderExpireDuration)
-}
-
-// IsOrderExpired 检查订单是否过期
-func IsOrderExpired(createdAt time.Time) bool {
-	return time.Now().After(GetOrderExpireTime(createdAt))
-}
-
-// CancelOrder 取消订单
-func CancelOrder(orderID string, reason string) error {
-	return NewOrderTimeoutService().CancelOrder(orderID, reason)
-}
-
 // CancelOrder 取消订单。
 func (s *OrderTimeoutService) CancelOrder(orderID string, reason string) error {
 	order, err := s.findOrderForCancellation(orderID)
@@ -308,11 +293,6 @@ func (s *OrderTimeoutService) clearCancellationCaches(order *models.Order) {
 	if hasReservedOrderProductStock(order) {
 		invalidateScopedProductListCache()
 	}
-}
-
-// CancelOrderByUser 用户取消订单
-func CancelOrderByUser(orderID, userID string) error {
-	return NewOrderTimeoutService().CancelOrderByUser(orderID, userID)
 }
 
 // CancelOrderByUser 用户取消订单。
