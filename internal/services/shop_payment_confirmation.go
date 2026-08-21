@@ -232,29 +232,6 @@ func MarkShopPaymentInitializationUnknown(db *gorm.DB, orderID string, cause err
 	return nil
 }
 
-func MarkShopPaymentInitializationFailed(db *gorm.DB, orderID string, cause error, now time.Time) error {
-	if db == nil || strings.TrimSpace(orderID) == "" {
-		return ErrShopPaymentEvidenceInvalid
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	message := "payment initialization failed"
-	if cause != nil {
-		message = paymentInitErrorSummary(cause)
-	}
-	result := db.Model(&models.Order{}).Where(shopPaymentOrderScope, orderID, "shop", models.OrderStatusPending).Updates(map[string]interface{}{
-		shopPaymentInitStatusField: "failed", shopPaymentInitErrorField: message, shopPaymentInitAttempts: gorm.Expr(shopPaymentInitAttempts+" + ?", 1), shopPaymentNextCheckAt: nil, "updated_at": now,
-	})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrOrderStatusChanged
-	}
-	return nil
-}
-
 func paymentInitErrorSummary(cause error) string {
 	if cause == nil {
 		return ""

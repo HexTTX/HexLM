@@ -125,31 +125,6 @@ func claimShopFulfillment(tx *gorm.DB, candidate *models.OrderFulfillment, token
 	return true, nil
 }
 
-func (s *ShopFulfillmentService) Complete(ctx context.Context, fulfillmentID, claimToken string, now time.Time) error {
-	if s == nil || s.db == nil || fulfillmentID == "" || claimToken == "" {
-		return ErrShopFulfillmentClaimLost
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var task models.OrderFulfillment
-		if err := tx.Where("fulfillment_id = ?", fulfillmentID).First(&task).Error; err != nil {
-			return err
-		}
-		result := tx.Model(&models.OrderFulfillment{}).
-			Where("fulfillment_id = ? AND status = ? AND claim_token = ? AND claim_expires_at > ?", fulfillmentID, models.OrderFulfillmentStatusProcessing, claimToken, now).
-			Updates(map[string]interface{}{"status": models.OrderFulfillmentStatusDelivered, "delivered_at": now, "claim_token": "", "claim_expires_at": nil, "updated_at": now})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrShopFulfillmentClaimLost
-		}
-		return releaseShopAppLifecycle(tx, task.AppID, claimToken)
-	})
-}
-
 func (s *ShopFulfillmentService) Fail(ctx context.Context, fulfillmentID, claimToken string, now time.Time, cause error) error {
 	if s == nil || s.db == nil || fulfillmentID == "" || claimToken == "" {
 		return ErrShopFulfillmentClaimLost

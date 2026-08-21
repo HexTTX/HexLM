@@ -527,12 +527,6 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 	return s.createOrderAndReserveProduct(order, product, nil, nil, paymentChannels...)
 }
 
-// CreateOrderAndReserveProductWithGuestAccess creates the guest credentials
-// in the same transaction as the order and every checkout reservation.
-func (s *ShopService) CreateOrderAndReserveProductWithGuestAccess(order *models.Order, product *models.Product, access ShopOrderAccessInput, paymentChannels ...*models.PaymentChannel) error {
-	return s.createOrderAndReserveProduct(order, product, nil, guestAccessAfterCreate(order, access), paymentChannels...)
-}
-
 // CreateGuestOrderAndReserveProduct creates an order only when the quote seen
 // by the guest still matches the locked product and promotion state.
 func (s *ShopService) CreateGuestOrderAndReserveProduct(order *models.Order, product *models.Product, quote ShopGuestQuote, access ShopOrderAccessInput, now time.Time, paymentChannels ...*models.PaymentChannel) error {
@@ -670,12 +664,6 @@ func (s *ShopService) reserveCheckoutPaymentLimit(tx *gorm.DB, order *models.Ord
 // before the promotional checkout flow reserves stock and creates an order.
 func (s *ShopService) CreateOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time, paymentChannels ...*models.PaymentChannel) error {
 	return s.createOrderAndReserveProductWithPromotion(order, promotionID, now, nil, nil, paymentChannels...)
-}
-
-// CreateOrderAndReserveProductWithPromotionAndGuestAccess persists guest
-// credentials atomically with a promotional checkout and all reservations.
-func (s *ShopService) CreateOrderAndReserveProductWithPromotionAndGuestAccess(order *models.Order, promotionID string, now time.Time, access ShopOrderAccessInput, paymentChannels ...*models.PaymentChannel) error {
-	return s.createOrderAndReserveProductWithPromotion(order, promotionID, now, nil, guestAccessAfterCreate(order, access), paymentChannels...)
 }
 
 func (s *ShopService) createOrderAndReserveProductWithPromotion(order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, afterCreate func(*gorm.DB) error, paymentChannels ...*models.PaymentChannel) error {

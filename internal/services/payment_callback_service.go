@@ -82,12 +82,6 @@ func (s *PaymentCallbackService) resolveActivePaymentChannel(idOrCode string) (*
 	return &channels[0], nil
 }
 
-// ResolvePaymentChannel returns the immutable channel identity used by a
-// callback route. The caller may then pass the ID into shop confirmation.
-func (s *PaymentCallbackService) ResolvePaymentChannel(idOrCode string) (*models.PaymentChannel, error) {
-	return s.resolveActivePaymentChannel(idOrCode)
-}
-
 // ResolvePaymentCallbackChannels returns the provider configurations that may
 // verify a callback. Contract shop orders are resolved from their immutable
 // encrypted channel snapshot; historical orders retain the active-channel
