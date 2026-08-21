@@ -192,41 +192,6 @@ func (mrl *MultiLevelRateLimiter) logRateLimitAlert(key string, isUser bool) {
 		zap.Time("time", time.Now()))
 }
 
-// CleanupExpiredLimiters 清理过期的限流器
-func (mrl *MultiLevelRateLimiter) CleanupExpiredLimiters() {
-	mrl.mu.Lock()
-	defer mrl.mu.Unlock()
-
-	now := time.Now()
-	expiryTime := 10 * time.Minute // 10分钟未使用则清理
-
-	// 清理IP限流器
-	for key, info := range mrl.ipLimiters {
-		if now.Sub(info.LastUsed) > expiryTime {
-			delete(mrl.ipLimiters, key)
-		}
-	}
-
-	// 清理用户限流器
-	for key, info := range mrl.userLimiters {
-		if now.Sub(info.LastUsed) > expiryTime {
-			delete(mrl.userLimiters, key)
-		}
-	}
-}
-
-// StartCleanupTask 启动清理任务
-func (mrl *MultiLevelRateLimiter) StartCleanupTask() {
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-
-		for range ticker.C {
-			mrl.CleanupExpiredLimiters()
-		}
-	}()
-}
-
 // RateLimitMiddleware 限流中间件（基于IP地址，已废弃）
 // 建议使用 MultiLevelRateLimitMiddleware
 func RateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
@@ -327,63 +292,6 @@ func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), 
 
 		c.Next()
 	}
-}
-
-// UserRateLimitMiddleware 基于用户的限流中间件（已废弃）
-// 需要认证中间件支持
-// 建议使用 MultiLevelRateLimitMiddleware
-func UserRateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
-	limiter := NewRateLimiter(r, b)
-
-	return func(c *gin.Context) {
-		// 从上下文获取用户ID（需要认证中间件设置）
-		userID, exists := c.Get("user_id")
-		if !exists {
-			// 如果没有用户ID，使用IP限流
-			ip := c.ClientIP()
-			userID = fmt.Sprintf("ip:%s", ip)
-		}
-
-		key := fmt.Sprintf("user:%v", userID)
-
-		// 获取限流器
-		l := limiter.GetLimiter(key)
-
-		// 检查是否允许请求
-		if !l.Allow() {
-			c.JSON(http.StatusTooManyRequests, gin.H{
-				"error":   "请求过于频繁，请稍后再试",
-				"message": "Rate limit exceeded",
-			})
-			c.Abort()
-			return
-		}
-
-		c.Next()
-	}
-}
-
-// CleanupExpiredLimiters 清理过期的限流器（定期调用）
-func (rl *RateLimiter) CleanupExpiredLimiters() {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	// 简单实现：清空所有限流器
-	// 更好的实现是记录每个限流器的最后使用时间，定期清理
-	// 这里为了简单，每5分钟清空一次
-	rl.limiters = make(map[string]*rate.Limiter)
-}
-
-// StartCleanupTask 启动清理任务
-func (rl *RateLimiter) StartCleanupTask() {
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-
-		for range ticker.C {
-			rl.CleanupExpiredLimiters()
-		}
-	}()
 }
 
 // 预定义的限流器
