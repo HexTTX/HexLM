@@ -779,22 +779,6 @@ func (r *RateLimitManager) AllowByIP(ctx context.Context, ip string) (bool, erro
 	return r.ipLimiter.Allow(ctx, fmt.Sprintf("ip:%s", ip))
 }
 
-// AllowByUserID 基于用户ID限流
-func (r *RateLimitManager) AllowByUserID(ctx context.Context, userID string) (bool, error) {
-	if !r.config.Enabled || r.userLimiter == nil {
-		return true, nil
-	}
-	return r.userLimiter.Allow(ctx, fmt.Sprintf("user:%s", userID))
-}
-
-// AllowByAppID 基于应用ID限流
-func (r *RateLimitManager) AllowByAppID(ctx context.Context, appID string) (bool, error) {
-	if !r.config.Enabled || r.ipLimiter == nil {
-		return true, nil
-	}
-	return r.ipLimiter.Allow(ctx, fmt.Sprintf("app:%s", appID))
-}
-
 // customLimiters 存储自定义限流配置的限流器
 var customLimiters sync.Map
 var customLimitersCount int64
@@ -853,30 +837,6 @@ func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate t
 
 	limiter := value.(RateLimiter)
 	return limiter.Allow(ctx, ipKey)
-}
-
-// ResetIP 重置IP限流
-func (r *RateLimitManager) ResetIP(ctx context.Context, ip string) error {
-	if r.ipLimiter == nil {
-		return nil
-	}
-	return r.ipLimiter.Reset(ctx, fmt.Sprintf("ip:%s", ip))
-}
-
-// ResetUserID 重置用户ID限流
-func (r *RateLimitManager) ResetUserID(ctx context.Context, userID string) error {
-	if r.userLimiter == nil {
-		return nil
-	}
-	return r.userLimiter.Reset(ctx, fmt.Sprintf("user:%s", userID))
-}
-
-// ResetAppID 重置应用ID限流
-func (r *RateLimitManager) ResetAppID(ctx context.Context, appID string) error {
-	if r.ipLimiter == nil {
-		return nil
-	}
-	return r.ipLimiter.Reset(ctx, fmt.Sprintf("app:%s", appID))
 }
 
 // 全局限流管理器
