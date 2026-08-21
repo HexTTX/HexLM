@@ -59,19 +59,3 @@ func GetDefaultMappings() []int {
 		600, 601, 602, 603, 604, 605,
 	}
 }
-
-// BatchCreateMappings 批量创建映射
-func BatchCreateMappings(appID string, mappings map[int]int) []ErrorCodeMapping {
-	var result []ErrorCodeMapping
-	now := time.Now()
-	for original, mapped := range mappings {
-		result = append(result, ErrorCodeMapping{
-			AppID:        appID,
-			OriginalCode: original,
-			MappedCode:   mapped,
-			CreatedAt:    now,
-			UpdatedAt:    now,
-		})
-	}
-	return result
-}

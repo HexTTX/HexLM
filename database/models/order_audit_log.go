@@ -89,11 +89,6 @@ func CreateOrderAuditLog(db *gorm.DB, order *Order, action, detail string, opera
 	return db.Create(log).Error
 }
 
-// CreateOrderAuditLogDirect 直接创建审计日志
-func CreateOrderAuditLogDirect(db *gorm.DB, log *OrderAuditLog) error {
-	return db.Create(log).Error
-}
-
 // CreateOrderAuditLogWithStatusChange 创建带状态变更的审计日志
 func CreateOrderAuditLogWithStatusChange(db *gorm.DB, order *Order, action, detail, beforeStatus, afterStatus string, operatorID, operatorName, operatorType, source, ip string) error {
 	log := &OrderAuditLog{
