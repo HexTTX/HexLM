@@ -79,51 +79,82 @@ func manualFulfillOrderHandler(ctx context.Context, invocation ToolInvocation, r
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-
-	order, err := mcpManualFulfillOrderLookup(arguments.OrderID)
+	order, err := lookupManualFulfillOrder(arguments.OrderID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return toolErrorResult(ErrToolOrderNotFound), nil
-		}
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 查询手动履约订单失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolManualFulfillOrderUnavailable), nil
+		return toolErrorResult(err), nil
 	}
-	if !mcpManualFulfillOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
-		return toolErrorResult(ErrToolAppNotAuthorized), nil
-	}
-	if order.Status != models.OrderStatusPaid {
-		return toolErrorResult(ErrToolManualFulfillOrderConflict), nil
+	if err := validateManualFulfillOrder(invocation, order); err != nil {
+		return toolErrorResult(err), nil
 	}
 
 	if err := mcpManualFulfillOrder(ctx, order, arguments.AdminRemark); err != nil {
-		switch {
-		case errors.Is(err, services.ErrShopOrderFulfillmentRequired),
-			errors.Is(err, services.ErrShopFulfillmentStateInvalid),
-			errors.Is(err, services.ErrShopFulfillmentClaimLost),
-			errors.Is(err, services.ErrShopAppClaimBusy),
-			errors.Is(err, services.ErrShopCardFulfillmentNotFound):
-			return toolErrorResult(ErrToolManualFulfillOrderConflict), nil
-		default:
-			if kit.Logger != nil {
-				kit.Logger.Error("MCP 手动履约订单失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-			}
-			return toolErrorResult(ErrToolManualFulfillOrderUnavailable), nil
-		}
+		return toolErrorResult(mapManualFulfillOrderError(arguments.OrderID, err)), nil
 	}
 
-	updated, err := mcpManualFulfillOrderLookup(arguments.OrderID)
+	updated, err := reloadManualFulfillOrder(arguments.OrderID)
 	if err != nil {
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 读取手动履约结果失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolManualFulfillOrderUnavailable), nil
+		return toolErrorResult(err), nil
 	}
 	if updated.Status != models.OrderStatusDelivered || updated.DeliveredAt == nil {
 		return toolErrorResult(ErrToolManualFulfillOrderConflict), nil
 	}
+	result, err := marshalManualFulfillOrderResult(updated)
+	if err != nil {
+		return toolErrorResult(ErrToolManualFulfillOrderUnavailable), nil
+	}
+	return result, nil
+}
 
+func lookupManualFulfillOrder(orderID string) (*models.Order, error) {
+	order, err := mcpManualFulfillOrderLookup(orderID)
+	if err == nil {
+		return order, nil
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrToolOrderNotFound
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 查询手动履约订单失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return nil, ErrToolManualFulfillOrderUnavailable
+}
+
+func validateManualFulfillOrder(invocation ToolInvocation, order *models.Order) error {
+	if !mcpManualFulfillOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
+		return ErrToolAppNotAuthorized
+	}
+	if order.Status != models.OrderStatusPaid {
+		return ErrToolManualFulfillOrderConflict
+	}
+	return nil
+}
+
+func mapManualFulfillOrderError(orderID string, err error) error {
+	if errors.Is(err, services.ErrShopOrderFulfillmentRequired) ||
+		errors.Is(err, services.ErrShopFulfillmentStateInvalid) ||
+		errors.Is(err, services.ErrShopFulfillmentClaimLost) ||
+		errors.Is(err, services.ErrShopAppClaimBusy) ||
+		errors.Is(err, services.ErrShopCardFulfillmentNotFound) {
+		return ErrToolManualFulfillOrderConflict
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 手动履约订单失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return ErrToolManualFulfillOrderUnavailable
+}
+
+func reloadManualFulfillOrder(orderID string) (*models.Order, error) {
+	updated, err := mcpManualFulfillOrderLookup(orderID)
+	if err == nil {
+		return updated, nil
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 读取手动履约结果失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return nil, ErrToolManualFulfillOrderUnavailable
+}
+
+func marshalManualFulfillOrderResult(updated *models.Order) (*mcpgo.CallToolResult, error) {
 	payload, err := json.Marshal(mcpManualFulfillOrderResult{
 		Fulfilled:   true,
 		OrderID:     updated.OrderID,
@@ -132,30 +163,20 @@ func manualFulfillOrderHandler(ctx context.Context, invocation ToolInvocation, r
 		DeliveredAt: updated.DeliveredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 	})
 	if err != nil {
-		return toolErrorResult(ErrToolManualFulfillOrderUnavailable), nil
+		return nil, err
 	}
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
 func parseManualFulfillOrderArguments(request *mcpgo.CallToolRequest) (manualFulfillOrderArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "order_id", "confirm", "reason", "admin_remark") {
 		return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "order_id", "confirm", "reason", "admin_remark":
-		default:
-			return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
-		}
 	}
 	var arguments manualFulfillOrderArguments
 	if !decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) ||
 		!decodeRequiredMCPString(raw, "reason", &arguments.Reason) ||
-		!decodeOptionalMCPString(raw, "admin_remark", &arguments.AdminRemark) {
+		!decodeMCPOptionalString(raw, "admin_remark", &arguments.AdminRemark) {
 		return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
 	}
 	arguments.OrderID = strings.TrimSpace(arguments.OrderID)

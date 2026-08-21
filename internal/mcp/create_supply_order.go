@@ -107,33 +107,16 @@ func createSupplyOrderHandler(ctx context.Context, invocation ToolInvocation, re
 }
 
 func parseCreateSupplyOrderArguments(request *mcpgo.CallToolRequest) (createSupplyOrderArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "app_id", "product_id", "quantity", "remark") {
 		return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "product_id", "quantity", "remark":
-		default:
-			return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-		}
 	}
 	var arguments createSupplyOrderArguments
 	if !decodeRequiredMCPString(raw, "app_id", &arguments.AppID) ||
-		!decodeRequiredMCPString(raw, "product_id", &arguments.ProductID) {
+		!decodeRequiredMCPString(raw, "product_id", &arguments.ProductID) ||
+		!decodeRequiredMCPInt(raw, "quantity", &arguments.Quantity) ||
+		!decodeMCPOptionalString(raw, "remark", &arguments.Remark) {
 		return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-	}
-	quantityRaw, ok := raw["quantity"]
-	if !ok || isJSONNull(quantityRaw) || json.Unmarshal(quantityRaw, &arguments.Quantity) != nil {
-		return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-	}
-	if remarkRaw, ok := raw["remark"]; ok {
-		if isJSONNull(remarkRaw) || json.Unmarshal(remarkRaw, &arguments.Remark) != nil {
-			return createSupplyOrderArguments{}, ErrToolCreateSupplyOrderInvalidArguments
-		}
 	}
 	arguments.AppID = strings.TrimSpace(arguments.AppID)
 	arguments.ProductID = strings.TrimSpace(arguments.ProductID)

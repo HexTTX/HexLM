@@ -80,40 +80,60 @@ func updateUserHandler(_ context.Context, invocation ToolInvocation, request *mc
 }
 
 func parseUpdateUserArguments(request *mcpgo.CallToolRequest) (string, map[string]interface{}, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "user_id", "email", "vip_level", "balance_time", "balance_points", "unbind_quota", "status") {
 		return "", nil, ErrToolUpdateUserInvalidArguments
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	userID, err := parseUpdateUserID(raw)
+	if err != nil {
+		return "", nil, err
+	}
+	updates := make(map[string]interface{})
+	if err := parseUpdateUserEmail(raw, updates); err != nil {
+		return "", nil, err
+	}
+	if err := parseUpdateUserNumericFields(raw, updates); err != nil {
+		return "", nil, err
+	}
+	if err := parseUpdateUserStatus(raw, updates); err != nil {
+		return "", nil, err
+	}
+	if len(updates) == 0 {
 		return "", nil, ErrToolUpdateUserInvalidArguments
 	}
-	for key := range raw {
-		switch key {
-		case "user_id", "email", "vip_level", "balance_time", "balance_points", "unbind_quota", "status":
-		default:
-			return "", nil, ErrToolUpdateUserInvalidArguments
-		}
-	}
+	return userID, updates, nil
+}
+
+func parseUpdateUserID(raw map[string]json.RawMessage) (string, error) {
 	var userID string
 	if !decodeRequiredMCPString(raw, "user_id", &userID) {
-		return "", nil, ErrToolUpdateUserInvalidArguments
+		return "", ErrToolUpdateUserInvalidArguments
 	}
 	userID = strings.TrimSpace(userID)
 	if userID == "" || len(userID) > 36 {
-		return "", nil, ErrToolUpdateUserInvalidArguments
+		return "", ErrToolUpdateUserInvalidArguments
 	}
-	updates := make(map[string]interface{})
+	return userID, nil
+}
+
+func parseUpdateUserEmail(raw map[string]json.RawMessage, updates map[string]interface{}) error {
+	value, ok := raw["email"]
+	if !ok {
+		return nil
+	}
 	var email string
-	if value, ok := raw["email"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &email) != nil {
-			return "", nil, ErrToolUpdateUserInvalidArguments
-		}
-		email = strings.TrimSpace(email)
-		if err := services.ValidateLicenseUserEmail(email); err != nil {
-			return "", nil, ErrToolUpdateUserInvalidArguments
-		}
-		updates["email"] = email
+	if isJSONNull(value) || json.Unmarshal(value, &email) != nil {
+		return ErrToolUpdateUserInvalidArguments
 	}
+	email = strings.TrimSpace(email)
+	if err := services.ValidateLicenseUserEmail(email); err != nil {
+		return ErrToolUpdateUserInvalidArguments
+	}
+	updates["email"] = email
+	return nil
+}
+
+func parseUpdateUserNumericFields(raw map[string]json.RawMessage, updates map[string]interface{}) error {
 	for _, field := range []string{"vip_level", "balance_time", "balance_points", "unbind_quota"} {
 		value, ok := raw[field]
 		if !ok || isJSONNull(value) {
@@ -121,25 +141,28 @@ func parseUpdateUserArguments(request *mcpgo.CallToolRequest) (string, map[strin
 		}
 		var number int
 		if json.Unmarshal(value, &number) != nil || number < 0 {
-			return "", nil, ErrToolUpdateUserInvalidArguments
+			return ErrToolUpdateUserInvalidArguments
 		}
 		updates[field] = number
 	}
-	if value, ok := raw["status"]; ok {
-		var status string
-		if isJSONNull(value) || json.Unmarshal(value, &status) != nil {
-			return "", nil, ErrToolUpdateUserInvalidArguments
-		}
-		status = strings.TrimSpace(status)
-		switch status {
-		case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen:
-			updates["status"] = status
-		default:
-			return "", nil, ErrToolUpdateUserInvalidArguments
-		}
+	return nil
+}
+
+func parseUpdateUserStatus(raw map[string]json.RawMessage, updates map[string]interface{}) error {
+	value, ok := raw["status"]
+	if !ok {
+		return nil
 	}
-	if len(updates) == 0 {
-		return "", nil, ErrToolUpdateUserInvalidArguments
+	var status string
+	if isJSONNull(value) || json.Unmarshal(value, &status) != nil {
+		return ErrToolUpdateUserInvalidArguments
 	}
-	return userID, updates, nil
+	status = strings.TrimSpace(status)
+	switch status {
+	case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen:
+		updates["status"] = status
+		return nil
+	default:
+		return ErrToolUpdateUserInvalidArguments
+	}
 }

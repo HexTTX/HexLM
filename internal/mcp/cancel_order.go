@@ -74,45 +74,78 @@ func cancelOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-
-	order, err := mcpCancelOrderLookup(arguments.OrderID)
+	order, err := lookupCancelOrder(arguments.OrderID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return toolErrorResult(ErrToolOrderNotFound), nil
-		}
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 查询取消订单失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+		return toolErrorResult(err), nil
 	}
-	if !mcpCancelOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
-		return toolErrorResult(ErrToolAppNotAuthorized), nil
-	}
-	if order.Status != models.OrderStatusPending {
-		return toolErrorResult(ErrToolCancelOrderConflict), nil
+	if err := validateCancelOrder(invocation, order); err != nil {
+		return toolErrorResult(err), nil
 	}
 
 	if err := mcpCancelOrder(arguments.OrderID, arguments.Reason); err != nil {
-		if errors.Is(err, services.ErrShopOrderStateManaged) {
-			return toolErrorResult(ErrToolCancelOrderConflict), nil
-		}
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 取消订单失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+		return toolErrorResult(mapCancelOrderError(arguments.OrderID, err)), nil
 	}
 
-	updated, err := mcpCancelOrderLookup(arguments.OrderID)
+	updated, err := reloadCancelOrder(arguments.OrderID)
 	if err != nil {
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 读取取消订单结果失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+		return toolErrorResult(err), nil
 	}
 	if updated.Status != models.OrderStatusCancelled || updated.CancelledAt == nil {
 		return toolErrorResult(ErrToolCancelOrderConflict), nil
 	}
+	result, err := marshalCancelOrderResult(updated)
+	if err != nil {
+		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+	}
+	return result, nil
+}
 
+func lookupCancelOrder(orderID string) (*models.Order, error) {
+	order, err := mcpCancelOrderLookup(orderID)
+	if err == nil {
+		return order, nil
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrToolOrderNotFound
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 查询取消订单失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return nil, ErrToolCancelOrderUnavailable
+}
+
+func validateCancelOrder(invocation ToolInvocation, order *models.Order) error {
+	if !mcpCancelOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
+		return ErrToolAppNotAuthorized
+	}
+	if order.Status != models.OrderStatusPending {
+		return ErrToolCancelOrderConflict
+	}
+	return nil
+}
+
+func mapCancelOrderError(orderID string, err error) error {
+	if errors.Is(err, services.ErrShopOrderStateManaged) {
+		return ErrToolCancelOrderConflict
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 取消订单失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return ErrToolCancelOrderUnavailable
+}
+
+func reloadCancelOrder(orderID string) (*models.Order, error) {
+	updated, err := mcpCancelOrderLookup(orderID)
+	if err == nil {
+		return updated, nil
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 读取取消订单结果失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return nil, ErrToolCancelOrderUnavailable
+}
+
+func marshalCancelOrderResult(updated *models.Order) (*mcpgo.CallToolResult, error) {
 	payload, err := json.Marshal(mcpCancelOrderResult{
 		Cancelled:   true,
 		OrderID:     updated.OrderID,
@@ -121,25 +154,15 @@ func cancelOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 		CancelledAt: updated.CancelledAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 	})
 	if err != nil {
-		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+		return nil, err
 	}
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
 func parseCancelOrderArguments(request *mcpgo.CallToolRequest) (cancelOrderArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "order_id", "confirm", "reason") {
 		return cancelOrderArguments{}, ErrToolCancelOrderInvalidArguments
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return cancelOrderArguments{}, ErrToolCancelOrderInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "order_id", "confirm", "reason":
-		default:
-			return cancelOrderArguments{}, ErrToolCancelOrderInvalidArguments
-		}
 	}
 	var arguments cancelOrderArguments
 	if !decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) ||

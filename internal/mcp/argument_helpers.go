@@ -49,3 +49,24 @@ func decodeMCPOptionalInt(raw map[string]json.RawMessage, key string, target *in
 	}
 	return !isJSONNull(value) && json.Unmarshal(value, target) == nil
 }
+
+func decodeMCPOptionalBool(raw map[string]json.RawMessage, key string, target *bool) bool {
+	value, ok := raw[key]
+	if !ok {
+		return true
+	}
+	return !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}
+
+func decodeRequiredMCPInt(raw map[string]json.RawMessage, key string, target *int) bool {
+	value, ok := raw[key]
+	return ok && !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}
+
+func decodeMCPOptionalInt64(raw map[string]json.RawMessage, key string, target *int64) bool {
+	value, ok := raw[key]
+	if !ok {
+		return true
+	}
+	return !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}

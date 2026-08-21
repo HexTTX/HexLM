@@ -86,15 +86,9 @@ func refundOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	order, err := mcpRefundOrderLookup(arguments.OrderID)
+	order, err := lookupRefundOrder(arguments.OrderID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return toolErrorResult(ErrToolOrderNotFound), nil
-		}
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 查询退款订单失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolRefundOrderUnavailable), nil
+		return toolErrorResult(err), nil
 	}
 	if !mcpRefundOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
 		return toolErrorResult(ErrToolAppNotAuthorized), nil
@@ -102,26 +96,52 @@ func refundOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 
 	refund, err := mcpRefundOrderRequest(arguments.OrderID, arguments.Currency, arguments.AmountMinor, arguments.Reason, invocation.Principal.UserID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return toolErrorResult(ErrToolOrderNotFound), nil
-		}
-		if errors.Is(err, services.ErrRefundNotAllowed) ||
-			errors.Is(err, services.ErrRefundNotEligible) ||
-			errors.Is(err, services.ErrRefundAmountInvalid) ||
-			errors.Is(err, services.ErrShopOrderStateManaged) ||
-			errors.Is(err, services.ErrShopRefundCardConsumed) ||
-			errors.Is(err, services.ErrShopRefundBusy) ||
-			errors.Is(err, services.ErrShopRefundEvidence) ||
-			errors.Is(err, services.ErrRefundAlreadyExists) ||
-			errors.Is(err, services.ErrOrderStatusChanged) {
-			return toolErrorResult(ErrToolRefundOrderConflict), nil
-		}
-		if kit.Logger != nil {
-			kit.Logger.Error("MCP 提交退款申请失败", zap.String("order_id", arguments.OrderID), zap.Error(err))
-		}
-		return toolErrorResult(ErrToolRefundOrderUnavailable), nil
+		return toolErrorResult(mapRefundOrderRequestError(arguments.OrderID, err)), nil
 	}
 
+	result, err := marshalRefundOrderResult(refund)
+	if err != nil {
+		return toolErrorResult(ErrToolRefundOrderUnavailable), nil
+	}
+	return result, nil
+}
+
+func lookupRefundOrder(orderID string) (*models.Order, error) {
+	order, err := mcpRefundOrderLookup(orderID)
+	if err == nil {
+		return order, nil
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrToolOrderNotFound
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 查询退款订单失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return nil, ErrToolRefundOrderUnavailable
+}
+
+func mapRefundOrderRequestError(orderID string, err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrToolOrderNotFound
+	}
+	if errors.Is(err, services.ErrRefundNotAllowed) ||
+		errors.Is(err, services.ErrRefundNotEligible) ||
+		errors.Is(err, services.ErrRefundAmountInvalid) ||
+		errors.Is(err, services.ErrShopOrderStateManaged) ||
+		errors.Is(err, services.ErrShopRefundCardConsumed) ||
+		errors.Is(err, services.ErrShopRefundBusy) ||
+		errors.Is(err, services.ErrShopRefundEvidence) ||
+		errors.Is(err, services.ErrRefundAlreadyExists) ||
+		errors.Is(err, services.ErrOrderStatusChanged) {
+		return ErrToolRefundOrderConflict
+	}
+	if kit.Logger != nil {
+		kit.Logger.Error("MCP 提交退款申请失败", zap.String("order_id", orderID), zap.Error(err))
+	}
+	return ErrToolRefundOrderUnavailable
+}
+
+func marshalRefundOrderResult(refund *models.Refund) (*mcpgo.CallToolResult, error) {
 	payload, err := json.Marshal(mcpRefundOrderResult{
 		RefundID:          refund.RefundID,
 		OrderID:           refund.OrderID,
@@ -133,32 +153,22 @@ func refundOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 		NextRetryAt:       refund.NextRetryAt,
 	})
 	if err != nil {
-		return toolErrorResult(ErrToolRefundOrderUnavailable), nil
+		return nil, err
 	}
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
 func parseRefundOrderArguments(request *mcpgo.CallToolRequest) (refundOrderArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "order_id", "amount_minor", "currency", "confirm", "reason") {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "order_id", "amount_minor", "currency", "confirm", "reason":
-		default:
-			return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
-		}
 	}
 	var arguments refundOrderArguments
 	if !decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) || !decodeRequiredMCPString(raw, "reason", &arguments.Reason) ||
-		!decodeOptionalMCPString(raw, "currency", &arguments.Currency) {
+		!decodeMCPOptionalString(raw, "currency", &arguments.Currency) {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
 	}
-	if amountRaw, ok := raw["amount_minor"]; ok && (isJSONNull(amountRaw) || json.Unmarshal(amountRaw, &arguments.AmountMinor) != nil) {
+	if !decodeMCPOptionalInt64(raw, "amount_minor", &arguments.AmountMinor) {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
 	}
 	arguments.OrderID = strings.TrimSpace(arguments.OrderID)

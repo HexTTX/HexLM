@@ -321,49 +321,17 @@ func adminCardStats(invocation ToolInvocation, appID string) (mcpCardStatsResult
 
 func parseListCardsArguments(request *mcpgo.CallToolRequest) (listCardsArguments, error) {
 	arguments := listCardsArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "app_id", "status", "type", "batch_no", "page", "page_size") {
 		return listCardsArguments{}, ErrToolListCardsInvalidArguments
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	if !decodeRequiredMCPString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "type", &arguments.Type) ||
+		!decodeMCPOptionalString(raw, "batch_no", &arguments.BatchNo) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
 		return listCardsArguments{}, ErrToolListCardsInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "status", "type", "batch_no", "page", "page_size":
-		default:
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
-	}
-
-	if value, ok := raw["app_id"]; !ok || isJSONNull(value) || json.Unmarshal(value, &arguments.AppID) != nil {
-		return listCardsArguments{}, ErrToolListCardsInvalidArguments
-	}
-	if value, ok := raw["status"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Status) != nil {
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
-	}
-	if value, ok := raw["type"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Type) != nil {
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
-	}
-	if value, ok := raw["batch_no"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.BatchNo) != nil {
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
-	}
-	if value, ok := raw["page"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Page) != nil {
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
-	}
-	if value, ok := raw["page_size"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.PageSize) != nil {
-			return listCardsArguments{}, ErrToolListCardsInvalidArguments
-		}
 	}
 
 	arguments.AppID = strings.TrimSpace(arguments.AppID)
@@ -383,32 +351,14 @@ func parseListCardsArguments(request *mcpgo.CallToolRequest) (listCardsArguments
 }
 
 func parseQueryCardArguments(request *mcpgo.CallToolRequest) (queryCardArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil || !hasOnlyMCPArguments(raw, "app_id", "card_id", "reveal") {
 		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "card_id", "reveal":
-		default:
-			return queryCardArguments{}, ErrToolQueryCardInvalidArguments
-		}
-	}
-	appIDRaw, hasAppID := raw["app_id"]
-	cardIDRaw, hasCardID := raw["card_id"]
-	if !hasAppID || !hasCardID || isJSONNull(appIDRaw) || isJSONNull(cardIDRaw) {
-		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
-	}
-
 	var arguments queryCardArguments
-	if json.Unmarshal(appIDRaw, &arguments.AppID) != nil || json.Unmarshal(cardIDRaw, &arguments.CardID) != nil {
-		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
-	}
-	if revealRaw, ok := raw["reveal"]; ok && (isJSONNull(revealRaw) || json.Unmarshal(revealRaw, &arguments.Reveal) != nil) {
+	if !decodeRequiredMCPString(raw, "app_id", &arguments.AppID) ||
+		!decodeRequiredMCPString(raw, "card_id", &arguments.CardID) ||
+		!decodeMCPOptionalBool(raw, "reveal", &arguments.Reveal) {
 		return queryCardArguments{}, ErrToolQueryCardInvalidArguments
 	}
 	arguments.AppID = strings.TrimSpace(arguments.AppID)
