@@ -9,21 +9,6 @@ import (
 	"time"
 )
 
-// PresetSecurityQuestion 预设密保问题
-type PresetSecurityQuestion struct {
-	QuestionID int       `gorm:"primaryKey;column:question_id" json:"question_id"`
-	Question   string    `gorm:"type:text;not null;column:question" json:"question"`
-	Category   string    `gorm:"size:50;column:category" json:"category"`
-	Status     string    `gorm:"size:20;default:'active';column:status" json:"status"`
-	SortOrder  int       `gorm:"default:0;column:sort_order" json:"sort_order"`
-	CreatedAt  time.Time `gorm:"column:created_at" json:"created_at"`
-}
-
-// TableName 指定表名
-func (PresetSecurityQuestion) TableName() string {
-	return "preset_security_questions"
-}
-
 // UserSecurityQuestion 用户密保问题
 type UserSecurityQuestion struct {
 	ID     string `gorm:"primaryKey;type:varchar(36);column:id" json:"id"`
@@ -111,18 +96,4 @@ const (
 	SecurityQuestionActionSet    = "set"
 	SecurityQuestionActionVerify = "verify"
 	SecurityQuestionActionReset  = "reset"
-)
-
-// PresetSecurityQuestionCategory 预设问题分类
-const (
-	PresetQuestionCategoryPersonal = "personal"
-	PresetQuestionCategoryFamily   = "family"
-	PresetQuestionCategoryWork     = "work"
-	PresetQuestionCategoryOther    = "other"
-)
-
-// PresetSecurityQuestionStatus 预设问题状态
-const (
-	PresetQuestionStatusActive   = "active"
-	PresetQuestionStatusDisabled = "disabled"
 )

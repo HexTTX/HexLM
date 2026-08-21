@@ -72,16 +72,6 @@ export interface Session {
     client_version?: string;
 }
 
-// 预设密保问题
-export interface PresetSecurityQuestion {
-    question_id: number;
-    question: string;
-    category: string;
-    status: string;
-    sort_order: number;
-    created_at: string;
-}
-
 // 用户密保问题
 export interface UserSecurityQuestion {
     id: string;  // UUID
