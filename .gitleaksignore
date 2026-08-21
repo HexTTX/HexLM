@@ -34,3 +34,9 @@ ad84643d2de0a05a2f669fd28fb1f4fa9f46a301:internal/kit/jwt_test.go:generic-api-ke
 33b1822e77cdb39f6be5f595e8b45b03f7056fe3:internal/services/client_auth_service_test.go:generic-api-key:1760
 # Synthetic buyer key used only by the shop-service test fixture.
 80879aff05116aee9ee71d960fc6dd1657a33ee5:internal/services/shop_service_test.go:generic-api-key:227
+# Synthetic MCP token values used only by the admin-account service tests.
+c053106bd1acc3da95e1895b57e62f56d2a4bd61:internal/services/admin_account_service_test.go:generic-api-key:452
+c053106bd1acc3da95e1895b57e62f56d2a4bd61:internal/services/admin_account_service_test.go:generic-api-key:462
+# Runtime-injected Sonar token reference; no credential is committed.
+742e2cbc4bf0c22b99241086c1a6e1e4868d4f26:.gitea/workflows/sonarqube.yml:curl-auth-user:246
+742e2cbc4bf0c22b99241086c1a6e1e4868d4f26:.gitea/workflows/sonarqube.yml:curl-auth-user:253
