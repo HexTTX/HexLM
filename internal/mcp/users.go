@@ -270,46 +270,23 @@ func applyMCPUserEffectiveStatus(user *models.LicenseUser) (*models.LicenseUser,
 
 func parseListUsersArguments(request *mcpgo.CallToolRequest) (listUsersArguments, error) {
 	arguments := listUsersArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return arguments, nil
-	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil {
 		return listUsersArguments{}, ErrToolListUsersInvalidArguments
 	}
-	for key := range raw {
-		switch key {
-		case "app_id", "status", "keyword", "page", "page_size":
-		default:
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
+	if raw == nil {
+		return arguments, nil
+	}
+	if !hasOnlyMCPArguments(raw, "app_id", "status", "keyword", "page", "page_size") {
+		return listUsersArguments{}, ErrToolListUsersInvalidArguments
 	}
 
-	if appID, ok := raw["app_id"]; ok {
-		if isJSONNull(appID) || json.Unmarshal(appID, &arguments.AppID) != nil {
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
-	}
-	if status, ok := raw["status"]; ok {
-		if isJSONNull(status) || json.Unmarshal(status, &arguments.Status) != nil {
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
-	}
-	if keyword, ok := raw["keyword"]; ok {
-		if isJSONNull(keyword) || json.Unmarshal(keyword, &arguments.Keyword) != nil {
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
-	}
-	if page, ok := raw["page"]; ok {
-		if isJSONNull(page) || json.Unmarshal(page, &arguments.Page) != nil {
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
-	}
-	if pageSize, ok := raw["page_size"]; ok {
-		if isJSONNull(pageSize) || json.Unmarshal(pageSize, &arguments.PageSize) != nil {
-			return listUsersArguments{}, ErrToolListUsersInvalidArguments
-		}
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
+		return listUsersArguments{}, ErrToolListUsersInvalidArguments
 	}
 
 	arguments.AppID = strings.TrimSpace(arguments.AppID)

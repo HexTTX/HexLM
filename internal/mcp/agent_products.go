@@ -68,18 +68,12 @@ func listProductsHandler(_ context.Context, invocation ToolInvocation, request *
 }
 
 func parseListProductsArguments(request *mcpgo.CallToolRequest) (listProductsArguments, error) {
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil || raw == nil {
 		return listProductsArguments{}, ErrToolListProductsInvalidArguments
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	if !hasOnlyMCPArguments(raw, "app_id", "keyword") {
 		return listProductsArguments{}, ErrToolListProductsInvalidArguments
-	}
-	for key := range raw {
-		if key != "app_id" && key != "keyword" {
-			return listProductsArguments{}, ErrToolListProductsInvalidArguments
-		}
 	}
 
 	appIDRaw, ok := raw["app_id"]
@@ -87,13 +81,9 @@ func parseListProductsArguments(request *mcpgo.CallToolRequest) (listProductsArg
 		return listProductsArguments{}, ErrToolListProductsInvalidArguments
 	}
 	var arguments listProductsArguments
-	if err := json.Unmarshal(appIDRaw, &arguments.AppID); err != nil {
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) {
 		return listProductsArguments{}, ErrToolListProductsInvalidArguments
-	}
-	if keywordRaw, ok := raw["keyword"]; ok {
-		if isJSONNull(keywordRaw) || json.Unmarshal(keywordRaw, &arguments.Keyword) != nil {
-			return listProductsArguments{}, ErrToolListProductsInvalidArguments
-		}
 	}
 
 	arguments.AppID = strings.TrimSpace(arguments.AppID)

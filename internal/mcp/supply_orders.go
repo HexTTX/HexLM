@@ -145,51 +145,24 @@ func listAdminSupplyOrders(invocation ToolInvocation, arguments listSupplyOrders
 
 func parseListSupplyOrdersArguments(request *mcpgo.CallToolRequest) (listSupplyOrdersArguments, error) {
 	arguments := listSupplyOrdersArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return arguments, nil
-	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil {
 		return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
 	}
-	for key := range raw {
-		switch key {
-		case "app_id", "agent_id", "status", "keyword", "page", "page_size":
-		default:
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
+	if raw == nil {
+		return arguments, nil
+	}
+	if !hasOnlyMCPArguments(raw, "app_id", "agent_id", "status", "keyword", "page", "page_size") {
+		return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
 	}
 
-	if value, ok := raw["app_id"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.AppID) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
-	}
-	if value, ok := raw["agent_id"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.AgentID) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
-	}
-	if value, ok := raw["status"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Status) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
-	}
-	if value, ok := raw["keyword"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Keyword) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
-	}
-	if value, ok := raw["page"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.Page) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
-	}
-	if value, ok := raw["page_size"]; ok {
-		if isJSONNull(value) || json.Unmarshal(value, &arguments.PageSize) != nil {
-			return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
-		}
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "agent_id", &arguments.AgentID) ||
+		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
+		return listSupplyOrdersArguments{}, ErrToolListSupplyOrdersInvalidArguments
 	}
 
 	arguments.AppID = strings.TrimSpace(arguments.AppID)

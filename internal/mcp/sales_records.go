@@ -80,42 +80,25 @@ func salesRecordsHandler(_ context.Context, invocation ToolInvocation, request *
 
 func parseSalesRecordsArguments(request *mcpgo.CallToolRequest) (salesRecordsArguments, error) {
 	arguments := salesRecordsArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return arguments, nil
-	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil {
 		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
-	for key := range raw {
-		switch key {
-		case "app_id", "status", "keyword", "start_date", "end_date", "page", "page_size":
-		default:
-			return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-		}
+	if raw == nil {
+		return arguments, nil
+	}
+	if !hasOnlyMCPArguments(raw, "app_id", "status", "keyword", "start_date", "end_date", "page", "page_size") {
+		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
 
 	var startDate, endDate string
-	if value, ok := raw["app_id"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.AppID) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["status"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Status) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["keyword"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Keyword) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["start_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &startDate) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["end_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &endDate) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["page"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Page) != nil) {
-		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-	}
-	if value, ok := raw["page_size"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.PageSize) != nil) {
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
+		!decodeMCPOptionalString(raw, "start_date", &startDate) ||
+		!decodeMCPOptionalString(raw, "end_date", &endDate) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
 		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
 
@@ -124,6 +107,7 @@ func parseSalesRecordsArguments(request *mcpgo.CallToolRequest) (salesRecordsArg
 	arguments.Keyword = strings.TrimSpace(arguments.Keyword)
 	startDate = strings.TrimSpace(startDate)
 	endDate = strings.TrimSpace(endDate)
+	var ok bool
 	if utf8.RuneCountInString(arguments.AppID) > 36 ||
 		utf8.RuneCountInString(arguments.Keyword) > maxMCPProductKeywordRunes ||
 		arguments.Page < 1 || arguments.Page > maxMCPListUsersPage ||
@@ -132,22 +116,32 @@ func parseSalesRecordsArguments(request *mcpgo.CallToolRequest) (salesRecordsArg
 		!isMCPDate(startDate) || !isMCPDate(endDate) {
 		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
-	if arguments.Status == "all" {
-		arguments.Status = ""
+	arguments.Status = normalizeMCPAllStatus(arguments.Status)
+	arguments.StartDate, ok = parseOptionalMCPDate(startDate)
+	if !ok {
+		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
-	if startDate != "" {
-		start, err := time.Parse("2006-01-02", startDate)
-		if err != nil {
-			return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-		}
-		arguments.StartDate = &start
-	}
-	if endDate != "" {
-		end, err := time.Parse("2006-01-02", endDate)
-		if err != nil {
-			return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
-		}
-		arguments.EndDate = &end
+	arguments.EndDate, ok = parseOptionalMCPDate(endDate)
+	if !ok {
+		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
 	return arguments, nil
+}
+
+func normalizeMCPAllStatus(status string) string {
+	if status == "all" {
+		return ""
+	}
+	return status
+}
+
+func parseOptionalMCPDate(value string) (*time.Time, bool) {
+	if value == "" {
+		return nil, true
+	}
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return nil, false
+	}
+	return &parsed, true
 }

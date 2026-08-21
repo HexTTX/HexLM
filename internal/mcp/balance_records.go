@@ -163,44 +163,25 @@ func listAdminBalanceRecords(invocation ToolInvocation, arguments balanceRecords
 
 func parseBalanceRecordsArguments(request *mcpgo.CallToolRequest) (balanceRecordsArguments, error) {
 	arguments := balanceRecordsArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil {
+		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
+	}
+	if raw == nil {
 		return arguments, nil
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	if !hasOnlyMCPArguments(raw, "app_id", "license_user_id", "type", "keyword", "start_date", "end_date", "page", "page_size") {
 		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "license_user_id", "type", "keyword", "start_date", "end_date", "page", "page_size":
-		default:
-			return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-		}
 	}
 
-	if value, ok := raw["app_id"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.AppID) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["license_user_id"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.LicenseUserID) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["type"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Type) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["keyword"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Keyword) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["start_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.StartDate) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["end_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.EndDate) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["page"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Page) != nil) {
-		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
-	}
-	if value, ok := raw["page_size"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.PageSize) != nil) {
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "license_user_id", &arguments.LicenseUserID) ||
+		!decodeMCPOptionalString(raw, "type", &arguments.Type) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
+		!decodeMCPOptionalString(raw, "start_date", &arguments.StartDate) ||
+		!decodeMCPOptionalString(raw, "end_date", &arguments.EndDate) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
 		return balanceRecordsArguments{}, ErrToolBalanceRecordsInvalidArguments
 	}
 

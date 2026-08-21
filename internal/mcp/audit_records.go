@@ -152,44 +152,25 @@ func listAdminAuditRecords(invocation ToolInvocation, arguments auditRecordsArgu
 
 func parseAuditRecordsArguments(request *mcpgo.CallToolRequest) (auditRecordsArguments, error) {
 	arguments := auditRecordsArguments{Page: 1, PageSize: defaultMCPListUsersPageSize}
-	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+	raw, err := parseMCPRawArguments(request)
+	if err != nil {
+		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
+	}
+	if raw == nil {
 		return arguments, nil
 	}
-
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+	if !hasOnlyMCPArguments(raw, "app_id", "agent_id", "status", "keyword", "start_date", "end_date", "page", "page_size") {
 		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	for key := range raw {
-		switch key {
-		case "app_id", "agent_id", "status", "keyword", "start_date", "end_date", "page", "page_size":
-		default:
-			return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-		}
 	}
 
-	if value, ok := raw["app_id"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.AppID) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["agent_id"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.AgentID) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["status"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Status) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["keyword"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Keyword) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["start_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.StartDate) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["end_date"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.EndDate) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["page"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.Page) != nil) {
-		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
-	}
-	if value, ok := raw["page_size"]; ok && (isJSONNull(value) || json.Unmarshal(value, &arguments.PageSize) != nil) {
+	if !decodeMCPOptionalString(raw, "app_id", &arguments.AppID) ||
+		!decodeMCPOptionalString(raw, "agent_id", &arguments.AgentID) ||
+		!decodeMCPOptionalString(raw, "status", &arguments.Status) ||
+		!decodeMCPOptionalString(raw, "keyword", &arguments.Keyword) ||
+		!decodeMCPOptionalString(raw, "start_date", &arguments.StartDate) ||
+		!decodeMCPOptionalString(raw, "end_date", &arguments.EndDate) ||
+		!decodeMCPOptionalInt(raw, "page", &arguments.Page) ||
+		!decodeMCPOptionalInt(raw, "page_size", &arguments.PageSize) {
 		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
 	}
 

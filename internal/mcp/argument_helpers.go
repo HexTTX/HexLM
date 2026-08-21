@@ -1,0 +1,51 @@
+package mcp
+
+import (
+	"encoding/json"
+	"errors"
+
+	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+var errMCPInvalidRawArguments = errors.New("invalid MCP tool arguments")
+
+func parseMCPRawArguments(request *mcpgo.CallToolRequest) (map[string]json.RawMessage, error) {
+	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
+		return nil, nil
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
+		return nil, errMCPInvalidRawArguments
+	}
+	return raw, nil
+}
+
+func hasOnlyMCPArguments(raw map[string]json.RawMessage, allowed ...string) bool {
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, key := range allowed {
+		allowedSet[key] = struct{}{}
+	}
+	for key := range raw {
+		if _, ok := allowedSet[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func decodeMCPOptionalString(raw map[string]json.RawMessage, key string, target *string) bool {
+	value, ok := raw[key]
+	if !ok {
+		return true
+	}
+	return !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}
+
+func decodeMCPOptionalInt(raw map[string]json.RawMessage, key string, target *int) bool {
+	value, ok := raw[key]
+	if !ok {
+		return true
+	}
+	return !isJSONNull(value) && json.Unmarshal(value, target) == nil
+}
