@@ -25,12 +25,9 @@ import (
 	"hexlm/internal/kit/alert"
 	"hexlm/internal/services"
 
-	"github.com/cloudflare/circl/kem"
-	"github.com/cloudflare/circl/kem/schemes"
 	"github.com/gin-gonic/gin"
 	"github.com/zeebo/blake3"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/curve25519"
 )
 
@@ -52,16 +49,8 @@ const (
 	AESKeySize   = 16 // 128位
 	AESNonceSize = 12
 
-	// XChaCha20-Poly1305 参数
-	XChaChaKeySize   = 32
-	XChaChaNonceSize = 24
-
 	// Ed25519 签名大小
 	Ed25519SignatureSize = 64
-
-	// Kyber768 参数
-	Kyber768EncapsulatedKeySize = 768
-	Kyber768SharedSecretSize    = 32
 )
 
 // ========== Nonce 缓存（防重放攻击）==========
@@ -285,18 +274,6 @@ func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int
 
 // ========== 密钥派生函数 ==========
 
-// deriveKey 使用 Blake3 从 secretKey 派生指定长度的密钥
-func deriveKey(secretKey string, context string, keyLen int) []byte {
-	// 使用 Blake3 的 DeriveKey 功能
-	hasher := blake3.NewDeriveKey(context)
-	// blake3 Hasher.Write is documented to never return an error.
-	_, _ = hasher.Write([]byte(secretKey))
-	key := make([]byte, keyLen)
-	// blake3 Digest.Read always fills the provided buffer and never returns an error.
-	_, _ = hasher.Digest().Read(key)
-	return key
-}
-
 // deriveKeyFromBytes 使用 Blake3 从原始字节派生指定长度的密钥
 // 与 Python 客户端 blake3.blake3(data, derive_key_context=context).digest(length=keyLen) 一致
 func deriveKeyFromBytes(secretKey []byte, context string, keyLen int) []byte {
@@ -507,8 +484,6 @@ func StaticDecrypt(data []byte, serverX25519PrivateKey, appID, timestamp string)
 // 新设计：非对称密钥协商 + 对称加密 + 非对称签名
 // 请求格式：[64字节Ed25519签名][32字节临时X25519公钥][12字节nonce][加密数据]
 
-// EfficientEncrypt 高效模式加密（服务端响应用）
-// 服务端使用临时密钥与客户端临时公钥协商共享密钥（真正的 PFS）
 // DynamicEncrypt 动态模式加密（服务端响应用）
 // 每次响应生成新的临时密钥对，实现前向保密
 // 返回: serverEphemeralPub(32字节) + nonce(12字节) + ciphertext
@@ -609,13 +584,6 @@ func DynamicEncryptReuse(plaintext []byte, sharedSecret []byte, appID, timestamp
 	return result, nil
 }
 
-// EfficientEncrypt 保持向后兼容，内部调用 DynamicEncrypt
-// 已废弃：请使用 DynamicEncrypt 实现真正的 PFS
-func EfficientEncrypt(plaintext []byte, x25519PrivateKey, clientEphemeralPubKey, appID, timestamp string) ([]byte, error) {
-	// 忽略 x25519PrivateKey，使用临时密钥实现 PFS
-	return DynamicEncrypt(plaintext, clientEphemeralPubKey, appID, timestamp)
-}
-
 // DynamicDecryptResult 动态模式解密结果
 type DynamicDecryptResult struct {
 	Plaintext    []byte
@@ -681,220 +649,6 @@ func DynamicDecrypt(data []byte, x25519PrivateKey string, appID, timestamp strin
 	}, nil
 }
 
-// EfficientDecrypt 高效模式解密（服务端接收用）
-// 数据格式: ephemeralPubKey(32字节) + nonce(12字节) + ciphertext
-func EfficientDecrypt(data []byte, x25519PrivateKey string, appID, timestamp string) ([]byte, error) {
-	result, err := DynamicDecrypt(data, x25519PrivateKey, appID, timestamp)
-	if err != nil {
-		return nil, err
-	}
-	return result.Plaintext, nil
-}
-
-// ========== Obfuscation 模式 (X25519 + XChaCha20-Poly1305) ==========
-// 新设计：非对称密钥协商 + 流式加密
-// 请求格式：[32字节临时X25519公钥][24字节nonce][加密数据]
-
-// ObfuscationEncrypt 混淆模式加密（服务端响应用）
-// 服务端使用 X25519 私钥与客户端临时公钥协商共享密钥
-// 返回: serverPub(32字节) + nonce(24字节) + ciphertext
-func ObfuscationEncrypt(plaintext []byte, x25519PrivateKey, clientEphemeralPubKey, appID, timestamp string) ([]byte, error) {
-	// 1. 解码客户端临时公钥（Base64 格式）
-	clientPubBytes, err := base64.StdEncoding.DecodeString(clientEphemeralPubKey)
-	if err != nil {
-		return nil, fmt.Errorf("解码客户端公钥失败: %w", err)
-	}
-	if len(clientPubBytes) != 32 {
-		return nil, fmt.Errorf("客户端公钥长度错误")
-	}
-
-	// 2. 解码服务端 X25519 私钥（Base64 格式）
-	serverPrivBytes, err := base64.StdEncoding.DecodeString(x25519PrivateKey)
-	if err != nil {
-		return nil, fmt.Errorf("解码服务端私钥失败: %w", err)
-	}
-
-	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub [32]byte
-	copy(serverPriv[:], serverPrivBytes)
-	copy(clientPub[:], clientPubBytes)
-	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
-	if err != nil {
-		return nil, fmt.Errorf("协商混淆响应密钥失败: %w", err)
-	}
-
-	// 4. 派生 XChaCha20 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret, "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
-
-	// 5. 创建 XChaCha20-Poly1305
-	aead, err := chacha20poly1305.NewX(key)
-	if err != nil {
-		return nil, err
-	}
-
-	// 6. 生成随机 nonce
-	nonce := make([]byte, XChaChaNonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-
-	// 7. AAD = appID + timestamp
-	aad := []byte(appID + timestamp)
-
-	// 8. 加密
-	ciphertext := aead.Seal(nil, nonce, plaintext, aad)
-
-	// 9. 生成服务端临时公钥（用于响应）
-	var serverPub [32]byte
-	curve25519.ScalarBaseMult(&serverPub, &serverPriv)
-
-	// 10. 返回：服务端公钥 + nonce + 密文
-	result := make([]byte, 32+len(nonce)+len(ciphertext))
-	copy(result[:32], serverPub[:])
-	copy(result[32:56], nonce)
-	copy(result[56:], ciphertext)
-
-	return result, nil
-}
-
-// ObfuscationDecrypt 混淆模式解密（服务端接收用）
-// 数据格式: ephemeralPubKey(32字节) + nonce(24字节) + ciphertext
-func ObfuscationDecrypt(data []byte, x25519PrivateKey string, appID, timestamp string) ([]byte, error) {
-	minLen := 32 + XChaChaNonceSize + 16 // 公钥 + nonce + tag
-	if len(data) < minLen {
-		return nil, ErrDataTooShort
-	}
-
-	// 1. 解析数据
-	clientPubBytes := data[:32]
-	nonce := data[32:56]
-	ciphertext := data[56:]
-
-	// 2. 解码服务端 X25519 私钥（Base64 格式）
-	serverPrivBytes, err := base64.StdEncoding.DecodeString(x25519PrivateKey)
-	if err != nil {
-		return nil, fmt.Errorf("解码服务端私钥失败: %w", err)
-	}
-
-	// 3. 执行 X25519 密钥协商
-	var serverPriv, clientPub [32]byte
-	copy(serverPriv[:], serverPrivBytes)
-	copy(clientPub[:], clientPubBytes)
-	sharedSecret, err := curve25519.X25519(serverPriv[:], clientPub[:])
-	if err != nil {
-		return nil, fmt.Errorf("协商混淆请求密钥失败: %w", err)
-	}
-
-	// 4. 派生 XChaCha20 密钥（使用原始字节，与 Python 客户端一致）
-	key := deriveKeyFromBytes(sharedSecret, "HEXLM-OBfuscation-XCHACHA20-POLY1305", XChaChaKeySize)
-
-	// 5. 创建 XChaCha20-Poly1305
-	aead, err := chacha20poly1305.NewX(key)
-	if err != nil {
-		return nil, err
-	}
-
-	// 6. AAD = appID + timestamp
-	aad := []byte(appID + timestamp)
-
-	// 7. 解密
-	return aead.Open(nil, nonce, ciphertext, aad)
-}
-
-// ========== Advanced 模式 (Kyber768 密钥交换 + Ed25519 签名 + AES-128-GCM 加密) ==========
-// 使用 Kyber768 (MLKEM) 实现后量子安全密钥交换，Ed25519 进行签名验证
-// 这是真正的后量子安全方案，抗量子计算机攻击
-
-// AdvancedDecryptAndVerify 超前模式解密并验证签名
-// 数据格式: signature(64字节) + kyber768_encapsulated_key(768字节) + nonce(12字节) + ciphertext
-// 签名内容: appID + timestamp + nonce_hex + blake3(ciphertext)
-// AdvancedDecryptAndVerify 超前模式解密
-// 数据格式: kyber768_encapsulated_key(768字节) + nonce(12字节) + ciphertext
-func AdvancedDecryptAndVerify(data []byte, secretKey string, kyber768PrivateKey kem.PrivateKey, appID, timestamp string) ([]byte, error) {
-	minLen := Kyber768EncapsulatedKeySize + AESNonceSize + 16
-	if len(data) < minLen {
-		return nil, ErrDataTooShort
-	}
-
-	// 1. 解析数据
-	encapsulatedKey := data[:Kyber768EncapsulatedKeySize]
-	encryptedData := data[Kyber768EncapsulatedKeySize:]
-	nonce := encryptedData[:AESNonceSize]
-	ciphertext := encryptedData[AESNonceSize:]
-
-	// 2. 使用 Kyber768 解封装得到共享密钥（后量子安全）
-	kyber768Scheme := schemes.ByName("Kyber768")
-	sharedSecret, err := kyber768Scheme.Decapsulate(kyber768PrivateKey, encapsulatedKey)
-	if err != nil {
-		return nil, err
-	}
-
-	// 3. 使用共享密钥 + secretKey 派生 AES-128 密钥
-	keyMaterial := append(sharedSecret, []byte(secretKey)...)
-	key := deriveKey(string(keyMaterial), "HEXLM-ADVANCED-AES-128-GCM", AESKeySize)
-
-	// 4. 创建 AES-128-GCM
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-
-	// 5. AAD = appID + timestamp
-	aad := []byte(appID + timestamp)
-
-	// 6. 解密
-	return gcm.Open(nil, nonce, ciphertext, aad)
-}
-
-// AdvancedEncryptAndSign 超前模式加密（供服务端响应使用）
-// 返回: encapsulated_key(768字节) + nonce(12字节) + ciphertext
-func AdvancedEncryptAndSign(plaintext []byte, secretKey string, kyber768PublicKey kem.PublicKey, appID, timestamp string) ([]byte, error) {
-	// 1. 使用 Kyber768 封装随机密钥（后量子安全）
-	kyber768Scheme := schemes.ByName("Kyber768")
-	encapsulatedKey, sharedSecret, err := kyber768Scheme.Encapsulate(kyber768PublicKey)
-	if err != nil {
-		return nil, err
-	}
-
-	// 2. 使用共享密钥 + secretKey 派生 AES-128 密钥
-	keyMaterial := append(sharedSecret, []byte(secretKey)...)
-	key := deriveKey(string(keyMaterial), "HEXLM-ADVANCED-AES-128-GCM", AESKeySize)
-
-	// 3. 创建 AES-128-GCM
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-
-	// 4. 生成随机 nonce
-	nonce := make([]byte, AESNonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-
-	// 5. AAD
-	aad := []byte(appID + timestamp)
-
-	// 6. 加密
-	ciphertext := gcm.Seal(nil, nonce, plaintext, aad)
-
-	// 7. 组装结果: encapsulated_key + nonce + ciphertext
-	result := make([]byte, len(encapsulatedKey)+len(nonce)+len(ciphertext))
-	copy(result, encapsulatedKey)
-	copy(result[len(encapsulatedKey):], nonce)
-	copy(result[len(encapsulatedKey)+len(nonce):], ciphertext)
-
-	return result, nil
-}
-
 // ========== 错误定义 ==========
 
 var (
@@ -905,28 +659,6 @@ var (
 )
 
 // ========== 签名计算与验证 ==========
-
-// CalculateRequestSign 计算请求签名
-// 签名算法根据加密模式选择:
-// - plain/stone: 无签名
-// - lightweight/static/dynamic: Blake3(path + body + timestamp + nonce + signKey)
-func CalculateRequestSign(path string, body []byte, timestamp, nonce, signKey string, encryptionMode string, edPrivateKey ed25519.PrivateKey) (string, error) {
-	switch encryptionMode {
-	case "stone", "plain":
-		// 明文模式：无签名
-		return "", nil
-
-	default:
-		// 轻量/静态/动态模式：使用 Blake3
-		if signKey == "" {
-			return "", errors.New("缺少签名密钥")
-		}
-		// 签名内容: path + body + timestamp + nonce + signKey
-		signData := []byte(path + string(body) + timestamp + nonce + signKey)
-		hash := blake3Hash(signData)
-		return hex.EncodeToString(hash), nil
-	}
-}
 
 // VerifyRequestSign 验证请求签名
 // 返回: 是否验证通过
@@ -950,23 +682,6 @@ func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, prov
 	expectedSign := hex.EncodeToString(expectedHash)
 	// 常量时间比较，防止时序侧信道泄露签名正确前缀
 	return subtle.ConstantTimeCompare([]byte(expectedSign), []byte(providedSign)) == 1
-}
-
-// CalculateResponseSign 计算响应签名
-// signContent = code + data_json + timestamp + signKey
-func CalculateResponseSign(code int, data []byte, timestamp int64, signKey string, encryptionMode string, edPrivateKey ed25519.PrivateKey) (string, error) {
-	switch encryptionMode {
-	case "stone", "plain":
-		return "", nil
-
-	default:
-		if signKey == "" {
-			return "", errors.New("缺少签名密钥")
-		}
-		signData := []byte(fmt.Sprintf("%d%s%d%s", code, string(data), timestamp, signKey))
-		hash := blake3Hash(signData)
-		return hex.EncodeToString(hash), nil
-	}
 }
 
 // ========== 客户端认证中间件 ==========
@@ -1568,29 +1283,6 @@ func recordHeartbeatClientAuthQuickReject(c *gin.Context, message string) {
 		reason = kit.HeartbeatDiagnosticReasonClientAuthNonce
 	}
 	recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, reason, http.StatusUnauthorized)
-}
-
-// ========== 工具函数：生成密钥对 ==========
-
-// GenerateEd25519KeyPair 生成 Ed25519 密钥对
-func GenerateEd25519KeyPair() (publicKey, privateKey string, err error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return "", "", err
-	}
-	return hex.EncodeToString(pub), hex.EncodeToString(priv), nil
-}
-
-// GenerateMLKEM768KeyPair 生成 Kyber768 密钥对（后量子密钥交换）
-func GenerateMLKEM768KeyPair() (publicKey, privateKey string, err error) {
-	kyber768Scheme := schemes.ByName("Kyber768")
-	pub, priv, err := kyber768Scheme.GenerateKeyPair()
-	if err != nil {
-		return "", "", err
-	}
-	privBytes, _ := priv.MarshalBinary()
-	pubBytes, _ := pub.MarshalBinary()
-	return hex.EncodeToString(pubBytes), hex.EncodeToString(privBytes), nil
 }
 
 // ========== 客户端 SDK 文档 ==========
