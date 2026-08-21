@@ -149,15 +149,6 @@ func (s *AdminAgentService) CreateAgent(agent *models.Agent) error {
 	return s.db.Create(agent).Error
 }
 
-// SaveAgent 保存代理商。
-func (s *AdminAgentService) SaveAgent(agent *models.Agent) error {
-	if err := s.db.Save(agent).Error; err != nil {
-		return err
-	}
-	core.RefreshAgentCache(agent.AgentID)
-	return nil
-}
-
 // UpdateAgent 更新代理商字段。
 func (s *AdminAgentService) UpdateAgent(agent *models.Agent, updates map[string]interface{}) error {
 	if err := s.db.Model(agent).Updates(updates).Error; err != nil {

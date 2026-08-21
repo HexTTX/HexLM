@@ -61,21 +61,6 @@ func (s *CardService) GenerateCardCode(prefix string) (string, error) {
 	return fmt.Sprintf("%s-%s-%s-%s", hexCode[0:4], hexCode[4:8], hexCode[8:12], hexCode[12:16]), nil
 }
 
-// MaskCardCode 脱敏显示卡密码
-// 保留前4位和后4位，中间用*代替
-func (s *CardService) MaskCardCode(code string) string {
-	if len(code) <= 8 {
-		return code
-	}
-	// 移除分隔符
-	cleanCode := strings.ReplaceAll(code, "-", "")
-	if len(cleanCode) <= 8 {
-		return code
-	}
-	// 格式化：前4位 + **** + 后4位
-	return fmt.Sprintf("%s****%s", cleanCode[:4], cleanCode[len(cleanCode)-4:])
-}
-
 // ValidateCardResult 卡密验证结果
 type ValidateCardResult struct {
 	Card       *models.Card

@@ -635,13 +635,6 @@ func (s *AdminAccountService) RevokeAccountSession(id, sessionID string, ctx Adm
 	})
 }
 
-func (s *AdminAccountService) CreateOperationLog(log *models.OperationLog) error {
-	if log.LogID == "" {
-		log.LogID = uuid.New().String()
-	}
-	return s.db.Create(log).Error
-}
-
 func (s *AdminAccountService) findAccount(id string) (models.User, error) {
 	return findAdminAccountByID(s.db, id)
 }

@@ -242,23 +242,6 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 	return TrendResponse{Points: points}, nil
 }
 
-// GetTotalOnlineCount 获取所有应用的总在线人数。
-func (s *DashboardService) GetTotalOnlineCount(appIDs []string, now time.Time) (int64, error) {
-	if len(appIDs) == 0 {
-		return 0, nil
-	}
-
-	var count int64
-	cutoff := now.Add(-120 * time.Second)
-	if err := s.db.Model(&models.Session{}).
-		Where("app_id IN ? AND status = ? AND last_heartbeat_at > ?",
-			appIDs, models.SessionStatusOnline, cutoff).
-		Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
-}
-
 // GetRealtimeStats 获取实时应用在线统计。
 func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) (RealtimeStats, error) {
 	var apps []models.App
