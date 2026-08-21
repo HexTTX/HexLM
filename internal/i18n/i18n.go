@@ -1,7 +1,6 @@
 package i18n
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 )
@@ -57,14 +56,6 @@ func ResolveLocaleFromHeader(acceptLanguage string) Locale {
 	}
 
 	return DefaultLocale
-}
-
-// PickLocaleText 根据语言选择文本
-func PickLocaleText[T any](locale Locale, zh, en T) T {
-	if locale == LocaleEn {
-		return en
-	}
-	return zh
 }
 
 // PickString 根据语言选择字符串
@@ -264,18 +255,4 @@ func GetMessage(locale Locale, key MessageKey) string {
 	}
 
 	return string(key)
-}
-
-// T 翻译消息（简写）
-func T(locale Locale, key MessageKey) string {
-	return GetMessage(locale, key)
-}
-
-// Tf 翻译消息并格式化
-func Tf(locale Locale, key MessageKey, args ...interface{}) string {
-	msg := GetMessage(locale, key)
-	if len(args) > 0 {
-		return fmt.Sprintf(msg, args...)
-	}
-	return msg
 }

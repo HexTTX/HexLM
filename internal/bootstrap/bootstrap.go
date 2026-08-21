@@ -24,11 +24,6 @@ type Config struct {
 	SkipScheduler bool
 }
 
-// DefaultConfig 返回默认配置
-func DefaultConfig() Config {
-	return Config{}
-}
-
 // InitLogger 初始化日志系统
 func InitLogger() error {
 	logLevel := config.GetLoggingLevel()
@@ -65,11 +60,6 @@ func CheckInstallStatus() (installed bool) {
 	installReady, _ := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installReady)
 	return installReady
-}
-
-// ValidateSecretKey 验证 JWT 密钥
-func ValidateSecretKey() error {
-	return kit.ValidateSecretKey()
 }
 
 // InitDataDirectories 初始化数据目录
