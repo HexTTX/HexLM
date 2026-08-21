@@ -61,6 +61,7 @@ const (
 	migrationColumnUnbindQuota           = "unbind_quota"
 	migrationColumnPermanent             = "is_permanent"
 	migrationColumnUnlimitedPoints       = "is_unlimited_points"
+	migrationCreateTable                 = "create table"
 )
 
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
@@ -375,7 +376,7 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		}
 	case 34:
 		switch {
-		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "mcp_tokens"):
+		case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "mcp_tokens"):
 			return db.Migrator().HasTable(&models.MCPToken{})
 		case strings.Contains(normalized, "idx_mcp_tokens_prefix"):
 			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_prefix")
@@ -420,7 +421,7 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 			return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
 		case strings.HasPrefix(normalized, "alter table cards"):
 			return !db.Migrator().HasTable(&models.Card{}) || hasMigration31CardColumn(db, normalized)
-		case strings.Contains(normalized, "create table"):
+		case strings.Contains(normalized, migrationCreateTable):
 			return migration31TableAlreadyExists(db, normalized)
 		case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
 			return migration31IndexAlreadyExists(db, normalized)
@@ -484,7 +485,7 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		switch {
 		case strings.Contains(normalized, "add column paid_at_unix_ms"):
 			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms")
-		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
+		case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
 			return db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
 		case strings.Contains(normalized, "idx_order_paid_time_reconciliation_order"):
 			return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_order")
@@ -528,11 +529,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
 			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnUnlimitedPoints)
 		}
-	case 22:
-		if !db.Migrator().HasTable(&models.CloudFunction{}) {
-			return true
+	case 22, 21:
+		if migration.Version == 22 {
+			return !db.Migrator().HasTable(&models.CloudFunction{})
 		}
-	case 21:
 		if !db.Migrator().HasTable(&models.CloudPush{}) {
 			return true
 		}
@@ -728,7 +728,7 @@ func migration31TableAlreadyExists(db *gorm.DB, statement string) bool {
 		"shop_order_accesses", "shop_order_sessions", "shop_payment_receipts",
 		"order_fulfillments", "shop_notification_deliveries",
 	} {
-		if strings.Contains(statement, "create table if not exists "+table) || strings.Contains(statement, "create table "+table) {
+		if strings.Contains(statement, migrationCreateTable+" if not exists "+table) || strings.Contains(statement, migrationCreateTable+" "+table) {
 			return db.Migrator().HasTable(table)
 		}
 	}
