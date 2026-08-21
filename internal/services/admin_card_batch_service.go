@@ -129,10 +129,21 @@ func generateAdminBatchCards(input AdminCardBatchInput, contract CardUsageContra
 	var waitGroup sync.WaitGroup
 	cards := make([]models.Card, input.Count)
 	state := &adminCardBatchGenerationState{generatedCodes: make(map[string]bool)}
+	task := &adminCardBatchGenerationTask{
+		input:         input,
+		contract:      contract,
+		expiresAt:     expiresAt,
+		batchNo:       batchNo,
+		codeGenerator: codeGenerator,
+		semaphore:     semaphore,
+		state:         state,
+		waitGroup:     &waitGroup,
+		cards:         cards,
+	}
 
 	for index := range cards {
 		waitGroup.Add(1)
-		go generateAdminBatchCard(index, input, contract, expiresAt, batchNo, codeGenerator, semaphore, state, &waitGroup, cards)
+		go generateAdminBatchCard(index, task)
 	}
 
 	waitGroup.Wait()
@@ -142,35 +153,47 @@ func generateAdminBatchCards(input AdminCardBatchInput, contract CardUsageContra
 	return cards, nil
 }
 
+type adminCardBatchGenerationTask struct {
+	input         AdminCardBatchInput
+	contract      CardUsageContract
+	expiresAt     *time.Time
+	batchNo       string
+	codeGenerator func(string) (string, error)
+	semaphore     chan struct{}
+	state         *adminCardBatchGenerationState
+	waitGroup     *sync.WaitGroup
+	cards         []models.Card
+}
+
 type adminCardBatchGenerationState struct {
 	mutex          sync.Mutex
 	generatedCodes map[string]bool
 	generateErr    error
 }
 
-func generateAdminBatchCard(index int, input AdminCardBatchInput, contract CardUsageContract, expiresAt *time.Time, batchNo string, codeGenerator func(string) (string, error), semaphore chan struct{}, state *adminCardBatchGenerationState, waitGroup *sync.WaitGroup, cards []models.Card) {
-	defer waitGroup.Done()
-	semaphore <- struct{}{}
-	defer func() { <-semaphore }()
+func generateAdminBatchCard(index int, task *adminCardBatchGenerationTask) {
+	defer task.waitGroup.Done()
+	task.semaphore <- struct{}{}
+	defer func() { <-task.semaphore }()
 
-	code, ok := generateUniqueAdminCardCode(input.Prefix, codeGenerator, state)
+	code, ok := generateUniqueAdminCardCode(task.input.Prefix, task.codeGenerator, task.state)
 	if !ok {
 		return
 	}
-	cards[index] = models.Card{
-		AppID:             input.AppID,
+	task.cards[index] = models.Card{
+		AppID:             task.input.AppID,
 		Code:              code,
-		Type:              input.Type,
-		UsageType:         contract.UsageType,
-		TimeValue:         contract.TimeValue,
-		PointsValue:       contract.PointsValue,
-		IsPermanent:       contract.IsPermanent,
-		IsUnlimitedPoints: contract.IsUnlimitedPoints,
-		UnbindQuota:       contract.UnbindQuota,
+		Type:              task.input.Type,
+		UsageType:         task.contract.UsageType,
+		TimeValue:         task.contract.TimeValue,
+		PointsValue:       task.contract.PointsValue,
+		IsPermanent:       task.contract.IsPermanent,
+		IsUnlimitedPoints: task.contract.IsUnlimitedPoints,
+		UnbindQuota:       task.contract.UnbindQuota,
 		Status:            models.CardStatusUnused,
-		ExpiresAt:         expiresAt,
-		BatchNo:           batchNo,
-		Remark:            input.Remark,
+		ExpiresAt:         task.expiresAt,
+		BatchNo:           task.batchNo,
+		Remark:            task.input.Remark,
 	}
 }
 
