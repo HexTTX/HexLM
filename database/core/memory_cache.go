@@ -268,25 +268,6 @@ func (mc *MemoryCache) evictHighUsageItemsLocked() int {
 	return removedCount
 }
 
-// GetMemoryCacheStats 获取内存缓存统计信息
-func GetMemoryCacheStats() map[string]interface{} {
-	stats := GetMemoryCachePressureStats()
-	if !stats.Enabled {
-		return map[string]interface{}{
-			"enabled": false,
-		}
-	}
-
-	return map[string]interface{}{
-		"enabled":       true,
-		"total_items":   stats.TotalItems,
-		"expired_items": stats.ExpiredItems,
-		"active_items":  stats.ActiveItems,
-		"max_size":      stats.MaxSize,
-		"usage_percent": stats.UsagePercent,
-	}
-}
-
 // GetMemoryCachePressureStats 获取内存缓存容量压力，并按指定 key 前缀统计活跃项数量。
 func GetMemoryCachePressureStats(prefixes ...string) MemoryCachePressureStats {
 	if memoryCache == nil {

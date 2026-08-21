@@ -42,15 +42,6 @@ func CreateInstallLock() error {
 	return nil
 }
 
-// RemoveInstallLock 删除安装锁文件（用于重新安装）
-func RemoveInstallLock() error {
-	installLockPath := getInstallLockPath()
-	if _, err := os.Stat(installLockPath); os.IsNotExist(err) {
-		return nil // 文件不存在，无需删除
-	}
-	return os.Remove(installLockPath)
-}
-
 // HasInstallLock 检查安装锁文件是否存在
 func HasInstallLock() bool {
 	_, err := os.Stat(getInstallLockPath())
