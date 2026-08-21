@@ -91,12 +91,6 @@ func NormalizeSystemDeliverySMSEndpoint(provider, endpoint string) (string, erro
 	return parsed.String(), nil
 }
 
-// ValidateSystemDeliveryTargetHost resolves host for every connection and rejects unsafe addresses.
-func ValidateSystemDeliveryTargetHost(ctx context.Context, host string) error {
-	_, err := resolveSystemDeliveryTargetHost(ctx, host)
-	return err
-}
-
 func resolveSystemDeliveryTargetHost(ctx context.Context, host string) ([]net.IPAddr, error) {
 	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
 	if isUnsafeSystemDeliveryHost(host) {
