@@ -278,7 +278,7 @@ onBeforeUnmount(clearAutosaveTimer);
                                                     <Power class="h-4 w-4" />
                                                 </TooltipButton>
                                                 <Label for="shop-announcement-group-mode" class="sr-only">加群方式</Label>
-                                                <Select :model-value="form.group_mode" :disabled="!form.group_enabled" @update:model-value="value => form.group_mode = value as ContactMode">
+                                                <Select :model-value="form.group_mode" aria-label="加群方式" :disabled="!form.group_enabled" @update:model-value="value => form.group_mode = value as ContactMode">
                                                     <SelectTrigger id="shop-announcement-group-mode" data-testid="shop-announcement-group-mode-select" class="h-9 min-w-0 flex-1 text-sm" :disabled="!form.group_enabled">
                                                         <SelectValue placeholder="选择加群方式" />
                                                     </SelectTrigger>
@@ -334,7 +334,7 @@ onBeforeUnmount(clearAutosaveTimer);
                                                     <Power class="h-4 w-4" />
                                                 </TooltipButton>
                                                 <Label for="shop-announcement-contact-mode" class="sr-only">客服方式</Label>
-                                                <Select :model-value="form.contact_mode" :disabled="!form.contact_enabled" @update:model-value="value => form.contact_mode = value as ContactMode">
+                                                <Select :model-value="form.contact_mode" aria-label="客服方式" :disabled="!form.contact_enabled" @update:model-value="value => form.contact_mode = value as ContactMode">
                                                     <SelectTrigger id="shop-announcement-contact-mode" data-testid="shop-announcement-contact-mode-select" class="h-9 min-w-0 flex-1 text-sm" :disabled="!form.contact_enabled">
                                                         <SelectValue placeholder="选择客服方式" />
                                                     </SelectTrigger>

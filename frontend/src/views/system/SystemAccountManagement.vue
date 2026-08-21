@@ -1811,7 +1811,7 @@ onMounted(loadAccounts);
                         </label>
                         <div class="space-y-2 text-sm font-medium">
                             <label for="account-mcp-token-permission">权限级别</label>
-                            <Select v-model="mcpTokenForm.permissionLevel">
+                            <Select v-model="mcpTokenForm.permissionLevel" aria-label="权限级别">
                                 <SelectTrigger id="account-mcp-token-permission" class="h-9 bg-background text-sm" data-testid="account-mcp-token-permission">
                                     <span>{{ formatMCPTokenPermission(mcpTokenForm.permissionLevel) }}</span>
                                 </SelectTrigger>
