@@ -79,20 +79,3 @@ func (r *Registry) Get(code string, config ChannelConfig) (Provider, error) {
 
 	return factory(config)
 }
-
-// List 列出所有已注册的提供商代码
-func (r *Registry) List() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	codes := make([]string, 0, len(r.providers))
-	for code := range r.providers {
-		codes = append(codes, code)
-	}
-	return codes
-}
-
-// ListProviders 列出所有已注册的提供商代码（全局）
-func ListProviders() []string {
-	return globalRegistry.List()
-}
