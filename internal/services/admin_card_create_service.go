@@ -34,16 +34,8 @@ type AdminCardCreateInput struct {
 
 // CreateAdminCard creates one normalized manual card for an administrative surface.
 func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.Card, error) {
-	input.AppID = strings.TrimSpace(input.AppID)
-	input.Code = strings.TrimSpace(input.Code)
-	input.Type = strings.TrimSpace(input.Type)
-	input.UsageType = strings.TrimSpace(input.UsageType)
-	input.ExpiresAt = strings.TrimSpace(input.ExpiresAt)
-	if input.AppID == "" || input.Code == "" || input.Type == "" ||
-		utf8.RuneCountInString(input.AppID) > 36 || utf8.RuneCountInString(input.Code) > 32 ||
-		utf8.RuneCountInString(input.Type) > 32 || utf8.RuneCountInString(input.UsageType) > 20 ||
-		utf8.RuneCountInString(input.ExpiresAt) > 10 || input.TimeValue < 0 ||
-		input.PointsValue < 0 || input.UnbindQuota < 0 {
+	input = normalizeAdminCardCreateInput(input)
+	if !isValidAdminCardCreateInput(input) {
 		return nil, ErrAdminCardCreateInvalidInput
 	}
 
@@ -55,31 +47,14 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		return nil, ErrAdminCardCreateCodeExists
 	}
 
-	timeValue := input.TimeValue
-	pointsValue := input.PointsValue
-	if cardType, ok := models.CardTypes[input.Type]; ok {
-		if timeValue == 0 {
-			timeValue = cardType.Time
-		}
-		if pointsValue == 0 {
-			pointsValue = cardType.Points
-		}
-	}
-	timeValue, pointsValue, err = NormalizeProductEntitlements(
-		input.Type,
-		input.IsPermanent,
-		input.IsUnlimitedPoints,
-		timeValue,
-		pointsValue,
-	)
+	timeValue, pointsValue := defaultAdminCardEntitlements(input)
+	timeValue, pointsValue, err = NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, timeValue, pointsValue)
 	if err != nil {
 		return nil, err
 	}
 
-	usageType := input.UsageType
-	if usageType == "" {
-		usageType = models.CardUsageLogin
-	} else if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
+	usageType, validUsage := normalizeAdminCardUsageType(input.UsageType)
+	if !validUsage {
 		return nil, ErrAdminCardCreateInvalidUsage
 	}
 	contract, err := PrepareCardEntitlementContract(CardUsageContract{
@@ -95,14 +70,9 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		return nil, err
 	}
 
-	var expiresAt *time.Time
-	if input.ExpiresAt != "" {
-		parsed, parseErr := time.Parse("2006-01-02", input.ExpiresAt)
-		if parseErr != nil {
-			return nil, ErrAdminCardCreateInvalidExpiry
-		}
-		parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-		expiresAt = &parsed
+	expiresAt, err := parseAdminCardExpiry(input.ExpiresAt)
+	if err != nil {
+		return nil, err
 	}
 
 	card := &models.Card{
@@ -126,6 +96,56 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		return nil, err
 	}
 	return card, nil
+}
+
+func normalizeAdminCardCreateInput(input AdminCardCreateInput) AdminCardCreateInput {
+	input.AppID = strings.TrimSpace(input.AppID)
+	input.Code = strings.TrimSpace(input.Code)
+	input.Type = strings.TrimSpace(input.Type)
+	input.UsageType = strings.TrimSpace(input.UsageType)
+	input.ExpiresAt = strings.TrimSpace(input.ExpiresAt)
+	return input
+}
+
+func isValidAdminCardCreateInput(input AdminCardCreateInput) bool {
+	return input.AppID != "" && input.Code != "" && input.Type != "" &&
+		utf8.RuneCountInString(input.AppID) <= 36 && utf8.RuneCountInString(input.Code) <= 32 &&
+		utf8.RuneCountInString(input.Type) <= 32 && utf8.RuneCountInString(input.UsageType) <= 20 &&
+		utf8.RuneCountInString(input.ExpiresAt) <= 10 && input.TimeValue >= 0 &&
+		input.PointsValue >= 0 && input.UnbindQuota >= 0
+}
+
+func defaultAdminCardEntitlements(input AdminCardCreateInput) (int, int) {
+	timeValue := input.TimeValue
+	pointsValue := input.PointsValue
+	if cardType, ok := models.CardTypes[input.Type]; ok {
+		if timeValue == 0 {
+			timeValue = cardType.Time
+		}
+		if pointsValue == 0 {
+			pointsValue = cardType.Points
+		}
+	}
+	return timeValue, pointsValue
+}
+
+func normalizeAdminCardUsageType(usageType string) (string, bool) {
+	if usageType == "" {
+		return models.CardUsageLogin, true
+	}
+	return usageType, usageType == models.CardUsageLogin || usageType == models.CardUsageRecharge || usageType == models.CardUsageUnbind
+}
+
+func parseAdminCardExpiry(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return nil, ErrAdminCardCreateInvalidExpiry
+	}
+	parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+	return &parsed, nil
 }
 
 // IsAdminCardCreateValidationError identifies client-correctable single-card errors.

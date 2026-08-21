@@ -46,32 +46,21 @@ type AdminCardBatchResult struct {
 // GenerateCardBatch creates a normalized, persistent card batch. It is the
 // single batch-generation implementation shared by administrative surfaces.
 func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminCardBatchResult, error) {
-	if input.AppID == "" || input.Type == "" {
+	if !isValidAdminCardBatchInput(input) {
 		return nil, ErrAdminCardBatchInvalidInput
 	}
 	if input.Count < 1 || input.Count > MaxAdminCardBatchCount {
 		return nil, ErrAdminCardBatchInvalidCount
 	}
 
-	timeValue := input.TimeValue
-	pointsValue := input.PointsValue
-	if cardType, ok := models.CardTypes[input.Type]; ok {
-		if timeValue == 0 {
-			timeValue = cardType.Time
-		}
-		if pointsValue == 0 {
-			pointsValue = cardType.Points
-		}
-	}
+	timeValue, pointsValue := defaultAdminCardBatchEntitlements(input)
 	timeValue, pointsValue, err := NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, timeValue, pointsValue)
 	if err != nil {
 		return nil, err
 	}
 
-	usageType := input.UsageType
-	if usageType == "" {
-		usageType = models.CardUsageLogin
-	} else if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
+	usageType, validUsage := normalizeAdminCardUsageType(input.UsageType)
+	if !validUsage {
 		return nil, ErrAdminCardBatchInvalidUsage
 	}
 	contract, err := PrepareCardEntitlementContract(CardUsageContract{
@@ -87,13 +76,7 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 		return nil, err
 	}
 
-	var expiresAt *time.Time
-	if input.ExpiresAt != "" {
-		if parsed, parseErr := time.Parse("2006-01-02", input.ExpiresAt); parseErr == nil {
-			parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-			expiresAt = &parsed
-		}
-	}
+	expiresAt := parseAdminCardBatchExpiry(input.ExpiresAt)
 
 	codeGenerator := input.CodeGenerator
 	if codeGenerator == nil {
@@ -110,69 +93,122 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 	return &AdminCardBatchResult{BatchNo: batchNo, Cards: cards}, nil
 }
 
+func isValidAdminCardBatchInput(input AdminCardBatchInput) bool {
+	return input.AppID != "" && input.Type != ""
+}
+
+func defaultAdminCardBatchEntitlements(input AdminCardBatchInput) (int, int) {
+	timeValue := input.TimeValue
+	pointsValue := input.PointsValue
+	if cardType, ok := models.CardTypes[input.Type]; ok {
+		if timeValue == 0 {
+			timeValue = cardType.Time
+		}
+		if pointsValue == 0 {
+			pointsValue = cardType.Points
+		}
+	}
+	return timeValue, pointsValue
+}
+
+func parseAdminCardBatchExpiry(value string) *time.Time {
+	if value == "" {
+		return nil
+	}
+	parsed, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return nil
+	}
+	parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+	return &parsed
+}
+
 func generateAdminBatchCards(input AdminCardBatchInput, contract CardUsageContract, expiresAt *time.Time, batchNo string, codeGenerator func(string) (string, error)) ([]models.Card, error) {
 	const maxConcurrency = 10
 	semaphore := make(chan struct{}, maxConcurrency)
 	var waitGroup sync.WaitGroup
-	var mutex sync.Mutex
 	cards := make([]models.Card, input.Count)
-	generatedCodes := make(map[string]bool)
-	var generateErr error
+	state := &adminCardBatchGenerationState{generatedCodes: make(map[string]bool)}
 
 	for index := range cards {
 		waitGroup.Add(1)
-		go func(index int) {
-			defer waitGroup.Done()
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
-
-			var code string
-			for {
-				generatedCode, err := codeGenerator(input.Prefix)
-				if err != nil {
-					mutex.Lock()
-					if generateErr == nil {
-						generateErr = fmt.Errorf("%w: %w", ErrAdminCardBatchCodeGeneration, err)
-					}
-					mutex.Unlock()
-					return
-				}
-
-				mutex.Lock()
-				exists := generatedCodes[generatedCode]
-				if !exists {
-					generatedCodes[generatedCode] = true
-				}
-				mutex.Unlock()
-				if !exists {
-					code = generatedCode
-					break
-				}
-			}
-
-			cards[index] = models.Card{
-				AppID:             input.AppID,
-				Code:              code,
-				Type:              input.Type,
-				UsageType:         contract.UsageType,
-				TimeValue:         contract.TimeValue,
-				PointsValue:       contract.PointsValue,
-				IsPermanent:       contract.IsPermanent,
-				IsUnlimitedPoints: contract.IsUnlimitedPoints,
-				UnbindQuota:       contract.UnbindQuota,
-				Status:            models.CardStatusUnused,
-				ExpiresAt:         expiresAt,
-				BatchNo:           batchNo,
-				Remark:            input.Remark,
-			}
-		}(index)
+		go generateAdminBatchCard(index, input, contract, expiresAt, batchNo, codeGenerator, semaphore, state, &waitGroup, cards)
 	}
 
 	waitGroup.Wait()
-	if generateErr != nil {
-		return nil, generateErr
+	if err := state.err(); err != nil {
+		return nil, err
 	}
 	return cards, nil
+}
+
+type adminCardBatchGenerationState struct {
+	mutex          sync.Mutex
+	generatedCodes map[string]bool
+	generateErr    error
+}
+
+func generateAdminBatchCard(index int, input AdminCardBatchInput, contract CardUsageContract, expiresAt *time.Time, batchNo string, codeGenerator func(string) (string, error), semaphore chan struct{}, state *adminCardBatchGenerationState, waitGroup *sync.WaitGroup, cards []models.Card) {
+	defer waitGroup.Done()
+	semaphore <- struct{}{}
+	defer func() { <-semaphore }()
+
+	code, ok := generateUniqueAdminCardCode(input.Prefix, codeGenerator, state)
+	if !ok {
+		return
+	}
+	cards[index] = models.Card{
+		AppID:             input.AppID,
+		Code:              code,
+		Type:              input.Type,
+		UsageType:         contract.UsageType,
+		TimeValue:         contract.TimeValue,
+		PointsValue:       contract.PointsValue,
+		IsPermanent:       contract.IsPermanent,
+		IsUnlimitedPoints: contract.IsUnlimitedPoints,
+		UnbindQuota:       contract.UnbindQuota,
+		Status:            models.CardStatusUnused,
+		ExpiresAt:         expiresAt,
+		BatchNo:           batchNo,
+		Remark:            input.Remark,
+	}
+}
+
+func generateUniqueAdminCardCode(prefix string, codeGenerator func(string) (string, error), state *adminCardBatchGenerationState) (string, bool) {
+	for {
+		code, err := codeGenerator(prefix)
+		if err != nil {
+			state.setError(fmt.Errorf("%w: %w", ErrAdminCardBatchCodeGeneration, err))
+			return "", false
+		}
+		if state.claimCode(code) {
+			return code, true
+		}
+	}
+}
+
+func (state *adminCardBatchGenerationState) claimCode(code string) bool {
+	state.mutex.Lock()
+	defer state.mutex.Unlock()
+	if state.generatedCodes[code] {
+		return false
+	}
+	state.generatedCodes[code] = true
+	return true
+}
+
+func (state *adminCardBatchGenerationState) setError(err error) {
+	state.mutex.Lock()
+	defer state.mutex.Unlock()
+	if state.generateErr == nil {
+		state.generateErr = err
+	}
+}
+
+func (state *adminCardBatchGenerationState) err() error {
+	state.mutex.Lock()
+	defer state.mutex.Unlock()
+	return state.generateErr
 }
 
 // IsAdminCardBatchValidationError identifies errors that callers can return

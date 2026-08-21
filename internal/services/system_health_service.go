@@ -133,54 +133,62 @@ func (s *SystemHealthService) MeasureAuthHealth() (string, int) {
 // MeasureCacheHealth verifies that the active cache facade can serve a round trip.
 func (s *SystemHealthService) MeasureCacheHealth() (string, int) {
 	start := time.Now()
-	finish := func(status string) (string, int) {
-		latency := int(time.Since(start).Microseconds()) / 1000
-		if latency < 1 {
-			latency = 1
-		}
-		return status, latency
-	}
-
 	if core.Cache == nil {
-		return finish(SystemHealthStatusOutage)
+		return finishSystemHealthProbe(start, SystemHealthStatusOutage)
 	}
+	if !runSystemHealthCacheProbe(core.Cache) {
+		return finishSystemHealthProbe(start, SystemHealthStatusOutage)
+	}
+	return finishSystemHealthProbe(start, systemHealthCacheDependencyStatus())
+}
 
+func runSystemHealthCacheProbe(cache core.CacheInterface) bool {
 	probeID := fmt.Sprintf("%d", time.Now().UnixNano())
 	key := "system-health-probe:" + probeID
 	value := fmt.Sprintf("%q", "system-health-probe:"+probeID)
-	if err := core.Cache.Set(key, value, time.Minute); err != nil {
-		return finish(SystemHealthStatusOutage)
+	if err := cache.Set(key, value, time.Minute); err != nil {
+		return false
 	}
 
 	cleanupNeeded := true
 	defer func() {
 		if cleanupNeeded {
-			_ = core.Cache.Delete(key)
+			_ = cache.Delete(key)
 		}
 	}()
 
-	stored, err := core.Cache.Get(key)
+	stored, err := cache.Get(key)
 	if err != nil || stored != value {
-		return finish(SystemHealthStatusOutage)
+		return false
 	}
 
-	if err := core.Cache.Delete(key); err != nil {
+	if err := cache.Delete(key); err != nil {
 		cleanupNeeded = false
-		return finish(SystemHealthStatusOutage)
+		return false
 	}
 	cleanupNeeded = false
+	return true
+}
 
+func systemHealthCacheDependencyStatus() string {
 	if config.IsRedisRequired() && (!core.RedisEnabled || core.RedisClient == nil) {
-		return finish(SystemHealthStatusOutage)
+		return SystemHealthStatusOutage
 	}
 	if core.RedisEnabled && core.RedisClient == nil {
-		return finish(SystemHealthStatusOutage)
+		return SystemHealthStatusOutage
 	}
 	if config.IsRedisEnabled() && !core.RedisEnabled {
-		return finish(SystemHealthStatusDegraded)
+		return SystemHealthStatusDegraded
 	}
+	return SystemHealthStatusOperational
+}
 
-	return finish(SystemHealthStatusOperational)
+func finishSystemHealthProbe(start time.Time, status string) (string, int) {
+	latency := int(time.Since(start).Microseconds()) / 1000
+	if latency < 1 {
+		latency = 1
+	}
+	return status, latency
 }
 
 // GetAdminSystemHealth returns a concise dependency summary. Reaching this

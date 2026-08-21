@@ -163,38 +163,47 @@ func (s *MCPTokenService) RevokeByOwnerType(ownerType, ownerUserID, tokenID stri
 
 	var result models.MCPToken
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var token models.MCPToken
-		if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrMCPTokenNotFound
-			}
-			return err
-		}
-		if token.RevokedAt == nil {
-			now := s.now().UTC()
-			update := tx.Model(&models.MCPToken{}).
-				Where("token_id = ? AND owner_type = ? AND owner_user_id = ? AND revoked_at IS NULL", token.TokenID, ownerType, ownerUserID).
-				Updates(map[string]interface{}{"revoked_at": now, "updated_at": now})
-			if update.Error != nil {
-				return update.Error
-			}
-			if update.RowsAffected == 1 {
-				token.RevokedAt = &now
-				token.UpdatedAt = now
-			} else if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrMCPTokenNotFound
-				}
-				return err
-			}
-		}
-		result = token
-		return nil
+		var err error
+		result, err = s.revokeMCPTokenInTransaction(tx, ownerType, ownerUserID, tokenID)
+		return err
 	})
 	if err != nil {
 		return MCPTokenMetadata{}, err
 	}
 	return newMCPTokenMetadata(result), nil
+}
+
+func (s *MCPTokenService) revokeMCPTokenInTransaction(tx *gorm.DB, ownerType, ownerUserID, tokenID string) (models.MCPToken, error) {
+	var token models.MCPToken
+	if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.MCPToken{}, ErrMCPTokenNotFound
+		}
+		return models.MCPToken{}, err
+	}
+	if token.RevokedAt != nil {
+		return token, nil
+	}
+
+	now := s.now().UTC()
+	update := tx.Model(&models.MCPToken{}).
+		Where("token_id = ? AND owner_type = ? AND owner_user_id = ? AND revoked_at IS NULL", token.TokenID, ownerType, ownerUserID).
+		Updates(map[string]interface{}{"revoked_at": now, "updated_at": now})
+	if update.Error != nil {
+		return models.MCPToken{}, update.Error
+	}
+	if update.RowsAffected == 1 {
+		token.RevokedAt = &now
+		token.UpdatedAt = now
+		return token, nil
+	}
+	if err := tx.Where("owner_type = ? AND owner_user_id = ? AND token_id = ?", ownerType, ownerUserID, tokenID).First(&token).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.MCPToken{}, ErrMCPTokenNotFound
+		}
+		return models.MCPToken{}, err
+	}
+	return token, nil
 }
 
 // FindActiveBySecret finds a live token by its bearer secret. Lookup begins

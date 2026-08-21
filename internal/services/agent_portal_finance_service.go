@@ -8,6 +8,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const supplyOrderStatusCondition = "status = ?"
+
 // AgentPortalSalesStats 是代理门户销售统计。
 type AgentPortalSalesStats struct {
 	TotalSales      float64
@@ -166,7 +168,7 @@ func (s *AgentPortalFinanceService) GetBalanceStatsForApps(userID, agentID strin
 		TotalExpense float64
 	}
 	if err := s.salesBaseQuery(userID, agentID, appIDs).
-		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Where(supplyOrderStatusCondition, models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(total_price), 0) AS total_income, COALESCE(SUM(total_price), 0) AS total_expense").
 		Scan(&historical).Error; err != nil {
 		return AgentPortalBalanceStats{}, err
@@ -195,7 +197,7 @@ func (s *AgentPortalFinanceService) ListBalanceRecordsForApps(userID, agentID st
 		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
 	}
 	return s.listBalanceRecords(s.salesBaseQuery(userID, agentID, appIDs).
-		Where("status = ?", models.SupplyOrderStatusCompleted), userID, agentID, balanceAfter, filters, page, pageSize)
+		Where(supplyOrderStatusCondition, models.SupplyOrderStatusCompleted), userID, agentID, balanceAfter, filters, page, pageSize)
 }
 
 // GetAgentBalance reads the current balance for one agent owned by userID.
@@ -269,7 +271,7 @@ func applyAgentPortalSalesFilters(query *gorm.DB, filters AgentPortalSalesFilter
 		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
 	}
 	if filters.Status != "" {
-		query = query.Where("status = ?", filters.Status)
+		query = query.Where(supplyOrderStatusCondition, filters.Status)
 	}
 	if filters.StartDate != nil {
 		query = query.Where("created_at >= ?", *filters.StartDate)

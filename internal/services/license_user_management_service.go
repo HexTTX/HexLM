@@ -13,6 +13,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const licenseUserStatusCondition = "user_id = ? AND status = ?"
+
 var (
 	ErrLicenseUserManagementUnknownAction  = errors.New("license user management unknown action")
 	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
@@ -597,7 +599,7 @@ func (s *LicenseUserManagementService) SuspendLicenseUser(user *models.LicenseUs
 			return ErrLicenseUserManagementNotSuspendable
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("user_id = ? AND status = ?", current.UserID, models.SessionStatusOnline).
+			Where(licenseUserStatusCondition, current.UserID, models.SessionStatusOnline).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
@@ -611,7 +613,7 @@ func (s *LicenseUserManagementService) SuspendLicenseUser(user *models.LicenseUs
 			return ErrLicenseUserManagementNotSuspendable
 		}
 		return tx.Model(&models.Session{}).
-			Where("user_id = ? AND status = ?", current.UserID, models.SessionStatusOnline).
+			Where(licenseUserStatusCondition, current.UserID, models.SessionStatusOnline).
 			Update("status", models.SessionStatusOffline).Error
 	})
 	if err != nil {
@@ -646,7 +648,7 @@ func (s *LicenseUserManagementService) UnfreezeLicenseUser(user *models.LicenseU
 		statusUser.Status = models.UserStatusActive
 		newStatus = licenseUserManagementEffectiveStatus(statusUser, app.BillingMode)
 		result := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND status = ?", current.UserID, models.UserStatusFrozen).
+			Where(licenseUserStatusCondition, current.UserID, models.UserStatusFrozen).
 			Update("status", newStatus)
 		if result.Error != nil {
 			return result.Error
