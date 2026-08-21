@@ -78,17 +78,3 @@ func LogError(c *gin.Context, err error, msg string, details map[string]interfac
 
 	Logger.Error(msg, fields...)
 }
-
-// LogDBQuery 记录慢查询
-func LogDBQuery(query string, duration time.Duration, err error) {
-	if duration > 100*time.Millisecond { // 超过 100ms 记录
-		fields := []zap.Field{
-			zap.String("query", query),
-			zap.Duration("duration", duration),
-		}
-		if err != nil {
-			fields = append(fields, zap.Error(err))
-		}
-		Logger.Warn("Slow Query", fields...)
-	}
-}

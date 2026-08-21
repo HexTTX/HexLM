@@ -168,16 +168,6 @@ func GenerateX25519Keys() (string, string, error) {
 	return pubB64, privB64, nil
 }
 
-// X25519ComputeSharedSecret 计算 X25519 共享密钥
-// 用于客户端和服务端之间的密钥协商
-func X25519ComputeSharedSecret(privateKey, publicKey []byte) ([]byte, error) {
-	sharedSecret, err := curve25519.X25519(privateKey, publicKey)
-	if err != nil {
-		return nil, fmt.Errorf("计算共享密钥失败: %w", err)
-	}
-	return sharedSecret, nil
-}
-
 // GenerateBatchNo 生成批次号
 func GenerateBatchNo() (string, error) {
 	timestamp := time.Now().Format("20060102150405")
@@ -189,15 +179,6 @@ func GenerateBatchNo() (string, error) {
 	return fmt.Sprintf("BATCH-%s-%s", timestamp, part), nil
 }
 
-// GenerateCardCode 生成卡密代码
-func GenerateCardCode() (string, error) {
-	b, err := randomBytes(16)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
 // GenerateSessionToken 生成会话令牌
 func GenerateSessionToken() (string, error) {
 	b, err := randomBytes(32)
@@ -205,15 +186,6 @@ func GenerateSessionToken() (string, error) {
 		return "", err
 	}
 	return base64.URLEncoding.EncodeToString(b), nil
-}
-
-// ============ 以下为旧函数，保留兼容性 ============
-
-// GenerateRSAKeys 生成 RSA 2048 密钥对 (已弃用，保留兼容)
-// Deprecated: 请使用 GenerateMLKEM768Keys 和 GenerateEd25519Keys
-func GenerateRSAKeys() (string, string, error) {
-	// 为了向后兼容，直接调用新函数
-	return GenerateEd25519Keys()
 }
 
 // SanitizeSearchKeyword 清理搜索关键字，防止 SQL 注入和性能问题

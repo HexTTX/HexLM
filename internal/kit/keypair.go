@@ -309,18 +309,6 @@ func EncryptAppKeyWithSessionKey(appSecretKey, encryptedSessionKey string) (stri
 	return base64.StdEncoding.EncodeToString(encryptedAppKey), nil
 }
 
-// GetPublicKey 获取公钥（用于调试）
-func GetPublicKey() (*rsa.PublicKey, error) {
-	keyMutex.RLock()
-	defer keyMutex.RUnlock()
-
-	if cachedPublicKey == nil {
-		return nil, fmt.Errorf("public key not initialized")
-	}
-
-	return cachedPublicKey, nil
-}
-
 // ReloadKeyPair 重新加载密钥对（用于密钥轮换）
 func ReloadKeyPair() error {
 	keyMutex.Lock()
