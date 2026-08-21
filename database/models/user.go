@@ -260,38 +260,3 @@ var RolePermissions = map[string][]string{
 		PermissionPromotionView,
 	},
 }
-
-// HasPermission 检查角色是否有指定权限
-func HasPermission(role, permission string) bool {
-	permissions, exists := RolePermissions[role]
-	if !exists {
-		return false
-	}
-
-	for _, p := range permissions {
-		if p == permission {
-			return true
-		}
-	}
-	return false
-}
-
-// HasAnyPermission 检查角色是否有任意一个指定权限
-func HasAnyPermission(role string, permissions []string) bool {
-	for _, permission := range permissions {
-		if HasPermission(role, permission) {
-			return true
-		}
-	}
-	return false
-}
-
-// HasAllPermissions 检查角色是否有所有指定权限
-func HasAllPermissions(role string, permissions []string) bool {
-	for _, permission := range permissions {
-		if !HasPermission(role, permission) {
-			return false
-		}
-	}
-	return true
-}
