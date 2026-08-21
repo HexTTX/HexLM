@@ -374,7 +374,7 @@ watch(() => readRouteValue(route.query.filter), value => {
             <div data-testid="shop-card-top-body" class="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div v-if="announcementVisible" data-testid="shop-announcement-content" class="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
                 <h3 v-if="announcement?.title" data-testid="shop-announcement-title" class="mb-1.5 truncate text-sm font-bold text-foreground">{{ announcement.title }}</h3>
-                <div v-if="announcementHasContent" data-testid="shop-announcement-body" class="shop-announcement-rich-content break-words text-xs leading-relaxed text-muted-foreground" v-html="announcementContentHTML" />
+                <div v-if="announcementHasContent" data-testid="shop-announcement-body" class="shop-announcement-rich-content overflow-x-auto whitespace-nowrap text-sm leading-relaxed text-muted-foreground" v-html="announcementContentHTML" />
                 <div
                   v-if="announcementContactImage || announcementContactHref"
                   data-testid="shop-announcement-contact"

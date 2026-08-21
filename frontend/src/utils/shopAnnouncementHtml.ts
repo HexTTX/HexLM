@@ -21,12 +21,22 @@ const clean = (value: string): string => DOMPurify.sanitize(value, {
   ALLOWED_URI_REGEXP: SAFE_URI,
 })
 
+const normalizeAnnouncementWhitespace = (container: HTMLDivElement): void => {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node) {
+    node.textContent = node.textContent?.replace(/\u00a0|&nbsp;/gi, ' ') ?? ''
+    node = walker.nextNode()
+  }
+}
+
 export function sanitizeShopAnnouncementHTML(value: string): string {
   const sanitized = clean(value)
   if (!sanitized) return ''
 
   const container = document.createElement('div')
   container.innerHTML = sanitized
+  normalizeAnnouncementWhitespace(container)
   container.querySelectorAll('a').forEach(anchor => {
     const href = anchor.getAttribute('href') ?? ''
     try {

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue'
-import { TooltipButton } from '@/components/ui/button'
+import { Button, TooltipButton } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Bold, Eraser, Italic, Link, List, ListOrdered, Strikethrough, Underline } from 'lucide-vue-next'
 import { sanitizeShopAnnouncementHTML } from '@/utils/shopAnnouncementHtml'
@@ -14,10 +17,18 @@ const props = withDefaults(defineProps<Props>(), { disabled: false })
 const emit = defineEmits<{ (event: 'update:modelValue', value: string): void }>()
 const editor = ref<HTMLElement | null>(null)
 const isFocused = ref(false)
+const linkDialogOpen = ref(false)
+const linkUrl = ref('')
+const linkText = ref('')
+const selectedLinkText = ref('')
+const linkError = ref('')
+let linkSelection: Range | null = null
 
 const syncEditor = async (value: string) => {
   if (isFocused.value || !editor.value) return
-  editor.value.innerHTML = sanitizeShopAnnouncementHTML(value)
+  const normalized = sanitizeShopAnnouncementHTML(value)
+  editor.value.innerHTML = normalized
+  if (normalized !== value) emit('update:modelValue', normalized)
   await nextTick()
 }
 
@@ -33,17 +44,77 @@ const runCommand = (command: string, value?: string) => {
   emitValue()
 }
 
-const addLink = () => {
-  if (props.disabled) return
-  const href = window.prompt('请输入 http(s) 链接')?.trim()
-  if (!href) return
-  try {
-    const url = new URL(href)
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return
-  } catch {
+const saveLinkSelection = () => {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || !editor.value) {
+    linkSelection = null
     return
   }
-  runCommand('createLink', href)
+
+  const range = selection.getRangeAt(0)
+  linkSelection = editor.value.contains(range.commonAncestorContainer) ? range.cloneRange() : null
+  selectedLinkText.value = linkSelection ? range.toString() : ''
+  linkText.value = selectedLinkText.value
+}
+
+const openLinkDialog = () => {
+  if (props.disabled) return
+  saveLinkSelection()
+  linkUrl.value = ''
+  linkError.value = ''
+  linkDialogOpen.value = true
+  void nextTick(() => document.getElementById('shop-announcement-link-url')?.focus())
+}
+
+const closeLinkDialog = () => {
+  linkDialogOpen.value = false
+  linkUrl.value = ''
+  linkText.value = ''
+  selectedLinkText.value = ''
+  linkError.value = ''
+  linkSelection = null
+}
+
+const insertLink = () => {
+  const href = linkUrl.value.trim()
+  const text = linkText.value.trim() || selectedLinkText.value.trim() || href
+  if (!linkSelection) {
+    linkError.value = '请在公告正文中定位链接插入位置'
+    return
+  }
+  if (!href) {
+    linkError.value = '请输入链接地址'
+    return
+  }
+  try {
+    const url = new URL(href)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) {
+      linkError.value = '请输入有效的 http(s) 链接'
+      return
+    }
+  } catch {
+    linkError.value = '请输入有效的 http(s) 链接'
+    return
+  }
+
+  editor.value?.focus()
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(linkSelection)
+  const anchor = document.createElement('a')
+  anchor.href = href
+  anchor.target = '_blank'
+  anchor.rel = 'noopener noreferrer'
+  anchor.textContent = text
+  linkSelection.deleteContents()
+  linkSelection.insertNode(anchor)
+  const cursor = document.createRange()
+  cursor.setStartAfter(anchor)
+  cursor.collapse(true)
+  selection?.removeAllRanges()
+  selection?.addRange(cursor)
+  emitValue()
+  closeLinkDialog()
 }
 
 const handlePaste = (event: ClipboardEvent) => {
@@ -58,7 +129,9 @@ const handlePaste = (event: ClipboardEvent) => {
   emitValue()
 }
 
-watch(() => props.modelValue, value => { void syncEditor(value) }, { immediate: true })
+watch(() => props.modelValue, value => {
+  if (!linkDialogOpen.value) void syncEditor(value)
+}, { immediate: true })
 onMounted(() => { void syncEditor(props.modelValue) })
 </script>
 
@@ -72,8 +145,11 @@ onMounted(() => { void syncEditor(props.modelValue) })
       <Separator orientation="vertical" class="mx-1 h-5" />
       <TooltipButton label="项目符号" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('insertUnorderedList')"><List class="h-4 w-4" /></TooltipButton>
       <TooltipButton label="编号列表" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('insertOrderedList')"><ListOrdered class="h-4 w-4" /></TooltipButton>
-      <TooltipButton label="插入链接" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="addLink"><Link class="h-4 w-4" /></TooltipButton>
+      <TooltipButton label="插入链接" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="openLinkDialog"><Link class="h-4 w-4" /></TooltipButton>
       <TooltipButton label="清除格式" size="icon-sm" variant="ghost" :disabled="disabled" @mousedown.prevent @click="runCommand('removeFormat')"><Eraser class="h-4 w-4" /></TooltipButton>
+      <div class="ml-auto flex items-center">
+        <slot name="toolbar-end" />
+      </div>
     </div>
     <div
       ref="editor"
@@ -90,4 +166,47 @@ onMounted(() => { void syncEditor(props.modelValue) })
       @paste="handlePaste"
     />
   </div>
+
+  <Dialog :open="linkDialogOpen" @update:open="open => { if (!open) closeLinkDialog() }">
+    <DialogContent class="max-w-sm" data-testid="shop-announcement-link-dialog">
+      <DialogHeader>
+        <DialogTitle>插入链接</DialogTitle>
+        <DialogDescription class="sr-only">为选中的公告正文添加链接</DialogDescription>
+      </DialogHeader>
+      <form class="space-y-2" @submit.prevent="insertLink">
+        <Label for="shop-announcement-link-url">链接地址</Label>
+        <Input
+          id="shop-announcement-link-url"
+          v-model="linkUrl"
+          data-testid="shop-announcement-link-url-input"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          maxlength="500"
+          placeholder="https://example.com"
+          :aria-invalid="Boolean(linkError)"
+          @input="linkError = ''"
+        />
+        <p v-if="linkError" class="text-xs text-destructive">{{ linkError }}</p>
+        <div class="flex items-center gap-2 pt-2">
+          <Label for="shop-announcement-link-text" class="sr-only">链接文本</Label>
+          <div class="relative min-w-0 flex-1">
+            <Input
+              id="shop-announcement-link-text"
+              v-model="linkText"
+              data-testid="shop-announcement-link-text-input"
+              class="pr-10"
+              maxlength="200"
+              placeholder="链接文本"
+              :aria-invalid="Boolean(linkError)"
+              @input="linkError = ''"
+            />
+            <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">可选</span>
+          </div>
+          <Button type="button" variant="outline" @click="closeLinkDialog">取消</Button>
+          <Button type="submit">插入</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>
 </template>
