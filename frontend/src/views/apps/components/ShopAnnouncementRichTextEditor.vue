@@ -153,7 +153,6 @@ onMounted(() => { void syncEditor(props.modelValue) })
     </div>
     <div
       ref="editor"
-      role="textbox"
       aria-multiline="true"
       aria-label="公告正文"
       data-testid="shop-announcement-rich-editor-input"
