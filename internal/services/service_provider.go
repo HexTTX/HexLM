@@ -281,8 +281,3 @@ func (p Provider) SystemChangelog() *SystemChangelogService {
 func (p Provider) User() *UserService {
 	return NewUserService(p.DB())
 }
-
-// Queue creates a queue service.
-func (p Provider) Queue() *QueueService {
-	return NewQueueService()
-}
