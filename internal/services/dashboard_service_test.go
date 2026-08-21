@@ -98,109 +98,6 @@ func TestDashboardServiceGetDashboardStatsAvoidsConnectionWaitWithSingleSQLiteCo
 	require.Zero(t, sqlDB.Stats().WaitCount)
 }
 
-func TestDashboardServiceGetDashboardStatsV2(t *testing.T) {
-	db := setupDashboardServiceTestDB(t)
-	service := NewDashboardService(db)
-	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
-	yesterday := now.AddDate(0, 0, -1)
-
-	apps := []models.App{
-		{AppID: "app-dashboard-v2-a", UserID: "owner-dashboard-v2", Name: "App A", Status: "active"},
-		{AppID: "app-dashboard-v2-b", UserID: "owner-dashboard-v2", Name: "App B", Status: "inactive"},
-		{AppID: "app-dashboard-v2-other", UserID: "other-owner", Name: "Other App", Status: "active"},
-	}
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
-
-	users := []models.LicenseUser{
-		{UserID: "user-dashboard-v2-a", AppID: "app-dashboard-v2-a", Username: "v2_a", CreatedAt: now, LastLoginAt: dashboardTimePtr(now)},
-		{UserID: "user-dashboard-v2-b", AppID: "app-dashboard-v2-a", Username: "v2_b", CreatedAt: yesterday, LastLoginAt: dashboardTimePtr(yesterday)},
-		{UserID: "user-dashboard-v2-c", AppID: "app-dashboard-v2-b", Username: "v2_c", CreatedAt: now},
-		{UserID: "user-dashboard-v2-other", AppID: "app-dashboard-v2-other", Username: "v2_other", CreatedAt: now, LastLoginAt: dashboardTimePtr(now)},
-	}
-	require.NoError(t, db.Create(&users).Error)
-
-	sessions := []models.Session{
-		{SessionID: "session-dashboard-v2-online", AppID: "app-dashboard-v2-a", UserID: "user-dashboard-v2-a", SessionToken: "token-dashboard-v2-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-30 * time.Second)},
-		{SessionID: "session-dashboard-v2-stale", AppID: "app-dashboard-v2-a", UserID: "user-dashboard-v2-b", SessionToken: "token-dashboard-v2-stale", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-3 * time.Minute)},
-		{SessionID: "session-dashboard-v2-offline", AppID: "app-dashboard-v2-b", UserID: "user-dashboard-v2-c", SessionToken: "token-dashboard-v2-offline", Status: models.SessionStatusOffline, LastHeartbeatAt: now},
-		{SessionID: "session-dashboard-v2-other", AppID: "app-dashboard-v2-other", UserID: "user-dashboard-v2-other", SessionToken: "token-dashboard-v2-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
-	}
-	require.NoError(t, db.Create(&sessions).Error)
-
-	orders := []models.Order{
-		{OrderID: "order-dashboard-v2-paid-alipay", AppID: "app-dashboard-v2-a", OrderNo: "ORD-DASHBOARD-V2-1", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, TotalAmount: 100, CreatedAt: now, PaidAt: dashboardTimePtr(now)},
-		{OrderID: "order-dashboard-v2-completed-alipay", AppID: "app-dashboard-v2-a", OrderNo: "ORD-DASHBOARD-V2-2", Status: models.OrderStatusCompleted, PaymentMethod: models.PaymentMethodAlipay, TotalAmount: 50, CreatedAt: now, PaidAt: dashboardTimePtr(now)},
-		{OrderID: "order-dashboard-v2-delivered-wechat", AppID: "app-dashboard-v2-b", OrderNo: "ORD-DASHBOARD-V2-3", Status: models.OrderStatusDelivered, PaymentMethod: models.PaymentMethodWechat, TotalAmount: 30, CreatedAt: yesterday, PaidAt: dashboardTimePtr(yesterday)},
-		{OrderID: "order-dashboard-v2-pending", AppID: "app-dashboard-v2-a", OrderNo: "ORD-DASHBOARD-V2-4", Status: models.OrderStatusPending, PaymentMethod: models.PaymentMethodWechat, TotalAmount: 20, CreatedAt: now},
-		{OrderID: "order-dashboard-v2-other", AppID: "app-dashboard-v2-other", OrderNo: "ORD-DASHBOARD-V2-5", Status: models.OrderStatusCompleted, PaymentMethod: models.PaymentMethodAlipay, TotalAmount: 999, CreatedAt: now, PaidAt: dashboardTimePtr(now)},
-	}
-	require.NoError(t, db.Create(&orders).Error)
-
-	cards := []models.Card{
-		{CardID: "card-dashboard-v2-unused", AppID: "app-dashboard-v2-a", Code: "CARD-DASHBOARD-V2-1", Type: "month", Status: models.CardStatusUnused},
-		{CardID: "card-dashboard-v2-bound-today", AppID: "app-dashboard-v2-a", Code: "CARD-DASHBOARD-V2-2", Type: "month", Status: models.CardStatusBound, UpdatedAt: now},
-		{CardID: "card-dashboard-v2-recharged-yesterday", AppID: "app-dashboard-v2-b", Code: "CARD-DASHBOARD-V2-3", Type: "month", Status: models.CardStatusRecharged, UpdatedAt: yesterday},
-		{CardID: "card-dashboard-v2-other", AppID: "app-dashboard-v2-other", Code: "CARD-DASHBOARD-V2-4", Type: "month", Status: models.CardStatusUnused},
-	}
-	require.NoError(t, db.Create(&cards).Error)
-
-	logs := []models.LoginLog{
-		{AppID: "app-dashboard-v2-a", UserID: "user-dashboard-v2-a", Username: "v2_a", CreatedAt: now},
-		{AppID: "app-dashboard-v2-b", UserID: "user-dashboard-v2-b", Username: "v2_b", CreatedAt: yesterday},
-		{AppID: "app-dashboard-v2-other", UserID: "user-dashboard-v2-other", Username: "v2_other", CreatedAt: now},
-	}
-	require.NoError(t, db.Create(&logs).Error)
-
-	stats, err := service.GetDashboardStatsV2("owner-dashboard-v2", now)
-	require.NoError(t, err)
-
-	require.Equal(t, int64(2), stats.TotalApps)
-	require.Equal(t, int64(1), stats.ActiveApps)
-	require.Equal(t, int64(3), stats.TotalUsers)
-	require.Equal(t, int64(1), stats.OnlineUsers)
-	require.Equal(t, int64(2), stats.TodayNewUsers)
-	require.Equal(t, int64(1), stats.TodayActiveUsers)
-	require.Equal(t, int64(4), stats.TotalOrders)
-	require.Equal(t, int64(3), stats.TodayOrders)
-	require.Equal(t, int64(1), stats.PendingOrders)
-	require.Equal(t, 180.0, stats.TotalRevenue)
-	require.Equal(t, 50.0, stats.TodayRevenue)
-	require.Equal(t, int64(3), stats.TotalCards)
-	require.Equal(t, int64(1), stats.UnusedCards)
-	require.Equal(t, int64(2), stats.UsedCards)
-	require.Equal(t, int64(1), stats.TodayUsedCards)
-	require.Equal(t, int64(2), stats.ActiveSessions)
-	require.Equal(t, int64(1), stats.TodayLogins)
-
-	channelStats := map[string]ChannelStat{}
-	for _, item := range stats.ChannelStats {
-		channelStats[item.ChannelCode] = item
-	}
-	require.Len(t, channelStats, 2)
-	require.Equal(t, ChannelStat{ChannelCode: models.PaymentMethodAlipay, TotalAmount: 150, TodayAmount: 150, TotalCount: 2, TodayCount: 2}, channelStats[models.PaymentMethodAlipay])
-	require.Equal(t, ChannelStat{ChannelCode: models.PaymentMethodWechat, TotalAmount: 30, TodayAmount: 0, TotalCount: 1, TodayCount: 0}, channelStats[models.PaymentMethodWechat])
-}
-
-func TestDashboardServiceGetDashboardStatsV2ReturnsErrorWhenAggregateQueryFails(t *testing.T) {
-	db := setupDashboardServiceTestDB(t)
-	service := NewDashboardService(db)
-	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
-		AppID:  "app-dashboard-v2-query-error",
-		UserID: "owner-dashboard-v2-query-error",
-		Name:   "Query Error App",
-		Status: "active",
-	}).Error)
-
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("dashboard-v2-license-user-query-failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
-			_ = tx.AddError(errors.New("license user aggregate unavailable"))
-		}
-	}))
-
-	_, err := service.GetDashboardStatsV2("owner-dashboard-v2-query-error", time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC))
-	require.Error(t, err)
-}
-
 func TestDashboardRegionName(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -289,8 +186,6 @@ func TestDashboardAggregatesAvoidConnectionWaitWithSingleSQLiteConnection(t *tes
 	require.NoError(t, db.Create(&models.App{AppID: appID, UserID: "owner-dashboard-aggregate-single-connection", Name: "Aggregate", Status: "active"}).Error)
 	service := NewDashboardService(db)
 
-	_, err = service.GetDashboardStatsV2("owner-dashboard-aggregate-single-connection", now)
-	require.NoError(t, err)
 	_, err = service.GetUserStats([]string{appID}, "24h", now)
 	require.NoError(t, err)
 	_, err = service.GetFinanceStats([]string{appID}, "24h", now)

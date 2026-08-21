@@ -33,29 +33,6 @@ func GetDashboardStats(c *gin.Context) {
 	c.JSON(http.StatusOK, stats)
 }
 
-// DashboardStatsV2 增强版仪表盘统计（包含更多并行查询）
-type DashboardStatsV2 = services.DashboardStatsV2
-
-// ChannelStat 渠道统计
-type ChannelStat = services.ChannelStat
-
-// GetDashboardStatsV2 获取增强版仪表盘统计（并行查询）
-func GetDashboardStatsV2(c *gin.Context) {
-	userID, err := getUserID(c)
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "鉴权失败"})
-		return
-	}
-
-	stats, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetDashboardStatsV2(userID, time.Now())
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载仪表盘统计失败"})
-		return
-	}
-
-	c.JSON(http.StatusOK, stats)
-}
-
 // RealtimeStats 实时统计（可选的 WebSocket 端点数据）
 type RealtimeStats = services.RealtimeStats
 
