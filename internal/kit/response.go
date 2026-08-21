@@ -7,7 +7,6 @@ import (
 	"hexlm/internal/i18n"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 // ========== HTTP 状态码定义 ==========
@@ -58,42 +57,6 @@ type LocaleTemplateArg struct {
 
 const localeContextKey = "locale"
 
-// Success 成功响应
-func Success(c *gin.Context, data interface{}) {
-	c.JSON(http.StatusOK, Response{
-		Code:    HTTPCodeSuccess,
-		Message: "success",
-		Data:    data,
-	})
-}
-
-// SuccessWithMessage 成功响应（带自定义消息）
-func SuccessWithMessage(c *gin.Context, message string, data interface{}) {
-	c.JSON(http.StatusOK, Response{
-		Code:    HTTPCodeSuccess,
-		Message: message,
-		Data:    data,
-	})
-}
-
-// BusinessSuccess 业务成功响应（使用业务状态码）
-func BusinessSuccess(c *gin.Context, data interface{}) {
-	c.JSON(http.StatusOK, BusinessResponse{
-		Code:    CodeSuccess,
-		Message: "success",
-		Data:    data,
-	})
-}
-
-// BusinessSuccessWithMessage 业务成功响应（带自定义消息）
-func BusinessSuccessWithMessage(c *gin.Context, message string, data interface{}) {
-	c.JSON(http.StatusOK, BusinessResponse{
-		Code:    CodeSuccess,
-		Message: message,
-		Data:    data,
-	})
-}
-
 // BusinessError 业务错误响应（使用业务状态码）
 func BusinessError(c *gin.Context, code ErrorCode, message string) {
 	message = renderBusinessErrorMessage(c, code, message)
@@ -128,16 +91,6 @@ func BusinessErrorCode(c *gin.Context, code ErrorCode) {
 	BusinessErrorWithReason(c, code, GetErrorMessage(code), GetErrorReason(code))
 }
 
-// BusinessErrorCodeWithData 业务错误响应（按错误码和请求 locale 渲染，带数据）。
-func BusinessErrorCodeWithData(c *gin.Context, code ErrorCode, data interface{}) {
-	c.JSON(http.StatusOK, BusinessResponse{
-		Code:    code,
-		Message: GetErrorMessageForLocale(code, LocaleFromContext(c)),
-		Reason:  GetErrorReason(code),
-		Data:    data,
-	})
-}
-
 // BusinessErrorTemplate renders a localized dynamic business error.
 func BusinessErrorTemplate(c *gin.Context, code ErrorCode, zhTemplate, enTemplate string, args ...interface{}) {
 	locale := LocaleFromContext(c)
@@ -146,15 +99,6 @@ func BusinessErrorTemplate(c *gin.Context, code ErrorCode, zhTemplate, enTemplat
 		Code:    code,
 		Message: fmt.Sprintf(template, localeTemplateArgs(locale, args)...),
 		Reason:  GetErrorReason(code),
-	})
-}
-
-// BusinessErrorFromAppError 从 AppError 创建业务错误响应
-func BusinessErrorFromAppError(c *gin.Context, appErr *AppError) {
-	c.JSON(http.StatusOK, BusinessResponse{
-		Code:    appErr.Code,
-		Message: renderBusinessErrorMessage(c, appErr.Code, appErr.Message),
-		Reason:  appErr.Reason,
 	})
 }
 
@@ -220,34 +164,9 @@ func Error(c *gin.Context, code int, message string) {
 	})
 }
 
-// BadRequest 400 错误
-func BadRequest(c *gin.Context, message string) {
-	Error(c, http.StatusBadRequest, message)
-}
-
-// Unauthorized 401 错误
-func Unauthorized(c *gin.Context, message string) {
-	Error(c, http.StatusUnauthorized, message)
-}
-
-// Forbidden 403 错误
-func Forbidden(c *gin.Context, message string) {
-	Error(c, http.StatusForbidden, message)
-}
-
 // NotFound 404 错误
 func NotFound(c *gin.Context, message string) {
 	Error(c, http.StatusNotFound, message)
-}
-
-// Conflict 409 错误
-func Conflict(c *gin.Context, message string) {
-	Error(c, http.StatusConflict, message)
-}
-
-// InternalError 500 错误
-func InternalError(c *gin.Context, message string) {
-	Error(c, http.StatusInternalServerError, message)
 }
 
 // ========== 常用错误消息 ==========
@@ -277,83 +196,6 @@ const (
 )
 
 // ========== 便捷函数 ==========
-
-// InvalidParams 参数错误
-func InvalidParams(c *gin.Context) {
-	BadRequest(c, MsgInvalidParams)
-}
-
-// InvalidParamsWithMessage 参数错误（带消息）
-func InvalidParamsWithMessage(c *gin.Context, message string) {
-	BadRequest(c, message)
-}
-
-// NotAuthenticated 未授权
-func NotAuthenticated(c *gin.Context) {
-	Unauthorized(c, MsgUnauthorized)
-}
-
-// AccessDenied 无权访问
-func AccessDenied(c *gin.Context) {
-	Forbidden(c, MsgForbidden)
-}
-
-// ResourceNotFound 资源不存在
-func ResourceNotFound(c *gin.Context) {
-	NotFound(c, MsgNotFound)
-}
-
-// ServerError 服务器内部错误
-func ServerError(c *gin.Context, message string) {
-	InternalError(c, message)
-}
-
-// ========== 错误处理辅助函数 ==========
-
-// HandleError 统一错误处理
-// 记录错误日志并返回错误响应
-func HandleError(c *gin.Context, err error, message string, fields ...zap.Field) {
-	// 记录错误日志
-	Logger.Error(message, append(fields, zap.Error(err))...)
-
-	// 返回错误响应
-	ServerError(c, message)
-}
-
-// HandleErrorWithCode 统一错误处理（带状态码）
-func HandleErrorWithCode(c *gin.Context, err error, code int, message string, fields ...zap.Field) {
-	// 记录错误日志
-	Logger.Error(message, append(fields, zap.Error(err))...)
-
-	// 返回错误响应
-	Error(c, code, message)
-}
-
-// RecoverFromPanic 从 panic 中恢复
-// 应该在路由的最外层使用
-func RecoverFromPanic() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		defer func() {
-			if r := recover(); r != nil {
-				// 记录 panic 日志
-				Logger.Error("发生 panic",
-					zap.Any("error", r),
-					zap.String("path", c.Request.URL.Path),
-					zap.String("method", c.Request.Method),
-					zap.String("ip", c.ClientIP()),
-				)
-
-				// 返回服务器错误响应
-				c.JSON(http.StatusInternalServerError, Response{
-					Code:    HTTPCodeInternalError,
-					Message: "服务器内部错误",
-				})
-				c.Abort()
-			}
-		}()
-		c.Next()
-	}
-}
 
 // ========== 业务错误便捷函数 ==========
 
@@ -387,11 +229,6 @@ func UserNotLogin(c *gin.Context) {
 	BusinessError(c, CodeUserNotLogin, GetErrorMessage(CodeUserNotLogin))
 }
 
-// UsernameOrPasswordError 用户名或密码错误
-func UsernameOrPasswordError(c *gin.Context) {
-	BusinessError(c, CodeUsernameOrPasswordError, GetErrorMessage(CodeUsernameOrPasswordError))
-}
-
 // OldPasswordIncorrect 旧密码不正确
 func OldPasswordIncorrect(c *gin.Context) {
 	BusinessError(c, CodeOldPasswordIncorrect, GetErrorMessage(CodeOldPasswordIncorrect))
@@ -405,16 +242,6 @@ func AccountLocked(c *gin.Context) {
 // AccountDisabled 账号已被禁用
 func AccountDisabled(c *gin.Context) {
 	BusinessError(c, CodeAccountDisabled, GetErrorMessage(CodeAccountDisabled))
-}
-
-// VersionTooLow 版本过低，需要更新
-func VersionTooLow(c *gin.Context) {
-	BusinessError(c, CodeVersionTooLow, GetErrorMessage(CodeVersionTooLow))
-}
-
-// VersionConfigMismatch 版本配置不一致
-func VersionConfigMismatch(c *gin.Context) {
-	BusinessError(c, CodeVersionConfigMismatch, GetErrorMessage(CodeVersionConfigMismatch))
 }
 
 // DeviceBanned 设备已被封禁
@@ -447,29 +274,9 @@ func PhoneAlreadyRegistered(c *gin.Context) {
 	BusinessError(c, CodePhoneAlreadyRegistered, GetErrorMessage(CodePhoneAlreadyRegistered))
 }
 
-// EmailOrPhoneNotExist 邮箱/手机不存在
-func EmailOrPhoneNotExist(c *gin.Context) {
-	BusinessError(c, CodeEmailOrPhoneNotExist, GetErrorMessage(CodeEmailOrPhoneNotExist))
-}
-
 // CannotTransferToSelf 不能转赠给自己
 func CannotTransferToSelf(c *gin.Context) {
 	BusinessError(c, CodeCannotTransferToSelf, GetErrorMessage(CodeCannotTransferToSelf))
-}
-
-// VerificationCodeError 验证码错误
-func VerificationCodeError(c *gin.Context) {
-	BusinessError(c, CodeVerificationCodeError, GetErrorMessage(CodeVerificationCodeError))
-}
-
-// VerificationCodeExpired 验证码已过期
-func VerificationCodeExpired(c *gin.Context) {
-	BusinessError(c, CodeVerificationCodeExpired, GetErrorMessage(CodeVerificationCodeExpired))
-}
-
-// VerificationCodeTooFrequent 验证码发送过于频繁
-func VerificationCodeTooFrequent(c *gin.Context, cooldown int) {
-	BusinessError(c, CodeVerificationCodeTooFrequent, GetErrorMessage(CodeVerificationCodeTooFrequent))
 }
 
 // CardNotExist 卡密不存在
@@ -492,11 +299,6 @@ func InsufficientBalance(c *gin.Context) {
 	BusinessError(c, CodeInsufficientBalance, GetErrorMessage(CodeInsufficientBalance))
 }
 
-// TrialLimitReached 试用次数已达上限
-func TrialLimitReached(c *gin.Context) {
-	BusinessError(c, CodeTrialLimitReached, GetErrorMessage(CodeTrialLimitReached))
-}
-
 // RechargeFailed 充值失败
 func RechargeFailed(c *gin.Context) {
 	BusinessError(c, CodeRechargeFailed, GetErrorMessage(CodeRechargeFailed))
@@ -505,16 +307,6 @@ func RechargeFailed(c *gin.Context) {
 // SystemInitFailed 系统初始化失败
 func SystemInitFailed(c *gin.Context) {
 	BusinessError(c, CodeSystemInitFailed, GetErrorMessage(CodeSystemInitFailed))
-}
-
-// ConfigMismatch 配置对比不一致
-func ConfigMismatch(c *gin.Context) {
-	BusinessError(c, CodeConfigMismatch, GetErrorMessage(CodeConfigMismatch))
-}
-
-// RateLimited 请求过于频繁
-func RateLimited(c *gin.Context) {
-	BusinessError(c, CodeRateLimited, GetErrorMessage(CodeRateLimited))
 }
 
 // RateLimitedWithMessage 请求过于频繁（带自定义消息）
@@ -591,11 +383,6 @@ func TransferTargetBanned(c *gin.Context) {
 	BusinessError(c, CodeTransferTargetBanned, GetErrorMessage(CodeTransferTargetBanned))
 }
 
-// CardInvalid 卡密无效
-func CardInvalid(c *gin.Context) {
-	BusinessError(c, CodeCardInvalid, GetErrorMessage(CodeCardInvalid))
-}
-
 // CardNotForRecharge 卡密不支持充值
 func CardNotForRecharge(c *gin.Context) {
 	BusinessError(c, CodeCardNotForRecharge, GetErrorMessage(CodeCardNotForRecharge))
@@ -656,11 +443,6 @@ func UnbindFailed(c *gin.Context) {
 	BusinessError(c, CodeUnbindFailed, GetErrorMessage(CodeUnbindFailed))
 }
 
-// ConfigNotFound 配置不存在
-func ConfigNotFound(c *gin.Context) {
-	BusinessError(c, CodeConfigNotFound, GetErrorMessage(CodeConfigNotFound))
-}
-
 // NonceUsed 请求已被使用
 func NonceUsed(c *gin.Context) {
 	BusinessError(c, CodeNonceUsed, GetErrorMessage(CodeNonceUsed))
@@ -689,11 +471,6 @@ func TooFrequent(c *gin.Context) {
 // VerifyFailed 验证失败
 func VerifyFailed(c *gin.Context) {
 	BusinessError(c, CodeVerifyFailed, GetErrorMessage(CodeVerifyFailed))
-}
-
-// SendFailed 发送失败
-func SendFailed(c *gin.Context) {
-	BusinessError(c, CodeSendFailed, GetErrorMessage(CodeSendFailed))
 }
 
 // SendFailedWithError 发送失败（带错误信息）
