@@ -179,14 +179,3 @@ func writeRechargeError(c *gin.Context, err error) {
 		kit.RechargeFailed(c)
 	}
 }
-
-// CreateRechargeLog 创建充值日志
-func CreateRechargeLog(appID, rechargeType, target, cardCode, deviceID, ip, userAgent, deviceInfo, clientVersion, status, errorMsg string, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) error {
-	return serviceProvider().Recharge().CreateRechargeLog(appID, rechargeType, target, cardCode, services.RechargeRequestContext{
-		DeviceID:      deviceID,
-		IP:            ip,
-		UserAgent:     userAgent,
-		DeviceInfo:    deviceInfo,
-		ClientVersion: clientVersion,
-	}, status, errorMsg, userID, username, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints)
-}

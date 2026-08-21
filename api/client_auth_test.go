@@ -622,7 +622,6 @@ func TestClientAuthSupportHelpersDoNotDirectlyUseCoreDB(t *testing.T) {
 		"CheckTrialLimit":      "CheckTrialLimit",
 		"CreateTrialRecord":    "CreateTrialRecord",
 		"CreateRegisterLog":    "CreateRegisterLog",
-		"CreateLoginLog":       "CreateLoginLog",
 		"CheckDeviceBlacklist": "CheckDeviceBlacklist",
 	}
 	seen := map[string]bool{}

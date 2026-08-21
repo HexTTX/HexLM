@@ -59,25 +59,6 @@ func CreateRegisterLog(appID, userID, username, email, phone, deviceID, ip, user
 
 // ========== 登录相关功能 ==========
 
-// CreateLoginLog records an authentication audit event without changing the
-// authentication response when audit persistence is temporarily unavailable.
-func CreateLoginLog(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-	CreateLoginLogWithService(serviceProvider().ClientAuth(), services.LoginLogInput{
-		AppID:         appID,
-		UserID:        userID,
-		Username:      username,
-		DeviceID:      deviceID,
-		IP:            ip,
-		UserAgent:     userAgent,
-		DeviceInfo:    deviceInfo,
-		ClientIP:      clientIP,
-		ClientVersion: clientVersion,
-		LoginMethod:   loginMethod,
-		Status:        status,
-		ErrorMsg:      errorMsg,
-	})
-}
-
 func CreateLoginLogWithService(authService *services.ClientAuthService, input services.LoginLogInput) {
 	if err := authService.CreateLoginLog(input); err != nil {
 		kit.Logger.Warn("failed to persist client login audit log", zap.Error(err))
