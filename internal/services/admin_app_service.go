@@ -5,15 +5,40 @@ import (
 	"fmt"
 	"time"
 
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 var ErrInvalidAppSort = errors.New("invalid app sort order")
+
+var ErrInvalidAppSecretType = errors.New("unsupported app secret type")
+
+// ResetAppSecretResult contains the safe result of an application secret reset.
+// SecretKey is intentionally excluded from JSON so MCP callers can never
+// accidentally serialize the one-time REST credential response.
+type ResetAppSecretResult struct {
+	AppID           string `json:"app_id"`
+	Type            string `json:"type"`
+	SecretKey       string `json:"-"`
+	X25519PublicKey string `json:"x25519_public_key,omitempty"`
+}
+
+// ResetAppSecretRequest describes an administrator-initiated application
+// secret reset. The service owns generation, persistence, audit and cache
+// invalidation so REST and MCP share exactly the same behavior.
+type ResetAppSecretRequest struct {
+	AppID     string
+	UserID    string
+	Type      string
+	IP        string
+	UserAgent string
+}
 
 type AppSortOrder struct {
 	AppID     string
@@ -330,6 +355,67 @@ func (s *AdminAppService) UpdateApp(app *models.App, updates map[string]interfac
 // SaveApp 保存应用。
 func (s *AdminAppService) SaveApp(app *models.App) error {
 	return s.db.Save(app).Error
+}
+
+// ResetAppSecret rotates one of the supported application encryption secrets.
+// It deliberately does not support app-id rotation, which is an immutable
+// identifier rather than a credential.
+func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetAppSecretResult, error) {
+	if request.AppID == "" || request.UserID == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if request.Type == "appid" {
+		return nil, ErrInvalidAppSecretType
+	}
+
+	app, err := s.GetAppForUser(request.AppID, request.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ResetAppSecretResult{AppID: app.AppID, Type: request.Type}
+	switch request.Type {
+	case "lightweight":
+		result.SecretKey, err = kit.GenerateSecretKey()
+		if err != nil {
+			return nil, fmt.Errorf("generate lightweight secret: %w", err)
+		}
+		app.SecretKey = result.SecretKey
+	case "static", "dynamic", "x25519":
+		result.X25519PublicKey, app.X25519PrivateKey, err = func() (string, string, error) {
+			return kit.GenerateX25519Keys()
+		}()
+		if err != nil {
+			return nil, fmt.Errorf("generate x25519 secret: %w", err)
+		}
+		app.X25519PublicKey = result.X25519PublicKey
+	default:
+		return nil, ErrInvalidAppSecretType
+	}
+
+	if err := s.SaveApp(app); err != nil {
+		return nil, err
+	}
+	if err := s.CreateOperationLog(&models.OperationLog{
+		LogID:     uuid.New().String(),
+		AppID:     request.AppID,
+		UserID:    request.UserID,
+		Module:    "app",
+		Action:    "regenerate_secrets",
+		Detail:    fmt.Sprintf("重置应用密钥, 类型: %s", request.Type),
+		IP:        request.IP,
+		UserAgent: request.UserAgent,
+		Success:   true,
+	}); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("failed to persist application secret regeneration audit log", zap.Error(err))
+	}
+
+	if err := core.CacheDelete(fmt.Sprintf("apps:%s", request.UserID)); err != nil && kit.Logger != nil {
+		kit.Logger.Warn("failed to invalidate application list cache", zap.Error(err))
+	}
+	core.InvalidateAppConfig(request.AppID)
+	core.InvalidateClientConfig(request.AppID)
+	return result, nil
 }
 
 // UpdateAppStatus 更新应用状态，返回影响行数。

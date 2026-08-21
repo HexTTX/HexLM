@@ -796,88 +796,32 @@ func RegenerateSecrets(c *gin.Context) {
 		return
 	}
 
-	// 先获取应用
-	appService := serviceProvider().AdminApp()
-	app, err := appService.GetAppForUser(appID, userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
-		return
-	}
-
-	// 用于返回给前端的更新内容
-	updates := map[string]interface{}{}
-
-	switch req.Type {
-	case "lightweight":
-		// 生成新的轻量模式密钥（版本密钥）
-		newKey, err := kit.GenerateSecretKey()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成版本密钥失败，请稍后再试"})
-			return
-		}
-		app.SecretKey = newKey
-		updates["secret_key"] = newKey
-
-	case "static", "dynamic":
-		// 生成 X25519 密钥对
-		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 X25519 密钥失败，请稍后再试"})
-			return
-		}
-		app.X25519PublicKey = x25519Pub
-		app.X25519PrivateKey = x25519Priv
-		updates["x25519_public_key"] = x25519Pub
-
-	case "x25519":
-		// 兼容旧调用，重置 X25519 密钥
-		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 X25519 密钥失败，请稍后再试"})
-			return
-		}
-		app.X25519PublicKey = x25519Pub
-		app.X25519PrivateKey = x25519Priv
-		updates["x25519_public_key"] = x25519Pub
-
-	default:
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作类型"})
-		return
-	}
-
-	// 保存更新
-	if err := appService.SaveApp(app); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
-		return
-	}
-
-	// 记录敏感操作日志
-	detail := fmt.Sprintf("重置应用密钥, 类型: %s", req.Type)
-	if err := appService.CreateOperationLog(&models.OperationLog{
-		LogID:     uuid.New().String(),
+	result, err := serviceProvider().AdminApp().ResetAppSecret(services.ResetAppSecretRequest{
 		AppID:     appID,
 		UserID:    userID,
-		Module:    "app",
-		Action:    "regenerate_secrets",
-		Detail:    detail,
+		Type:      req.Type,
 		IP:        c.ClientIP(),
 		UserAgent: c.GetHeader("User-Agent"),
-		Success:   true,
-	}); err != nil {
-		kit.Logger.Warn("failed to persist application secret regeneration audit log", zap.Error(err))
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrInvalidAppSecretType):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作类型"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在或无权访问"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存失败，请稍后再试"})
+		}
+		return
 	}
 
-	kit.Logger.Warn("重置应用密钥",
-		zap.String("user_id", userID),
-		zap.String("app_id", appID),
-		zap.String("type", req.Type),
-		zap.String("ip", c.ClientIP()))
-
-	// 清除应用列表缓存和客户端配置缓存
-	invalidateAppListCache(userID)
-	core.InvalidateAppConfig(appID)
-	core.InvalidateClientConfig(appID)
-
+	updates := map[string]interface{}{}
+	if result.SecretKey != "" {
+		updates["secret_key"] = result.SecretKey
+	}
+	if result.X25519PublicKey != "" {
+		updates["x25519_public_key"] = result.X25519PublicKey
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "重置成功", "updates": updates})
 }
 
