@@ -480,6 +480,15 @@ func TestLicenseUserManagementServiceAdminActions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.UserStatusActive, newStatus)
 
+	require.NoError(t, db.Model(&user).Update("status", models.UserStatusActive).Error)
+	require.NoError(t, service.SuspendLicenseUser(&user))
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&user).Error)
+	require.Equal(t, models.UserStatusFrozen, user.Status)
+	_, err = service.UnfreezeLicenseUser(&user)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&user).Update("status", models.UserStatusBanned).Error)
+	require.ErrorIs(t, service.SuspendLicenseUser(&user), ErrLicenseUserManagementNotSuspendable)
+
 	newQuota, err := service.AddUnbindQuota(&user, 3)
 	require.NoError(t, err)
 	require.Equal(t, 5, newQuota)

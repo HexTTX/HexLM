@@ -20,6 +20,7 @@ var (
 	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
 	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
 	ErrLicenseUserManagementNotFrozen      = errors.New("license user is not frozen")
+	ErrLicenseUserManagementNotSuspendable = errors.New("license user cannot be suspended from the current state")
 	licenseUserEmailPattern                = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 )
 
@@ -575,6 +576,49 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	return nil
+}
+
+// SuspendLicenseUser globally suspends an active or expired license user.
+// The row lock and status predicate prevent a stale MCP lookup from changing a
+// user whose state changed concurrently.
+func (s *LicenseUserManagementService) SuspendLicenseUser(user *models.LicenseUser) error {
+	if user == nil || user.UserID == "" {
+		return gorm.ErrRecordNotFound
+	}
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+			return err
+		}
+		if current.Status != models.UserStatusActive && current.Status != models.UserStatusExpired {
+			return ErrLicenseUserManagementNotSuspendable
+		}
+		if err := tx.Model(&models.Session{}).
+			Where("user_id = ? AND status = ?", current.UserID, models.SessionStatusOnline).
+			Pluck("session_token", &sessionTokens).Error; err != nil {
+			return err
+		}
+		result := tx.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND status IN ?", current.UserID, []string{models.UserStatusActive, models.UserStatusExpired}).
+			Update("status", models.UserStatusFrozen)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrLicenseUserManagementNotSuspendable
+		}
+		return tx.Model(&models.Session{}).
+			Where("user_id = ? AND status = ?", current.UserID, models.SessionStatusOnline).
+			Update("status", models.SessionStatusOffline).Error
+	})
+	if err != nil {
+		return err
+	}
+	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
