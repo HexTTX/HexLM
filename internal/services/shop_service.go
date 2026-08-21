@@ -253,20 +253,6 @@ func buildGuestCouponQuote(product models.Product, promotion models.Promotion, n
 	return quote, nil
 }
 
-func isGuestCouponEligiblePromotion(promotion models.Promotion, product *models.Product) bool {
-	if promotion.Type != models.PromotionTypeCoupon || strings.TrimSpace(promotion.Code) == "" {
-		return false
-	}
-	if promotion.MaxUsageTotal > 0 && promotion.UsageCount >= promotion.MaxUsageTotal {
-		return false
-	}
-	if promotion.MinPurchase > 0 && product.Price < promotion.MinPurchase {
-		return false
-	}
-	applies, err := promotionAppliesToProduct(promotion, product.ProductID)
-	return err == nil && applies
-}
-
 func quoteGuestCheckout(db *gorm.DB, product models.Product, now time.Time) (ShopGuestQuote, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
