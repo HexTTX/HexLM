@@ -144,11 +144,6 @@ func GenerateShopKey() string {
 	return GenerateShortShopKey()
 }
 
-// GenerateLegacyShopKey 生成旧版 32 位公开商城入口标识。
-func GenerateLegacyShopKey() string {
-	return strings.ReplaceAll(uuid.New().String(), "-", "")
-}
-
 // GenerateShortShopKey 生成适合公开传播的短商城入口标识。
 func GenerateShortShopKey() string {
 	const alphabet = "23456789abcdefghijkmnpqrstuvwxyz"

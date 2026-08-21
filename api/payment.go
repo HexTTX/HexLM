@@ -538,19 +538,6 @@ func CheckAllChannelsHealth(c *gin.Context) {
 	})
 }
 
-// GetChannelHealthStatus 获取渠道健康状态（不执行检查，只读取缓存）
-func GetChannelHealthStatus(c *gin.Context) {
-	channelID := c.Param("id")
-
-	info, err := services.GetChannelHealthService().GetChannelHealth(channelID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "渠道不存在"})
-		return
-	}
-
-	c.JSON(http.StatusOK, info)
-}
-
 // ========== 促销活动 ==========
 
 // PromotionListResponse 促销活动列表响应
