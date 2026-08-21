@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	MCPTokenSecretPrefix       = "hlm_mcp_"
+	MCPTokenSecretPrefix       = "hlm_mcp_" // #nosec G101 -- public token format prefix, not a credential value.
 	MCPTokenSecretBytes        = 32
 	MCPTokenPublicPrefixLength = len(MCPTokenSecretPrefix) + 12
 	MCPTokenNameMaxRunes       = 80

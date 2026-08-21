@@ -48,7 +48,7 @@ const (
 	shopErrorCheckoutProtectionShort = "下单保护暂时不可用"
 	shopErrorPromotionUnavailable    = "优惠代码暂时不可用，请稍后重试"
 	shopErrorPromotionRejected       = "优惠代码无效或暂不可用"
-	shopOrderLookupWhere             = "order_id = ? AND app_id = ?"
+	shopOrderLookupWhere             = "order_id = ? AND app_id = ?" // #nosec G101 -- fixed SQL predicate, not a credential value.
 	shopResponseTimeLayout           = "2006-01-02 15:04:05"
 	shopResponseExpiresAt            = "expires_at"
 	shopResponseFulfillment          = "fulfillment_status"

@@ -86,7 +86,7 @@ func docsMCPTokenEndpoint(method, path, name, desc string, auth bool, params []g
 }
 
 func applyMCPTokenResponseDocumentation(fields []gin.H) {
-	descriptions := map[string]string{
+	descriptions := map[string]string{ // #nosec G101 -- API documentation describes token fields but contains no credential values.
 		"token":            "创建成功时一次性返回的 MCP Token 明文",
 		"metadata":         "MCP Token 安全元数据",
 		"id":               "MCP Token 标识",
@@ -101,7 +101,7 @@ func applyMCPTokenResponseDocumentation(fields []gin.H) {
 		"total":            "Token 总数",
 		"items":            "MCP Token 列表",
 	}
-	helps := map[string]string{
+	helps := map[string]string{ // #nosec G101 -- API documentation describes token handling but contains no credential values.
 		"token":            "只在创建成功响应中出现一次；客户端必须立即安全保存，后续接口不会再次返回。",
 		"metadata":         "用于后续展示和管理，不包含 Token 明文或哈希。",
 		"id":               "用于撤销指定的 MCP Token。",
@@ -600,7 +600,7 @@ const (
 	apiDocsShopBuyerEmailDescription       = "订单找回邮箱"
 	apiDocsShopPromotionIDDescription      = "促销活动 ID"
 	apiDocsShopPromotionCodeDescription    = "游客输入的优惠代码；服务端会重新校验"
-	apiDocsShopQueryPasswordDescription    = "订单查询密码"
+	apiDocsShopQueryPasswordDescription    = "订单查询密码" // #nosec G101 -- API field label, not a credential value.
 	apiDocsShopKeyParameterDescription     = "填写商城公开标识；与 app_id 二选一。"
 	apiDocsShopAppIDParameterDescription   = "填写商城所属应用 ID；与 shop_key 二选一。"
 	apiDocsShopQuotedAmountDescription     = "商品接口返回的服务端整数报价"
