@@ -802,46 +802,6 @@ func GetDatabasePath() string {
 	return GetDatabaseConfig().Path
 }
 
-// GetDatabaseHost 获取数据库主机
-func GetDatabaseHost() string {
-	if ConfigData != nil {
-		return ConfigData.Database.Host
-	}
-	return "127.0.0.1"
-}
-
-// GetDatabasePort 获取数据库端口
-func GetDatabasePort() int {
-	if ConfigData != nil && ConfigData.Database.Port > 0 {
-		return ConfigData.Database.Port
-	}
-	return 3306
-}
-
-// GetDatabaseUsername 获取数据库用户名
-func GetDatabaseUsername() string {
-	if ConfigData != nil {
-		return ConfigData.Database.Username
-	}
-	return ""
-}
-
-// GetDatabasePassword 获取数据库密码
-func GetDatabasePassword() string {
-	if ConfigData != nil {
-		return ConfigData.Database.Password
-	}
-	return ""
-}
-
-// GetDatabaseName 获取数据库名
-func GetDatabaseName() string {
-	if ConfigData != nil {
-		return ConfigData.Database.Name
-	}
-	return ""
-}
-
 // GetDatabaseCharset 获取数据库字符集
 func GetDatabaseCharset() string {
 	if ConfigData != nil && ConfigData.Database.Charset != "" {
@@ -1008,22 +968,6 @@ func GetRedisDB() int {
 	return 0
 }
 
-// GetRedisDefaultExpiration 获取默认缓存过期时间
-func GetRedisDefaultExpiration() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.Redis.DefaultExpiration) * time.Second
-	}
-	return 1 * time.Hour
-}
-
-// GetRedisPeakExpiration 获取峰值在线人数缓存过期时间
-func GetRedisPeakExpiration() time.Duration {
-	if ConfigData != nil {
-		return time.Duration(ConfigData.Redis.PeakExpiration) * time.Second
-	}
-	return 48 * time.Hour
-}
-
 // GetMemoryCacheMaxSize 获取内存缓存最大项数
 func GetMemoryCacheMaxSize() int {
 	if ConfigData != nil {
@@ -1111,14 +1055,6 @@ func GetLoginRateLimit() (int, int) {
 		return ConfigData.RateLimit.Login.Requests, ConfigData.RateLimit.Login.Burst
 	}
 	return 5, 10
-}
-
-// GetAPIRateLimit 获取API限流配置
-func GetAPIRateLimit() (int, int) {
-	if ConfigData != nil {
-		return ConfigData.RateLimit.API.Requests, ConfigData.RateLimit.API.Burst
-	}
-	return 100, 200
 }
 
 // GetRateLimitMemorySettings returns the bounded in-memory limiter policy.
@@ -1321,49 +1257,6 @@ func GetAppIDPrefix() string {
 	return "Hex" // 默认前缀
 }
 
-// ========== 密码安全配置 ==========
-
-// GetPasswordMinLength 获取密码最小长度
-// ⚠️ 安全提示：密码长度越长，暴力破解难度越大
-func GetPasswordMinLength() int {
-	if ConfigData != nil {
-		return ConfigData.Password.MinLength
-	}
-	return 8 // 默认 8 位
-}
-
-// GetPasswordRequireUpper 获取是否要求包含大写字母
-func GetPasswordRequireUpper() bool {
-	if ConfigData != nil {
-		return ConfigData.Password.RequireUpper
-	}
-	return true // 默认要求
-}
-
-// GetPasswordRequireLower 获取是否要求包含小写字母
-func GetPasswordRequireLower() bool {
-	if ConfigData != nil {
-		return ConfigData.Password.RequireLower
-	}
-	return true // 默认要求
-}
-
-// GetPasswordRequireDigit 获取是否要求包含数字
-func GetPasswordRequireDigit() bool {
-	if ConfigData != nil {
-		return ConfigData.Password.RequireDigit
-	}
-	return true // 默认要求
-}
-
-// GetPasswordRequireSpecial 获取是否要求包含特殊字符
-func GetPasswordRequireSpecial() bool {
-	if ConfigData != nil {
-		return ConfigData.Password.RequireSpecial
-	}
-	return false // 默认不要求
-}
-
 // ========== 新建应用默认配置 ==========
 
 // GetAppDefaultEncryptionMode 获取默认加密模式
@@ -1504,26 +1397,6 @@ func HasConfigFile() bool {
 // GetConfigPath 返回当前配置路径
 func GetConfigPath() string {
 	return ConfigPath
-}
-
-// IsFirstInstall 检查是否是首次安装
-func IsFirstInstall() bool {
-	if !ConfigFileExists {
-		return true
-	}
-	if ConfigData == nil {
-		return true
-	}
-	if GetDatabaseType() == "sqlite" {
-		dbPath := GetDatabasePath()
-		if dbPath == "" {
-			return true
-		}
-		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-			return true
-		}
-	}
-	return false
 }
 
 // GetTLSConfig 获取TLS配置，自动检测证书路径
