@@ -8,26 +8,46 @@ import (
 
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+
+	"go.uber.org/zap"
 )
 
 const shopNotificationSchedulerName = "shop_notification_delivery"
 
 type shopNotificationScheduler struct {
-	service  *ShopNotificationDeliveryService
-	mailer   *ShopRecoveryMailer
+	service  shopNotificationSchedulerService
+	sender   ShopNotificationSender
 	ticker   *time.Ticker
 	stopChan chan struct{}
 	stopOnce sync.Once
+	registry *schedulerWaitRegistry
+}
+
+type shopNotificationSchedulerService interface {
+	RecoverExpiredClaims(context.Context, time.Time, int) (int64, error)
+	ProcessNextByEvent(context.Context, time.Time, string, ShopNotificationSender) (bool, error)
 }
 
 func StartShopNotificationDeliveryScheduler() {
 	scheduler := &shopNotificationScheduler{
-		service: NewProvider(nil).ShopNotificationDelivery(), mailer: NewShopRecoveryMailer(), ticker: time.NewTicker(ShopNotificationCheckInterval), stopChan: make(chan struct{}),
+		service:  NewProvider(nil).ShopNotificationDelivery(),
+		sender:   NewShopRecoveryMailer().Send,
+		stopChan: make(chan struct{}),
 	}
-	if !serviceSchedulerWaits.begin(shopNotificationSchedulerName, scheduler.stop) {
-		return
+	startShopNotificationScheduler(serviceSchedulerWaits, scheduler, ShopNotificationCheckInterval)
+}
+
+func startShopNotificationScheduler(registry *schedulerWaitRegistry, scheduler *shopNotificationScheduler, interval time.Duration) bool {
+	if !registry.begin(shopNotificationSchedulerName, scheduler.stop) {
+		if kit.Logger != nil {
+			kit.Logger.Warn("shop notification delivery scheduler already running")
+		}
+		return false
 	}
+	scheduler.registry = registry
+	scheduler.ticker = time.NewTicker(interval)
 	go scheduler.run()
+	return true
 }
 
 func StopShopNotificationDeliveryScheduler() {
@@ -41,7 +61,11 @@ func WaitShopNotificationDeliveryScheduler(ctx context.Context) error {
 func (s *shopNotificationScheduler) stop() { s.stopOnce.Do(func() { close(s.stopChan) }) }
 
 func (s *shopNotificationScheduler) run() {
-	defer serviceSchedulerWaits.finish(shopNotificationSchedulerName)
+	registry := s.registry
+	if registry == nil {
+		registry = serviceSchedulerWaits
+	}
+	defer registry.finish(shopNotificationSchedulerName)
 	defer s.ticker.Stop()
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -67,7 +91,7 @@ func (s *shopNotificationScheduler) run() {
 
 func (s *shopNotificationScheduler) processDue() {
 	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
-		kit.Logger.Error("shop notification lease recovery failed")
+		kit.Logger.Error("shop notification lease recovery failed", zap.Error(err))
 	}
 	events := []string{
 		ShopRecoveryNotificationEvent,
@@ -77,10 +101,10 @@ func (s *shopNotificationScheduler) processDue() {
 	}
 	for _, eventType := range events {
 		for range ShopNotificationBatchSize {
-			processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), eventType, s.mailer.Send)
+			processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), eventType, s.sender)
 			if err != nil {
 				if kit.Logger != nil {
-					kit.Logger.Error("shop notification delivery failed")
+					kit.Logger.Error("shop notification delivery failed", zap.String("event_type", eventType), zap.Error(err))
 				}
 				break
 			}
