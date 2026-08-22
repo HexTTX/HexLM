@@ -142,6 +142,8 @@ func TestSalesStatsHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 		`{"unexpected":true}`,
 		`{"app_id":42}`,
 		`{"app_id":null}`,
+		`{"app_id":""}`,
+		`{"app_id":"   "}`,
 	} {
 		result, err := definition.call(context.Background(), principal, toolCallRequest(arguments))
 		require.NoError(t, err)
