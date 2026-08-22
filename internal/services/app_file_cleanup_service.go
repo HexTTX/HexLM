@@ -24,6 +24,8 @@ const (
 	appFileCleanupMaxErrorLength    = 1024
 )
 
+var appFileCleanupDeleteTimeout = appFileCleanupProcessingLease
+
 var (
 	ErrAppFileCleanupInvalidTask = errors.New("invalid application file cleanup task")
 	errAppFileCleanupClaimLost   = errors.New("application file cleanup task claim lost")
@@ -235,7 +237,7 @@ func appFileCleanupClaimEligibility(now, staleBefore time.Time) (string, []inter
 func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTask) (bool, error) {
 	directory, err := s.resolveTaskDirectory(task)
 	if err == nil {
-		err = s.removeAll(directory)
+		err = s.removeAllWithLease(task, directory)
 	}
 	if err == nil {
 		return true, s.completeTask(task)
@@ -250,6 +252,55 @@ func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTa
 		return false, err
 	}
 	return false, nil
+}
+
+// removeAllWithLease bounds filesystem work and refreshes the durable claim
+// while a slow deletion is in progress. The injected deletion function runs in
+// a buffered goroutine so a deadline cannot strand the worker on its result.
+func (s *AppFileCleanupService) removeAllWithLease(task *models.AppFileCleanupTask, directory string) error {
+	if task == nil {
+		return ErrAppFileCleanupInvalidTask
+	}
+	result := make(chan error, 1)
+	go func() { result <- s.removeAll(directory) }()
+	timeout := appFileCleanupDeleteTimeout
+	if timeout <= 0 {
+		timeout = appFileCleanupProcessingLease
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	renewInterval := appFileCleanupProcessingLease / 3
+	if renewInterval <= 0 {
+		renewInterval = time.Second
+	}
+	renew := time.NewTicker(renewInterval)
+	defer renew.Stop()
+	for {
+		select {
+		case err := <-result:
+			return err
+		case <-renew.C:
+			if err := s.renewTaskLease(task); err != nil {
+				return err
+			}
+		case <-timer.C:
+			return fmt.Errorf("cleanup deletion deadline exceeded")
+		}
+	}
+}
+
+func (s *AppFileCleanupService) renewTaskLease(task *models.AppFileCleanupTask) error {
+	now := s.now().UTC()
+	result := s.db.Model(&models.AppFileCleanupTask{}).
+		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Updates(map[string]interface{}{"processing_started_at": now, "updated_at": now})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errAppFileCleanupClaimLost
+	}
+	return nil
 }
 
 func (s *AppFileCleanupService) completeTask(task *models.AppFileCleanupTask) error {

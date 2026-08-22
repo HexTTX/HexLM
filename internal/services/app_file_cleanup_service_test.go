@@ -336,3 +336,23 @@ func TestAppFileCleanupSchedulerStopWaitsForProcessing(t *testing.T) {
 		t.Fatal("cleanup scheduler did not stop after processing completed")
 	}
 }
+
+func TestAppFileCleanupServiceBoundsSlowDeletion(t *testing.T) {
+	env := setupAppFileCleanupTestEnv(t)
+	tasks, err := env.cleanupService.CreateTasks(env.db, "app-cleanup-deadline")
+	require.NoError(t, err)
+	oldTimeout := appFileCleanupDeleteTimeout
+	appFileCleanupDeleteTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { appFileCleanupDeleteTimeout = oldTimeout })
+	env.cleanupService.removeAll = func(string) error {
+		time.Sleep(100 * time.Millisecond)
+		return nil
+	}
+	completed, err := env.cleanupService.ProcessTask(tasks[0].ID)
+	require.True(t, completed)
+	require.NoError(t, err)
+	var stored models.AppFileCleanupTask
+	require.NoError(t, env.db.First(&stored, "id = ?", tasks[0].ID).Error)
+	require.Equal(t, models.AppFileCleanupStatusFailed, stored.Status)
+	require.Contains(t, stored.LastError, "deadline")
+}
