@@ -24,6 +24,7 @@ var (
 
 type cancelOrderArguments struct {
 	OrderID string
+	Confirm bool
 	Reason  string
 }
 
@@ -175,7 +176,9 @@ func parseCancelOrderArguments(request *mcpgo.CallToolRequest) (cancelOrderArgum
 		return cancelOrderArguments{}, ErrToolCancelOrderInvalidArguments
 	}
 	var arguments cancelOrderArguments
-	if !decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) ||
+	confirmRaw, confirmOK := raw["confirm"]
+	if !confirmOK || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &arguments.Confirm) != nil || !arguments.Confirm ||
+		!decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) ||
 		!decodeRequiredMCPString(raw, "reason", &arguments.Reason) {
 		return cancelOrderArguments{}, ErrToolCancelOrderInvalidArguments
 	}

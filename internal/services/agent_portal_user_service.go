@@ -9,6 +9,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -130,6 +131,66 @@ func (s *AgentPortalUserService) CreateUsersBatch(agentID string, appUnbindQuota
 	return users, nil
 }
 
+// CreateUsersBatchForAgent resolves authorization and quotas inside the same
+// transaction as insertion. The caller's AgentScope is only an input hint.
+func (s *AgentPortalUserService) CreateUsersBatchForAgent(agentID, ownerID string, users []models.LicenseUser) ([]models.LicenseUser, error) {
+	if err := validateAgentPortalUserBatch(agentID, users); err != nil {
+		return nil, err
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var agent models.Agent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAgentPortalUserForbidden
+			}
+			return err
+		}
+		appIDs := uniqueAgentPortalUserAppIDs(users)
+		var apps []models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND agent_enabled = ? AND app_id IN ?", ownerID, true, appIDs).Find(&apps).Error; err != nil {
+			return err
+		}
+		quotas := make(map[string]int, len(apps))
+		for _, app := range apps {
+			if !containsString(agent.AuthorizedApps, app.AppID) {
+				continue
+			}
+			quotas[app.AppID] = app.DefaultUnbindQuota
+		}
+		if len(quotas) != len(appIDs) {
+			return ErrAgentPortalUserForbidden
+		}
+		return s.createAgentPortalUsersBatch(tx, agentID, quotas, users)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
+func uniqueAgentPortalUserAppIDs(users []models.LicenseUser) []string {
+	seen := make(map[string]struct{}, len(users))
+	ids := make([]string, 0, len(users))
+	for _, user := range users {
+		if _, ok := seen[user.AppID]; ok {
+			continue
+		}
+		seen[user.AppID] = struct{}{}
+		ids = append(ids, user.AppID)
+	}
+	return ids
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
 func validateAgentPortalUserBatch(agentID string, users []models.LicenseUser) error {
 	if agentID == "" || len(users) == 0 {
 		return ErrAgentPortalUserBatchEmpty
@@ -200,6 +261,64 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	invalidateClientQueryAccountCache(updatedUser.AppID, updatedUser.Username)
 	deleteSessionTokenCaches(sessionTokens)
 	return updatedUser, nil
+}
+
+// UpdateUserForAgent binds current agent authorization, target ownership and
+// the update to one transaction for scoped integrations.
+func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID string, updates map[string]interface{}) (*models.LicenseUser, error) {
+	var updated models.LicenseUser
+	var oldUsername string
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var agent models.Agent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAgentPortalUserForbidden
+			}
+			return err
+		}
+		var user models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND agent_id = ?", userID, agentID).First(&user).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAgentPortalUserNotFound
+			}
+			return err
+		}
+		var app models.App
+		if err := tx.Where("app_id = ? AND user_id = ? AND agent_enabled = ?", user.AppID, ownerID, true).First(&app).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAgentPortalUserForbidden
+			}
+			return err
+		}
+		if !containsString(agent.AuthorizedApps, user.AppID) {
+			return ErrAgentPortalUserForbidden
+		}
+		oldUsername = user.Username
+		if len(updates) > 0 {
+			if err := tx.Model(&user).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
+			var err error
+			sessionTokens, err = revokeOnlineUserSessionsInTransaction(tx, []string{userID})
+			if err != nil {
+				return err
+			}
+		}
+		return tx.Where("user_id = ? AND agent_id = ?", userID, agentID).First(&updated).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	if agentPortalUpdatesAffectRuntimeAuth(updates) {
+		invalidateSessionAuthUserCache(updated.AppID, updated.UserID)
+	}
+	invalidateClientQueryAccountCache(updated.AppID, oldUsername)
+	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
+	deleteSessionTokenCaches(sessionTokens)
+	return &updated, nil
 }
 
 // DeleteUser 删除代理终端用户及其会话 / 云存储。

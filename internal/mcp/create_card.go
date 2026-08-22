@@ -74,16 +74,7 @@ func createCardHandler(ctx context.Context, invocation ToolInvocation, request *
 	}
 
 	service := mcpAdminCardService().WithContext(ctx)
-	appIDs, err := service.ListOwnerAppIDs(invocation.Principal.UserID)
-	if err != nil {
-		kit.Logger.Error("MCP 查询单卡应用归属失败", zap.String("app_id", arguments.AppID), zap.Error(err))
-		return toolErrorResult(ErrToolCreateCardUnavailable), nil
-	}
-	if !containsAppID(appIDs, arguments.AppID) {
-		return toolErrorResult(ErrToolAppNotAuthorized), nil
-	}
-
-	card, err := service.CreateAdminCard(services.AdminCardCreateInput{
+	card, err := service.CreateAdminCardForOwner(ctx, invocation.Principal.UserID, services.AdminCardCreateInput{
 		AppID:             arguments.AppID,
 		Code:              arguments.Code,
 		Type:              arguments.Type,
@@ -97,6 +88,8 @@ func createCardHandler(ctx context.Context, invocation ToolInvocation, request *
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, services.ErrAdminCardCreateForbidden):
+			return toolErrorResult(ErrToolAppNotAuthorized), nil
 		case errors.Is(err, services.ErrAdminCardCreateCodeExists):
 			return toolErrorResult(ErrToolCreateCardConflict), nil
 		case services.IsAdminCardCreateValidationError(err):

@@ -8,6 +8,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const supplyOrderStatusCondition = "status = ?"
@@ -185,6 +186,38 @@ func (s *AgentPortalFinanceService) GetBalanceStatsForApps(userID, agentID strin
 	stats.TotalIncome = historical.TotalIncome
 	stats.TotalExpense = historical.TotalExpense
 	return stats, nil
+}
+
+// GetBalanceStatsForAuthorizedApps resolves the agent's current authorization
+// and performs the balance and historical aggregate under one transaction.
+func (s *AgentPortalFinanceService) GetBalanceStatsForAuthorizedApps(userID, agentID string) (AgentPortalBalanceStats, error) {
+	var stats AgentPortalBalanceStats
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var agent models.Agent
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND agent_id = ?", userID, agentID).First(&agent).Error; err != nil {
+			return err
+		}
+		authorizedApps := []string(agent.AuthorizedApps)
+		if len(authorizedApps) == 0 {
+			return nil
+		}
+		var appIDs []string
+		if err := tx.Model(&models.App{}).Where("user_id = ? AND agent_enabled = ? AND app_id IN ?", userID, true, authorizedApps).Pluck("app_id", &appIDs).Error; err != nil {
+			return err
+		}
+		if len(appIDs) == 0 {
+			return nil
+		}
+		stats.Balance = agent.Balance
+		var historical struct{ TotalIncome, TotalExpense float64 }
+		if err := tx.Model(&models.SupplyOrder{}).Where("user_id = ? AND agent_id = ? AND app_id IN ? AND status = ?", userID, agentID, appIDs, models.SupplyOrderStatusCompleted).
+			Select("COALESCE(SUM(total_price), 0) AS total_income, COALESCE(SUM(total_price), 0) AS total_expense").Scan(&historical).Error; err != nil {
+			return err
+		}
+		stats.TotalIncome, stats.TotalExpense = historical.TotalIncome, historical.TotalExpense
+		return nil
+	})
+	return stats, err
 }
 
 // ListBalanceRecords 从已完成供货订单生成余额支出记录。

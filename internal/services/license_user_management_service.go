@@ -322,6 +322,56 @@ func (s *LicenseUserManagementService) CreateLicenseUsers(users []models.License
 	return users, nil
 }
 
+// CreateLicenseUsersForOwner revalidates every application while holding the
+// same transaction used for the inserts, preventing an ownership TOCTOU.
+func (s *LicenseUserManagementService) CreateLicenseUsersForOwner(ownerID string, users []models.LicenseUser) ([]models.LicenseUser, error) {
+	if len(users) == 0 {
+		return nil, ErrLicenseUserManagementBatchEmpty
+	}
+	if len(users) > MaxLicenseUserBatchCreateCount {
+		return nil, ErrLicenseUserManagementBatchTooLarge
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		appIDs := uniqueLicenseUserAppIDs(users)
+		var count int64
+		if err := tx.Model(&models.App{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id IN ?", ownerID, appIDs).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != int64(len(appIDs)) {
+			return ErrLicenseUserManagementForbidden
+		}
+		for i := range users {
+			if err := tx.Create(&users[i]).Error; err != nil {
+				if isLicenseUserManagementDuplicateError(err) {
+					return ErrLicenseUserManagementUsernameExists
+				}
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
+var ErrLicenseUserManagementForbidden = errors.New("license user application is not owned by current administrator")
+
+func uniqueLicenseUserAppIDs(users []models.LicenseUser) []string {
+	seen := make(map[string]struct{}, len(users))
+	ids := make([]string, 0, len(users))
+	for _, user := range users {
+		if _, ok := seen[user.AppID]; ok {
+			continue
+		}
+		seen[user.AppID] = struct{}{}
+		ids = append(ids, user.AppID)
+	}
+	return ids
+}
+
 func isLicenseUserManagementDuplicateError(err error) bool {
 	if err == nil {
 		return false

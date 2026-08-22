@@ -58,21 +58,9 @@ func updateUserHandler(ctx context.Context, invocation ToolInvocation, request *
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
 	portalUsers := mcpAgentPortalUserService().WithContext(ctx)
-	user, err := portalUsers.GetUser(agent.AgentID, userID)
+	updated, err := portalUsers.UpdateUserForAgent(agent.AgentID, agent.UserID, userID, updates)
 	if err != nil {
-		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
-			return toolErrorResult(ErrToolUserNotFound), nil
-		}
-		return toolErrorResult(ErrToolUpdateUserUnavailable), nil
-	}
-	if _, ok, err := mcpAgentPortalService().WithContext(ctx).GetAuthorizedAppWithError(agent, user.AppID); err != nil {
-		return toolErrorResult(ErrToolUpdateUserUnavailable), nil
-	} else if !ok {
-		return toolErrorResult(ErrToolUserNotFound), nil
-	}
-	updated, err := portalUsers.UpdateUser(agent.AgentID, userID, updates)
-	if err != nil {
-		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
+		if errors.Is(err, services.ErrAgentPortalUserNotFound) || errors.Is(err, services.ErrAgentPortalUserForbidden) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
 		kit.Logger.Error("MCP 更新代理授权用户失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", userID), zap.Error(err))

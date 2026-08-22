@@ -26,6 +26,7 @@ func TestBatchCreateUsersHandlerCreatesAgentUsersInAuthorizedApps(t *testing.T) 
 	} {
 		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-a", UserID: "owner-a", Name: "Agent A", AuthorizedApps: models.StringArray{"app-authorized"}}).Error)
 
 	principal := Principal{
 		OwnerType:        models.MCPTokenOwnerTypeAgent,

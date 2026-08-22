@@ -30,12 +30,7 @@ func balanceStatsHandler(ctx context.Context, invocation ToolInvocation, request
 		return toolErrorResult(err), nil
 	}
 
-	apps, err := mcpAgentPortalService().WithContext(ctx).ListAuthorizedApps(agent)
-	if err != nil {
-		kit.Logger.Error("MCP 获取代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
-		return toolErrorResult(ErrToolBalanceStatsUnavailable), nil
-	}
-	stats, err := mcpAgentPortalFinanceService().WithContext(ctx).GetBalanceStatsForApps(agent.UserID, agent.AgentID, agentDashboardAppIDs(apps))
+	stats, err := mcpAgentPortalFinanceService().WithContext(ctx).GetBalanceStatsForAuthorizedApps(agent.UserID, agent.AgentID)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理余额统计失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
 		return toolErrorResult(ErrToolBalanceStatsUnavailable), nil

@@ -84,7 +84,7 @@ func batchCreateUsersHandler(ctx context.Context, invocation ToolInvocation, req
 	}
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrToolAppNotAuthorized), errors.Is(err, services.ErrAgentPortalUserForbidden):
+		case errors.Is(err, ErrToolAppNotAuthorized), errors.Is(err, services.ErrAgentPortalUserForbidden), errors.Is(err, services.ErrLicenseUserManagementForbidden):
 			return toolErrorResult(ErrToolAppNotAuthorized), nil
 		case errors.Is(err, ErrToolCreateUserConflict), errors.Is(err, services.ErrAgentPortalUserConflict), errors.Is(err, services.ErrLicenseUserManagementUsernameExists):
 			return toolErrorResult(ErrToolCreateUserConflict), nil
@@ -104,20 +104,11 @@ func batchCreateUsersHandler(ctx context.Context, invocation ToolInvocation, req
 
 func batchCreateAdminUsers(ctx context.Context, invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
 	management := mcpLicenseUserManagementService().WithContext(ctx)
-	appIDs, err := management.ListOwnerAppIDs(invocation.Principal.UserID)
-	if err != nil {
-		return nil, err
-	}
-	for _, argument := range arguments {
-		if !containsAppID(appIDs, argument.AppID) {
-			return nil, ErrToolAppNotAuthorized
-		}
-	}
 	users, err := buildMCPCreateUsers(ctx, arguments)
 	if err != nil {
 		return nil, err
 	}
-	return management.CreateLicenseUsers(users)
+	return management.CreateLicenseUsersForOwner(invocation.Principal.UserID, users)
 }
 
 func batchCreateAgentUsers(ctx context.Context, invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
@@ -125,26 +116,11 @@ func batchCreateAgentUsers(ctx context.Context, invocation ToolInvocation, argum
 	if err != nil {
 		return nil, err
 	}
-	portal := mcpAgentPortalService().WithContext(ctx)
-	appUnbindQuotas := make(map[string]int)
-	for _, argument := range arguments {
-		if _, ok := appUnbindQuotas[argument.AppID]; ok {
-			continue
-		}
-		app, ok, err := portal.GetAuthorizedAppWithError(agent, argument.AppID)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, ErrToolAppNotAuthorized
-		}
-		appUnbindQuotas[argument.AppID] = app.DefaultUnbindQuota
-	}
 	users, err := buildMCPCreateUsers(ctx, arguments)
 	if err != nil {
 		return nil, err
 	}
-	return mcpAgentPortalUserService().WithContext(ctx).CreateUsersBatch(agent.AgentID, appUnbindQuotas, users)
+	return mcpAgentPortalUserService().WithContext(ctx).CreateUsersBatchForAgent(agent.AgentID, agent.UserID, users)
 }
 
 func buildMCPCreateUsers(ctx context.Context, arguments []createUserArguments) ([]models.LicenseUser, error) {

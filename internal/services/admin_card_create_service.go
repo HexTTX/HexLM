@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -18,6 +20,7 @@ var (
 	ErrAdminCardCreateInvalidUsage  = errors.New("用途类型无效，只能是 login、recharge 或 unbind")
 	ErrAdminCardCreateInvalidExpiry = errors.New("过期时间格式无效，应为 YYYY-MM-DD")
 	ErrAdminCardCreateCodeExists    = errors.New("卡密已存在，请重新生成")
+	ErrAdminCardCreateForbidden     = errors.New("应用不属于当前管理员")
 )
 
 // AdminCardCreateInput contains the shared REST and MCP single-card contract.
@@ -98,6 +101,93 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		return nil, err
 	}
 	return card, nil
+}
+
+// CreateAdminCardForOwner binds the application ownership check and card
+// insertion to one transaction. It is intended for scoped integrations such
+// as MCP where a caller-provided authorization snapshot is not trustworthy.
+func (s *AdminCardService) CreateAdminCardForOwner(ctx context.Context, ownerID string, input AdminCardCreateInput) (*models.Card, error) {
+	input = normalizeAdminCardCreateInput(input)
+	if !isValidAdminCardCreateInput(input) {
+		return nil, ErrAdminCardCreateInvalidInput
+	}
+	var card *models.Card
+	// Keep the SQLite connection usable when a request is cancelled while a
+	// driver callback is still unwinding; all mutation points re-check ctx.
+	txDB := s.db.Session(&gorm.Session{NewDB: true}).WithContext(context.Background())
+	err := txDB.Transaction(func(tx *gorm.DB) error {
+		var app models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("app_id").Where("app_id = ? AND user_id = ?", input.AppID, ownerID).First(&app).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdminCardCreateForbidden
+			}
+			return err
+		}
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		var exists int64
+		if err := tx.Model(&models.Card{}).Where("code = ?", input.Code).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists > 0 {
+			return ErrAdminCardCreateCodeExists
+		}
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		prepared, err := prepareAdminCard(input)
+		if err != nil {
+			return err
+		}
+		if err := tx.Create(prepared).Error; err != nil {
+			if isAdminCardCodeConflict(err) {
+				return ErrAdminCardCreateCodeExists
+			}
+			return err
+		}
+		card = prepared
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return card, nil
+}
+
+func prepareAdminCard(input AdminCardCreateInput) (*models.Card, error) {
+	timeValue, pointsValue := defaultAdminCardEntitlements(input)
+	var err error
+	timeValue, pointsValue, err = NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, timeValue, pointsValue)
+	if err != nil {
+		return nil, err
+	}
+	usageType, validUsage := normalizeAdminCardUsageType(input.UsageType)
+	if !validUsage {
+		return nil, ErrAdminCardCreateInvalidUsage
+	}
+	contract, err := PrepareCardEntitlementContract(CardUsageContract{
+		CardType: input.Type, UsageType: usageType, TimeValue: timeValue,
+		PointsValue: pointsValue, IsPermanent: input.IsPermanent,
+		IsUnlimitedPoints: input.IsUnlimitedPoints, UnbindQuota: input.UnbindQuota,
+	})
+	if err != nil {
+		return nil, err
+	}
+	expiresAt, err := parseAdminCardExpiry(input.ExpiresAt)
+	if err != nil {
+		return nil, err
+	}
+	return &models.Card{AppID: input.AppID, Code: input.Code, Type: input.Type,
+		UsageType: contract.UsageType, TimeValue: contract.TimeValue,
+		PointsValue: contract.PointsValue, IsPermanent: contract.IsPermanent,
+		IsUnlimitedPoints: contract.IsUnlimitedPoints, UnbindQuota: contract.UnbindQuota,
+		Status: models.CardStatusUnused, ExpiresAt: expiresAt, BatchNo: newAdminCardBatchNo()}, nil
 }
 
 func newAdminCardBatchNo() string {

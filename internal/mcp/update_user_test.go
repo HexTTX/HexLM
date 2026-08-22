@@ -20,6 +20,7 @@ func TestUpdateUserHandlerUpdatesOnlyScopedAgentUser(t *testing.T) {
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
 		AppID: "app-agent", UserID: "owner-a", Name: "Agent", AgentEnabled: true,
 	}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-a", UserID: "owner-a", Name: "Agent A", AuthorizedApps: models.StringArray{"app-agent"}}).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{
 		UserID: "user-agent", AppID: "app-agent", AgentID: "agent-a", Username: "agent-user", Status: models.UserStatusActive,
 	}).Error)

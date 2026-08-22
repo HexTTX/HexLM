@@ -25,7 +25,7 @@ func TestBalanceStatsHandlerScopesHistoricalAmountsToAuthorizedApplications(t *t
 	} {
 		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
-	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-a", UserID: "owner-a", Name: "Agent A", Balance: 75.5}).Error)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-a", UserID: "owner-a", Name: "Agent A", Balance: 75.5, AuthorizedApps: models.StringArray{"app-authorized"}}).Error)
 	for _, order := range []models.SupplyOrder{
 		{OrderNo: "SUP-BALANCE-AUTHORIZED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized", Status: models.SupplyOrderStatusCompleted, TotalPrice: 25},
 		{OrderNo: "SUP-BALANCE-PENDING", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized", Status: models.SupplyOrderStatusPending, TotalPrice: 10},
