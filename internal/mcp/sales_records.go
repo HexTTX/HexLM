@@ -36,7 +36,7 @@ type salesRecordsResult struct {
 	Items []mcpSupplyOrderSummary `json:"items"`
 }
 
-func salesRecordsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func salesRecordsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseSalesRecordsArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
@@ -46,7 +46,7 @@ func salesRecordsHandler(_ context.Context, invocation ToolInvocation, request *
 		return toolErrorResult(err), nil
 	}
 
-	apps, err := mcpAgentPortalService().ListAuthorizedApps(agent)
+	apps, err := mcpAgentPortalService().WithContext(ctx).ListAuthorizedApps(agent)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
 		return toolErrorResult(ErrToolSalesRecordsUnavailable), nil
@@ -59,7 +59,7 @@ func salesRecordsHandler(_ context.Context, invocation ToolInvocation, request *
 		appIDs = []string{arguments.AppID}
 	}
 
-	records, err := mcpAgentPortalFinanceService().ListSalesRecords(agent.UserID, agent.AgentID, appIDs, services.AgentPortalSalesFilters{
+	records, err := mcpAgentPortalFinanceService().WithContext(ctx).ListSalesRecords(agent.UserID, agent.AgentID, appIDs, services.AgentPortalSalesFilters{
 		Keyword:   arguments.Keyword,
 		Status:    arguments.Status,
 		StartDate: arguments.StartDate,

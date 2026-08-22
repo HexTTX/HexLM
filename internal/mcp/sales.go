@@ -47,7 +47,7 @@ var mcpAgentPortalFinanceService = func() *services.AgentPortalFinanceService {
 	return services.DefaultProvider().AgentPortalFinance()
 }
 
-func salesStatsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func salesStatsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	appID, err := parseSalesStatsArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
@@ -55,9 +55,9 @@ func salesStatsHandler(_ context.Context, invocation ToolInvocation, request *mc
 
 	var result any
 	if invocation.Principal.Role == models.UserRoleAgent {
-		result, err = agentSalesStats(invocation, appID)
+		result, err = agentSalesStats(ctx, invocation, appID)
 	} else {
-		result, err = adminSalesStats(invocation, appID)
+		result, err = adminSalesStats(ctx, invocation, appID)
 	}
 	if err != nil {
 		if errors.Is(err, ErrToolAppNotAuthorized) {
@@ -77,12 +77,12 @@ func salesStatsHandler(_ context.Context, invocation ToolInvocation, request *mc
 	}, nil
 }
 
-func agentSalesStats(invocation ToolInvocation, appID string) (mcpAgentSalesStats, error) {
+func agentSalesStats(ctx context.Context, invocation ToolInvocation, appID string) (mcpAgentSalesStats, error) {
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return mcpAgentSalesStats{}, err
 	}
-	apps, err := mcpAgentPortalService().ListAuthorizedApps(agent)
+	apps, err := mcpAgentPortalService().WithContext(ctx).ListAuthorizedApps(agent)
 	if err != nil {
 		return mcpAgentSalesStats{}, err
 	}
@@ -94,7 +94,7 @@ func agentSalesStats(invocation ToolInvocation, appID string) (mcpAgentSalesStat
 		appIDs = []string{appID}
 	}
 
-	stats, err := mcpAgentPortalFinanceService().GetSalesStats(agent.UserID, agent.AgentID, appIDs)
+	stats, err := mcpAgentPortalFinanceService().WithContext(ctx).GetSalesStats(agent.UserID, agent.AgentID, appIDs)
 	if err != nil {
 		return mcpAgentSalesStats{}, err
 	}
@@ -106,9 +106,9 @@ func agentSalesStats(invocation ToolInvocation, appID string) (mcpAgentSalesStat
 	}, nil
 }
 
-func adminSalesStats(invocation ToolInvocation, appID string) (mcpAdminSalesStats, error) {
+func adminSalesStats(ctx context.Context, invocation ToolInvocation, appID string) (mcpAdminSalesStats, error) {
 	if appID != "" {
-		appIDs, err := mcpAdminSupplyOrderService().ListOwnerAppIDs(invocation.Principal.UserID)
+		appIDs, err := mcpAdminSupplyOrderService().WithContext(ctx).ListOwnerAppIDs(invocation.Principal.UserID)
 		if err != nil {
 			return mcpAdminSalesStats{}, err
 		}
@@ -117,7 +117,7 @@ func adminSalesStats(invocation ToolInvocation, appID string) (mcpAdminSalesStat
 		}
 	}
 
-	stats, err := mcpLogManagementService().GetSalesStats(invocation.Principal.UserID, appID, time.Now())
+	stats, err := mcpLogManagementService().WithContext(ctx).GetSalesStats(invocation.Principal.UserID, appID, time.Now())
 	if err != nil {
 		return mcpAdminSalesStats{}, err
 	}

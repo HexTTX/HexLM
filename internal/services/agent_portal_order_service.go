@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 
 	"hexlm/database/models"
@@ -67,6 +68,16 @@ type AgentPortalOrderService struct {
 func NewAgentPortalOrderService(db ...*gorm.DB) *AgentPortalOrderService {
 	selectedDB := selectServiceDB(db...)
 	return &AgentPortalOrderService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AgentPortalOrderService) WithContext(ctx context.Context) *AgentPortalOrderService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListProducts 获取代理可购买商品列表。

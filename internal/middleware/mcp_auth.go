@@ -27,7 +27,7 @@ func MCPAuthMiddleware(db ...*gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		token, subject, err := authenticationService.Authenticate(secret, time.Now())
+		token, subject, err := authenticationService.AuthenticateContext(c.Request.Context(), secret, time.Now())
 		if err != nil {
 			if errors.Is(err, services.ErrMCPTokenInvalidSecret) || errors.Is(err, services.ErrMCPTokenInactive) {
 				writeMCPUnauthorized(c)

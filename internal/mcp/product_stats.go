@@ -27,7 +27,7 @@ type productStatsResult struct {
 	TotalRevenue float64 `json:"total_revenue"`
 }
 
-func productStatsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func productStatsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	appID, err := parseProductStatsArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
@@ -36,11 +36,15 @@ func productStatsHandler(_ context.Context, invocation ToolInvocation, request *
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	if _, ok := mcpAgentPortalService().GetAuthorizedApp(agent, appID); !ok {
+	portal := mcpAgentPortalService().WithContext(ctx)
+	if _, ok, err := portal.GetAuthorizedAppWithError(agent, appID); err != nil {
+		kit.Logger.Error("MCP 校验代理应用授权失败", zap.String("agent_id", agent.AgentID), zap.String("app_id", appID), zap.Error(err))
+		return toolErrorResult(ErrToolProductStatsUnavailable), nil
+	} else if !ok {
 		return toolErrorResult(ErrToolAppNotAuthorized), nil
 	}
 
-	stats, err := mcpAgentPortalOrderService().GetProductStats(appID)
+	stats, err := mcpAgentPortalOrderService().WithContext(ctx).GetProductStats(appID)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理商品统计失败", zap.String("agent_id", agent.AgentID), zap.String("app_id", appID), zap.Error(err))
 		return toolErrorResult(ErrToolProductStatsUnavailable), nil

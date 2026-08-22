@@ -142,4 +142,9 @@ func TestSystemHealthServiceRejectsCanceledAdminStatusRequest(t *testing.T) {
 
 	_, err := NewSystemHealthService(nil).GetAdminSystemHealth(ctx)
 	require.ErrorIs(t, err, context.Canceled)
+
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	_, err = NewSystemHealthService(nil).GetAdminSystemHealth(expired)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

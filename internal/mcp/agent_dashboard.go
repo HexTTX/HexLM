@@ -45,7 +45,7 @@ type agentDashboardRecentOrder struct {
 
 // agentDashboardStatsHandler returns the authenticated agent's dashboard
 // metrics. Application access is rechecked against current enabled apps.
-func agentDashboardStatsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func agentDashboardStatsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	if err := requireEmptyToolArguments(request); err != nil {
 		return toolErrorResult(err), nil
 	}
@@ -53,7 +53,7 @@ func agentDashboardStatsHandler(_ context.Context, invocation ToolInvocation, re
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	portal := mcpAgentPortalService()
+	portal := mcpAgentPortalService().WithContext(ctx)
 	apps, err := portal.ListAuthorizedApps(agent)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(err))

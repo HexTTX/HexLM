@@ -71,7 +71,7 @@ type mcpAgentBalanceRecord struct {
 	CreatedAt    string  `json:"created_at"`
 }
 
-func balanceRecordsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func balanceRecordsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseBalanceRecordsArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
@@ -79,9 +79,9 @@ func balanceRecordsHandler(_ context.Context, invocation ToolInvocation, request
 
 	var result balanceRecordsResult
 	if invocation.Principal.Role == models.UserRoleAgent {
-		result, err = listAgentBalanceRecords(invocation, arguments)
+		result, err = listAgentBalanceRecords(ctx, invocation, arguments)
 	} else {
-		result, err = listAdminBalanceRecords(invocation, arguments)
+		result, err = listAdminBalanceRecords(ctx, invocation, arguments)
 	}
 	if err != nil {
 		if errors.Is(err, ErrToolAppNotAuthorized) || errors.Is(err, ErrToolAgentBalanceRecordFilterDenied) {
@@ -101,7 +101,7 @@ func balanceRecordsHandler(_ context.Context, invocation ToolInvocation, request
 	}, nil
 }
 
-func listAgentBalanceRecords(invocation ToolInvocation, arguments balanceRecordsArguments) (balanceRecordsResult, error) {
+func listAgentBalanceRecords(ctx context.Context, invocation ToolInvocation, arguments balanceRecordsArguments) (balanceRecordsResult, error) {
 	if arguments.LicenseUserID != "" || arguments.StartDate != "" || arguments.EndDate != "" {
 		return balanceRecordsResult{}, ErrToolAgentBalanceRecordFilterDenied
 	}
@@ -110,7 +110,7 @@ func listAgentBalanceRecords(invocation ToolInvocation, arguments balanceRecords
 	if err != nil {
 		return balanceRecordsResult{}, err
 	}
-	apps, err := mcpAgentPortalService().ListAuthorizedApps(agent)
+	apps, err := mcpAgentPortalService().WithContext(ctx).ListAuthorizedApps(agent)
 	if err != nil {
 		return balanceRecordsResult{}, err
 	}
@@ -122,11 +122,12 @@ func listAgentBalanceRecords(invocation ToolInvocation, arguments balanceRecords
 		appIDs = []string{arguments.AppID}
 	}
 
-	balance, err := mcpAgentPortalFinanceService().GetAgentBalance(agent.UserID, agent.AgentID)
+	finance := mcpAgentPortalFinanceService().WithContext(ctx)
+	balance, err := finance.GetAgentBalance(agent.UserID, agent.AgentID)
 	if err != nil {
 		return balanceRecordsResult{}, err
 	}
-	records, err := mcpAgentPortalFinanceService().ListBalanceRecordsForApps(agent.UserID, agent.AgentID, appIDs, balance, services.AgentPortalBalanceFilters{
+	records, err := finance.ListBalanceRecordsForApps(agent.UserID, agent.AgentID, appIDs, balance, services.AgentPortalBalanceFilters{
 		Keyword: arguments.Keyword,
 		Type:    arguments.Type,
 	}, arguments.Page, arguments.PageSize)
@@ -136,9 +137,9 @@ func listAgentBalanceRecords(invocation ToolInvocation, arguments balanceRecords
 	return balanceRecordsResult{Total: records.Total, Items: mcpAgentBalanceRecords(records.Items)}, nil
 }
 
-func listAdminBalanceRecords(invocation ToolInvocation, arguments balanceRecordsArguments) (balanceRecordsResult, error) {
+func listAdminBalanceRecords(ctx context.Context, invocation ToolInvocation, arguments balanceRecordsArguments) (balanceRecordsResult, error) {
 	if arguments.AppID != "" {
-		appIDs, err := mcpAdminSupplyOrderService().ListOwnerAppIDs(invocation.Principal.UserID)
+		appIDs, err := mcpAdminSupplyOrderService().WithContext(ctx).ListOwnerAppIDs(invocation.Principal.UserID)
 		if err != nil {
 			return balanceRecordsResult{}, err
 		}
@@ -147,7 +148,7 @@ func listAdminBalanceRecords(invocation ToolInvocation, arguments balanceRecords
 		}
 	}
 
-	records, err := mcpLogManagementService().ListBalanceLogs(invocation.Principal.UserID, services.BalanceLogFilters{
+	records, err := mcpLogManagementService().WithContext(ctx).ListBalanceLogs(invocation.Principal.UserID, services.BalanceLogFilters{
 		AppID:         arguments.AppID,
 		LicenseUserID: arguments.LicenseUserID,
 		Type:          arguments.Type,

@@ -67,8 +67,15 @@ func (s *SystemHealthService) GetDatabaseStatus() string {
 }
 
 func (s *SystemHealthService) measureDatabase() (string, int, bool) {
+	return s.measureDatabaseContext(context.Background())
+}
+
+func (s *SystemHealthService) measureDatabaseContext(ctx context.Context) (string, int, bool) {
 	if s.db == nil {
 		return SystemHealthStatusOutage, SystemHealthFailedLatency, false
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
 	sqlDB, err := s.db.DB()
@@ -77,7 +84,7 @@ func (s *SystemHealthService) measureDatabase() (string, int, bool) {
 	}
 
 	start := time.Now()
-	if err := sqlDB.Ping(); err != nil {
+	if err := sqlDB.PingContext(ctx); err != nil {
 		return SystemHealthStatusDegraded, SystemHealthFailedLatency, false
 	}
 
@@ -187,16 +194,28 @@ func finishSystemHealthProbe(start time.Time, status string) (string, int) {
 // service already proves the API request path is available, so the API entry
 // reports that established fact without exposing host diagnostics.
 func (s *SystemHealthService) GetAdminSystemHealth(ctx context.Context) (AdminSystemHealthStatus, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return AdminSystemHealthStatus{}, err
 	}
 
-	dbStatus, dbLatency, dbHealthy := s.measureDatabase()
+	dbStatus, dbLatency, dbHealthy := s.measureDatabaseContext(ctx)
+	if err := ctx.Err(); err != nil {
+		return AdminSystemHealthStatus{}, err
+	}
 	if !dbHealthy && dbStatus == SystemHealthStatusOperational {
 		dbStatus = SystemHealthStatusDegraded
 	}
 	authStatus, authLatency := s.MeasureAuthHealth()
+	if err := ctx.Err(); err != nil {
+		return AdminSystemHealthStatus{}, err
+	}
 	cacheStatus, cacheLatency := s.MeasureCacheHealth()
+	if err := ctx.Err(); err != nil {
+		return AdminSystemHealthStatus{}, err
+	}
 
 	return AdminSystemHealthStatus{Services: []SystemHealthServiceStatus{
 		{ID: "api", Name: "API 服务", Status: SystemHealthStatusOperational, Latency: 1},

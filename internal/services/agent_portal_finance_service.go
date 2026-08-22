@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"time"
 
 	"hexlm/database/models"
@@ -78,6 +79,16 @@ type AgentPortalFinanceService struct {
 func NewAgentPortalFinanceService(db ...*gorm.DB) *AgentPortalFinanceService {
 	selectedDB := selectServiceDB(db...)
 	return &AgentPortalFinanceService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AgentPortalFinanceService) WithContext(ctx context.Context) *AgentPortalFinanceService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // GetSalesStats 获取代理销售统计。

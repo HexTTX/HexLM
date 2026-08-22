@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -40,6 +41,20 @@ func NewMCPAuthenticationService(db ...*gorm.DB) *MCPAuthenticationService {
 		db:     database,
 		tokens: NewMCPTokenService(database),
 	}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *MCPAuthenticationService) WithContext(ctx context.Context) *MCPAuthenticationService {
+	if ctx == nil {
+		return s
+	}
+	db := s.db.WithContext(ctx)
+	return &MCPAuthenticationService{db: db, tokens: NewMCPTokenService(db)}
+}
+
+// AuthenticateContext performs authentication with a request-bound database session.
+func (s *MCPAuthenticationService) AuthenticateContext(ctx context.Context, secret string, now time.Time) (models.MCPToken, MCPAuthenticationSubject, error) {
+	return s.WithContext(ctx).Authenticate(secret, now)
 }
 
 // Authenticate resolves an active token and its owner from the database on

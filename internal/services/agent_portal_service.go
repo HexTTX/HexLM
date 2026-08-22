@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -45,6 +46,18 @@ func NewAgentPortalService(db ...*gorm.DB) *AgentPortalService {
 	return &AgentPortalService{db: selectedDB}
 }
 
+// WithContext returns a derived service whose database work honors ctx.
+// The receiver remains unchanged so shared providers are safe for concurrent
+// request-scoped use.
+func (s *AgentPortalService) WithContext(ctx context.Context) *AgentPortalService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
+}
+
 // ListAuthorizedApps 获取代理商已授权且启用代理功能的应用。
 func (s *AgentPortalService) ListAuthorizedApps(agent *models.Agent) ([]models.App, error) {
 	if agent == nil || len(agent.AuthorizedApps) == 0 {
@@ -64,21 +77,23 @@ func (s *AgentPortalService) ListAuthorizedApps(agent *models.Agent) ([]models.A
 
 // ListAuthorizedAppsContext is the request-scoped variant used by cancellable API paths.
 func (s *AgentPortalService) ListAuthorizedAppsContext(ctx context.Context, agent *models.Agent) ([]models.App, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	scoped := *s
-	scoped.db = s.db.WithContext(ctx)
-	return scoped.ListAuthorizedApps(agent)
+	return s.WithContext(ctx).ListAuthorizedApps(agent)
 }
 
 // GetAuthorizedApp 获取代理商已授权的单个应用。未授权、未启用代理或不存在均返回 false。
 func (s *AgentPortalService) GetAuthorizedApp(agent *models.Agent, appID string) (*models.App, bool) {
+	app, ok, _ := s.GetAuthorizedAppWithError(agent, appID)
+	return app, ok
+}
+
+// GetAuthorizedAppWithError returns database failures separately from an
+// authorization miss so request paths do not turn cancellation into denial.
+func (s *AgentPortalService) GetAuthorizedAppWithError(agent *models.Agent, appID string) (*models.App, bool, error) {
 	if agent == nil || strings.TrimSpace(appID) == "" {
-		return nil, false
+		return nil, false, nil
 	}
 	if !agentHasAuthorizedApp(agent, appID) {
-		return nil, false
+		return nil, false, nil
 	}
 
 	var app models.App
@@ -86,10 +101,13 @@ func (s *AgentPortalService) GetAuthorizedApp(agent *models.Agent, appID string)
 		Select("app_id", "user_id", "name", "status", "agent_enabled", "default_unbind_quota").
 		Where("app_id = ? AND user_id = ? AND agent_enabled = ?", appID, agent.UserID, true).
 		First(&app).Error; err != nil {
-		return nil, false
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 
-	return &app, true
+	return &app, true, nil
 }
 
 // IsAgentAuthorizedForApp 判断代理商是否在授权应用列表中。
@@ -162,12 +180,7 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 
 // BuildAppSummariesContext is the request-scoped variant used by cancellable API paths.
 func (s *AgentPortalService) BuildAppSummariesContext(ctx context.Context, agent *models.Agent, apps []models.App, now time.Time) ([]AgentAppSummary, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	scoped := *s
-	scoped.db = s.db.WithContext(ctx)
-	return scoped.BuildAppSummaries(agent, apps, now)
+	return s.WithContext(ctx).BuildAppSummaries(agent, apps, now)
 }
 
 // GetDashboardStats 获取代理门户仪表盘统计。

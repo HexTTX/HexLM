@@ -39,7 +39,7 @@ var mcpAgentPortalOrderService = func() *services.AgentPortalOrderService {
 
 // listProductsHandler mirrors the agent portal product catalog, after the
 // requested application has been checked against the server-derived scope.
-func listProductsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func listProductsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseListProductsArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
@@ -48,11 +48,15 @@ func listProductsHandler(_ context.Context, invocation ToolInvocation, request *
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	if _, ok := mcpAgentPortalService().GetAuthorizedApp(agent, arguments.AppID); !ok {
+	portal := mcpAgentPortalService().WithContext(ctx)
+	if _, ok, err := portal.GetAuthorizedAppWithError(agent, arguments.AppID); err != nil {
+		kit.Logger.Error("MCP 校验代理应用授权失败", zap.String("agent_id", agent.AgentID), zap.String("app_id", arguments.AppID), zap.Error(err))
+		return toolErrorResult(ErrToolListProductsUnavailable), nil
+	} else if !ok {
 		return toolErrorResult(ErrToolAppNotAuthorized), nil
 	}
 
-	products, err := mcpAgentPortalOrderService().ListProducts(arguments.AppID, arguments.Keyword)
+	products, err := mcpAgentPortalOrderService().WithContext(ctx).ListProducts(arguments.AppID, arguments.Keyword)
 	if err != nil {
 		kit.Logger.Error("MCP 获取代理商品列表失败", zap.String("agent_id", agent.AgentID), zap.String("app_id", arguments.AppID), zap.Error(err))
 		return toolErrorResult(ErrToolListProductsUnavailable), nil

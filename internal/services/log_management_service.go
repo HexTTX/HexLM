@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -183,6 +184,16 @@ type LogManagementService struct {
 func NewLogManagementService(db ...*gorm.DB) *LogManagementService {
 	selectedDB := selectServiceDB(db...)
 	return &LogManagementService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *LogManagementService) WithContext(ctx context.Context) *LogManagementService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 func (s *LogManagementService) CreateOperationLog(log *models.OperationLog) error {

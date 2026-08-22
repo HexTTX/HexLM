@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -97,6 +98,16 @@ const (
 func NewAdminSupplyOrderService(db ...*gorm.DB) *AdminSupplyOrderService {
 	selectedDB := selectServiceDB(db...)
 	return &AdminSupplyOrderService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AdminSupplyOrderService) WithContext(ctx context.Context) *AdminSupplyOrderService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListSupplyOrders 查询管理后台供货订单列表。

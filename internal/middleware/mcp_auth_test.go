@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,6 +152,44 @@ func TestMCPAuthMiddlewareInjectsPrincipalAndTouchesUsage(t *testing.T) {
 	var stored models.MCPToken
 	require.NoError(t, db.Where("token_id = ?", issued.Token.ID).First(&stored).Error)
 	require.NotNil(t, stored.LastUsedAt)
+}
+
+func TestMCPAuthMiddlewareStopsCancelledRequestBeforeAuthenticationCompletes(t *testing.T) {
+	db := setupMCPAuthMiddlewareTestDB(t)
+	issued := createMCPAuthToken(t, db, "mcp-cancelled-user")
+	router := mcpAuthTestRouter(db)
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("mcp-auth-context", func(*gorm.DB) {
+		entered <- struct{}{}
+		<-release
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/mcp", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+issued.Plaintext)
+	completed := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		completed <- rec
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("authentication did not reach the database query")
+	}
+	cancel()
+	close(release)
+	var rec *httptest.ResponseRecorder
+	select {
+	case rec = <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("authentication did not stop after context cancellation")
+	}
+
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }
 
 func TestMCPAuthMiddlewareRechecksTokenAndAccountState(t *testing.T) {
