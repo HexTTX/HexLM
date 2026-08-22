@@ -210,7 +210,10 @@ func (s *ErrorCodeMappingService) DeleteMapping(userID, appID string, originalCo
 func (s *ErrorCodeMappingService) ListActiveAppMappings(appID string) (map[int]int, error) {
 	var app models.App
 	if err := s.db.Where("app_id = ? AND status = ?", appID, "active").First(&app).Error; err != nil {
-		return nil, ErrErrorCodeActiveAppNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrErrorCodeActiveAppNotFound
+		}
+		return nil, err
 	}
 	return s.mappingMap(appID)
 }

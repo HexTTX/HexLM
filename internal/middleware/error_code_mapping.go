@@ -6,6 +6,8 @@ import (
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // 缓存键前缀
@@ -13,31 +15,36 @@ const errorCodeMappingCachePrefix = "error_code_mapping:"
 const errorCodeMappingEmptyKey = "error_code_mapping_empty:"
 
 // getErrorCodeMappings 获取应用的状态码映射（使用统一缓存）
-func getErrorCodeMappings(appID string) map[int]int {
+func getErrorCodeMappings(appID string) (map[int]int, error) {
 	cacheKey := errorCodeMappingCachePrefix + appID
 
 	// 尝试从缓存获取
 	if kit.GlobalCache != nil {
 		var cachedMappings map[int]int
 		if err := kit.GlobalCache.Get(context.Background(), cacheKey, &cachedMappings); err == nil {
-			return cachedMappings
+			return cachedMappings, nil
 		}
 	}
 
 	// 从服务层加载 DB 映射
 	mappings, err := services.NewErrorCodeMappingService().ListRuntimeMappings(appID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	// 存入缓存（缓存5分钟）
-	if kit.GlobalCache != nil && len(mappings) > 0 {
-		if err := kit.GlobalCache.Set(context.Background(), cacheKey, mappings, 5*time.Minute); err != nil {
+	if kit.GlobalCache != nil {
+		if len(mappings) == 0 {
+			emptyKey := errorCodeMappingEmptyKey + appID
+			if err := kit.GlobalCache.Set(context.Background(), emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+				kit.SugaredLogger.Warnf("failed to cache empty error code mappings: %v", err)
+			}
+		} else if err := kit.GlobalCache.Set(context.Background(), cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
 		}
 	}
 
-	return mappings
+	return mappings, nil
 }
 
 // RefreshMappingCache 刷新映射缓存
@@ -70,7 +77,13 @@ func ApplyMapping(appID string, body []byte) []byte {
 		}
 	}
 
-	mappings := getErrorCodeMappings(appID)
+	mappings, err := getErrorCodeMappings(appID)
+	if err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("failed to load error code mappings", zap.String("app_id", appID), zap.Error(err))
+		}
+		return body
+	}
 	if len(mappings) == 0 {
 		return body
 	}
