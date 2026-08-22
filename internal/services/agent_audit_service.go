@@ -130,19 +130,31 @@ func (s *AgentAuditService) SyncStatuses(userID string, now time.Time) (int, err
 		now = time.Now()
 	}
 
-	records, err := s.loadAgentAuditStatusSyncRecords(userID, now)
-	if err != nil {
-		return 0, err
-	}
-	if len(records) == 0 {
-		return 0, nil
-	}
+	updatedTotal := 0
+	for {
+		records, err := s.loadAgentAuditStatusSyncRecords(userID, now)
+		if err != nil {
+			return updatedTotal, err
+		}
+		if len(records) == 0 {
+			return updatedTotal, nil
+		}
 
-	cardsByID, usernamesByID, err := s.loadAgentAuditStatusSyncLookups(records)
-	if err != nil {
-		return 0, err
+		cardsByID, usernamesByID, err := s.loadAgentAuditStatusSyncLookups(records)
+		if err != nil {
+			return updatedTotal, err
+		}
+		updated, err := s.applyAgentAuditStatusUpdates(records, cardsByID, usernamesByID, now)
+		updatedTotal += updated
+		if err != nil {
+			return updatedTotal, err
+		}
+		// A concurrent deletion or status change can leave an eligible record
+		// without an applicable update. Stop when the batch made no progress.
+		if updated == 0 {
+			return updatedTotal, nil
+		}
 	}
-	return s.applyAgentAuditStatusUpdates(records, cardsByID, usernamesByID, now)
 }
 
 func (s *AgentAuditService) loadAgentAuditStatusSyncRecords(userID string, now time.Time) ([]models.AgentAuditRecord, error) {

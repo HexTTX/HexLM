@@ -240,6 +240,47 @@ func TestAgentAuditServiceSyncStatusesReachesChangedRecordAfterUnchangedBatch(t 
 	require.Equal(t, models.AuditRecordStatusExpired, record.Status)
 }
 
+func TestAgentAuditServiceSyncStatusesDrainsEligibleBatches(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	const count = agentAuditStatusSyncBatchSize + 1
+
+	cards := make([]models.Card, count)
+	records := make([]models.AgentAuditRecord, count)
+	for i := range cards {
+		cardID := fmt.Sprintf("card-drain-%03d", i)
+		cards[i] = models.Card{
+			CardID: cardID,
+			AppID:  "app",
+			Code:   fmt.Sprintf("DRAIN-%03d", i),
+			Type:   "month",
+			Status: models.CardStatusExpired,
+		}
+		records[i] = models.AgentAuditRecord{
+			RecordID: fmt.Sprintf("record-drain-%03d", i),
+			UserID:   "owner",
+			AppID:    "app",
+			AgentID:  "agent",
+			CardID:   cardID,
+			CardCode: cards[i].Code,
+			Status:   models.AuditRecordStatusUnused,
+		}
+	}
+	require.NoError(t, db.Create(&cards).Error)
+	require.NoError(t, db.Create(&records).Error)
+
+	updated, err := service.SyncStatuses("owner", now)
+
+	require.NoError(t, err)
+	require.Equal(t, count, updated)
+	var remaining int64
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).
+		Where("user_id = ? AND status = ?", "owner", models.AuditRecordStatusUnused).
+		Count(&remaining).Error)
+	require.Zero(t, remaining)
+}
+
 func TestAgentAuditServiceSyncStatusesReturnsQueryError(t *testing.T) {
 	db := setupAgentAuditServiceTestDB(t)
 	service := NewAgentAuditService(db)
