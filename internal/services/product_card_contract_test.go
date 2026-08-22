@@ -1,12 +1,38 @@
 package services
 
 import (
+	"errors"
 	"testing"
 
 	"hexlm/database/models"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestPrepareOrderCardContractRejectsUnknownProductTypeWithoutMutation(t *testing.T) {
+	order := &models.Order{
+		ProductType: "unsupported", CardUsageType: models.CardUsageLogin,
+		TimeValue: 30, PointsValue: 0,
+	}
+	original := *order
+
+	err := PrepareOrderCardContract(order)
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrInvalidProductCardContract)
+	require.Equal(t, original, *order)
+}
+
+func TestPrepareOrderCardContractDoesNotMutateOnLegacyValidationFailure(t *testing.T) {
+	order := &models.Order{
+		ProductType: "month", CardUsageType: "invalid", TimeValue: 30,
+	}
+	original := *order
+
+	err := PrepareOrderCardContract(order)
+	require.Error(t, err)
+	require.True(t, errors.Is(err, ErrInvalidCardUsageContract))
+	require.Equal(t, original, *order)
+}
 
 func TestPrepareCardUsageContractCanonicalizesModernQuota(t *testing.T) {
 	contract, err := PrepareCardUsageContract(CardUsageContract{

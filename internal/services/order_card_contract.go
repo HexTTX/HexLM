@@ -13,32 +13,45 @@ func PrepareOrderCardContract(order *models.Order) error {
 	if order == nil {
 		return fmt.Errorf("%w: 订单不能为空", ErrInvalidProductCardContract)
 	}
-	if order.CardUsageType == "" {
-		order.CardUsageType = models.CardUsageLogin
+	canonical := *order
+	if canonical.CardUsageType == "" {
+		canonical.CardUsageType = models.CardUsageLogin
 	}
 
-	if order.ProductType == "" {
-		return prepareLegacyOrderCardContract(order)
+	if canonical.ProductType == "" {
+		if err := prepareLegacyOrderCardContract(&canonical); err != nil {
+			return err
+		}
+		*order = canonical
+		return nil
 	}
 
-	if isModernProductType(order.ProductType) {
+	if isModernProductType(canonical.ProductType) {
 		contract, err := PrepareProductCardContract(ProductCardContract{
-			ProductType:       order.ProductType,
-			CardUsageType:     order.CardUsageType,
-			TimeValue:         order.TimeValue,
-			PointsValue:       order.PointsValue,
-			IsPermanent:       order.IsPermanent,
-			IsUnlimitedPoints: order.IsUnlimitedPoints,
-			UnbindQuota:       order.UnbindQuota,
+			ProductType:       canonical.ProductType,
+			CardUsageType:     canonical.CardUsageType,
+			TimeValue:         canonical.TimeValue,
+			PointsValue:       canonical.PointsValue,
+			IsPermanent:       canonical.IsPermanent,
+			IsUnlimitedPoints: canonical.IsUnlimitedPoints,
+			UnbindQuota:       canonical.UnbindQuota,
 		})
 		if err != nil {
 			return err
 		}
-		applyOrderCardContract(order, contract)
+		applyOrderCardContract(&canonical, contract)
+		*order = canonical
 		return nil
 	}
 
-	return prepareHistoricalOrderCardContract(order)
+	if _, ok := models.CardTypes[canonical.ProductType]; !ok {
+		return fmt.Errorf("%w: 未知历史卡类型", ErrInvalidProductCardContract)
+	}
+	if err := prepareHistoricalOrderCardContract(&canonical); err != nil {
+		return err
+	}
+	*order = canonical
+	return nil
 }
 
 func prepareLegacyOrderCardContract(order *models.Order) error {
