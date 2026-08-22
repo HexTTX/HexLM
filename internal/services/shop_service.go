@@ -383,8 +383,12 @@ func shouldSelectGuestQuote(candidate, current ShopGuestQuote) bool {
 	return candidate.PromotionID < current.PromotionID
 }
 
-func guestQuoteMatches(expected, actual ShopGuestQuote) bool {
+func guestQuoteMatches(expected, actual ShopGuestQuote, now time.Time) bool {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	return expected.CheckoutAvailable && actual.CheckoutAvailable &&
+		expected.ExpiresAt.After(now) && actual.ExpiresAt.After(now) &&
 		expected.PromotionID == actual.PromotionID &&
 		expected.PromotionCode == actual.PromotionCode &&
 		expected.AmountMinor == actual.AmountMinor &&
@@ -603,9 +607,10 @@ func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, p
 		return models.Product{}, nil, err
 	}
 	if expectedQuote != nil {
-		actualQuote, err := quoteGuestCheckout(tx, currentProduct, time.Now().UTC())
+		checkoutNow := time.Now().UTC()
+		actualQuote, err := quoteGuestCheckout(tx, currentProduct, checkoutNow)
 		if expectedQuote.PromotionCode != "" {
-			actualQuote, err = quoteGuestCheckoutWithCode(tx, currentProduct, expectedQuote.PromotionCode, time.Now().UTC())
+			actualQuote, err = quoteGuestCheckoutWithCode(tx, currentProduct, expectedQuote.PromotionCode, checkoutNow)
 		}
 		if err != nil {
 			return models.Product{}, nil, err
@@ -614,7 +619,7 @@ func (s *ShopService) prepareProductCheckout(tx *gorm.DB, order *models.Order, p
 		if err != nil {
 			return models.Product{}, nil, err
 		}
-		if !guestQuoteMatches(*expectedQuote, actualQuote) {
+		if !guestQuoteMatches(*expectedQuote, actualQuote, checkoutNow) {
 			return models.Product{}, nil, ErrShopQuoteChanged
 		}
 		order.TotalAmount = actualQuote.Amount
@@ -722,7 +727,7 @@ func (s *ShopService) reservePromotionCheckoutInTransaction(tx *gorm.DB, order *
 	if err := s.createPromotionOrder(tx, order, selectedChannel, now, afterCreate); err != nil {
 		return err
 	}
-	return createPromotionUsage(tx, order, promotion, discountAmount)
+	return createPromotionUsage(tx, order, promotion, order.DiscountAmount)
 }
 
 func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order, promotionID string, now time.Time, expectedQuote *ShopGuestQuote, paymentChannels []*models.PaymentChannel) (*models.PaymentChannel, models.Product, models.Promotion, error) {
@@ -755,7 +760,7 @@ func (s *ShopService) preparePromotionCheckout(tx *gorm.DB, order *models.Order,
 		if err != nil {
 			return nil, models.Product{}, models.Promotion{}, err
 		}
-		if !guestQuoteMatches(*expectedQuote, actualQuote) {
+		if !guestQuoteMatches(*expectedQuote, actualQuote, now) {
 			return nil, models.Product{}, models.Promotion{}, ErrShopQuoteChanged
 		}
 	}
@@ -804,12 +809,14 @@ func reservePromotionProduct(tx *gorm.DB, order *models.Order, product *models.P
 
 func reservePromotionUsage(tx *gorm.DB, order *models.Order, productPrice float64, promotion models.Promotion, now time.Time) (float64, error) {
 	discountAmount := shopPromotionDiscountAmount(productPrice, promotion)
+	quantity := normalizeOrderQuantity(order.Quantity)
+	totalDiscount := discountAmount * float64(quantity)
 	usageResult := tx.Model(&models.Promotion{}).
 		Where("channel_id = ? AND app_id = ? AND status = ? AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?) AND (max_usage_total = 0 OR usage_count < max_usage_total)",
 			promotion.ChannelID, order.AppID, models.PromotionStatusActive, now, now).
 		Updates(map[string]interface{}{
 			"usage_count":  gorm.Expr("usage_count + ?", 1),
-			"total_saving": gorm.Expr("total_saving + ?", discountAmount),
+			"total_saving": gorm.Expr("total_saving + ?", totalDiscount),
 		})
 	if usageResult.Error != nil {
 		return 0, usageResult.Error
@@ -841,13 +848,16 @@ func checkPromotionBuyerUsageLimit(tx *gorm.DB, order *models.Order, promotion m
 }
 
 func populatePromotionOrder(order *models.Order, product models.Product, promotion models.Promotion, quantity int, discountAmount float64) error {
+	if quantity < 1 {
+		quantity = 1
+	}
 	applyProductCardSnapshotToOrder(order, &product)
 	order.Quantity = float64(quantity)
 	order.UnitPrice = product.Price
-	order.DiscountAmount = discountAmount
-	order.TotalAmount = math.Max(0, product.Price-discountAmount)
-	order.TimeValue = product.TimeValue + promotion.GiftTime
-	order.PointsValue = product.PointsValue + promotion.GiftPoints
+	order.DiscountAmount = discountAmount * float64(quantity)
+	order.TotalAmount = math.Max(0, product.Price-discountAmount) * float64(quantity)
+	order.TimeValue = (product.TimeValue + promotion.GiftTime) * quantity
+	order.PointsValue = (product.PointsValue + promotion.GiftPoints) * quantity
 	return ValidateProductCardContract(ProductCardContractFromOrder(order))
 }
 
@@ -1080,6 +1090,7 @@ func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Ord
 
 	normalizedReason := strings.TrimSpace(reason)
 	cancelled := false
+	cancelledAppID := order.AppID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		var err error
@@ -1087,14 +1098,24 @@ func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Ord
 		if err != nil || !cancelled {
 			return err
 		}
-		return s.releaseCancelledOrderReservations(tx, order, now)
+
+		// The caller may have loaded a stale or partial order. Re-read the row
+		// after the conditional cancellation so every release uses durable facts.
+		var cancelledOrder models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusCancelled).
+			First(&cancelledOrder).Error; err != nil {
+			return err
+		}
+		cancelledAppID = cancelledOrder.AppID
+		return s.releaseCancelledOrderReservations(tx, &cancelledOrder, now)
 	})
 	if err != nil {
 		return err
 	}
 	if cancelled {
 		applyCancelledOrderState(order, normalizedReason)
-		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+		NewOrderService(s.db).ClearOrderStatsCache(cancelledAppID)
 		invalidateScopedProductListCache()
 	}
 	return nil

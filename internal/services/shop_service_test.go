@@ -151,7 +151,7 @@ func TestShopServiceGuestCouponOrderRecomputesCodeQuoteForQuantity(t *testing.T)
 	}
 	product := &models.Product{
 		ProductID: "coupon-order-product", AppID: app.AppID, Name: "Coupon Order Product",
-		Type: models.ProductTypeTime, TimeValue: 60, CardUsageType: models.CardUsageLogin,
+		Type: models.ProductTypeCombo, TimeValue: 60, PointsValue: 3, CardUsageType: models.CardUsageLogin,
 		Price: 100, Stock: 10, Status: models.ProductStatusActive, MaxQuantityPerOrder: 2,
 	}
 	channel := &models.PaymentChannel{
@@ -164,6 +164,7 @@ func TestShopServiceGuestCouponOrderRecomputesCodeQuoteForQuantity(t *testing.T)
 	require.NoError(t, db.Create(&models.Promotion{
 		ChannelID: "coupon-order-promotion", AppID: app.AppID, UserID: app.UserID, Name: "Coupon Order Promotion", Code: "ORDER20",
 		Type: models.PromotionTypeCoupon, DiscountType: "percent", DiscountValue: 20, ApplyToProducts: "all",
+		GiftTime: 5, GiftPoints: 7,
 		Status: models.PromotionStatusActive, StartAt: &start, EndAt: &end,
 	}).Error)
 
@@ -179,6 +180,20 @@ func TestShopServiceGuestCouponOrderRecomputesCodeQuoteForQuantity(t *testing.T)
 	}
 	require.NoError(t, service.createOrderAndReserveProductWithPromotion(order, quote.PromotionID, now, &quote, nil, channel))
 	require.EqualValues(t, 16000, order.TotalAmountMinor)
+	require.Equal(t, 40.0, order.DiscountAmount)
+	require.Equal(t, 160.0, order.TotalAmount)
+	require.Equal(t, 130, order.TimeValue)
+	require.Equal(t, 20, order.PointsValue)
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&usage).Error)
+	require.Equal(t, 40.0, usage.DiscountAmount)
+}
+
+func TestShopServiceGuestQuoteRejectsExpiredExpectedQuote(t *testing.T) {
+	now := time.Date(2026, 8, 23, 10, 0, 0, 0, time.UTC)
+	expected := ShopGuestQuote{AmountMinor: 1000, Currency: "CNY", ExpiresAt: now.Add(-time.Second), CheckoutAvailable: true}
+	actual := ShopGuestQuote{AmountMinor: 1000, Currency: "CNY", ExpiresAt: now.Add(time.Minute), CheckoutAvailable: true}
+	require.False(t, guestQuoteMatches(expected, actual, now))
 }
 
 func TestShopServiceOrderDependencyQueries(t *testing.T) {
@@ -1804,4 +1819,30 @@ func TestShopServiceCancelPendingOrderRollsBackWhenReservedStockIsMissing(t *tes
 	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&storedOrder).Error)
 	require.Equal(t, models.OrderStatusPending, storedOrder.Status)
 	require.Nil(t, storedOrder.CancelledAt)
+}
+
+func TestShopServiceCancelPendingOrderUsesStoredReservationFacts(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	product := &models.Product{
+		ProductID: "product-stored-reservation", AppID: "shop-app", Name: "Stored Reservation",
+		Type: models.ProductTypeTime, Price: 20, Status: models.ProductStatusActive, Stock: 1, Sold: 1,
+	}
+	storedOrder := &models.Order{
+		OrderID: "order-stored-reservation", OrderNo: "ORD-STORED-RESERVATION", AppID: product.AppID,
+		ProductID: product.ProductID, ProductName: product.Name, Quantity: 1, UnitPrice: 20, TotalAmount: 20,
+		PaymentMethod: models.PaymentMethodAlipay, Status: models.OrderStatusPending, Source: "shop",
+	}
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(storedOrder).Error)
+
+	callerOrder := &models.Order{OrderID: storedOrder.OrderID, AppID: "stale-app", ProductID: "stale-product", Quantity: 99}
+	require.NoError(t, service.CancelPendingOrderAndReleaseReservations(callerOrder))
+
+	var storedProduct models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&storedProduct).Error)
+	require.Equal(t, 0, storedProduct.Sold)
+	var cancelled models.Order
+	require.NoError(t, db.Where("order_id = ?", storedOrder.OrderID).First(&cancelled).Error)
+	require.Equal(t, models.OrderStatusCancelled, cancelled.Status)
 }
