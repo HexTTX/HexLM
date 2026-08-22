@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"hexlm/database/core"
@@ -137,6 +138,11 @@ type AdminProductService struct {
 	db *gorm.DB
 }
 
+type adminProductListCacheEntry struct {
+	Generation string                  `json:"generation"`
+	Result     *AdminProductListResult `json:"result"`
+}
+
 // NewAdminProductService 创建管理后台商品服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewAdminProductService(db ...*gorm.DB) *AdminProductService {
 	selectedDB := selectServiceDB(db...)
@@ -155,13 +161,14 @@ func (s *AdminProductService) ListProductsWithCache(userID string, filters Admin
 		return &AdminProductListResult{Items: []models.Product{}}, nil
 	}
 	cacheKey := productScopeCacheKey(userID, appIDs, filters, page, pageSize)
+	generation := productListCacheGeneration(appIDs)
 
-	var cachedResponse AdminProductListResult
-	if err := core.CacheGet(cacheKey, &cachedResponse); err == nil {
-		if cachedResponse.Items == nil {
-			cachedResponse.Items = []models.Product{}
+	var cachedEntry adminProductListCacheEntry
+	if err := core.CacheGet(cacheKey, &cachedEntry); err == nil && cachedEntry.Result != nil && cachedEntry.Generation == generation {
+		if cachedEntry.Result.Items == nil {
+			cachedEntry.Result.Items = []models.Product{}
 		}
-		return &cachedResponse, nil
+		return cachedEntry.Result, nil
 	}
 
 	result, err := s.listProductsByAppIDs(appIDs, filters, page, pageSize)
@@ -169,7 +176,15 @@ func (s *AdminProductService) ListProductsWithCache(userID string, filters Admin
 		return nil, err
 	}
 
-	_ = core.CacheSet(cacheKey, result, 3*time.Minute)
+	// Only publish a result when the generation remained unchanged throughout
+	// the read. A mutation that races after this check can still leave an old
+	// entry briefly, but its generation tag makes subsequent reads reject it.
+	if productListCacheGeneration(appIDs) == generation {
+		_ = core.CacheSet(cacheKey, adminProductListCacheEntry{
+			Generation: generation,
+			Result:     result,
+		}, 3*time.Minute)
+	}
 	return result, nil
 }
 
@@ -397,10 +412,29 @@ func (s *AdminProductService) UpdateProductStatus(product *models.Product, statu
 func (s *AdminProductService) ClearProductListCache(appID string) {
 	_ = core.CacheDeleteByPattern(fmt.Sprintf("products:%s:*", appID))
 	invalidateScopedProductListCache()
+	if generation, err := kit.GenerateShopGenerationID(); err == nil {
+		_ = core.CacheSet(productListCacheGenerationKey(appID), generation, 24*time.Hour)
+	}
 }
 
 func invalidateScopedProductListCache() {
 	_ = core.CacheDeleteByPattern("products:scope:*")
+}
+
+func productListCacheGenerationKey(appID string) string {
+	return "products:generation:" + appID
+}
+
+func productListCacheGeneration(appIDs []string) string {
+	canonical := append([]string(nil), appIDs...)
+	sort.Strings(canonical)
+	parts := make([]string, 0, len(canonical))
+	for _, appID := range canonical {
+		generation := ""
+		_ = core.CacheGet(productListCacheGenerationKey(appID), &generation)
+		parts = append(parts, appID+"="+generation)
+	}
+	return strings.Join(parts, "|")
 }
 
 func (s *AdminProductService) adminProductAppIDs(userID, appID string) ([]string, error) {

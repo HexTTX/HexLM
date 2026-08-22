@@ -402,3 +402,29 @@ func TestAPI006ProductWritesInvalidateScopedListCache(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), afterDelete.Total)
 }
+
+func TestAdminProductServiceRejectsScopedCacheFromPreviousGeneration(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+	oldGlobalCache := kit.GlobalCache
+	kit.GlobalCache = nil
+	t.Cleanup(func() { kit.GlobalCache = oldGlobalCache })
+	core.InitMemoryCache()
+
+	const ownerID = "web062-cache-owner"
+	const appID = "web062-cache-app"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: ownerID, Name: "Web 062"}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "web062-cache-product", AppID: appID, Name: "Fresh", Type: models.ProductTypeTime, Price: 1, Status: models.ProductStatusActive}).Error)
+
+	filters := AdminProductFilters{AppID: appID}
+	cacheKey := productScopeCacheKey(ownerID, []string{appID}, filters, 1, 20)
+	require.NoError(t, core.CacheSet(productListCacheGenerationKey(appID), "generation-new", time.Hour))
+	require.NoError(t, core.CacheSet(cacheKey, adminProductListCacheEntry{
+		Generation: "generation-old",
+		Result:     &AdminProductListResult{Total: 1, Items: []models.Product{{Name: "Stale"}}},
+	}, time.Hour))
+
+	result, err := service.ListProductsWithCache(ownerID, filters, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, "Fresh", result.Items[0].Name)
+}
