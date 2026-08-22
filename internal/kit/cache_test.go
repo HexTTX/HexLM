@@ -70,6 +70,20 @@ func TestMemoryCacheCopiesByteValuesAndStopsCleanupOnClose(t *testing.T) {
 	require.NoError(t, cache.Close())
 }
 
+func TestMemoryCacheDeleteByPatternMatchesRedisGlobSeparators(t *testing.T) {
+	cache := NewMemoryCache()
+	t.Cleanup(func() { _ = cache.Close() })
+	ctx := context.Background()
+	require.NoError(t, cache.Set(ctx, "user:a/b", "nested", time.Minute))
+	require.NoError(t, cache.Set(ctx, "user:other", "plain", time.Minute))
+
+	require.NoError(t, cache.DeleteByPattern(ctx, "user:*"))
+	err := cache.Get(ctx, "user:a/b", new(string))
+	require.Error(t, err)
+	err = cache.Get(ctx, "user:other", new(string))
+	require.Error(t, err)
+}
+
 func TestCacheManagerSetNXDelegatesToPrimary(t *testing.T) {
 	primary := NewMemoryCache()
 	cm := NewCacheManager(primary, nil)
@@ -186,4 +200,21 @@ func TestRedisCacheClearOnlyDeletesKitKeys(t *testing.T) {
 
 	require.False(t, server.Exists(redisCacheKey("nonce:clear")))
 	require.True(t, server.Exists("ratelimit:keep"))
+}
+
+func TestRedisCacheDeleteByPatternDeletesInBoundedBatches(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	cache := newRedisCache(client, false)
+	ctx := context.Background()
+	for i := 0; i < redisCacheDeleteBatchSize*2+1; i++ {
+		require.NoError(t, cache.Set(ctx, "pattern:"+string(rune('a'+i%26))+":"+string(rune(i)), "value", time.Minute))
+	}
+	require.NoError(t, cache.DeleteByPattern(ctx, "pattern:*"))
+
+	keys, err := client.Keys(ctx, redisCachePrefix+"pattern:*").Result()
+	require.NoError(t, err)
+	require.Empty(t, keys)
 }

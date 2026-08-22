@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -197,7 +198,7 @@ func (m *MemoryCache) DeleteByPattern(ctx context.Context, pattern string) error
 	defer m.mu.Unlock()
 
 	for key := range m.data {
-		matched, err := path.Match(pattern, key)
+		matched, err := matchCachePattern(pattern, key)
 		if err != nil {
 			return err
 		}
@@ -206,6 +207,14 @@ func (m *MemoryCache) DeleteByPattern(ctx context.Context, pattern string) error
 		}
 	}
 	return nil
+}
+
+// matchCachePattern mirrors Redis glob behavior: '*' and '?' also match '/'.
+// Replace slash with a non-separator sentinel before using path.Match so its
+// character-class and escaping validation remains available for memory cache.
+func matchCachePattern(pattern, key string) (bool, error) {
+	const separator = "\x00"
+	return path.Match(strings.ReplaceAll(pattern, "/", separator), strings.ReplaceAll(key, "/", separator))
 }
 
 // Exists 检查缓存是否存在
@@ -313,6 +322,8 @@ type RedisCache struct {
 	owned  bool
 }
 
+const redisCacheDeleteBatchSize = 100
+
 func newRedisCache(client *redis.Client, owned bool) *RedisCache {
 	return &RedisCache{client: client, owned: owned}
 }
@@ -339,15 +350,18 @@ func (r *RedisCache) Delete(ctx context.Context, key string) error {
 
 func (r *RedisCache) DeleteByPattern(ctx context.Context, pattern string) error {
 	iter := r.client.Scan(ctx, 0, redisCachePrefix+pattern, 100).Iterator()
-	keys := make([]string, 0)
+	keys := make([]string, 0, redisCacheDeleteBatchSize)
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
+		if len(keys) == redisCacheDeleteBatchSize {
+			if err := r.client.Del(ctx, keys...).Err(); err != nil {
+				return err
+			}
+			keys = keys[:0]
+		}
 	}
 	if err := iter.Err(); err != nil {
 		return err
-	}
-	if len(keys) == 0 {
-		return nil
 	}
 	return r.client.Del(ctx, keys...).Err()
 }
@@ -370,15 +384,18 @@ func (r *RedisCache) SetNX(ctx context.Context, key string, value interface{}, e
 
 func (r *RedisCache) Clear(ctx context.Context) error {
 	iter := r.client.Scan(ctx, 0, redisCachePrefix+"*", 100).Iterator()
-	var keys []string
+	keys := make([]string, 0, redisCacheDeleteBatchSize)
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
+		if len(keys) == redisCacheDeleteBatchSize {
+			if err := r.client.Del(ctx, keys...).Err(); err != nil {
+				return err
+			}
+			keys = keys[:0]
+		}
 	}
 	if err := iter.Err(); err != nil {
 		return err
-	}
-	if len(keys) == 0 {
-		return nil
 	}
 	return r.client.Del(ctx, keys...).Err()
 }
