@@ -211,6 +211,20 @@ func DecryptAppKey(encryptedSessionKey, encryptedAppKey string) (string, error) 
 		return "", fmt.Errorf("private key not initialized")
 	}
 
+	return decryptAppKeyWithPrivateKey(encryptedSessionKey, encryptedAppKey, cachedPrivateKey)
+}
+
+// DecryptAppKeyWithKey decrypts an application key with an explicitly supplied
+// RSA private key. It is used while a new key pair is staged but not active.
+func DecryptAppKeyWithKey(encryptedSessionKey, encryptedAppKey string, privateKey *rsa.PrivateKey) (string, error) {
+	if privateKey == nil {
+		return "", fmt.Errorf("private key not initialized")
+	}
+	return decryptAppKeyWithPrivateKey(encryptedSessionKey, encryptedAppKey, privateKey)
+}
+
+func decryptAppKeyWithPrivateKey(encryptedSessionKey, encryptedAppKey string, privateKey *rsa.PrivateKey) (string, error) {
+
 	// 解码base64
 	sessionKeyData, err := base64.StdEncoding.DecodeString(encryptedSessionKey)
 	if err != nil {
@@ -226,7 +240,7 @@ func DecryptAppKey(encryptedSessionKey, encryptedAppKey string) (string, error) 
 	sessionKey, err := rsa.DecryptOAEP(
 		sha256.New(),
 		rand.Reader,
-		cachedPrivateKey,
+		privateKey,
 		sessionKeyData,
 		nil,
 	)
@@ -269,6 +283,20 @@ func EncryptAppKeyWithSessionKey(appSecretKey, encryptedSessionKey string) (stri
 		return "", fmt.Errorf("private key not initialized")
 	}
 
+	return encryptAppKeyWithSessionKeyAndKey(appSecretKey, encryptedSessionKey, cachedPrivateKey)
+}
+
+// EncryptAppKeyWithSessionKeyAndKey encrypts an application key with an
+// existing RSA-wrapped session key using an explicitly supplied RSA key.
+func EncryptAppKeyWithSessionKeyAndKey(appSecretKey, encryptedSessionKey string, privateKey *rsa.PrivateKey) (string, error) {
+	if privateKey == nil {
+		return "", fmt.Errorf("private key not initialized")
+	}
+	return encryptAppKeyWithSessionKeyAndKey(appSecretKey, encryptedSessionKey, privateKey)
+}
+
+func encryptAppKeyWithSessionKeyAndKey(appSecretKey, encryptedSessionKey string, privateKey *rsa.PrivateKey) (string, error) {
+
 	// 解码base64
 	sessionKeyData, err := base64.StdEncoding.DecodeString(encryptedSessionKey)
 	if err != nil {
@@ -279,7 +307,7 @@ func EncryptAppKeyWithSessionKey(appSecretKey, encryptedSessionKey string) (stri
 	sessionKey, err := rsa.DecryptOAEP(
 		sha256.New(),
 		rand.Reader,
-		cachedPrivateKey,
+		privateKey,
 		sessionKeyData,
 		nil,
 	)

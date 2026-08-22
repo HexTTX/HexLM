@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"log"
@@ -15,6 +16,8 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+
+	"gorm.io/gorm"
 )
 
 // KeyRotationConfig 密钥轮换配置
@@ -26,19 +29,110 @@ type KeyRotationConfig struct {
 	Force      bool   // 是否强制执行
 }
 
+type keyRotationState struct {
+	Version   string `json:"version"`
+	State     string `json:"state"`
+	BackupDir string `json:"backup_dir"`
+	StagedDir string `json:"staged_dir"`
+	StartedAt string `json:"started_at"`
+}
+
+type rotatableAppKeys struct {
+	AppID                     string
+	EncryptedSessionKey       string
+	SecretKeyEncrypted        string
+	ObfuscationKeyEncrypted   string
+	SignKeyEncrypted          string
+	MLKEMPrivateKeyEncrypted  string
+	EdPrivateKeyEncrypted     string
+	X25519PrivateKeyEncrypted string
+}
+
+type rotationField struct {
+	name  string
+	value *string
+}
+
+func rotationStatePath() string {
+	return filepath.Join(config.GetDataDir(), "key_rotation_state.json")
+}
+
+func writeKeyRotationState(state keyRotationState) error {
+	if err := os.MkdirAll(filepath.Dir(rotationStatePath()), 0700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	tmpPath := rotationStatePath() + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+		return err
+	}
+	previousPath := rotationStatePath() + ".previous"
+	_ = os.Remove(previousPath)
+	if err := os.Rename(rotationStatePath(), previousPath); err != nil && !os.IsNotExist(err) {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, rotationStatePath()); err != nil {
+		_ = os.Remove(tmpPath)
+		if _, restoreErr := os.Stat(previousPath); restoreErr == nil {
+			_ = os.Rename(previousPath, rotationStatePath())
+		}
+		return err
+	}
+	_ = os.Remove(previousPath)
+	return nil
+}
+
+func readKeyRotationState() (keyRotationState, error) {
+	data, err := os.ReadFile(rotationStatePath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return keyRotationState{}, nil
+		}
+		return keyRotationState{}, err
+	}
+	var state keyRotationState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return keyRotationState{}, fmt.Errorf("解析密钥轮换状态失败: %w", err)
+	}
+	return state, nil
+}
+
+func clearKeyRotationState(state keyRotationState) error {
+	if err := os.Remove(rotationStatePath()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if state.StagedDir != "" {
+		if err := os.RemoveAll(state.StagedDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // RotateKeys 执行密钥轮换
-func RotateKeys(config KeyRotationConfig) error {
+func RotateKeys(rotationConfig KeyRotationConfig) error {
 	log.Println("=== 开始密钥轮换 ===")
 	log.Printf("配置: Confirm=%v, BackupPath=%s, KeepOld=%v, DryRun=%v\n",
-		config.Confirm, config.BackupPath, config.KeepOld, config.DryRun)
+		rotationConfig.Confirm, rotationConfig.BackupPath, rotationConfig.KeepOld, rotationConfig.DryRun)
 
 	// 1. 安全检查
 	if err := preRotationCheck(); err != nil {
 		return fmt.Errorf("预检查失败: %w", err)
 	}
+	if err := recoverPendingKeyRotation(); err != nil {
+		return fmt.Errorf("恢复未完成的密钥轮换失败: %w", err)
+	}
+	if rotationConfig.DryRun {
+		log.Println("模拟运行模式，未实际修改密钥")
+		return nil
+	}
 
 	// 2. 备份旧密钥
-	backupDir, err := backupOldKeys(config.BackupPath)
+	backupDir, err := backupOldKeys(rotationConfig.BackupPath)
 	if err != nil {
 		return fmt.Errorf("备份失败: %w", err)
 	}
@@ -51,32 +145,58 @@ func RotateKeys(config KeyRotationConfig) error {
 	}
 	log.Println("新密钥对生成成功")
 
-	// 4. 如果是模拟运行，直接返回
-	if config.DryRun {
-		log.Println("模拟运行模式，未实际修改密钥")
-		return nil
+	oldPrivateKey, err := loadPrivateKeyFromFile(config.GetPrivateKeyPath())
+	if err != nil {
+		return fmt.Errorf("加载旧私钥失败: %w", err)
+	}
+	stagedDir := filepath.Join(backupDir, "staged")
+	if err := saveKeyPairFiles(stagedDir, newPrivateKey, newPublicKey); err != nil {
+		return fmt.Errorf("暂存新密钥失败: %w", err)
+	}
+	rotationState := keyRotationState{
+		Version:   time.Now().UTC().Format("20060102T150405.000000000Z"),
+		State:     "prepared",
+		BackupDir: backupDir,
+		StagedDir: stagedDir,
+		StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if err := writeKeyRotationState(rotationState); err != nil {
+		return fmt.Errorf("记录轮换状态失败: %w", err)
 	}
 
-	// 5. 重新加密所有应用密钥
-	if err := reEncryptAllAppKeys(newPrivateKey); err != nil {
+	// 4. 重新加密所有应用密钥
+	rotationState.State = "reencrypting"
+	if err := writeKeyRotationState(rotationState); err != nil {
+		return fmt.Errorf("记录重加密状态失败: %w", err)
+	}
+	if err := reEncryptAllAppKeys(core.DB, oldPrivateKey, newPrivateKey); err != nil {
 		return fmt.Errorf("重新加密应用密钥失败: %w", err)
 	}
 	log.Println("应用密钥重新加密成功")
 
-	// 6. 保存新密钥
-	if err := saveNewKeys(newPrivateKey, newPublicKey); err != nil {
-		return fmt.Errorf("保存新密钥失败: %w", err)
+	rotationState.State = "db_committed"
+	if err := writeKeyRotationState(rotationState); err != nil {
+		return fmt.Errorf("记录数据库提交状态失败: %w", err)
+	}
+
+	// 5. 激活已验证的暂存密钥。状态文件使进程崩溃后的恢复不依赖文件猜测。
+	if err := activateStagedKeys(rotationState, newPrivateKey, newPublicKey); err != nil {
+		return fmt.Errorf("激活新密钥失败: %w", err)
 	}
 	log.Println("新密钥已保存")
 
-	// 7. 验证新密钥
+	// 6. 验证新密钥
 	if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
 		return fmt.Errorf("验证新密钥失败: %w", err)
 	}
+	rotationState.State = "committed"
+	if err := clearKeyRotationState(rotationState); err != nil {
+		return fmt.Errorf("清理轮换状态失败: %w", err)
+	}
 	log.Println("新密钥验证成功")
 
-	// 8. 如果不保留旧密钥，删除备份
-	if !config.KeepOld {
+	// 7. 如果不保留旧密钥，删除备份
+	if !rotationConfig.KeepOld {
 		if err := os.RemoveAll(backupDir); err != nil {
 			log.Printf("警告: 删除备份失败: %v\n", err)
 		}
@@ -171,6 +291,162 @@ func backupOldKeys(customPath string) (string, error) {
 	return backupDir, nil
 }
 
+func saveKeyPairFiles(dir string, privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
+	privateKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: privateKeyBytes})
+	publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		return fmt.Errorf("序列化公钥失败: %w", err)
+	}
+	publicKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicKeyBytes})
+	if err := os.WriteFile(filepath.Join(dir, "hexlm_private.pem"), privateKeyPEM, 0600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hexlm_public.pem"), publicKeyPEM, 0600); err != nil {
+		return err
+	}
+	return nil
+}
+
+func loadPrivateKeyFromFile(path string) (*rsa.PrivateKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("私钥 PEM 无效")
+	}
+	privateKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("解析私钥失败: %w", err)
+	}
+	return privateKey, nil
+}
+
+func loadPublicKeyFromFile(path string) (*rsa.PublicKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("公钥 PEM 无效")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("解析公钥失败: %w", err)
+	}
+	publicKey, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("公钥不是 RSA 类型")
+	}
+	return publicKey, nil
+}
+
+func activateStagedKeys(state keyRotationState, privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
+	stagedPrivate, err := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, "hexlm_private.pem"))
+	if err != nil {
+		return err
+	}
+	stagedPublic, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+	if err != nil {
+		return err
+	}
+	if stagedPrivate.PublicKey.N.Cmp(stagedPublic.N) != 0 || stagedPrivate.PublicKey.E != stagedPublic.E {
+		return fmt.Errorf("暂存公私钥不匹配")
+	}
+	if privateKey != nil && stagedPrivate.N.Cmp(privateKey.N) != 0 {
+		return fmt.Errorf("暂存私钥与目标版本不匹配")
+	}
+	if publicKey != nil && stagedPublic.N.Cmp(publicKey.N) != 0 {
+		return fmt.Errorf("暂存公钥与目标版本不匹配")
+	}
+	return saveKeyPairFiles(config.GetDataDir(), stagedPrivate, stagedPublic)
+}
+
+func validateAppKeysWithPrivateKey(db *gorm.DB, privateKey *rsa.PrivateKey) error {
+	var apps []rotatableAppKeys
+	if err := db.Table("apps").Select("app_id, encrypted_session_key, secret_key_encrypted, obfuscation_key_encrypted, sign_key_encrypted, mlkem_private_key_encrypted, ed_private_key_encrypted, x25519_private_key_encrypted").Find(&apps).Error; err != nil {
+		return err
+	}
+	for _, app := range apps {
+		fields := []rotationField{
+			{"SecretKey", &app.SecretKeyEncrypted},
+			{"ObfuscationKey", &app.ObfuscationKeyEncrypted},
+			{"SignKey", &app.SignKeyEncrypted},
+			{"MLKEMPrivateKey", &app.MLKEMPrivateKeyEncrypted},
+			{"EdPrivateKey", &app.EdPrivateKeyEncrypted},
+			{"X25519PrivateKey", &app.X25519PrivateKeyEncrypted},
+		}
+		for _, field := range fields {
+			if *field.value == "" {
+				continue
+			}
+			if app.EncryptedSessionKey == "" {
+				return fmt.Errorf("应用 %s 的 %s 缺少 session key", app.AppID, field.name)
+			}
+			if _, err := kit.DecryptAppKeyWithKey(app.EncryptedSessionKey, *field.value, privateKey); err != nil {
+				return fmt.Errorf("应用 %s 的 %s 无法解密: %w", app.AppID, field.name, err)
+			}
+		}
+	}
+	return nil
+}
+
+func recoverPendingKeyRotation() error {
+	state, err := readKeyRotationState()
+	if err != nil || state.State == "" {
+		return err
+	}
+	oldPrivateKey, oldErr := loadPrivateKeyFromFile(filepath.Join(state.BackupDir, "hexlm_private.pem"))
+	newPrivateKey, newErr := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, "hexlm_private.pem"))
+	if state.State == "db_committed" {
+		if newErr != nil {
+			return fmt.Errorf("读取已提交的暂存私钥失败: %w", newErr)
+		}
+		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+		if err != nil {
+			return err
+		}
+		if err := activateStagedKeys(state, newPrivateKey, newPublicKey); err != nil {
+			return err
+		}
+		if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
+			return err
+		}
+		return clearKeyRotationState(state)
+	}
+	if oldErr != nil || newErr != nil {
+		return fmt.Errorf("轮换恢复材料不完整")
+	}
+	oldOK := validateAppKeysWithPrivateKey(core.DB, oldPrivateKey) == nil
+	newOK := validateAppKeysWithPrivateKey(core.DB, newPrivateKey) == nil
+	switch {
+	case oldOK && !newOK:
+		return clearKeyRotationState(state)
+	case newOK && !oldOK:
+		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+		if err != nil {
+			return err
+		}
+		if err := activateStagedKeys(state, newPrivateKey, newPublicKey); err != nil {
+			return err
+		}
+		if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
+			return err
+		}
+		return clearKeyRotationState(state)
+	default:
+		state.State = "needs_recovery"
+		_ = writeKeyRotationState(state)
+		return fmt.Errorf("数据库密文无法唯一匹配旧版或暂存新版密钥")
+	}
+}
+
 // generateNewKeyPair 生成新密钥对
 func generateNewKeyPair() (*rsa.PrivateKey, *rsa.PublicKey, error) {
 	log.Println("生成新的 RSA-2048 密钥对...")
@@ -183,115 +459,71 @@ func generateNewKeyPair() (*rsa.PrivateKey, *rsa.PublicKey, error) {
 	return privateKey, &privateKey.PublicKey, nil
 }
 
-// reEncryptAllAppKeys 重新加密所有应用密钥
-func reEncryptAllAppKeys(newPrivateKey *rsa.PrivateKey) error {
+// reEncryptAllAppKeys 重新加密所有应用密钥，并在一个事务中提交全部应用。
+func reEncryptAllAppKeys(db *gorm.DB, oldPrivateKey, newPrivateKey *rsa.PrivateKey) error {
 	log.Println("开始重新加密应用密钥...")
 
-	var apps []models.App
-	if err := core.DB.Find(&apps).Error; err != nil {
+	var apps []rotatableAppKeys
+	if err := db.Table("apps").Select("app_id, encrypted_session_key, secret_key_encrypted, obfuscation_key_encrypted, sign_key_encrypted, mlkem_private_key_encrypted, ed_private_key_encrypted, x25519_private_key_encrypted").Find(&apps).Error; err != nil {
 		return fmt.Errorf("查询应用失败: %w", err)
 	}
 
-	successCount := 0
-	failedCount := 0
-
-	for i := range apps {
-		app := &apps[i]
-		log.Printf("处理应用 [%d/%d]: %s\n", i+1, len(apps), app.AppID)
-
-		// 重新加密 SecretKey
-		if app.SecretKeyEncrypted != "" && app.EncryptedSessionKey != "" {
-			// 用旧密钥解密
-			decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.SecretKeyEncrypted)
-			if err != nil {
-				log.Printf("  警告: 解密 SecretKey 失败: %v\n", err)
-				failedCount++
+	return db.Transaction(func(tx *gorm.DB) error {
+		for i := range apps {
+			app := &apps[i]
+			log.Printf("处理应用 [%d/%d]: %s\n", i+1, len(apps), app.AppID)
+			fields := []rotationField{
+				{"SecretKey", &app.SecretKeyEncrypted},
+				{"ObfuscationKey", &app.ObfuscationKeyEncrypted},
+				{"SignKey", &app.SignKeyEncrypted},
+				{"MLKEMPrivateKey", &app.MLKEMPrivateKeyEncrypted},
+				{"EdPrivateKey", &app.EdPrivateKeyEncrypted},
+				{"X25519PrivateKey", &app.X25519PrivateKeyEncrypted},
+			}
+			newSessionKey := ""
+			updates := map[string]any{}
+			for _, field := range fields {
+				if *field.value == "" {
+					continue
+				}
+				if app.EncryptedSessionKey == "" {
+					return fmt.Errorf("应用 %s 的 %s 缺少 session key", app.AppID, field.name)
+				}
+				decrypted, err := kit.DecryptAppKeyWithKey(app.EncryptedSessionKey, *field.value, oldPrivateKey)
+				if err != nil {
+					return fmt.Errorf("应用 %s 的 %s 解密失败: %w", app.AppID, field.name, err)
+				}
+				var encrypted string
+				if newSessionKey == "" {
+					newSessionKey, encrypted, err = kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
+				} else {
+					encrypted, err = kit.EncryptAppKeyWithSessionKeyAndKey(decrypted, newSessionKey, newPrivateKey)
+				}
+				if err != nil {
+					return fmt.Errorf("应用 %s 的 %s 加密失败: %w", app.AppID, field.name, err)
+				}
+				*field.value = encrypted
+			}
+			if newSessionKey == "" {
 				continue
 			}
-
-			// 用新密钥加密
-			newEncryptedSessionKey, newEncryptedAppKey, err := kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
-			if err != nil {
-				log.Printf("  警告: 加密 SecretKey 失败: %v\n", err)
-				failedCount++
-				continue
+			updates["encrypted_session_key"] = newSessionKey
+			updates["secret_key_encrypted"] = app.SecretKeyEncrypted
+			updates["obfuscation_key_encrypted"] = app.ObfuscationKeyEncrypted
+			updates["sign_key_encrypted"] = app.SignKeyEncrypted
+			updates["mlkem_private_key_encrypted"] = app.MLKEMPrivateKeyEncrypted
+			updates["ed_private_key_encrypted"] = app.EdPrivateKeyEncrypted
+			updates["x25519_private_key_encrypted"] = app.X25519PrivateKeyEncrypted
+			result := tx.Table("apps").Where("app_id = ?", app.AppID).Updates(updates)
+			if result.Error != nil {
+				return fmt.Errorf("应用 %s 保存失败: %w", app.AppID, result.Error)
 			}
-
-			// 更新数据库
-			app.SecretKeyEncrypted = newEncryptedAppKey
-			app.EncryptedSessionKey = newEncryptedSessionKey
+			if result.RowsAffected != 1 {
+				return fmt.Errorf("应用 %s 未更新", app.AppID)
+			}
 		}
-
-		// 重新加密 ObfuscationKey
-		if app.ObfuscationKeyEncrypted != "" {
-			decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.ObfuscationKeyEncrypted)
-			if err != nil {
-				log.Printf("  警告: 解密 ObfuscationKey 失败: %v\n", err)
-				continue
-			}
-
-			newEncryptedSessionKey, newEncryptedAppKey, err := kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
-			if err != nil {
-				log.Printf("  警告: 加密 ObfuscationKey 失败: %v\n", err)
-				continue
-			}
-
-			app.ObfuscationKeyEncrypted = newEncryptedAppKey
-			app.EncryptedSessionKey = newEncryptedSessionKey
-		}
-
-		// 重新加密 MLKEMPrivateKey
-		if app.MLKEMPrivateKeyEncrypted != "" {
-			decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.MLKEMPrivateKeyEncrypted)
-			if err != nil {
-				log.Printf("  警告: 解密 MLKEMPrivateKey 失败: %v\n", err)
-				continue
-			}
-
-			newEncryptedSessionKey, newEncryptedAppKey, err := kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
-			if err != nil {
-				log.Printf("  警告: 加密 MLKEMPrivateKey 失败: %v\n", err)
-				continue
-			}
-
-			app.MLKEMPrivateKeyEncrypted = newEncryptedAppKey
-			app.EncryptedSessionKey = newEncryptedSessionKey
-		}
-
-		// 重新加密 EdPrivateKey
-		if app.EdPrivateKeyEncrypted != "" {
-			decrypted, err := kit.DecryptAppKey(app.EncryptedSessionKey, app.EdPrivateKeyEncrypted)
-			if err != nil {
-				log.Printf("  警告: 解密 EdPrivateKey 失败: %v\n", err)
-				continue
-			}
-
-			newEncryptedSessionKey, newEncryptedAppKey, err := kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
-			if err != nil {
-				log.Printf("  警告: 加密 EdPrivateKey 失败: %v\n", err)
-				continue
-			}
-
-			app.EdPrivateKeyEncrypted = newEncryptedAppKey
-			app.EncryptedSessionKey = newEncryptedSessionKey
-		}
-
-		// 保存到数据库
-		if err := core.DB.Save(app).Error; err != nil {
-			log.Printf("  警告: 保存应用失败: %v\n", err)
-			failedCount++
-		} else {
-			successCount++
-		}
-	}
-
-	log.Printf("密钥重新加密完成: 成功 %d, 失败 %d\n", successCount, failedCount)
-
-	if failedCount > 0 {
-		return fmt.Errorf("部分应用密钥加密失败: %d/%d", failedCount, len(apps))
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // saveNewKeys 保存新密钥
