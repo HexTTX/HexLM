@@ -9,33 +9,50 @@ type schedulerWaitEntry struct {
 	done     chan struct{}
 	stopOnce sync.Once
 	stop     func()
+	err      error
 }
 
 type schedulerWaitRegistry struct {
-	mu      sync.Mutex
-	entries map[string]*schedulerWaitEntry
+	mu       sync.Mutex
+	entries  map[string]*schedulerWaitEntry
+	terminal map[string]error
 }
 
 func newSchedulerWaitRegistry() *schedulerWaitRegistry {
-	return &schedulerWaitRegistry{entries: make(map[string]*schedulerWaitEntry)}
+	return &schedulerWaitRegistry{entries: make(map[string]*schedulerWaitEntry), terminal: make(map[string]error)}
 }
 
 func (r *schedulerWaitRegistry) begin(name string, stop func()) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.terminal == nil {
+		r.terminal = make(map[string]error)
+	}
 	if _, exists := r.entries[name]; exists {
 		return false
 	}
+	delete(r.terminal, name)
 	r.entries[name] = &schedulerWaitEntry{done: make(chan struct{}), stop: stop}
 	return true
 }
 
 func (r *schedulerWaitRegistry) finish(name string) {
+	r.finishWithError(name, nil)
+}
+
+func (r *schedulerWaitRegistry) finishWithError(name string, runErr error) {
 	r.mu.Lock()
+	if r.terminal == nil {
+		r.terminal = make(map[string]error)
+	}
 	entry := r.entries[name]
 	if entry != nil {
+		entry.err = runErr
 		close(entry.done)
 		delete(r.entries, name)
+	}
+	if runErr != nil {
+		r.terminal[name] = runErr
 	}
 	r.mu.Unlock()
 }
@@ -52,13 +69,17 @@ func (r *schedulerWaitRegistry) stop(name string) {
 func (r *schedulerWaitRegistry) wait(name string, ctx context.Context) error {
 	r.mu.Lock()
 	entry := r.entries[name]
+	terminalErr := r.terminal[name]
+	if entry == nil && terminalErr != nil {
+		delete(r.terminal, name)
+	}
 	r.mu.Unlock()
 	if entry == nil {
-		return nil
+		return terminalErr
 	}
 	select {
 	case <-entry.done:
-		return nil
+		return entry.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}

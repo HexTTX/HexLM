@@ -8,24 +8,37 @@ import (
 
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
+
+	"go.uber.org/zap"
 )
 
 const shopFulfillmentSchedulerName = "shop_fulfillment"
 
 type shopFulfillmentScheduler struct {
-	service  *ShopFulfillmentService
+	service  shopFulfillmentSchedulerService
+	process  func(context.Context, time.Time, int) (int, error)
 	ticker   *time.Ticker
 	stopChan chan struct{}
 	stopOnce sync.Once
+	registry *schedulerWaitRegistry
+}
+
+type shopFulfillmentSchedulerService interface {
+	RecoverExpiredClaims(context.Context, time.Time, int) (int64, error)
 }
 
 func StartShopFulfillmentScheduler() {
+	service := NewProvider(nil).ShopFulfillment()
 	scheduler := &shopFulfillmentScheduler{
-		service: NewProvider(nil).ShopFulfillment(), ticker: time.NewTicker(ShopFulfillmentCheckInterval), stopChan: make(chan struct{}),
+		service:  service,
+		process:  NewShopCardFulfillmentService(service.db).ProcessDueTasks,
+		ticker:   time.NewTicker(ShopFulfillmentCheckInterval),
+		stopChan: make(chan struct{}),
 	}
 	if !serviceSchedulerWaits.begin(shopFulfillmentSchedulerName, scheduler.stop) {
 		return
 	}
+	scheduler.registry = serviceSchedulerWaits
 	go scheduler.run()
 }
 
@@ -38,12 +51,18 @@ func WaitShopFulfillmentScheduler(ctx context.Context) error {
 func (s *shopFulfillmentScheduler) stop() { s.stopOnce.Do(func() { close(s.stopChan) }) }
 
 func (s *shopFulfillmentScheduler) run() {
-	defer serviceSchedulerWaits.finish(shopFulfillmentSchedulerName)
+	registry := s.registry
+	if registry == nil {
+		registry = serviceSchedulerWaits
+	}
+	var runErr error
+	defer func() { registry.finishWithError(shopFulfillmentSchedulerName, runErr) }()
 	defer s.ticker.Stop()
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			runErr = fmt.Errorf("shop fulfillment scheduler panicked: %v", recovered)
 			if kit.Logger != nil {
-				kit.Logger.Error("shop fulfillment scheduler panicked")
+				kit.Logger.Error("shop fulfillment scheduler panicked", zap.Any("panic", recovered))
 			}
 			alert.SendEvent("system.scheduler_panic", alert.LevelCritical,
 				"scheduler_panic:"+shopFulfillmentSchedulerName, "商城履约调度器崩溃",
@@ -58,18 +77,14 @@ func (s *shopFulfillmentScheduler) run() {
 		case <-s.stopChan:
 			return
 		case now := <-s.ticker.C:
-			if _, err := s.service.RecoverExpiredClaims(context.Background(), now.UTC(), ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
-				kit.Logger.Error("shop fulfillment lease recovery failed")
-			}
+			s.recoverExpiredAt(now.UTC())
 			s.processDueAt(now.UTC())
 		}
 	}
 }
 
 func (s *shopFulfillmentScheduler) recoverExpired() {
-	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
-		kit.Logger.Error("shop fulfillment lease recovery failed")
-	}
+	s.recoverExpiredAt(time.Now().UTC())
 }
 
 func (s *shopFulfillmentScheduler) processDue() {
@@ -77,7 +92,13 @@ func (s *shopFulfillmentScheduler) processDue() {
 }
 
 func (s *shopFulfillmentScheduler) processDueAt(now time.Time) {
-	if _, err := NewShopCardFulfillmentService(s.service.db).ProcessDueTasks(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
-		kit.Logger.Error("shop fulfillment processing failed")
+	if _, err := s.process(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
+		kit.Logger.Error("shop fulfillment processing failed", zap.Error(err))
+	}
+}
+
+func (s *shopFulfillmentScheduler) recoverExpiredAt(now time.Time) {
+	if _, err := s.service.RecoverExpiredClaims(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
+		kit.Logger.Error("shop fulfillment lease recovery failed", zap.Error(err))
 	}
 }
