@@ -60,6 +60,7 @@ func resetSecretHandler(_ context.Context, invocation ToolInvocation, request *m
 		AppID:  arguments.AppID,
 		UserID: invocation.Principal.UserID,
 		Type:   arguments.Type,
+		Reason: arguments.Reason,
 	})
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

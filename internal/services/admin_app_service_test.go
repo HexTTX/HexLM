@@ -763,7 +763,7 @@ func TestAdminAppServiceResetAppSecretRotatesAndAudits(t *testing.T) {
 	app := &models.App{AppID: "app-reset-secret", UserID: "owner-reset-secret", Name: "Reset Secret", Status: "active", LifecycleState: "active", EncryptionMode: "lightweight"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
 
-	result, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: app.AppID, UserID: app.UserID, Type: "lightweight", IP: "127.0.0.1", UserAgent: "test"})
+	result, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: app.AppID, UserID: app.UserID, Type: "lightweight", Reason: "rotate compromised secret", IP: "127.0.0.1", UserAgent: "test"})
 	require.NoError(t, err)
 	require.Equal(t, app.AppID, result.AppID)
 	require.Equal(t, "lightweight", result.Type)
@@ -772,6 +772,7 @@ func TestAdminAppServiceResetAppSecretRotatesAndAudits(t *testing.T) {
 	var audit models.OperationLog
 	require.NoError(t, db.Where("app_id = ? AND action = ?", app.AppID, "regenerate_secrets").First(&audit).Error)
 	require.True(t, audit.Success)
+	require.Contains(t, audit.Detail, "rotate compromised secret")
 	require.Contains(t, audit.Detail, "lightweight")
 
 	var stored models.App

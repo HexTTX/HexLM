@@ -36,6 +36,7 @@ type ResetAppSecretRequest struct {
 	AppID     string
 	UserID    string
 	Type      string
+	Reason    string
 	IP        string
 	UserAgent string
 }
@@ -396,13 +397,17 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 	if err := s.SaveApp(app); err != nil {
 		return nil, err
 	}
+	detail := fmt.Sprintf("重置应用密钥, 类型: %s", request.Type)
+	if request.Reason != "" {
+		detail += fmt.Sprintf(", 原因: %s", request.Reason)
+	}
 	if err := s.CreateOperationLog(&models.OperationLog{
 		LogID:     uuid.New().String(),
 		AppID:     request.AppID,
 		UserID:    request.UserID,
 		Module:    "app",
 		Action:    "regenerate_secrets",
-		Detail:    fmt.Sprintf("重置应用密钥, 类型: %s", request.Type),
+		Detail:    detail,
 		IP:        request.IP,
 		UserAgent: request.UserAgent,
 		Success:   true,

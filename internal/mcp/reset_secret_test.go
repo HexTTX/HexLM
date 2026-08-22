@@ -37,7 +37,7 @@ func TestResetSecretHandlerDelegatesAndDoesNotExposeSecret(t *testing.T) {
 	result, err := resetSecretTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"app_id":"app-1","type":"lightweight","confirm":true,"reason":"rotate"}`))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Equal(t, services.ResetAppSecretRequest{AppID: "app-1", UserID: "owner-a", Type: "lightweight"}, got)
+	require.Equal(t, services.ResetAppSecretRequest{AppID: "app-1", UserID: "owner-a", Type: "lightweight", Reason: "rotate"}, got)
 	require.JSONEq(t, `{"app_id":"app-1","type":"lightweight","rotated":true,"x25519_public_key":""}`, toolErrorText(t, result))
 	require.NotContains(t, toolErrorText(t, result), "super-secret")
 }
