@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/kit/alert"
 
@@ -161,7 +162,7 @@ func (s *ScriptErrorService) GetStats(userID string, appID string, now time.Time
 	}
 
 	var stats ScriptErrorLogStats
-	today := now.Truncate(24 * time.Hour)
+	today := biztime.GetBizDayStart(now)
 	if err := s.statsScopeQuery(userID, appID).Select(`
 		COUNT(*) AS total,
 		COALESCE(SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END), 0) AS error_count,

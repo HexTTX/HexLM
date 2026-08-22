@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -191,6 +192,25 @@ func TestScriptErrorServiceGetStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.WarnCount)
 	require.Equal(t, int64(3), stats.TodayCount)
 	require.Equal(t, int64(2), stats.AffectedUsers)
+}
+
+func TestScriptErrorServiceGetStatsUsesBusinessDayBoundary(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	location := biztime.GetBizLocation()
+	now := time.Date(2026, 5, 14, 0, 30, 0, 0, location)
+
+	logs := []models.ScriptErrorLog{
+		{AppID: "app-1", UserID: "owner-1", Level: "error", CreatedAt: now},
+		{AppID: "app-1", UserID: "owner-1", Level: "error", CreatedAt: time.Date(2026, 5, 13, 23, 30, 0, 0, location)},
+	}
+	for _, log := range logs {
+		createScriptErrorLog(t, db, log)
+	}
+
+	stats, err := service.GetStats("owner-1", "app-1", now)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), stats.TodayCount)
 }
 
 func TestScriptErrorLogReadsUseBoundedPaginationIndexesAndOneStatsQuery(t *testing.T) {
