@@ -148,6 +148,88 @@ func TestMemoryQueue_HandlerErrorDoesNotPanic(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 }
 
+func TestMemoryQueue_ShutdownDrainsBufferedTasks(t *testing.T) {
+	q := NewMemoryQueue(10)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var received atomic.Int32
+	if err := q.Start(1, func(task Task) error {
+		if received.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := q.Enqueue(Task{ID: fmt.Sprintf("drain-%d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-started
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- q.Shutdown() }()
+	select {
+	case err := <-shutdownDone:
+		t.Fatalf("shutdown returned before in-flight task released: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not drain buffered tasks")
+	}
+	if got := received.Load(); got != 3 {
+		t.Fatalf("expected all buffered tasks to be processed, got %d", got)
+	}
+}
+
+func TestMemoryQueue_StartLifecycleAndHandlerPanic(t *testing.T) {
+	q := NewMemoryQueue(10)
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Start(1, func(Task) error { return nil }); err != errQueueStopped {
+		t.Fatalf("expected start after shutdown to fail with errQueueStopped, got %v", err)
+	}
+
+	q = NewMemoryQueue(10)
+	defer q.Shutdown()
+	if err := q.Start(1, nil); err == nil {
+		t.Fatal("expected nil handler to be rejected")
+	}
+	processed := make(chan struct{})
+	if err := q.Start(1, func(task Task) error {
+		if task.ID == "panic" {
+			panic("boom")
+		}
+		close(processed)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Start(1, func(Task) error { return nil }); err != errQueueStarted {
+		t.Fatalf("expected duplicate start to fail with errQueueStarted, got %v", err)
+	}
+	if err := q.Enqueue(Task{ID: "panic"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(Task{ID: "after-panic"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-processed:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not continue after handler panic")
+	}
+}
+
 func TestMemoryQueue_ZeroCapacity(t *testing.T) {
 	q := NewMemoryQueue(0)
 	defer func() {

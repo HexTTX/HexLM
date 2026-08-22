@@ -2,12 +2,14 @@ package queue
 
 import (
 	"errors"
+	"fmt"
+	"log"
 	"sync"
-	"sync/atomic"
 )
 
 // errQueueStopped 表示队列已关闭，无法再接受新任务。
 var errQueueStopped = errors.New("queue: queue is stopped")
+var errQueueStarted = errors.New("queue: queue is already started")
 
 // MemoryQueue 是一个基于 buffered chan 的内存队列驱动。
 //   - 轻量、零依赖
@@ -16,7 +18,9 @@ var errQueueStopped = errors.New("queue: queue is stopped")
 type MemoryQueue struct {
 	ch      chan Task
 	stopCh  chan struct{}
-	stopped int32 // 1 表示已关闭
+	mu      sync.Mutex
+	started bool
+	stopped bool
 	wg      sync.WaitGroup
 }
 
@@ -35,7 +39,10 @@ func NewMemoryQueue(size int) *MemoryQueue {
 // Enqueue 将任务加入内存队列。
 // 如果队列已关闭，返回 errQueueStopped。
 func (q *MemoryQueue) Enqueue(task Task) error {
-	if atomic.LoadInt32(&q.stopped) == 1 {
+	q.mu.Lock()
+	stopped := q.stopped
+	q.mu.Unlock()
+	if stopped {
 		return errQueueStopped
 	}
 	select {
@@ -50,9 +57,21 @@ func (q *MemoryQueue) Enqueue(task Task) error {
 // 每个 worker 从 chan 中取出任务并调用 handler 处理。
 // handler 返回 nil 表示成功；返回 error 时只记录日志，不做重试（内存队列无持久化能力）。
 func (q *MemoryQueue) Start(n int, handler func(Task) error) error {
+	if handler == nil {
+		return fmt.Errorf("queue: nil handler")
+	}
 	if n <= 0 {
 		n = 1
 	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.stopped {
+		return errQueueStopped
+	}
+	if q.started {
+		return errQueueStarted
+	}
+	q.started = true
 	for i := 0; i < n; i++ {
 		q.wg.Add(1)
 		go q.worker(handler)
@@ -68,10 +87,33 @@ func (q *MemoryQueue) worker(handler func(Task) error) {
 			if !ok {
 				return
 			}
-			_ = handler(task) // 内存驱动不重试，仅消费
+			q.handle(handler, task)
 		case <-q.stopCh:
+			q.drain(handler)
 			return
 		}
+	}
+}
+
+func (q *MemoryQueue) drain(handler func(Task) error) {
+	for {
+		select {
+		case task := <-q.ch:
+			q.handle(handler, task)
+		default:
+			return
+		}
+	}
+}
+
+func (q *MemoryQueue) handle(handler func(Task) error, task Task) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("[queue] task handler panic: %v", recovered)
+		}
+	}()
+	if err := handler(task); err != nil {
+		log.Printf("[queue] task handler failed: %v", err)
 	}
 }
 
@@ -80,10 +122,13 @@ func (q *MemoryQueue) worker(handler func(Task) error) {
 //   - 等待所有 worker 完成当前任务
 //   - 关闭内部 chan
 func (q *MemoryQueue) Shutdown() error {
-	atomic.StoreInt32(&q.stopped, 1)
-	close(q.stopCh)
+	q.mu.Lock()
+	if !q.stopped {
+		q.stopped = true
+		close(q.stopCh)
+	}
+	q.mu.Unlock()
 	q.wg.Wait()
-	close(q.ch)
 	return nil
 }
 
