@@ -14,6 +14,7 @@ import (
 	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -208,13 +209,19 @@ func (s *RefundRetryService) retryableRefunds(now, leaseExpiredAt time.Time) ([]
 		)
 	}
 
-	refunds := make([]models.Refund, 0, len(queries)*RefundRetryBatchSize)
+	refundsByID := make(map[string]models.Refund, len(queries)*RefundRetryBatchSize)
 	for _, query := range queries {
 		var candidates []models.Refund
 		if err := query.Order("next_retry_at ASC").Limit(RefundRetryBatchSize).Find(&candidates).Error; err != nil {
 			return nil, err
 		}
-		refunds = append(refunds, candidates...)
+		for _, candidate := range candidates {
+			refundsByID[candidate.RefundID] = candidate
+		}
+	}
+	refunds := make([]models.Refund, 0, len(refundsByID))
+	for _, refund := range refundsByID {
+		refunds = append(refunds, refund)
 	}
 
 	sort.Slice(refunds, func(i, j int) bool {
@@ -852,7 +859,7 @@ func (s *RefundRetryService) reconcileManualRefundInTransaction(tx *gorm.DB, ord
 
 func loadManualReconciliationContext(tx *gorm.DB, orderID, refundID string) (*models.Refund, *models.Order, error) {
 	var refund models.Refund
-	if err := tx.Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(refundIDPredicate, refundID).First(&refund).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil, ErrRefundRecordRequired
 		}
@@ -862,7 +869,7 @@ func loadManualReconciliationContext(tx *gorm.DB, orderID, refundID string) (*mo
 		return nil, nil, ErrRefundRecordRequired
 	}
 	var order models.Order
-	if err := tx.Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(refundOrderIDPredicate, refund.OrderID).First(&order).Error; err != nil {
 		return nil, nil, err
 	}
 	return &refund, &order, nil
@@ -934,7 +941,7 @@ func manualRefundSettlementUpdates(externalReference, reason, operatorID, orderK
 
 func markManualRefundSettled(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
 	result := tx.Model(&models.Refund{}).
-		Where("refund_id = ? AND status <> ?", refundID, models.RefundStatusSuccess).
+		Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusProcessing, models.RefundStatusFailed}).
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -1005,7 +1012,7 @@ func buildSettledManualRefund(refund *models.Refund, externalReference, reason, 
 
 // generateRefundNo 生成退款单号
 func generateRefundNo() string {
-	return fmt.Sprintf("REF%s%04d", time.Now().Format("20060102150405"), time.Now().Nanosecond()%10000)
+	return "REF" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
 }
 
 // ManualRetryRefund 手动重试退款。
