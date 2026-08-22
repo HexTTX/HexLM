@@ -14,7 +14,7 @@ import (
 
 func TestProductStatsHandlerScopesStatisticsToAuthorizedApplication(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Product{}))
+	require.NoError(t, db.AutoMigrate(&models.Product{}, &models.SupplyOrder{}))
 	useMCPAgentAppsTestService(t, db)
 	useMCPAgentProductsTestService(t, db)
 	discardMCPToolCallAudit(t)
@@ -33,6 +33,16 @@ func TestProductStatsHandlerScopesStatisticsToAuthorizedApplication(t *testing.T
 	} {
 		require.NoError(t, db.Create(&product).Error)
 	}
+	require.NoError(t, db.Create(&models.SupplyOrder{
+		OrderNo:    "SUP-PRODUCT-STATS",
+		UserID:     "owner-a",
+		AgentID:    "agent-a",
+		AppID:      "app-authorized",
+		ProductID:  "product-active",
+		Quantity:   2,
+		TotalPrice: 18,
+		Status:     models.SupplyOrderStatusCompleted,
+	}).Error)
 
 	principal := Principal{
 		OwnerType:        models.MCPTokenOwnerTypeAgent,
@@ -52,6 +62,8 @@ func TestProductStatsHandlerScopesStatisticsToAuthorizedApplication(t *testing.T
 	require.Equal(t, int64(1), response.Active)
 	require.Equal(t, int64(1), response.Inactive)
 	require.Equal(t, int64(1), response.Soldout)
+	require.Equal(t, int64(2), response.TotalSold)
+	require.Equal(t, 18.0, response.TotalRevenue)
 
 	result, err = productStatsTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-unassigned"}`))
 	require.NoError(t, err)
