@@ -7,6 +7,18 @@ import (
 	"go.uber.org/zap"
 )
 
+func appendContextString(fields []zap.Field, c *gin.Context, key string) []zap.Field {
+	value, exists := c.Get(key)
+	if !exists {
+		return fields
+	}
+	stringValue, ok := value.(string)
+	if !ok {
+		return fields
+	}
+	return append(fields, zap.String(key, stringValue))
+}
+
 // LogBusinessEvent 记录业务事件
 func LogBusinessEvent(c *gin.Context, event string, details map[string]interface{}) {
 	fields := []zap.Field{
@@ -18,12 +30,8 @@ func LogBusinessEvent(c *gin.Context, event string, details map[string]interface
 	}
 
 	// 添加用户信息（如果存在）
-	if userID, exists := c.Get("user_id"); exists {
-		fields = append(fields, zap.String("user_id", userID.(string)))
-	}
-	if appID, exists := c.Get("app_id"); exists {
-		fields = append(fields, zap.String("app_id", appID.(string)))
-	}
+	fields = appendContextString(fields, c, "user_id")
+	fields = appendContextString(fields, c, "app_id")
 
 	// 添加自定义字段
 	for key, value := range details {
@@ -68,9 +76,7 @@ func LogError(c *gin.Context, err error, msg string, details map[string]interfac
 		zap.String("method", c.Request.Method),
 	}
 
-	if userID, exists := c.Get("user_id"); exists {
-		fields = append(fields, zap.String("user_id", userID.(string)))
-	}
+	fields = appendContextString(fields, c, "user_id")
 
 	for key, value := range details {
 		fields = append(fields, zap.Any(key, value))
