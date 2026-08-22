@@ -141,6 +141,33 @@ func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testin
 
 	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "unknown", UserIDs: []string{"user-1"}})
 	require.ErrorIs(t, err, ErrAgentPortalUserUnknownAction)
+
+	err = service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: "freeze", UserIDs: []string{"user-1", "user-1"}})
+	require.NoError(t, err)
+}
+
+func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-status-rollback", AppID: "app-1", AgentID: "agent-1", Username: "rollback", Status: models.UserStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "session-status-rollback", AppID: "app-1", UserID: "user-status-rollback", SessionToken: "token-status-rollback", Status: models.SessionStatusOnline}).Error)
+
+	sessionUpdateErr := errors.New("session update failed")
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:agent_portal_session_update_failure", func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "sessions" {
+			_ = tx.AddError(sessionUpdateErr)
+		}
+	}))
+
+	_, err := service.UpdateUser("agent-1", "user-status-rollback", map[string]interface{}{"status": models.UserStatusBanned})
+	require.ErrorIs(t, err, sessionUpdateErr)
+
+	var user models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", "user-status-rollback").First(&user).Error)
+	require.Equal(t, models.UserStatusActive, user.Status)
+	var session models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-status-rollback").First(&session).Error)
+	require.Equal(t, models.SessionStatusOnline, session.Status)
 }
 
 func TestAgentPortalUserServiceStopsBatchWriteWhenCacheTargetLookupFails(t *testing.T) {
