@@ -52,3 +52,46 @@ func TestJSONRequestBodyLimitRejectsUnknownLengthBodyBeforeHandler(t *testing.T)
 	require.Zero(t, handlerCalls)
 	require.LessOrEqual(t, body.read, int(DefaultJSONRequestBodyLimit+1))
 }
+
+func TestJSONRequestBodyLimitEnforcesLimitForNonJSONContentType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	handlerCalls := 0
+	router.POST("/write", JSONRequestBodyLimit(DefaultJSONRequestBodyLimit), func(c *gin.Context) {
+		handlerCalls++
+		_, _ = io.ReadAll(c.Request.Body)
+		c.Status(http.StatusNoContent)
+	})
+
+	body := &unknownLengthReader{remaining: int(DefaultJSONRequestBodyLimit * 2)}
+	request := httptest.NewRequest(http.MethodPost, "/write", body)
+	request.Header.Set("Content-Type", "text/plain")
+	request.ContentLength = -1
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, 1, handlerCalls)
+	require.LessOrEqual(t, body.read, int(DefaultJSONRequestBodyLimit+1))
+}
+
+func TestJSONRequestBodyLimitAllowsSmallNonJSONBody(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	handlerCalls := 0
+	router.POST("/write", JSONRequestBodyLimit(DefaultJSONRequestBodyLimit), func(c *gin.Context) {
+		handlerCalls++
+		c.Status(http.StatusNoContent)
+	})
+
+	body := &unknownLengthReader{remaining: 256}
+	request := httptest.NewRequest(http.MethodPost, "/write", body)
+	request.Header.Set("Content-Type", "text/plain")
+	request.ContentLength = -1
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusNoContent, response.Code)
+	require.Equal(t, 1, handlerCalls)
+}

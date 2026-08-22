@@ -24,6 +24,7 @@ func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 func JSONRequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 			c.Next()
 			return
 		}
