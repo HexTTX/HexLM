@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"hexlm/database/models"
@@ -258,7 +259,11 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 	if err := query.Order("created_at DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items).Error; err != nil {
 		return nil, err
 	}
-	return &OperationLogListResult{Total: total, Items: newOperationLogDTOs(s.db, items)}, nil
+	dtos, err := newOperationLogDTOs(s.db, items)
+	if err != nil {
+		return nil, fmt.Errorf("load operation log operators: %w", err)
+	}
+	return &OperationLogListResult{Total: total, Items: dtos}, nil
 }
 
 func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
@@ -293,7 +298,7 @@ func (s *LogManagementService) ListActivationLogs(userID string, filters Activat
 	return &ActivationLogListResult{Total: total, Items: newActivationLogDTOs(items)}, nil
 }
 
-func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) []OperationLogDTO {
+func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) ([]OperationLogDTO, error) {
 	items := make([]OperationLogDTO, 0, len(logs))
 	operatorIDs := make([]string, 0, len(logs))
 	seenOperatorIDs := make(map[string]struct{}, len(logs))
@@ -309,10 +314,11 @@ func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) []OperationLog
 	operatorByID := make(map[string]models.User, len(operatorIDs))
 	if len(operatorIDs) > 0 {
 		var operators []models.User
-		if err := db.Unscoped().Where("user_id IN ?", operatorIDs).Find(&operators).Error; err == nil {
-			for _, operator := range operators {
-				operatorByID[operator.UserID] = operator
-			}
+		if err := db.Unscoped().Where("user_id IN ?", operatorIDs).Find(&operators).Error; err != nil {
+			return nil, err
+		}
+		for _, operator := range operators {
+			operatorByID[operator.UserID] = operator
 		}
 	}
 
@@ -330,7 +336,7 @@ func newOperationLogDTOs(db *gorm.DB, logs []models.OperationLog) []OperationLog
 		}
 		items = append(items, item)
 	}
-	return items
+	return items, nil
 }
 
 func newActivationLogDTOs(logs []models.ActivationLog) []ActivationLogDTO {

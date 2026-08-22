@@ -260,6 +260,25 @@ func TestLogManagementServiceEnrichesOperationLogOperatorAccount(t *testing.T) {
 	require.Equal(t, models.UserRoleSuperAdmin, operationLogs.Items[0].OperatorRole)
 }
 
+func TestLogManagementServicePropagatesOperatorLookupFailure(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	require.NoError(t, db.Create(&models.OperationLog{
+		LogID: "operation-account-query-error", UserID: "owner-account-query-error", Module: "account", Action: "login", Success: true,
+	}).Error)
+	callbackName := "fail_operation_log_operator_lookup"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "users" {
+			_ = tx.AddError(errors.New("operator lookup unavailable"))
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Query().Remove(callbackName)) })
+
+	_, err := service.ListOperationLogs("owner-account-query-error", OperationLogFilters{}, 1, 20)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "load operation log operators")
+}
+
 func TestLogManagementServiceActivationLogsListAndStats(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)
