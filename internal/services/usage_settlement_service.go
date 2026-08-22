@@ -149,25 +149,24 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 
 		totalElapsed := 0
 		for _, batch := range groupSettlementCursorUpdates(cursorUpdates) {
-			query := tx.Model(&models.Session{}).Where("session_id IN ?", batch.SessionIDs)
-			if batch.Cursor.IsZero() {
-				query = query.Where("last_settled_at = ? OR last_settled_at IS NULL", batch.Cursor)
-			} else {
-				query = query.Where("last_settled_at = ?", batch.Cursor)
-			}
-			cursorUpdate := query.Update("last_settled_at", batch.SettledUntil)
-			if cursorUpdate.Error != nil {
-				return cursorUpdate.Error
-			}
-			if cursorUpdate.RowsAffected == 0 {
-				continue
-			}
-			updatedCount := int(cursorUpdate.RowsAffected)
-			if batch.Elapsed > 0 {
-				totalElapsed += batch.Elapsed * updatedCount
-				result.SettledSessions += updatedCount
-			}
 			for _, sessionID := range batch.SessionIDs {
+				query := tx.Model(&models.Session{}).Where("session_id = ?", sessionID)
+				if batch.Cursor.IsZero() {
+					query = query.Where("last_settled_at = ? OR last_settled_at IS NULL", batch.Cursor)
+				} else {
+					query = query.Where("last_settled_at = ?", batch.Cursor)
+				}
+				cursorUpdate := query.Update("last_settled_at", batch.SettledUntil)
+				if cursorUpdate.Error != nil {
+					return cursorUpdate.Error
+				}
+				if cursorUpdate.RowsAffected == 0 {
+					continue
+				}
+				if batch.Elapsed > 0 {
+					totalElapsed += batch.Elapsed
+					result.SettledSessions++
+				}
 				storedSession := storedByID[sessionID]
 				storedSession.LastSettledAt = batch.SettledUntil
 				settledSessions[sessionID] = storedSession
@@ -379,10 +378,20 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			return cursorUpdate.Error
 		}
 		if cursorUpdate.RowsAffected == 0 {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+				First(&lockedUser).Error; err != nil {
+				return err
+			}
+			var currentSession models.Session
+			if err := tx.Where("session_id = ?", storedSession.SessionID).First(&currentSession).Error; err != nil {
+				return err
+			}
 			result.DeductedTime = 0
-			result.BalanceTime = user.BalanceTime
-			result.SettledUntil = storedSession.LastSettledAt
-			settledSession = storedSession
+			result.BalanceTime = lockedUser.BalanceTime
+			result.SettledUntil = currentSession.LastSettledAt
+			settledUser = lockedUser
+			settledSession = currentSession
 			return nil
 		}
 		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {

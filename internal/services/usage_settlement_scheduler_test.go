@@ -382,6 +382,35 @@ func TestRunUsageSettlementOnceSettlesOnlineTimeSessions(t *testing.T) {
 	require.Greater(t, afterAdmission.TransactionDurationUS, beforeAdmission.TransactionDurationUS)
 }
 
+func TestRunUsageSettlementOnceCountsPermanentSessionsAsSettled(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-scheduled-permanent", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-scheduled-permanent", AppID: app.AppID, Username: "scheduled_permanent", Status: models.UserStatusActive, IsPermanent: true}
+	session := models.Session{
+		SessionID:       "session-scheduled-permanent",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-scheduled-permanent",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&session).Error)
+
+	result, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Scanned)
+	require.Equal(t, 1, result.Settled)
+	require.Zero(t, result.DeductedTime)
+
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
+	require.True(t, storedSession.LastSettledAt.Equal(now))
+}
+
 func TestRunUsageSettlementOnceAggregatesSameUserSessions(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)

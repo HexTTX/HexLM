@@ -283,8 +283,8 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 			kit.SugaredLogger.Errorf("usage settlement failed for app/user %s/%s: %v", group.app.AppID, group.user.UserID, err)
 			continue
 		}
+		result.Settled += settlement.SettledSessions
 		if settlement.DeductedTime > 0 {
-			result.Settled += settlement.SettledSessions
 			result.DeductedTime += settlement.DeductedTime
 		}
 	}

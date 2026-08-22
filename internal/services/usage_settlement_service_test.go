@@ -140,6 +140,97 @@ func TestUsageSettlementServiceAggregatesSameUserSessions(t *testing.T) {
 	require.Equal(t, 5, balanceLogs[0].AfterTime)
 }
 
+func TestUsageSettlementServiceDoesNotRefreshLostGroupCursorCAS(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-group-conflict", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-group-conflict", AppID: app.AppID, Username: "group_conflict_user", Status: models.UserStatusActive, BalanceTime: 10}
+	sessionA := &models.Session{
+		SessionID:       "session-usage-group-conflict-a",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-group-conflict-a",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-3 * time.Minute),
+	}
+	sessionB := &models.Session{
+		SessionID:       "session-usage-group-conflict-b",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-group-conflict-b",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   now.Add(-2 * time.Minute),
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&[]models.Session{*sessionA, *sessionB}).Error)
+
+	conflicted := false
+	callbackName := "usage_settlement_group_cursor_conflict"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if conflicted || tx.Statement.Table != "sessions" {
+			return
+		}
+		conflicted = true
+		require.NoError(t, tx.Exec("UPDATE sessions SET last_settled_at = ? WHERE session_id = ?", now, sessionB.SessionID).Error)
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callbackName)) })
+
+	result, err := service.SettleTimeUsageGroupWithTrigger(app, []*models.Session{sessionA, sessionB}, user, now, "scheduler")
+	require.NoError(t, err)
+	require.Equal(t, 3, result.DeductedTime)
+	require.Equal(t, 1, result.SettledSessions)
+	require.True(t, sessionA.LastSettledAt.Equal(now))
+	require.True(t, sessionB.LastSettledAt.Equal(now.Add(-2*time.Minute)))
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, 7, storedUser.BalanceTime)
+}
+
+func TestUsageSettlementServiceRefreshesStateAfterLostCursorCAS(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	cursor := now.Add(-3 * time.Minute)
+	app := &models.App{AppID: "app-usage-single-conflict", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-single-conflict", AppID: app.AppID, Username: "single_conflict_user", Status: models.UserStatusActive, BalanceTime: 10}
+	session := &models.Session{
+		SessionID:       "session-usage-single-conflict",
+		AppID:           app.AppID,
+		UserID:          user.UserID,
+		SessionToken:    "token-usage-single-conflict",
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		LastSettledAt:   cursor,
+	}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(session).Error)
+
+	conflicted := false
+	callbackName := "usage_settlement_single_cursor_conflict"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if conflicted || tx.Statement.Table != "sessions" {
+			return
+		}
+		conflicted = true
+		require.NoError(t, tx.Exec("UPDATE sessions SET last_settled_at = ?, status = ? WHERE session_id = ?", now, models.SessionStatusOffline, session.SessionID).Error)
+		require.NoError(t, tx.Exec("UPDATE license_users SET balance_time = ? WHERE user_id = ? AND app_id = ?", 7, user.UserID, app.AppID).Error)
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callbackName)) })
+
+	result, err := service.SettleTimeUsageWithTrigger(app, session, user, now, "scheduler")
+	require.NoError(t, err)
+	require.Zero(t, result.DeductedTime)
+	require.Equal(t, 7, result.BalanceTime)
+	require.Equal(t, 7, user.BalanceTime)
+	require.Equal(t, models.SessionStatusOffline, session.Status)
+	require.True(t, result.SettledUntil.Equal(now))
+	require.True(t, session.LastSettledAt.Equal(now))
+}
+
 func TestGroupSettlementCursorUpdatesBatchesSameCursorAndTarget(t *testing.T) {
 	cursor := time.Date(2026, 5, 6, 9, 57, 0, 0, time.UTC)
 	settledUntil := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
