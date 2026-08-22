@@ -150,15 +150,17 @@ func (s *AdminAppService) CreateApp(app *models.App) error {
 	}
 	app.SortOrder = maxSortOrder + 1
 
-	if err := s.db.Create(app).Error; err != nil {
-		return err
-	}
-	link, err := NewShopLinkService(s.db).EnsureDefaultAdminLink(app.AppID, app.UserID)
-	if err != nil {
-		return err
-	}
-	app.ShopKey = &link.PublicCode
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(app).Error; err != nil {
+			return err
+		}
+		link, err := NewShopLinkService(tx).EnsureDefaultAdminLink(app.AppID, app.UserID)
+		if err != nil {
+			return err
+		}
+		app.ShopKey = &link.PublicCode
+		return nil
+	})
 }
 
 // GetAppByID 按应用 ID 读取应用。

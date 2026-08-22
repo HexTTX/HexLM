@@ -10,6 +10,7 @@ import (
 )
 
 var ErrAppVersionSortMixedApps = errors.New("app version sort contains mixed apps")
+var ErrAppVersionAlreadyExists = errors.New("app version already exists")
 
 // AppVersionListParams 描述管理后台版本列表查询条件。
 type AppVersionListParams struct {
@@ -97,7 +98,18 @@ func (s *AppVersionService) VersionExists(appID, version string) (bool, error) {
 
 // CreateVersion 创建版本记录。
 func (s *AppVersionService) CreateVersion(version *models.AppVersion) error {
-	return s.db.Create(version).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var existing int64
+		if err := tx.Model(&models.AppVersion{}).
+			Where("app_id = ? AND version = ?", version.AppID, version.Version).
+			Count(&existing).Error; err != nil {
+			return err
+		}
+		if existing > 0 {
+			return ErrAppVersionAlreadyExists
+		}
+		return tx.Create(version).Error
+	})
 }
 
 // UpdateVersion 更新版本记录。
