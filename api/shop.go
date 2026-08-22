@@ -908,7 +908,7 @@ func reservePreparedShopOrder(c *gin.Context, state *shopOrderPreparation) (mode
 			return order, nil, "", err
 		}
 		shopService := serviceProvider().Shop()
-		err = shopService.CreateGuestOrderAndReserveProduct(&order, state.product, state.quote, state.accessInput, time.Now().UTC(), state.channel)
+		err = shopService.CreateGuestOrderAndReserveProduct(c.Request.Context(), &order, state.product, state.quote, state.accessInput, time.Now().UTC(), state.channel)
 		if !errors.Is(err, services.ErrShopOrderNoConflict) {
 			break
 		}

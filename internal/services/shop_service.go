@@ -529,21 +529,21 @@ func (s *ShopService) CreateOrderAndReserveProduct(order *models.Order, product 
 
 // CreateGuestOrderAndReserveProduct creates an order only when the quote seen
 // by the guest still matches the locked product and promotion state.
-func (s *ShopService) CreateGuestOrderAndReserveProduct(order *models.Order, product *models.Product, quote ShopGuestQuote, access ShopOrderAccessInput, now time.Time, paymentChannels ...*models.PaymentChannel) error {
+func (s *ShopService) CreateGuestOrderAndReserveProduct(ctx context.Context, order *models.Order, product *models.Product, quote ShopGuestQuote, access ShopOrderAccessInput, now time.Time, paymentChannels ...*models.PaymentChannel) error {
 	if !quote.CheckoutAvailable {
 		return ErrShopQuoteChanged
 	}
 	if quote.PromotionID == "" {
-		return s.createOrderAndReserveProduct(order, product, &quote, guestAccessAfterCreate(order, access), paymentChannels...)
+		return s.createOrderAndReserveProduct(order, product, &quote, guestAccessAfterCreate(ctx, order, access), paymentChannels...)
 	}
-	return s.createOrderAndReserveProductWithPromotion(order, quote.PromotionID, now, &quote, guestAccessAfterCreate(order, access), paymentChannels...)
+	return s.createOrderAndReserveProductWithPromotion(order, quote.PromotionID, now, &quote, guestAccessAfterCreate(ctx, order, access), paymentChannels...)
 }
 
-func guestAccessAfterCreate(order *models.Order, access ShopOrderAccessInput) func(*gorm.DB) error {
+func guestAccessAfterCreate(ctx context.Context, order *models.Order, access ShopOrderAccessInput) func(*gorm.DB) error {
 	return func(tx *gorm.DB) error {
 		access.OrderID = order.OrderID
 		access.AppID = order.AppID
-		_, err := NewShopOrderSecurityService(tx).CreateOrderAccessContext(context.Background(), access)
+		_, err := NewShopOrderSecurityService(tx).CreateOrderAccessContext(ctx, access)
 		return err
 	}
 }
