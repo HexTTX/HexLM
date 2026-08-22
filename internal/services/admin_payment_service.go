@@ -9,6 +9,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrPaymentChannelReconciliationCaseNotFound = errors.New("payment channel reconciliation case not found")
@@ -133,14 +134,16 @@ func (s *AdminPaymentService) DeletePaymentChannel(channel *models.PaymentChanne
 
 // SortPaymentChannels 批量更新支付渠道排序。
 func (s *AdminPaymentService) SortPaymentChannels(userID string, orders []AdminPaymentChannelSortOrder) error {
-	for _, order := range orders {
-		if err := s.db.Model(&models.PaymentChannel{}).
-			Where("id = ? AND user_id = ?", order.ID, userID).
-			Update("sort_order", order.SortOrder).Error; err != nil {
-			return err
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		for _, order := range orders {
+			if err := tx.Model(&models.PaymentChannel{}).
+				Where("id = ? AND user_id = ?", order.ID, userID).
+				Update("sort_order", order.SortOrder).Error; err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // ListPaymentChannelsForHealth 查询当前管理员支付渠道用于健康检查。
@@ -178,7 +181,8 @@ func (s *AdminPaymentService) ResolvePaymentChannelReconciliationCase(orderID, c
 	var appID string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var reconciliationCase models.PaymentChannelReconciliationCase
-		if err := tx.Where("order_id = ? AND status = ?", orderID, models.PaymentChannelReconciliationStatusPending).First(&reconciliationCase).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("order_id = ? AND status = ?", orderID, models.PaymentChannelReconciliationStatusPending).First(&reconciliationCase).Error; err != nil {
 			return ErrPaymentChannelReconciliationCaseNotFound
 		}
 		var order models.Order
@@ -194,12 +198,16 @@ func (s *AdminPaymentService) ResolvePaymentChannelReconciliationCase(orderID, c
 		if err := tx.Where("id = ? AND user_id = ? AND status = ?", channelID, app.UserID, models.PaymentChannelStatusActive).First(&channel).Error; err != nil {
 			return ErrPaymentChannelReconciliationCaseNotFound
 		}
-		if err := tx.Model(&models.Order{}).Where("order_id = ? AND payment_channel_id IS NULL", orderID).
-			Update("payment_channel_id", channel.ID).Error; err != nil {
-			return err
+		orderResult := tx.Model(&models.Order{}).Where("order_id = ? AND payment_channel_id IS NULL", orderID).
+			Update("payment_channel_id", channel.ID)
+		if orderResult.Error != nil {
+			return orderResult.Error
+		}
+		if orderResult.RowsAffected == 0 {
+			return ErrPaymentChannelReconciliationCaseNotFound
 		}
 		resolvedAt := time.Now()
-		return tx.Model(&models.PaymentChannelReconciliationCase{}).
+		caseResult := tx.Model(&models.PaymentChannelReconciliationCase{}).
 			Where("case_id = ? AND status = ?", reconciliationCase.CaseID, models.PaymentChannelReconciliationStatusPending).
 			Updates(map[string]interface{}{
 				"status":              models.PaymentChannelReconciliationStatusResolved,
@@ -207,7 +215,14 @@ func (s *AdminPaymentService) ResolvePaymentChannelReconciliationCase(orderID, c
 				"resolved_by":         userID,
 				"resolved_at":         resolvedAt,
 				"updated_at":          resolvedAt,
-			}).Error
+			})
+		if caseResult.Error != nil {
+			return caseResult.Error
+		}
+		if caseResult.RowsAffected == 0 {
+			return ErrPaymentChannelReconciliationCaseNotFound
+		}
+		return nil
 	})
 	return appID, err
 }

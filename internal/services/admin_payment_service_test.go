@@ -134,6 +134,59 @@ func TestAdminPaymentServiceUpdateDeleteSortAndHealthChannels(t *testing.T) {
 	require.Equal(t, "channel-2", listResult.Items[0].ID)
 }
 
+func TestAdminPaymentServiceSortPaymentChannelsRollsBackOnFailure(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "sort-first", UserID: "owner-sort", Name: "First", Code: "a", SortOrder: 1}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "sort-fail", UserID: "owner-sort", Name: "Fail", Code: "b", SortOrder: 2}).Error)
+	require.NoError(t, db.Exec(`
+		CREATE TRIGGER fail_payment_channel_sort
+		BEFORE UPDATE OF sort_order ON payment_channels
+		WHEN NEW.id = 'sort-fail'
+		BEGIN
+			SELECT RAISE(ABORT, 'sort failure');
+		END
+	`).Error)
+
+	err := service.SortPaymentChannels("owner-sort", []AdminPaymentChannelSortOrder{
+		{ID: "sort-first", SortOrder: 9},
+		{ID: "sort-fail", SortOrder: 8},
+	})
+	require.Error(t, err)
+
+	var first, failed models.PaymentChannel
+	require.NoError(t, db.First(&first, "id = ?", "sort-first").Error)
+	require.NoError(t, db.First(&failed, "id = ?", "sort-fail").Error)
+	require.Equal(t, 1, first.SortOrder)
+	require.Equal(t, 2, failed.SortOrder)
+}
+
+func TestAdminPaymentServiceResolveReconciliationRequiresUnassignedOrder(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "reconcile-assigned-app", UserID: "owner-assigned", Name: "Assigned"}).Error)
+	channelID := "reconcile-assigned-channel"
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: channelID, UserID: "owner-assigned", Code: "alipay", Status: models.PaymentChannelStatusActive}).Error)
+	assignedChannel := "already-assigned"
+	require.NoError(t, db.Create(&models.Order{
+		OrderID:          "reconcile-assigned-order",
+		AppID:            "reconcile-assigned-app",
+		PaymentChannelID: &assignedChannel,
+		Status:           models.OrderStatusPaid,
+	}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{
+		CaseID: "reconcile-assigned-case", OrderID: "reconcile-assigned-order",
+		AppID: "reconcile-assigned-app", Status: models.PaymentChannelReconciliationStatusPending,
+	}).Error)
+
+	_, err := service.ResolvePaymentChannelReconciliationCase("reconcile-assigned-order", channelID, "owner-assigned")
+	require.ErrorIs(t, err, ErrPaymentChannelReconciliationCaseNotFound)
+
+	var reconciliationCase models.PaymentChannelReconciliationCase
+	require.NoError(t, db.First(&reconciliationCase, "case_id = ?", "reconcile-assigned-case").Error)
+	require.Equal(t, models.PaymentChannelReconciliationStatusPending, reconciliationCase.Status)
+}
+
 func TestAdminPaymentServiceUpdatePaymentChannelPreservesMaskedConfigSecrets(t *testing.T) {
 	db := setupAdminPaymentServiceTestDB(t)
 	service := NewAdminPaymentService(db)
