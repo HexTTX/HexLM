@@ -71,8 +71,12 @@ func (s *PaymentCallbackService) GetWxpayChannelConfig(idOrCode string) (*paymen
 
 func (s *PaymentCallbackService) resolveActivePaymentChannel(idOrCode string) (*models.PaymentChannel, error) {
 	var channel models.PaymentChannel
-	if err := s.db.Where("id = ? AND status = ?", idOrCode, models.PaymentChannelStatusActive).First(&channel).Error; err == nil {
+	idErr := s.db.Where("id = ? AND status = ?", idOrCode, models.PaymentChannelStatusActive).First(&channel).Error
+	if idErr == nil {
 		return &channel, nil
+	}
+	if !errors.Is(idErr, gorm.ErrRecordNotFound) {
+		return nil, idErr
 	}
 	var channels []models.PaymentChannel
 	if err := s.db.Where("code = ? AND status = ?", idOrCode, models.PaymentChannelStatusActive).
