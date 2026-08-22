@@ -61,12 +61,15 @@ func (r *schedulerWaitRegistry) stop(name string) {
 	r.mu.Lock()
 	entry := r.entries[name]
 	r.mu.Unlock()
-	if entry != nil {
+	if entry != nil && entry.stop != nil {
 		entry.stopOnce.Do(entry.stop)
 	}
 }
 
 func (r *schedulerWaitRegistry) wait(name string, ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	r.mu.Lock()
 	entry := r.entries[name]
 	terminalErr := r.terminal[name]

@@ -90,10 +90,19 @@ func (s *appFileCleanupScheduler) run() {
 	for {
 		select {
 		case <-s.stopChan:
+			s.waitProcessing()
 			return
 		case <-ticker.C:
 			s.startProcessing()
 		}
+	}
+}
+
+func (s *appFileCleanupScheduler) waitProcessing() {
+	select {
+	case s.processing <- struct{}{}:
+		<-s.processing
+	case <-s.done:
 	}
 }
 

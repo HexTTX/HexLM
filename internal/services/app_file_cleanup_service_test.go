@@ -290,7 +290,7 @@ func TestNewAppFileCleanupSchedulerNormalizesInvalidInterval(t *testing.T) {
 	require.Nil(t, scheduler.ticker)
 }
 
-func TestAppFileCleanupSchedulerStopDoesNotWaitForProcessing(t *testing.T) {
+func TestAppFileCleanupSchedulerStopWaitsForProcessing(t *testing.T) {
 	env := setupAppFileCleanupTestEnv(t)
 	_, err := env.cleanupService.CreateTasks(env.db, "app-cleanup-blocked")
 	require.NoError(t, err)
@@ -321,11 +321,18 @@ func TestAppFileCleanupSchedulerStopDoesNotWaitForProcessing(t *testing.T) {
 	scheduler.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	require.NoError(t, scheduler.wait(ctx))
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- scheduler.wait(ctx) }()
+	select {
+	case <-waitDone:
+		t.Fatal("scheduler wait returned while cleanup processing was blocked")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	require.NoError(t, <-waitDone)
 	select {
 	case <-runDone:
 	case <-time.After(time.Second):
-		t.Fatal("cleanup scheduler did not stop while processing was blocked")
+		t.Fatal("cleanup scheduler did not stop after processing completed")
 	}
-	close(release)
 }
