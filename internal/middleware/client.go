@@ -231,7 +231,7 @@ func VerifyPreSign(appID, timestamp, nonce string, bodyHash []byte, edPublicKey 
 
 // QuickRejectCheck 快速拒绝检查（在解密前执行）
 // 返回：是否通过，错误原因
-func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int, app *models.App) (bool, string) {
+func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, body []byte, app *models.App) (bool, string) {
 	now := time.Now().Unix()
 
 	// 1. 验证时间戳
@@ -261,8 +261,8 @@ func QuickRejectCheck(appID, timestamp, nonceHeader, preSign string, bodyLen int
 	if preSign != "" && app.EdPublicKey != "" {
 		edPubKey, err := hex.DecodeString(app.EdPublicKey)
 		if err == nil && len(edPubKey) == ed25519.PublicKeySize {
-			// 计算 body hash（用于预签名验证）
-			bodyHash := blake3Hash([]byte(fmt.Sprintf("%d", bodyLen)))
+			// 预签名必须绑定原始请求体字节，防止同长度请求互换。
+			bodyHash := blake3Hash(body)
 			if !VerifyPreSign(appID, timestamp, nonceHeader, bodyHash, edPubKey, preSign) {
 				return false, "预签名验证失败"
 			}
@@ -792,7 +792,7 @@ func ClientAuth() gin.HandlerFunc {
 		c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 		// 快速拒绝检查
-		if ok, reason := QuickRejectCheck(appID, timestamp, nonceHeader, preSignHeader, len(bodyBytes), app); !ok {
+		if ok, reason := QuickRejectCheck(appID, timestamp, nonceHeader, preSignHeader, bodyBytes, app); !ok {
 			recordHeartbeatClientAuthQuickReject(c, reason)
 			respondError(c, http.StatusUnauthorized, reason)
 			return
@@ -909,11 +909,9 @@ func ClientAuth() gin.HandlerFunc {
 			return
 		}
 
-		// 用解密后的数据替换请求体
-		if len(decryptedBody) > 0 {
-			c.Request.Body = io.NopCloser(bytes.NewBuffer(decryptedBody))
-			c.Request.ContentLength = int64(len(decryptedBody))
-		}
+		// 用解密后的数据替换请求体，合法空明文也必须覆盖原始密文。
+		c.Request.Body = io.NopCloser(bytes.NewBuffer(decryptedBody))
+		c.Request.ContentLength = int64(len(decryptedBody))
 
 		// 存储应用信息到上下文。GetAppConfig 返回 *models.App，这里需要复制值后
 		// 保存 *models.App，避免把 **models.App 放入上下文导致后续类型断言 panic。

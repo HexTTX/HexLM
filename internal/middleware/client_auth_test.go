@@ -1,8 +1,11 @@
 package middleware
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -278,6 +281,125 @@ func TestClientAuthAuthenticatesDynamicRequestWithActiveVersionKey(t *testing.T)
 	clientAuthTestRouter().ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestClientAuthVerifiesPreSignAgainstEncryptedBody(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	serverPrivateKey, serverPublicKey := testX25519KeyPair(t)
+	edPublicKey, edPrivateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	const (
+		appID      = "app-pre-sign-body"
+		versionID  = "v1.0.0"
+		versionKey = "version-pre-sign-body"
+		plaintext  = `{"action":"run"}`
+	)
+	require.NoError(t, db.Create(&models.App{
+		AppID:            appID,
+		UserID:           "owner-1",
+		Name:             "Pre Sign Body App",
+		Status:           "active",
+		EncryptionMode:   "dynamic",
+		X25519PrivateKey: serverPrivateKey,
+		X25519PublicKey:  serverPublicKey,
+		EdPublicKey:      hex.EncodeToString(edPublicKey),
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-pre-sign-body",
+		AppID:       appID,
+		UserID:      "owner-1",
+		Version:     versionID,
+		VersionCode: 10000,
+		VersionKey:  versionKey,
+		Status:      "active",
+	}).Error)
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "nonce-pre-sign-body"
+	payload, _ := testDynamicEncryptForServer(t, []byte(plaintext), serverPublicKey, appID, timestamp)
+	body := []byte(base64.StdEncoding.EncodeToString(payload))
+	preSignData := append([]byte(appID+timestamp+nonce), blake3Hash(body)...)
+	preSign := hex.EncodeToString(ed25519.Sign(edPrivateKey, preSignData))
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(string(body)))
+	req.Header.Set("X-App-ID", appID)
+	req.Header.Set("X-Version-ID", versionID)
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set("X-Pre-Sign", preSign)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client", plaintext, timestamp, nonce, versionKey))
+	rec := httptest.NewRecorder()
+
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	otherBody := append([]byte(nil), body...)
+	otherBody[0] ^= 1
+	ok, reason := QuickRejectCheck(appID, timestamp, nonce, preSign, otherBody, &models.App{
+		EdPublicKey: hex.EncodeToString(edPublicKey),
+	})
+	require.False(t, ok)
+	require.Equal(t, "预签名验证失败", reason)
+}
+
+func TestClientAuthReplacesEncryptedBodyWithEmptyPlaintext(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	serverPrivateKey, serverPublicKey := testX25519KeyPair(t)
+	const (
+		appID      = "app-empty-plaintext"
+		versionID  = "v1.0.0"
+		versionKey = "version-empty-plaintext"
+	)
+	require.NoError(t, db.Create(&models.App{
+		AppID:            appID,
+		UserID:           "owner-1",
+		Name:             "Empty Plaintext App",
+		Status:           "active",
+		EncryptionMode:   "dynamic",
+		X25519PrivateKey: serverPrivateKey,
+		X25519PublicKey:  serverPublicKey,
+	}).Error)
+	require.NoError(t, db.Create(&models.AppVersion{
+		ID:          "version-empty-plaintext",
+		AppID:       appID,
+		UserID:      "owner-1",
+		Version:     versionID,
+		VersionCode: 10000,
+		VersionKey:  versionKey,
+		Status:      "active",
+	}).Error)
+
+	router := gin.New()
+	router.POST("/client", ClientAuth(), func(c *gin.Context) {
+		body, err := io.ReadAll(c.Request.Body)
+		require.NoError(t, err)
+		c.JSON(http.StatusOK, gin.H{
+			"body":           string(body),
+			"content_length": c.Request.ContentLength,
+		})
+	})
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "nonce-empty-plaintext"
+	payload, _ := testDynamicEncryptForServer(t, nil, serverPublicKey, appID, timestamp)
+	req := httptest.NewRequest(http.MethodPost, "/client", strings.NewReader(base64.StdEncoding.EncodeToString(payload)))
+	req.Header.Set("X-App-ID", appID)
+	req.Header.Set("X-Version-ID", versionID)
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", nonce)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client", "", timestamp, nonce, versionKey))
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var response struct {
+		Body          string `json:"body"`
+		ContentLength int64  `json:"content_length"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Empty(t, response.Body)
+	require.Zero(t, response.ContentLength)
 }
 
 func TestClientAuthRejectsDynamicRequestForInactiveVersion(t *testing.T) {
