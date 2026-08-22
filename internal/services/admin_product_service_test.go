@@ -122,6 +122,37 @@ func TestAdminProductServiceCreateProductDefaults(t *testing.T) {
 	require.Equal(t, -1, stored.Stock)
 }
 
+func TestAdminProductServiceRejectsInvalidStatuses(t *testing.T) {
+	db := setupAdminProductServiceTestDB(t)
+	service := NewAdminProductService(db)
+
+	_, err := service.CreateProduct(AdminProductCreateInput{
+		AppID:     "app-product-invalid-status",
+		Name:      "Invalid",
+		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
+		Status:    "archived",
+	})
+	require.ErrorIs(t, err, ErrInvalidProductStatus)
+
+	product, err := service.CreateProduct(AdminProductCreateInput{
+		AppID:     "app-product-invalid-status",
+		Name:      "Valid",
+		Type:      models.ProductTypeTime,
+		TimeValue: 43200,
+	})
+	require.NoError(t, err)
+
+	invalidStatus := "archived"
+	_, err = service.UpdateProduct(product, AdminProductUpdateInput{Status: &invalidStatus})
+	require.ErrorIs(t, err, ErrInvalidProductStatus)
+
+	require.ErrorIs(t, service.UpdateProductStatus(product, invalidStatus), ErrInvalidProductStatus)
+	var stored models.Product
+	require.NoError(t, db.Where("product_id = ?", product.ProductID).First(&stored).Error)
+	require.Equal(t, models.ProductStatusActive, stored.Status)
+}
+
 func TestAdminProductServicePersistsPermanentTimeEntitlement(t *testing.T) {
 	db := setupAdminProductServiceTestDB(t)
 	service := NewAdminProductService(db)

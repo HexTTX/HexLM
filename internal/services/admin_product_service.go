@@ -20,6 +20,7 @@ var (
 	ErrUnlimitedPointsEntitlementRequiresPointsProduct = errors.New("无限点数权益仅支持点数卡")
 	ErrEntitlementKindsConflict                        = errors.New("永久权益和无限点数权益不能同时设置")
 	ErrInvalidProductCardContract                      = errors.New("商品卡密契约无效")
+	ErrInvalidProductStatus                            = errors.New("商品状态无效")
 )
 
 // ProductCardContract describes the complete card snapshot produced by a product.
@@ -277,6 +278,9 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 	if status == "" {
 		status = models.ProductStatusActive
 	}
+	if !isValidProductStatus(status) {
+		return nil, ErrInvalidProductStatus
+	}
 	stock := input.Stock
 	if stock == 0 {
 		stock = -1
@@ -313,6 +317,9 @@ func (s *AdminProductService) CreateProduct(input AdminProductCreateInput) (*mod
 
 // UpdateProduct 更新商品字段。
 func (s *AdminProductService) UpdateProduct(product *models.Product, input AdminProductUpdateInput) (*models.Product, error) {
+	if input.Status != nil && !isValidProductStatus(*input.Status) {
+		return nil, ErrInvalidProductStatus
+	}
 	requested := productCardContractForUpdate(product, input)
 	contract, err := PrepareProductCardContract(requested)
 	if err != nil {
@@ -397,6 +404,9 @@ func (s *AdminProductService) DeleteProduct(product *models.Product) error {
 
 // UpdateProductStatus 更新商品状态。
 func (s *AdminProductService) UpdateProductStatus(product *models.Product, status string) error {
+	if !isValidProductStatus(status) {
+		return ErrInvalidProductStatus
+	}
 	result := s.db.Model(product).Update("status", status)
 	if result.Error != nil {
 		return result.Error
@@ -406,6 +416,15 @@ func (s *AdminProductService) UpdateProductStatus(product *models.Product, statu
 		s.ClearProductListCache(product.AppID)
 	}
 	return nil
+}
+
+func isValidProductStatus(status string) bool {
+	switch status {
+	case models.ProductStatusActive, models.ProductStatusInactive, models.ProductStatusSoldout:
+		return true
+	default:
+		return false
+	}
 }
 
 // ClearProductListCache 清除指定应用商品列表缓存。
