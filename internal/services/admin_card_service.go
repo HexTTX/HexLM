@@ -4,6 +4,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // AdminCardFilters 管理后台卡密筛选条件。
@@ -257,11 +258,12 @@ func (s *AdminCardService) CountOwnedCards(cardIDs, appIDs []string) (int64, err
 
 // DeleteCardsByIDs 批量删除卡密。
 func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
-	cards, err := s.GetCardsByIDs(cardIDs)
-	if err != nil {
-		return err
-	}
+	var cards []models.Card
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+			return err
+		}
 		return tx.Where("card_id IN ?", cardIDs).Delete(&models.Card{}).Error
 	}); err != nil {
 		return err
