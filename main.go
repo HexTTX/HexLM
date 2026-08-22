@@ -257,7 +257,9 @@ func main() {
 			kit.SugaredLogger.Fatalw("[压测] 私有压力诊断 listener 异常停止", "event", "pressure_listener_serve_failed", "listener", "diagnostics", "error", err)
 		})
 
-		bootstrap.RunStartupMigrations()
+		if err := bootstrap.RunStartupMigrations(); err != nil {
+			kit.SugaredLogger.Fatalf("[安全] 启动迁移失败: %v", err)
+		}
 		if err := services.NewPaymentLimitService(services.DefaultPaymentLimitConfig, core.DB).RebuildCurrentBusinessDayReservations(time.Now()); err != nil {
 			kit.SugaredLogger.Fatalf("[支付] 恢复支付限额预占失败: %v", err)
 		}

@@ -394,6 +394,46 @@ func TestClearPlaintextAppKeysClearsLegacyX25519PrivateKey(t *testing.T) {
 	require.Empty(t, got.X25519PrivateKey)
 }
 
+func TestClearPlaintextAppKeysRollsBackAllColumnsOnFailure(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() { core.DB = prevDB }()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	core.DB = db
+
+	app := models.App{
+		AppID:            "app-atomic-scrub",
+		UserID:           "owner",
+		Name:             "Atomic",
+		SecretKey:        "secret",
+		ObfuscationKey:   "obfuscation",
+		MLKEMPrivateKey:  "mlkem",
+		EdPrivateKey:     "ed",
+		X25519PrivateKey: "x25519",
+	}
+	require.NoError(t, db.Create(&app).Error)
+	// Bypass App.BeforeSave, which intentionally encrypts and clears plaintext
+	// values; this fixture represents a legacy row being scrubbed.
+	require.NoError(t, db.Exec(`UPDATE apps SET secret_key = ?, obfuscation_key = ?, mlkem_private_key = ?, ed_private_key = ?, x25519_private_key = ? WHERE app_id = ?`,
+		"secret", "obfuscation", "mlkem", "ed", "x25519", app.AppID).Error)
+	require.NoError(t, db.Exec(`CREATE TRIGGER fail_scrub BEFORE UPDATE OF obfuscation_key ON apps
+        BEGIN SELECT RAISE(ABORT, 'injected scrub failure'); END`).Error)
+
+	err = clearPlaintextAppKeys()
+	require.Error(t, err)
+
+	var stored models.App
+	require.NoError(t, db.Where("app_id = ?", app.AppID).First(&stored).Error)
+	require.Equal(t, "secret", stored.SecretKey)
+	require.Equal(t, "obfuscation", stored.ObfuscationKey)
+	require.Equal(t, "mlkem", stored.MLKEMPrivateKey)
+	require.Equal(t, "ed", stored.EdPrivateKey)
+	require.Equal(t, "x25519", stored.X25519PrivateKey)
+}
+
 func TestBackfillAdminAccountAvatarsIsIdempotentAndPreservesExistingValues(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	prevDB := core.DB

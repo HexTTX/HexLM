@@ -15,20 +15,25 @@ import (
 	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+
+	"gorm.io/gorm"
 )
 
 // RunStartupMigrations 顺序执行所有启动期迁移
 //
 // 调用前提：core.DB 已初始化、RSA 密钥对已就绪。
-func RunStartupMigrations() {
+func RunStartupMigrations() error {
 	checkPlaintextAppKeys()
-	clearPlaintextAppKeys()
+	if err := clearPlaintextAppKeys(); err != nil {
+		return err
+	}
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
 	migrateAppX25519Keys()
 	migrateAppVersionKeys()
 	scrubPlaintextVerifyCodes()
 	migrateSensitiveCredentialStorage(time.Now())
+	return nil
 }
 
 // backfillAdminAccountAvatars 为旧后台账户补齐稳定头像元数据。
@@ -129,7 +134,7 @@ func checkPlaintextAppKeys() {
 }
 
 // clearPlaintextAppKeys 清空数据库中遗留的明文密钥字段（安全加固）
-func clearPlaintextAppKeys() {
+func clearPlaintextAppKeys() error {
 	// 先统计明文密钥数量，没有则跳过所有 UPDATE
 	var countSecretKey, countObfuscationKey, countMLKEM, countEd, countX25519 int
 	queries := []struct {
@@ -146,30 +151,38 @@ func clearPlaintextAppKeys() {
 	for _, item := range queries {
 		if result := core.DB.Raw(item.query).Scan(item.target); result.Error != nil {
 			kit.SugaredLogger.Warnf("[安全] 检查 %s 失败: %v", item.name, result.Error)
-			return
+			return result.Error
 		}
 	}
 
 	if countSecretKey == 0 && countObfuscationKey == 0 && countMLKEM == 0 && countEd == 0 && countX25519 == 0 {
-		return
+		return nil
 	}
 
-	clearColumn := func(column string) {
-		result := core.DB.Exec(
-			"UPDATE apps SET " + column + " = '' WHERE " + column + " IS NOT NULL AND " + column + " != ''",
-		)
+	result := core.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec(`UPDATE apps SET
+            secret_key = '',
+            obfuscation_key = '',
+            mlkem_private_key = '',
+            ed_private_key = '',
+            x25519_private_key = ''
+			WHERE (secret_key IS NOT NULL AND secret_key != '')
+			   OR (obfuscation_key IS NOT NULL AND obfuscation_key != '')
+			   OR (mlkem_private_key IS NOT NULL AND mlkem_private_key != '')
+			   OR (ed_private_key IS NOT NULL AND ed_private_key != '')
+			   OR (x25519_private_key IS NOT NULL AND x25519_private_key != '')`)
 		if result.Error != nil {
-			kit.SugaredLogger.Warnf("[安全] 清空 %s 失败: %v", column, result.Error)
-		} else if result.RowsAffected > 0 {
-			kit.SugaredLogger.Debugf("[安全] 已清空 %d 条 %s 明文记录", result.RowsAffected, column)
+			return result.Error
 		}
+		if result.RowsAffected > 0 {
+			kit.SugaredLogger.Debugf("[安全] 已在事务中清空 %d 条 App 明文凭据记录", result.RowsAffected)
+		}
+		return nil
+	})
+	if result != nil {
+		kit.SugaredLogger.Errorw("[安全] 清空 App 明文凭据事务失败", "error", result)
 	}
-
-	clearColumn("secret_key")
-	clearColumn("obfuscation_key")
-	clearColumn("mlkem_private_key")
-	clearColumn("ed_private_key")
-	clearColumn("x25519_private_key")
+	return result
 }
 
 // migrateAppX25519Keys 为现有 App 生成 X25519 密钥对
