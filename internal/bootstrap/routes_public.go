@@ -87,7 +87,7 @@ func registerHealthRoutes(r *gin.Engine) {
 			return
 		}
 
-		if err := sqlDB.Ping(); err != nil {
+		if err := sqlDB.PingContext(c.Request.Context()); err != nil {
 			c.JSON(503, gin.H{
 				"status": "not_ready",
 				"error":  "database ping failed",

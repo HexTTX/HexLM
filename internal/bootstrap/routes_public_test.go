@@ -1,7 +1,13 @@
 package bootstrap
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +15,79 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
 )
+
+func TestReadyUsesRequestContextForDatabasePing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousDB := core.DB
+	previousLogger := kit.Logger
+	previousLimiter := kit.GlobalRateLimiter
+	sqlDB := sql.OpenDB(readyPingConnector{})
+	db, err := gorm.Open(mysql.New(mysql.Config{Conn: sqlDB, SkipInitializeWithVersion: true}), &gorm.Config{})
+	require.NoError(t, err)
+	core.DB = db
+	kit.Logger = zap.NewNop()
+	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
+	t.Cleanup(func() {
+		_ = sqlDB.Close()
+		core.DB = previousDB
+		kit.Logger = previousLogger
+		kit.GlobalRateLimiter = previousLimiter
+	})
+
+	router := gin.New()
+	registerHealthRoutes(router)
+	request := httptest.NewRequest(http.MethodGet, "/ready", nil)
+	ctx, cancel := context.WithCancel(request.Context())
+	cancel()
+	request = request.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	require.JSONEq(t, `{"status":"not_ready","error":"database ping failed"}`, recorder.Body.String())
+}
+
+type readyPingDriver struct{}
+
+func (readyPingDriver) Open(string) (driver.Conn, error) {
+	return readyPingConn{}, nil
+}
+
+type readyPingConnector struct{}
+
+func (readyPingConnector) Connect(context.Context) (driver.Conn, error) {
+	return readyPingConn{}, nil
+}
+
+func (readyPingConnector) Driver() driver.Driver {
+	return readyPingDriver{}
+}
+
+type readyPingConn struct{}
+
+func (readyPingConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("statements are not supported")
+}
+
+func (readyPingConn) Close() error {
+	return nil
+}
+
+func (readyPingConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("transactions are not supported")
+}
+
+func (readyPingConn) Ping(ctx context.Context) error {
+	return ctx.Err()
+}
 
 func TestStaticFallbackServesEmbeddedFrontendIndex(t *testing.T) {
 	gin.SetMode(gin.TestMode)
