@@ -19,19 +19,25 @@ const (
 )
 
 type appFileCleanupScheduler struct {
-	service  *AppFileCleanupService
-	ticker   *time.Ticker
-	stopChan chan struct{}
-	done     chan struct{}
-	stopOnce sync.Once
+	service    *AppFileCleanupService
+	interval   time.Duration
+	ticker     *time.Ticker
+	stopChan   chan struct{}
+	done       chan struct{}
+	stopOnce   sync.Once
+	processing chan struct{}
 }
 
 func newAppFileCleanupScheduler(service *AppFileCleanupService, interval time.Duration) *appFileCleanupScheduler {
+	if interval <= 0 {
+		interval = AppFileCleanupCheckInterval
+	}
 	return &appFileCleanupScheduler{
-		service:  service,
-		ticker:   time.NewTicker(interval),
-		stopChan: make(chan struct{}),
-		done:     make(chan struct{}),
+		service:    service,
+		interval:   interval,
+		stopChan:   make(chan struct{}),
+		done:       make(chan struct{}),
+		processing: make(chan struct{}, 1),
 	}
 }
 
@@ -62,7 +68,9 @@ func WaitAppFileCleanupScheduler(ctx context.Context) error {
 
 func (s *appFileCleanupScheduler) run() {
 	defer close(s.done)
-	defer s.ticker.Stop()
+	ticker := time.NewTicker(s.interval)
+	s.ticker = ticker
+	defer ticker.Stop()
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			if kit.Logger != nil {
@@ -78,13 +86,13 @@ func (s *appFileCleanupScheduler) run() {
 		}
 	}()
 
-	s.processDueTasks()
+	s.startProcessing()
 	for {
 		select {
 		case <-s.stopChan:
 			return
-		case <-s.ticker.C:
-			s.processDueTasks()
+		case <-ticker.C:
+			s.startProcessing()
 		}
 	}
 }
@@ -116,5 +124,18 @@ func (s *appFileCleanupScheduler) processDueTasks() {
 			zap.Int("completed", result.Completed),
 			zap.Int("failed", result.Failed),
 		)
+	}
+}
+
+// startProcessing keeps a slow cleanup pass from blocking scheduler shutdown
+// or allowing overlapping passes to claim work concurrently.
+func (s *appFileCleanupScheduler) startProcessing() {
+	select {
+	case s.processing <- struct{}{}:
+		go func() {
+			defer func() { <-s.processing }()
+			s.processDueTasks()
+		}()
+	default:
 	}
 }
