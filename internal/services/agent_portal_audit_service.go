@@ -2,6 +2,7 @@ package services
 
 import (
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
@@ -114,9 +115,9 @@ func applyAgentPortalAuditFilters(query *gorm.DB, filters AgentPortalAuditFilter
 	if filters.Status != "" && filters.Status != "all" {
 		query = query.Where(agentPortalAuditStatusFilter, filters.Status)
 	}
-	if filters.Keyword != "" {
+	if keyword := kit.SanitizeSearchKeyword(filters.Keyword); keyword != "" {
 		query = query.Where("card_code LIKE ? OR supply_order LIKE ? OR product_name LIKE ?",
-			"%"+filters.Keyword+"%", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+			"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	return query
 }

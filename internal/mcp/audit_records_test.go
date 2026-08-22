@@ -44,7 +44,7 @@ func TestAuditRecordsHandlerScopesAgentRecordsAndOmitsCardCredentials(t *testing
 	}
 	now := time.Date(2026, 8, 20, 9, 0, 0, 0, time.UTC)
 	for _, record := range []models.AgentAuditRecord{
-		{RecordID: "audit-authorized", UserID: "owner-a", AgentID: "agent-a", AgentName: "Agent A", AppID: "app-authorized", CardID: "card-authorized", CardCode: "MCP-MUST-NOT-LEAK-CARD-CODE", ProductName: "Authorized package", SupplyOrderID: "supply-authorized", SupplyOrder: "SUP-AUTHORIZED", FetchTime: now, Status: models.AuditRecordStatusUnused},
+		{RecordID: "audit-authorized", UserID: "owner-a", AgentID: "agent-a", AgentName: "Agent A", AppID: "app-authorized", CardID: "card-authorized", CardCode: "MCP-MUST-NOT-LEAK-CARD-CODE", ProductName: "前台套餐", SupplyOrderID: "supply-authorized", SupplyOrder: "SUP-AUTHORIZED", FetchTime: now, Status: models.AuditRecordStatusUnused},
 		{RecordID: "audit-unassigned", UserID: "owner-a", AgentID: "agent-a", AppID: "app-unassigned", CardID: "card-unassigned", CardCode: "MCP-MUST-NOT-LEAK-UNASSIGNED", FetchTime: now, Status: models.AuditRecordStatusUnused},
 		{RecordID: "audit-other-agent", UserID: "owner-a", AgentID: "agent-b", AppID: "app-authorized", CardID: "card-other-agent", CardCode: "MCP-MUST-NOT-LEAK-OTHER", FetchTime: now, Status: models.AuditRecordStatusUnused},
 	} {
@@ -71,6 +71,14 @@ func TestAuditRecordsHandlerScopesAgentRecordsAndOmitsCardCredentials(t *testing
 	require.Len(t, response.Items, 1)
 	require.Equal(t, "audit-authorized", response.Items[0].ID)
 	require.Equal(t, "card-authorized", response.Items[0].CardID)
+
+	result, err = auditRecordsTool().call(context.Background(), principal, toolCallRequest(`{"keyword":" 前%台_套餐 "}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	var filtered auditRecordsResult
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &filtered))
+	require.Equal(t, int64(1), filtered.Total)
+	require.Equal(t, "audit-authorized", filtered.Items[0].ID)
 
 	var raw map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(payload), &raw))

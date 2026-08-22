@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudflare/circl/kem/mlkem/mlkem768"
 	"golang.org/x/crypto/curve25519"
@@ -203,7 +204,7 @@ func SanitizeSearchKeyword(keyword string) string {
 	}
 	// 性能优化：关键字太短不进行搜索，避免全表扫描
 	// 至少需要 2 个字符才能进行搜索
-	if len(keyword) < 2 {
+	if utf8.RuneCountInString(keyword) < 2 {
 		return ""
 	}
 	return keyword

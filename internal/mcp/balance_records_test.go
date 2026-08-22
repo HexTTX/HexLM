@@ -28,7 +28,7 @@ func TestBalanceRecordsHandlerScopesAgentOrdersAndBalance(t *testing.T) {
 	}
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-a", UserID: "owner-a", Name: "Agent A", Balance: 75.5}).Error)
 	for _, order := range []models.SupplyOrder{
-		{OrderNo: "SUP-AUTHORIZED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized", ProductName: "Authorized package", Status: models.SupplyOrderStatusCompleted, TotalPrice: 25},
+		{OrderNo: "SUP-AUTHORIZED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-authorized", ProductName: "前台套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 25},
 		{OrderNo: "SUP-UNASSIGNED", UserID: "owner-a", AgentID: "agent-a", AppID: "app-unassigned", ProductName: "Unassigned package", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999},
 		{OrderNo: "SUP-OTHER-AGENT", UserID: "owner-a", AgentID: "agent-b", AppID: "app-authorized", ProductName: "Other agent package", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999},
 	} {
@@ -57,6 +57,17 @@ func TestBalanceRecordsHandlerScopesAgentOrdersAndBalance(t *testing.T) {
 	require.Equal(t, "SUP-AUTHORIZED", response.Items[0].ID)
 	require.Equal(t, 25.0, response.Items[0].Amount)
 	require.Equal(t, 75.5, response.Items[0].BalanceAfter)
+
+	result, err = balanceRecordsTool().call(context.Background(), principal, toolCallRequest(`{"keyword":" 前%台_套餐 "}`))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	var filtered struct {
+		Total int64                   `json:"total"`
+		Items []mcpAgentBalanceRecord `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(toolErrorText(t, result)), &filtered))
+	require.Equal(t, int64(1), filtered.Total)
+	require.Equal(t, "SUP-AUTHORIZED", filtered.Items[0].ID)
 
 	result, err = balanceRecordsTool().call(context.Background(), principal, toolCallRequest(`{"app_id":"app-unassigned"}`))
 	require.NoError(t, err)

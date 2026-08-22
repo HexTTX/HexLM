@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
 )
@@ -221,8 +222,8 @@ func (s *AgentPortalFinanceService) listBalanceRecords(query *gorm.DB, userID, a
 	}
 	page, pageSize = normalizeAgentPortalFinancePage(page, pageSize)
 
-	if filters.Keyword != "" {
-		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+	if keyword := kit.SanitizeSearchKeyword(filters.Keyword); keyword != "" {
+		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 
 	var total int64
@@ -285,8 +286,8 @@ func (s *AgentPortalFinanceService) salesBaseQuery(userID, agentID string, appID
 }
 
 func applyAgentPortalSalesFilters(query *gorm.DB, filters AgentPortalSalesFilters) *gorm.DB {
-	if filters.Keyword != "" {
-		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
+	if keyword := kit.SanitizeSearchKeyword(filters.Keyword); keyword != "" {
+		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	if filters.Status != "" {
 		query = query.Where(supplyOrderStatusCondition, filters.Status)

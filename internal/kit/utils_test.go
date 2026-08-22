@@ -3,6 +3,7 @@ package kit
 import (
 	"io"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -96,6 +97,15 @@ func TestGenerateSessionTokenReturnsErrorWhenRandomSourceFails(t *testing.T) {
 	token, err := GenerateSessionToken()
 	require.Error(t, err)
 	assert.Empty(t, token)
+}
+
+func TestSanitizeSearchKeywordRemovesWildcardsAndPreservesRunes(t *testing.T) {
+	keyword := SanitizeSearchKeyword(" 前%台_套餐 ")
+	require.Equal(t, "前台套餐", keyword)
+
+	unicodeKeyword := strings.Repeat("界", 51)
+	require.Equal(t, strings.Repeat("界", 50), SanitizeSearchKeyword(unicodeKeyword))
+	require.Empty(t, SanitizeSearchKeyword("界"))
 }
 
 // TestGenerateAppIDUniqueness 测试生成的应用 ID 是否唯一
