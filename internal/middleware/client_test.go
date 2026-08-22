@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -114,6 +115,21 @@ func TestDynamicDecryptAcceptsSDKPayloadShape(t *testing.T) {
 	require.Equal(t, expectedSharedSecret, result.SharedSecret)
 }
 
+func TestRequestDecryptionRejectsInvalidServerPrivateKeyLength(t *testing.T) {
+	data := make([]byte, 32+AESNonceSize+16)
+	for _, keyLength := range []int{31, 33} {
+		t.Run(fmt.Sprintf("%d-bytes", keyLength), func(t *testing.T) {
+			privateKey := base64.StdEncoding.EncodeToString(make([]byte, keyLength))
+
+			_, err := StaticDecrypt(data, privateKey, "app-invalid-key", "1776736900")
+			require.ErrorContains(t, err, "服务端私钥长度错误")
+
+			_, err = DynamicDecrypt(data, privateKey, "app-invalid-key", "1776736900")
+			require.ErrorContains(t, err, "服务端私钥长度错误")
+		})
+	}
+}
+
 func TestDynamicResponseEncryptionRequestLifecycleShape(t *testing.T) {
 	const appID = "app-dynamic-001"
 	const timestamp = "1776736900"
@@ -182,6 +198,41 @@ func TestResponseEncryptionUsesResponseTimestampForAAD(t *testing.T) {
 	require.NoError(t, err)
 	plaintext := testDynamicDecryptFromServer(t, encrypted, clientPrivateKey, app.AppID, responseTimestamp)
 	require.JSONEq(t, `{"code":100}`, string(plaintext))
+}
+
+func TestResponseEncryptionBuffersCommittedStatusUntilHeadersAreReady(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupResponseEncryptionTestDB(t)
+	clientPrivateKey, clientPublicKey := testX25519KeyPair(t)
+	app := &models.App{AppID: "app-response-status", EncryptionMode: "dynamic"}
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("app", app)
+		c.Set("client_ephemeral_pub_key", clientPublicKey)
+		c.Next()
+	})
+	router.Use(ResponseEncryption())
+	router.GET("/protected", func(c *gin.Context) {
+		c.Status(http.StatusCreated)
+		c.Writer.WriteHeaderNow()
+		c.String(http.StatusCreated, "created")
+	})
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/protected", nil))
+
+	response := rec.Result()
+	require.Equal(t, http.StatusCreated, response.StatusCode)
+	require.Equal(t, "true", response.Header.Get("X-Encrypted"))
+	require.Equal(t, "application/octet-stream", response.Header.Get("Content-Type"))
+	responseTimestamp := response.Header.Get("X-Timestamp")
+	require.NotEmpty(t, responseTimestamp)
+
+	encrypted, err := base64.StdEncoding.DecodeString(rec.Body.String())
+	require.NoError(t, err)
+	plaintext := testDynamicDecryptFromServer(t, encrypted, clientPrivateKey, app.AppID, responseTimestamp)
+	require.Equal(t, "created", string(plaintext))
 }
 
 func TestResponseEncryptionRejectsMissingDynamicResponseKey(t *testing.T) {

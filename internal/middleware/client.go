@@ -445,6 +445,9 @@ func StaticDecrypt(data []byte, serverX25519PrivateKey, appID, timestamp string)
 	if err != nil {
 		return nil, fmt.Errorf("解码服务端私钥失败: %w", err)
 	}
+	if len(serverPrivBytes) != 32 {
+		return nil, fmt.Errorf("服务端私钥长度错误")
+	}
 
 	// 3. 执行 X25519 密钥协商
 	var serverPriv, clientPub [32]byte
@@ -609,6 +612,9 @@ func DynamicDecrypt(data []byte, x25519PrivateKey string, appID, timestamp strin
 	serverPrivBytes, err := base64.StdEncoding.DecodeString(x25519PrivateKey)
 	if err != nil {
 		return nil, fmt.Errorf("解码服务端私钥失败: %w", err)
+	}
+	if len(serverPrivBytes) != 32 {
+		return nil, fmt.Errorf("服务端私钥长度错误")
 	}
 
 	// 3. 执行 X25519 密钥协商
@@ -946,14 +952,53 @@ func resolveClientVersionKey(appID, versionID string) (string, error) {
 // EncryptedResponseWriter 加密响应写入器
 type EncryptedResponseWriter struct {
 	gin.ResponseWriter
-	body      *bytes.Buffer
-	app       *models.App
-	timestamp string
-	nonce     string
+	body          *bytes.Buffer
+	app           *models.App
+	timestamp     string
+	nonce         string
+	status        int
+	headerWritten bool
 }
 
 func (w *EncryptedResponseWriter) Write(b []byte) (int, error) {
+	w.WriteHeaderNow()
 	return w.body.Write(b)
+}
+
+func (w *EncryptedResponseWriter) WriteString(value string) (int, error) {
+	w.WriteHeaderNow()
+	return w.body.WriteString(value)
+}
+
+func (w *EncryptedResponseWriter) WriteHeader(code int) {
+	if code > 0 && !w.Written() {
+		w.status = code
+	}
+}
+
+func (w *EncryptedResponseWriter) WriteHeaderNow() {
+	if !w.Written() {
+		w.headerWritten = true
+	}
+}
+
+func (w *EncryptedResponseWriter) Status() int {
+	return w.status
+}
+
+func (w *EncryptedResponseWriter) Size() int {
+	if w.ResponseWriter.Written() {
+		return w.ResponseWriter.Size()
+	}
+	return w.body.Len()
+}
+
+func (w *EncryptedResponseWriter) Written() bool {
+	return w.headerWritten || w.ResponseWriter.Written()
+}
+
+func (w *EncryptedResponseWriter) Flush() {
+	w.WriteHeaderNow()
 }
 
 // ResponseEncryption 响应加密中间件
@@ -1002,6 +1047,7 @@ func ResponseEncryption() gin.HandlerFunc {
 			app:            app,
 			timestamp:      "",
 			nonce:          nonce,
+			status:         c.Writer.Status(),
 		}
 		c.Writer = encWriter
 
@@ -1011,6 +1057,7 @@ func ResponseEncryption() gin.HandlerFunc {
 		// 加密响应
 		plaintext := encWriter.body.Bytes()
 		if len(plaintext) == 0 {
+			encWriter.ResponseWriter.WriteHeader(encWriter.Status())
 			return
 		}
 
@@ -1062,6 +1109,7 @@ func ResponseEncryption() gin.HandlerFunc {
 				zap.String("app_id", app.AppID),
 				zap.String("encryption_mode", app.EncryptionMode),
 				zap.Error(err))
+			encWriter.ResponseWriter.WriteHeader(encWriter.Status())
 			return
 		}
 
@@ -1070,9 +1118,11 @@ func ResponseEncryption() gin.HandlerFunc {
 		encWriter.ResponseWriter.Header().Set("X-Encrypted", "true")
 		encWriter.ResponseWriter.Header().Set("X-Encryption-Mode", app.EncryptionMode)
 		encWriter.ResponseWriter.Header().Set("X-Timestamp", responseTimestamp)
+		encWriter.ResponseWriter.Header().Del("Content-Length")
 
 		// 写入加密数据（Base64 编码，便于客户端处理）
 		encodedResponse := base64.StdEncoding.EncodeToString(encrypted)
+		encWriter.ResponseWriter.WriteHeader(encWriter.Status())
 		if _, err := encWriter.ResponseWriter.Write([]byte(encodedResponse)); err != nil {
 			kit.Logger.Warn("写入加密响应失败",
 				zap.String("app_id", app.AppID),
