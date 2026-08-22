@@ -16,7 +16,7 @@ func InstallGuard() gin.HandlerFunc {
 		}
 
 		path := c.Request.URL.Path
-		if path == "/install" || path == "/ping" || strings.HasPrefix(path, "/api/install") || strings.HasPrefix(path, "/assets/") || path == "/favicon.ico" {
+		if path == "/install" || path == "/ping" || isInstallAPIPath(path) || strings.HasPrefix(path, "/assets/") || path == "/favicon.ico" {
 			c.Next()
 			return
 		}
@@ -31,4 +31,8 @@ func InstallGuard() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func isInstallAPIPath(path string) bool {
+	return path == "/api/install" || strings.HasPrefix(path, "/api/install/")
 }
