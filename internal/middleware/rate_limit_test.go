@@ -4,15 +4,35 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
 )
+
+type rateLimitAlertCapture struct {
+	mu       sync.Mutex
+	payloads []alert.Payload
+}
+
+func (capture *rateLimitAlertCapture) Send(payload alert.Payload) error {
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	capture.payloads = append(capture.payloads, payload)
+	return nil
+}
+
+func (capture *rateLimitAlertCapture) count() int {
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	return len(capture.payloads)
+}
 
 func TestRateLimitMiddlewareAllowsRequestsWithinLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -117,6 +137,70 @@ func TestGlobalRateLimitMiddlewareWithResolverUsesTheRequestClientIP(t *testing.
 
 	require.Equal(t, resolvedLimit{ip: "203.0.113.9", interval: time.Nanosecond, burst: 2}, <-resolved)
 	require.Equal(t, resolvedLimit{ip: "203.0.113.10", interval: time.Hour, burst: 1}, <-resolved)
+}
+
+func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
+
+	router := gin.New()
+	router.Use(GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
+		return time.Hour, 1
+	}, func(c *gin.Context) string {
+		return "agent:" + c.GetHeader("X-Agent-ID")
+	}))
+	router.GET("/limited", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	request := func(agentID, remoteAddr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/limited", nil)
+		req.Header.Set("X-Agent-ID", agentID)
+		req.RemoteAddr = remoteAddr
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	require.Equal(t, http.StatusNoContent, request("agent-a", "203.0.113.1:1234").Code)
+	require.NotEqual(t, http.StatusNoContent, request("agent-a", "203.0.113.2:1234").Code)
+	require.Equal(t, http.StatusNoContent, request("agent-b", "203.0.113.2:1234").Code)
+}
+
+func TestMultiLevelRateLimiterAlertsAtThresholdAndResetsAfterSuccess(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	alert.ResetForTest()
+	capture := &rateLimitAlertCapture{}
+	restoreSender := alert.SetSenderForTest(capture)
+	t.Cleanup(func() {
+		restoreSender()
+		alert.ResetForTest()
+	})
+
+	limiter := NewMultiLevelRateLimiter(rate.Limit(0), 1, rate.Limit(0), 1, 3)
+	require.True(t, limiter.Allow("agent-a", true))
+	require.False(t, limiter.Allow("agent-a", true))
+	require.False(t, limiter.Allow("agent-a", true))
+	require.Eventually(t, func() bool { return capture.count() == 0 }, time.Second, 10*time.Millisecond)
+	require.False(t, limiter.Allow("agent-a", true))
+	require.Eventually(t, func() bool { return capture.count() == 1 }, time.Second, 10*time.Millisecond)
+	require.False(t, limiter.Allow("agent-a", true))
+	require.Eventually(t, func() bool { return capture.count() == 1 }, time.Second, 10*time.Millisecond)
+
+	limiter.mu.Lock()
+	limiter.userLimiters["agent-a"].Limiter.SetLimit(rate.Inf)
+	limiter.userLimiters["agent-a"].Limiter.SetBurst(1)
+	limiter.mu.Unlock()
+	require.True(t, limiter.Allow("agent-a", true))
+
+	limiter.mu.Lock()
+	limiter.userLimiters["agent-a"].Limiter.SetLimit(0)
+	limiter.mu.Unlock()
+	require.False(t, limiter.Allow("agent-a", true))
+	require.False(t, limiter.Allow("agent-a", true))
+	require.False(t, limiter.Allow("agent-a", true))
+	require.Equal(t, 3, limiter.userLimiters["agent-a"].ConsecutiveRejections)
+	require.Equal(t, 1, capture.count(), "alert-level deduplication suppresses repeated external delivery for the same key")
 }
 
 func TestMultiLevelRateLimitMiddlewareSeparatesUserCounters(t *testing.T) {

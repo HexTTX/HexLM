@@ -24,8 +24,9 @@ type RateLimiter struct {
 
 // LimiterInfo 限流器信息
 type LimiterInfo struct {
-	Limiter  *rate.Limiter
-	LastUsed time.Time
+	Limiter               *rate.Limiter
+	LastUsed              time.Time
+	ConsecutiveRejections int
 }
 
 // MultiLevelRateLimiter 多层级限流器
@@ -165,12 +166,17 @@ func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 	// 检查是否允许请求
 	allowed := limiter.Allow()
 
-	// 如果被限流，记录告警
-	if !allowed && mrl.alertEnabled {
+	if allowed {
+		info.ConsecutiveRejections = 0
+		return true
+	}
+
+	info.ConsecutiveRejections++
+	if mrl.alertEnabled && mrl.alertThreshold > 0 && info.ConsecutiveRejections == mrl.alertThreshold {
 		mrl.logRateLimitAlert(key, isUser)
 	}
 
-	return allowed
+	return false
 }
 
 // logRateLimitAlert 记录限流告警
@@ -224,25 +230,37 @@ func RateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
 // GlobalRateLimitMiddleware 基于全局限流器的限流中间件
 // 优先复用 kit.GlobalRateLimiter，以便统一使用 Redis/内存双模式
 func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFunc {
-	return GlobalRateLimitMiddlewareWithResolver(func(*gin.Context) (time.Duration, int) {
+	return GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
 		return interval, burst
-	})
+	}, func(c *gin.Context) string { return c.ClientIP() })
 }
 
 // GlobalRateLimitMiddlewareWithHTTPStatus uses the global limiter but returns HTTP 429 when it rejects a request.
 func GlobalRateLimitMiddlewareWithHTTPStatus(interval time.Duration, burst int) gin.HandlerFunc {
-	return globalRateLimitMiddleware(func(*gin.Context) (time.Duration, int) {
+	return GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus(func(*gin.Context) (time.Duration, int) {
 		return interval, burst
-	}, kit.RateLimitedWithHTTPStatus)
+	}, func(c *gin.Context) string { return c.ClientIP() })
 }
 
 // GlobalRateLimitMiddlewareWithResolver applies a request-specific rate limit
 // while preserving the global limiter's fail-closed behavior.
 func GlobalRateLimitMiddlewareWithResolver(resolve func(*gin.Context) (time.Duration, int)) gin.HandlerFunc {
-	return globalRateLimitMiddleware(resolve, kit.RateLimitedWithMessage)
+	return GlobalRateLimitMiddlewareWithKeyResolver(resolve, func(c *gin.Context) string { return c.ClientIP() })
 }
 
-func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), reject func(*gin.Context, string)) gin.HandlerFunc {
+// GlobalRateLimitMiddlewareWithKeyResolver applies a request-specific rate limit
+// with a caller-selected bucket key.
+func GlobalRateLimitMiddlewareWithKeyResolver(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string) gin.HandlerFunc {
+	return globalRateLimitMiddleware(resolve, resolveKey, kit.RateLimitedWithMessage)
+}
+
+// GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus applies a custom-key
+// rate limit and returns HTTP 429 when the request is rejected.
+func GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string) gin.HandlerFunc {
+	return globalRateLimitMiddleware(resolve, resolveKey, kit.RateLimitedWithHTTPStatus)
+}
+
+func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), resolveKey func(*gin.Context) string, reject func(*gin.Context, string)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		interval, burst := resolve(c)
 		// 路由显式声明不限流（参数无效）时放行
@@ -261,11 +279,13 @@ func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), 
 			return
 		}
 
-		allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), c.ClientIP(), interval, burst)
+		key := resolveKey(c)
+		allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), key, interval, burst)
 		if err != nil {
 			kit.Logger.Error("全局限流检查失败",
 				zap.String("path", c.FullPath()),
 				zap.String("ip", c.ClientIP()),
+				zap.String("rate_limit_key", key),
 				zap.Error(err))
 			reject(c, "限流检查失败")
 			c.Abort()
@@ -274,18 +294,14 @@ func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), 
 
 		if !allowed {
 			ip := c.ClientIP()
-			alertKey := "rate_limited:global:" + ip
-			if userID, exists := c.Get("user_id"); exists {
-				if id, ok := userID.(string); ok {
-					alertKey = "rate_limited:global:user:" + id
-				}
-			}
+			alertKey := "rate_limited:global:" + key
 			alert.SendEvent("system.rate_limited", alert.LevelWarning,
 				alertKey,
 				"触发限流阈值",
 				"全局限流器触发，请求被拒绝",
 				alert.Field{Key: "ip", Value: ip},
 				alert.Field{Key: "path", Value: c.FullPath()},
+				alert.Field{Key: "rate_limit_key", Value: key},
 			)
 			reject(c, kit.GetErrorMessage(kit.CodeRateLimited))
 			c.Abort()

@@ -12,14 +12,14 @@ import (
 // registerAgentRoutes 注册代理商门户 /api/v1/agent/* 路由（代理商认证中间件）
 func registerAgentRoutes(r *gin.Engine) {
 	agentAPI := r.Group("/api/v1/agent")
-	agentAPI.Use(middleware.AgentAuthMiddleware())
+	agentAPI.Use(middleware.AgentAuthMiddleware(), agentReadRateLimit())
 
 	agentAPI.GET("/apps", api.GetAgentApps)
 	agentAPI.GET("/dashboard/stats", api.GetAgentDashboardStats)
 	agentAPI.GET("/dashboard/trends", api.GetAgentStatsTrends)
 	agentAPI.GET("/dashboard/region-distribution", api.GetAgentRegionDistribution)
 	agentAPI.GET("/dashboard/user-stats", api.GetAgentUserStats)
-	agentAPI.GET("/dashboard/geo-map", api.GetDashboardGeoMap)
+	agentAPI.GET("/dashboard/geo-map", agentRateLimit(10*time.Second, 6, "agent.dashboard.geo_map"), api.GetDashboardGeoMap)
 
 	// 用户管理
 	agentAPI.GET("/license/users", api.GetAgentLicenseUsers)
@@ -70,5 +70,30 @@ func agentWriteRateLimit(rateLimitKey string) gin.HandlerFunc {
 	if !ok {
 		panic("missing agent write rate-limit policy: " + rateLimitKey)
 	}
-	return middleware.GlobalRateLimitMiddleware(limit.Interval, limit.Burst)
+	return agentRateLimit(limit.Interval, limit.Burst, rateLimitKey)
+}
+
+func agentReadRateLimit() gin.HandlerFunc {
+	return middleware.GlobalRateLimitMiddlewareWithKeyResolverAndHTTPStatus(func(*gin.Context) (time.Duration, int) {
+		return time.Second, 60
+	}, func(c *gin.Context) string {
+		return agentRateLimitBucketKey(c, "agent.read")
+	})
+}
+
+func agentRateLimit(interval time.Duration, burst int, rateLimitKey string) gin.HandlerFunc {
+	return middleware.GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
+		return interval, burst
+	}, func(c *gin.Context) string {
+		return agentRateLimitBucketKey(c, rateLimitKey)
+	})
+}
+
+func agentRateLimitBucketKey(c *gin.Context, rateLimitKey string) string {
+	if agentID, exists := c.Get("agent_id"); exists {
+		if id, ok := agentID.(string); ok && id != "" {
+			return "agent:" + id + ":" + rateLimitKey
+		}
+	}
+	return "agent:missing:" + rateLimitKey
 }

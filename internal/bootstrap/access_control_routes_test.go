@@ -198,3 +198,29 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 		require.True(t, routes[route], "public boundary route must be explicitly registered: %s", route)
 	}
 }
+
+func TestAgentRateLimitUsesAgentScopedBuckets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldLimiter := kit.GlobalRateLimiter
+	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
+
+	router := gin.New()
+	router.GET("/limited/:agent", func(c *gin.Context) {
+		c.Set("agent_id", c.Param("agent"))
+	}, agentRateLimit(time.Hour, 1, "agent.test"), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	request := func(agentID, remoteAddr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/limited/"+agentID, nil)
+		req.RemoteAddr = remoteAddr
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, req)
+		return recorder
+	}
+
+	require.Equal(t, http.StatusNoContent, request("agent-a", "203.0.113.1:1234").Code)
+	require.NotEqual(t, http.StatusNoContent, request("agent-a", "203.0.113.2:1234").Code)
+	require.Equal(t, http.StatusNoContent, request("agent-b", "203.0.113.2:1234").Code)
+}
