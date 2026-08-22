@@ -33,6 +33,7 @@ type SQLiteQueue struct {
 	stopCh       chan struct{}
 	wg           sync.WaitGroup
 	mu           sync.Mutex
+	started      bool
 }
 
 // NewSQLiteQueue 创建一个基于 GORM 的持久化队列。
@@ -85,6 +86,10 @@ func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
 	if atomic.LoadInt32(&q.stopped) == 1 {
 		return errQueueStopped
 	}
+	if q.started {
+		return errQueueStarted
+	}
+	q.started = true
 	q.handler.Store(handler)
 	if n <= 0 {
 		n = 1

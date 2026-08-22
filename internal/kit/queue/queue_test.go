@@ -582,6 +582,19 @@ func TestSQLiteQueue_EnqueueAfterShutdown(t *testing.T) {
 	}
 }
 
+func TestSQLiteQueue_StartLifecycle(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, time.Hour)
+	defer q.Shutdown()
+
+	if err := q.Start(1, func(Task) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Start(1, func(Task) error { return nil }); err != errQueueStarted {
+		t.Fatalf("expected duplicate start to fail with errQueueStarted, got %v", err)
+	}
+}
+
 func TestSQLiteQueue_ShutdownSerializesEnqueue(t *testing.T) {
 	db := setupSQLiteDB(t)
 	q := NewSQLiteQueue(db, time.Hour)
