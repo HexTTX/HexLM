@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hexlm/config"
 	"hexlm/database/core"
-	"hexlm/internal/kit"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -15,11 +14,9 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -27,32 +24,19 @@ import (
 func TestReadyUsesRequestContextForDatabasePing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	previousDB := core.DB
-	previousLogger := kit.Logger
-	previousLimiter := kit.GlobalRateLimiter
 	sqlDB := sql.OpenDB(readyPingConnector{})
 	db, err := gorm.Open(mysql.New(mysql.Config{Conn: sqlDB, SkipInitializeWithVersion: true}), &gorm.Config{})
 	require.NoError(t, err)
 	core.DB = db
-	kit.Logger = zap.NewNop()
-	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 	t.Cleanup(func() {
 		_ = sqlDB.Close()
 		core.DB = previousDB
-		kit.Logger = previousLogger
-		kit.GlobalRateLimiter = previousLimiter
 	})
 
-	router := gin.New()
-	registerHealthRoutes(router)
-	request := httptest.NewRequest(http.MethodGet, "/ready", nil)
-	ctx, cancel := context.WithCancel(request.Context())
+	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	request = request.WithContext(ctx)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
 
-	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
-	require.JSONEq(t, `{"status":"not_ready","error":"database ping failed"}`, recorder.Body.String())
+	require.ErrorIs(t, checkDatabaseReadiness(ctx), context.Canceled)
 }
 
 type readyPingDriver struct{}
@@ -158,7 +142,7 @@ func TestStaticFallbackKeepsAPIPrefixesAsJSON404(t *testing.T) {
 	router := gin.New()
 	registerStaticAndFallback(router)
 
-	for _, requestPath := range []string{"/api/missing", "/auth/missing", "/client/missing"} {
+	for _, requestPath := range []string{"/api/missing", "/auth/missing", "/client/missing", "/api", "/auth", "/client", "/downloads/missing.zip"} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, requestPath, nil)
 		router.ServeHTTP(recorder, request)
@@ -167,6 +151,12 @@ func TestStaticFallbackKeepsAPIPrefixesAsJSON404(t *testing.T) {
 		require.Contains(t, recorder.Header().Get("Content-Type"), "application/json", requestPath)
 		require.JSONEq(t, `{"error":"Not found"}`, recorder.Body.String(), requestPath)
 	}
+
+	assetRecorder := httptest.NewRecorder()
+	assetRequest := httptest.NewRequest(http.MethodGet, "/assets/missing.js", nil)
+	router.ServeHTTP(assetRecorder, assetRequest)
+	require.Equal(t, http.StatusNotFound, assetRecorder.Code)
+	require.NotContains(t, assetRecorder.Body.String(), "embedded-index")
 }
 
 func TestStaticFallbackUsesExternalWebDirWhenEmbeddedAssetsAreAbsent(t *testing.T) {

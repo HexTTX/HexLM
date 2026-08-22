@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"net/http"
 	"os"
@@ -78,16 +79,7 @@ func registerHealthRoutes(r *gin.Engine) {
 
 	// 就绪探针：服务是否就绪（检查数据库连接）
 	r.GET("/ready", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), func(c *gin.Context) {
-		sqlDB, err := core.DB.DB()
-		if err != nil {
-			c.JSON(503, gin.H{
-				"status": "not_ready",
-				"error":  "database connection failed",
-			})
-			return
-		}
-
-		if err := sqlDB.PingContext(c.Request.Context()); err != nil {
+		if err := checkDatabaseReadiness(c.Request.Context()); err != nil {
 			c.JSON(503, gin.H{
 				"status": "not_ready",
 				"error":  "database ping failed",
@@ -100,6 +92,14 @@ func registerHealthRoutes(r *gin.Engine) {
 			"timestamp": time.Now().Unix(),
 		})
 	})
+}
+
+func checkDatabaseReadiness(ctx context.Context) error {
+	sqlDB, err := core.DB.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.PingContext(ctx)
 }
 
 // registerStaticAndFallback 注册前端静态资源、下载目录与 SPA 路由兜底
@@ -133,7 +133,7 @@ func registerEmbeddedFrontend(r *gin.Engine, frontendFS fs.FS) {
 	registerEmbeddedFrontendFile(r, frontendFS, "/HexLM.svg", "HexLM.svg")
 
 	r.NoRoute(func(c *gin.Context) {
-		if isAPIPath(c.Request.URL.Path) {
+		if isReservedPublicPath(c.Request.URL.Path) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
@@ -168,7 +168,7 @@ func registerExternalFrontend(r *gin.Engine) {
 	// SPA 路由支持：所有未匹配的路由返回 index.html
 	r.NoRoute(func(c *gin.Context) {
 		// API 请求返回 404
-		if isAPIPath(c.Request.URL.Path) {
+		if isReservedPublicPath(c.Request.URL.Path) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
@@ -196,10 +196,13 @@ func registerExternalFrontendFile(r *gin.Engine, webDir string, routePath string
 	}
 }
 
-func isAPIPath(requestPath string) bool {
-	return strings.HasPrefix(requestPath, "/api/") ||
-		strings.HasPrefix(requestPath, "/auth/") ||
-		strings.HasPrefix(requestPath, "/client/")
+func isReservedPublicPath(requestPath string) bool {
+	for _, prefix := range []string{"/api", "/auth", "/client", "/assets", "/downloads"} {
+		if requestPath == prefix || strings.HasPrefix(requestPath, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func serveFrontendFSFile(c *gin.Context, frontendFS fs.FS, filename string) {
