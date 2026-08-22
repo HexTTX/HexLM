@@ -390,7 +390,7 @@ func parseCardStatsArguments(request *mcpgo.CallToolRequest) (string, error) {
 		return "", ErrToolCardStatsInvalidArguments
 	}
 	appID = strings.TrimSpace(appID)
-	if utf8.RuneCountInString(appID) > 36 {
+	if appID == "" || utf8.RuneCountInString(appID) > 36 {
 		return "", ErrToolCardStatsInvalidArguments
 	}
 	return appID, nil

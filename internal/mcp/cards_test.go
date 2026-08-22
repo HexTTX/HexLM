@@ -262,3 +262,22 @@ func TestListCardsHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolCardStatsInvalidArguments.Error(), toolErrorText(t, result))
 }
+
+func TestCardStatsHandlerRejectsExplicitEmptyAppID(t *testing.T) {
+	discardMCPToolCallAudit(t)
+	for _, arguments := range []string{
+		`{"app_id":""}`,
+		`{"app_id":"   "}`,
+	} {
+		result, err := cardStatsTool().call(context.Background(), Principal{
+			OwnerType:        models.MCPTokenOwnerTypeAgent,
+			Role:             models.UserRoleAgent,
+			PermissionLevel:  models.MCPTokenPermissionReadOnly,
+			AgentID:          "agent-a",
+			AgentOwnerUserID: "owner-a",
+		}, toolCallRequest(arguments))
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		require.Equal(t, ErrToolCardStatsInvalidArguments.Error(), toolErrorText(t, result))
+	}
+}
