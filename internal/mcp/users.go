@@ -83,7 +83,11 @@ func listUsersHandler(_ context.Context, invocation ToolInvocation, request *mcp
 
 	result, err := listUsersForInvocation(invocation, arguments)
 	if err != nil {
-		return toolErrorResult(err), nil
+		if errors.Is(err, ErrToolAppNotAuthorized) || errors.Is(err, ErrToolAgentScopeRequired) {
+			return toolErrorResult(err), nil
+		}
+		kit.Logger.Error("MCP 获取终端用户列表失败", zap.String("role", invocation.Principal.Role), zap.Error(err))
+		return toolErrorResult(ErrToolListUsersUnavailable), nil
 	}
 
 	payload, err := json.Marshal(listUsersResult{Total: result.Total, Items: mcpUserSummaries(result.Items)})

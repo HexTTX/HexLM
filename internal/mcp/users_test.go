@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
 	"github.com/stretchr/testify/require"
@@ -86,6 +87,40 @@ func TestListUsersHandlerScopesAgentUsersAndRedactsSensitiveFields(t *testing.T)
 	for _, key := range []string{"email", "phone", "device_id", "last_login_ip", "password_hash", "pending_verify_code"} {
 		require.NotContains(t, items[0], key)
 	}
+
+	result, err = listUsersTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized"},
+	}, toolCallRequest(`{"app_id":"app-unassigned"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
+}
+
+func TestListUsersHandlerSanitizesBackendFailures(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPUserTestServices(t, db)
+	discardMCPToolCallAudit(t)
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	result, err := listUsersTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionReadOnly,
+	}, toolCallRequest(`{}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolListUsersUnavailable.Error(), toolErrorText(t, result))
+	require.NotContains(t, toolErrorText(t, result), "database is closed")
 }
 
 func TestListUsersHandlerScopesAdministratorToOwnedApplications(t *testing.T) {
