@@ -37,9 +37,12 @@ const MemoryCacheMaxItems = 10000
 
 // MemoryCache 内存缓存实现
 type MemoryCache struct {
-	data    map[string]*cacheItem
-	mu      sync.RWMutex
-	maxSize int // 最大条目数
+	data        map[string]*cacheItem
+	mu          sync.RWMutex
+	maxSize     int // 最大条目数
+	stopCleanup chan struct{}
+	cleanupDone chan struct{}
+	closeOnce   sync.Once
 }
 
 type cacheItem struct {
@@ -57,8 +60,10 @@ func redisCacheKey(key string) string {
 // NewMemoryCache 创建内存缓存
 func NewMemoryCache() *MemoryCache {
 	cache := &MemoryCache{
-		data:    make(map[string]*cacheItem),
-		maxSize: MemoryCacheMaxItems,
+		data:        make(map[string]*cacheItem),
+		maxSize:     MemoryCacheMaxItems,
+		stopCleanup: make(chan struct{}),
+		cleanupDone: make(chan struct{}),
 	}
 	// 启动清理过期缓存的协程
 	go cache.cleanupExpired()
@@ -71,8 +76,10 @@ func NewMemoryCacheWithMax(maxSize int) *MemoryCache {
 		maxSize = MemoryCacheMaxItems
 	}
 	cache := &MemoryCache{
-		data:    make(map[string]*cacheItem),
-		maxSize: maxSize,
+		data:        make(map[string]*cacheItem),
+		maxSize:     maxSize,
+		stopCleanup: make(chan struct{}),
+		cleanupDone: make(chan struct{}),
 	}
 	// 启动清理过期缓存的协程
 	go cache.cleanupExpired()
@@ -95,7 +102,7 @@ func (m *MemoryCache) Set(ctx context.Context, key string, value interface{}, ex
 	}
 
 	m.data[key] = &cacheItem{
-		value:      value,
+		value:      cloneCacheValue(value),
 		expiration: exp,
 		accessedAt: time.Now().UnixNano(),
 	}
@@ -158,7 +165,7 @@ func (m *MemoryCache) Get(ctx context.Context, key string, dest interface{}) err
 		}
 	case *[]byte:
 		if bytes, ok := item.value.([]byte); ok {
-			*v = bytes
+			*v = append((*v)[:0], bytes...)
 		} else {
 			return errors.New("type mismatch")
 		}
@@ -243,7 +250,7 @@ func (m *MemoryCache) SetNX(ctx context.Context, key string, value interface{}, 
 		exp = time.Now().Add(expiration).UnixNano()
 	}
 	m.data[key] = &cacheItem{
-		value:      value,
+		value:      cloneCacheValue(value),
 		expiration: exp,
 		accessedAt: time.Now().UnixNano(),
 	}
@@ -261,10 +268,13 @@ func (m *MemoryCache) Clear(ctx context.Context) error {
 
 // Close 关闭缓存连接
 func (m *MemoryCache) Close() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.data = make(map[string]*cacheItem)
+	m.closeOnce.Do(func() {
+		close(m.stopCleanup)
+		<-m.cleanupDone
+		m.mu.Lock()
+		m.data = make(map[string]*cacheItem)
+		m.mu.Unlock()
+	})
 	return nil
 }
 
@@ -272,17 +282,30 @@ func (m *MemoryCache) Close() error {
 func (m *MemoryCache) cleanupExpired() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
+	defer close(m.cleanupDone)
 
-	for range ticker.C {
-		m.mu.Lock()
-		now := time.Now().UnixNano()
-		for key, item := range m.data {
-			if item.expiration > 0 && now > item.expiration {
-				delete(m.data, key)
+	for {
+		select {
+		case <-ticker.C:
+			m.mu.Lock()
+			now := time.Now().UnixNano()
+			for key, item := range m.data {
+				if item.expiration > 0 && now > item.expiration {
+					delete(m.data, key)
+				}
 			}
+			m.mu.Unlock()
+		case <-m.stopCleanup:
+			return
 		}
-		m.mu.Unlock()
 	}
+}
+
+func cloneCacheValue(value interface{}) interface{} {
+	if bytes, ok := value.([]byte); ok {
+		return append([]byte(nil), bytes...)
+	}
+	return value
 }
 
 type RedisCache struct {

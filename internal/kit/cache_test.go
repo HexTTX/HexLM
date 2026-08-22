@@ -32,6 +32,7 @@ func TestMemoryCacheSetNXAtomic(t *testing.T) {
 
 func TestMemoryCacheSetNXExpiresAndAllowsReentry(t *testing.T) {
 	cache := NewMemoryCacheWithMax(1000)
+	t.Cleanup(func() { _ = cache.Close() })
 	ctx := context.Background()
 
 	// 用极短 TTL 验证过期后可重新写入
@@ -49,6 +50,24 @@ func TestMemoryCacheSetNXExpiresAndAllowsReentry(t *testing.T) {
 	ok, err = cache.SetNX(ctx, "nonce:app2:exp", "1", 50*time.Millisecond)
 	require.NoError(t, err)
 	require.True(t, ok, "过期后 SetNX 应再次返回 true")
+}
+
+func TestMemoryCacheCopiesByteValuesAndStopsCleanupOnClose(t *testing.T) {
+	cache := NewMemoryCache()
+	value := []byte("original")
+	require.NoError(t, cache.Set(context.Background(), "bytes", value, time.Minute))
+	value[0] = 'X'
+
+	var got []byte
+	require.NoError(t, cache.Get(context.Background(), "bytes", &got))
+	require.Equal(t, []byte("original"), got)
+	got[0] = 'Y'
+
+	var reread []byte
+	require.NoError(t, cache.Get(context.Background(), "bytes", &reread))
+	require.Equal(t, []byte("original"), reread)
+	require.NoError(t, cache.Close())
+	require.NoError(t, cache.Close())
 }
 
 func TestCacheManagerSetNXDelegatesToPrimary(t *testing.T) {
