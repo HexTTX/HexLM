@@ -58,10 +58,13 @@ func StartBackgroundTasks() {
 		api.CheckUserStatus()
 		kit.SugaredLogger.Debug("[任务] 状态检查完成")
 	}))
+	appLifecycleRegistry.Register(newFunctionLifecycle(
+		"nonce_cleanup",
+		middleware.StartNonceCleanupTask,
+		middleware.StopNonceCleanupTask,
+		middleware.WaitNonceCleanupTask,
+	))
 	appLifecycleRegistry.Start()
-
-	// Nonce 缓存清理任务
-	middleware.StartNonceCleanupTask()
 
 	if config.GetLoggingLevel() == "debug" {
 		kit.SugaredLogger.Debug("[任务] 后台任务已启动")

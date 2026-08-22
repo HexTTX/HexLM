@@ -194,3 +194,36 @@ func TestCleanupExpiredClientConfigNoncesReportsBacklogWhenItsDeadlineExpires(t 
 	require.True(t, result.Backlog)
 	require.Zero(t, result.Deleted)
 }
+
+func TestClientConfigNonceCleanupLifecycleIsRestartable(t *testing.T) {
+	db := setupClientConfigNonceStoreTestDB(t)
+	t.Cleanup(func() {
+		StopClientConfigNonceCleanupTask()
+		_ = WaitClientConfigNonceCleanupTask(context.Background())
+	})
+
+	StartClientConfigNonceCleanupTask(db)
+	clientConfigNonceCleanupMu.Lock()
+	firstTask := clientConfigNonceCleanupTask
+	clientConfigNonceCleanupMu.Unlock()
+	require.NotNil(t, firstTask)
+	StartClientConfigNonceCleanupTask(db)
+	clientConfigNonceCleanupMu.Lock()
+	require.Same(t, firstTask, clientConfigNonceCleanupTask, "repeated start must retain one worker")
+	clientConfigNonceCleanupMu.Unlock()
+
+	StopClientConfigNonceCleanupTask()
+	require.NoError(t, WaitClientConfigNonceCleanupTask(nil))
+
+	StartClientConfigNonceCleanupTask(db)
+	clientConfigNonceCleanupMu.Lock()
+	secondTask := clientConfigNonceCleanupTask
+	clientConfigNonceCleanupMu.Unlock()
+	require.NotNil(t, secondTask)
+	require.NotSame(t, firstTask, secondTask, "a stopped worker must be replaceable")
+
+	StopClientConfigNonceCleanupTask()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, WaitClientConfigNonceCleanupTask(ctx))
+}

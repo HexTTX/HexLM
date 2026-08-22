@@ -58,8 +58,13 @@ const (
 type nonceCache struct {
 	mu      sync.RWMutex
 	nonces  map[string]int64 // nonce -> 过期时间戳
-	ticker  *time.Ticker     // 定期清理任务
 	maxSize int
+
+	lifecycleMu sync.Mutex
+	ticker      *time.Ticker
+	stop        chan struct{}
+	stopOnce    *sync.Once
+	done        chan struct{}
 }
 
 type NonceStoreStats struct {
@@ -81,12 +86,85 @@ func newNonceCache(maxSize int) *nonceCache {
 
 // startCleanupTask 启动定期清理任务
 func (nc *nonceCache) startCleanupTask() {
-	nc.ticker = time.NewTicker(5 * time.Minute)
+	if nc == nil {
+		return
+	}
+
+	nc.lifecycleMu.Lock()
+	if nc.stop != nil {
+		// A stopped worker keeps ownership until it has exited. This prevents a
+		// concurrent restart from leaving two cleanup goroutines behind.
+		nc.lifecycleMu.Unlock()
+		return
+	}
+	ticker := time.NewTicker(5 * time.Minute)
+	stop := make(chan struct{})
+	stopOnce := &sync.Once{}
+	done := make(chan struct{})
+	nc.ticker = ticker
+	nc.stop = stop
+	nc.stopOnce = stopOnce
+	nc.done = done
+	nc.lifecycleMu.Unlock()
+
 	go func() {
-		for range nc.ticker.C {
-			nc.cleanupExpired()
+		defer ticker.Stop()
+		defer func() {
+			nc.lifecycleMu.Lock()
+			close(done)
+			if nc.done == done {
+				nc.ticker = nil
+				nc.stop = nil
+				nc.stopOnce = nil
+				nc.done = nil
+			}
+			nc.lifecycleMu.Unlock()
+		}()
+
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				nc.cleanupExpired()
+			}
 		}
 	}()
+}
+
+func (nc *nonceCache) stopCleanupTask() {
+	if nc == nil {
+		return
+	}
+	nc.lifecycleMu.Lock()
+	stop := nc.stop
+	stopOnce := nc.stopOnce
+	if stop != nil && stopOnce != nil {
+		stopOnce.Do(func() { close(stop) })
+	}
+	nc.lifecycleMu.Unlock()
+}
+
+func (nc *nonceCache) waitCleanupTask(ctx context.Context) error {
+	if nc == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	nc.lifecycleMu.Lock()
+	done := nc.done
+	nc.lifecycleMu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // cleanupExpired 清理过期的 nonce（定时任务调用）
@@ -181,6 +259,16 @@ func (nc *nonceCache) CheckAndSet(nonce string, expireAt int64) bool {
 // StartNonceCleanupTask 启动 Nonce 缓存清理任务（在 main.go 中调用）
 func StartNonceCleanupTask() {
 	globalNonceCache.startCleanupTask()
+}
+
+// StopNonceCleanupTask requests the process-local nonce cleanup worker to stop.
+func StopNonceCleanupTask() {
+	globalNonceCache.stopCleanupTask()
+}
+
+// WaitNonceCleanupTask waits for the process-local nonce cleanup worker to exit.
+func WaitNonceCleanupTask(ctx context.Context) error {
+	return globalNonceCache.waitCleanupTask(ctx)
 }
 
 // nonceCacheKeyPrefix 共享缓存中 nonce 记录的 key 前缀，避免与其他业务缓存冲突。

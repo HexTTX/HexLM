@@ -147,3 +147,51 @@ func TestGetNonceStoreStatsReportsGlobalStore(t *testing.T) {
 	require.Equal(t, 1, stats.Active)
 	require.Equal(t, 5, stats.MaxSize)
 }
+
+func TestNonceCacheCleanupLifecycleIsRestartable(t *testing.T) {
+	cache := newNonceCache(10)
+	t.Cleanup(func() {
+		cache.stopCleanupTask()
+		_ = cache.waitCleanupTask(context.Background())
+	})
+
+	cache.startCleanupTask()
+	cache.lifecycleMu.Lock()
+	firstTicker := cache.ticker
+	cache.lifecycleMu.Unlock()
+	require.NotNil(t, firstTicker)
+
+	cache.startCleanupTask()
+	cache.lifecycleMu.Lock()
+	require.Same(t, firstTicker, cache.ticker, "repeated start must retain one worker")
+	cache.lifecycleMu.Unlock()
+
+	cache.stopCleanupTask()
+	cache.stopCleanupTask()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	require.NoError(t, cache.waitCleanupTask(ctx))
+	cancel()
+
+	cache.startCleanupTask()
+	cache.lifecycleMu.Lock()
+	secondTicker := cache.ticker
+	cache.lifecycleMu.Unlock()
+	require.NotNil(t, secondTicker)
+	require.NotSame(t, firstTicker, secondTicker, "a stopped worker must be replaceable")
+
+	cache.stopCleanupTask()
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	require.NoError(t, cache.waitCleanupTask(ctx))
+	cancel()
+}
+
+func TestWaitNonceCleanupTaskNormalizesNilContext(t *testing.T) {
+	cache := newNonceCache(10)
+	t.Cleanup(func() {
+		cache.stopCleanupTask()
+		_ = cache.waitCleanupTask(context.Background())
+	})
+	cache.startCleanupTask()
+	cache.stopCleanupTask()
+	require.NoError(t, cache.waitCleanupTask(nil))
+}

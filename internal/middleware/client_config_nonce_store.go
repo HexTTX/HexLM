@@ -173,7 +173,14 @@ func StartClientConfigNonceCleanupTask(db *gorm.DB) {
 	clientConfigNonceCleanupMu.Unlock()
 
 	go func() {
-		defer close(task.done)
+		defer func() {
+			clientConfigNonceCleanupMu.Lock()
+			close(task.done)
+			if clientConfigNonceCleanupTask == task {
+				clientConfigNonceCleanupTask = nil
+			}
+			clientConfigNonceCleanupMu.Unlock()
+		}()
 		ticker := time.NewTicker(ClientConfigNonceCleanupInterval)
 		defer ticker.Stop()
 		for {
@@ -225,6 +232,10 @@ func StopClientConfigNonceCleanupTask() {
 }
 
 func WaitClientConfigNonceCleanupTask(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	clientConfigNonceCleanupMu.Lock()
 	task := clientConfigNonceCleanupTask
 	clientConfigNonceCleanupMu.Unlock()
