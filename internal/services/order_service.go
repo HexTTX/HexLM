@@ -233,6 +233,8 @@ func (s *OrderService) StartRecharging(orderID string) (bool, error) {
 	var current models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
 		return false, ErrShopOrderStateManaged
+	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
 	}
 	appID, found, err := s.orderAppIDWithStatus(orderID, models.OrderStatusPaid)
 	if err != nil {
@@ -261,6 +263,8 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 	var current models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(orderServiceOrderIDScope, orderID).First(&current).Error; err == nil && isManagedShopOrder(&current) {
 		return ErrShopOrderStateManaged
+	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
 	}
 	var newStatus string
 	if success {
@@ -292,15 +296,15 @@ func (s *OrderService) FinishRecharging(orderID string, success bool) error {
 // DeliverOrder 发货订单
 // 如果订单关联用户，为用户充值余额
 func (s *OrderService) DeliverOrder(order *models.Order) error {
-	return s.deliverOrder(order, "")
+	return s.deliverOrder(order, "", "订单充值")
 }
 
 // DeliverOrderWithAdminRemark 发货订单并在同一事务内保存管理员备注。
 func (s *OrderService) DeliverOrderWithAdminRemark(order *models.Order, adminRemark string) error {
-	return s.deliverOrder(order, adminRemark)
+	return s.deliverOrder(order, adminRemark, "订单充值")
 }
 
-func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) error {
+func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRemark string) error {
 	if isManagedShopOrder(order) {
 		return ErrShopOrderFulfillmentRequired
 	}
@@ -311,7 +315,7 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) err
 	now := time.Now()
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if order.UserID != "" {
-			if err := s.rechargeUserFromOrderTx(tx, order, "订单充值"); err != nil {
+			if err := s.rechargeUserFromOrderTx(tx, order, rechargeRemark); err != nil {
 				kit.Logger.Error("订单发货：用户充值失败",
 					zap.String("order_no", order.OrderID),
 					zap.String("user_id", order.UserID),
@@ -376,17 +380,13 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark string) err
 
 // RechargeUserFromOrder 为用户充值订单对应的余额并写入余额日志。
 func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string) error {
+	// Keep the exported compatibility entry point atomic: a caller must move
+	// the order from paid to delivered in the same transaction as the ledger
+	// mutation. This prevents an independent recharge from minting entitlement.
 	if remark == "" {
 		remark = "订单充值"
 	}
-
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		return s.rechargeUserFromOrderTx(tx, order, remark)
-	})
-	if err == nil && order.UserID != "" {
-		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
-	}
-	return err
+	return s.deliverOrder(order, "", remark)
 }
 
 func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order, remark string) error {

@@ -1333,10 +1333,10 @@ func (s *ReconciliationService) closeManagedShopOrderTx(tx *gorm.DB, current *mo
 	if result.RowsAffected != 1 {
 		return ErrShopPaymentClaimLost
 	}
+	if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, input.Now); err != nil {
+		return err
+	}
 	if input.ReleaseProduct {
-		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, current, input.Now); err != nil {
-			return err
-		}
 		if err := releaseReservedOrderProductStock(tx, current); err != nil {
 			return err
 		}
@@ -1412,8 +1412,14 @@ func (s *ReconciliationService) getProvider(channel *models.PaymentChannel) (pay
 
 // markOrderPaid 标记订单已支付
 func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *payment.QueryOrderResponse) error {
+	if order == nil || queryResp == nil {
+		return ErrShopPaymentEvidenceInvalid
+	}
 	if isManagedShopOrder(order) {
 		return ErrShopPaymentEvidenceInvalid
+	}
+	if err := validateOrdinaryPaymentQueryAmount(order, queryResp); err != nil {
+		return err
 	}
 	updated := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -1433,7 +1439,7 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 			}
 			if existingCount > 0 {
 				kit.SugaredLogger.Warnf("reconciliation: trade number already used, skip order=%s trade_no=%s", order.OrderNo, queryResp.TradeNo)
-				return nil
+				return ErrPaymentTradeNumberConflict
 			}
 		}
 		if order.Source == "shop" {
@@ -1473,6 +1479,32 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 	}
 	if updated {
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
+	}
+	return nil
+}
+
+func validateOrdinaryPaymentQueryAmount(order *models.Order, queryResp *payment.QueryOrderResponse) error {
+	expectedMinor, err := expectedShopOrderMinor(order)
+	if err != nil || expectedMinor <= 0 {
+		return nil
+	}
+	actualMinor := queryResp.AmountMinor
+	if actualMinor <= 0 {
+		actualMinor, err = payment.ParseMinorAmount(fmt.Sprintf("%.2f", queryResp.Amount))
+		if err != nil {
+			return ErrShopPaymentEvidenceInvalid
+		}
+	}
+	if actualMinor != expectedMinor {
+		return ErrShopPaymentEvidenceInvalid
+	}
+	expectedCurrency := strings.ToUpper(strings.TrimSpace(order.Currency))
+	if expectedCurrency == "" {
+		expectedCurrency = "CNY"
+	}
+	actualCurrency := strings.ToUpper(strings.TrimSpace(queryResp.Currency))
+	if actualCurrency == "" || actualCurrency != expectedCurrency {
+		return ErrShopPaymentEvidenceInvalid
 	}
 	return nil
 }

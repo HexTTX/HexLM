@@ -51,8 +51,22 @@ func (s *ShopLinkService) EnsureDefaultAdminLink(appID, ownerID string) (*models
 }
 
 func (s *ShopLinkService) CreateLink(appID, ownerType, ownerID, legacyCode string) (*models.ShopLink, error) {
+	var created *models.ShopLink
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		created, err = s.createLinkInTransaction(tx, appID, ownerType, ownerID, legacyCode)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *ShopLinkService) createLinkInTransaction(tx *gorm.DB, appID, ownerType, ownerID, legacyCode string) (*models.ShopLink, error) {
+	worker := &ShopLinkService{db: tx}
 	for sequenceAttempt := 0; sequenceAttempt < createShopLinkMaxAttempts; sequenceAttempt++ {
-		sequence, err := s.nextSequence(appID, ownerType, ownerID)
+		sequence, err := worker.nextSequence(appID, ownerType, ownerID)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +77,7 @@ func (s *ShopLinkService) CreateLink(appID, ownerType, ownerID, legacyCode strin
 
 		rawKeyConflict := false
 		for publicCodeAttempt := 0; publicCodeAttempt < createShopLinkMaxAttempts; publicCodeAttempt++ {
-			publicCode, err := s.generateUniquePublicCode(rawKey, appID, ownerType, ownerID, sequence, publicCodeAttempt)
+			publicCode, err := worker.generateUniquePublicCode(rawKey, appID, ownerType, ownerID, sequence, publicCodeAttempt)
 			if err != nil {
 				return nil, err
 			}
@@ -78,7 +92,7 @@ func (s *ShopLinkService) CreateLink(appID, ownerType, ownerID, legacyCode strin
 				LegacyCode: stringPtrOrNil(legacyCode),
 				Status:     models.ShopLinkStatusActive,
 			}
-			if err := s.db.Create(link).Error; err != nil {
+			if err := tx.Create(link).Error; err != nil {
 				if isShopLinkRawKeyDuplicateError(err) {
 					rawKeyConflict = true
 					break
@@ -89,7 +103,7 @@ func (s *ShopLinkService) CreateLink(appID, ownerType, ownerID, legacyCode strin
 				return nil, err
 			}
 			if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
-				if err := s.syncAppShopKey(appID, link.PublicCode); err != nil {
+				if err := tx.Model(&models.App{}).Where("app_id = ?", appID).Update("shop_key", link.PublicCode).Error; err != nil {
 					return nil, err
 				}
 			}

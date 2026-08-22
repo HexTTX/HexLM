@@ -380,50 +380,54 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 		return nil, ErrInvalidAppSecretType
 	}
 
-	app, err := s.GetAppForUser(request.AppID, request.UserID)
+	var result *ResetAppSecretResult
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var app models.App
+		if err := tx.Where("app_id = ? AND user_id = ?", request.AppID, request.UserID).First(&app).Error; err != nil {
+			return err
+		}
+
+		result = &ResetAppSecretResult{AppID: app.AppID, Type: request.Type}
+		switch request.Type {
+		case "lightweight":
+			var err error
+			result.SecretKey, err = kit.GenerateSecretKey()
+			if err != nil {
+				return fmt.Errorf("generate lightweight secret: %w", err)
+			}
+			app.SecretKey = result.SecretKey
+		case "static", "dynamic", "x25519":
+			var err error
+			result.X25519PublicKey, app.X25519PrivateKey, err = kit.GenerateX25519Keys()
+			if err != nil {
+				return fmt.Errorf("generate x25519 secret: %w", err)
+			}
+			app.X25519PublicKey = result.X25519PublicKey
+		default:
+			return ErrInvalidAppSecretType
+		}
+
+		if err := tx.Save(&app).Error; err != nil {
+			return err
+		}
+		detail := fmt.Sprintf("重置应用密钥, 类型: %s", request.Type)
+		if request.Reason != "" {
+			detail += fmt.Sprintf(", 原因: %s", request.Reason)
+		}
+		return tx.Create(&models.OperationLog{
+			LogID:     uuid.New().String(),
+			AppID:     request.AppID,
+			UserID:    request.UserID,
+			Module:    "app",
+			Action:    "regenerate_secrets",
+			Detail:    detail,
+			IP:        request.IP,
+			UserAgent: request.UserAgent,
+			Success:   true,
+		}).Error
+	})
 	if err != nil {
 		return nil, err
-	}
-
-	result := &ResetAppSecretResult{AppID: app.AppID, Type: request.Type}
-	switch request.Type {
-	case "lightweight":
-		result.SecretKey, err = kit.GenerateSecretKey()
-		if err != nil {
-			return nil, fmt.Errorf("generate lightweight secret: %w", err)
-		}
-		app.SecretKey = result.SecretKey
-	case "static", "dynamic", "x25519":
-		result.X25519PublicKey, app.X25519PrivateKey, err = func() (string, string, error) {
-			return kit.GenerateX25519Keys()
-		}()
-		if err != nil {
-			return nil, fmt.Errorf("generate x25519 secret: %w", err)
-		}
-		app.X25519PublicKey = result.X25519PublicKey
-	default:
-		return nil, ErrInvalidAppSecretType
-	}
-
-	if err := s.SaveApp(app); err != nil {
-		return nil, err
-	}
-	detail := fmt.Sprintf("重置应用密钥, 类型: %s", request.Type)
-	if request.Reason != "" {
-		detail += fmt.Sprintf(", 原因: %s", request.Reason)
-	}
-	if err := s.CreateOperationLog(&models.OperationLog{
-		LogID:     uuid.New().String(),
-		AppID:     request.AppID,
-		UserID:    request.UserID,
-		Module:    "app",
-		Action:    "regenerate_secrets",
-		Detail:    detail,
-		IP:        request.IP,
-		UserAgent: request.UserAgent,
-		Success:   true,
-	}); err != nil && kit.Logger != nil {
-		kit.Logger.Warn("failed to persist application secret regeneration audit log", zap.Error(err))
 	}
 
 	if err := core.CacheDelete(fmt.Sprintf("apps:%s", request.UserID)); err != nil && kit.Logger != nil {

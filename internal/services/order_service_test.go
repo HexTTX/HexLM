@@ -427,7 +427,8 @@ func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {
 	db := setupOrderServiceTestDB(t)
 	service := NewOrderService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "alice", BalanceTime: 1, BalancePoints: 1}).Error)
-	order := &models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "app-1", UserID: "user-1", Username: "alice", TimeValue: 2, PointsValue: 4}
+	order := &models.Order{OrderID: "order-1", OrderNo: "ORD-1", AppID: "app-1", UserID: "user-1", Username: "alice", TimeValue: 2, PointsValue: 4, Status: models.OrderStatusPaid}
+	require.NoError(t, db.Create(order).Error)
 
 	require.NoError(t, service.RechargeUserFromOrder(order, "订单手动充值"))
 

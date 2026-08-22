@@ -432,27 +432,6 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	// 自动发货：为用户充值
-	if autoDeliver && order.UserID != "" {
-		if err := orderService.RechargeUserFromOrder(order, "订单手动充值"); err != nil {
-			kit.Logger.Error("自动发货失败",
-				zap.String("order_no", order.OrderID),
-				zap.String("user_id", order.UserID),
-				zap.Error(err))
-			// 发货失败，回退状态为已支付
-			if rollbackErr := orderService.UpdateOrderWithExpectedStatus(order, models.OrderStatusDelivered, map[string]interface{}{"status": models.OrderStatusPaid}); rollbackErr != nil {
-				kit.Logger.Error("自动发货失败后的订单状态回退失败", zap.Error(rollbackErr))
-			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "自动发货失败，请手动发货"})
-			return
-		}
-		kit.Logger.Info("订单自动发货成功",
-			zap.String("order_no", order.OrderID),
-			zap.String("user_id", order.UserID),
-			zap.Int("time_value", order.TimeValue),
-			zap.Int("points_value", order.PointsValue))
-	}
-
 	kit.Logger.Info("更新订单状态成功",
 		zap.String("order_no", order.OrderID),
 		zap.String("old_status", order.Status),

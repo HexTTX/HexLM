@@ -707,7 +707,7 @@ func TestPaymentCallbackServiceRejectsTradeNoAlreadyUsedByAnotherOrder(t *testin
 		Amount:  100,
 		Status:  payment.PaymentStatusPaid,
 	})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrPaymentTradeNumberConflict)
 
 	var order models.Order
 	require.NoError(t, db.Where("order_no = ?", "ORD-PAYMENT-REUSED-TRADE").First(&order).Error)

@@ -676,6 +676,43 @@ func TestReconciliationServiceManagedAccessWithoutLimitReservationKeepsProductSt
 	require.Equal(t, 1, product.Sold)
 }
 
+func TestReconciliationServiceManagedCloseReleasesLimitWithoutReleasingProduct(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	now := time.Now().UTC()
+	channel := &models.PaymentChannel{ID: "managed-limit-release-channel", Code: "alipay", Name: "Managed Limit Release", Type: "online", Config: `{}`}
+	app := &models.App{AppID: "managed-limit-release-app", UserID: "managed-limit-release-owner", Status: "active", LifecycleState: "active"}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(&models.Product{
+		ProductID: "managed-limit-release-product", AppID: app.AppID, Name: "Managed Limit Release Product",
+		Type: models.ProductTypeTime, Status: models.ProductStatusActive, Stock: 1, Sold: 1,
+	}).Error)
+	order := &models.Order{
+		OrderID: "managed-limit-release-order", OrderNo: "ORD-MANAGED-LIMIT-RELEASE", AppID: app.AppID,
+		ProductID: "managed-limit-release-product", Quantity: 1, Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10,
+		PaymentChannelID: &channel.ID, CreatedAt: now,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, now.Add(-time.Hour)))
+	expiresAt := now.Add(-time.Minute)
+	order.ExpiresAt = &expiresAt
+	order.PaymentInitStatus = "unknown"
+	require.NoError(t, db.Create(order).Error)
+	require.NoError(t, db.Create(&models.ShopOrderAccess{OrderID: order.OrderID, AppID: order.AppID}).Error)
+	seedReviewFUL020Reservation(t, db, now.Format("2006-01-02"), "managed-limit-release-buyer", channel.ID, order, 1000)
+	order.PaymentClaimToken = "managed-limit-release-claim"
+	require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", order.OrderID).Update("payment_claim_token", order.PaymentClaimToken).Error)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return service.closeManagedShopOrderTx(tx, order, managedShopOrderCloseInput{
+			ClaimToken: order.PaymentClaimToken, PaymentInitStatus: "manual_review",
+			CancelReason: "payment_timeout_unknown", AuditDetail: "test close", ReleaseProduct: false, Now: now,
+		})
+	}))
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, models.PaymentLimitReservationStatusReleased)
+	var product models.Product
+	require.NoError(t, db.Where("product_id = ?", order.ProductID).First(&product).Error)
+	require.Equal(t, 1, product.Sold)
+}
+
 func TestReconciliationServiceManagedReservationWithoutChannelScopeKeepsProductStock(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	service := NewReconciliationService(db)
@@ -724,8 +761,21 @@ func TestReconciliationServiceManagedReservationWithoutChannelScopeKeepsProductS
 	var product models.Product
 	require.NoError(t, db.Where("product_id = ?", order.ProductID).First(&product).Error)
 	require.Equal(t, 1, product.Sold)
-	requireReviewFUL020ReservationStatus(t, db, order.OrderID, models.PaymentLimitReservationStatusReserved)
-	requireReviewFUL020BucketAmounts(t, db, "2026-08-09", "managed-empty-scope-buyer", channel.ID, 1000, 0)
+	requireReviewFUL020ReservationStatus(t, db, order.OrderID, models.PaymentLimitReservationStatusReleased)
+	for _, scope := range []struct {
+		scopeType string
+		scopeKey  string
+		reserved  int64
+	}{
+		{scopeType: models.PaymentLimitScopeBuyer, scopeKey: "managed-empty-scope-buyer", reserved: 0},
+		{scopeType: models.PaymentLimitScopeChannel, scopeKey: channel.ID, reserved: 1000},
+		{scopeType: models.PaymentLimitScopePlatform, scopeKey: models.PaymentLimitPlatformScopeKey, reserved: 0},
+	} {
+		var bucket models.PaymentLimitBucket
+		require.NoError(t, db.Where("business_date = ? AND scope_type = ? AND scope_key = ?", "2026-08-09", scope.scopeType, scope.scopeKey).First(&bucket).Error)
+		require.Equal(t, scope.reserved, bucket.ReservedAmount, scope.scopeType)
+		require.Zero(t, bucket.SettledAmount, scope.scopeType)
+	}
 	var promotionUsage models.PromotionUsage
 	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&promotionUsage).Error)
 	require.Equal(t, models.PromotionUsageStatusReserved, promotionUsage.Status)
@@ -1215,7 +1265,7 @@ func TestReconciliationServiceMarkOrderPaidRejectsTradeNoAlreadyUsedByAnotherOrd
 	require.NoError(t, db.Create(&order).Error)
 
 	err := service.markOrderPaid(&order, &payment.QueryOrderResponse{TradeNo: "trade-reused"})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrPaymentTradeNumberConflict)
 
 	var stored models.Order
 	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)

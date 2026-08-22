@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"hexlm/database/core"
@@ -2390,10 +2391,12 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		now = time.Now()
 	}
 
-	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientAccountFinalize)
+	releaseAdmission, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientAccountFinalize)
 	if !acquired {
 		return nil, ErrSQLiteWriteAdmissionBusy
 	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(releaseAdmission) }
 	defer release()
 
 	var result *AccountLoginFinalizeResult

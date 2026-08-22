@@ -20,6 +20,8 @@ import (
 
 const paymentCallbackLoopbackHost = "127.0.0.1"
 
+var ErrPaymentTradeNumberConflict = errors.New("payment trade number already belongs to another order")
+
 // PaymentCallbackService 管理支付回调相关 DB 访问。
 type PaymentCallbackService struct {
 	db *gorm.DB
@@ -94,6 +96,12 @@ func (s *PaymentCallbackService) ResolvePaymentCallbackChannels(orderNo, idOrCod
 	providerCode = normalizeShopPaymentProvider(providerCode)
 	if route == "" || providerCode == "" {
 		return nil, gorm.ErrRecordNotFound
+	}
+	// Normalize a public channel code to its persisted channel ID before
+	// looking up immutable order snapshots. Snapshots store the ID, while
+	// callback routes may legally use either form.
+	if active, err := s.resolveActivePaymentChannel(route); err == nil && active != nil {
+		route = active.ID
 	}
 
 	if orderNo = strings.TrimSpace(orderNo); orderNo != "" {
@@ -277,7 +285,7 @@ func shopPaymentCallbackChannelFromSnapshot(order *models.Order, providerCode, r
 		normalizeShopPaymentProvider(order.PaymentProvider) != providerCode {
 		return nil, ErrShopPaymentEvidenceInvalid
 	}
-	if route != snapshot.ID {
+	if route != snapshot.ID && route != snapshot.Code {
 		return nil, ErrShopPaymentEvidenceInvalid
 	}
 	return &models.PaymentChannel{
@@ -338,6 +346,9 @@ func paymentTimeValue(value *time.Time) time.Time {
 
 // HandlePaymentSuccess 处理支付成功通知。
 func (s *PaymentCallbackService) HandlePaymentSuccess(notification *payment.PaymentNotification) error {
+	if notification == nil {
+		return ErrShopPaymentEvidenceInvalid
+	}
 	order, err := s.findPaymentOrder(notification.OrderNo)
 	if err != nil {
 		return err
@@ -395,15 +406,20 @@ func paymentCallbackPaidAt(notification *payment.PaymentNotification) *time.Time
 	return &now
 }
 
-func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.Order, notification *payment.PaymentNotification, paidAt *time.Time, autoDeliver bool) (bool, error) {
+func (s *PaymentCallbackService) executePaymentSuccessTransaction(order *models.Order, notification *payment.PaymentNotification, paidAt *time.Time, autoDeliver bool) (processed bool, err error) {
 	tx := s.db.Begin()
+	if tx.Error != nil {
+		return false, tx.Error
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			processed = false
+			err = fmt.Errorf("payment success transaction panicked: %v", r)
 		}
 	}()
 
-	processed, err := s.processPaymentSuccessTransaction(tx, order, notification, order.Status, paidAt, autoDeliver)
+	processed, err = s.processPaymentSuccessTransaction(tx, order, notification, order.Status, paidAt, autoDeliver)
 	if err != nil {
 		tx.Rollback()
 		if errors.Is(err, ErrPaymentLimitReservationUnavailable) && order.Source == "shop" {
@@ -567,7 +583,7 @@ func (s *PaymentCallbackService) paymentTradeNumberAvailable(order *models.Order
 	if existingCount > 0 {
 		logPaymentCallbackWarn("payment trade number already used: order=%s, trade_no=%s",
 			order.OrderNo, notification.TradeNo)
-		return false, nil
+		return false, ErrPaymentTradeNumberConflict
 	}
 	return true, nil
 }

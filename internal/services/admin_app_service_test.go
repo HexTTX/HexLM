@@ -781,6 +781,31 @@ func TestAdminAppServiceResetAppSecretRotatesAndAudits(t *testing.T) {
 	require.Empty(t, stored.SecretKey)
 }
 
+func TestAdminAppServiceResetAppSecretRollsBackWhenAuditWriteFails(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	service := NewAdminAppService(db)
+	app := &models.App{AppID: "app-reset-secret-audit-failure", UserID: "owner-reset-secret-audit-failure", Name: "Reset Secret Audit Failure", Status: "active", LifecycleState: "active", EncryptionMode: "lightweight"}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+	originalSecret := app.SecretKeyEncrypted
+	callbackName := "test_fail_reset_secret_audit"
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "OperationLog" {
+			tx.AddError(errors.New("forced audit write failure"))
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Create().Remove(callbackName) })
+
+	_, err := service.ResetAppSecret(ResetAppSecretRequest{AppID: app.AppID, UserID: app.UserID, Type: "lightweight", Reason: "audit failure"})
+	require.ErrorContains(t, err, "forced audit write failure")
+
+	var stored models.App
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).First(&stored, "app_id = ?", app.AppID).Error)
+	require.Equal(t, originalSecret, stored.SecretKeyEncrypted)
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("app_id = ? AND action = ?", app.AppID, "regenerate_secrets").Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
 func TestAdminAppServiceResetAppSecretRejectsUnsupportedType(t *testing.T) {
 	db := setupAdminAppServiceTestDB(t)
 	service := NewAdminAppService(db)
