@@ -60,6 +60,25 @@ func TestAgentAuditServiceListRecordsFiltersAndPaginates(t *testing.T) {
 	require.Equal(t, "record-new", result.Items[0].RecordID)
 }
 
+func TestAgentAuditServiceListRecordsIncludesFractionalEndOfDayAndExcludesNextDay(t *testing.T) {
+	db := setupAgentAuditServiceTestDB(t)
+	service := NewAgentAuditService(db)
+	end := time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC)
+	inside := end.Add(-1)
+	outside := end
+	for _, record := range []models.AgentAuditRecord{
+		{RecordID: "record-fractional-end", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", CardID: "card-1", FetchTime: inside},
+		{RecordID: "record-next-day", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", CardID: "card-2", FetchTime: outside},
+	} {
+		createAgentAuditRecord(t, db, record)
+	}
+	start := end.Add(-24 * time.Hour)
+	result, err := service.ListRecords("owner-1", AgentAuditFilters{StartDate: &start, EndDate: &end}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "record-fractional-end", result.Items[0].RecordID)
+}
+
 func TestAgentAuditServiceGetStats(t *testing.T) {
 	db := setupAgentAuditServiceTestDB(t)
 	service := NewAgentAuditService(db)

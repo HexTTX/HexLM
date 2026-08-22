@@ -277,7 +277,7 @@ func applyAgentPortalSalesFilters(query *gorm.DB, filters AgentPortalSalesFilter
 		query = query.Where("created_at >= ?", *filters.StartDate)
 	}
 	if filters.EndDate != nil {
-		query = query.Where("created_at <= ?", filters.EndDate.Add(24*time.Hour))
+		query = query.Where("created_at < ?", filters.EndDate.AddDate(0, 0, 1))
 	}
 	return query
 }

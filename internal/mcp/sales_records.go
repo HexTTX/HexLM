@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -125,6 +126,9 @@ func parseSalesRecordsArguments(request *mcpgo.CallToolRequest) (salesRecordsArg
 	if !ok {
 		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
 	}
+	if arguments.StartDate != nil && arguments.EndDate != nil && arguments.StartDate.After(*arguments.EndDate) {
+		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
+	}
 	return arguments, nil
 }
 
@@ -139,9 +143,10 @@ func parseOptionalMCPDate(value string) (*time.Time, bool) {
 	if value == "" {
 		return nil, true
 	}
-	parsed, err := time.Parse("2006-01-02", value)
+	parsed, err := time.ParseInLocation("2006-01-02", value, biztime.GetBizLocation())
 	if err != nil {
 		return nil, false
 	}
+	parsed = parsed.UTC()
 	return &parsed, true
 }

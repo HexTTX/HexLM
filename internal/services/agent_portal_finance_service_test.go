@@ -71,11 +71,13 @@ func TestAgentPortalFinanceServiceListSalesRecordsFiltersAndPaginates(t *testing
 	day1 := time.Date(2026, 5, 10, 9, 0, 0, 0, time.UTC)
 	day2 := time.Date(2026, 5, 11, 9, 0, 0, 0, time.UTC)
 	day3 := time.Date(2026, 5, 12, 9, 0, 0, 0, time.UTC)
+	day3Midnight := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 	orders := []models.SupplyOrder{
 		{OrderNo: "SUP-ALPHA-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: day1},
 		{OrderNo: "SUP-ALPHA-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "高级套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 120, CreatedAt: day2},
 		{OrderNo: "SUP-BETA-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 80, CreatedAt: day3},
 		{OrderNo: "SUP-ALPHA-3", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "基础套餐", Status: models.SupplyOrderStatusPending, TotalPrice: 90, CreatedAt: day3},
+		{OrderNo: "SUP-BOUNDARY", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "边界套餐", Status: models.SupplyOrderStatusCompleted, TotalPrice: 90, CreatedAt: day3Midnight},
 	}
 	for _, order := range orders {
 		createAgentPortalSupplyOrder(t, db, order)
@@ -104,6 +106,12 @@ func TestAgentPortalFinanceServiceListSalesRecordsFiltersAndPaginates(t *testing
 	require.Equal(t, int64(2), result.Total)
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "SUP-ALPHA-1", result.Items[0].OrderNo)
+
+	result, err = service.ListSalesRecords("owner-1", "agent-1", []string{"app-1"}, AgentPortalSalesFilters{
+		EndDate: &end,
+	}, 1, 10)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.Total)
 }
 
 func TestAgentPortalFinanceServiceGetTotalExpense(t *testing.T) {

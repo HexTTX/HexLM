@@ -272,7 +272,7 @@ func (s *AgentAuditService) applyFilters(query *gorm.DB, filters AgentAuditFilte
 		query = query.Where("fetch_time >= ?", *filters.StartDate)
 	}
 	if filters.EndDate != nil {
-		query = query.Where("fetch_time <= ?", *filters.EndDate)
+		query = query.Where("fetch_time < ?", *filters.EndDate)
 	}
 	return query
 }

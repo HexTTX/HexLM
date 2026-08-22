@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
@@ -772,13 +773,13 @@ func normalizeLogPage(page, pageSize int) (int, int) {
 
 func applyLogDateRange(query *gorm.DB, startDate, endDate string) *gorm.DB {
 	if startDate != "" {
-		if t, err := time.Parse("2006-01-02", startDate); err == nil {
-			query = query.Where("created_at >= ?", t)
+		if t, err := time.ParseInLocation("2006-01-02", startDate, biztime.GetBizLocation()); err == nil {
+			query = query.Where("created_at >= ?", t.UTC())
 		}
 	}
 	if endDate != "" {
-		if t, err := time.Parse("2006-01-02", endDate); err == nil {
-			query = query.Where("created_at <= ?", t.Add(24*time.Hour))
+		if t, err := time.ParseInLocation("2006-01-02", endDate, biztime.GetBizLocation()); err == nil {
+			query = query.Where("created_at < ?", t.AddDate(0, 0, 1).UTC())
 		}
 	}
 	return query

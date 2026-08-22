@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -189,6 +190,13 @@ func parseAuditRecordsArguments(request *mcpgo.CallToolRequest) (auditRecordsArg
 		!isMCPDate(arguments.StartDate) || !isMCPDate(arguments.EndDate) {
 		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
 	}
+	if arguments.StartDate != "" && arguments.EndDate != "" {
+		start, _ := time.ParseInLocation("2006-01-02", arguments.StartDate, biztime.GetBizLocation())
+		end, _ := time.ParseInLocation("2006-01-02", arguments.EndDate, biztime.GetBizLocation())
+		if start.After(end) {
+			return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
+		}
+	}
 	return arguments, nil
 }
 
@@ -204,12 +212,13 @@ func isMCPAuditRecordStatus(status string) bool {
 func mcpAuditRecordDateRange(arguments auditRecordsArguments) (*time.Time, *time.Time) {
 	var startDate, endDate *time.Time
 	if arguments.StartDate != "" {
-		parsed, _ := time.Parse("2006-01-02", arguments.StartDate)
+		parsed, _ := time.ParseInLocation("2006-01-02", arguments.StartDate, biztime.GetBizLocation())
+		parsed = parsed.UTC()
 		startDate = &parsed
 	}
 	if arguments.EndDate != "" {
-		parsed, _ := time.Parse("2006-01-02", arguments.EndDate)
-		parsed = parsed.Add(24*time.Hour - time.Second)
+		parsed, _ := time.ParseInLocation("2006-01-02", arguments.EndDate, biztime.GetBizLocation())
+		parsed = parsed.AddDate(0, 0, 1).UTC()
 		endDate = &parsed
 	}
 	return startDate, endDate

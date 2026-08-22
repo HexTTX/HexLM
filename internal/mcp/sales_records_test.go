@@ -92,6 +92,7 @@ func TestSalesRecordsHandlerRejectsInvalidArgumentsAndAdminRoleBeforeQuerying(t 
 		`{"unexpected":true}`,
 		`{"status":"invalid"}`,
 		`{"start_date":"2026-08-40"}`,
+		`{"start_date":"2026-08-22","end_date":"2026-08-21"}`,
 		`{"page":0}`,
 		`{"keyword":42}`,
 	} {
