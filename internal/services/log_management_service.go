@@ -14,7 +14,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-var ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
+var (
+	ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
+	ErrLogManagementUnbindStateConflict = errors.New("unbind log state conflict")
+)
 
 type LogDateFilters struct {
 	StartDate string
@@ -540,25 +543,47 @@ func (s *LogManagementService) GetUnbindLogForUser(id, userID string) (*models.U
 
 func (s *LogManagementService) ApproveUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(item).Updates(map[string]interface{}{
-			"status":       models.UnbindLogStatusApproved,
-			"processed_at": now,
-			"processed_by": adminName,
-		}).Error; err != nil {
-			return err
+		result := tx.Model(&models.UnbindLog{}).
+			Where("unbind_log_id = ? AND status = ?", item.UnbindLogID, models.UnbindLogStatusPending).
+			Updates(map[string]interface{}{
+				"status":       models.UnbindLogStatusApproved,
+				"processed_at": now,
+				"processed_by": adminName,
+			})
+		if result.Error != nil {
+			return result.Error
 		}
-		return tx.Model(&models.LicenseUser{}).
+		if result.RowsAffected != 1 {
+			return ErrLogManagementUnbindStateConflict
+		}
+		licenseUpdate := tx.Model(&models.LicenseUser{}).
 			Where("user_id = ? AND app_id = ?", item.LicenseUserID, item.AppID).
-			Update("device_id", "").Error
+			Update("device_id", "")
+		if licenseUpdate.Error != nil {
+			return licenseUpdate.Error
+		}
+		if licenseUpdate.RowsAffected != 1 {
+			return ErrLogManagementLicenseUserNotFound
+		}
+		return nil
 	})
 }
 
 func (s *LogManagementService) RejectUnbindLog(item *models.UnbindLog, adminName string, now time.Time) error {
-	return s.db.Model(item).Updates(map[string]interface{}{
-		"status":       models.UnbindLogStatusRejected,
-		"processed_at": now,
-		"processed_by": adminName,
-	}).Error
+	result := s.db.Model(&models.UnbindLog{}).
+		Where("unbind_log_id = ? AND status = ?", item.UnbindLogID, models.UnbindLogStatusPending).
+		Updates(map[string]interface{}{
+			"status":       models.UnbindLogStatusRejected,
+			"processed_at": now,
+			"processed_by": adminName,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrLogManagementUnbindStateConflict
+	}
+	return nil
 }
 
 func (s *LogManagementService) ListCompensationRecords(userID string, filters CompensationFilters, page, pageSize int) (*CompensationListResult, error) {

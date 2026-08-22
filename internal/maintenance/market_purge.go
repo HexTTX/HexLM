@@ -24,7 +24,7 @@ func PurgeSoftDeletedMarketRecords(db *gorm.DB) (MarketPurgeSummary, error) {
 		if err := purgeSoftDeletedModel(tx, &models.PaymentChannel{}, &summary.PaymentChannels); err != nil {
 			return err
 		}
-		if err := purgeSoftDeletedModel(tx, &models.Promotion{}, &summary.Promotions); err != nil {
+		if err := purgeSoftDeletedPromotions(tx, &summary.Promotions); err != nil {
 			return err
 		}
 		return nil
@@ -34,6 +34,21 @@ func PurgeSoftDeletedMarketRecords(db *gorm.DB) (MarketPurgeSummary, error) {
 	}
 
 	return summary, nil
+}
+
+// Promotions with usage records remain tombstones so the durable usage ledger
+// never points at a physically removed promotion.
+func purgeSoftDeletedPromotions(tx *gorm.DB, count *int64) error {
+	query := tx.Unscoped().Where("promotions.deleted_at IS NOT NULL")
+	if tx.Migrator().HasTable(&models.PromotionUsage{}) {
+		query = query.Where("NOT EXISTS (SELECT 1 FROM promotion_usages WHERE promotion_usages.promotion_id = promotions.channel_id)")
+	}
+	result := query.Delete(&models.Promotion{})
+	if result.Error != nil {
+		return result.Error
+	}
+	*count = result.RowsAffected
+	return nil
 }
 
 func purgeSoftDeletedModel(tx *gorm.DB, model interface{}, count *int64) error {

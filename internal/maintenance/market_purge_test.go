@@ -15,8 +15,29 @@ func setupMarketPurgeTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Product{}, &models.PaymentChannel{}, &models.Promotion{}))
+	require.NoError(t, db.AutoMigrate(&models.Product{}, &models.PaymentChannel{}, &models.Promotion{}, &models.PromotionUsage{}))
 	return db
+}
+
+func TestPurgeSoftDeletedMarketRecordsKeepsPromotionsReferencedByUsageLedger(t *testing.T) {
+	db := setupMarketPurgeTestDB(t)
+	promotion := models.Promotion{ChannelID: "promo-referenced", UserID: "owner-1", AppID: "app-1", Name: "Referenced Promotion", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusEnded}
+	require.NoError(t, db.Create(&promotion).Error)
+	require.NoError(t, db.Create(&models.PromotionUsage{
+		UsageID: "usage-referenced", PromotionID: promotion.ChannelID, AppID: promotion.AppID,
+		OrderID: "order-referenced", Status: models.PromotionUsageStatusConsumed,
+	}).Error)
+	require.NoError(t, db.Delete(&promotion).Error)
+
+	summary, err := PurgeSoftDeletedMarketRecords(db)
+	require.NoError(t, err)
+	require.Zero(t, summary.Promotions)
+
+	var stored models.Promotion
+	require.NoError(t, db.Unscoped().Where("channel_id = ?", promotion.ChannelID).First(&stored).Error)
+	require.True(t, stored.DeletedAt.Valid)
+	var usage models.PromotionUsage
+	require.NoError(t, db.Where("usage_id = ?", "usage-referenced").First(&usage).Error)
 }
 
 func TestPurgeSoftDeletedMarketRecordsRemovesOnlySoftDeletedRows(t *testing.T) {

@@ -408,6 +408,24 @@ func TestLogManagementServiceUnbindLogsListStatsApproveAndReject(t *testing.T) {
 	require.NoError(t, service.RejectUnbindLog(rejectItem, adminName, now))
 	require.NoError(t, db.Where("unbind_log_id = ?", "unbind-reject").First(rejectItem).Error)
 	require.Equal(t, models.UnbindLogStatusRejected, rejectItem.Status)
+	require.ErrorIs(t, service.ApproveUnbindLog(approveItem, adminName, now.Add(time.Minute)), ErrLogManagementUnbindStateConflict)
+	require.ErrorIs(t, service.RejectUnbindLog(rejectItem, adminName, now.Add(time.Minute)), ErrLogManagementUnbindStateConflict)
+}
+
+func TestLogManagementServiceApproveUnbindRollsBackWhenLicenseUserIsMissing(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	item := &models.UnbindLog{
+		UnbindLogID: "unbind-missing-user", UserID: "owner", AppID: "app-1", LicenseUserID: "missing",
+		Status: models.UnbindLogStatusPending,
+	}
+	require.NoError(t, db.Create(item).Error)
+
+	require.ErrorIs(t, service.ApproveUnbindLog(item, "Admin", now), ErrLogManagementLicenseUserNotFound)
+	var stored models.UnbindLog
+	require.NoError(t, db.Where("unbind_log_id = ?", item.UnbindLogID).First(&stored).Error)
+	require.Equal(t, models.UnbindLogStatusPending, stored.Status)
 }
 
 func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *testing.T) {

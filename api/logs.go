@@ -307,7 +307,18 @@ func ApproveUnbindLog(c *gin.Context) {
 	adminName, _ := logService.FindAdminName(userID)
 
 	now := time.Now()
-	_ = logService.ApproveUnbindLog(item, adminName, now)
+	if err := logService.ApproveUnbindLog(item, adminName, now); err != nil {
+		if errors.Is(err, services.ErrLogManagementUnbindStateConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "该申请已被其他请求处理，请刷新后重试"})
+			return
+		}
+		if errors.Is(err, services.ErrLogManagementLicenseUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "授权用户不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "批准换机申请失败"})
+		return
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
@@ -340,7 +351,14 @@ func RejectUnbindLog(c *gin.Context) {
 	adminName, _ := logService.FindAdminName(userID)
 
 	now := time.Now()
-	_ = logService.RejectUnbindLog(item, adminName, now)
+	if err := logService.RejectUnbindLog(item, adminName, now); err != nil {
+		if errors.Is(err, services.ErrLogManagementUnbindStateConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "该申请已被其他请求处理，请刷新后重试"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "拒绝换机申请失败"})
+		return
+	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		AppID:    item.AppID,
