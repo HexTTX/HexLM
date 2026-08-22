@@ -29,6 +29,25 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+func TestClientAuthFindOrCreateUserForCardPropagatesLookupErrors(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	card := &models.Card{AppID: "app-lookup-error", Code: "LOOKUPERROR", Type: models.ProductTypeTime}
+	lookupErr := errors.New("license user lookup unavailable")
+	callbackName := "test:client-auth-find-user-error"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.LicenseUser{}).TableName() {
+			tx.AddError(lookupErr)
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
+
+	user, created, err := service.findOrCreateUserForCard(card, "device")
+	require.ErrorIs(t, err, lookupErr)
+	require.Nil(t, user)
+	require.False(t, created)
+}
+
 func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 

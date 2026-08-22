@@ -24,6 +24,7 @@ var (
 
 type manualFulfillOrderArguments struct {
 	OrderID     string
+	Confirm     bool
 	Reason      string
 	AdminRemark string
 }
@@ -178,9 +179,11 @@ func parseManualFulfillOrderArguments(request *mcpgo.CallToolRequest) (manualFul
 		return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
 	}
 	var arguments manualFulfillOrderArguments
+	confirmRaw, confirmOK := raw["confirm"]
 	if !decodeRequiredMCPString(raw, "order_id", &arguments.OrderID) ||
 		!decodeRequiredMCPString(raw, "reason", &arguments.Reason) ||
-		!decodeMCPOptionalString(raw, "admin_remark", &arguments.AdminRemark) {
+		!decodeMCPOptionalString(raw, "admin_remark", &arguments.AdminRemark) ||
+		!confirmOK || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &arguments.Confirm) != nil || !arguments.Confirm {
 		return manualFulfillOrderArguments{}, ErrToolManualFulfillOrderInvalidArguments
 	}
 	arguments.OrderID = strings.TrimSpace(arguments.OrderID)

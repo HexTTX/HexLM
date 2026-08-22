@@ -151,6 +151,25 @@ func TestCardServiceMarkCardBound(t *testing.T) {
 	require.NotNil(t, boundAt)
 }
 
+func TestCardServiceRejectsExpiredCardClaims(t *testing.T) {
+	db := setupCardServiceTestDB(t)
+	service := NewCardService(db)
+	expiredAt := time.Now().Add(-time.Minute)
+	card := models.Card{CardID: "card-expired-claim", AppID: "app-expired-claim", Code: "EXPIREDCLAIM", Type: "month", UsageType: models.CardUsageLogin, Status: models.CardStatusUnused, ExpiresAt: &expiredAt, TimeValue: 10}
+	user := models.LicenseUser{UserID: "user-expired-claim", AppID: card.AppID, Username: "expired-claim", Status: models.UserStatusActive}
+	require.NoError(t, db.Create(&card).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.ErrorIs(t, service.MarkCardBound(&card, user.UserID), ErrRechargeCardAlreadyUsed)
+	require.ErrorIs(t, service.RechargeCardToUser(&user, &card), ErrRechargeCardAlreadyUsed)
+
+	var stored models.Card
+	require.NoError(t, db.First(&stored, "card_id = ?", card.CardID).Error)
+	require.Equal(t, models.CardStatusUnused, stored.Status)
+	var storedUser models.LicenseUser
+	require.NoError(t, db.First(&storedUser, "user_id = ?", user.UserID).Error)
+	require.Zero(t, storedUser.BalanceTime)
+}
+
 func TestCardServiceRechargeCardToUser(t *testing.T) {
 	db := setupCardServiceTestDB(t)
 	service := NewCardService(db)

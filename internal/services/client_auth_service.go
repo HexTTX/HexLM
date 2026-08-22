@@ -1837,7 +1837,7 @@ func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID 
 		return nil, false, err
 	}
 	err = s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
-	if err != nil {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		userID, err := kit.GenerateUserID()
 		if err != nil {
 			return nil, false, err
@@ -1854,6 +1854,9 @@ func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID 
 			DeviceID:          deviceID,
 		}
 		return &user, true, nil
+	}
+	if err != nil {
+		return nil, false, err
 	}
 
 	return &user, false, nil

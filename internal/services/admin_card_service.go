@@ -400,7 +400,7 @@ func (s *AdminCardService) ExpireCards(cardIDs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusExpired).Error; err != nil {
+	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND status IN ?", cardIDs, []string{models.CardStatusUnused, models.CardStatusExpired}).Update("status", models.CardStatusExpired).Error; err != nil {
 		return err
 	}
 	invalidateClientQueryCardCaches(cards)

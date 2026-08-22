@@ -314,12 +314,22 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 	}
 
 	now := time.Now()
+	var deliveredOrder models.Order
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if order.UserID != "" {
-			if err := s.rechargeUserFromOrderTx(tx, order, rechargeRemark); err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&deliveredOrder).Error; err != nil {
+			return err
+		}
+		if isManagedShopOrder(&deliveredOrder) {
+			return ErrShopOrderFulfillmentRequired
+		}
+		if canDeliver, msg := s.CanDeliver(&deliveredOrder); !canDeliver {
+			return fmt.Errorf("%s", msg)
+		}
+		if deliveredOrder.UserID != "" {
+			if err := s.rechargeUserFromOrderTx(tx, &deliveredOrder, rechargeRemark); err != nil {
 				kit.Logger.Error("订单发货：用户充值失败",
-					zap.String("order_no", order.OrderID),
-					zap.String("user_id", order.UserID),
+					zap.String("order_no", deliveredOrder.OrderID),
+					zap.String("user_id", deliveredOrder.UserID),
 					zap.Error(err))
 				return err
 			}
@@ -334,7 +344,7 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 		}
 
 		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).
+			Where("order_id = ? AND status = ?", deliveredOrder.OrderID, models.OrderStatusPaid).
 			Updates(updates)
 		if result.Error != nil {
 			return result.Error
@@ -350,6 +360,7 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 			zap.Error(err))
 		return err
 	}
+	*order = deliveredOrder
 
 	// 清除订单统计缓存
 	s.ClearOrderStatsCache(order.AppID)

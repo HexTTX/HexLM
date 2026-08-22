@@ -35,6 +35,20 @@ func TestManualFulfillOrderHandlerRequiresConfirmationBeforeLookup(t *testing.T)
 	require.Equal(t, ErrToolConfirmationRequired.Error(), toolErrorText(t, result))
 }
 
+func TestManualFulfillOrderParserValidatesConfirmation(t *testing.T) {
+	for _, raw := range []string{
+		`{"order_id":"order-1","reason":"manual review"}`,
+		`{"order_id":"order-1","confirm":false,"reason":"manual review"}`,
+		`{"order_id":"order-1","confirm":"true","reason":"manual review"}`,
+	} {
+		_, err := parseManualFulfillOrderArguments(toolCallRequest(raw))
+		require.ErrorIs(t, err, ErrToolManualFulfillOrderInvalidArguments)
+	}
+	arguments, err := parseManualFulfillOrderArguments(toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"manual review"}`))
+	require.NoError(t, err)
+	require.True(t, arguments.Confirm)
+}
+
 func TestManualFulfillOrderHandlerUsesLegacyServiceAndReturnsSafeSummary(t *testing.T) {
 	originalLookup := mcpManualFulfillOrderLookup
 	originalOwnsApp := mcpManualFulfillOrderOwnsApp

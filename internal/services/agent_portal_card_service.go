@@ -59,25 +59,24 @@ func (s *AgentPortalCardService) DeleteCardWithAudit(ctx context.Context, agentI
 
 func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID string, audit *AgentPortalCardDeleteAudit) (*models.Card, error) {
 	db := s.db.WithContext(ctx)
-	card, err := s.getOwnedCard(db, agentID, cardID, "")
-	if err != nil {
-		return nil, err
-	}
-	if isAgentPortalCardImmutable(card.Status) {
-		return nil, ErrAgentPortalCardImmutable
-	}
+	var card *models.Card
 
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, card.AppID)
+		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
 		if err != nil {
 			return err
 		}
 		if isAgentPortalCardImmutable(lockedCard.Status) {
 			return ErrAgentPortalCardImmutable
 		}
-		if err := tx.Where(agentPortalCardIDCondition+" AND app_id = ?", cardID, card.AppID).Delete(&models.Card{}).Error; err != nil {
-			return err
+		result := tx.Where(agentPortalCardIDCondition+" AND app_id = ? AND status NOT IN ?", cardID, lockedCard.AppID, []string{models.CardStatusBound, models.CardStatusRecharged}).Delete(&models.Card{})
+		if result.Error != nil {
+			return result.Error
 		}
+		if result.RowsAffected != 1 {
+			return ErrAgentPortalCardImmutable
+		}
+		card = lockedCard
 		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
 			return err
 		}
@@ -110,20 +109,32 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 // UpdateCardStatus 更新代理卡密状态。
 func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, cardID, status string) (*models.Card, error) {
 	db := s.db.WithContext(ctx)
-	card, err := s.getOwnedCard(db, agentID, cardID, "")
-	if err != nil {
-		return nil, err
-	}
-	if isAgentPortalCardImmutable(card.Status) {
-		return nil, ErrAgentPortalCardImmutable
-	}
-
-	if err := db.Model(card).Update("status", status).Error; err != nil {
+	var card models.Card
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
+		if err != nil {
+			return err
+		}
+		if isAgentPortalCardImmutable(lockedCard.Status) {
+			return ErrAgentPortalCardImmutable
+		}
+		result := tx.Model(&models.Card{}).
+			Where(agentPortalCardIDCondition+" AND app_id = ? AND status NOT IN ?", cardID, lockedCard.AppID, []string{models.CardStatusBound, models.CardStatusRecharged}).
+			Update("status", status)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrAgentPortalCardImmutable
+		}
+		card = *lockedCard
+		card.Status = status
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	invalidateClientQueryCardCache(card.AppID, card.Code)
-	card.Status = status
-	return card, nil
+	return &card, nil
 }
 
 // GetCard reads an agent-owned card inside one already-authorized app scope.
@@ -133,7 +144,7 @@ func (s *AgentPortalCardService) GetCard(agentID, appID, cardID string) (*models
 
 func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID, appID string) (*models.Card, error) {
 	var card models.Card
-	query := db.Where(agentPortalCardIDCondition, cardID)
+	query := db.Model(&models.Card{}).Where(agentPortalCardIDCondition, cardID)
 	if appID != "" {
 		query = query.Where("app_id = ?", appID)
 	}
@@ -152,7 +163,7 @@ func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID, appI
 	}
 
 	var auditRecord models.AgentAuditRecord
-	if err := db.Where("card_id = ? AND agent_id = ?", cardID, agentID).First(&auditRecord).Error; err != nil {
+	if err := db.Session(&gorm.Session{NewDB: true}).Model(&models.AgentAuditRecord{}).Where("card_id = ? AND agent_id = ?", cardID, agentID).First(&auditRecord).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalCardForbidden
 		}

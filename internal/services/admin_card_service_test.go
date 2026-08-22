@@ -249,6 +249,10 @@ func TestAdminCardServiceBatchStatusOperations(t *testing.T) {
 	exists, err := kit.GlobalCache.Exists(context.Background(), "card:app-1:UNUSED")
 	require.NoError(t, err)
 	require.False(t, exists)
+	require.NoError(t, service.ExpireCards([]string{"card-used"}))
+	card, err = service.GetCardByID("card-used")
+	require.NoError(t, err)
+	require.Equal(t, models.CardStatusBound, card.Status)
 
 	require.NoError(t, service.DisableCards([]string{"card-used"}))
 	card, err = service.GetCardByID("card-used")

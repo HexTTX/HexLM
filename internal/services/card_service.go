@@ -127,7 +127,7 @@ func (s *CardService) ValidateCardForLogin(appID, code string) *ValidateCardResu
 func (s *CardService) MarkCardBound(card *models.Card, userID string) error {
 	now := time.Now()
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
+		result := tx.Model(&models.Card{}).Where("card_id = ? AND status = ? AND (expires_at IS NULL OR expires_at >= ?)", card.CardID, models.CardStatusUnused, now).Updates(map[string]interface{}{
 			"status": models.CardStatusBound, "used_by": userID, "bound_at": &now, "used_at": &now, "updated_at": now,
 		})
 		if result.Error != nil {
@@ -188,7 +188,7 @@ func applyCardRechargeEntitlements(tx *gorm.DB, user *models.LicenseUser, card *
 }
 
 func claimRechargeCard(tx *gorm.DB, card *models.Card, userID string, now time.Time) error {
-	claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ?", card.CardID, models.CardStatusUnused).Updates(map[string]interface{}{
+	claim := tx.Model(&models.Card{}).Where("card_id = ? AND status = ? AND (expires_at IS NULL OR expires_at >= ?)", card.CardID, models.CardStatusUnused, now).Updates(map[string]interface{}{
 		"status":     models.CardStatusRecharged,
 		"used_by":    userID,
 		"used_at":    &now,
@@ -230,7 +230,7 @@ func (s *CardService) CheckCardStatus() int {
 		}
 
 		updateResult := s.db.Model(&models.Card{}).
-			Where("card_id IN ?", cardIDs).
+			Where("card_id IN ? AND status = ? AND expires_at IS NOT NULL AND expires_at < ?", cardIDs, models.CardStatusUnused, now).
 			Update("status", models.CardStatusExpired)
 
 		if updateResult.Error != nil {
@@ -282,7 +282,7 @@ func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string
 	// 查找现有用户
 	err = s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
 
-	if err != nil {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		userID, err := kit.GenerateUserID()
 		if err != nil {
 			return nil, false, err
@@ -303,6 +303,9 @@ func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string
 			return nil, false, err
 		}
 		return &user, true, nil
+	}
+	if err != nil {
+		return nil, false, err
 	}
 
 	// 老用户：返回用户信息
