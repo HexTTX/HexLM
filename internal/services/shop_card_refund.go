@@ -548,7 +548,14 @@ func persistShopRefundFailureState(tx *gorm.DB, refund *models.Refund, updates m
 		updates["claimed_at"] = nil
 		updates["claim_expires_at"] = nil
 	}
-	return query.Updates(updates).Error
+	result := query.Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrOrderStatusChanged
+	}
+	return nil
 }
 
 func (s *ShopCardRefundService) success(refund *models.Refund, response *payment.RefundResponse, operatorID, operatorType, source string) error {

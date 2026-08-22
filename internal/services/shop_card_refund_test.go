@@ -304,6 +304,32 @@ func TestShopCardRefundFailureSchedulesRetryAndReleasesClaim(t *testing.T) {
 	require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
 }
 
+func TestShopCardRefundFailureReportsClaimConflict(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	_, order := seedShopRefundLifecycleOrder(t, db, "refund-failure-conflict-app", "active")
+	service := NewRefundRetryService(db)
+	refund, err := service.RequestRefund(order.OrderID, 10, "provider unavailable", "admin")
+	require.NoError(t, err)
+
+	claimExpiresAt := time.Now().UTC().Add(time.Minute)
+	require.NoError(t, db.Model(&models.Refund{}).Where("refund_id = ?", refund.RefundID).Updates(map[string]interface{}{
+		"status": models.RefundStatusProcessing, "retry_count": 1, "claim_token": "replacement-claim", "claim_expires_at": claimExpiresAt,
+	}).Error)
+
+	current := &models.Refund{RefundID: refund.RefundID, ClaimToken: "original-claim"}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		return persistShopRefundFailureState(tx, current, map[string]interface{}{
+			"status": models.RefundStatusFailed, "last_error": "provider unavailable",
+		})
+	})
+	require.ErrorIs(t, err, ErrOrderStatusChanged)
+
+	var storedRefund models.Refund
+	require.NoError(t, db.First(&storedRefund, "refund_id = ?", refund.RefundID).Error)
+	require.Equal(t, models.RefundStatusProcessing, storedRefund.Status)
+	require.Equal(t, "replacement-claim", storedRefund.ClaimToken)
+}
+
 func TestShopCardRefundFailureExhaustionCreatesManualReviewState(t *testing.T) {
 	db := setupShopCardRefundTestDB(t)
 	app, order := seedShopRefundLifecycleOrder(t, db, "refund-failure-exhausted-app", "active")
