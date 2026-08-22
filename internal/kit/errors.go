@@ -342,6 +342,8 @@ func ErrorCodeToHTTPStatus(code ErrorCode) int {
 	// 成功
 	case code == CodeSuccess:
 		return http.StatusOK
+	case code == CodeRequestTooLarge:
+		return http.StatusRequestEntityTooLarge
 
 	// 400 Bad Request - 参数/格式错误
 	case code == CodeParamError || code == CodeSignFailed || code == CodeNonceUsed || code == CodeTimestampExpired:
