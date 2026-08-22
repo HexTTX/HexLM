@@ -1,6 +1,7 @@
 package services
 
 import (
+	"math"
 	"os"
 	"sync"
 	"testing"
@@ -95,6 +96,32 @@ func TestDefaultSQLiteCapacityThresholdsMatchLightModeGuardrails(t *testing.T) {
 	require.Equal(t, int64(800), thresholds.OnlineSessionsWarning)
 	require.Equal(t, int64(500), thresholds.DueSettlementsWarning)
 	require.Equal(t, float64(80), thresholds.MemoryCacheUsageWarningPercentage)
+}
+
+func TestNormalizeSQLiteCapacityThresholdsReplacesInvalidMemoryCachePercentages(t *testing.T) {
+	defaults := DefaultSQLiteCapacityThresholds()
+	tests := []struct {
+		name      string
+		threshold float64
+		want      float64
+	}{
+		{name: "NaN", threshold: math.NaN(), want: defaults.MemoryCacheUsageWarningPercentage},
+		{name: "positive infinity", threshold: math.Inf(1), want: defaults.MemoryCacheUsageWarningPercentage},
+		{name: "negative infinity", threshold: math.Inf(-1), want: defaults.MemoryCacheUsageWarningPercentage},
+		{name: "zero", threshold: 0, want: defaults.MemoryCacheUsageWarningPercentage},
+		{name: "negative", threshold: -1, want: defaults.MemoryCacheUsageWarningPercentage},
+		{name: "valid finite", threshold: 85.5, want: 85.5},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			thresholds := normalizeSQLiteCapacityThresholds(SQLiteCapacityThresholds{
+				MemoryCacheUsageWarningPercentage: test.threshold,
+			})
+
+			require.Equal(t, test.want, thresholds.MemoryCacheUsageWarningPercentage)
+		})
+	}
 }
 
 func TestSQLiteCapacityGuardrailDocsDescribeThresholds(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -256,7 +257,9 @@ func normalizeSQLiteCapacityThresholds(thresholds SQLiteCapacityThresholds) SQLi
 	if thresholds.DueSettlementsWarning <= 0 {
 		thresholds.DueSettlementsWarning = defaults.DueSettlementsWarning
 	}
-	if thresholds.MemoryCacheUsageWarningPercentage <= 0 {
+	if thresholds.MemoryCacheUsageWarningPercentage <= 0 ||
+		math.IsNaN(thresholds.MemoryCacheUsageWarningPercentage) ||
+		math.IsInf(thresholds.MemoryCacheUsageWarningPercentage, 0) {
 		thresholds.MemoryCacheUsageWarningPercentage = defaults.MemoryCacheUsageWarningPercentage
 	}
 	return thresholds
