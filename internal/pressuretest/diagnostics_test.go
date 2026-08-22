@@ -37,7 +37,10 @@ func TestDiagnosticsServerUsesLoopbackAndRequiresItsDedicatedToken(t *testing.T)
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	require.Equal(t, diagnosticsReadTimeout, server.server.ReadTimeout)
 	require.Equal(t, diagnosticsReadHeaderTimeout, server.server.ReadHeaderTimeout)
+	require.Equal(t, diagnosticsWriteTimeout, server.server.WriteTimeout)
+	require.Equal(t, diagnosticsIdleTimeout, server.server.IdleTimeout)
 
 	baseURL := "http://" + listener.Addr().String() + "/snapshot"
 	for _, test := range []struct {
