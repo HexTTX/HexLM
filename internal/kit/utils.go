@@ -197,9 +197,9 @@ func SanitizeSearchKeyword(keyword string) string {
 	keyword = strings.ReplaceAll(keyword, "_", "")
 	// 移除可能的空白字符
 	keyword = strings.TrimSpace(keyword)
-	// 限制长度，防止过长的搜索关键字
-	if len(keyword) > 50 {
-		keyword = keyword[:50]
+	// 限制长度，防止过长的搜索关键字（按字符数截断，避免截断多字节字符）
+	if runes := []rune(keyword); len(runes) > 50 {
+		keyword = string(runes[:50])
 	}
 	// 性能优化：关键字太短不进行搜索，避免全表扫描
 	// 至少需要 2 个字符才能进行搜索

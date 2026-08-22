@@ -92,8 +92,8 @@ func ClientIPFromContext(ctx context.Context) (string, bool) {
 // auditing. It is an HTTP header value, never an MCP tool argument.
 func WithClientUserAgent(ctx context.Context, userAgent string) context.Context {
 	userAgent = strings.TrimSpace(userAgent)
-	if len(userAgent) > 255 {
-		userAgent = userAgent[:255]
+	if runes := []rune(userAgent); len(runes) > 255 {
+		userAgent = string(runes[:255])
 	}
 	return context.WithValue(ctx, clientUserAgentContextKey{}, userAgent)
 }

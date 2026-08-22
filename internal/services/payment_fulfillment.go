@@ -297,8 +297,8 @@ func sanitizePaymentFulfillmentError(cause error) string {
 	message := strings.TrimSpace(cause.Error())
 	message = strings.NewReplacer("\r", " ", "\n", " ").Replace(message)
 	message = paymentFulfillmentSensitivePattern.ReplaceAllString(message, "$1=[redacted]")
-	if len(message) > 255 {
-		message = message[:255]
+	if runes := []rune(message); len(runes) > 255 {
+		message = string(runes[:255])
 	}
 	if message == "" {
 		return "payment fulfillment failed"

@@ -271,8 +271,8 @@ func sanitizedCryptoError(err error) string {
 		return ""
 	}
 	msg := err.Error()
-	if len(msg) > 180 {
-		msg = msg[:180]
+	if runes := []rune(msg); len(runes) > 180 {
+		msg = string(runes[:180])
 	}
 	return msg
 }
