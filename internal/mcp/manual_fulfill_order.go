@@ -87,7 +87,11 @@ func manualFulfillOrderHandler(ctx context.Context, invocation ToolInvocation, r
 		return toolErrorResult(err), nil
 	}
 
-	if err := mcpManualFulfillOrder(ctx, order, arguments.AdminRemark); err != nil {
+	fulfillmentRemark := arguments.Reason
+	if arguments.AdminRemark != "" {
+		fulfillmentRemark = fulfillmentRemark + "; " + arguments.AdminRemark
+	}
+	if err := mcpManualFulfillOrder(ctx, order, fulfillmentRemark); err != nil {
 		return toolErrorResult(mapManualFulfillOrderError(arguments.OrderID, err)), nil
 	}
 

@@ -70,7 +70,7 @@ func TestManualFulfillOrderHandlerUsesLegacyServiceAndReturnsSafeSummary(t *test
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, "order-1", gotOrderID)
-	require.Equal(t, "retry delivery", gotRemark)
+	require.Equal(t, "operator approved; retry delivery", gotRemark)
 	require.Equal(t, 2, lookupCalls)
 	require.JSONEq(t, `{"fulfilled":true,"order_id":"order-1","order_no":"ORD-1","status":"delivered","delivered_at":"2026-08-21T10:15:00Z"}`, toolErrorText(t, result))
 	require.NotContains(t, toolErrorText(t, result), "card")
