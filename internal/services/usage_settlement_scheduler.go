@@ -249,6 +249,9 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 		session := failedSessions[i]
 		result.Scanned++
 		result.Failed++
+		if err := advanceFailedUsageSettlementCursor(selectedDB, &session, now); err != nil {
+			kit.SugaredLogger.Errorf("usage settlement failed to advance session %s cursor: %v", session.SessionID, err)
+		}
 		kit.SugaredLogger.Errorf("usage settlement skipped session %s: missing app/user for %s/%s", session.SessionID, session.AppID, session.UserID)
 	}
 
@@ -290,6 +293,31 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 	}
 
 	return result, nil
+}
+
+func advanceFailedUsageSettlementCursor(db *gorm.DB, session *models.Session, now time.Time) error {
+	if db == nil || session == nil || session.SessionID == "" {
+		return nil
+	}
+	settledUntil := session.LastHeartbeatAt
+	if settledUntil.IsZero() || settledUntil.After(now) {
+		settledUntil = now
+	}
+	query := db.Model(&models.Session{}).
+		Where("session_id = ? AND app_id = ? AND user_id = ?", session.SessionID, session.AppID, session.UserID)
+	if session.LastSettledAt.IsZero() {
+		query = query.Where("last_settled_at IS NULL OR last_settled_at = ?", session.LastSettledAt)
+	} else {
+		query = query.Where("last_settled_at = ?", session.LastSettledAt)
+	}
+	result := query.Update("last_settled_at", settledUntil)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		session.LastSettledAt = settledUntil
+	}
+	return nil
 }
 
 func loadDueUsageSettlementBatch(db *gorm.DB, now time.Time, limit int) (*dueUsageSettlementBatch, error) {

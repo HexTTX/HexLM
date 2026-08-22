@@ -126,6 +126,25 @@ func TestUsageSettlementServiceAdvancesPermanentUserCursorWithoutDeduction(t *te
 	require.Zero(t, balanceLogCount)
 }
 
+func TestUsageSettlementServiceInitializesNullCursorWithOwnershipAndUserLock(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-null-cursor", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-null-cursor", AppID: app.AppID, Username: "null_cursor", Status: models.UserStatusActive, BalanceTime: 10}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Exec("INSERT INTO sessions (session_id, app_id, user_id, session_token, last_heartbeat_at, last_settled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+		"session-usage-null-cursor", app.AppID, user.UserID, "token-usage-null-cursor", now, models.SessionStatusOnline, now, now).Error)
+
+	result, err := service.SettleTimeUsage(app, &models.Session{SessionID: "session-usage-null-cursor", AppID: app.AppID, UserID: user.UserID}, user, now)
+	require.NoError(t, err)
+	require.Zero(t, result.DeductedTime)
+	require.Equal(t, 10, result.BalanceTime)
+	var stored models.Session
+	require.NoError(t, db.First(&stored, "session_id = ?", "session-usage-null-cursor").Error)
+	require.True(t, stored.LastSettledAt.Equal(now))
+}
+
 func TestUsageSettlementServiceAggregatesSameUserSessions(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)

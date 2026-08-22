@@ -330,12 +330,32 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		settledUntil := billableSessionTime(&storedSession, now)
 		result.SettledUntil = settledUntil
 
+		var lockedUser models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+			First(&lockedUser).Error; err != nil {
+			return err
+		}
+		result.BalanceTime = lockedUser.BalanceTime
+		settledUser = lockedUser
+
 		cursor := storedSession.LastSettledAt
 		if cursor.IsZero() {
-			if err := tx.Model(&models.Session{}).
-				Where("session_id = ?", storedSession.SessionID).
-				Update("last_settled_at", settledUntil).Error; err != nil {
-				return err
+			cursorUpdate := tx.Model(&models.Session{}).
+				Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).
+				Where("last_settled_at IS NULL OR last_settled_at = ?", cursor).
+				Update("last_settled_at", settledUntil)
+			if cursorUpdate.Error != nil {
+				return cursorUpdate.Error
+			}
+			if cursorUpdate.RowsAffected == 0 {
+				var currentSession models.Session
+				if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
+					return err
+				}
+				result.SettledUntil = currentSession.LastSettledAt
+				settledSession = currentSession
+				return nil
 			}
 			storedSession.LastSettledAt = settledUntil
 			settledSession = storedSession
@@ -350,11 +370,6 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		if elapsed <= 0 {
 			settledSession = storedSession
 			return nil
-		}
-
-		var lockedUser models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
-			return err
 		}
 
 		actualDeduction := elapsed
@@ -392,6 +407,17 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			result.SettledUntil = currentSession.LastSettledAt
 			settledUser = lockedUser
 			settledSession = currentSession
+			return nil
+		}
+		if lockedUser.IsPermanent {
+			if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
+				return err
+			}
+			result.DeductedTime = 0
+			result.BalanceTime = lockedUser.BalanceTime
+			result.SettledUntil = storedSession.LastSettledAt
+			settledUser = lockedUser
+			settledSession = storedSession
 			return nil
 		}
 		if newBalance <= 0 && actualDeduction > 0 && !app.AllowExpiredLogin {

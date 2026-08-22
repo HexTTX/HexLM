@@ -816,4 +816,9 @@ func TestRunUsageSettlementOnceContinuesAfterSessionFailure(t *testing.T) {
 	require.Equal(t, 1, result.Failed)
 	require.Equal(t, 1, result.Settled)
 	require.Equal(t, 2, result.DeductedTime)
+
+	next, err := RunUsageSettlementOnce(db, now)
+	require.NoError(t, err)
+	require.Equal(t, 0, next.Scanned)
+	require.Equal(t, 0, next.Failed)
 }
