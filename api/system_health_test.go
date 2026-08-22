@@ -144,7 +144,7 @@ func TestCacheHealthReportsRuntimeAvailability(t *testing.T) {
 			name:            "cache delete fails",
 			cache:           &systemHealthCache{deleteErr: errors.New("delete failed")},
 			wantStatus:      "outage",
-			wantDeleteCalls: 1,
+			wantDeleteCalls: 2,
 		},
 		{
 			name:            "memory cache is operational when redis disabled",
