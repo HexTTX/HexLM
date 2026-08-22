@@ -170,6 +170,14 @@ func TestInitCacheWithRedisClientUsesSharedClient(t *testing.T) {
 	require.Equal(t, "redis", cached["source"])
 }
 
+func TestInitCacheWithRedisClientPolicyRequiredFailureIsObservable(t *testing.T) {
+	old := GlobalCache
+	t.Cleanup(func() { GlobalCache = old })
+	require.Error(t, InitCacheWithRedisClientPolicy(nil, false, true))
+	var value string
+	require.Error(t, GlobalCache.Get(context.Background(), "required", &value))
+}
+
 func TestCacheManagerGetDoesNotReturnSecondaryValueWhenRedisMisses(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})

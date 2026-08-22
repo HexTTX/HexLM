@@ -155,6 +155,9 @@ func (b *heartbeatWriteBack) run() {
 
 func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) heartbeatWriteBackResult {
 	for attempt := 0; attempt < heartbeatWriteBackMaxAttempts; attempt++ {
+		if !b.isPending(write) {
+			return heartbeatWriteBackResultCancelled
+		}
 		ctx, stopping := b.currentRunContext()
 		if stopping {
 			return heartbeatWriteBackResultFailed
@@ -181,6 +184,13 @@ func (b *heartbeatWriteBack) flush(write pendingHeartbeatWrite) heartbeatWriteBa
 		}
 	}
 	return heartbeatWriteBackResultFailed
+}
+
+func (b *heartbeatWriteBack) isPending(write pendingHeartbeatWrite) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	current, ok := b.pending[write.sessionID]
+	return ok && current.at.Equal(write.at)
 }
 
 func discardDeferredHeartbeatPersistence(token string) {

@@ -67,9 +67,19 @@ func (s *SystemConfigService) ListByCategory(category string) ([]models.SystemCo
 
 // MapByCategory 获取指定类别配置的 key-value map。查询失败时返回空 map，保持旧 helper 容错语义。
 func (s *SystemConfigService) MapByCategory(category string) map[string]string {
-	configs, err := s.ListByCategory(category)
+	configs, err := s.MapByCategoryWithError(category)
 	if err != nil {
 		return map[string]string{}
+	}
+	return configs
+}
+
+// MapByCategoryWithError preserves storage and credential errors for callers
+// whose behavior depends on a complete configuration snapshot.
+func (s *SystemConfigService) MapByCategoryWithError(category string) (map[string]string, error) {
+	configs, err := s.ListByCategory(category)
+	if err != nil {
+		return nil, err
 	}
 
 	result := make(map[string]string)
@@ -80,7 +90,7 @@ func (s *SystemConfigService) MapByCategory(category string) map[string]string {
 		}
 		result[cfg.Key] = value
 	}
-	return result
+	return result, nil
 }
 
 // GetValue 获取单个配置值。不存在或查询失败时返回空字符串。

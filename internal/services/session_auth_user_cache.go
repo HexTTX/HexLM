@@ -2,12 +2,22 @@ package services
 
 import (
 	"errors"
+	"sync"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
+
+var sessionAuthCacheGenerations struct {
+	sync.RWMutex
+	values map[string]uint64
+}
+
+func init() {
+	sessionAuthCacheGenerations.values = make(map[string]uint64)
+}
 
 func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.LicenseUser {
 	if core.Cache == nil || appID == "" || userID == "" {
@@ -19,6 +29,10 @@ func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.Lice
 	if db == nil {
 		return nil
 	}
+	cacheKey := appID + ":" + userID
+	sessionAuthCacheGenerations.RLock()
+	generation := sessionAuthCacheGenerations.values[cacheKey]
+	sessionAuthCacheGenerations.RUnlock()
 
 	var user models.LicenseUser
 	if err := db.
@@ -26,16 +40,28 @@ func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.Lice
 		Where("user_id = ? AND app_id = ?", userID, appID).
 		First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			core.InvalidateSessionAuthUserCache(appID, userID)
+			invalidateSessionAuthUserCache(appID, userID)
 		}
 		return nil
 	}
 
+	sessionAuthCacheGenerations.Lock()
+	defer sessionAuthCacheGenerations.Unlock()
+	if sessionAuthCacheGenerations.values[cacheKey] != generation {
+		return nil
+	}
 	core.SetSessionAuthUserCache(&user)
 	return &user
 }
 
 func invalidateSessionAuthUserCache(appID, userID string) {
+	if appID == "" || userID == "" {
+		return
+	}
+	cacheKey := appID + ":" + userID
+	sessionAuthCacheGenerations.Lock()
+	sessionAuthCacheGenerations.values[cacheKey]++
+	defer sessionAuthCacheGenerations.Unlock()
 	core.InvalidateSessionAuthUserCache(appID, userID)
 }
 

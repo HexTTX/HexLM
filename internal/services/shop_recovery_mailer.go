@@ -103,7 +103,10 @@ func (m *ShopRecoveryMailer) sendOrderStatus(ctx context.Context, delivery *mode
 }
 
 func (m *ShopRecoveryMailer) sendConfiguredMail(ctx context.Context, recipient, subject, messageID, body, description string) error {
-	configs := NewSystemConfigService(m.db).MapByCategory("email")
+	configs, err := NewSystemConfigService(m.db).MapByCategoryWithError("email")
+	if err != nil {
+		return fmt.Errorf("load email configuration: %w", err)
+	}
 	host := strings.TrimSpace(configs[models.ConfigEmailSMTPHost])
 	port := strings.TrimSpace(configs[models.ConfigEmailSMTPPort])
 	username := strings.TrimSpace(configs[models.ConfigEmailUsername])

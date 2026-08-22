@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 	"sync"
@@ -632,7 +633,7 @@ func InitCacheWithRedisClientPolicy(client *redis.Client, enabled, required bool
 	if !enabled || client == nil {
 		if required {
 			GlobalCache = NewCacheManager(nil, nil)
-			return nil
+			return errors.New("required Redis cache is not configured")
 		}
 		GlobalCache = NewCacheManager(memoryCache, nil)
 		return nil
@@ -643,7 +644,7 @@ func InitCacheWithRedisClientPolicy(client *redis.Client, enabled, required bool
 	if err := client.Ping(ctx).Err(); err != nil {
 		if required {
 			GlobalCache = NewCacheManager(nil, nil)
-			return nil
+			return fmt.Errorf("required Redis cache is unavailable: %w", err)
 		}
 		GlobalCache = NewCacheManager(memoryCache, nil)
 		return nil

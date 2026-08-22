@@ -11,6 +11,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const errorCodeMappingScopeCondition = "app_id = ? AND original_code = ?"
@@ -163,50 +164,56 @@ func (s *ErrorCodeMappingService) GenerateRandomMappings(userID, appID string, n
 	if now.IsZero() {
 		now = time.Now()
 	}
-	if err := s.ensureOwnedApp(userID, appID); err != nil {
-		return nil, err
-	}
+	var mappings map[int]int
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var app models.App
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrErrorCodeAppNotFound
+			}
+			return err
+		}
+		var existingMappings []models.ErrorCodeMapping
+		if err := tx.Where("app_id = ?", appID).Find(&existingMappings).Error; err != nil {
+			return err
+		}
 
-	var existingMappings []models.ErrorCodeMapping
-	if err := s.db.Where("app_id = ?", appID).Find(&existingMappings).Error; err != nil {
-		return nil, err
-	}
+		mappedSet := make(map[int]bool)
+		existingByOriginal := make(map[int]int)
+		for _, mapping := range existingMappings {
+			mappedSet[mapping.MappedCode] = true
+			existingByOriginal[mapping.OriginalCode] = mapping.MappedCode
+		}
 
-	mappedSet := make(map[int]bool)
-	existingByOriginal := make(map[int]int)
-	for _, mapping := range existingMappings {
-		mappedSet[mapping.MappedCode] = true
-		existingByOriginal[mapping.OriginalCode] = mapping.MappedCode
-	}
+		mappings = make(map[int]int)
+		for _, original := range models.GetDefaultMappings() {
+			if mapped, ok := existingByOriginal[original]; ok {
+				mappings[original] = mapped
+				continue
+			}
 
-	mappings := make(map[int]int)
-	for _, original := range models.GetDefaultMappings() {
-		if mapped, ok := existingByOriginal[original]; ok {
+			mapped := generateAvailableMappedCode(mappedSet)
+			mappedSet[mapped] = true
 			mappings[original] = mapped
-			continue
 		}
 
-		mapped := generateAvailableMappedCode(mappedSet)
-		mappedSet[mapped] = true
-		mappings[original] = mapped
-	}
-
-	for original, mapped := range mappings {
-		if _, ok := existingByOriginal[original]; ok {
-			continue
+		for original, mapped := range mappings {
+			if _, ok := existingByOriginal[original]; ok {
+				continue
+			}
+			mapping := models.ErrorCodeMapping{
+				AppID:        appID,
+				OriginalCode: original,
+				MappedCode:   mapped,
+				CreatedAt:    now,
+			}
+			if err := tx.Create(&mapping).Error; err != nil {
+				return err
+			}
 		}
-		mapping := models.ErrorCodeMapping{
-			AppID:        appID,
-			OriginalCode: original,
-			MappedCode:   mapped,
-			CreatedAt:    now,
-		}
-		if err := s.db.Create(&mapping).Error; err != nil {
-			return nil, err
-		}
-	}
-
-	return mappings, nil
+		return nil
+	})
+	return mappings, err
 }
 
 // DeleteMapping 删除状态码映射。
