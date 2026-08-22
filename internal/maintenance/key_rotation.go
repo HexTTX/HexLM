@@ -133,12 +133,12 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	if err := preRotationCheck(); err != nil {
 		return fmt.Errorf("预检查失败: %w", err)
 	}
-	if err := recoverPendingKeyRotation(); err != nil {
-		return fmt.Errorf("恢复未完成的密钥轮换失败: %w", err)
-	}
 	if rotationConfig.DryRun {
 		log.Println("模拟运行模式，未实际修改密钥")
 		return nil
+	}
+	if err := recoverPendingKeyRotation(); err != nil {
+		return fmt.Errorf("恢复未完成的密钥轮换失败: %w", err)
 	}
 
 	// 2. 备份旧密钥
@@ -236,7 +236,9 @@ func preRotationCheck() error {
 
 	// 检查3: 检查是否有应用
 	var appCount int64
-	core.DB.Model(&models.App{}).Count(&appCount)
+	if err := core.DB.Model(&models.App{}).Count(&appCount).Error; err != nil {
+		return fmt.Errorf("检查应用数量失败: %w", err)
+	}
 	if appCount == 0 {
 		return fmt.Errorf("没有应用，无需轮换密钥")
 	}
