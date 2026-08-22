@@ -260,6 +260,16 @@ func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *te
 	var announcements []models.Announcement
 	require.NoError(t, db.Where("app_id = ? AND status = ?", "app-1", models.AnnouncementStatusPublished).Find(&announcements).Error)
 	require.Len(t, announcements, 3)
+	byTitle := make(map[string]models.Announcement, len(announcements))
+	for _, announcement := range announcements {
+		byTitle[announcement.Title] = announcement
+	}
+	require.Equal(t, "all", byTitle[allTask.Title].TargetUsers)
+	require.Empty(t, byTitle[allTask.Title].TargetVersion)
+	require.Equal(t, "online", byTitle[onlineTask.Title].TargetUsers)
+	require.Empty(t, byTitle[onlineTask.Title].TargetVersion)
+	require.Equal(t, "vip", byTitle[vipTask.Title].TargetUsers)
+	require.Empty(t, byTitle[vipTask.Title].TargetVersion)
 }
 
 func TestAnnouncementServiceExecuteTaskPreservesCategory(t *testing.T) {
@@ -282,6 +292,15 @@ func TestAnnouncementServiceExecuteTaskPreservesCategory(t *testing.T) {
 	var announcement models.Announcement
 	require.NoError(t, db.Where("title = ?", task.Title).First(&announcement).Error)
 	require.Equal(t, "system", announcement.Category)
+}
+
+func TestAnnouncementServiceExecuteTaskRejectsUnknownOrIncompleteTarget(t *testing.T) {
+	db := setupAnnouncementServiceTestDB(t)
+	service := NewAnnouncementService(db)
+	_, err := service.ExecuteAnnouncementTask(&models.AnnouncementTask{AppID: "app-1", Target: "unknown"}, time.Now())
+	require.ErrorIs(t, err, ErrAnnouncementTaskInvalidTarget)
+	_, err = service.ExecuteAnnouncementTask(&models.AnnouncementTask{AppID: "app-1", Target: "version"}, time.Now())
+	require.ErrorIs(t, err, ErrAnnouncementTaskInvalidTarget)
 }
 
 func TestAnnouncementServiceExecuteTaskPersistsAudienceSnapshot(t *testing.T) {

@@ -75,6 +75,27 @@ func TestClientPublicQueryServiceGetLoginAnnouncementsLimitsToFive(t *testing.T)
 	require.Equal(t, 2, result[4].Priority)
 }
 
+func TestClientPublicQueryServiceGetLoginAnnouncementsAppliesAudience(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Announcement{}, &models.LicenseUser{}, &models.Session{}))
+	service := NewClientPublicQueryService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	for _, item := range []models.Announcement{
+		{AnnouncementID: "aud-all", AppID: "app-aud", UserID: "admin", Title: "all", Status: models.AnnouncementStatusPublished, TriggerType: "login", TargetUsers: "all", PublishedAt: &now},
+		{AnnouncementID: "aud-vip", AppID: "app-aud", UserID: "admin", Title: "vip", Status: models.AnnouncementStatusPublished, TriggerType: "login", TargetUsers: "vip", PublishedAt: &now},
+		{AnnouncementID: "aud-version", AppID: "app-aud", UserID: "admin", Title: "version", Status: models.AnnouncementStatusPublished, TriggerType: "login", TargetUsers: "version", TargetVersion: "2.0.0", PublishedAt: &now},
+	} {
+		require.NoError(t, db.Create(&item).Error)
+	}
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-vip", AppID: "app-aud", Username: "vip", Status: models.UserStatusActive, VipLevel: 1}).Error)
+	result := service.GetLoginAnnouncementsForAudience(context.Background(), "app-aud", now, ClientAnnouncementAudience{UserID: "user-vip", Version: "2.0.0"})
+	require.Len(t, result, 3)
+	public := service.GetLoginAnnouncements(context.Background(), "app-aud", now)
+	require.Len(t, public, 1)
+	require.Equal(t, "aud-all", public[0].AnnouncementID)
+}
+
 func TestClientPublicQueryServiceFindLatestClientVersionFiltersPlatform(t *testing.T) {
 	db := setupClientPublicQueryServiceTestDB(t)
 	service := NewClientPublicQueryService(db)

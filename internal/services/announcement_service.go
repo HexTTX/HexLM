@@ -13,7 +13,14 @@ import (
 var (
 	ErrAnnouncementNotAvailable      = errors.New("announcement not available")
 	ErrAnnouncementTaskStateConflict = errors.New("announcement task state conflict")
+	ErrAnnouncementTaskInvalidTarget = errors.New("announcement task invalid target")
 )
+
+// ClientAnnouncementAudience identifies the client context used for target filtering.
+type ClientAnnouncementAudience struct {
+	UserID  string
+	Version string
+}
 
 // AnnouncementFilters 管理后台公告筛选条件。
 type AnnouncementFilters struct {
@@ -123,8 +130,15 @@ func (s *AnnouncementService) PublishAnnouncement(item *models.Announcement, now
 
 // ListClientAnnouncements 查询客户端可见公告。
 func (s *AnnouncementService) ListClientAnnouncements(appID string, now time.Time) ([]models.Announcement, error) {
+	return s.ListClientAnnouncementsForAudience(appID, now, ClientAnnouncementAudience{})
+}
+
+// ListClientAnnouncementsForAudience limits results to the requested client's audience.
+func (s *AnnouncementService) ListClientAnnouncementsForAudience(appID string, now time.Time, audience ClientAnnouncementAudience) ([]models.Announcement, error) {
 	var items []models.Announcement
-	if err := s.db.Where("app_id = ? AND status = ?", appID, models.AnnouncementStatusPublished).
+	query := s.db.Where("app_id = ? AND status = ?", appID, models.AnnouncementStatusPublished)
+	query = applyAnnouncementAudience(query, audience)
+	if err := query.
 		Where("expires_at IS NULL OR expires_at > ?", now).
 		Order("pinned DESC, priority DESC, published_at DESC").
 		Limit(20).
@@ -331,6 +345,9 @@ func updateAnnouncementTask(db *gorm.DB, task *models.AnnouncementTask, from []s
 
 // ExecuteAnnouncementTask 统计目标用户并创建已发布公告记录。
 func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementTask, now time.Time) (int64, error) {
+	if task == nil {
+		return 0, ErrAnnouncementTaskInvalidTarget
+	}
 	var targetCount int64
 	query := s.db.Model(&models.LicenseUser{}).
 		Where("app_id = ? AND status != ?", task.AppID, models.UserStatusBanned)
@@ -349,16 +366,19 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 	case "vip":
 		query = query.Where("is_vip = ?", true)
 	case "version":
-		if task.TargetVersion != "" {
-			versionUserIDs, err := s.distinctSessionUserIDs(task.AppID, "version = ?", task.TargetVersion)
-			if err != nil {
-				return 0, err
-			}
-			if len(versionUserIDs) == 0 {
-				return 0, nil
-			}
-			query = query.Where("user_id IN ?", versionUserIDs)
+		if task.TargetVersion == "" {
+			return 0, ErrAnnouncementTaskInvalidTarget
 		}
+		versionUserIDs, err := s.distinctSessionUserIDs(task.AppID, "version = ?", task.TargetVersion)
+		if err != nil {
+			return 0, err
+		}
+		if len(versionUserIDs) == 0 {
+			return 0, nil
+		}
+		query = query.Where("user_id IN ?", versionUserIDs)
+	default:
+		return 0, ErrAnnouncementTaskInvalidTarget
 	}
 
 	if err := query.Count(&targetCount).Error; err != nil {
@@ -412,4 +432,21 @@ func (s *AnnouncementService) distinctSessionUserIDs(appID, condition string, ar
 		return nil, err
 	}
 	return userIDs, nil
+}
+
+func applyAnnouncementAudience(query *gorm.DB, audience ClientAnnouncementAudience) *gorm.DB {
+	visibility := "(target_users = ? OR target_users = ''"
+	args := []interface{}{"all"}
+	if audience.UserID != "" {
+		visibility += " OR (target_users = ? AND EXISTS (SELECT 1 FROM license_users lu WHERE lu.user_id = ? AND lu.app_id = announcements.app_id AND lu.status != ? AND lu.vip_level > ?))"
+		args = append(args, "vip", audience.UserID, models.UserStatusBanned, 0)
+		visibility += " OR (target_users = ? AND EXISTS (SELECT 1 FROM sessions se WHERE se.user_id = ? AND se.app_id = announcements.app_id AND se.status = ?))"
+		args = append(args, "online", audience.UserID, models.SessionStatusOnline)
+	}
+	if audience.Version != "" {
+		visibility += " OR (target_users = ? AND target_version = ?)"
+		args = append(args, "version", audience.Version)
+	}
+	visibility += ")"
+	return query.Where(visibility, args...)
 }

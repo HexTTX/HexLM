@@ -26,13 +26,20 @@ func NewClientPublicQueryService(db ...*gorm.DB) *ClientPublicQueryService {
 
 // GetLoginAnnouncements 获取登录触发公告。保持旧行为：查询失败时返回空列表，不阻断登录主流程。
 func (s *ClientPublicQueryService) GetLoginAnnouncements(ctx context.Context, appID string, now time.Time) []models.Announcement {
+	return s.GetLoginAnnouncementsForAudience(ctx, appID, now, ClientAnnouncementAudience{})
+}
+
+// GetLoginAnnouncementsForAudience applies the client's user and version scope before limiting results.
+func (s *ClientPublicQueryService) GetLoginAnnouncementsForAudience(ctx context.Context, appID string, now time.Time, audience ClientAnnouncementAudience) []models.Announcement {
 	if now.IsZero() {
 		now = time.Now()
 	}
 
 	var announcements []models.Announcement
-	err := s.db.WithContext(ctx).Where("app_id = ? AND status = ? AND trigger_type = ?",
-		appID, models.AnnouncementStatusPublished, "login").
+	query := s.db.WithContext(ctx).Where("app_id = ? AND status = ? AND trigger_type = ?",
+		appID, models.AnnouncementStatusPublished, "login")
+	query = applyAnnouncementAudience(query, audience)
+	err := query.
 		Where("expires_at IS NULL OR expires_at > ?", now).
 		Order("priority DESC, published_at DESC").
 		Limit(5).

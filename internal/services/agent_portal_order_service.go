@@ -14,6 +14,7 @@ import (
 
 var (
 	ErrAgentPortalOrderProductUnavailable      = errors.New("agent portal product unavailable")
+	ErrAgentPortalOrderAppUnauthorized         = errors.New("agent portal app unauthorized")
 	ErrAgentPortalOrderInvalidDiscount         = errors.New("agent portal invalid discount")
 	ErrAgentPortalOrderInsufficientFunds       = errors.New("agent portal insufficient funds")
 	ErrAgentPortalOrderConcurrentBalanceChange = errors.New("agent portal concurrent balance change")
@@ -81,7 +82,16 @@ func (s *AgentPortalOrderService) WithContext(ctx context.Context) *AgentPortalO
 }
 
 // ListProducts 获取代理可购买商品列表。
-func (s *AgentPortalOrderService) ListProducts(appID, keyword string) ([]models.Product, error) {
+func (s *AgentPortalOrderService) ListProducts(agent *models.Agent, appID, keyword string) ([]models.Product, error) {
+	if agent == nil {
+		return nil, ErrAgentPortalOrderAppUnauthorized
+	}
+	if _, ok, err := (&AgentPortalService{db: s.db}).GetAuthorizedAppWithError(agent, appID); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, ErrAgentPortalOrderAppUnauthorized
+	}
+
 	query := s.db.Model(&models.Product{}).
 		Where("app_id = ? AND status = ?", appID, models.ProductStatusActive)
 

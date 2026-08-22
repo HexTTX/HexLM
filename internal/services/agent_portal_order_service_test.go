@@ -18,13 +18,16 @@ func setupAgentPortalOrderServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.Agent{}, &models.App{}, &models.Product{}, &models.SupplyOrder{}, &models.BalanceLog{}))
 	return db
 }
 
 func TestAgentPortalOrderServiceListProductsFiltersActiveKeywordAndSorts(t *testing.T) {
 	db := setupAgentPortalOrderServiceTestDB(t)
 	service := NewAgentPortalOrderService(db)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1"}}
+	require.NoError(t, db.Create(agent).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App", AgentEnabled: true, Status: "active"}).Error)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	products := []models.Product{
 		{ProductID: "product-later", AppID: "app-1", Name: "Alpha Later", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive, SortOrder: 2, CreatedAt: now.Add(time.Hour)},
@@ -37,12 +40,24 @@ func TestAgentPortalOrderServiceListProductsFiltersActiveKeywordAndSorts(t *test
 	for _, product := range products {
 		require.NoError(t, db.Create(&product).Error)
 	}
-	result, err := service.ListProducts("app-1", "Alpha")
+	result, err := service.ListProducts(agent, "app-1", "Alpha")
 	require.NoError(t, err)
 	require.Len(t, result, 3)
 	require.Equal(t, "product-first-new", result[0].ProductID)
 	require.Equal(t, "product-first-old", result[1].ProductID)
 	require.Equal(t, "product-later", result[2].ProductID)
+}
+
+func TestAgentPortalOrderServiceListProductsRejectsUnauthorizedAgent(t *testing.T) {
+	db := setupAgentPortalOrderServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	service := NewAgentPortalOrderService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "app-1", UserID: "owner-1", Name: "App", AgentEnabled: true, Status: "active"}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-1", AppID: "app-1", Name: "Product", Status: models.ProductStatusActive}).Error)
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"other-app"}}
+	require.NoError(t, db.Create(agent).Error)
+	_, err := service.ListProducts(agent, "app-1", "")
+	require.ErrorIs(t, err, ErrAgentPortalOrderAppUnauthorized)
 }
 
 func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
