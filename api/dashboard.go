@@ -242,7 +242,11 @@ func GetRegionDistribution(c *gin.Context) {
 		return
 	}
 
-	result := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
+		return
+	}
 	c.JSON(http.StatusOK, result)
 }
 
@@ -259,7 +263,11 @@ func GetAgentRegionDistribution(c *gin.Context) {
 
 	appIDs := filterAgentAppIDs(agent, appIDsParam)
 
-	result := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
+		return
+	}
 	c.JSON(http.StatusOK, result)
 }
 

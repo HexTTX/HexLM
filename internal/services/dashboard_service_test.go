@@ -77,6 +77,7 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.ActiveApps)
 	require.Equal(t, int64(4), stats.TotalUsers)
 	require.Equal(t, int64(2), stats.OnlineUsers)
+	require.Equal(t, 100.0, stats.OnlineChange)
 	require.Equal(t, int64(2), stats.TodayNewUsers)
 	require.Equal(t, int64(2), stats.TodayActiveUsers)
 	require.Equal(t, int64(1), stats.YesterdayNewUsers)
@@ -156,6 +157,13 @@ func TestDashboardServiceGetRealtimeStats(t *testing.T) {
 		{AppID: "app-dashboard-realtime-other", UserID: "other-owner", Name: "Other App", Status: "active", HeartbeatInterval: 30},
 	}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&apps).Error)
+	require.NoError(t, db.Create([]models.LicenseUser{
+		{UserID: "user-realtime-a", AppID: "app-dashboard-realtime-a", Username: "realtime-a"},
+		{UserID: "user-realtime-b", AppID: "app-dashboard-realtime-a", Username: "realtime-b"},
+		{UserID: "user-realtime-c", AppID: "app-dashboard-realtime-b", Username: "realtime-c"},
+		{UserID: "user-realtime-d", AppID: "app-dashboard-realtime-inactive", Username: "realtime-d"},
+		{UserID: "user-realtime-other", AppID: "app-dashboard-realtime-other", Username: "realtime-other"},
+	}).Error)
 
 	sessions := []models.Session{
 		{SessionID: "session-dashboard-realtime-a-online", AppID: "app-dashboard-realtime-a", UserID: "user-realtime-a", SessionToken: "token-dashboard-realtime-a-online", Status: models.SessionStatusOnline, LastHeartbeatAt: now.Add(-50 * time.Second)},

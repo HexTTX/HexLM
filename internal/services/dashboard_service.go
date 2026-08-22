@@ -106,6 +106,8 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	tomorrowStart := todayStart.AddDate(0, 0, 1)
 	yesterdayStart := todayStart.AddDate(0, 0, -1)
 	cutoff := now.Add(-120 * time.Second)
+	previousOnlineAt := now.Add(-24 * time.Hour)
+	previousOnlineCutoff := previousOnlineAt.Add(-120 * time.Second)
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
 		execute := func() {
@@ -140,6 +142,13 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
 		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ?
 	`, appIDs, models.SessionStatusOnline, cutoff)
+	var previousOnlineUsers int64
+	queryInt64(&previousOnlineUsers, `
+		SELECT COUNT(DISTINCT sessions.user_id)
+		FROM sessions
+		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
+		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ? AND sessions.last_heartbeat_at <= ?
+	`, appIDs, models.SessionStatusOnline, previousOnlineCutoff, previousOnlineAt)
 	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
 	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND last_login_at >= ? AND last_login_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
 	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, yesterdayStart.UTC(), todayStart.UTC())
@@ -151,6 +160,11 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 
 	if stats.YesterdayNewUsers > 0 {
 		stats.UserGrowth = float64(stats.TodayNewUsers-stats.YesterdayNewUsers) / float64(stats.YesterdayNewUsers) * 100
+	}
+	if previousOnlineUsers > 0 {
+		stats.OnlineChange = float64(stats.OnlineUsers-previousOnlineUsers) / float64(previousOnlineUsers) * 100
+	} else if stats.OnlineUsers > 0 {
+		stats.OnlineChange = 100
 	}
 
 	return stats, nil
@@ -287,8 +301,10 @@ func (s *DashboardService) getOnlineCount(appID string, heartbeatInterval int, n
 	timeout := heartbeatInterval * 2
 	cutoff := now.Add(-time.Duration(timeout) * time.Second)
 	if err := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND status = ? AND last_heartbeat_at > ?",
+		Joins("INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id").
+		Where("sessions.app_id = ? AND sessions.status = ? AND sessions.last_heartbeat_at > ? AND license_users.deleted_at IS NULL",
 			appID, models.SessionStatusOnline, cutoff).
+		Distinct("sessions.user_id").
 		Count(&count).Error; err != nil {
 		return 0, err
 	}
@@ -309,14 +325,14 @@ type RegionDistributionResponse struct {
 }
 
 // GetRegionDistribution 获取地区分布数据。
-func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time) RegionDistributionResponse {
+func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time) (RegionDistributionResponse, error) {
 	if len(appIDs) == 0 {
-		return RegionDistributionResponse{Regions: []RegionItem{}}
+		return RegionDistributionResponse{Regions: []RegionItem{}}, nil
 	}
 
 	ipSvc := GetIPRegionService()
 	if ipSvc == nil {
-		return RegionDistributionResponse{Regions: []RegionItem{}}
+		return RegionDistributionResponse{Regions: []RegionItem{}}, nil
 	}
 
 	cfg, ok := periodConfigs[period]
@@ -326,9 +342,11 @@ func (s *DashboardService) GetRegionDistribution(appIDs []string, period string,
 	start := now.Add(-cfg.duration)
 
 	var ips []string
-	s.db.Model(&models.LoginLog{}).
+	if err := s.db.Model(&models.LoginLog{}).
 		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now).
-		Pluck("ip", &ips)
+		Pluck("ip", &ips).Error; err != nil {
+		return RegionDistributionResponse{}, fmt.Errorf("query region distribution IPs: %w", err)
+	}
 
 	counts := make(map[string]int64)
 	for _, ip := range ips {
@@ -336,7 +354,7 @@ func (s *DashboardService) GetRegionDistribution(appIDs []string, period string,
 	}
 
 	total := int64(len(ips))
-	return RegionDistributionResponse{Regions: dashboardRegionItems(counts, total), Total: total}
+	return RegionDistributionResponse{Regions: dashboardRegionItems(counts, total), Total: total}, nil
 }
 
 func dashboardRegionName(result IPRegionResult, scope string) string {
