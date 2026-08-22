@@ -1485,7 +1485,7 @@ func checkResetCodeSendCooldownWithDB(db *gorm.DB, userID, appID, method string,
 		return true, 0, nil
 	}
 	if err != nil {
-		return true, 0, nil
+		return false, 0, err
 	}
 
 	elapsed := now.Sub(lastSentAt).Seconds()

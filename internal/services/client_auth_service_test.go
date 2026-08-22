@@ -1304,6 +1304,25 @@ func TestClientAuthServiceCheckResetCodeGateRejectsCooldownAndDailyLimit(t *test
 	require.Equal(t, dailyUser.UserID, dailyResult.User.UserID)
 }
 
+func TestCheckResetCodeSendCooldownFailsClosedOnDatabaseError(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	allowed, remaining, err := checkResetCodeSendCooldownWithDB(
+		db,
+		"user-reset-code-gate-failure",
+		"app-reset-code-gate-failure",
+		"email",
+		60,
+		time.Date(2026, 8, 22, 12, 0, 0, 0, time.UTC),
+	)
+	require.Error(t, err)
+	require.False(t, allowed)
+	require.Zero(t, remaining)
+}
+
 func TestClientAuthServiceCheckResetCodeGateAllowsValidUser(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
