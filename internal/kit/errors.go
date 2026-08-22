@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -641,13 +642,14 @@ const (
 
 // IsAppError 检查是否为 AppError
 func IsAppError(err error) bool {
-	_, ok := err.(*AppError)
+	_, ok := AsAppError(err)
 	return ok
 }
 
 // AsAppError 将错误转换为 AppError
 func AsAppError(err error) (*AppError, bool) {
-	if appErr, ok := err.(*AppError); ok {
+	var appErr *AppError
+	if errors.As(err, &appErr) {
 		return appErr, true
 	}
 	return nil, false
@@ -655,7 +657,7 @@ func AsAppError(err error) (*AppError, bool) {
 
 // WrapError 包装普通错误为 AppError
 func WrapError(err error, code ErrorCode) *AppError {
-	if appErr, ok := err.(*AppError); ok {
+	if appErr, ok := AsAppError(err); ok {
 		return appErr
 	}
 	return NewAppError(code, err)
@@ -663,7 +665,7 @@ func WrapError(err error, code ErrorCode) *AppError {
 
 // WrapErrorWithReason 包装普通错误为 AppError 并设置原因
 func WrapErrorWithReason(err error, code ErrorCode, reason string) *AppError {
-	if appErr, ok := err.(*AppError); ok {
+	if appErr, ok := AsAppError(err); ok {
 		return appErr.WithReason(reason)
 	}
 	return NewAppErrorWithReason(code, reason, err)
