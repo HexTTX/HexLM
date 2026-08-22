@@ -1798,8 +1798,11 @@ func (s *ClientAuthService) validateCardForLogin(appID, code string) (*models.Ca
 
 func (s *ClientAuthService) findOrCreateUserForCard(card *models.Card, deviceID string) (*models.LicenseUser, bool, error) {
 	var user models.LicenseUser
-	cardUsername := "card_" + strings.ReplaceAll(card.Code, "-", "")[:8]
-	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
+	cardUsername, err := cardUsernameForCode(card.Code)
+	if err != nil {
+		return nil, false, err
+	}
+	err = s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
 	if err != nil {
 		userID, err := kit.GenerateUserID()
 		if err != nil {

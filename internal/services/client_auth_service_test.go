@@ -3668,6 +3668,18 @@ func TestClientAuthServicePrepareCardLoginRejectsInvalidCards(t *testing.T) {
 	_, err = service.PrepareCardLogin(PrepareCardLoginInput{AppID: appID, CardCode: rechargeCard.Code})
 	require.EqualError(t, err, "此卡密不支持登录")
 
+	shortCodeCard := models.Card{
+		CardID:    "card-invalid-short-code",
+		AppID:     appID,
+		Code:      "A-1",
+		Type:      "week",
+		UsageType: models.CardUsageLogin,
+		Status:    models.CardStatusUnused,
+	}
+	require.NoError(t, db.Create(&shortCodeCard).Error)
+	_, err = service.PrepareCardLogin(PrepareCardLoginInput{AppID: appID, CardCode: shortCodeCard.Code})
+	require.EqualError(t, err, "卡密格式无效")
+
 	expiredAt := time.Now().Add(-time.Hour)
 	tests := []struct {
 		name       string

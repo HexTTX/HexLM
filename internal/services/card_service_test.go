@@ -276,3 +276,13 @@ func TestCardServiceFindOrCreateUserForCard(t *testing.T) {
 	require.Equal(t, user.UserID, existing.UserID)
 	require.Equal(t, "device-card-user", existing.DeviceID)
 }
+
+func TestCardServiceFindOrCreateUserForCardRejectsShortCode(t *testing.T) {
+	service := NewCardService(setupCardServiceTestDB(t))
+	card := &models.Card{AppID: "app-short-card-code", Code: "A-1"}
+
+	user, created, err := service.FindOrCreateUserForCard(card, "device-short-card-code")
+	require.EqualError(t, err, "卡密格式无效")
+	require.Nil(t, user)
+	require.False(t, created)
+}

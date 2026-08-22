@@ -3,6 +3,7 @@ package services
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -16,6 +17,16 @@ import (
 )
 
 var cardRandomReader io.Reader = rand.Reader
+
+var errCardCodeInvalid = errors.New("卡密格式无效")
+
+func cardUsernameForCode(code string) (string, error) {
+	normalizedCode := strings.ReplaceAll(code, "-", "")
+	if len(normalizedCode) < 8 {
+		return "", errCardCodeInvalid
+	}
+	return "card_" + normalizedCode[:8], nil
+}
 
 // persistExpiredUnusedCard records an observed expiration without overwriting a concurrent card mutation.
 func persistExpiredUnusedCard(db *gorm.DB, card *models.Card, now time.Time) (bool, error) {
@@ -263,11 +274,13 @@ func (s *CardService) CheckCardStatus() int {
 func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string) (*models.LicenseUser, bool, error) {
 	var user models.LicenseUser
 
-	// 生成用户名
-	cardUsername := "card_" + strings.ReplaceAll(card.Code, "-", "")[:8]
+	cardUsername, err := cardUsernameForCode(card.Code)
+	if err != nil {
+		return nil, false, err
+	}
 
 	// 查找现有用户
-	err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
+	err = s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&user).Error
 
 	if err != nil {
 		userID, err := kit.GenerateUserID()
