@@ -115,6 +115,7 @@ var (
 	configured      bool
 	outbox          Outbox
 	asyncDeliveries sync.WaitGroup
+	asyncMu         sync.Mutex
 )
 
 // Configure 初始化告警通道。由 bootstrap 在启动期调用一次。
@@ -186,6 +187,7 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 	sender := current
 	outboxSender := outbox
 	c := cfg
+	var dedupReservation time.Time
 	if c.DedupWindow <= 0 {
 		c.DedupWindow = 15 * time.Minute
 	}
@@ -204,7 +206,8 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 				return
 			}
 		}
-		dedup[alertKey] = time.Now()
+		dedupReservation = time.Now()
+		dedup[alertKey] = dedupReservation
 	}
 	mu.Unlock()
 
@@ -266,6 +269,11 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 	if outboxEnabled {
 		runAsyncDelivery(func() {
 			if err := outboxSender.Enqueue(outboxEvent); err != nil {
+				mu.Lock()
+				if last, ok := dedup[alertKey]; ok && last.Equal(dedupReservation) {
+					delete(dedup, alertKey)
+				}
+				mu.Unlock()
 				logError("alert outbox enqueue failed",
 					zap.String("alert_key", alertKey),
 					zap.String("title", title),
@@ -277,7 +285,9 @@ func SendEvent(eventType string, level Level, alertKey, title, message string, f
 }
 
 func runAsyncDelivery(delivery func()) {
+	asyncMu.Lock()
 	asyncDeliveries.Add(1)
+	asyncMu.Unlock()
 	go func() {
 		defer asyncDeliveries.Done()
 		delivery()
@@ -287,6 +297,8 @@ func runAsyncDelivery(delivery func()) {
 // WaitForAsyncDeliveriesForTest waits for direct async alert deliveries.
 // It is used by package tests before they replace shared test dependencies.
 func WaitForAsyncDeliveriesForTest() {
+	asyncMu.Lock()
+	defer asyncMu.Unlock()
 	asyncDeliveries.Wait()
 }
 

@@ -265,3 +265,54 @@ func TestSend_DedupSuppressesOutboxWithinWindow(t *testing.T) {
 	require.Equal(t, 1, c.count())
 	require.Equal(t, 1, outbox.count())
 }
+
+func TestSend_DedupReservationReleasedAfterOutboxEnqueueFailure(t *testing.T) {
+	c, restore := setup(t)
+	defer restore()
+	outbox := &captureOutbox{failErr: errMock{}}
+	restoreOutbox := SetOutboxForTest(outbox)
+	defer restoreOutbox()
+
+	Send(LevelWarning, "retry-outbox-key", "first", "msg")
+	WaitForAsyncDeliveriesForTest()
+
+	outbox.mu.Lock()
+	outbox.failErr = nil
+	outbox.mu.Unlock()
+	Send(LevelWarning, "retry-outbox-key", "second", "msg")
+
+	require.True(t, waitSend(c, 2, time.Second), "a failed outbox enqueue must not suppress the next alert")
+	require.True(t, waitOutbox(outbox, 1, time.Second), "the retry should be enqueued")
+}
+
+func TestWaitForAsyncDeliveriesCoordinatesConcurrentScheduling(t *testing.T) {
+	deliveryStarted := make(chan struct{})
+	deliveryRelease := make(chan struct{})
+	runAsyncDelivery(func() {
+		close(deliveryStarted)
+		<-deliveryRelease
+	})
+	<-deliveryStarted
+
+	waitDone := make(chan struct{})
+	go func() {
+		WaitForAsyncDeliveriesForTest()
+		close(waitDone)
+	}()
+
+	select {
+	case <-waitDone:
+		t.Fatal("wait returned before the active delivery completed")
+	case <-time.After(10 * time.Millisecond):
+	}
+
+	close(deliveryRelease)
+	select {
+	case <-waitDone:
+	case <-time.After(time.Second):
+		t.Fatal("wait did not return after the active delivery completed")
+	}
+
+	runAsyncDelivery(func() {})
+	WaitForAsyncDeliveriesForTest()
+}
