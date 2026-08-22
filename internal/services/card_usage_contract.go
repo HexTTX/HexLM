@@ -26,8 +26,11 @@ func PrepareCardUsageContract(contract CardUsageContract) (CardUsageContract, er
 	if contract.UsageType == "" {
 		contract.UsageType = models.CardUsageLogin
 	}
+	if isModernProductType(contract.CardType) && contract.UsageType != models.CardUsageUnbind {
+		contract.UnbindQuota = 0
+	}
 	if err := ValidateCardUsageContract(contract); err != nil {
-		return CardUsageContract{}, err
+		return CardUsageContract{}, fmt.Errorf("%w: %w", ErrInvalidCardUsageContract, err)
 	}
 	return contract, nil
 }
@@ -76,7 +79,7 @@ func PrepareCardEntitlementContract(contract CardUsageContract) (CardUsageContra
 	})
 	if err != nil {
 		if errors.Is(err, ErrEntitlementKindsConflict) {
-			return CardUsageContract{}, err
+			return CardUsageContract{}, fmt.Errorf("%w: %w", ErrInvalidCardUsageContract, err)
 		}
 		// Keep the historical service-level error category discoverable for
 		// callers while exposing the stricter product contract as well.
