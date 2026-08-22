@@ -13,6 +13,7 @@ import (
 )
 
 var ErrPaymentChannelReconciliationCaseNotFound = errors.New("payment channel reconciliation case not found")
+var ErrInvalidPromotionStatus = errors.New("invalid promotion status")
 
 // AdminPaymentChannelFilters 管理后台支付渠道筛选条件。
 type AdminPaymentChannelFilters struct {
@@ -290,10 +291,16 @@ func (s *AdminPaymentService) CreatePromotion(promotion *models.Promotion) error
 			return err
 		}
 		if count > 0 {
-			return errors.New("promotion code already exists")
+			return ErrShopPromotionCodeConflict
 		}
 	}
-	return s.db.Create(promotion).Error
+	if err := s.db.Create(promotion).Error; err != nil {
+		if isPromotionCodeConflictError(err) {
+			return ErrShopPromotionCodeConflict
+		}
+		return err
+	}
+	return nil
 }
 
 // UpdatePromotion 更新促销活动并重新读取。
@@ -319,6 +326,9 @@ func (s *AdminPaymentService) UpdatePromotion(promotion *models.Promotion, updat
 		}
 	}
 	if err := s.db.Model(promotion).Updates(updates).Error; err != nil {
+		if isPromotionCodeConflictError(err) {
+			return nil, ErrShopPromotionCodeConflict
+		}
 		return nil, err
 	}
 	if err := s.db.Where("channel_id = ?", promotion.ChannelID).First(promotion).Error; err != nil {
@@ -334,6 +344,9 @@ func (s *AdminPaymentService) DeletePromotion(promotion *models.Promotion) error
 
 // UpdatePromotionStatus 更新促销活动状态。
 func (s *AdminPaymentService) UpdatePromotionStatus(promotion *models.Promotion, status string) error {
+	if !isValidPromotionStatus(status) {
+		return ErrInvalidPromotionStatus
+	}
 	return s.db.Model(promotion).Update("status", status).Error
 }
 
@@ -366,7 +379,25 @@ func (s *AdminPaymentService) applyPromotionFilters(query *gorm.DB, filters Admi
 
 func (s *AdminPaymentService) applyPromotionAppFilter(query *gorm.DB, appID string) *gorm.DB {
 	if appID != "" {
-		query = query.Where("app_id = ? OR app_id = 0", appID)
+		query = query.Where("app_id = ? OR app_id = '' OR app_id = 0", appID)
 	}
 	return query
+}
+
+func isValidPromotionStatus(status string) bool {
+	switch status {
+	case models.PromotionStatusDraft, models.PromotionStatusActive, models.PromotionStatusPaused, models.PromotionStatusEnded:
+		return true
+	default:
+		return false
+	}
+}
+
+func isPromotionCodeConflictError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "idx_promotions_app_code") ||
+		strings.Contains(message, "promotions.app_id") && strings.Contains(message, "promotions.code")
 }

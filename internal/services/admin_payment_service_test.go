@@ -355,3 +355,39 @@ func TestAdminPaymentServiceCreateUpdateDeleteAndStatusPromotion(t *testing.T) {
 	require.Equal(t, int64(0), stats.Ended)
 	require.Equal(t, int64(1), stats.Draft)
 }
+
+func TestAdminPaymentServicePromotionStatusAndGlobalScope(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, service.CreatePromotion(&models.Promotion{
+		ChannelID: "promo-global-empty", UserID: "owner-global", AppID: "",
+		Name: "Global", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive,
+	}))
+
+	result, err := service.ListPromotions("owner-global", AdminPromotionFilters{AppID: "app-global"}, 1, 20)
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	stats, err := service.GetPromotionStats("owner-global", "app-global")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), stats.Total)
+	require.Equal(t, int64(1), stats.Active)
+
+	promotion, err := service.GetPromotionForUser("promo-global-empty", "owner-global")
+	require.NoError(t, err)
+	require.ErrorIs(t, service.UpdatePromotionStatus(promotion, "invalid"), ErrInvalidPromotionStatus)
+}
+
+func TestAdminPaymentServiceMapsPromotionCodeConstraintConflicts(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_promotions_app_code ON promotions(app_id, code) WHERE code <> ''").Error)
+	require.NoError(t, service.CreatePromotion(&models.Promotion{
+		ChannelID: "promo-code-one", UserID: "owner-code", AppID: "app-code", Code: "SAVE10",
+		Status: models.PromotionStatusDraft,
+	}))
+	err := service.CreatePromotion(&models.Promotion{
+		ChannelID: "promo-code-two", UserID: "owner-code", AppID: "app-code", Code: "SAVE10",
+		Status: models.PromotionStatusDraft,
+	})
+	require.ErrorIs(t, err, ErrShopPromotionCodeConflict)
+}
