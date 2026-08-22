@@ -30,6 +30,7 @@ type ShopOrderAccess struct {
 	RecoveryCodeConsumedAt          *time.Time `gorm:"column:recovery_code_consumed_at" json:"-"`
 	RecoveryCodeSendCount           int        `gorm:"not null;default:0;column:recovery_code_send_count" json:"-"`
 	RecoveryCodeSendWindowStartedAt *time.Time `gorm:"column:recovery_code_send_window_started_at" json:"-"`
+	RecoveryCodeLastSentAt          *time.Time `gorm:"column:recovery_code_last_sent_at" json:"-"`
 	RecoveryCodeFailedAttempts      int        `gorm:"not null;default:0;column:recovery_code_failed_attempts" json:"-"`
 }
 

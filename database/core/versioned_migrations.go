@@ -367,6 +367,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 36:
+		if strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") {
+			return !db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at")
+		}
 	case 35:
 		switch {
 		case strings.HasPrefix(normalized, "alter table mcp_tokens add column owner_type"):

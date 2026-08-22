@@ -584,7 +584,7 @@ func (s *ShopOrderSecurityService) BeginRecoveryContext(ctx context.Context, ord
 		if err != nil {
 			return err
 		}
-		if err := persistOrderRecoverySend(tx, access, generation, expiresAt, sendCount, sendWindowStartedAt); err != nil {
+		if err := persistOrderRecoverySend(tx, access, generation, expiresAt, sendCount, sendWindowStartedAt, now); err != nil {
 			return err
 		}
 		access.RecoveryGenerationID = generation
@@ -592,6 +592,7 @@ func (s *ShopOrderSecurityService) BeginRecoveryContext(ctx context.Context, ord
 		access.RecoveryCodeConsumedAt = nil
 		access.RecoveryCodeSendCount = sendCount
 		access.RecoveryCodeSendWindowStartedAt = sendWindowStartedAt
+		access.RecoveryCodeLastSentAt = &now
 		access.RecoveryCodeFailedAttempts = 0
 		result = access
 		return nil
@@ -783,7 +784,7 @@ func matchingOrderSession(active []models.ShopOrderSession, tokenHash string) *m
 func (s *ShopOrderSecurityService) touchOrderSession(ctx context.Context, session *models.ShopOrderSession, now time.Time) error {
 	touchCutoff := now.Add(-ShopOrderSessionTouchInterval)
 	if session.LastUsedAt != nil && !session.LastUsedAt.Before(touchCutoff) {
-		return nil
+		return s.ensureOrderSessionActive(ctx, session.SessionID, now)
 	}
 	result := s.db.WithContext(ctx).Model(&models.ShopOrderSession{}).
 		Where("session_id = ? AND revoked_at IS NULL AND expires_at > ? AND (last_used_at IS NULL OR last_used_at < ?)", session.SessionID, now, touchCutoff).
@@ -828,7 +829,7 @@ func lockRecoverableOrderAccess(tx *gorm.DB, orderID, digest string) (*models.Sh
 
 func prepareOrderRecoverySend(access *models.ShopOrderAccess, now time.Time) (string, time.Time, int, *time.Time, error) {
 	if access.RecoveryCodeExpiresAt != nil && access.RecoveryCodeConsumedAt == nil && now.Before(*access.RecoveryCodeExpiresAt) {
-		if access.UpdatedAt.Add(ShopRecoverySendCooldown).After(now) {
+		if access.RecoveryCodeLastSentAt != nil && access.RecoveryCodeLastSentAt.Add(ShopRecoverySendCooldown).After(now) {
 			return "", time.Time{}, 0, nil, ErrShopRecoveryRateLimited
 		}
 	}
@@ -848,13 +849,14 @@ func prepareOrderRecoverySend(access *models.ShopOrderAccess, now time.Time) (st
 	return generation, now.Add(ShopRecoveryCodeTTL), sendCount + 1, sendWindowStartedAt, nil
 }
 
-func persistOrderRecoverySend(tx *gorm.DB, access *models.ShopOrderAccess, generation string, expiresAt time.Time, sendCount int, sendWindowStartedAt *time.Time) error {
+func persistOrderRecoverySend(tx *gorm.DB, access *models.ShopOrderAccess, generation string, expiresAt time.Time, sendCount int, sendWindowStartedAt *time.Time, sentAt time.Time) error {
 	return tx.Model(&models.ShopOrderAccess{}).Where("access_id = ?", access.AccessID).Updates(map[string]interface{}{
 		"recovery_generation_id":               generation,
 		"recovery_code_expires_at":             expiresAt,
 		"recovery_code_consumed_at":            nil,
 		"recovery_code_send_count":             sendCount,
 		"recovery_code_send_window_started_at": sendWindowStartedAt,
+		"recovery_code_last_sent_at":           sentAt,
 		"recovery_code_failed_attempts":        0,
 	}).Error
 }

@@ -146,6 +146,30 @@ func TestShopOrderSessionLastUsedTouchIsThrottled(t *testing.T) {
 	require.WithinDuration(t, lastTouch, *refreshedTouch.LastUsedAt, time.Millisecond)
 }
 
+func TestShopOrderSessionValidationRechecksRecentlyUsedSession(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID: "shop-order-session-revocation", AppID: "shop-app-session-revocation",
+		BuyerEmail: "buyer@example.com", QueryPassword: "QueryPass123",
+	})
+	require.NoError(t, err)
+	session, token, err := service.IssueOrderSession("shop-order-session-revocation", "shop-app-session-revocation", now, time.Hour)
+	require.NoError(t, err)
+	_, err = service.ValidateOrderSession(session.OrderID, token, now)
+	require.NoError(t, err)
+	var recentlyUsed models.ShopOrderSession
+	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&recentlyUsed).Error)
+
+	revokedAt := now.Add(10 * time.Second)
+	require.NoError(t, db.Model(&models.ShopOrderSession{}).
+		Where("session_id = ?", session.SessionID).
+		Update("revoked_at", revokedAt).Error)
+	err = service.touchOrderSession(context.Background(), &recentlyUsed, now.Add(ShopOrderSessionTouchInterval/2))
+	require.ErrorIs(t, err, ErrShopOrderSessionInvalid)
+}
+
 func TestShopOrderRecoveryInvalidatesOldGenerationAndLocksAfterFailures(t *testing.T) {
 	db := setupShopOrderSecurityTestDB(t)
 	service := NewShopOrderSecurityService(db)
@@ -216,6 +240,34 @@ func TestShopOrderRecoverySendLimitResetsAfterWindow(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, access)
 	require.Equal(t, 1, access.RecoveryCodeSendCount)
+}
+
+func TestShopOrderRecoveryCooldownUsesLastSentAt(t *testing.T) {
+	db := setupShopOrderSecurityTestDB(t)
+	service := NewShopOrderSecurityService(db)
+	_, err := service.CreateOrderAccess(ShopOrderAccessInput{
+		OrderID: "shop-order-security-cooldown", AppID: "shop-app-security-cooldown",
+		BuyerEmail: "buyer@example.com", QueryPassword: "QueryPass123",
+	})
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Second)
+	access, err := service.BeginRecovery("shop-order-security-cooldown", "buyer@example.com", now)
+	require.NoError(t, err)
+	require.NotNil(t, access)
+	require.NotNil(t, access.RecoveryCodeLastSentAt)
+
+	// A failed-code write updates the generic row timestamp, but must not move
+	// the send cooldown forward from the actual delivery time.
+	require.ErrorIs(t, service.ResetQueryPassword(access.OrderID, access.RecoveryGenerationID, "000000", "NewQueryPass123", now.Add(30*time.Second)), ErrShopRecoveryInvalid)
+	updatedAt := now.Add(5 * time.Minute)
+	require.NoError(t, db.Model(&models.ShopOrderAccess{}).
+		Where("access_id = ?", access.AccessID).
+		Update("updated_at", updatedAt).Error)
+
+	resent, err := service.BeginRecovery(access.OrderID, "buyer@example.com", now.Add(ShopRecoverySendCooldown+time.Second))
+	require.NoError(t, err)
+	require.NotNil(t, resent)
+	require.NotEqual(t, access.RecoveryGenerationID, resent.RecoveryGenerationID)
 }
 
 func TestShopOrderPasswordFailureKeyUsesOpaqueDomainSeparatedDigests(t *testing.T) {
