@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -80,6 +81,20 @@ func TestDashboardServiceGetDashboardStats(t *testing.T) {
 	require.Equal(t, int64(2), stats.TodayActiveUsers)
 	require.Equal(t, int64(1), stats.YesterdayNewUsers)
 	require.Equal(t, 100.0, stats.UserGrowth)
+}
+
+func TestDashboardServiceGetDashboardStatsUsesBusinessTimezone(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+	appID, ownerID := "app-dashboard-biztime", "owner-dashboard-biztime"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: appID, UserID: ownerID, Name: "Business time", Status: "active"}).Error)
+	createdAt := time.Date(2026, 5, 15, 23, 30, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-dashboard-biztime", AppID: appID, Username: "biztime", CreatedAt: createdAt}).Error)
+
+	stats, err := service.GetDashboardStats(ownerID, time.Date(2026, 5, 16, 0, 30, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), stats.TodayNewUsers)
+	require.Equal(t, biztime.ToBizDateStr(createdAt), "2026-05-16")
 }
 
 func TestDashboardServiceGetDashboardStatsAvoidsConnectionWaitWithSingleSQLiteConnection(t *testing.T) {

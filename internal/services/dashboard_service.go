@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"gorm.io/gorm"
 )
 
 const (
-	dashboardDateFormat        = "2006-01-02"
 	dashboardAppScope          = "app_id IN ?"
 	dashboardAppStatusScope    = "app_id IN ? AND status = ?"
 	dashboardAppStatusesScope  = "app_id IN ? AND status IN ?"
@@ -102,8 +102,9 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 	var mu sync.Mutex
 	var queryErr error
 
-	today := now.Format(dashboardDateFormat)
-	yesterday := now.AddDate(0, 0, -1).Format(dashboardDateFormat)
+	todayStart := biztime.GetBizDayStart(now)
+	tomorrowStart := todayStart.AddDate(0, 0, 1)
+	yesterdayStart := todayStart.AddDate(0, 0, -1)
 	cutoff := now.Add(-120 * time.Second)
 
 	queryInt64 := func(target *int64, query string, args ...interface{}) {
@@ -139,9 +140,9 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 		INNER JOIN license_users ON sessions.user_id = license_users.user_id AND sessions.app_id = license_users.app_id AND license_users.deleted_at IS NULL
 		WHERE sessions.app_id IN ? AND sessions.status = ? AND sessions.last_heartbeat_at > ?
 	`, appIDs, models.SessionStatusOnline, cutoff)
-	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND DATE(created_at) = ?", appIDs, today)
-	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND DATE(last_login_at) = ?", appIDs, today)
-	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND DATE(created_at) = ?", appIDs, yesterday)
+	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
+	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND last_login_at >= ? AND last_login_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
+	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM license_users WHERE app_id IN ? AND deleted_at IS NULL AND created_at >= ? AND created_at < ?", appIDs, yesterdayStart.UTC(), todayStart.UTC())
 
 	wg.Wait()
 	if queryErr != nil {
