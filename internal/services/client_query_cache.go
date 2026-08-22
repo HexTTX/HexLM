@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -10,11 +11,19 @@ import (
 	"hexlm/internal/kit"
 )
 
+const clientQueryCacheInvalidationTimeout = 2 * time.Second
+
+func clientQueryCacheInvalidationContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), clientQueryCacheInvalidationTimeout)
+}
+
 func invalidateClientQueryAccountCache(appID, username string) {
 	if kit.GlobalCache == nil || appID == "" || username == "" {
 		return
 	}
-	if err := kit.GlobalCache.Delete(context.Background(), fmt.Sprintf("account:%s:%s", appID, username)); err != nil && kit.Logger != nil {
+	ctx, cancel := clientQueryCacheInvalidationContext()
+	defer cancel()
+	if err := kit.GlobalCache.Delete(ctx, fmt.Sprintf("account:%s:%s", appID, username)); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("cache invalidation failed", zap.String("key", "account:"+appID+":"+username), zap.Error(err))
 	}
 }
@@ -29,7 +38,9 @@ func invalidateClientQueryCardCache(appID, code string) {
 	if kit.GlobalCache == nil || appID == "" || code == "" {
 		return
 	}
-	if err := kit.GlobalCache.Delete(context.Background(), fmt.Sprintf("card:%s:%s", appID, code)); err != nil && kit.Logger != nil {
+	ctx, cancel := clientQueryCacheInvalidationContext()
+	defer cancel()
+	if err := kit.GlobalCache.Delete(ctx, fmt.Sprintf("card:%s:%s", appID, code)); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("cache invalidation failed", zap.String("key", "card:"+appID+":"+code), zap.Error(err))
 	}
 }
