@@ -175,12 +175,14 @@ func (s *CloudPushDispatchService) ProcessDueCloudPushes() error {
 	kit.SugaredLogger.Info("found %d scheduled cloud pushes to process", len(pushes))
 
 	processed := 0
+	var dispatchErr error
 	for _, push := range pushes {
 		if _, err := s.DispatchCloudPushByID(push.ID); err != nil {
 			if errors.Is(err, ErrCloudPushStatusInvalid) || errors.Is(err, ErrCloudPushNotFound) {
 				continue
 			}
 			kit.SugaredLogger.Error("failed to dispatch cloud push %s: %v", push.ID, err)
+			dispatchErr = errors.Join(dispatchErr, fmt.Errorf("cloud push %s: %w", push.ID, err))
 			continue
 		}
 		processed++
@@ -190,7 +192,7 @@ func (s *CloudPushDispatchService) ProcessDueCloudPushes() error {
 		kit.SugaredLogger.Info("successfully dispatched %d scheduled cloud pushes", processed)
 	}
 
-	return nil
+	return dispatchErr
 }
 
 // DispatchCloudPushByID 按 ID 派发云推送。
@@ -313,7 +315,7 @@ func calculateCloudPushTargetCount(tx *gorm.DB, push *models.CloudPush) (int64, 
 			return 0, err
 		}
 	case CloudPushTargetUser:
-		targetCount = int64(len(splitCSVValues(push.TargetValue)))
+		targetCount = int64(len(uniqueCSVValues(splitCSVValues(push.TargetValue))))
 	case CloudPushTargetDevice:
 		deviceIDs := splitCSVValues(push.TargetValue)
 		if len(deviceIDs) == 0 {
@@ -344,5 +346,18 @@ func splitCSVValues(value string) []string {
 		}
 	}
 
+	return result
+}
+
+func uniqueCSVValues(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
 	return result
 }

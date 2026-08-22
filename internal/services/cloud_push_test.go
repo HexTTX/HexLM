@@ -218,6 +218,43 @@ func TestCloudPushDispatchServiceProcessDueCloudPushes(t *testing.T) {
 	require.Nil(t, scheduled.SentAt)
 }
 
+func TestCloudPushDispatchServiceProcessDueCloudPushesReturnsDispatchErrors(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+	past := time.Now().Add(-time.Minute)
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID: "push-due-count-error", AppID: "app-1", UserID: "admin-1", Title: "due error",
+		TargetType: CloudPushTargetAll, Status: models.CloudPushStatusPending, ScheduledAt: &past,
+	}).Error)
+	injectedErr := errors.New("scheduled target count failed")
+	callbackName := "test:cloud-push-process-due-error"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (&models.LicenseUser{}).TableName() {
+			_ = tx.AddError(injectedErr)
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
+
+	require.ErrorIs(t, service.ProcessDueCloudPushes(), injectedErr)
+}
+
+func TestCloudPushDispatchServiceDeduplicatesUserTargets(t *testing.T) {
+	db := setupCloudPushTestDB(t)
+	service := NewCloudPushDispatchService(db)
+	push := &models.CloudPush{
+		ID: "push-duplicate-users", AppID: "app-1", UserID: "admin-1", Title: "duplicate users",
+		TargetType: CloudPushTargetUser, TargetValue: "user-1, user-1,user-2", Status: models.CloudPushStatusPending,
+	}
+	require.NoError(t, db.Create(push).Error)
+
+	targetCount, err := service.DispatchCloudPushByID(push.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, targetCount)
+	var stored models.CloudPush
+	require.NoError(t, db.First(&stored, "id = ?", push.ID).Error)
+	require.Equal(t, 2, stored.TotalCount)
+}
+
 func TestCloudPushDispatchServiceDispatchCloudPushByIDInvalidStatus(t *testing.T) {
 	db := setupCloudPushTestDB(t)
 	service := NewCloudPushDispatchService(db)
