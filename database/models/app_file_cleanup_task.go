@@ -16,6 +16,7 @@ const (
 	AppFileCleanupStatusPending    = "pending"
 	AppFileCleanupStatusProcessing = "processing"
 	AppFileCleanupStatusFailed     = "failed"
+	AppFileCleanupStatusTerminal   = "terminal"
 	AppFileCleanupStatusCompleted  = "completed"
 )
 

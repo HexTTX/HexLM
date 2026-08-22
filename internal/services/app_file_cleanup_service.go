@@ -240,6 +240,12 @@ func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTa
 	if err == nil {
 		return true, s.completeTask(task)
 	}
+	if errors.Is(err, ErrAppFileCleanupInvalidTask) {
+		if err := s.terminalizeTask(task, err); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
 	if err := s.failTask(task, err); err != nil {
 		return false, err
 	}
@@ -276,6 +282,28 @@ func (s *AppFileCleanupService) failTask(task *models.AppFileCleanupTask, taskEr
 			"processing_started_at": nil,
 			"last_error":            message,
 			"next_attempt_at":       now.Add(appFileCleanupRetryDelay(task.AttemptCount)),
+			"updated_at":            now,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errAppFileCleanupClaimLost
+	}
+	s.logFailure(task, message)
+	return nil
+}
+
+func (s *AppFileCleanupService) terminalizeTask(task *models.AppFileCleanupTask, taskErr error) error {
+	now := s.now().UTC()
+	message := appFileCleanupErrorMessage(taskErr)
+	result := s.db.Model(&models.AppFileCleanupTask{}).
+		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Updates(map[string]interface{}{
+			"status":                models.AppFileCleanupStatusTerminal,
+			"processing_started_at": nil,
+			"last_error":            message,
+			"next_attempt_at":       now,
 			"updated_at":            now,
 		})
 	if result.Error != nil {
@@ -388,11 +416,11 @@ func appFileCleanupRetryDelay(attempt int) time.Duration {
 		return appFileCleanupInitialRetryDelay
 	}
 	delay := appFileCleanupInitialRetryDelay
-	for i := 1; i < attempt && delay < appFileCleanupMaxRetryDelay; i++ {
+	for i := 1; i < attempt; i++ {
+		if delay >= appFileCleanupMaxRetryDelay/2 {
+			return appFileCleanupMaxRetryDelay
+		}
 		delay *= 2
-	}
-	if delay > appFileCleanupMaxRetryDelay {
-		return appFileCleanupMaxRetryDelay
 	}
 	return delay
 }

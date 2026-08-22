@@ -174,7 +174,7 @@ func TestAppFileCleanupServiceRejectsUnsafeTaskBeforeFilesystemDeletion(t *testi
 
 	var failed models.AppFileCleanupTask
 	require.NoError(t, env.db.First(&failed, "id = ?", unsafeTask.ID).Error)
-	require.Equal(t, models.AppFileCleanupStatusFailed, failed.Status)
+	require.Equal(t, models.AppFileCleanupStatusTerminal, failed.Status)
 	require.Contains(t, failed.LastError, "unsafe")
 }
 
@@ -208,8 +208,35 @@ func TestAppFileCleanupServiceRejectsIntermediateSymlinkEscape(t *testing.T) {
 
 	var failed models.AppFileCleanupTask
 	require.NoError(t, env.db.First(&failed, "id = ?", task.ID).Error)
-	require.Equal(t, models.AppFileCleanupStatusFailed, failed.Status)
+	require.Equal(t, models.AppFileCleanupStatusTerminal, failed.Status)
 	require.Contains(t, failed.LastError, "escapes root")
+}
+
+func TestAppFileCleanupServiceTerminalizesUnknownResourceType(t *testing.T) {
+	env := setupAppFileCleanupTestEnv(t)
+	task := models.AppFileCleanupTask{
+		AppID:         "app-cleanup-invalid-resource",
+		ResourceType:  "unknown",
+		Status:        models.AppFileCleanupStatusPending,
+		NextAttemptAt: env.now,
+	}
+	require.NoError(t, env.db.Create(&task).Error)
+
+	processed, err := env.cleanupService.ProcessTask(task.ID)
+	require.NoError(t, err)
+	require.True(t, processed)
+
+	require.NoError(t, env.db.First(&task, "id = ?", task.ID).Error)
+	require.Equal(t, models.AppFileCleanupStatusTerminal, task.Status)
+	require.Contains(t, task.LastError, "unknown resource type")
+	result, err := env.cleanupService.ProcessDueTasks(1)
+	require.NoError(t, err)
+	require.Zero(t, result.Claimed)
+}
+
+func TestAppFileCleanupRetryDelayCapsLargeAttempt(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+	require.Equal(t, appFileCleanupMaxRetryDelay, appFileCleanupRetryDelay(maxInt))
 }
 
 func TestAppFileCleanupServiceDoesNotClaimCompletedTaskTwice(t *testing.T) {
