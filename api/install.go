@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -46,6 +47,8 @@ type InstallRequest struct {
 	RedisDB       int    `json:"redis_db"`
 }
 
+var installMu sync.Mutex
+
 func GetInstallStatus(c *gin.Context) {
 	installed, reason := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
@@ -69,6 +72,9 @@ func configuredSQLitePath() string {
 }
 
 func SubmitInstall(c *gin.Context) {
+	installMu.Lock()
+	defer installMu.Unlock()
+
 	// 安全检查：如果系统已安装，拒绝重复安装
 	if core.IsRuntimeInstalled() {
 		c.JSON(http.StatusForbidden, gin.H{"error": "系统已完成安装，禁止重复安装"})

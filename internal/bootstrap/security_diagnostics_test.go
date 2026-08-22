@@ -287,6 +287,26 @@ func TestStartupSecurityDiagnosticsBypassAllowsStartupButKeepsFatalEvidence(t *t
 	require.NoError(t, report.StartupError())
 }
 
+func TestStartupSecurityDiagnosticsRequiresBypassReason(t *testing.T) {
+	report := buildStartupSecurityDiagnosticReport(startupSecurityDiagnosticInput{
+		Installed:       true,
+		Environment:     "production",
+		PreflightBypass: true,
+		BypassReason:    "  ",
+		AdminUser:       func() (bool, error) { return false, nil },
+		DatabasePing:    func() error { return nil },
+		FileExists:      func(string) bool { return false },
+	})
+	require.False(t, report.PreflightBypassed)
+	require.True(t, report.ShouldBlockStartup())
+}
+
+func TestTrustedReverseProxyTLSRejectsUnboundedPrefixes(t *testing.T) {
+	require.False(t, trustedReverseProxyTLSConfigured("nginx", []string{"0.0.0.0/0"}))
+	require.False(t, trustedReverseProxyTLSConfigured("caddy", []string{"::/0"}))
+	require.True(t, trustedReverseProxyTLSConfigured("nginx", []string{"172.18.0.0/16"}))
+}
+
 func TestEmitStartupSecurityDiagnosticsAuditsBypassWithoutSensitiveValues(t *testing.T) {
 	core, observed := observer.New(zapcore.DebugLevel)
 	previousLogger := kit.Logger

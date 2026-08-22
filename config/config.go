@@ -1051,10 +1051,18 @@ func IsRateLimitEnabled() bool {
 
 // GetLoginRateLimit 获取登录限流配置
 func GetLoginRateLimit() (int, int) {
+	requests, burst := 5, 10
 	if ConfigData != nil {
-		return ConfigData.RateLimit.Login.Requests, ConfigData.RateLimit.Login.Burst
+		requests = ConfigData.RateLimit.Login.Requests
+		burst = ConfigData.RateLimit.Login.Burst
 	}
-	return 5, 10
+	if requests <= 0 {
+		requests = 5
+	}
+	if burst <= 0 {
+		burst = 10
+	}
+	return requests, burst
 }
 
 // GetRateLimitMemorySettings returns the bounded in-memory limiter policy.

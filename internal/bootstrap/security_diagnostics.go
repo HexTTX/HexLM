@@ -112,7 +112,7 @@ func buildStartupSecurityDiagnosticReport(input startupSecurityDiagnosticInput) 
 		Installed:         input.Installed,
 		Production:        isProductionEnvironment(input.Environment),
 		PreflightEnforced: input.Installed && isProductionEnvironment(input.Environment),
-		PreflightBypassed: input.Installed && isProductionEnvironment(input.Environment) && input.PreflightBypass,
+		PreflightBypassed: input.Installed && isProductionEnvironment(input.Environment) && input.PreflightBypass && strings.TrimSpace(input.BypassReason) != "",
 		BypassReason:      strings.TrimSpace(input.BypassReason),
 	}
 	report.add(checkInstallStatus(input.Installed))
@@ -318,12 +318,25 @@ func trustedReverseProxyTLSConfigured(mode string, proxies []string) bool {
 		if _, err := netip.ParseAddr(value); err == nil {
 			continue
 		}
-		if _, err := netip.ParsePrefix(value); err == nil {
+		prefix, err := netip.ParsePrefix(value)
+		if err == nil && trustedProxyPrefixIsBounded(prefix) {
 			continue
 		}
 		return false
 	}
 	return true
+}
+
+func trustedProxyPrefixIsBounded(prefix netip.Prefix) bool {
+	prefix = prefix.Masked()
+	if prefix.Addr().IsUnspecified() {
+		return false
+	}
+	minimumBits := 16
+	if prefix.Addr().Is4() {
+		minimumBits = 8
+	}
+	return prefix.Bits() >= minimumBits
 }
 
 func checkHSTS(enabled bool) SecurityDiagnosticItem {

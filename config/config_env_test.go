@@ -238,6 +238,17 @@ func TestLoadConfigClearsTrustedProxiesWithEmptyEnvironmentValue(t *testing.T) {
 	require.Empty(t, GetServerTrustedProxies())
 }
 
+func TestGetLoginRateLimitNormalizesInvalidValues(t *testing.T) {
+	previous := ConfigData
+	t.Cleanup(func() { ConfigData = previous })
+	ConfigData = DefaultConfig()
+	ConfigData.RateLimit.Login.Requests = 0
+	ConfigData.RateLimit.Login.Burst = -1
+	requests, burst := GetLoginRateLimit()
+	require.Equal(t, 5, requests)
+	require.Equal(t, 10, burst)
+}
+
 func TestGenerateRandomSecretPanicsWhenSecureRandomFails(t *testing.T) {
 	previousReader := randomSecretReader
 	randomSecretReader = failingRandomReader{}
