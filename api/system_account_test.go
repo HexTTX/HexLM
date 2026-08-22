@@ -348,6 +348,10 @@ func TestGetSystemAccountAuditLogsReturnsTargetAccountLogs(t *testing.T) {
 	db := setupSystemAccountAPITestEnv(t)
 	now := time.Date(2026, 7, 5, 1, 48, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.User{
+		UserID: "admin-root", Username: "root", PasswordHash: "hash",
+		Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.User{
 		UserID:       "admin-action",
 		Username:     "action",
 		PasswordHash: "hash",

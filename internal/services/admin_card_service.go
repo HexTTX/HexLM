@@ -175,6 +175,10 @@ func (s *AdminCardService) GetCardStats(appIDs []string) (*AdminCardStats, error
 
 // CreateCards 批量创建卡密。
 func (s *AdminCardService) CreateCards(cards []models.Card) error {
+	return createAdminCards(s.db, cards)
+}
+
+func createAdminCards(db *gorm.DB, cards []models.Card) error {
 	if len(cards) == 0 {
 		return nil
 	}
@@ -192,7 +196,7 @@ func (s *AdminCardService) CreateCards(cards []models.Card) error {
 			cards[i].UnbindQuota = contract.UnbindQuota
 		}
 	}
-	return s.db.CreateInBatches(cards, 100).Error
+	return db.CreateInBatches(cards, 100).Error
 }
 
 // CreateOperationLog 写入操作日志。

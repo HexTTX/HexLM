@@ -200,7 +200,7 @@ func (s *AuthService) CreateAdminSession(userID, tokenID, ip, userAgent string) 
 // RotateAdminSessionToken keeps the admin console session aligned with refresh token rotation.
 func (s *AuthService) RotateAdminSessionToken(userID, oldTokenID, newTokenID, ip, userAgent string) (bool, error) {
 	result := s.db.Model(&models.Session{}).
-		Where("app_id = ? AND session_token = ? AND status = ?", models.AdminConsoleAppID, oldTokenID, models.SessionStatusOnline).
+		Where("app_id = ? AND user_id = ? AND session_token = ? AND status = ?", models.AdminConsoleAppID, userID, oldTokenID, models.SessionStatusOnline).
 		Updates(map[string]interface{}{
 			"session_token":     newTokenID,
 			"status":            models.SessionStatusOnline,

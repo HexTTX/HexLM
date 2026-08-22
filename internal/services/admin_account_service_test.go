@@ -423,6 +423,10 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 	service := NewAdminAccountService(db)
 	now := time.Date(2026, 7, 5, 1, 48, 0, 0, time.UTC)
 	require.NoError(t, db.Create(&models.User{
+		UserID: "operator-admin", Username: "operator", PasswordHash: "hash",
+		Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
+	require.NoError(t, db.Create(&models.User{
 		UserID:       "account-target",
 		Username:     "target",
 		PasswordHash: "hash",
@@ -495,7 +499,7 @@ func TestAdminAccountServiceListAccountAuditLogsFiltersTargetAccount(t *testing.
 		},
 	}).Error)
 
-	result, err := service.ListAccountAuditLogs("account-target", 10)
+	result, err := service.ListAccountAuditLogs("account-target", 10, AdminAccountOperationContext{UserID: "operator-admin"})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), result.Total)
 	require.Len(t, result.Items, 3)
@@ -713,7 +717,7 @@ func TestAdminAccountServiceAccountSessions(t *testing.T) {
 		{SessionID: "session-other", AppID: models.AdminConsoleAppID, UserID: "other", SessionToken: "account-token-other", Status: models.SessionStatusOnline, LastHeartbeatAt: now},
 	}).Error)
 
-	sessions, err := service.ListAccountSessions("admin-sessions")
+	sessions, err := service.ListAccountSessions("admin-sessions", AdminAccountOperationContext{UserID: "admin-root"})
 	require.NoError(t, err)
 	require.Len(t, sessions, 2)
 	require.Equal(t, "session-account-a", sessions[0].ID)
@@ -794,6 +798,10 @@ func TestAdminAccountServiceSecurityChangesRevokeAdminSessions(t *testing.T) {
 func TestAdminAccountServiceEnrichesAuditLogIPMetadata(t *testing.T) {
 	db := setupAdminAccountServiceTestDB(t)
 	service := NewAdminAccountService(db)
+	require.NoError(t, db.Create(&models.User{
+		UserID: "admin-root", Username: "root", PasswordHash: "hash",
+		Role: models.UserRoleSuperAdmin, Status: models.AdminAccountStatusEnabled,
+	}).Error)
 	require.NoError(t, db.Create(&models.User{UserID: "admin-audit-ip", Username: "audit_ip", PasswordHash: "hash", Role: models.UserRoleAdmin}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{
 		LogID:    "log-audit-ip",
@@ -806,7 +814,7 @@ func TestAdminAccountServiceEnrichesAuditLogIPMetadata(t *testing.T) {
 		Success:  true,
 	}).Error)
 
-	result, err := service.ListAccountAuditLogs("admin-audit-ip", 10)
+	result, err := service.ListAccountAuditLogs("admin-audit-ip", 10, AdminAccountOperationContext{UserID: "admin-root"})
 	require.NoError(t, err)
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "内网地址", result.Items[0].Location)

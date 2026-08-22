@@ -332,7 +332,7 @@ func (s *AdminAccountService) DeleteAccount(id string, ctx AdminAccountOperation
 		if models.IsLoginCapableAdminRole(user.Role) {
 			var remaining int64
 			if err := tx.Model(&models.User{}).
-				Where("user_id <> ? AND role IN ?", id, []string{models.UserRoleAdmin, models.UserRoleSuperAdmin}).
+				Where("user_id <> ? AND role IN ? AND (status = ? OR status = '')", id, []string{models.UserRoleAdmin, models.UserRoleSuperAdmin}, models.AdminAccountStatusEnabled).
 				Count(&remaining).Error; err != nil {
 				return err
 			}
@@ -467,7 +467,10 @@ func (s *AdminAccountService) SendVerificationEmail(id string, ctx AdminAccountO
 	return ErrAdminAccountEmailVerificationUnavailable
 }
 
-func (s *AdminAccountService) ListAccountSessions(id string) ([]AdminAccountSessionDTO, error) {
+func (s *AdminAccountService) ListAccountSessions(id string, ctx AdminAccountOperationContext) ([]AdminAccountSessionDTO, error) {
+	if err := s.RequireSuperAdmin(ctx.UserID); err != nil {
+		return nil, err
+	}
 	if _, err := s.findAccount(id); err != nil {
 		return nil, err
 	}
@@ -484,7 +487,10 @@ func (s *AdminAccountService) ListAccountSessions(id string) ([]AdminAccountSess
 	return items, nil
 }
 
-func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int) (AdminAccountAuditLogListResult, error) {
+func (s *AdminAccountService) ListAccountAuditLogs(id string, limit int, ctx AdminAccountOperationContext) (AdminAccountAuditLogListResult, error) {
+	if err := s.RequireSuperAdmin(ctx.UserID); err != nil {
+		return AdminAccountAuditLogListResult{}, err
+	}
 	if _, err := s.findAccount(id); err != nil {
 		return AdminAccountAuditLogListResult{}, err
 	}

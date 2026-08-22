@@ -69,7 +69,7 @@ func GetSystemAccount(c *gin.Context) {
 
 func GetSystemAccountAuditLogs(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
-	result, err := serviceProvider().AdminAccount().ListAccountAuditLogs(c.Param("id"), limit)
+	result, err := serviceProvider().AdminAccount().ListAccountAuditLogs(c.Param("id"), limit, systemAccountOperationContext(c))
 	if err != nil {
 		writeSystemAccountError(c, err, "获取账户审计记录失败")
 		return
@@ -256,7 +256,7 @@ func SendSystemAccountVerificationEmail(c *gin.Context) {
 }
 
 func GetSystemAccountSessions(c *gin.Context) {
-	sessions, err := serviceProvider().AdminAccount().ListAccountSessions(c.Param("id"))
+	sessions, err := serviceProvider().AdminAccount().ListAccountSessions(c.Param("id"), systemAccountOperationContext(c))
 	if err != nil {
 		writeSystemAccountError(c, err, "获取账户会话失败")
 		return

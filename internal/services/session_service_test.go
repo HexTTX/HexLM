@@ -1532,14 +1532,36 @@ func TestSessionServiceKickUserSessionsDeletesSessionCaches(t *testing.T) {
 	sessions := []models.Session{
 		{SessionID: "session-kick-user-a", AppID: "app-kick-user", UserID: "user-kick-user", SessionToken: "token-kick-user-a", Status: models.SessionStatusOnline},
 		{SessionID: "session-kick-user-b", AppID: "app-kick-user", UserID: "user-kick-user", SessionToken: "token-kick-user-b", Status: models.SessionStatusOnline},
+		{SessionID: "session-kick-user-other-app", AppID: "app-kick-user-other", UserID: "user-kick-user", SessionToken: "token-kick-user-other-app", Status: models.SessionStatusOnline},
 	}
 	require.NoError(t, db.Create(&sessions).Error)
 
-	count, err := service.KickUserSessions("user-kick-user")
+	count, err := service.KickUserSessions("user-kick-user", "app-kick-user")
 	require.NoError(t, err)
 	require.Equal(t, int64(2), count)
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-user-a")
 	require.Contains(t, cache.deleted, core.SessionCachePrefix+"token-kick-user-b")
+	var otherAppSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-kick-user-other-app").First(&otherAppSession).Error)
+	require.Equal(t, models.SessionStatusOnline, otherAppSession.Status)
+}
+
+func TestSessionServiceSwitchUserDeviceBindsOnlyMatchingAppUser(t *testing.T) {
+	db := setupSessionServiceTestDB(t)
+	service := NewSessionService(db)
+	appA := &models.App{AppID: "app-switch-scope-a", BindDevice: true}
+	appB := &models.App{AppID: "app-switch-scope-b", BindDevice: true}
+	userA := &models.LicenseUser{UserID: "user-switch-scope", AppID: appA.AppID, Username: "scope_user", Status: models.UserStatusActive}
+	require.NoError(t, db.Create(appA).Error)
+	require.NoError(t, db.Create(appB).Error)
+	require.NoError(t, db.Create(userA).Error)
+
+	_, err := service.SwitchUserDevice(appB, userA, "device-b", "", "127.0.0.1", time.Now())
+	require.Error(t, err)
+
+	var storedA models.LicenseUser
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", userA.UserID, appA.AppID).First(&storedA).Error)
+	require.Empty(t, storedA.DeviceID)
 }
 
 func TestSessionServiceCreateSessionDeletesCacheForConcurrentKickedSessions(t *testing.T) {

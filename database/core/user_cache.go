@@ -212,6 +212,17 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 	return &agent, nil
 }
 
+// GetAgentInfoFresh loads the agent from the authoritative store without using
+// the best-effort cache. Authorization middleware uses this path so revocations
+// and ownership changes take effect on the next request.
+func GetAgentInfoFresh(agentID string) (*models.Agent, error) {
+	var agent models.Agent
+	if err := DB.Where("agent_id = ?", agentID).First(&agent).Error; err != nil {
+		return nil, err
+	}
+	return &agent, nil
+}
+
 // RefreshAgentCache 刷新代理商缓存
 func RefreshAgentCache(agentID string) {
 	if Cache != nil {

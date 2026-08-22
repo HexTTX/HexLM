@@ -291,9 +291,11 @@ func GenerateCards(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}
+	userID, _ := getUserID(c)
 
 	adminCardService := serviceProvider().AdminCard()
 	result, err := adminCardService.GenerateCardBatch(services.AdminCardBatchInput{
+		ActorUserID:       userID,
 		AppID:             req.AppID,
 		Type:              req.Type,
 		UsageType:         req.UsageType,
@@ -313,6 +315,10 @@ func GenerateCards(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if services.IsAdminCardBatchAuthorizationError(err) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+			return
+		}
 		kit.Logger.Error("批量生成卡密失败",
 			zap.String("app_id", req.AppID),
 			zap.Int("count", req.Count),
@@ -320,8 +326,6 @@ func GenerateCards(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成卡密失败，请稍后再试"})
 		return
 	}
-
-	userID, _ := getUserID(c)
 
 	// 记录敏感操作日志
 	detail := fmt.Sprintf("生成卡密 %d 张, 类型: %s, 批次: %s", req.Count, req.Type, result.BatchNo)

@@ -191,6 +191,7 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 	if now.IsZero() {
 		now = time.Now()
 	}
+	appIDs = intersectAgentAuthorizedAppIDs(agent, appIDs)
 
 	var stats AgentPortalDashboardStats
 	stats.AppCount = len(appIDs)
@@ -246,6 +247,31 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 
 func agentHasAuthorizedApp(agent *models.Agent, appID string) bool {
 	return IsAgentAuthorizedForApp(agent, appID)
+}
+
+func intersectAgentAuthorizedAppIDs(agent *models.Agent, requested []string) []string {
+	if agent == nil || len(requested) == 0 || len(agent.AuthorizedApps) == 0 {
+		return []string{}
+	}
+	authorized := make(map[string]struct{}, len(agent.AuthorizedApps))
+	for _, appID := range agent.AuthorizedApps {
+		if strings.TrimSpace(appID) != "" {
+			authorized[appID] = struct{}{}
+		}
+	}
+	result := make([]string, 0, len(requested))
+	seen := make(map[string]struct{}, len(requested))
+	for _, appID := range requested {
+		if _, ok := authorized[appID]; !ok {
+			continue
+		}
+		if _, ok := seen[appID]; ok {
+			continue
+		}
+		seen[appID] = struct{}{}
+		result = append(result, appID)
+	}
+	return result
 }
 
 func appIDsFromApps(apps []models.App) []string {

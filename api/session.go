@@ -135,7 +135,7 @@ func KickUserSessions(c *gin.Context) {
 		return
 	}
 
-	count, err := sessionService.KickUserSessions(user.UserID)
+	count, err := sessionService.KickUserSessions(user.UserID, user.AppID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "踢出失败"})
 		return

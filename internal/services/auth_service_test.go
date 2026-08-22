@@ -16,7 +16,7 @@ func setupAuthServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}))
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Agent{}, &models.Session{}))
 	return db
 }
 
@@ -141,6 +141,25 @@ func TestAuthServiceValidateLoginUsesInjectedDB(t *testing.T) {
 	require.Equal(t, "agent-login-injected", agentResult.UserID)
 	require.Equal(t, models.UserRoleAgent, agentResult.Role)
 	require.True(t, agentResult.IsAgent)
+}
+
+func TestAuthServiceRotateAdminSessionTokenScopesUser(t *testing.T) {
+	db := setupAuthServiceTestDB(t)
+	service := NewAuthService(db)
+	require.NoError(t, db.Create(&[]models.Session{
+		{SessionID: "session-rotate-a", AppID: models.AdminConsoleAppID, UserID: "admin-a", SessionToken: "old-token-a", Status: models.SessionStatusOnline},
+		{SessionID: "session-rotate-b", AppID: models.AdminConsoleAppID, UserID: "admin-b", SessionToken: "old-token-b", Status: models.SessionStatusOnline},
+	}).Error)
+
+	rotated, err := service.RotateAdminSessionToken("admin-a", "old-token-b", "new-token-a", "127.0.0.1", "test-agent")
+	require.NoError(t, err)
+	require.False(t, rotated)
+
+	var sessionA, sessionB models.Session
+	require.NoError(t, db.Where("session_id = ?", "session-rotate-a").First(&sessionA).Error)
+	require.NoError(t, db.Where("session_id = ?", "session-rotate-b").First(&sessionB).Error)
+	require.Equal(t, "old-token-a", sessionA.SessionToken)
+	require.Equal(t, "old-token-b", sessionB.SessionToken)
 }
 
 func TestAuthServiceValidateLoginChecksAgentPasswordBeforeStatus(t *testing.T) {

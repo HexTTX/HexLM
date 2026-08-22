@@ -85,6 +85,28 @@ func TestAdminCardServiceGenerateCardBatchRejectsInvalidExpiry(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestAdminCardServiceGenerateCardBatchRechecksActorOwnership(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "app-owned", UserID: "owner-a", Name: "Owned"}).Error)
+
+	result, err := service.GenerateCardBatch(AdminCardBatchInput{
+		ActorUserID: "owner-b",
+		AppID:       "app-owned",
+		Type:        "month",
+		Count:       1,
+		CodeGenerator: func(string) (string, error) {
+			return "UNAUTHORIZED-CARD", nil
+		},
+	})
+	require.Nil(t, result)
+	require.ErrorIs(t, err, ErrAdminCardBatchUnauthorized)
+
+	var count int64
+	require.NoError(t, db.Model(&models.Card{}).Where("app_id = ?", "app-owned").Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestAdminCardServiceCreateAdminCardRejectsClientErrors(t *testing.T) {
 	db := setupAdminCardServiceTestDB(t)
 	service := NewAdminCardService(db)

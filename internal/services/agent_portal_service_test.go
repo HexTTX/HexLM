@@ -146,7 +146,7 @@ func TestAgentPortalServiceGetDashboardStats(t *testing.T) {
 	service := NewAgentPortalService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	lastMonth := now.AddDate(0, -1, 0)
-	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1", "app-2"}}
 
 	orders := []models.SupplyOrder{
 		{OrderNo: "SUP-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductName: "A", Status: models.SupplyOrderStatusCompleted, TotalPrice: 100, CreatedAt: now.Add(-time.Hour)},
@@ -225,7 +225,7 @@ func TestAgentPortalServiceDashboardMonthSalesExcludesFutureOrders(t *testing.T)
 	db := setupAgentPortalServiceTestDB(t)
 	service := NewAgentPortalService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	agent := &models.Agent{AgentID: "agent-future", UserID: "owner-future"}
+	agent := &models.Agent{AgentID: "agent-future", UserID: "owner-future", AuthorizedApps: models.StringArray{"app-future"}}
 	require.NoError(t, db.Create(&models.SupplyOrder{
 		OrderNo: "SUP-FUTURE", UserID: agent.UserID, AgentID: agent.AgentID, AppID: "app-future",
 		Status: models.SupplyOrderStatusCompleted, TotalPrice: 99, CreatedAt: now.AddDate(0, 1, 0),

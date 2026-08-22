@@ -90,6 +90,7 @@ func createCardBatchHandler(_ context.Context, invocation ToolInvocation, reques
 	}
 
 	result, err := service.GenerateCardBatch(services.AdminCardBatchInput{
+		ActorUserID:       invocation.Principal.UserID,
 		AppID:             arguments.AppID,
 		Type:              arguments.Type,
 		UsageType:         arguments.UsageType,
@@ -104,6 +105,9 @@ func createCardBatchHandler(_ context.Context, invocation ToolInvocation, reques
 		Remark:            arguments.Remark,
 	})
 	if err != nil {
+		if services.IsAdminCardBatchAuthorizationError(err) {
+			return toolErrorResult(ErrToolAppNotAuthorized), nil
+		}
 		if services.IsAdminCardBatchValidationError(err) {
 			return toolErrorResult(err), nil
 		}

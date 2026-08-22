@@ -465,8 +465,8 @@ func (s *SessionService) markSessionsOffline(where string, args ...interface{}) 
 }
 
 // KickUserSessions 踢出用户所有会话
-func (s *SessionService) KickUserSessions(userID string) (int64, error) {
-	return s.markSessionsOffline("user_id = ? AND status = ?", userID, models.SessionStatusOnline)
+func (s *SessionService) KickUserSessions(userID, appID string) (int64, error) {
+	return s.markSessionsOffline("user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SessionStatusOnline)
 }
 
 // ListAdminSessions 查询管理后台可见的会话列表。
@@ -1276,8 +1276,14 @@ func (s *SessionService) handleDeviceSwitchWithoutRebind(request deviceSwitchReq
 		return nil, false, nil
 	}
 	if request.user.DeviceID == "" {
-		if err := s.db.Model(request.user).Update("device_id", request.newDeviceID).Error; err != nil {
-			return nil, true, err
+		result := s.db.Model(&models.LicenseUser{}).
+			Where("user_id = ? AND app_id = ?", request.user.UserID, request.app.AppID).
+			Update("device_id", request.newDeviceID)
+		if result.Error != nil {
+			return nil, true, result.Error
+		}
+		if result.RowsAffected == 0 {
+			return nil, true, fmt.Errorf("设备换绑用户不存在或应用归属不匹配")
 		}
 		request.user.DeviceID = request.newDeviceID
 	}
@@ -1297,7 +1303,7 @@ func (s *SessionService) switchBoundUserDevice(request deviceSwitchRequest) (*De
 	}()
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where(sessionUserIDCondition, request.user.UserID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where("user_id = ? AND app_id = ?", request.user.UserID, request.app.AppID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -1367,7 +1373,7 @@ type deviceSwitchPersistence struct {
 }
 
 func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwitchPersistence) ([]string, error) {
-	userUpdate := tx.Model(&models.LicenseUser{}).Where(sessionUserIDCondition, persistence.user.UserID)
+	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ? AND app_id = ?", persistence.user.UserID, persistence.app.AppID)
 	if persistence.charge.method == "free_quota" {
 		userUpdate = userUpdate.Where("unbind_quota > 0")
 	}
@@ -1573,7 +1579,16 @@ func (s *SessionService) validateLoginCard(appID, code string, now time.Time) (*
 
 func (s *SessionService) adminSessionAppIDs(userID, appID string) ([]string, error) {
 	if appID != "" {
-		return []string{appID}, nil
+		var ownedAppID string
+		if err := s.db.Model(&models.App{}).
+			Where("app_id = ? AND user_id = ?", appID, userID).
+			Pluck("app_id", &ownedAppID).Error; err != nil {
+			return nil, err
+		}
+		if ownedAppID == "" {
+			return []string{}, nil
+		}
+		return []string{ownedAppID}, nil
 	}
 
 	var appIDs []string

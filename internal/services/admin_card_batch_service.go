@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"hexlm/database/models"
+
+	"gorm.io/gorm"
 )
 
 const MaxAdminCardBatchCount = 1000
@@ -17,11 +19,15 @@ var (
 	ErrAdminCardBatchInvalidUsage   = errors.New("用途类型无效，只能是 login、recharge 或 unbind")
 	ErrAdminCardBatchInvalidExpiry  = errors.New("过期时间格式无效，应为 YYYY-MM-DD")
 	ErrAdminCardBatchCodeGeneration = errors.New("生成卡密失败")
+	ErrAdminCardBatchUnauthorized   = errors.New("应用不属于当前操作主体")
 )
 
 // AdminCardBatchInput contains the shared REST and MCP batch-card contract.
 // CodeGenerator is injectable so callers can preserve deterministic test hooks.
 type AdminCardBatchInput struct {
+	// ActorUserID binds authorization to the final persistence transaction.
+	// Empty is reserved for trusted internal callers and legacy unit fixtures.
+	ActorUserID       string
 	AppID             string
 	Type              string
 	UsageType         string
@@ -91,7 +97,20 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 	if err != nil {
 		return nil, err
 	}
-	if err := s.CreateCards(cards); err != nil {
+	if input.ActorUserID != "" {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			var app models.App
+			if err := tx.Where("app_id = ? AND user_id = ?", input.AppID, input.ActorUserID).First(&app).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrAdminCardBatchUnauthorized
+				}
+				return err
+			}
+			return createAdminCards(tx, cards)
+		}); err != nil {
+			return nil, err
+		}
+	} else if err := s.CreateCards(cards); err != nil {
 		return nil, err
 	}
 	return &AdminCardBatchResult{BatchNo: batchNo, Cards: cards}, nil
@@ -250,4 +269,9 @@ func IsAdminCardBatchValidationError(err error) bool {
 		errors.Is(err, ErrEntitlementKindsConflict) ||
 		errors.Is(err, ErrPermanentEntitlementRequiresTimeProduct) ||
 		errors.Is(err, ErrUnlimitedPointsEntitlementRequiresPointsProduct)
+}
+
+// IsAdminCardBatchAuthorizationError identifies a final transaction scope miss.
+func IsAdminCardBatchAuthorizationError(err error) bool {
+	return errors.Is(err, ErrAdminCardBatchUnauthorized)
 }

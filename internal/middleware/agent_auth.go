@@ -61,8 +61,9 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		// 查询代理商信息（使用缓存）
-		agent, err := core.GetAgentInfo(claims.UserID)
+		// Authorization must use the authoritative store; cached agent records
+		// can outlive status or application-scope revocations.
+		agent, err := core.GetAgentInfoFresh(claims.UserID)
 		if err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				kit.Logger.Error("代理商认证查询失败",
