@@ -143,6 +143,11 @@ func TestConfigure_EnabledSetsSender(t *testing.T) {
 	require.True(t, IsEnabled())
 }
 
+func TestMaskedURLRedactsQueryWhenURLHasNoPath(t *testing.T) {
+	require.Equal(t, "https://hooks.example.com", maskedURL("https://hooks.example.com?access_token=secret"))
+	require.Equal(t, "https://hooks.example.com/...(redacted)", maskedURL("https://hooks.example.com/hook?access_token=secret"))
+}
+
 func TestSend_AsyncDoesNotBlock(t *testing.T) {
 	oldLogger := kit.Logger
 	kit.Logger = zap.NewNop()

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -502,6 +503,38 @@ func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {
 	require.False(t, result.Success)
 	require.Equal(t, http.StatusInternalServerError, result.StatusCode)
 	require.Len(t, result.ResponseBodyExcerpt, webhookResponseExcerptLimit)
+}
+
+func TestSystemWebhookDispatcherHonorsCallerContext(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	resultCh := make(chan error, 1)
+	go func() {
+		_, err := dispatcher.DispatchContext(ctx, models.WebhookChannel{
+			Provider:   models.WebhookProviderGeneric,
+			ConfigJSON: `{"url":"` + server.URL + `"}`,
+		}, SystemWebhookEvent{Title: "cancel me"})
+		resultCh <- err
+	}()
+
+	<-started
+	cancel()
+	select {
+	case err := <-resultCh:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("dispatcher did not observe caller cancellation")
+	}
 }
 
 func TestDefaultSystemWebhookDispatcherRejectsLoopbackTarget(t *testing.T) {

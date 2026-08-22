@@ -201,6 +201,19 @@ func TestSanitizeWebhookDiagnosticTextRedactsSensitiveURLAndValues(t *testing.T)
 	require.Contains(t, sanitized, "upper.example.test/****")
 }
 
+func TestSanitizeWebhookDiagnosticTextRedactsCredentialKeyVariants(t *testing.T) {
+	raw := `{"api_key":"api-secret","client_secret":"client-secret","private_key":"private-secret","password":"password-secret","x-api-key":"header-secret","tokenized_amount":"keep-visible","private_mode":"keep-visible"}`
+	sanitized := sanitizeWebhookDiagnosticText(raw)
+
+	require.NotContains(t, sanitized, "api-secret")
+	require.NotContains(t, sanitized, "client-secret")
+	require.NotContains(t, sanitized, "private-secret")
+	require.NotContains(t, sanitized, "password-secret")
+	require.NotContains(t, sanitized, "header-secret")
+	require.Contains(t, sanitized, "tokenized_amount")
+	require.Contains(t, sanitized, "keep-visible")
+}
+
 func TestWebhookStoredErrorMessageInfersHistoricHTTPStatus(t *testing.T) {
 	require.Equal(t,
 		"渠道地址不存在，请检查 Webhook 地址或 API 路径。",

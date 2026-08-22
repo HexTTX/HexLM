@@ -819,7 +819,9 @@ func (s *RefundRetryService) manualReconcileRefund(orderID, refundID, externalRe
 		NewOrderService(s.db).ClearOrderStatsCache(completed.AppID)
 	}
 	if shopRefundCompleted {
-		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopRefunded, &models.Order{AppID: completed.AppID, OrderID: completed.OrderID}, models.OrderStatusRefunded)
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopRefunded, &models.Order{AppID: completed.AppID, OrderID: completed.OrderID}, models.OrderStatusRefunded); err != nil {
+			return completed, err
+		}
 	}
 	return completed, nil
 }

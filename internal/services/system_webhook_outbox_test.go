@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -138,6 +139,14 @@ func TestPublishShopOrderEventContainsOnlyOperationalIdentifiers(t *testing.T) {
 	require.NotContains(t, delivery.PayloadJSON, order.OrderNo)
 	require.NotContains(t, delivery.PayloadJSON, order.UserID)
 	require.NotContains(t, delivery.PayloadJSON, order.Remark)
+}
+
+func TestPublishShopOrderEventRejectsUnconstructableEvent(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+
+	require.ErrorIs(t, PublishShopOrderEvent(nil, SystemWebhookEventShopDelivered, &models.Order{AppID: "app", OrderID: "order"}, models.OrderStatusDelivered), ErrInvalidShopOrderEvent)
+	require.ErrorIs(t, PublishShopOrderEvent(db, SystemWebhookEventShopDelivered, nil, models.OrderStatusDelivered), ErrInvalidShopOrderEvent)
+	require.ErrorIs(t, PublishShopOrderEvent(db, SystemWebhookEventShopDelivered, &models.Order{AppID: "app"}, models.OrderStatusDelivered), ErrInvalidShopOrderEvent)
 }
 
 func TestSystemWebhookServiceReplayFailedDeliveryCreatesPendingCopy(t *testing.T) {
@@ -323,7 +332,7 @@ func TestSystemWebhookServiceProcessDeliveryFinalizesClaimWhenChannelDeleted(t *
 	require.NoError(t, db.Create(&delivery).Error)
 	require.NoError(t, db.Delete(&channel).Error)
 
-	processed, err := service.processDelivery(delivery, now)
+	processed, err := service.processDelivery(context.Background(), delivery, now)
 	require.NoError(t, err)
 	require.Equal(t, models.WebhookDeliveryStatusFailed, processed.Status)
 	require.Empty(t, dispatcher.events)

@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -386,19 +388,15 @@ func logFallback(level Level, title, message string, fields []Field) {
 
 // maskedURL 日志中只显示 webhook 的 host，不暴露完整 URL（可能含 secret token）。
 func maskedURL(raw string) string {
-	// 简单脱敏：取 scheme://host，丢弃 path/query
-	for i := 0; i < len(raw); i++ {
-		if raw[i] == '/' && i+1 < len(raw) && raw[i+1] == '/' {
-			rest := raw[i+2:]
-			for j := 0; j < len(rest); j++ {
-				if rest[j] == '/' {
-					return raw[:i+2+j] + "...(redacted)"
-				}
-			}
-			return raw
-		}
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "[redacted]"
 	}
-	return raw
+	base := parsed.Scheme + "://" + parsed.Host
+	if parsed.Path != "" && parsed.Path != "/" {
+		return base + "/...(redacted)"
+	}
+	return base
 }
 
 // RegisterQueueHandler 注册队列处理器，使 alert 通过全局队列派发。

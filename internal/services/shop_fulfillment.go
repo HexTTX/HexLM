@@ -170,7 +170,9 @@ func (s *ShopFulfillmentService) Fail(ctx context.Context, fulfillmentID, claimT
 		return err
 	}
 	if manualReview {
-		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopFulfillmentFailed, &models.Order{AppID: task.AppID, OrderID: task.OrderID}, models.OrderFulfillmentStatusManualReview)
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopFulfillmentFailed, &models.Order{AppID: task.AppID, OrderID: task.OrderID}, models.OrderFulfillmentStatusManualReview); err != nil {
+			return err
+		}
 	}
 	return nil
 }

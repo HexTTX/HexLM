@@ -338,7 +338,9 @@ func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, delive
 		return err
 	}
 	if manualReview {
-		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopNotificationFailed, &models.Order{AppID: current.AppID, OrderID: current.OrderID}, current.EventType)
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopNotificationFailed, &models.Order{AppID: current.AppID, OrderID: current.OrderID}, current.EventType); err != nil {
+			return err
+		}
 	}
 	return nil
 }

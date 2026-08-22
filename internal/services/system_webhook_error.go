@@ -234,7 +234,7 @@ var (
 	webhookDiagnosticUnicodeEscapePattern     = regexp.MustCompile(`(?i)\\u[0-9a-f]{4}`)
 	webhookDiagnosticJSONAuthorizationPattern = regexp.MustCompile(`(?i)("authorization"\s*:\s*")(?:(?:bearer|basic)\s+)?[^"]*(")`)
 	webhookDiagnosticAuthorizationPattern     = regexp.MustCompile(`(?i)(authorization\s*:\s*(?:bearer|basic)\s+)[^\s,;"'}]+`)
-	webhookDiagnosticSecretPattern            = regexp.MustCompile(`(?i)("?(?:bot_?token|token|secret|sign|timestamp|device_?key|access_?token|authorization)"?\s*[:=]\s*"?)([^\s,;"'}&]+)`)
+	webhookDiagnosticSecretPattern            = regexp.MustCompile(`(?i)("?(?:authorization|x[_-]?api[_-]?key|(?:api|client|access|refresh|bot|device|private|signing|webhook)[_-]?(?:token|secret|key|password|credential|signature)|token|secret|sign|timestamp|device[_-]?key|access[_-]?token|password|private[_-]?key)"?\s*[:=]\s*"?)([^\s,;"'}&]+)`)
 	webhookHistoricHTTPStatusPattern          = regexp.MustCompile(`(?i)\b(?:http(?:\s+status)?|status)\s*[:=]?\s*([45][0-9]{2})\b`)
 )
 

@@ -1,12 +1,15 @@
 package services
 
 import (
+	"errors"
 	"time"
 
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
 )
+
+var ErrInvalidShopOrderEvent = errors.New("invalid shop order webhook event")
 
 const SystemWebhookBusinessEventVersion = "v1"
 
@@ -63,7 +66,7 @@ func (s *SystemWebhookService) PublishBusinessEvent(event SystemWebhookEvent) er
 // inside the dedicated SMTP/authorized-order boundaries.
 func PublishShopOrderEvent(db *gorm.DB, eventType string, order *models.Order, state string) error {
 	if db == nil || order == nil || order.AppID == "" || order.OrderID == "" {
-		return nil
+		return ErrInvalidShopOrderEvent
 	}
 	event := NewSystemWebhookBusinessEvent(
 		eventType,

@@ -208,7 +208,9 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 		return err
 	}
 	if publishedOrder != nil {
-		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered)
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -68,6 +69,16 @@ func NewSystemWebhookDispatcher(client *http.Client) *SystemWebhookDispatcher {
 }
 
 func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	return d.DispatchContext(context.Background(), channel, event)
+}
+
+// DispatchContext sends a webhook request using the caller's cancellation and
+// deadline. Dispatch remains as a background-context compatibility wrapper for
+// callers that do not have a request lifecycle to propagate.
+func (d *SystemWebhookDispatcher) DispatchContext(ctx context.Context, channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
 	}
@@ -87,7 +98,7 @@ func (d *SystemWebhookDispatcher) Dispatch(channel models.WebhookChannel, event 
 	if channel.Provider == models.WebhookProviderMatrix {
 		method = http.MethodPut
 	}
-	req, err := http.NewRequest(method, targetURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return SystemWebhookDispatchResult{}, newWebhookDispatchError(
 			webhookDispatchErrorKindConfigRequestBuild,

@@ -107,6 +107,23 @@ type WebhookDispatcher interface {
 	Dispatch(channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error)
 }
 
+type contextWebhookDispatcher interface {
+	DispatchContext(context.Context, models.WebhookChannel, SystemWebhookEvent) (SystemWebhookDispatchResult, error)
+}
+
+func dispatchWebhook(ctx context.Context, dispatcher WebhookDispatcher, channel models.WebhookChannel, event SystemWebhookEvent) (SystemWebhookDispatchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if contextual, ok := dispatcher.(contextWebhookDispatcher); ok {
+		return contextual.DispatchContext(ctx, channel, event)
+	}
+	if err := ctx.Err(); err != nil {
+		return SystemWebhookDispatchResult{}, err
+	}
+	return dispatcher.Dispatch(channel, event)
+}
+
 type SystemWebhookService struct {
 	db         *gorm.DB
 	dispatcher WebhookDispatcher
@@ -212,6 +229,15 @@ func (s *SystemWebhookDeliveryScheduler) run() {
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	defer close(s.done)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.stopChan:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	for {
 		select {
 		case <-ticker.C:
@@ -220,7 +246,7 @@ func (s *SystemWebhookDeliveryScheduler) run() {
 				return
 			default:
 			}
-			if _, err := s.service.ProcessPendingDeliveries(SystemWebhookDeliveryBatchSize); err != nil {
+			if _, err := s.service.ProcessPendingDeliveriesContext(ctx, SystemWebhookDeliveryBatchSize); err != nil {
 				kit.SugaredLogger.Error("failed to process system webhook deliveries: %v", err)
 			}
 		case <-s.stopChan:
@@ -428,7 +454,7 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 			"provider": channel.Provider,
 		},
 	}
-	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	result, dispatchErr := dispatchWebhook(context.Background(), s.dispatcher, channel, event)
 	result.ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(result.ResponseBodyExcerpt)
 	payload, payloadErr := json.Marshal(event)
 	if payloadErr != nil {
@@ -572,6 +598,13 @@ func (s *SystemWebhookService) EnqueueEvent(event SystemWebhookEvent) ([]models.
 }
 
 func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.WebhookDelivery, error) {
+	return s.ProcessPendingDeliveriesContext(context.Background(), limit)
+}
+
+func (s *SystemWebhookService) ProcessPendingDeliveriesContext(ctx context.Context, limit int) ([]models.WebhookDelivery, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
@@ -590,7 +623,7 @@ func (s *SystemWebhookService) ProcessPendingDeliveries(limit int) ([]models.Web
 		if !claimedByThisInstance {
 			continue
 		}
-		processed, err := s.processDelivery(claimed, now)
+		processed, err := s.processDelivery(ctx, claimed, now)
 		if errors.Is(err, ErrWebhookDeliveryClaimLost) {
 			continue
 		}
@@ -657,7 +690,7 @@ func (s *SystemWebhookService) claimDelivery(delivery models.WebhookDelivery, no
 	return delivery, true, nil
 }
 
-func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
+func (s *SystemWebhookService) processDelivery(ctx context.Context, delivery models.WebhookDelivery, now time.Time) (models.WebhookDelivery, error) {
 	var channel models.WebhookChannel
 	if err := s.db.Where(webhookChannelIDCondition, delivery.ChannelID).First(&channel).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -669,7 +702,7 @@ func (s *SystemWebhookService) processDelivery(delivery models.WebhookDelivery, 
 	if err != nil {
 		return delivery, err
 	}
-	result, dispatchErr := s.dispatcher.Dispatch(channel, event)
+	result, dispatchErr := dispatchWebhook(ctx, s.dispatcher, channel, event)
 	attempts := delivery.Attempts + 1
 
 	values := map[string]interface{}{

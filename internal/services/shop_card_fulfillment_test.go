@@ -22,6 +22,7 @@ func setupShopCardFulfillmentDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Order{}, &models.Card{}, &models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{}, &models.OrderAuditLog{},
+		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
 	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN bound_at datetime").Error)
 	return db

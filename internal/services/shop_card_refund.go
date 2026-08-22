@@ -447,7 +447,9 @@ func (s *ShopCardRefundService) failure(refund *models.Refund, cause error) erro
 		return err
 	}
 	if eventOrder != nil {
-		_ = PublishShopOrderEvent(s.db, eventType, eventOrder, models.OrderStatusRefundFailed)
+		if err := PublishShopOrderEvent(s.db, eventType, eventOrder, models.OrderStatusRefundFailed); err != nil {
+			return err
+		}
 		alert.SendEvent("refund.exhausted", alert.LevelCritical, "refund_exhausted:"+refund.RefundNo, "退款重试耗尽，用户资金未退回", message, alert.Field{Key: "refund_no", Value: refund.RefundNo}, alert.Field{Key: "order_no", Value: refund.OrderNo})
 	}
 	return nil
@@ -565,7 +567,9 @@ func (s *ShopCardRefundService) success(refund *models.Refund, response *payment
 		return err
 	}
 	if published != nil {
-		_ = PublishShopOrderEvent(s.db, SystemWebhookEventShopRefunded, published, models.OrderStatusRefunded)
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopRefunded, published, models.OrderStatusRefunded); err != nil {
+			return err
+		}
 	}
 	return nil
 }
