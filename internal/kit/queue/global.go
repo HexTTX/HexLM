@@ -15,8 +15,12 @@ var handlers sync.Map
 
 // RegisterHandler 注册指定任务类型的处理函数。
 // 业务模块在 init() 或 bootstrap 阶段调用。
-func RegisterHandler(taskType string, handler func(Task) error) {
+func RegisterHandler(taskType string, handler func(Task) error) error {
+	if handler == nil {
+		return fmt.Errorf("queue: nil handler for task type %q", taskType)
+	}
 	handlers.Store(taskType, handler)
+	return nil
 }
 
 var (
@@ -83,6 +87,9 @@ func Dispatch(task Task) error {
 		// 没有注册处理器：标记为 done（忽略未知类型）
 		return nil
 	}
-	fn := handler.(func(Task) error)
+	fn, ok := handler.(func(Task) error)
+	if !ok || fn == nil {
+		return fmt.Errorf("queue: invalid handler for task type %q", task.Type)
+	}
 	return fn(task)
 }

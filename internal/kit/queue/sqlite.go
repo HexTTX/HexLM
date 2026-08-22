@@ -49,6 +49,8 @@ func NewSQLiteQueue(db *gorm.DB, pollInterval time.Duration) *SQLiteQueue {
 
 // Enqueue 将任务持久化写入数据库。
 func (q *SQLiteQueue) Enqueue(task Task) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	if atomic.LoadInt32(&q.stopped) == 1 {
 		return errQueueStopped
 	}
@@ -77,6 +79,11 @@ func (q *SQLiteQueue) Enqueue(task Task) error {
 func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
 	if handler == nil {
 		return errNoHandler
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if atomic.LoadInt32(&q.stopped) == 1 {
+		return errQueueStopped
 	}
 	q.handler.Store(handler)
 	if n <= 0 {
@@ -216,8 +223,15 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 
 // Shutdown 优雅关闭。
 func (q *SQLiteQueue) Shutdown() error {
+	q.mu.Lock()
+	if atomic.LoadInt32(&q.stopped) == 1 {
+		q.mu.Unlock()
+		q.wg.Wait()
+		return nil
+	}
 	atomic.StoreInt32(&q.stopped, 1)
 	close(q.stopCh)
+	q.mu.Unlock()
 	q.wg.Wait()
 	return nil
 }

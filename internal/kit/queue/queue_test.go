@@ -582,6 +582,30 @@ func TestSQLiteQueue_EnqueueAfterShutdown(t *testing.T) {
 	}
 }
 
+func TestSQLiteQueue_ShutdownSerializesEnqueue(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, time.Hour)
+	if err := q.Enqueue(Task{ID: "before-stop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(Task{ID: "after-stop"}); err != errQueueStopped {
+		t.Fatalf("expected errQueueStopped after shutdown, got %v", err)
+	}
+	var count int64
+	if err := db.Model(&models.QueueTask{}).Where("id = ?", "after-stop").Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatal("enqueue after shutdown must not persist a task")
+	}
+}
+
 // ========== 全局队列测试 ==========
 
 func TestGlobalInit(t *testing.T) {
@@ -648,10 +672,12 @@ func TestRegisterHandler(t *testing.T) {
 	defer handlers.Delete("test-type")
 
 	var called int32
-	RegisterHandler("test-type", func(task Task) error {
+	if err := RegisterHandler("test-type", func(task Task) error {
 		atomic.AddInt32(&called, 1)
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := Dispatch(Task{ID: "handler-1", Type: "test-type"}); err != nil {
 		t.Fatal(err)
@@ -659,6 +685,17 @@ func TestRegisterHandler(t *testing.T) {
 
 	if n := atomic.LoadInt32(&called); n != 1 {
 		t.Fatalf("expected 1, got %d", n)
+	}
+}
+
+func TestRegisterHandlerRejectsNilAndDispatchRejectsInvalidValue(t *testing.T) {
+	if err := RegisterHandler("nil-type", nil); err == nil {
+		t.Fatal("expected nil handler registration to fail")
+	}
+	handlers.Store("invalid-type", "not-a-handler")
+	defer handlers.Delete("invalid-type")
+	if err := Dispatch(Task{Type: "invalid-type"}); err == nil {
+		t.Fatal("expected invalid handler value to return an error")
 	}
 }
 
