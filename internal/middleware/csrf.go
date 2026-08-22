@@ -21,6 +21,8 @@ const CSRFTokenCookieName = "csrf_token"
 // CSRFTokenHeaderName CSRF token 的请求头名称
 const CSRFTokenHeaderName = "X-CSRF-Token" // #nosec G101 -- HTTP header name, not a credential
 
+var csrfTokenGenerator = GenerateCSRFToken
+
 // GenerateCSRFToken 生成 CSRF token
 func GenerateCSRFToken() (string, error) {
 	b := make([]byte, CSRFTokenLength)
@@ -60,7 +62,7 @@ func CSRFMiddleware() gin.HandlerFunc {
 		csrfToken, err := c.Cookie(CSRFTokenCookieName)
 		if err != nil || csrfToken == "" {
 			// 生成新的 CSRF token
-			csrfToken, err = GenerateCSRFToken()
+			csrfToken, err = csrfTokenGenerator()
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
 				c.Abort()
@@ -81,19 +83,6 @@ func CSRFMiddleware() gin.HandlerFunc {
 		}
 
 		if clientToken == "" {
-			// 生成新的 CSRF token 并返回
-			csrfToken, err = GenerateCSRFToken()
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
-				c.Abort()
-				return
-			}
-
-			setCSRFCookie(c, csrfToken)
-
-			// 在响应头中返回新的 CSRF token
-			c.Header("X-CSRF-Token", csrfToken)
-
 			c.JSON(http.StatusForbidden, gin.H{
 				"error":       "缺少 CSRF token",
 				"csrf_token":  csrfToken,
@@ -105,19 +94,6 @@ func CSRFMiddleware() gin.HandlerFunc {
 
 		// 验证 CSRF token：常量时间按字节比较，避免时序侧信道与大小写误匹配
 		if subtle.ConstantTimeCompare([]byte(clientToken), []byte(csrfToken)) != 1 {
-			// 验证失败，生成新的 CSRF token
-			csrfToken, err = GenerateCSRFToken()
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
-				c.Abort()
-				return
-			}
-
-			setCSRFCookie(c, csrfToken)
-
-			// 在响应头中返回新的 CSRF token
-			c.Header("X-CSRF-Token", csrfToken)
-
 			c.JSON(http.StatusForbidden, gin.H{
 				"error":       "CSRF token 验证失败",
 				"csrf_token":  csrfToken,
@@ -180,13 +156,13 @@ func csrfCookieOptions() (http.SameSite, bool) {
 	}
 }
 
-// CSRFTokenPair 返回 CSRF token 对（用于前端）
-func CSRFTokenPair(c *gin.Context) gin.H {
+// CSRFTokenPair returns the CSRF token payload for the frontend.
+func CSRFTokenPair(c *gin.Context) (gin.H, error) {
 	csrfToken, err := c.Cookie(CSRFTokenCookieName)
 	if err != nil || csrfToken == "" {
-		csrfToken, err = GenerateCSRFToken()
+		csrfToken, err = csrfTokenGenerator()
 		if err != nil {
-			return gin.H{"error": "生成 CSRF token 失败"}
+			return nil, err
 		}
 
 		setCSRFCookie(c, csrfToken)
@@ -196,5 +172,5 @@ func CSRFTokenPair(c *gin.Context) gin.H {
 		"csrf_token":      csrfToken,
 		"header_name":     CSRFTokenHeaderName,
 		"csrf_token_body": csrfToken, // 同时在响应体中返回，供前端存储到 localStorage
-	}
+	}, nil
 }

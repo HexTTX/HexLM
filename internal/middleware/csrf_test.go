@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func failCSRFTokenGeneration(t *testing.T) {
+	t.Helper()
+	oldGenerator := csrfTokenGenerator
+	csrfTokenGenerator = func() (string, error) { return "", errors.New("random source unavailable") }
+	t.Cleanup(func() { csrfTokenGenerator = oldGenerator })
+}
 
 func TestCSRFMiddlewareAllowsSafeMethodsWithoutToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -52,6 +60,8 @@ func TestCSRFMiddlewareRejectsProtectedMethodWithoutToken(t *testing.T) {
 	require.Equal(t, "缺少 CSRF token", body["error"])
 	require.Equal(t, CSRFTokenHeaderName, body["header_name"])
 	require.NotEmpty(t, body["csrf_token"])
+	require.Equal(t, body["csrf_token"], rec.Header().Get(CSRFTokenHeaderName))
+	require.Len(t, rec.Header().Values("Set-Cookie"), 1)
 }
 
 func TestCSRFMiddlewareRejectsInvalidToken(t *testing.T) {
@@ -76,7 +86,53 @@ func TestCSRFMiddlewareRejectsInvalidToken(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "CSRF token 验证失败", body["error"])
 	require.Equal(t, CSRFTokenHeaderName, body["header_name"])
-	require.NotEmpty(t, body["csrf_token"])
+	require.Equal(t, "server-token", body["csrf_token"])
+	require.Equal(t, "server-token", rec.Header().Get(CSRFTokenHeaderName))
+	require.Empty(t, rec.Header().Values("Set-Cookie"))
+}
+
+func TestCSRFMiddlewareKeepsExistingTokenWhenRequestOmitsIt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	router.Use(CSRFMiddleware())
+	router.POST("/resource", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	req := httptest.NewRequest(http.MethodPost, "/resource", nil)
+	req.AddCookie(&http.Cookie{Name: CSRFTokenCookieName, Value: "stable-token"})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	require.Equal(t, "stable-token", rec.Header().Get(CSRFTokenHeaderName))
+	require.Empty(t, rec.Header().Values("Set-Cookie"))
+}
+
+func TestCSRFMiddlewareReturnsServerErrorWhenInitialTokenGenerationFails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	failCSRFTokenGeneration(t)
+
+	router := gin.New()
+	router.Use(CSRFMiddleware())
+	router.POST("/resource", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/resource", nil))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Empty(t, rec.Header().Values("Set-Cookie"))
+}
+
+func TestCSRFTokenPairReturnsGenerationError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	failCSRFTokenGeneration(t)
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/auth/csrf-token", nil)
+
+	pair, err := CSRFTokenPair(c)
+	require.Error(t, err)
+	require.Nil(t, pair)
 }
 
 func TestCSRFMiddlewareAllowsValidToken(t *testing.T) {

@@ -690,5 +690,10 @@ func Logout(c *gin.Context) {
 
 // GetCSRFToken 获取 CSRF Token
 func GetCSRFToken(c *gin.Context) {
-	c.JSON(http.StatusOK, middleware.CSRFTokenPair(c))
+	pair, err := middleware.CSRFTokenPair(c)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成 CSRF token 失败"})
+		return
+	}
+	c.JSON(http.StatusOK, pair)
 }

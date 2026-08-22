@@ -763,6 +763,18 @@ func TestGetProfileRejectsInactiveAgent(t *testing.T) {
 	require.Contains(t, w.Body.String(), "您的账户未激活")
 }
 
+func TestGetCSRFTokenReturnsTokenPayload(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/auth/csrf-token", GetCSRFToken)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/auth/csrf-token", nil))
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Contains(t, recorder.Body.String(), "csrf_token")
+	require.Len(t, recorder.Header().Values("Set-Cookie"), 1)
+}
+
 func TestGetProfileRejectsRevokedAdminSession(t *testing.T) {
 	env := setupAuthTestEnv(t)
 
