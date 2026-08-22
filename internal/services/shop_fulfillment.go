@@ -118,7 +118,7 @@ func claimShopFulfillment(tx *gorm.DB, candidate *models.OrderFulfillment, token
 		return false, result.Error
 	}
 	if result.RowsAffected != 1 {
-		return false, nil
+		return false, ErrShopFulfillmentClaimLost
 	}
 	candidate.Status = models.OrderFulfillmentStatusProcessing
 	candidate.ClaimToken = token
@@ -194,6 +194,7 @@ func (s *ShopFulfillmentService) RecoverExpiredClaims(ctx context.Context, now t
 	}
 	var recovered int64
 	for _, task := range tasks {
+		recoveredTask := false
 		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			result := tx.Model(&models.OrderFulfillment{}).
 				Where("fulfillment_id = ? AND status = ? AND claim_expires_at <= ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, now).
@@ -202,13 +203,16 @@ func (s *ShopFulfillmentService) RecoverExpiredClaims(ctx context.Context, now t
 				return result.Error
 			}
 			if result.RowsAffected == 1 {
-				recovered++
+				recoveredTask = true
 				return releaseShopAppLifecycle(tx, task.AppID, task.ClaimToken)
 			}
 			return nil
 		})
 		if err != nil {
 			return recovered, err
+		}
+		if recoveredTask {
+			recovered++
 		}
 	}
 	return recovered, nil
