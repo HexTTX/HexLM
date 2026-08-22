@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 )
 
 // ErrorCode 统一状态码
@@ -250,6 +251,8 @@ var errorMsgs = map[ErrorCode]string{ // #nosec G101 -- user-facing error messag
 	CodeConfigNotFound:        "配置不存在",
 }
 
+var errorMsgsMu sync.RWMutex
+
 // AppError 应用错误
 type AppError struct {
 	Code       ErrorCode `json:"code"`
@@ -274,20 +277,32 @@ func (e *AppError) Unwrap() error {
 
 // WithReason 设置错误原因
 func (e *AppError) WithReason(reason string) *AppError {
-	e.Reason = reason
-	return e
+	if e == nil {
+		return nil
+	}
+	copy := *e
+	copy.Reason = reason
+	return &copy
 }
 
 // WithError 设置原始错误
 func (e *AppError) WithError(err error) *AppError {
-	e.Err = err
-	return e
+	if e == nil {
+		return nil
+	}
+	copy := *e
+	copy.Err = err
+	return &copy
 }
 
 // WithMessage 设置自定义消息
 func (e *AppError) WithMessage(msg string) *AppError {
-	e.Message = msg
-	return e
+	if e == nil {
+		return nil
+	}
+	copy := *e
+	copy.Message = msg
+	return &copy
 }
 
 // HTTPStatusCode 获取 HTTP 状态码
@@ -300,7 +315,9 @@ func (e *AppError) HTTPStatusCode() int {
 
 // NewAppError 创建应用错误
 func NewAppError(code ErrorCode, err error) *AppError {
+	errorMsgsMu.RLock()
 	msg, ok := errorMsgs[code]
+	errorMsgsMu.RUnlock()
 	if !ok {
 		msg = "未知错误"
 	}
@@ -324,7 +341,9 @@ func NewAppErrorWithMessage(code ErrorCode, message string, err error) *AppError
 
 // NewAppErrorWithReason 创建带原因的应用错误
 func NewAppErrorWithReason(code ErrorCode, reason string, err error) *AppError {
+	errorMsgsMu.RLock()
 	msg, ok := errorMsgs[code]
+	errorMsgsMu.RUnlock()
 	if !ok {
 		msg = "未知错误"
 	}
@@ -441,6 +460,8 @@ func ErrorCodeToHTTPStatus(code ErrorCode) int {
 
 // GetErrorMessage 获取错误信息
 func GetErrorMessage(code ErrorCode) string {
+	errorMsgsMu.RLock()
+	defer errorMsgsMu.RUnlock()
 	if msg, ok := errorMsgs[code]; ok {
 		return msg
 	}
@@ -449,6 +470,8 @@ func GetErrorMessage(code ErrorCode) string {
 
 // SetErrorMessage 设置错误信息（用于国际化等场景）
 func SetErrorMessage(code ErrorCode, message string) {
+	errorMsgsMu.Lock()
+	defer errorMsgsMu.Unlock()
 	errorMsgs[code] = message
 }
 
@@ -666,7 +689,9 @@ func WrapError(err error, code ErrorCode) *AppError {
 // WrapErrorWithReason 包装普通错误为 AppError 并设置原因
 func WrapErrorWithReason(err error, code ErrorCode, reason string) *AppError {
 	if appErr, ok := AsAppError(err); ok {
-		return appErr.WithReason(reason)
+		// Preserve an existing application error without mutating it. The
+		// original code and reason are owned by the originating error.
+		return appErr
 	}
 	return NewAppErrorWithReason(code, reason, err)
 }

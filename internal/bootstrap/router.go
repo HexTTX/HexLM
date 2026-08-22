@@ -54,9 +54,12 @@ func SetupMiddleware(r *gin.Engine) {
 	// CORS
 	if config.IsCORSEnabled() {
 		corsConfig := cors.DefaultConfig()
-		corsConfig.AllowOrigins = config.GetCORSOrigins()
+		corsOrigins := config.GetCORSOrigins()
+		corsConfig.AllowOrigins = corsOrigins
 		corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-CSRF-Token"}
-		corsConfig.AllowCredentials = true
+		// Browsers reject credentialed CORS responses with a wildcard origin.
+		// Keep credentials enabled only for an explicit origin allowlist.
+		corsConfig.AllowCredentials = !containsWildcardOrigin(corsOrigins)
 		corsConfig.ExposeHeaders = []string{"X-CSRF-Token"}
 		r.Use(cors.New(corsConfig))
 		if config.GetLoggingLevel() == "debug" && kit.SugaredLogger != nil {
@@ -74,4 +77,13 @@ func SetupMiddleware(r *gin.Engine) {
 
 	// SQLite 轻量部署以快速拒绝写入过载为优先，避免请求堆积等待数据库锁。
 	r.Use(middleware.SQLiteWriteAdmissionMiddleware())
+}
+
+func containsWildcardOrigin(origins []string) bool {
+	for _, origin := range origins {
+		if origin == "*" {
+			return true
+		}
+	}
+	return false
 }

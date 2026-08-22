@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -51,6 +52,16 @@ type ErrorCodeMappingService struct {
 func NewErrorCodeMappingService(db ...*gorm.DB) *ErrorCodeMappingService {
 	selectedDB := selectServiceDB(db...)
 	return &ErrorCodeMappingService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *ErrorCodeMappingService) WithContext(ctx context.Context) *ErrorCodeMappingService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListMappingsForOwner 获取管理员自有应用的状态码映射。

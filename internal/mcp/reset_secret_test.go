@@ -25,7 +25,7 @@ func TestResetSecretHandlerRequiresConfirmationBeforeService(t *testing.T) {
 	require.Equal(t, ErrToolConfirmationRequired.Error(), toolErrorText(t, result))
 }
 
-func TestResetSecretHandlerDelegatesAndDoesNotExposeSecret(t *testing.T) {
+func TestResetSecretHandlerDelegatesAndReturnsLightweightSecret(t *testing.T) {
 	original := mcpResetAppSecret
 	t.Cleanup(func() { mcpResetAppSecret = original })
 	var got services.ResetAppSecretRequest
@@ -38,8 +38,7 @@ func TestResetSecretHandlerDelegatesAndDoesNotExposeSecret(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, services.ResetAppSecretRequest{AppID: "app-1", UserID: "owner-a", Type: "lightweight", Reason: "rotate"}, got)
-	require.JSONEq(t, `{"app_id":"app-1","type":"lightweight","rotated":true,"x25519_public_key":""}`, toolErrorText(t, result))
-	require.NotContains(t, toolErrorText(t, result), "super-secret")
+	require.JSONEq(t, `{"app_id":"app-1","type":"lightweight","rotated":true,"x25519_public_key":"","secret_key":"super-secret"}`, toolErrorText(t, result))
 }
 
 func TestResetSecretHandlerReturnsPublicKeyAndMapsErrors(t *testing.T) {

@@ -287,7 +287,13 @@ func (s *PasswordResetSupportService) CheckSendCooldown(userID, appID, method st
 		return true, 0, nil
 	}
 
-	if err != nil || lastSentAt.IsZero() {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true, 0, nil
+		}
+		return false, 0, err
+	}
+	if lastSentAt.IsZero() {
 		return true, 0, nil
 	}
 

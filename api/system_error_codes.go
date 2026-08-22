@@ -89,7 +89,7 @@ func SaveErrorCodeMapping(c *gin.Context) {
 	})
 
 	// 刷新缓存
-	middleware.RefreshMappingCache(req.AppID)
+	middleware.RefreshMappingCacheWithContext(c.Request.Context(), req.AppID)
 }
 
 // BatchSaveErrorCodeMappings 批量保存状态码映射
@@ -139,7 +139,7 @@ func BatchSaveErrorCodeMappings(c *gin.Context) {
 	})
 
 	// 刷新缓存
-	middleware.RefreshMappingCache(req.AppID)
+	middleware.RefreshMappingCacheWithContext(c.Request.Context(), req.AppID)
 }
 
 // GenerateRandomMappings 为应用生成随机映射
@@ -175,7 +175,7 @@ func GenerateRandomMappings(c *gin.Context) {
 	})
 
 	// 刷新缓存
-	middleware.RefreshMappingCache(appID)
+	middleware.RefreshMappingCacheWithContext(c.Request.Context(), appID)
 }
 
 // DeleteErrorCodeMapping 删除状态码映射
@@ -212,7 +212,7 @@ func DeleteErrorCodeMapping(c *gin.Context) {
 	})
 
 	// 刷新缓存
-	middleware.RefreshMappingCache(appID)
+	middleware.RefreshMappingCacheWithContext(c.Request.Context(), appID)
 }
 
 // ClientGetErrorCodeMappings 客户端获取状态码映射（公开接口）

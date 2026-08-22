@@ -3,8 +3,10 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -14,33 +16,74 @@ import (
 const errorCodeMappingCachePrefix = "error_code_mapping:"
 const errorCodeMappingEmptyKey = "error_code_mapping_empty:"
 
+var mappingGenerations = struct {
+	sync.RWMutex
+	values map[string]uint64
+}{values: make(map[string]uint64)}
+
+func mappingGeneration(appID string) uint64 {
+	mappingGenerations.RLock()
+	defer mappingGenerations.RUnlock()
+	return mappingGenerations.values[appID]
+}
+
+func bumpMappingGeneration(appID string) uint64 {
+	mappingGenerations.Lock()
+	defer mappingGenerations.Unlock()
+	mappingGenerations.values[appID]++
+	return mappingGenerations.values[appID]
+}
+
+func versionedMappingKey(prefix, appID string, generation uint64) string {
+	return prefix + appID + ":" + fmt.Sprint(generation)
+}
+
 // getErrorCodeMappings 获取应用的状态码映射（使用统一缓存）
 func getErrorCodeMappings(appID string) (map[int]int, error) {
-	cacheKey := errorCodeMappingCachePrefix + appID
+	mappings, err := getErrorCodeMappingsWithContext(context.Background(), appID)
+	// Keep the legacy helper's cache key available for package-local callers;
+	// request handling uses the generation-scoped path below.
+	if err == nil && len(mappings) == 0 && kit.GlobalCache != nil {
+		_ = kit.GlobalCache.Set(context.Background(), errorCodeMappingEmptyKey+appID, true, 5*time.Minute)
+	}
+	return mappings, err
+}
+
+func getErrorCodeMappingsWithContext(ctx context.Context, appID string) (map[int]int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	generation := mappingGeneration(appID)
+	cacheKey := versionedMappingKey(errorCodeMappingCachePrefix, appID, generation)
 
 	// 尝试从缓存获取
 	if kit.GlobalCache != nil {
 		var cachedMappings map[int]int
-		if err := kit.GlobalCache.Get(context.Background(), cacheKey, &cachedMappings); err == nil {
+		if err := kit.GlobalCache.Get(ctx, cacheKey, &cachedMappings); err == nil {
 			return cachedMappings, nil
 		}
 	}
 
 	// 从服务层加载 DB 映射
-	mappings, err := services.NewErrorCodeMappingService().ListRuntimeMappings(appID)
+	mappings, err := services.NewErrorCodeMappingService().WithContext(ctx).ListRuntimeMappings(appID)
 	if err != nil {
 		return nil, err
+	}
+	if mappingGeneration(appID) != generation {
+		return getErrorCodeMappingsWithContext(ctx, appID)
 	}
 
 	// 存入缓存（缓存5分钟）
 	if kit.GlobalCache != nil {
 		if len(mappings) == 0 {
-			emptyKey := errorCodeMappingEmptyKey + appID
-			if err := kit.GlobalCache.Set(context.Background(), emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+			emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
+			if err := kit.GlobalCache.Set(ctx, emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
 				kit.SugaredLogger.Warnf("failed to cache empty error code mappings: %v", err)
 			}
-		} else if err := kit.GlobalCache.Set(context.Background(), cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
-			kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
+		} else if mappingGeneration(appID) == generation {
+			if err := kit.GlobalCache.Set(ctx, cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+				kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
+			}
 		}
 	}
 
@@ -49,14 +92,24 @@ func getErrorCodeMappings(appID string) (map[int]int, error) {
 
 // RefreshMappingCache 刷新映射缓存
 func RefreshMappingCache(appID string) {
-	cacheKey := errorCodeMappingCachePrefix + appID
-	emptyKey := errorCodeMappingEmptyKey + appID
+	RefreshMappingCacheWithContext(context.Background(), appID)
+}
+
+// RefreshMappingCacheWithContext invalidates the current generation without
+// allowing an in-flight load from the previous generation to repopulate it.
+func RefreshMappingCacheWithContext(ctx context.Context, appID string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	generation := bumpMappingGeneration(appID)
+	cacheKey := versionedMappingKey(errorCodeMappingCachePrefix, appID, generation-1)
+	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation-1)
 
 	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Delete(context.Background(), cacheKey); err != nil {
+		if err := kit.GlobalCache.Delete(ctx, cacheKey); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to invalidate error code mapping cache: %v", err)
 		}
-		if err := kit.GlobalCache.Delete(context.Background(), emptyKey); err != nil {
+		if err := kit.GlobalCache.Delete(ctx, emptyKey); err != nil && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Warnf("failed to invalidate empty error code mapping cache: %v", err)
 		}
 	}
@@ -64,20 +117,30 @@ func RefreshMappingCache(appID string) {
 
 // ApplyMapping 应用状态码映射（用于 ResponseEncryption 中间件）
 func ApplyMapping(appID string, body []byte) []byte {
+	return ApplyMappingWithContext(context.Background(), appID, body)
+}
+
+// ApplyMappingWithContext applies an app's mapping using the request context
+// so cancellation reaches both cache and database calls on the response path.
+func ApplyMappingWithContext(ctx context.Context, appID string, body []byte) []byte {
 	if appID == "" {
 		return body
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	generation := mappingGeneration(appID)
 
 	// 先检查缓存中是否有"空映射"标记
-	emptyKey := errorCodeMappingEmptyKey + appID
+	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
 	if kit.GlobalCache != nil {
 		var isEmpty bool
-		if err := kit.GlobalCache.Get(context.Background(), emptyKey, &isEmpty); err == nil && isEmpty {
+		if err := kit.GlobalCache.Get(ctx, emptyKey, &isEmpty); err == nil && isEmpty {
 			return body
 		}
 	}
 
-	mappings, err := getErrorCodeMappings(appID)
+	mappings, err := getErrorCodeMappingsWithContext(ctx, appID)
 	if err != nil {
 		if kit.Logger != nil {
 			kit.Logger.Error("failed to load error code mappings", zap.String("app_id", appID), zap.Error(err))

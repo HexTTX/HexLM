@@ -335,3 +335,16 @@ func TestPasswordResetSupportServiceCooldownAndDailyLimit(t *testing.T) {
 	require.True(t, allowed)
 	require.Equal(t, 3, count)
 }
+
+func TestPasswordResetSupportServiceCooldownPreservesDatabaseErrors(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	allowed, remaining, err := service.CheckSendCooldown("user", "app", "email", 60, time.Now())
+	require.Error(t, err)
+	require.False(t, allowed)
+	require.Zero(t, remaining)
+}

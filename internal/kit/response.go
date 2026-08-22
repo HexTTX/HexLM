@@ -475,11 +475,10 @@ func VerifyFailed(c *gin.Context) {
 
 // SendFailedWithError 发送失败（带错误信息）
 func SendFailedWithError(c *gin.Context, err error) {
-	if err == nil {
-		BusinessError(c, CodeSendFailed, GetErrorMessage(CodeSendFailed))
-		return
-	}
-	BusinessError(c, CodeSendFailed, "发送失败: "+err.Error())
+	// Provider errors may contain credentials, recipient data or internal
+	// topology. Keep the public contract stable and generic; callers can log
+	// the wrapped error through their internal error path.
+	BusinessError(c, CodeSendFailed, GetErrorMessage(CodeSendFailed))
 }
 
 // DataSizeExceeded 数据超出大小限制

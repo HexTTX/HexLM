@@ -1153,7 +1153,7 @@ func ResponseEncryption() gin.HandlerFunc {
 		}
 
 		// 应用状态码映射
-		plaintext = ApplyMapping(app.AppID, plaintext)
+		plaintext = ApplyMappingWithContext(c.Request.Context(), app.AppID, plaintext)
 
 		responseTimestamp := fmt.Sprintf("%d", time.Now().Unix())
 

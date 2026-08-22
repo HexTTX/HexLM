@@ -9,6 +9,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestContainsWildcardOrigin(t *testing.T) {
+	if !containsWildcardOrigin([]string{"https://example.test", "*"}) {
+		t.Fatal("wildcard origin was not detected")
+	}
+	if containsWildcardOrigin([]string{"https://example.test"}) {
+		t.Fatal("explicit origin was incorrectly treated as wildcard")
+	}
+}
+
 func TestSetupMiddlewareAllowsNilLoggerAtDebugLevel(t *testing.T) {
 	oldConfig := config.ConfigData
 	oldLogger := kit.SugaredLogger

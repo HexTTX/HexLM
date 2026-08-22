@@ -66,3 +66,46 @@ func TestGetErrorCodeMappingsPreservesDatabaseErrors(t *testing.T) {
 	_, err = getErrorCodeMappings("broken-app")
 	require.Error(t, err)
 }
+
+func TestApplyMappingWithContextHonorsCancellation(t *testing.T) {
+	db := setupErrorCodeMappingMiddlewareTestDB(t)
+	oldDB := core.DB
+	oldCache := kit.GlobalCache
+	core.DB = db
+	kit.GlobalCache = nil
+	t.Cleanup(func() {
+		core.DB = oldDB
+		kit.GlobalCache = oldCache
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	body := []byte(`{"code":100,"message":"ok"}`)
+	require.Equal(t, body, ApplyMappingWithContext(ctx, "cancelled-app", body))
+}
+
+func TestRefreshMappingCacheUsesNewGeneration(t *testing.T) {
+	db := setupErrorCodeMappingMiddlewareTestDB(t)
+	oldDB := core.DB
+	oldCache := kit.GlobalCache
+	core.DB = db
+	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
+	t.Cleanup(func() {
+		core.DB = oldDB
+		kit.GlobalCache = oldCache
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	require.NoError(t, db.Create(&models.ErrorCodeMapping{AppID: "versioned-app", OriginalCode: 100, MappedCode: 200}).Error)
+	body := []byte(`{"code":100}`)
+	require.JSONEq(t, `{"code":200}`, string(ApplyMappingWithContext(context.Background(), "versioned-app", body)))
+
+	RefreshMappingCacheWithContext(context.Background(), "versioned-app")
+	require.NoError(t, db.Model(&models.ErrorCodeMapping{}).Where("app_id = ? AND original_code = ?", "versioned-app", 100).Update("mapped_code", 300).Error)
+	require.JSONEq(t, `{"code":300}`, string(ApplyMappingWithContext(context.Background(), "versioned-app", body)))
+}

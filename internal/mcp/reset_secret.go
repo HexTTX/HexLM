@@ -77,12 +77,19 @@ func resetSecretHandler(ctx context.Context, invocation ToolInvocation, request 
 	if result == nil {
 		return toolErrorResult(ErrToolResetSecretUnavailable), nil
 	}
-	payload, err := json.Marshal(map[string]any{
+	payloadData := map[string]any{
 		"app_id":            result.AppID,
 		"type":              result.Type,
 		"rotated":           true,
 		"x25519_public_key": result.X25519PublicKey,
-	})
+	}
+	if result.Type == "lightweight" {
+		// The lightweight credential is returned once so the administrator can
+		// provision the rotated secret; ResetAppSecretResult keeps it excluded
+		// from generic JSON serialization used by other callers.
+		payloadData["secret_key"] = result.SecretKey
+	}
+	payload, err := json.Marshal(payloadData)
 	if err != nil {
 		return toolErrorResult(ErrToolResetSecretUnavailable), nil
 	}
