@@ -264,8 +264,7 @@ func registerAdminRoutes(r *gin.Engine) {
 		paymentChannels.GET("/:id/health", api.CheckChannelHealth)
 	}
 
-	// 渠道健康检查（公开接口，用于销售页面）
-	adminAPI.GET("/payment/channels/available", api.GetAvailableChannels)
+	// 渠道健康检查（管理端主动刷新）
 	adminAPI.POST("/payment/channels/health-check", middleware.GlobalRateLimitMiddleware(20*time.Second, 2), api.CheckAllChannelsHealth)
 
 	// 促销活动

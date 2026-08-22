@@ -1944,6 +1944,7 @@ func RegisterShopRoutes(r *gin.Engine) {
 	{
 		shop.GET("/precheck", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopPrecheck)
 		shop.GET("/products", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopProducts)
+		shop.GET("/payment/channels/available", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetAvailableChannels)
 		shop.GET("/announcement", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopAnnouncementPublic)
 		shop.GET("/announcement/asset/:app_id/:filename", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopAnnouncementAssetPublic)
 		shop.POST("/channels", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), GetShopChannels)

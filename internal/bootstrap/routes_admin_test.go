@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	"hexlm/api"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -50,4 +52,21 @@ func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/sessions/revoke"], "/system/accounts/:id/sessions/revoke route must be registered")
 	require.True(t, routes[http.MethodPost+" /api/v1/system/accounts/:id/sessions/:session_id/revoke"], "/system/accounts/:id/sessions/:session_id/revoke route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/system/accounts/:id/audit"], "/system/accounts/:id/audit route must be registered")
+}
+
+func TestPaymentChannelHealthRoutesKeepReadPublicAndMutationAdminOnly(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	adminRouter := gin.New()
+	registerAdminRoutes(adminRouter)
+	adminRoutes := registeredRouteSet(adminRouter)
+
+	require.False(t, adminRoutes[http.MethodGet+" /api/v1/payment/channels/available"], "public channel discovery must not require admin routing")
+	require.True(t, adminRoutes[http.MethodPost+" /api/v1/payment/channels/health-check"], "health refresh must remain an admin mutation")
+
+	publicRouter := gin.New()
+	api.RegisterShopRoutes(publicRouter)
+	publicRoutes := registeredRouteSet(publicRouter)
+	require.True(t, publicRoutes[http.MethodGet+" /api/shop/payment/channels/available"], "sales channel discovery must be public")
 }
