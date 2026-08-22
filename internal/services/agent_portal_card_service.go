@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	ErrAgentPortalCardNotFound  = errors.New("agent portal card not found")
-	ErrAgentPortalCardForbidden = errors.New("agent portal card forbidden")
-	ErrAgentPortalCardImmutable = errors.New("agent portal card immutable")
-	agentPortalCardIDCondition  = "card_id = ?"
+	ErrAgentPortalCardNotFound      = errors.New("agent portal card not found")
+	ErrAgentPortalCardForbidden     = errors.New("agent portal card forbidden")
+	ErrAgentPortalCardImmutable     = errors.New("agent portal card immutable")
+	ErrAgentPortalCardInvalidStatus = errors.New("invalid agent portal card status")
+	agentPortalCardIDCondition      = "card_id = ?"
 )
 
 // AgentPortalCardService 管理代理门户卡密写操作。
@@ -108,6 +109,9 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 
 // UpdateCardStatus 更新代理卡密状态。
 func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, cardID, status string) (*models.Card, error) {
+	if !isValidAgentPortalCardStatus(status) {
+		return nil, ErrAgentPortalCardInvalidStatus
+	}
 	db := s.db.WithContext(ctx)
 	var card models.Card
 	if err := db.Transaction(func(tx *gorm.DB) error {
@@ -175,4 +179,13 @@ func (s *AgentPortalCardService) getOwnedCard(db *gorm.DB, agentID, cardID, appI
 
 func isAgentPortalCardImmutable(status string) bool {
 	return status == models.CardStatusBound || status == models.CardStatusRecharged
+}
+
+func isValidAgentPortalCardStatus(status string) bool {
+	switch status {
+	case models.CardStatusUnused, models.CardStatusExpired, models.CardStatusDisabled:
+		return true
+	default:
+		return false
+	}
 }

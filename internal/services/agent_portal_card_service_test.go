@@ -182,3 +182,19 @@ func TestAgentPortalCardServiceUpdateCardStatus(t *testing.T) {
 	_, err = service.UpdateCardStatus(context.Background(), "agent-1", "missing-card", models.CardStatusExpired)
 	require.True(t, errors.Is(err, ErrAgentPortalCardNotFound))
 }
+
+func TestAgentPortalCardServiceRejectsInvalidStatus(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{
+		CardID: "card-invalid-status", AppID: "app-1", AgentID: "agent-1",
+		Code: "CARD-INVALID-STATUS", Type: "month", Status: models.CardStatusUnused,
+	}).Error)
+
+	_, err := service.UpdateCardStatus(context.Background(), "agent-1", "card-invalid-status", "corrupted")
+	require.ErrorIs(t, err, ErrAgentPortalCardInvalidStatus)
+
+	var stored models.Card
+	require.NoError(t, db.Where("card_id = ?", "card-invalid-status").First(&stored).Error)
+	require.Equal(t, models.CardStatusUnused, stored.Status)
+}
