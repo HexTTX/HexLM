@@ -242,6 +242,28 @@ func TestAdminAgentServiceRechargeAndOperationLog(t *testing.T) {
 	require.Equal(t, "recharge", operationLog.Action)
 }
 
+func TestAdminAgentServiceAcceptsZeroAmountRecharge(t *testing.T) {
+	db := setupAdminAgentServiceTestDB(t)
+	service := NewAdminAgentService(db)
+	agent := &models.Agent{
+		AgentID: "agent-zero-recharge",
+		UserID:  "admin-agent",
+		Name:    "Zero Recharge",
+		Status:  models.AgentStatusActive,
+		Balance: 0,
+	}
+	require.NoError(t, db.Create(agent).Error)
+
+	result, err := service.RechargeAgent(agent, "admin-agent", 0, "no-op")
+	require.NoError(t, err)
+	require.Equal(t, 0.0, result.OldBalance)
+	require.Equal(t, 0.0, result.NewBalance)
+
+	var balanceLog models.BalanceLog
+	require.NoError(t, db.Where("license_user_id = ?", agent.AgentID).First(&balanceLog).Error)
+	require.Equal(t, 0.0, balanceLog.MoneyChange)
+}
+
 func TestFUL018StaleAgentRechargePreservesAllCredits(t *testing.T) {
 	db := setupAdminAgentServiceTestDB(t)
 	service := NewAdminAgentService(db)

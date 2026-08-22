@@ -219,7 +219,7 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 			if balanceUpdate.Error != nil {
 				return balanceUpdate.Error
 			}
-			if balanceUpdate.RowsAffected == 0 {
+			if balanceUpdate.RowsAffected == 0 && amount != 0 {
 				return errAdminAgentBalanceChanged
 			}
 
