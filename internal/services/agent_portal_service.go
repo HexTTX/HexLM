@@ -114,7 +114,29 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 		now = time.Now()
 	}
 
-	appIDs := appIDsFromApps(apps)
+	authorizedApps, err := s.ListAuthorizedApps(agent)
+	if err != nil {
+		return nil, fmt.Errorf("list agent authorized apps: %w", err)
+	}
+	authorizedByID := make(map[string]models.App, len(authorizedApps))
+	for _, app := range authorizedApps {
+		authorizedByID[app.AppID] = app
+	}
+
+	appIDs := make([]string, 0, len(apps))
+	validatedApps := make([]models.App, 0, len(apps))
+	for _, requestedApp := range apps {
+		authorizedApp, ok := authorizedByID[requestedApp.AppID]
+		if !ok {
+			continue
+		}
+		appIDs = append(appIDs, authorizedApp.AppID)
+		validatedApps = append(validatedApps, authorizedApp)
+	}
+	if len(validatedApps) == 0 {
+		return []AgentAppSummary{}, nil
+	}
+
 	userCountMap, err := s.countLicenseUsersByApp(appIDs, agent.AgentID)
 	if err != nil {
 		return nil, fmt.Errorf("count agent license users: %w", err)
@@ -125,8 +147,8 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 		return nil, fmt.Errorf("count agent online sessions: %w", err)
 	}
 
-	result := make([]AgentAppSummary, 0, len(apps))
-	for _, app := range apps {
+	result := make([]AgentAppSummary, 0, len(validatedApps))
+	for _, app := range validatedApps {
 		result = append(result, AgentAppSummary{
 			AppID:       app.AppID,
 			Name:        app.Name,
@@ -178,8 +200,9 @@ func (s *AgentPortalService) GetDashboardStats(agent *models.Agent, appIDs []str
 	stats.CompletedOrders = orderStats.CompletedOrders
 
 	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	firstOfNextMonth := firstOfMonth.AddDate(0, 1, 0)
 	if err := s.dashboardOrderQuery(agent, appIDs).
-		Where("status = ? AND created_at >= ?", models.SupplyOrderStatusCompleted, firstOfMonth).
+		Where("status = ? AND created_at >= ? AND created_at < ?", models.SupplyOrderStatusCompleted, firstOfMonth, firstOfNextMonth).
 		Select("COALESCE(SUM(total_price), 0)").
 		Scan(&stats.MonthSales).Error; err != nil {
 		return AgentPortalDashboardStats{}, fmt.Errorf("sum agent monthly sales: %w", err)

@@ -84,10 +84,13 @@ func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
 	db := setupAgentPortalServiceTestDB(t)
 	service := NewAgentPortalService(db)
 	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
-	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1"}
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", AuthorizedApps: models.StringArray{"app-1", "app-2"}}
 	apps := []models.App{
-		{AppID: "app-1", Name: "App 1", Status: "active"},
-		{AppID: "app-2", Name: "App 2", Status: "active"},
+		{AppID: "app-1", Name: "App 1", Status: "active", UserID: "owner-1", AgentEnabled: true},
+		{AppID: "app-2", Name: "App 2", Status: "active", UserID: "owner-1", AgentEnabled: true},
+	}
+	for _, app := range apps {
+		require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	}
 
 	users := []models.LicenseUser{
@@ -122,8 +125,11 @@ func TestAgentPortalServiceBuildAppSummariesAggregatesUserCounts(t *testing.T) {
 func TestAgentPortalServiceBuildAppSummariesReturnsErrorWhenAggregateQueryFails(t *testing.T) {
 	db := setupAgentPortalServiceTestDB(t)
 	service := NewAgentPortalService(db)
-	agent := &models.Agent{AgentID: "agent-query-error", UserID: "owner-query-error"}
+	agent := &models.Agent{AgentID: "agent-query-error", UserID: "owner-query-error", AuthorizedApps: models.StringArray{"app-query-error"}}
 	apps := []models.App{{AppID: "app-query-error", Name: "Query Error App", Status: "active"}}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: "app-query-error", UserID: agent.UserID, Name: "Query Error App", Status: "active", AgentEnabled: true,
+	}).Error)
 
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("agent-summary-license-user-query-failure", func(tx *gorm.DB) {
 		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "license_users" {
@@ -195,6 +201,39 @@ func TestAgentPortalServiceGetDashboardStatsReturnsEmptyForNoAuthorizedApps(t *t
 	require.Zero(t, stats.UserCount)
 	require.Zero(t, stats.CardCount)
 	require.Empty(t, stats.RecentOrders)
+}
+
+func TestAgentPortalServiceBuildAppSummariesReloadsAuthorizedAppMetadata(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	agent := &models.Agent{AgentID: "agent-scope", UserID: "owner-scope", AuthorizedApps: models.StringArray{"app-owned"}}
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: "app-owned", UserID: "owner-scope", Name: "Authoritative name", Status: "active", AgentEnabled: true,
+	}).Error)
+
+	summaries, err := service.BuildAppSummaries(agent, []models.App{
+		{AppID: "app-owned", UserID: "attacker", Name: "forged", Status: "disabled", AgentEnabled: false},
+		{AppID: "app-other", UserID: "owner-scope", Name: "other", Status: "active", AgentEnabled: true},
+	}, time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	require.Equal(t, "Authoritative name", summaries[0].Name)
+	require.Equal(t, "active", summaries[0].Status)
+}
+
+func TestAgentPortalServiceDashboardMonthSalesExcludesFutureOrders(t *testing.T) {
+	db := setupAgentPortalServiceTestDB(t)
+	service := NewAgentPortalService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	agent := &models.Agent{AgentID: "agent-future", UserID: "owner-future"}
+	require.NoError(t, db.Create(&models.SupplyOrder{
+		OrderNo: "SUP-FUTURE", UserID: agent.UserID, AgentID: agent.AgentID, AppID: "app-future",
+		Status: models.SupplyOrderStatusCompleted, TotalPrice: 99, CreatedAt: now.AddDate(0, 1, 0),
+	}).Error)
+
+	stats, err := service.GetDashboardStats(agent, []string{"app-future"}, now)
+	require.NoError(t, err)
+	require.Zero(t, stats.MonthSales)
 }
 
 func ptrTime(t time.Time) *time.Time {
