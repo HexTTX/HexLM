@@ -9,6 +9,63 @@ import (
 	"hexlm/internal/kit"
 )
 
+type appKeyMigrationData struct {
+	AppID                    string
+	SecretKey                string
+	ObfuscationKey           string
+	MLKEMPrivateKey          string
+	EdPrivateKey             string
+	SecretKeyEncrypted       string
+	ObfuscationKeyEncrypted  string
+	MLKEMPrivateKeyEncrypted string
+	EdPrivateKeyEncrypted    string
+	EncryptedSessionKey      string
+}
+
+// migrateAppKeyData encrypts every legacy plaintext field with one durable
+// session key. An existing session key is reused so a partial migration cannot
+// create a second, incompatible key for the same application.
+func migrateAppKeyData(app *appKeyMigrationData) error {
+	encryptedSessionKey := app.EncryptedSessionKey
+
+	migrateField := func(name string, plaintext, encrypted *string) error {
+		if *plaintext == "" || *encrypted != "" {
+			return nil
+		}
+
+		var err error
+		if encryptedSessionKey == "" {
+			encryptedSessionKey, *encrypted, err = kit.EncryptAppKey(*plaintext)
+		} else {
+			*encrypted, err = kit.EncryptAppKeyWithSessionKey(*plaintext, encryptedSessionKey)
+		}
+		if err != nil {
+			return fmt.Errorf("加密 %s 失败: %w", name, err)
+		}
+		*plaintext = ""
+		return nil
+	}
+
+	fields := []struct {
+		name      string
+		plaintext *string
+		encrypted *string
+	}{
+		{"SecretKey", &app.SecretKey, &app.SecretKeyEncrypted},
+		{"ObfuscationKey", &app.ObfuscationKey, &app.ObfuscationKeyEncrypted},
+		{"MLKEMPrivateKey", &app.MLKEMPrivateKey, &app.MLKEMPrivateKeyEncrypted},
+		{"EdPrivateKey", &app.EdPrivateKey, &app.EdPrivateKeyEncrypted},
+	}
+	for _, field := range fields {
+		if err := migrateField(field.name, field.plaintext, field.encrypted); err != nil {
+			return err
+		}
+	}
+
+	app.EncryptedSessionKey = encryptedSessionKey
+	return nil
+}
+
 // MigrateExistingKeys 迁移现有密钥到加密存储
 func MigrateExistingKeys() error {
 	log.Println("=== 开始迁移现有密钥 ===")
@@ -26,20 +83,7 @@ func MigrateExistingKeys() error {
 	log.Println("RSA 密钥对初始化成功")
 
 	// 3. 查询所有应用（使用原始SQL避免触发AfterFind钩子）
-	type AppData struct {
-		AppID                    string
-		SecretKey                string
-		ObfuscationKey           string
-		MLKEMPrivateKey          string
-		EdPrivateKey             string
-		SecretKeyEncrypted       string
-		ObfuscationKeyEncrypted  string
-		MLKEMPrivateKeyEncrypted string
-		EdPrivateKeyEncrypted    string
-		EncryptedSessionKey      string
-	}
-
-	var apps []AppData
+	var apps []appKeyMigrationData
 	if err := core.DB.Raw(`
 		SELECT app_id, secret_key, obfuscation_key, mlkem_private_key, ed_private_key,
 		       secret_key_encrypted, obfuscation_key_encrypted, mlkem_private_key_encrypted, ed_private_key_encrypted,
@@ -77,83 +121,10 @@ func MigrateExistingKeys() error {
 			continue
 		}
 
-		// 为该应用生成一个会话密钥
-		encryptedSessionKey := ""
-		var err error
-
-		// 迁移 SecretKey
-		if app.SecretKey != "" && app.SecretKeyEncrypted == "" {
-			log.Printf("  迁移 SecretKey...")
-			var encryptedAppKey string
-			encryptedSessionKey, encryptedAppKey, err = kit.EncryptAppKey(app.SecretKey)
-			if err != nil {
-				log.Printf("  错误: 加密 SecretKey 失败: %v\n", err)
-				failedCount++
-				continue
-			}
-			app.SecretKeyEncrypted = encryptedAppKey
-			app.SecretKey = "" // 清空明文
-			log.Printf("  [OK] SecretKey 已加密\n")
-		}
-
-		// 迁移 ObfuscationKey（使用相同的会话密钥）
-		if app.ObfuscationKey != "" && app.ObfuscationKeyEncrypted == "" {
-			log.Printf("  迁移 ObfuscationKey...")
-			var encryptedAppKey string
-			if encryptedSessionKey == "" {
-				encryptedSessionKey, encryptedAppKey, err = kit.EncryptAppKey(app.ObfuscationKey)
-			} else {
-				// 使用相同的会话密钥加密
-				encryptedAppKey, err = kit.EncryptAppKeyWithSessionKey(app.ObfuscationKey, encryptedSessionKey)
-			}
-			if err != nil {
-				log.Printf("  错误: 加密 ObfuscationKey 失败: %v\n", err)
-				failedCount++
-				continue
-			}
-			app.ObfuscationKeyEncrypted = encryptedAppKey
-			app.ObfuscationKey = "" // 清空明文
-			log.Printf("  [OK] ObfuscationKey 已加密\n")
-		}
-
-		// 迁移 MLKEMPrivateKey（使用相同的会话密钥）
-		if app.MLKEMPrivateKey != "" && app.MLKEMPrivateKeyEncrypted == "" {
-			log.Printf("  迁移 MLKEMPrivateKey...")
-			var encryptedAppKey string
-			if encryptedSessionKey == "" {
-				encryptedSessionKey, encryptedAppKey, err = kit.EncryptAppKey(app.MLKEMPrivateKey)
-			} else {
-				// 使用相同的会话密钥加密
-				encryptedAppKey, err = kit.EncryptAppKeyWithSessionKey(app.MLKEMPrivateKey, encryptedSessionKey)
-			}
-			if err != nil {
-				log.Printf("  错误: 加密 MLKEMPrivateKey 失败: %v\n", err)
-				failedCount++
-				continue
-			}
-			app.MLKEMPrivateKeyEncrypted = encryptedAppKey
-			app.MLKEMPrivateKey = "" // 清空明文
-			log.Printf("  [OK] MLKEMPrivateKey 已加密\n")
-		}
-
-		// 迁移 EdPrivateKey（使用相同的会话密钥）
-		if app.EdPrivateKey != "" && app.EdPrivateKeyEncrypted == "" {
-			log.Printf("  迁移 EdPrivateKey...")
-			var encryptedAppKey string
-			if encryptedSessionKey == "" {
-				_, encryptedAppKey, err = kit.EncryptAppKey(app.EdPrivateKey)
-			} else {
-				// 使用相同的会话密钥加密
-				encryptedAppKey, err = kit.EncryptAppKeyWithSessionKey(app.EdPrivateKey, encryptedSessionKey)
-			}
-			if err != nil {
-				log.Printf("  错误: 加密 EdPrivateKey 失败: %v\n", err)
-				failedCount++
-				continue
-			}
-			app.EdPrivateKeyEncrypted = encryptedAppKey
-			app.EdPrivateKey = "" // 清空明文
-			log.Printf("  [OK] EdPrivateKey 已加密\n")
+		if err := migrateAppKeyData(app); err != nil {
+			log.Printf("  错误: %v\n", err)
+			failedCount++
+			continue
 		}
 
 		// 保存更新
