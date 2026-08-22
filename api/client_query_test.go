@@ -19,7 +19,7 @@ func setupClientQueryTestEnv(t *testing.T) (*gorm.DB, models.App, models.License
 
 	oldDB := core.DB
 	oldGlobalCache := kit.GlobalCache
-	oldRateLimiter := kit.GlobalRateLimiter
+	oldRateLimiter := kit.CurrentRateLimiter()
 
 	t.Cleanup(func() {
 		if core.DB != nil {
@@ -29,12 +29,12 @@ func setupClientQueryTestEnv(t *testing.T) (*gorm.DB, models.App, models.License
 		}
 		core.DB = oldDB
 		kit.GlobalCache = oldGlobalCache
-		kit.GlobalRateLimiter = oldRateLimiter
+		kit.SetGlobalRateLimiter(oldRateLimiter)
 	})
 
 	gin.SetMode(gin.TestMode)
 	kit.GlobalCache = nil
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

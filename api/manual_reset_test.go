@@ -53,7 +53,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	oldDB := core.DB
 	oldConfig := config.ConfigData
 	oldSecret := kit.SecretKey
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldInstalled := core.IsRuntimeInstalled()
 
 	t.Cleanup(func() {
@@ -65,7 +65,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 		core.DB = oldDB
 		config.ConfigData = oldConfig
 		kit.SecretKey = oldSecret
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		core.SetRuntimeInstalled(oldInstalled)
 	})
 
@@ -73,7 +73,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	config.ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
 	config.ConfigData.JWT.Version = 1
 	kit.SecretKey = []byte(config.ConfigData.JWT.Secret)
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	core.SetRuntimeInstalled(true)
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())

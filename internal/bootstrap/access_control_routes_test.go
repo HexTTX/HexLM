@@ -25,7 +25,7 @@ func setupAccessBoundaryRouteTest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	oldConfig := config.ConfigData
 	oldSecret := kit.SecretKey
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.JWT.Secret = "test-access-boundary-secret-32-bytes"
@@ -37,7 +37,7 @@ func setupAccessBoundaryRouteTest(t *testing.T) {
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
 		kit.SecretKey = oldSecret
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
 }
@@ -201,8 +201,8 @@ func TestPublicBoundaryRoutesAreExplicitlyRegistered(t *testing.T) {
 
 func TestAgentRateLimitUsesAgentScopedBuckets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
 	router := gin.New()

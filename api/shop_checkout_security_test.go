@@ -27,14 +27,14 @@ import (
 
 func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	oldDB, oldConfig, oldConfigPath, oldGate, oldOrderNoGenerator, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter, oldQuoteLimiter := core.DB, config.ConfigData, config.ConfigPath, guestCardCheckoutV1Enabled, generateShopCheckoutOrderNo, kit.GlobalRateLimiter, shopCheckoutRateLimiter, shopRecoveryRateLimiter, shopPromotionQuoteRateLimiter
+	oldDB, oldConfig, oldConfigPath, oldGate, oldOrderNoGenerator, oldLimiter, oldCheckoutLimiter, oldRecoveryLimiter, oldQuoteLimiter := core.DB, config.ConfigData, config.ConfigPath, guestCardCheckoutV1Enabled, generateShopCheckoutOrderNo, kit.CurrentRateLimiter(), shopCheckoutRateLimiter, shopRecoveryRateLimiter, shopPromotionQuoteRateLimiter
 	tempDir := t.TempDir()
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
 	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
 	config.ConfigData.App.PublicBaseURL = "http://localhost:5173"
 	guestCardCheckoutV1Enabled = false
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 	shopRecoveryRateLimiter = kit.NewDisabledRateLimiter()
 	shopPromotionQuoteRateLimiter = kit.NewDisabledRateLimiter()
@@ -53,7 +53,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 		config.ConfigData = oldConfig
 		config.ConfigPath = oldConfigPath
 		core.DB = oldDB
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		shopCheckoutRateLimiter = oldCheckoutLimiter
 		shopRecoveryRateLimiter = oldRecoveryLimiter
 		shopPromotionQuoteRateLimiter = oldQuoteLimiter

@@ -23,8 +23,8 @@ func TestHealthPreflightReturnsResolvedClientIPOnlyForTheActiveRun(t *testing.T)
 	t.Setenv("PRESSURE_TEST_CLIENT_BURST", "400")
 	t.Setenv("PRESSURE_TEST_RUN_ID", pressureTestRunID)
 
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
 	gin.SetMode(gin.TestMode)
@@ -43,8 +43,8 @@ func TestHealthPreflightReturnsResolvedClientIPOnlyForTheActiveRun(t *testing.T)
 func TestHealthPreflightDoesNotExposeClientIPWithoutAnActiveRun(t *testing.T) {
 	t.Setenv("APP_ENV", "production")
 
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
 	gin.SetMode(gin.TestMode)

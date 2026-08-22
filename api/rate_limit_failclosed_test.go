@@ -25,14 +25,14 @@ func TestCheckRateLimitFailClosedWhenUninitialized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	oldLogger := kit.Logger
-	old := kit.GlobalRateLimiter
+	old := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
 		kit.Logger = oldLogger
-		kit.GlobalRateLimiter = old
+		kit.SetGlobalRateLimiter(old)
 	})
 
 	kit.Logger = zap.NewNop()
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("GET", "/", nil)
@@ -51,13 +51,13 @@ func TestCheckRateLimitDoesNotBypassEndpointProtectionInPressureTestMode(t *test
 	t.Setenv("PRESSURE_TEST_CLIENT_RATE", "200")
 
 	oldLogger := kit.Logger
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
 		kit.Logger = oldLogger
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 	kit.Logger = zap.NewNop()
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
@@ -71,14 +71,14 @@ func TestGlobalRateLimitMiddlewareFailClosedWhenUninitialized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	oldLogger := kit.Logger
-	old := kit.GlobalRateLimiter
+	old := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
 		kit.Logger = oldLogger
-		kit.GlobalRateLimiter = old
+		kit.SetGlobalRateLimiter(old)
 	})
 
 	kit.Logger = zap.NewNop()
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -96,7 +96,7 @@ func TestClientGetAnnouncementsFailClosedWhenRateLimiterUninitialized(t *testing
 
 	oldDB := core.DB
 	oldLogger := kit.Logger
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
@@ -105,7 +105,7 @@ func TestClientGetAnnouncementsFailClosedWhenRateLimiterUninitialized(t *testing
 		}
 		core.DB = oldDB
 		kit.Logger = oldLogger
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
@@ -114,7 +114,7 @@ func TestClientGetAnnouncementsFailClosedWhenRateLimiterUninitialized(t *testing
 	core.DB = db
 
 	kit.Logger = zap.NewNop()
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 
 	w := invokeJSONHandler(t, ClientGetAnnouncements, http.MethodGet, "/client/announcements", nil, func(c *gin.Context, _ *http.Request) {
 		c.Set("app_db_id", "app-announcements")
@@ -128,10 +128,10 @@ func TestClientGetAnnouncementsFailClosedWhenRateLimiterUninitialized(t *testing
 func TestDisabledRateLimiterAllowsAll(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	old := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = old })
+	old := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(old) })
 
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("GET", "/", nil)
@@ -145,17 +145,17 @@ func TestDisabledRateLimiterAllowsAll(t *testing.T) {
 func TestCheckRateLimitWithKeySeparatesLoginAccounts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 
-	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+	kit.SetGlobalRateLimiter(kit.NewRateLimitManager(kit.RateLimitConfig{
 		Enabled:   true,
 		Algorithm: "token_bucket",
 		Capacity:  1,
 		Rate:      0.001,
-	})
+	}))
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, "/client/login", nil)
@@ -197,17 +197,17 @@ func TestSessionRateLimitKeyFallsBackToIPWithoutUser(t *testing.T) {
 func TestCheckSessionRateLimitSeparatesUsersBehindSameIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 
-	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+	kit.SetGlobalRateLimiter(kit.NewRateLimitManager(kit.RateLimitConfig{
 		Enabled:   true,
 		Algorithm: "token_bucket",
 		Capacity:  1,
 		Rate:      0.001,
-	})
+	}))
 
 	first, _ := gin.CreateTestContext(httptest.NewRecorder())
 	first.Request = httptest.NewRequest(http.MethodPost, "/client/heartbeat", nil)

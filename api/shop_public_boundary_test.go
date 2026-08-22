@@ -25,13 +25,13 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 	gin.SetMode(gin.TestMode)
 	oldDB := core.DB
 	oldConfig := config.ConfigData
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldCheckoutLimiter := shopCheckoutRateLimiter
 	oldGate := guestCardCheckoutV1Enabled
 
 	config.ConfigData = config.DefaultConfig()
 	require.NoError(t, kit.InitLogger("", "error", false))
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
@@ -58,7 +58,7 @@ func setupShopPublicBoundaryAPITestEnv(t *testing.T) *gorm.DB {
 		}
 		core.DB = oldDB
 		config.ConfigData = oldConfig
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		shopCheckoutRateLimiter = oldCheckoutLimiter
 		guestCardCheckoutV1Enabled = oldGate
 	})

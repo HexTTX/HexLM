@@ -117,7 +117,7 @@ func TestAgentDiagnosticRoutesRateLimitAuthenticatedAgents(t *testing.T) {
 
 func TestAgentDiagnosticRoutesFailClosedWhenTheLimiterIsUnavailable(t *testing.T) {
 	router, token := setupAgentDiagnosticRoutes(t)
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 
 	rec := performAgentDiagnosticRequest(router, "/api/v1/agent/system/services", token, "192.0.2.82:1234")
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)

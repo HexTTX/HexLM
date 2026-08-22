@@ -39,8 +39,8 @@ func TestClientRegisterRateLimitUsesPressureTestOverrideOnlyForAllowedSource(t *
 }
 
 func TestClientRegisterRateLimitRejectsSecondRequestFromSameIP(t *testing.T) {
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 10, time.Minute)
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

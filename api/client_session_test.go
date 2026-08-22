@@ -25,7 +25,7 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 	t.Helper()
 
 	oldDB := core.DB
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	t.Cleanup(func() {
 		if core.DB != nil {
 			if sqlDB, err := core.DB.DB(); err == nil {
@@ -33,7 +33,7 @@ func setupClientSessionTestEnv(t *testing.T) (*gorm.DB, models.App, models.Licen
 			}
 		}
 		core.DB = oldDB
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 	kit.InitRateLimiter(true, "token_bucket", 1000, 1000, time.Minute)
 

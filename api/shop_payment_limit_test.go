@@ -24,7 +24,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 
 	gin.SetMode(gin.TestMode)
 	oldDB := core.DB
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldCheckoutLimiter := shopCheckoutRateLimiter
 	oldConfig := config.ConfigData
 	oldGate := guestCardCheckoutV1Enabled
@@ -38,7 +38,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 			}
 		}
 		core.DB = oldDB
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		shopCheckoutRateLimiter = oldCheckoutLimiter
 		config.ConfigData = oldConfig
 		guestCardCheckoutV1Enabled = oldGate
@@ -46,7 +46,7 @@ func setupShopPaymentLimitTestEnv(t *testing.T) *gorm.DB {
 		kit.SugaredLogger = oldSugaredLogger
 	})
 
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	shopCheckoutRateLimiter = kit.NewDisabledRateLimiter()
 	guestCardCheckoutV1Enabled = true
 	kit.Logger = zap.NewNop()

@@ -37,13 +37,13 @@ func TestClientRouteRateLimitsApplyCapacityOverrideOnlyToTheAllowedSource(t *tes
 func TestClientPublicGroupAppliesRateLimitBeforeAppAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldLogger := kit.Logger
 	t.Cleanup(func() {
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		kit.Logger = oldLogger
 	})
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 	kit.Logger = zap.NewNop()
 
 	router := gin.New()
@@ -61,13 +61,13 @@ func TestClientPublicGroupAppliesRateLimitBeforeAppAuth(t *testing.T) {
 func TestClientSessionGroupAppliesRateLimitBeforeAppAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldLogger := kit.Logger
 	t.Cleanup(func() {
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		kit.Logger = oldLogger
 	})
-	kit.GlobalRateLimiter = nil
+	kit.SetGlobalRateLimiter(nil)
 	kit.Logger = zap.NewNop()
 
 	router := gin.New()

@@ -73,13 +73,13 @@ func TestClientLoginCardModeReturnsSQLiteBusyWhenExplicitAdmissionIsBusy(t *test
 func TestClientLoginAccountModeReturnsSQLiteBusyOnlyWhenFinalizationAdmissionIsBusy(t *testing.T) {
 	_, app, _, _ := setupClientAuthTestEnv(t)
 	oldConfig := config.ConfigData
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.Database.Type = "sqlite"
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 
 	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
@@ -101,13 +101,13 @@ func TestClientLoginAccountModeReturnsSQLiteBusyOnlyWhenFinalizationAdmissionIsB
 func TestClientLoginAccountModeReturnsSQLiteBusyWhenFailedCredentialWriteAdmissionIsBusy(t *testing.T) {
 	_, app, _, _ := setupClientAuthTestEnv(t)
 	oldConfig := config.ConfigData
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.Database.Type = "sqlite"
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 	})
 
 	release, acquired := kit.TryAcquireSQLiteWriteAdmission()
@@ -128,12 +128,12 @@ func TestClientLoginAccountModeReturnsSQLiteBusyWhenFailedCredentialWriteAdmissi
 
 func TestClientLoginCanceledRequestDoesNotPersistPreAuthAuditLog(t *testing.T) {
 	db, app, _, _ := setupClientAuthTestEnv(t)
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldLogger := kit.Logger
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	kit.Logger = zap.NewNop()
 	t.Cleanup(func() {
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		kit.Logger = oldLogger
 	})
 

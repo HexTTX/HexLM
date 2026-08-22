@@ -48,7 +48,8 @@ func sessionRateLimitKey(c *gin.Context, action string) string {
 }
 
 func checkRateLimitWithKey(c *gin.Context, key string, rate time.Duration, burst int) (bool, string) {
-	if kit.GlobalRateLimiter == nil {
+	limiter := kit.CurrentRateLimiter()
+	if limiter == nil {
 		// 限流器未初始化属于异常状态（启动应在 bootstrap.InitRateLimiter 完成），
 		// fail-closed：拒绝请求，避免限流被绕过。
 		kit.Logger.Error("全局限流器未初始化，拒绝请求",
@@ -59,7 +60,7 @@ func checkRateLimitWithKey(c *gin.Context, key string, rate time.Duration, burst
 	}
 
 	// 使用自定义限流参数
-	allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), key, rate, burst)
+	allowed, err := limiter.AllowWithLimit(c.Request.Context(), key, rate, burst)
 	if err != nil {
 		kit.Logger.Error("限流检查失败",
 			zap.String("ip", c.ClientIP()),

@@ -213,10 +213,11 @@ func toolErrorResult(err error) *mcpgo.CallToolResult {
 }
 
 var allowMCPAgentWrite = func(ctx context.Context, clientIP string, limit kit.AgentWriteRateLimit) (bool, error) {
-	if kit.GlobalRateLimiter == nil {
+	limiter := kit.CurrentRateLimiter()
+	if limiter == nil {
 		return false, ErrToolRateLimitUnavailable
 	}
-	return kit.GlobalRateLimiter.AllowWithLimit(ctx, clientIP, limit.Interval, limit.Burst)
+	return limiter.AllowWithLimit(ctx, clientIP, limit.Interval, limit.Burst)
 }
 
 func allowAgentWriteTool(ctx context.Context, principal Principal, rateLimitKey string) error {

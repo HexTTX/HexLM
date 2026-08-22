@@ -1,0 +1,131 @@
+package kit
+
+import (
+	"context"
+	"math"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestSlidingWindowLimiterRejectsInvalidAndFullConfigurations(t *testing.T) {
+	invalidWindow := NewSlidingWindowLimiter(0, 1)
+	allowed, err := invalidWindow.Allow(context.Background(), "ip:198.51.100.81")
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	invalidCapacity := NewSlidingWindowLimiter(time.Minute, -1)
+	allowed, err = invalidCapacity.Allow(context.Background(), "ip:198.51.100.82")
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	full := NewSlidingWindowLimiter(time.Minute, 1)
+	full.maxWindows = 0
+	require.NotPanics(t, func() {
+		allowed, err = full.Allow(context.Background(), "ip:198.51.100.83")
+	})
+	require.NoError(t, err)
+	require.False(t, allowed)
+}
+
+func TestSlidingWindowLimiterCleanupUsesConfiguredWindow(t *testing.T) {
+	limiter := NewSlidingWindowLimiter(time.Second, 1)
+	now := time.Now()
+
+	limiter.mu.Lock()
+	limiter.windows["expired"] = &slidingWindow{requests: []time.Time{now.Add(-2 * time.Second)}}
+	limiter.windows["fresh"] = &slidingWindow{requests: []time.Time{now.Add(-500 * time.Millisecond)}}
+	limiter.cleanupLocked()
+	_, expiredExists := limiter.windows["expired"]
+	_, freshExists := limiter.windows["fresh"]
+	limiter.mu.Unlock()
+
+	require.False(t, expiredExists)
+	require.True(t, freshExists)
+}
+
+func TestRateLimitUserMultiplierSaturatesAtNumericBounds(t *testing.T) {
+	require.Equal(t, int64(math.MaxInt64), doubleRateLimitCapacity(math.MaxInt64))
+	require.Equal(t, int64(math.MinInt64), doubleRateLimitCapacity(math.MinInt64))
+	require.Equal(t, math.MaxFloat64, doubleRateLimitRate(math.MaxFloat64))
+	require.Equal(t, -math.MaxFloat64, doubleRateLimitRate(-math.MaxFloat64))
+	require.Equal(t, float64(0), doubleRateLimitRate(math.NaN()))
+}
+
+func TestAllowWithLimitRejectsInvalidParameters(t *testing.T) {
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 1})
+
+	allowed, err := manager.AllowWithLimit(context.Background(), "ip:198.51.100.84", 0, 1)
+	require.Error(t, err)
+	require.False(t, allowed)
+
+	allowed, err = manager.AllowWithLimit(context.Background(), "ip:198.51.100.84", time.Second, 0)
+	require.Error(t, err)
+	require.False(t, allowed)
+}
+
+func TestAllowWithLimitCreatesCustomLimitersConcurrently(t *testing.T) {
+	resetCustomLimitersForTest(t)
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 1})
+
+	const workers = 64
+	start := make(chan struct{})
+	var group sync.WaitGroup
+	for index := 0; index < workers; index++ {
+		group.Add(1)
+		go func(index int) {
+			defer group.Done()
+			<-start
+			allowed, err := manager.AllowWithLimit(context.Background(), "ip:198.51.100.85", time.Duration(index+1)*time.Millisecond, 1)
+			if err != nil || !allowed {
+				t.Errorf("AllowWithLimit() = (%t, %v), want (true, nil)", allowed, err)
+			}
+		}(index)
+	}
+	close(start)
+	group.Wait()
+
+	customLimitersMu.Lock()
+	count := customLimitersCount
+	customLimitersMu.Unlock()
+	require.Equal(t, workers, count)
+}
+
+func TestGlobalRateLimiterPublishesAtomically(t *testing.T) {
+	previous := CurrentRateLimiter()
+	t.Cleanup(func() { SetGlobalRateLimiter(previous) })
+	SetGlobalRateLimiter(NewDisabledRateLimiter())
+
+	const workers = 32
+	var group sync.WaitGroup
+	for range workers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for range 128 {
+				SetGlobalRateLimiter(NewDisabledRateLimiter())
+				if CurrentRateLimiter() == nil {
+					t.Error("CurrentRateLimiter() returned nil after publication")
+				}
+			}
+		}()
+	}
+	group.Wait()
+}
+
+func resetCustomLimitersForTest(t *testing.T) {
+	t.Helper()
+	reset := func() {
+		customLimitersMu.Lock()
+		customLimiters.Range(func(key, value any) bool {
+			customLimiters.Delete(key)
+			return true
+		})
+		customLimitersCount = 0
+		customLimitersMu.Unlock()
+	}
+	reset()
+	t.Cleanup(reset)
+}

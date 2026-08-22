@@ -14,6 +14,12 @@ import (
 	"golang.org/x/time/rate"
 )
 
+const (
+	multiLevelLimiterEntryTTL        = 30 * time.Minute
+	multiLevelLimiterCleanupInterval = 5 * time.Minute
+	maxMultiLevelLimiters            = 100000
+)
+
 // RateLimiter 限流器
 type RateLimiter struct {
 	limiters map[string]*rate.Limiter
@@ -40,6 +46,9 @@ type MultiLevelRateLimiter struct {
 	userBurst      int
 	alertEnabled   bool
 	alertThreshold int // 触发告警的连续限流次数
+	entryTTL       time.Duration
+	maxEntries     int
+	lastCleanup    time.Time
 }
 
 // NewRateLimiter 创建限流器
@@ -83,6 +92,9 @@ func NewMultiLevelRateLimiter(ipRate rate.Limit, ipBurst int, userRate rate.Limi
 		userBurst:      userBurst,
 		alertEnabled:   true,
 		alertThreshold: alertThreshold,
+		entryTTL:       multiLevelLimiterEntryTTL,
+		maxEntries:     maxMultiLevelLimiters,
+		lastCleanup:    time.Now(),
 	}
 }
 
@@ -143,7 +155,8 @@ func MultiLevelRateLimitMiddleware(ipRate rate.Limit, ipBurst int, userRate rate
 // Allow 检查是否允许请求
 func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 	mrl.mu.Lock()
-	defer mrl.mu.Unlock()
+	now := time.Now()
+	mrl.cleanupExpiredLocked(now, false)
 
 	var limiter *rate.Limiter
 	var limiters map[string]*LimiterInfo
@@ -157,6 +170,13 @@ func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 	// 获取或创建限流器
 	info, exists := limiters[key]
 	if !exists {
+		if len(mrl.ipLimiters)+len(mrl.userLimiters) >= mrl.maxEntries {
+			mrl.cleanupExpiredLocked(now, true)
+			if len(mrl.ipLimiters)+len(mrl.userLimiters) >= mrl.maxEntries {
+				mrl.mu.Unlock()
+				return false
+			}
+		}
 		if isUser {
 			limiter = rate.NewLimiter(mrl.userRate, mrl.userBurst)
 		} else {
@@ -164,12 +184,12 @@ func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 		}
 		info = &LimiterInfo{
 			Limiter:  limiter,
-			LastUsed: time.Now(),
+			LastUsed: now,
 		}
 		limiters[key] = info
 	} else {
 		limiter = info.Limiter
-		info.LastUsed = time.Now()
+		info.LastUsed = now
 	}
 
 	// 检查是否允许请求
@@ -177,15 +197,41 @@ func (mrl *MultiLevelRateLimiter) Allow(key string, isUser bool) bool {
 
 	if allowed {
 		info.ConsecutiveRejections = 0
+		mrl.mu.Unlock()
 		return true
 	}
 
 	info.ConsecutiveRejections++
-	if mrl.alertEnabled && mrl.alertThreshold > 0 && info.ConsecutiveRejections == mrl.alertThreshold {
+	shouldAlert := mrl.alertEnabled && mrl.alertThreshold > 0 && info.ConsecutiveRejections == mrl.alertThreshold
+	mrl.mu.Unlock()
+	if shouldAlert {
 		mrl.logRateLimitAlert(key, isUser)
 	}
 
 	return false
+}
+
+func (mrl *MultiLevelRateLimiter) cleanupExpiredLocked(now time.Time, force bool) {
+	if !force && now.Sub(mrl.lastCleanup) < multiLevelLimiterCleanupInterval {
+		return
+	}
+
+	entryTTL := mrl.entryTTL
+	if entryTTL <= 0 {
+		entryTTL = multiLevelLimiterEntryTTL
+	}
+	cutoff := now.Add(-entryTTL)
+	for key, info := range mrl.ipLimiters {
+		if !info.LastUsed.After(cutoff) {
+			delete(mrl.ipLimiters, key)
+		}
+	}
+	for key, info := range mrl.userLimiters {
+		if !info.LastUsed.After(cutoff) {
+			delete(mrl.userLimiters, key)
+		}
+	}
+	mrl.lastCleanup = now
 }
 
 // logRateLimitAlert 记录限流告警
@@ -237,7 +283,7 @@ func RateLimitMiddleware(r rate.Limit, b int) gin.HandlerFunc {
 }
 
 // GlobalRateLimitMiddleware 基于全局限流器的限流中间件
-// 优先复用 kit.GlobalRateLimiter，以便统一使用 Redis/内存双模式
+// 优先复用 kit.CurrentRateLimiter，以便统一使用 Redis/内存双模式
 func GlobalRateLimitMiddleware(interval time.Duration, burst int) gin.HandlerFunc {
 	return GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
 		return interval, burst
@@ -279,7 +325,8 @@ func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), 
 		}
 
 		// 限流器未初始化属于异常状态，fail-closed 拒绝，避免限流被绕过
-		if kit.GlobalRateLimiter == nil {
+		limiter := kit.CurrentRateLimiter()
+		if limiter == nil {
 			kit.Logger.Error("全局限流器未初始化，拒绝请求",
 				zap.String("path", c.FullPath()),
 				zap.String("ip", c.ClientIP()))
@@ -289,7 +336,7 @@ func globalRateLimitMiddleware(resolve func(*gin.Context) (time.Duration, int), 
 		}
 
 		key := resolveKey(c)
-		allowed, err := kit.GlobalRateLimiter.AllowWithLimit(c.Request.Context(), key, interval, burst)
+		allowed, err := limiter.AllowWithLimit(c.Request.Context(), key, interval, burst)
 		if err != nil {
 			kit.Logger.Error("全局限流检查失败",
 				zap.String("path", c.FullPath()),

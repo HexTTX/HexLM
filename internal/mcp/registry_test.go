@@ -387,15 +387,15 @@ func TestAgentWriteToolsReuseAgentPortalRateLimits(t *testing.T) {
 }
 
 func TestAgentBulkWritesShareTheRESTRateLimitBucket(t *testing.T) {
-	originalLimiter := kit.GlobalRateLimiter
-	kit.GlobalRateLimiter = kit.NewRateLimitManager(kit.RateLimitConfig{
+	originalLimiter := kit.CurrentRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewRateLimitManager(kit.RateLimitConfig{
 		Enabled:    true,
 		Algorithm:  "token_bucket",
 		Capacity:   100,
 		Rate:       100,
 		WindowSize: time.Minute,
-	})
-	t.Cleanup(func() { kit.GlobalRateLimiter = originalLimiter })
+	}))
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(originalLimiter) })
 	discardMCPToolCallAudit(t)
 
 	definition := batchCreateUsersTool()
@@ -408,7 +408,7 @@ func TestAgentBulkWritesShareTheRESTRateLimitBucket(t *testing.T) {
 
 	clientIP := "198.51.100.241"
 	for range restLimit.Burst - 1 {
-		allowed, err := kit.GlobalRateLimiter.AllowWithLimit(context.Background(), clientIP, restLimit.Interval, restLimit.Burst)
+		allowed, err := kit.CurrentRateLimiter().AllowWithLimit(context.Background(), clientIP, restLimit.Interval, restLimit.Burst)
 		require.NoError(t, err)
 		require.True(t, allowed)
 	}

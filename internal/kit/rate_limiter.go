@@ -241,6 +241,9 @@ func calculateTokenBucketTTL(capacity int64, rate float64) time.Duration {
 }
 
 func newTokenBucketRateLimiter(capacity int64, rate float64, prefix string) RateLimiter {
+	if capacity <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return unavailableRateLimiter{}
+	}
 	memoryLimiter := NewTokenBucketLimiter(capacity, rate)
 	redisClient := getRateLimiterRedisClient()
 	if redisClient == nil {
@@ -612,6 +615,10 @@ func NewSlidingWindowLimiter(windowSize time.Duration, maxCount int64) *SlidingW
 
 // Allow 检查是否允许请求
 func (s *SlidingWindowLimiter) Allow(ctx context.Context, key string) (bool, error) {
+	if s.windowSize <= 0 || s.maxCount <= 0 {
+		return false, nil
+	}
+
 	window := s.getOrCreateWindow(key)
 
 	window.mu.Lock()
@@ -630,7 +637,7 @@ func (s *SlidingWindowLimiter) Allow(ctx context.Context, key string) (bool, err
 	window.requests = validRequests
 
 	// 检查是否超过最大请求数
-	if int64(len(window.requests)) >= s.maxCount {
+	if int64(len(window.requests)) >= window.maxCount {
 		return false, nil
 	}
 
@@ -675,8 +682,7 @@ func (s *SlidingWindowLimiter) getOrCreateWindow(key string) *slidingWindow {
 			// 返回一个共享的默认窗口（拒绝策略）
 			return &slidingWindow{
 				windowSize: s.windowSize,
-				maxCount:   s.maxCount,
-				requests:   make([]time.Time, s.maxCount), // 满的，请求将被拒绝
+				maxCount:   0, // 空窗口也会被安全地拒绝，避免按未验证容量分配内存。
 			}
 		}
 	}
@@ -693,12 +699,9 @@ func (s *SlidingWindowLimiter) getOrCreateWindow(key string) *slidingWindow {
 // cleanupLocked 清理过期的滑动窗口（需要持有锁）
 func (s *SlidingWindowLimiter) cleanupLocked() {
 	now := time.Now()
-	// 清理超过30分钟未使用的窗口
 	for key, window := range s.windows {
 		window.mu.Lock()
-		if len(window.requests) > 0 && now.Sub(window.requests[len(window.requests)-1]) > 30*time.Minute {
-			delete(s.windows, key)
-		} else if len(window.requests) == 0 {
+		if s.windowExpired(window, now) {
 			delete(s.windows, key)
 		}
 		window.mu.Unlock()
@@ -712,17 +715,16 @@ func (s *SlidingWindowLimiter) cleanup() {
 
 	for range ticker.C {
 		s.mu.Lock()
-		now := time.Now()
-		// 清理超过1小时未使用的窗口
-		for key, window := range s.windows {
-			window.mu.Lock()
-			if len(window.requests) > 0 && now.Sub(window.requests[len(window.requests)-1]) > time.Hour {
-				delete(s.windows, key)
-			}
-			window.mu.Unlock()
-		}
+		s.cleanupLocked()
 		s.mu.Unlock()
 	}
+}
+
+func (s *SlidingWindowLimiter) windowExpired(window *slidingWindow, now time.Time) bool {
+	if len(window.requests) == 0 {
+		return true
+	}
+	return !window.requests[len(window.requests)-1].After(now.Add(-s.windowSize))
 }
 
 // RateLimitConfig 限流配置
@@ -750,24 +752,50 @@ func NewRateLimitManager(config RateLimitConfig) *RateLimitManager {
 	}
 
 	var ipLimiter, userLimiter RateLimiter
+	userCapacity := doubleRateLimitCapacity(config.Capacity)
+	userRate := doubleRateLimitRate(config.Rate)
 
 	switch config.Algorithm {
 	case "token_bucket":
 		ipLimiter = newTokenBucketRateLimiter(config.Capacity, config.Rate, "ratelimit:tb:ip")
-		userLimiter = newTokenBucketRateLimiter(config.Capacity*2, config.Rate*2, "ratelimit:tb:user")
+		userLimiter = newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
 	case "sliding_window":
 		ipLimiter = NewSlidingWindowLimiter(config.WindowSize, config.Capacity)
-		userLimiter = NewSlidingWindowLimiter(config.WindowSize, config.Capacity*2) // 用户限流更宽松
+		userLimiter = NewSlidingWindowLimiter(config.WindowSize, userCapacity) // 用户限流更宽松
 	default:
 		// 默认使用令牌桶
 		ipLimiter = newTokenBucketRateLimiter(config.Capacity, config.Rate, "ratelimit:tb:ip")
-		userLimiter = newTokenBucketRateLimiter(config.Capacity*2, config.Rate*2, "ratelimit:tb:user")
+		userLimiter = newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
 	}
 
 	return &RateLimitManager{
 		ipLimiter:   ipLimiter,
 		userLimiter: userLimiter,
 		config:      config,
+	}
+}
+
+func doubleRateLimitCapacity(capacity int64) int64 {
+	switch {
+	case capacity > math.MaxInt64/2:
+		return math.MaxInt64
+	case capacity < math.MinInt64/2:
+		return math.MinInt64
+	default:
+		return capacity * 2
+	}
+}
+
+func doubleRateLimitRate(rate float64) float64 {
+	switch {
+	case math.IsNaN(rate):
+		return 0
+	case rate > math.MaxFloat64/2:
+		return math.MaxFloat64
+	case rate < -math.MaxFloat64/2:
+		return -math.MaxFloat64
+	default:
+		return rate * 2
 	}
 }
 
@@ -780,8 +808,11 @@ func (r *RateLimitManager) AllowByIP(ctx context.Context, ip string) (bool, erro
 }
 
 // customLimiters 存储自定义限流配置的限流器
-var customLimiters sync.Map
-var customLimitersCount int64
+var (
+	customLimiters      sync.Map
+	customLimitersMu    sync.Mutex
+	customLimitersCount int
+)
 
 // init 初始化时启动清理协程
 func init() {
@@ -794,6 +825,7 @@ func cleanupCustomLimiters() {
 	defer ticker.Stop()
 
 	for range ticker.C {
+		customLimitersMu.Lock()
 		// 如果超过最大数量，清理一半
 		if customLimitersCount > MaxCustomLimiters/2 {
 			customLimiters.Range(func(key, value interface{}) bool {
@@ -802,6 +834,7 @@ func cleanupCustomLimiters() {
 				return customLimitersCount > MaxCustomLimiters/4 // 保留1/4
 			})
 		}
+		customLimitersMu.Unlock()
 	}
 }
 
@@ -812,6 +845,9 @@ func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate t
 	if !r.config.Enabled {
 		return true, nil
 	}
+	if rate <= 0 || burst <= 0 {
+		return false, fmt.Errorf("invalid rate limit: rate and burst must be positive")
+	}
 
 	// 生成限流器键
 	limitKey := fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst)
@@ -820,27 +856,39 @@ func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate t
 	// 获取或创建限流器
 	value, loaded := customLimiters.Load(limitKey)
 	if !loaded {
-		// 检查是否超过最大数量
-		if customLimitersCount >= MaxCustomLimiters {
-			// 使用默认限流器
-			return r.AllowByIP(ctx, ip)
-		}
+		customLimitersMu.Lock()
+		value, loaded = customLimiters.Load(limitKey)
+		if !loaded {
+			// 检查是否超过最大数量
+			if customLimitersCount >= MaxCustomLimiters {
+				customLimitersMu.Unlock()
+				// 使用默认限流器
+				return r.AllowByIP(ctx, ip)
+			}
 
-		ratePerSecond := 1.0 / rate.Seconds()
-		newLimiter := newTokenBucketRateLimiter(int64(burst), ratePerSecond, fmt.Sprintf("ratelimit:tb:%s", limitKey))
-		var actualLoaded bool
-		value, actualLoaded = customLimiters.LoadOrStore(limitKey, newLimiter)
-		if !actualLoaded {
+			ratePerSecond := 1.0 / rate.Seconds()
+			newLimiter := newTokenBucketRateLimiter(int64(burst), ratePerSecond, fmt.Sprintf("ratelimit:tb:%s", limitKey))
+			value, _ = customLimiters.LoadOrStore(limitKey, newLimiter)
 			customLimitersCount++
 		}
+		customLimitersMu.Unlock()
 	}
 
 	limiter := value.(RateLimiter)
 	return limiter.Allow(ctx, ipKey)
 }
 
-// 全局限流管理器
-var GlobalRateLimiter *RateLimitManager
+var globalRateLimiter atomic.Pointer[RateLimitManager]
+
+// CurrentRateLimiter returns the atomically published global limiter.
+func CurrentRateLimiter() *RateLimitManager {
+	return globalRateLimiter.Load()
+}
+
+// SetGlobalRateLimiter atomically replaces the global limiter instance.
+func SetGlobalRateLimiter(limiter *RateLimitManager) {
+	globalRateLimiter.Store(limiter)
+}
 
 // InitRateLimiter 初始化限流器
 func InitRateLimiter(enabled bool, algorithm string, capacity int64, rate float64, windowSize time.Duration) {
@@ -851,13 +899,13 @@ func InitRateLimiter(enabled bool, algorithm string, capacity int64, rate float6
 		Rate:       rate,
 		WindowSize: windowSize,
 	}
-	GlobalRateLimiter = NewRateLimitManager(config)
+	SetGlobalRateLimiter(NewRateLimitManager(config))
 }
 
 // NewDisabledRateLimiter 返回一个显式关闭限流的 RateLimitManager。
 // 限流检查（AllowWithLimit/AllowByIP）对它一律放行。
 // 用于测试或显式声明“本路由/本部署不限流”的场景；
-// 与 GlobalRateLimiter==nil（未初始化，应 fail-closed）区分开。
+// 与 CurrentRateLimiter()==nil（未初始化，应 fail-closed）区分开。
 func NewDisabledRateLimiter() *RateLimitManager {
 	return NewRateLimitManager(RateLimitConfig{Enabled: false})
 }

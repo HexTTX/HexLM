@@ -13,6 +13,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/time/rate"
 )
 
@@ -32,6 +34,40 @@ func (capture *rateLimitAlertCapture) count() int {
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
 	return len(capture.payloads)
+}
+
+type blockingRateLimitLogCore struct {
+	zapcore.Core
+	started chan struct{}
+	release <-chan struct{}
+}
+
+func (*blockingRateLimitLogCore) Enabled(zapcore.Level) bool {
+	return true
+}
+
+func (core *blockingRateLimitLogCore) With(fields []zapcore.Field) zapcore.Core {
+	return &blockingRateLimitLogCore{
+		Core:    core.Core.With(fields),
+		started: core.started,
+		release: core.release,
+	}
+}
+
+func (core *blockingRateLimitLogCore) Check(entry zapcore.Entry, checked *zapcore.CheckedEntry) *zapcore.CheckedEntry {
+	if !core.Enabled(entry.Level) {
+		return checked
+	}
+	return checked.AddCore(entry, core)
+}
+
+func (core *blockingRateLimitLogCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
+	select {
+	case core.started <- struct{}{}:
+	default:
+	}
+	<-core.release
+	return core.Core.Write(entry, fields)
 }
 
 func TestRateLimitMiddlewareAllowsRequestsWithinLimit(t *testing.T) {
@@ -102,8 +138,8 @@ func TestRateLimitMiddlewareSeparatesClientIPCounters(t *testing.T) {
 
 func TestGlobalRateLimitMiddlewareWithResolverUsesTheRequestClientIP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
 	type resolvedLimit struct {
@@ -141,8 +177,8 @@ func TestGlobalRateLimitMiddlewareWithResolverUsesTheRequestClientIP(t *testing.
 
 func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	oldLimiter := kit.GlobalRateLimiter
-	t.Cleanup(func() { kit.GlobalRateLimiter = oldLimiter })
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
 	router := gin.New()
@@ -201,6 +237,75 @@ func TestMultiLevelRateLimiterAlertsAtThresholdAndResetsAfterSuccess(t *testing.
 	require.False(t, limiter.Allow("agent-a", true))
 	require.Equal(t, 3, limiter.userLimiters["agent-a"].ConsecutiveRejections)
 	require.Equal(t, 1, capture.count(), "alert-level deduplication suppresses repeated external delivery for the same key")
+}
+
+func TestMultiLevelRateLimiterReclaimsExpiredEntriesBeforeApplyingTheCap(t *testing.T) {
+	limiter := NewMultiLevelRateLimiter(rate.Inf, 1, rate.Inf, 1, 0)
+	now := time.Now()
+	limiter.mu.Lock()
+	limiter.entryTTL = time.Second
+	limiter.maxEntries = 1
+	limiter.lastCleanup = now.Add(-multiLevelLimiterCleanupInterval)
+	limiter.ipLimiters["expired"] = &LimiterInfo{Limiter: rate.NewLimiter(rate.Inf, 1), LastUsed: now.Add(-2 * time.Second)}
+	limiter.mu.Unlock()
+
+	require.True(t, limiter.Allow("fresh", false))
+	limiter.mu.RLock()
+	_, expiredExists := limiter.ipLimiters["expired"]
+	_, freshExists := limiter.ipLimiters["fresh"]
+	limiter.mu.RUnlock()
+	require.False(t, expiredExists)
+	require.True(t, freshExists)
+}
+
+func TestMultiLevelRateLimiterRejectsNewKeysWhenTheCapIsFull(t *testing.T) {
+	limiter := NewMultiLevelRateLimiter(rate.Inf, 1, rate.Inf, 1, 0)
+	limiter.maxEntries = 1
+	limiter.entryTTL = time.Hour
+
+	require.True(t, limiter.Allow("ip:198.51.100.91", false))
+	require.False(t, limiter.Allow("ip:198.51.100.92", false))
+	limiter.mu.RLock()
+	require.Len(t, limiter.ipLimiters, 1)
+	limiter.mu.RUnlock()
+}
+
+func TestMultiLevelRateLimiterDoesNotHoldItsLockWhileLoggingAlerts(t *testing.T) {
+	oldLogger := kit.Logger
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	kit.Logger = zap.New(&blockingRateLimitLogCore{Core: zapcore.NewNopCore(), started: started, release: release})
+	alert.ResetForTest()
+	t.Cleanup(func() {
+		unblock()
+		kit.Logger = oldLogger
+		alert.ResetForTest()
+	})
+
+	limiter := NewMultiLevelRateLimiter(rate.Limit(0), 1, rate.Limit(0), 1, 1)
+	require.True(t, limiter.Allow("ip:198.51.100.93", false))
+
+	firstDone := make(chan bool, 1)
+	go func() { firstDone <- limiter.Allow("ip:198.51.100.93", false) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("rate-limit alert did not reach the blocking logger")
+	}
+
+	otherDone := make(chan bool, 1)
+	go func() { otherDone <- limiter.Allow("ip:198.51.100.94", false) }()
+	select {
+	case allowed := <-otherDone:
+		require.True(t, allowed)
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("another limiter key was blocked by alert logging")
+	}
+
+	unblock()
+	require.False(t, <-firstDone)
 }
 
 func TestMultiLevelRateLimitMiddlewareSeparatesUserCounters(t *testing.T) {

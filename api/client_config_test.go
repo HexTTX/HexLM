@@ -26,7 +26,7 @@ func setupClientConfigTestEnv(t *testing.T) models.App {
 	oldDB := core.DB
 	oldCache := core.Cache
 	oldGlobalCache := kit.GlobalCache
-	oldRateLimiter := kit.GlobalRateLimiter
+	oldRateLimiter := kit.CurrentRateLimiter()
 	oldLogger := kit.Logger
 	t.Cleanup(func() {
 		if sqlDB, err := core.DB.DB(); err == nil {
@@ -35,13 +35,13 @@ func setupClientConfigTestEnv(t *testing.T) models.App {
 		core.DB = oldDB
 		core.Cache = oldCache
 		kit.GlobalCache = oldGlobalCache
-		kit.GlobalRateLimiter = oldRateLimiter
+		kit.SetGlobalRateLimiter(oldRateLimiter)
 		kit.Logger = oldLogger
 	})
 
 	gin.SetMode(gin.TestMode)
 	kit.Logger = zap.NewNop()
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
 	core.Cache = nil
 

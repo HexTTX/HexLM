@@ -561,15 +561,15 @@ func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T
 	app.TrialPoints = 10
 
 	oldConfig := config.ConfigData
-	oldLimiter := kit.GlobalRateLimiter
+	oldLimiter := kit.CurrentRateLimiter()
 	oldLogger := kit.Logger
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.Database.Type = "sqlite"
-	kit.GlobalRateLimiter = kit.NewDisabledRateLimiter()
+	kit.SetGlobalRateLimiter(kit.NewDisabledRateLimiter())
 	kit.Logger = zap.NewNop()
 	t.Cleanup(func() {
 		config.ConfigData = oldConfig
-		kit.GlobalRateLimiter = oldLimiter
+		kit.SetGlobalRateLimiter(oldLimiter)
 		kit.Logger = oldLogger
 	})
 
