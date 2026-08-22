@@ -1,16 +1,21 @@
 package middleware
 
 import (
+	"strings"
+	"unicode"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
+
+const maxRequestIDLength = 128
 
 // RequestIDMiddleware 为每个请求分配唯一ID，用于日志追踪
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 从请求头获取，或生成新的请求ID
-		requestID := c.GetHeader("X-Request-ID")
-		if requestID == "" {
+		requestID := strings.TrimSpace(c.GetHeader("X-Request-ID"))
+		if !validRequestID(requestID) {
 			requestID = uuid.New().String()
 		}
 
@@ -22,6 +27,20 @@ func RequestIDMiddleware() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+func validRequestID(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > maxRequestIDLength {
+		return false
+	}
+	for _, r := range value {
+		if r > unicode.MaxASCII || !(r == '-' || r == '_' || r == '.' || r == ':' ||
+			(r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')) {
+			return false
+		}
+	}
+	return true
 }
 
 // GetRequestID 从上下文获取请求ID
