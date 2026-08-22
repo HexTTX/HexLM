@@ -92,13 +92,13 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 	if codeGenerator == nil {
 		codeGenerator = NewCardService(s.db).GenerateCardCode
 	}
-	batchNo := fmt.Sprintf("B%s", time.Now().Format("20060102150405"))
+	batchNo := newAdminCardBatchNo()
 	cards, err := generateAdminBatchCards(input, contract, expiresAt, batchNo, codeGenerator)
 	if err != nil {
 		return nil, err
 	}
-	if input.ActorUserID != "" {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if input.ActorUserID != "" {
 			var app models.App
 			if err := tx.Where("app_id = ? AND user_id = ?", input.AppID, input.ActorUserID).First(&app).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -106,11 +106,9 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 				}
 				return err
 			}
-			return createAdminCards(tx, cards)
-		}); err != nil {
-			return nil, err
 		}
-	} else if err := s.CreateCards(cards); err != nil {
+		return createAdminCards(tx, cards)
+	}); err != nil {
 		return nil, err
 	}
 	return &AdminCardBatchResult{BatchNo: batchNo, Cards: cards}, nil
@@ -222,6 +220,9 @@ func generateAdminBatchCard(index int, task *adminCardBatchGenerationTask) {
 
 func generateUniqueAdminCardCode(prefix string, codeGenerator func(string) (string, error), state *adminCardBatchGenerationState) (string, bool) {
 	for {
+		if state.err() != nil {
+			return "", false
+		}
 		code, err := codeGenerator(prefix)
 		if err != nil {
 			state.setError(fmt.Errorf("%w: %w", ErrAdminCardBatchCodeGeneration, err))
