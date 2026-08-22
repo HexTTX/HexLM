@@ -208,7 +208,7 @@ func (s *ScriptErrorService) applyFilters(query *gorm.DB, filters ScriptErrorLog
 	if filters.Keyword != "" {
 		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
 		if keyword != "" {
-			query = query.Where("message LIKE ? OR file_name LIKE ? OR username LIKE ? OR device_id LIKE ?",
+			query = query.Where("(message LIKE ? OR file_name LIKE ? OR username LIKE ? OR device_id LIKE ?)",
 				"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
 		}
 	}

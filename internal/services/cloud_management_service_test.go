@@ -586,6 +586,15 @@ func TestCloudManagementServiceCloudPushListStatsCreateCancelDeleteAndRetry(t *t
 	require.Error(t, err)
 }
 
+func TestCloudManagementServiceRetryCloudPushRequiresRetryableState(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+	push := &models.CloudPush{ID: "push-retry-sent", UserID: "owner", AppID: "app", Title: "sent", TargetType: "all", Status: models.CloudPushStatusSent}
+	require.NoError(t, db.Create(push).Error)
+	require.ErrorIs(t, service.RetryCloudPush(push), ErrCloudPushStatusInvalid)
+	require.ErrorIs(t, service.DeleteCloudConfig(nil), ErrCloudConfigValueInvalid)
+}
+
 func TestCloudManagementServiceCancelCloudPushDoesNotOverwriteCompletedPush(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)

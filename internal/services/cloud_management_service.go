@@ -345,6 +345,9 @@ func (s *CloudManagementService) UpdateCloudConfig(item *models.CloudConfig, upd
 
 // DeleteCloudConfig 删除云配置。
 func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) error {
+	if item == nil {
+		return fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
+	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
@@ -866,13 +869,27 @@ func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
 
 // RetryCloudPush 将失败或取消的云推送重置为待发送。
 func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
+	if item == nil {
+		return ErrCloudPushStatusInvalid
+	}
 	if err := ValidateCloudPushTarget(item); err != nil {
 		return err
 	}
-	return s.db.Model(item).Updates(map[string]interface{}{
-		"status":         models.CloudPushStatusPending,
-		"failure_reason": "",
-	}).Error
+	result := s.db.Model(&models.CloudPush{}).
+		Where("id = ? AND user_id = ? AND status IN ?", item.ID, item.UserID, []string{models.CloudPushStatusFailed, models.CloudPushStatusCancelled}).
+		Updates(map[string]interface{}{
+			"status":         models.CloudPushStatusPending,
+			"failure_reason": "",
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrCloudPushStatusInvalid
+	}
+	item.Status = models.CloudPushStatusPending
+	item.FailureReason = ""
+	return nil
 }
 
 // ListCloudStorageFiles 查询云存储文件列表。

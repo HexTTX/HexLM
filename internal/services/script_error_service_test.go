@@ -125,6 +125,20 @@ func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
 	require.Equal(t, "new boom", result.Items[0].Message)
 }
 
+func TestScriptErrorServiceKeywordFilterKeepsOwnerAndAppScope(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-owned", UserID: "owner", Message: "needle"})
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-other", UserID: "owner", Message: "other", FileName: "needle.js"})
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-owned", UserID: "other-owner", Message: "needle"})
+
+	result, err := service.ListLogs("owner", ScriptErrorLogFilters{AppID: "app-owned", Keyword: "needle"}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Len(t, result.Items, 1)
+	require.Equal(t, "app-owned", result.Items[0].AppID)
+}
+
 func TestScriptErrorServiceListLogsIncludesLegacyWarningLevel(t *testing.T) {
 	db := setupScriptErrorServiceTestDB(t)
 	service := NewScriptErrorService(db)

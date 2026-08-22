@@ -179,6 +179,24 @@ func TestClientCloudPushServiceListUnreadOnlyAndReadState(t *testing.T) {
 	require.Equal(t, "push-unread", unreadResult.Items[0].ID)
 }
 
+func TestClientCloudPushServiceListIgnoresSoftDeletedReceipt(t *testing.T) {
+	db := setupClientCloudPushServiceTestDB(t)
+	service := NewClientCloudPushService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	appID, userID := "app-cloud-push-deleted-receipt", "user-cloud-push-deleted-receipt"
+	require.NoError(t, db.Create(&models.CloudPush{ID: "push-deleted-receipt", AppID: appID, UserID: "admin", Title: "deleted receipt", TargetType: "all", Status: models.CloudPushStatusSent, SentAt: &now}).Error)
+	readAt := now.Add(-time.Minute)
+	receipt := &models.CloudPushReceipt{AppID: appID, PushID: "push-deleted-receipt", LicenseUserID: userID, ReadAt: &readAt}
+	require.NoError(t, db.Create(receipt).Error)
+	require.NoError(t, db.Delete(receipt).Error)
+
+	result, err := service.List(ClientCloudPushListInput{AppID: appID, UserID: userID, Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	require.False(t, result.Items[0].Read)
+	require.Nil(t, result.Items[0].ReadAt)
+}
+
 func TestClientCloudPushServiceListReturnsReceiptLookupFailures(t *testing.T) {
 	db := setupClientCloudPushServiceTestDB(t)
 	service := NewClientCloudPushService(db)
@@ -311,6 +329,27 @@ func TestClientCloudPushServiceMarkReadUpdatesExistingUnreadReceipt(t *testing.T
 	var push models.CloudPush
 	require.NoError(t, db.First(&push, "id = ?", "push-existing-unread").Error)
 	require.Equal(t, 4, push.ReadCount)
+}
+
+func TestClientCloudPushServiceMarkReadRestoresSoftDeletedReceipt(t *testing.T) {
+	db := setupClientCloudPushServiceTestDB(t)
+	service := NewClientCloudPushService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	appID, userID := "app-cloud-push-restore-receipt", "user-cloud-push-restore-receipt"
+	require.NoError(t, db.Create(&models.CloudPush{ID: "push-restore-receipt", AppID: appID, UserID: "admin", Title: "restore", TargetType: "all", Status: models.CloudPushStatusSent}).Error)
+	receipt := &models.CloudPushReceipt{AppID: appID, PushID: "push-restore-receipt", LicenseUserID: userID}
+	require.NoError(t, db.Create(receipt).Error)
+	require.NoError(t, db.Delete(receipt).Error)
+
+	_, err := service.MarkRead(ClientCloudPushReadInput{AppID: appID, UserID: userID, PushID: "push-restore-receipt", Now: now})
+	require.NoError(t, err)
+	var restored models.CloudPushReceipt
+	require.NoError(t, db.Where("push_id = ? AND license_user_id = ?", "push-restore-receipt", userID).First(&restored).Error)
+	require.False(t, restored.DeletedAt.Valid)
+	require.NotNil(t, restored.ReadAt)
+	var push models.CloudPush
+	require.NoError(t, db.First(&push, "id = ?", "push-restore-receipt").Error)
+	require.Equal(t, 1, push.ReadCount)
 }
 
 func TestClientCloudPushServiceMarkReadRejectsMissingAndNonTargetPush(t *testing.T) {
