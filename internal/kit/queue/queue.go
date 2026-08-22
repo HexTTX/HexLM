@@ -29,22 +29,32 @@ type Task struct {
 	ID        string          `json:"id"`         // UUID，唯一标识
 	Type      string          `json:"type"`       // 任务类型，如 "send_email" / "send_sms" / "webhook"
 	Payload   json.RawMessage `json:"payload"`    // 结构化的任务载荷
-	MaxRetry  int             `json:"max_retry"`  // 最大重试次数，0 表示不重试
+	MaxRetry  int             `json:"max_retry"`  // 初次执行之外的最大重试次数，0 表示只执行一次
 	CreatedAt time.Time       `json:"created_at"` // 创建时间
 }
 
 // Queue 定义了统一的队列操作接口。
 // 所有驱动必须实现此接口。
+//
+// 生命周期约定：
+//   - Enqueue 可以在 Start 前调用；任务会等待 worker 启动。
+//   - Start 每个实例只能成功调用一次；调用 Shutdown 后再 Start 返回错误。
+//   - Shutdown 幂等，并拒绝 Shutdown 开始后的新入队请求（并发调用按状态
+//     线性化）。Shutdown 等待已开始执行的 handler；内存驱动还会排空已入队
+//     的 buffered task，SQLite 驱动则保留尚未执行的 pending task 供下次启动恢复。
+//   - handler 的 error 表示本次执行失败。持久化驱动按 MaxRetry 重试；内存
+//     驱动消费并记录错误，不具备跨重启重试能力。
 type Queue interface {
 	// Enqueue 将一个任务加入队列。
 	// 在 SQLite 驱动中同步写入 DB；在内存驱动中写入 chan。
 	Enqueue(task Task) error
 
-	// Start 启动指定数量的 worker 协程消费队列。
+	// Start 启动指定数量的 worker 协程消费队列。workers <= 0 按 1 处理。
+	// nil handler 或重复/停止后的启动返回错误。
 	// handler 是实际处理任务的函数，返回 error 表示处理失败（触发重试逻辑）。
 	Start(workers int, handler func(Task) error) error
 
-	// Shutdown 优雅关闭队列：等待所有 worker 处理完当前任务后退出。
+	// Shutdown 停止接收新任务并等待生命周期内的 worker 退出；重复调用安全。
 	Shutdown() error
 
 	// Len 返回当前队列中待处理的任务数量。
