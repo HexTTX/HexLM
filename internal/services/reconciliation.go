@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hexlm/database/models"
@@ -46,7 +47,7 @@ type ReconciliationReport struct {
 
 // ReconciliationService 对账服务
 type ReconciliationService struct {
-	mu               sync.Mutex
+	running          atomic.Bool
 	db               *gorm.DB
 	providerResolver func(*models.PaymentChannel) (payment.Provider, error)
 	now              func() time.Time
@@ -88,6 +89,7 @@ const (
 
 var ErrShopPaymentClaimLost = errors.New("shop payment claim is no longer valid")
 var ErrReconciliationOrderNotFound = errors.New("reconciliation order not found")
+var ErrReconciliationAlreadyRunning = errors.New("reconciliation already running")
 
 var reconciliationService *ReconciliationService
 var reconciliationOnce sync.Once
@@ -126,8 +128,10 @@ func (s *ReconciliationService) nowUTC() time.Time {
 
 // ReconcileOrders 对账订单（查询待支付订单并核对状态）
 func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if !s.running.CompareAndSwap(false, true) {
+		return nil, ErrReconciliationAlreadyRunning
+	}
+	defer s.running.Store(false)
 
 	report := &ReconciliationReport{
 		StartTime: time.Now(),
@@ -497,7 +501,11 @@ func (s *ReconciliationService) handleManagedShopPaymentFailure(order *models.Or
 		result.Message = expiredMessage
 		return result
 	}
-	_ = s.rescheduleManagedShopPaymentCheck(order, now)
+	if err := s.rescheduleManagedShopPaymentCheck(order, now); err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("reschedule managed shop payment check: %v", err)
+		return result
+	}
 	result.Action = "manual_review"
 	result.Message = openMessage
 	return result
@@ -657,7 +665,11 @@ func (s *ReconciliationService) confirmManagedShopPaymentQuery(order *models.Ord
 
 func (s *ReconciliationService) closeManagedShopPaymentAfterUnpaidQuery(order *models.Order, result ReconciliationResult, queryCheckedAt time.Time) ReconciliationResult {
 	if !shopOrderExpiryReached(order, queryCheckedAt) {
-		_ = s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt)
+		if err := s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt); err != nil {
+			result.Action = "error"
+			result.Message = fmt.Sprintf("reschedule managed shop payment check: %v", err)
+			return result
+		}
 		result.Action = "synced"
 		result.Message = "definitive unpaid evidence recorded before checkout expiry"
 		return result
@@ -683,7 +695,11 @@ func (s *ReconciliationService) rescheduleManagedShopPaymentAfterOpenQuery(order
 		result.Message = "expired shop order moved to payment manual review"
 		return result
 	}
-	_ = s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt)
+	if err := s.rescheduleManagedShopPaymentCheck(order, queryCheckedAt); err != nil {
+		result.Action = "error"
+		result.Message = fmt.Sprintf("reschedule managed shop payment check: %v", err)
+		return result
+	}
 	result.Action = "synced"
 	result.Message = "shop payment remains open; next query scheduled"
 	return result
