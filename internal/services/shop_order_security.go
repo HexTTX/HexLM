@@ -402,27 +402,33 @@ func (s *ShopOrderSecurityService) VerifyOrderPasswordFromIPAtContext(ctx contex
 		return nil, err
 	}
 	failureStore := s.orderPasswordFailureStore()
-	if failureStore.isCoolingDown(key, now) {
+	coolingDown, err := s.isPasswordCoolingDown(ctx, key, now)
+	if err != nil {
+		return nil, err
+	}
+	if coolingDown {
 		return nil, ErrShopQueryPasswordRateLimited
 	}
 	if s == nil || s.db == nil || strings.TrimSpace(orderID) == "" {
-		return rejectUnknownOrderPassword(failureStore, key, password, now)
+		return s.rejectUnknownOrderPassword(ctx, failureStore, key, password, now)
 	}
 	access, found, err := s.loadOrderAccessForPassword(ctx, orderID)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		return rejectUnknownOrderPassword(failureStore, key, password, now)
+		return s.rejectUnknownOrderPassword(ctx, failureStore, key, password, now)
 	}
 	valid, err := VerifyShopQueryPassword(password, access.QueryPasswordHash)
 	if err != nil {
 		return nil, err
 	}
 	if !valid {
-		return nil, recordOrderPasswordFailure(failureStore, key, now)
+		return nil, s.recordOrderPasswordFailure(ctx, failureStore, key, now)
 	}
-	failureStore.clear(key)
+	if err := s.clearPasswordFailures(ctx, failureStore, key); err != nil {
+		return nil, err
+	}
 	return access, nil
 }
 
@@ -484,7 +490,11 @@ func (s *ShopOrderSecurityService) VerifyOrdersByEmailFromIPAtContext(ctx contex
 		return nil, err
 	}
 	failureStore := s.orderPasswordFailureStore()
-	if failureStore.isCoolingDown(key, now) {
+	coolingDown, err := s.isPasswordCoolingDown(ctx, key, now)
+	if err != nil {
+		return nil, err
+	}
+	if coolingDown {
 		return nil, ErrShopQueryPasswordRateLimited
 	}
 
@@ -497,9 +507,11 @@ func (s *ShopOrderSecurityService) VerifyOrdersByEmailFromIPAtContext(ctx contex
 		return nil, err
 	}
 	if normalizeErr != nil || len(matched) == 0 {
-		return nil, recordOrderPasswordFailure(failureStore, key, now)
+		return nil, s.recordOrderPasswordFailure(ctx, failureStore, key, now)
 	}
-	failureStore.clear(key)
+	if err := s.clearPasswordFailures(ctx, failureStore, key); err != nil {
+		return nil, err
+	}
 	return matched, nil
 }
 
@@ -617,12 +629,8 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 	if err := ValidateShopQueryPassword(newPassword); err != nil {
 		return err
 	}
-	passwordHash, err := HashShopQueryPassword(newPassword)
-	if err != nil {
-		return err
-	}
 	credentialInvalid := false
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		access, valid, err := lockResettableOrderAccess(tx, orderID, generationID, now)
 		if err != nil {
 			return err
@@ -630,6 +638,10 @@ func (s *ShopOrderSecurityService) ResetQueryPasswordContext(ctx context.Context
 		if !valid {
 			credentialInvalid = true
 			return nil
+		}
+		passwordHash, err := HashShopQueryPassword(newPassword)
+		if err != nil {
+			return err
 		}
 		credentialInvalid, err = resetOrderPasswordAndRevokeSessions(tx, access, generationID, code, passwordHash, now)
 		return err
@@ -679,14 +691,102 @@ func (s *ShopOrderSecurityService) loadOrderAccessForPassword(ctx context.Contex
 	return &access, true, nil
 }
 
-func rejectUnknownOrderPassword(failureStore *shopOrderPasswordFailureStore, key, password string, now time.Time) (*models.ShopOrderAccess, error) {
+func (s *ShopOrderSecurityService) rejectUnknownOrderPassword(ctx context.Context, failureStore *shopOrderPasswordFailureStore, key, password string, now time.Time) (*models.ShopOrderAccess, error) {
 	if err := DummyShopQueryPasswordCheck(password); err != nil {
 		return nil, err
 	}
-	return nil, recordOrderPasswordFailure(failureStore, key, now)
+	return nil, s.recordOrderPasswordFailure(ctx, failureStore, key, now)
 }
 
-func recordOrderPasswordFailure(failureStore *shopOrderPasswordFailureStore, key string, now time.Time) error {
+func (s *ShopOrderSecurityService) isPasswordCoolingDown(ctx context.Context, key string, now time.Time) (bool, error) {
+	if s == nil || s.db == nil {
+		return s.orderPasswordFailureStore().isCoolingDown(key, now), nil
+	}
+	var failure models.ShopOrderPasswordFailure
+	err := s.db.WithContext(ctx).Where("key = ?", key).First(&failure).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if failure.CooldownUntil != nil && now.Before(failure.CooldownUntil.UTC()) {
+		return true, nil
+	}
+	if passwordFailureRowExpired(&failure, now) {
+		if err := s.db.WithContext(ctx).Where("key = ?", key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+func (s *ShopOrderSecurityService) recordOrderPasswordFailure(ctx context.Context, failureStore *shopOrderPasswordFailureStore, key string, now time.Time) error {
+	if s == nil || s.db == nil {
+		if failureStore.recordFailure(key, now) {
+			return ErrShopQueryPasswordRateLimited
+		}
+		return ErrShopQueryPasswordInvalid
+	}
+	limited := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var failure models.ShopOrderPasswordFailure
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("key = ?", key).First(&failure).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			failure = models.ShopOrderPasswordFailure{Key: key}
+		} else if err != nil {
+			return err
+		}
+		if passwordFailureRowExpired(&failure, now) {
+			failure = models.ShopOrderPasswordFailure{Key: key}
+		}
+		if failure.CooldownUntil != nil && now.Before(failure.CooldownUntil.UTC()) {
+			limited = true
+			return nil
+		}
+		if failure.WindowStartedAt == nil || !now.Before(failure.WindowStartedAt.UTC().Add(ShopOrderPasswordFailureWindow)) {
+			failure.FailedAttempts = 0
+			failure.WindowStartedAt = &now
+		}
+		failure.FailedAttempts++
+		failure.UpdatedAt = now
+		if failure.FailedAttempts >= ShopOrderPasswordMaxFailures {
+			cooldownUntil := now.Add(ShopOrderPasswordCooldown)
+			failure.CooldownUntil = &cooldownUntil
+			limited = true
+		}
+		return tx.Save(&failure).Error
+	})
+	if err != nil {
+		return err
+	}
+	if limited {
+		return ErrShopQueryPasswordRateLimited
+	}
+	return ErrShopQueryPasswordInvalid
+}
+
+func (s *ShopOrderSecurityService) clearPasswordFailures(ctx context.Context, failureStore *shopOrderPasswordFailureStore, key string) error {
+	if s != nil && s.db != nil {
+		if err := s.db.WithContext(ctx).Where("key = ?", key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
+			return err
+		}
+	}
+	failureStore.clear(key)
+	return nil
+}
+
+func passwordFailureRowExpired(failure *models.ShopOrderPasswordFailure, now time.Time) bool {
+	if failure == nil {
+		return true
+	}
+	if failure.CooldownUntil != nil {
+		return !now.Before(failure.CooldownUntil.UTC())
+	}
+	return failure.WindowStartedAt == nil || !now.Before(failure.WindowStartedAt.UTC().Add(ShopOrderPasswordFailureWindow))
+}
+
+func (s *ShopOrderSecurityService) legacyRecordOrderPasswordFailure(failureStore *shopOrderPasswordFailureStore, key string, now time.Time) error {
 	if failureStore.recordFailure(key, now) {
 		return ErrShopQueryPasswordRateLimited
 	}

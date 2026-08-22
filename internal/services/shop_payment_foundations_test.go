@@ -22,7 +22,7 @@ func setupShopPaymentFoundationsDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Order{}, &models.Refund{}, &models.Card{},
-		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
+		&models.ShopOrderAccess{}, &models.ShopOrderPasswordFailure{}, &models.ShopOrderSession{}, &models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{}, &models.ShopNotificationDelivery{},
 		&models.SystemConfig{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{},

@@ -108,43 +108,39 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		allowedSet[key] = true
 	}
 
-	mergedValues, err := s.loadCategoryValues(category)
-	if err != nil {
-		return err
-	}
-	for key, value := range values {
-		if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
-			continue
-		}
-		mergedValues[key] = value
-	}
-	if err := ValidateSystemDeliveryConfig(category, mergedValues); err != nil {
-		return err
-	}
-
-	configs := make([]models.SystemConfig, 0, len(values))
-	for key, value := range values {
-		if !allowedSet[key] {
-			continue
-		}
-		if models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value) {
-			continue
-		}
-		storedValue, err := storageSystemConfigValue(key, value)
-		if err != nil {
-			return fmt.Errorf("encrypt system config %q: %w", key, err)
-		}
-
-		configs = append(configs, models.SystemConfig{
-			ID:        uuid.New().String(),
-			Key:       key,
-			Value:     storedValue,
-			Category:  category,
-			Encrypted: models.IsSensitiveSystemConfigKey(key),
-		})
-	}
-
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		mergedValues, err := loadCategoryValuesWithDB(tx, category)
+		if err != nil {
+			return err
+		}
+		for key, value := range values {
+			if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
+				continue
+			}
+			mergedValues[key] = value
+		}
+		if err := ValidateSystemDeliveryConfig(category, mergedValues); err != nil {
+			return err
+		}
+
+		configs := make([]models.SystemConfig, 0, len(values))
+		for key, value := range values {
+			if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
+				continue
+			}
+			storedValue, err := storageSystemConfigValue(key, value)
+			if err != nil {
+				return fmt.Errorf("encrypt system config %q: %w", key, err)
+			}
+
+			configs = append(configs, models.SystemConfig{
+				ID:        uuid.New().String(),
+				Key:       key,
+				Value:     storedValue,
+				Category:  category,
+				Encrypted: models.IsSensitiveSystemConfigKey(key),
+			})
+		}
 		for index := range configs {
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "key"}},
@@ -158,8 +154,12 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 }
 
 func (s *SystemConfigService) loadCategoryValues(category string) (map[string]string, error) {
-	configs, err := s.ListByCategory(category)
-	if err != nil {
+	return loadCategoryValuesWithDB(s.db, category)
+}
+
+func loadCategoryValuesWithDB(db *gorm.DB, category string) (map[string]string, error) {
+	var configs []models.SystemConfig
+	if err := db.Where("category = ?", category).Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	result := make(map[string]string)

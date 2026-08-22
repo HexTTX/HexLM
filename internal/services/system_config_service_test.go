@@ -241,8 +241,7 @@ func TestSystemConfigServiceSaveRejectsUnreadableExistingCredential(t *testing.T
 	require.ErrorIs(t, err, ErrSystemConfigCredentialUnavailable)
 
 	var stored models.SystemConfig
-	require.NoError(t, db.Where("key = ?", models.ConfigSMSSignName).First(&stored).Error)
-	require.Equal(t, "", stored.Value)
+	require.ErrorIs(t, db.Where("key = ?", models.ConfigSMSSignName).First(&stored).Error, gorm.ErrRecordNotFound)
 }
 
 func TestSystemConfigServiceSavesCredentialThatResemblesLegacyMask(t *testing.T) {

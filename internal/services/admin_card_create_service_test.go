@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -105,6 +106,44 @@ func TestAdminCardServiceGenerateCardBatchRechecksActorOwnership(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.Card{}).Where("app_id = ?", "app-owned").Count(&count).Error)
 	require.Zero(t, count)
+}
+
+func TestAdminCardServiceGenerateCardBatchStopsAfterRepeatedCodes(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	attempts := 0
+
+	result, err := service.GenerateCardBatch(AdminCardBatchInput{
+		AppID: "app-batch", Type: "month", Count: 2,
+		CodeGenerator: func(string) (string, error) {
+			attempts++
+			return "REPEATED-CODE", nil
+		},
+	})
+
+	require.Nil(t, result)
+	require.ErrorIs(t, err, ErrAdminCardBatchCodeGeneration)
+	require.Equal(t, MaxAdminCardCodeGenerationAttempts+1, attempts)
+}
+
+func TestAdminCardServiceGenerateCardBatchHonorsContextCancellation(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+
+	result, err := service.GenerateCardBatch(AdminCardBatchInput{
+		AppID: "app-batch", Type: "month", Count: 1, Context: ctx,
+		CodeGenerator: func(string) (string, error) {
+			called = true
+			return "SHOULD-NOT-BE-GENERATED", nil
+		},
+	})
+
+	require.Nil(t, result)
+	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, called)
 }
 
 func TestAdminCardServiceCreateAdminCardRejectsClientErrors(t *testing.T) {

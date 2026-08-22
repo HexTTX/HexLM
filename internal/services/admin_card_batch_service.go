@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -12,6 +13,7 @@ import (
 )
 
 const MaxAdminCardBatchCount = 1000
+const MaxAdminCardCodeGenerationAttempts = 32
 
 var (
 	ErrAdminCardBatchInvalidInput   = errors.New("批量制卡参数无效")
@@ -41,6 +43,7 @@ type AdminCardBatchInput struct {
 	Prefix            string
 	Remark            string
 	CodeGenerator     func(prefix string) (string, error)
+	Context           context.Context
 }
 
 // AdminCardBatchResult reports only non-sensitive batch metadata. Cards are
@@ -149,7 +152,11 @@ func generateAdminBatchCards(input AdminCardBatchInput, contract CardUsageContra
 	semaphore := make(chan struct{}, maxConcurrency)
 	var waitGroup sync.WaitGroup
 	cards := make([]models.Card, input.Count)
-	state := &adminCardBatchGenerationState{generatedCodes: make(map[string]bool)}
+	generationContext := input.Context
+	if generationContext == nil {
+		generationContext = context.Background()
+	}
+	state := &adminCardBatchGenerationState{generatedCodes: make(map[string]bool), ctx: generationContext, done: make(chan struct{})}
 	task := &adminCardBatchGenerationTask{
 		input:         input,
 		contract:      contract,
@@ -190,11 +197,21 @@ type adminCardBatchGenerationState struct {
 	mutex          sync.Mutex
 	generatedCodes map[string]bool
 	generateErr    error
+	ctx            context.Context
+	done           chan struct{}
+	doneOnce       sync.Once
 }
 
 func generateAdminBatchCard(index int, task *adminCardBatchGenerationTask) {
 	defer task.waitGroup.Done()
-	task.semaphore <- struct{}{}
+	select {
+	case task.semaphore <- struct{}{}:
+	case <-task.state.ctx.Done():
+		task.state.setError(fmt.Errorf("%w: %w", ErrAdminCardBatchCodeGeneration, task.state.ctx.Err()))
+		return
+	case <-task.state.done:
+		return
+	}
 	defer func() { <-task.semaphore }()
 
 	code, ok := generateUniqueAdminCardCode(task.input.Prefix, task.codeGenerator, task.state)
@@ -219,7 +236,15 @@ func generateAdminBatchCard(index int, task *adminCardBatchGenerationTask) {
 }
 
 func generateUniqueAdminCardCode(prefix string, codeGenerator func(string) (string, error), state *adminCardBatchGenerationState) (string, bool) {
-	for {
+	for attempts := 0; attempts < MaxAdminCardCodeGenerationAttempts; attempts++ {
+		select {
+		case <-state.ctx.Done():
+			state.setError(fmt.Errorf("%w: %w", ErrAdminCardBatchCodeGeneration, state.ctx.Err()))
+			return "", false
+		case <-state.done:
+			return "", false
+		default:
+		}
 		if state.err() != nil {
 			return "", false
 		}
@@ -232,6 +257,8 @@ func generateUniqueAdminCardCode(prefix string, codeGenerator func(string) (stri
 			return code, true
 		}
 	}
+	state.setError(fmt.Errorf("%w: exhausted %d attempts", ErrAdminCardBatchCodeGeneration, MaxAdminCardCodeGenerationAttempts))
+	return "", false
 }
 
 func (state *adminCardBatchGenerationState) claimCode(code string) bool {
@@ -249,6 +276,7 @@ func (state *adminCardBatchGenerationState) setError(err error) {
 	defer state.mutex.Unlock()
 	if state.generateErr == nil {
 		state.generateErr = err
+		state.doneOnce.Do(func() { close(state.done) })
 	}
 }
 

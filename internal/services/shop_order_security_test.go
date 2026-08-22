@@ -23,7 +23,7 @@ func setupShopOrderSecurityTestDB(t *testing.T) *gorm.DB {
 	kit.ClearMasterKeyCache()
 	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "-")+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.ShopOrderAccess{}, &models.ShopOrderSession{}))
+	require.NoError(t, db.AutoMigrate(&models.ShopOrderAccess{}, &models.ShopOrderPasswordFailure{}, &models.ShopOrderSession{}))
 	t.Cleanup(kit.ClearMasterKeyCache)
 	return db
 }
@@ -296,7 +296,11 @@ func TestShopOrderPasswordFailureLimitCoversUnknownOrdersAndSeparatesSources(t *
 	sourceIP := "203.0.113.50"
 
 	for attempt := 0; attempt < ShopOrderPasswordMaxFailures; attempt++ {
-		_, err := service.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "WrongPass123", sourceIP, now.Add(time.Duration(attempt)*time.Second))
+		currentService := service
+		if attempt == ShopOrderPasswordMaxFailures-1 {
+			currentService = NewShopOrderSecurityService(db)
+		}
+		_, err := currentService.VerifyOrderPasswordFromIPAtContext(context.Background(), orderID, "WrongPass123", sourceIP, now.Add(time.Duration(attempt)*time.Second))
 		if attempt == ShopOrderPasswordMaxFailures-1 {
 			require.ErrorIs(t, err, ErrShopQueryPasswordRateLimited)
 		} else {

@@ -385,6 +385,7 @@ func databaseSchemaModels() []interface{} {
 		&models.Product{},
 		&models.Order{},
 		&models.ShopOrderAccess{},
+		&models.ShopOrderPasswordFailure{},
 		&models.ShopOrderSession{},
 		&models.MCPToken{},
 		&models.ShopPaymentReceipt{},
