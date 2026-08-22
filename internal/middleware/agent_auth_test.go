@@ -154,6 +154,25 @@ func TestAgentAuthMiddlewareRejectsMissingAgentRecord(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "代理商不存在，请检查后重试")
 }
 
+func TestAgentAuthMiddlewareReturnsServiceUnavailableOnDatabaseFailure(t *testing.T) {
+	db := setupAgentAuthMiddlewareTest(t)
+	token, err := kit.GenerateToken("agent-db-failure", "agent", models.UserRoleAgent)
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	req := httptest.NewRequest(http.MethodGet, "/agent", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	agentAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Contains(t, rec.Body.String(), "代理商认证服务暂不可用")
+	require.NotContains(t, rec.Body.String(), "database is closed")
+}
+
 func TestAgentAuthMiddlewareRejectsInactiveAgent(t *testing.T) {
 	db := setupAgentAuthMiddlewareTest(t)
 	require.NoError(t, db.Create(&models.Agent{

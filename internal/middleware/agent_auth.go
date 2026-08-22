@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 
 	"hexlm/database/core"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // AgentAuthMiddleware 代理商认证中间件
@@ -62,6 +64,15 @@ func AgentAuthMiddleware() gin.HandlerFunc {
 		// 查询代理商信息（使用缓存）
 		agent, err := core.GetAgentInfo(claims.UserID)
 		if err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				kit.Logger.Error("代理商认证查询失败",
+					zap.String("agent_id", claims.UserID),
+					zap.String("ip", c.ClientIP()),
+					zap.Error(err))
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "代理商认证服务暂不可用，请稍后重试"})
+				c.Abort()
+				return
+			}
 			kit.Logger.Warn("代理商认证失败：代理商不存在",
 				zap.String("agent_id", claims.UserID),
 				zap.String("ip", c.ClientIP()),
