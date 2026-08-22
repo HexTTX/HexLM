@@ -309,11 +309,7 @@ func RotateMasterKey(oldSalt, newSalt string) error {
 		return fmt.Errorf("invalid new salt: %w", err)
 	}
 
-	// TODO: 实现数据库中所有应用密钥的重新加密
-	// 1. 使用旧盐值派生主密钥，解密所有密钥
-	// 2. 使用新盐值派生主密钥，重新加密所有密钥
-
-	return nil
+	return errors.New("master key rotation is not implemented; refusing to report a successful rotation")
 }
 
 // ClearMasterKeyCache 清除主密钥缓存（用于盐值变更时）

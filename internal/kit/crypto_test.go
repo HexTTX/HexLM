@@ -174,8 +174,8 @@ func TestRotateMasterKeyValidatesArguments(t *testing.T) {
 	if err := RotateMasterKey(good, "bad"); err == nil {
 		t.Fatalf("expected error for invalid new salt")
 	}
-	if err := RotateMasterKey(good, good); err != nil {
-		t.Fatalf("expected no error for valid salts, got %v", err)
+	if err := RotateMasterKey(good, good); err == nil {
+		t.Fatal("expected valid rotation arguments to be rejected until persistent re-encryption is implemented")
 	}
 }
 
@@ -194,8 +194,8 @@ func TestRotateMasterKeyDoesNotReencryptExistingCiphertextYet(t *testing.T) {
 		t.Fatalf("EncryptKeyWithSalt err: %v", err)
 	}
 
-	if err := RotateMasterKey(oldSalt, newSalt); err != nil {
-		t.Fatalf("RotateMasterKey err: %v", err)
+	if err := RotateMasterKey(oldSalt, newSalt); err == nil {
+		t.Fatal("expected incomplete master-key rotation to return an error")
 	}
 
 	if _, err := DecryptKeyWithSalt(ciphertext, newSalt); err == nil {
@@ -207,6 +207,27 @@ func TestRotateMasterKeyDoesNotReencryptExistingCiphertextYet(t *testing.T) {
 	}
 	if got != "app-secret" {
 		t.Fatalf("want %q, got %q", "app-secret", got)
+	}
+}
+
+func TestValidateConfiguredMasterSaltRejectsMissingAndDevelopmentValues(t *testing.T) {
+	t.Setenv("HEXLM_MASTER_SALT", "")
+	if err := ValidateConfiguredMasterSalt(); err == nil {
+		t.Fatal("expected missing master salt to be rejected")
+	}
+
+	t.Setenv("HEXLM_MASTER_SALT", developmentMasterSalt)
+	if err := ValidateConfiguredMasterSalt(); err == nil {
+		t.Fatal("expected development master salt to be rejected")
+	}
+
+	salt, err := GenerateMasterSalt()
+	if err != nil {
+		t.Fatalf("GenerateMasterSalt err: %v", err)
+	}
+	t.Setenv("HEXLM_MASTER_SALT", salt)
+	if err := ValidateConfiguredMasterSalt(); err != nil {
+		t.Fatalf("expected generated master salt to be accepted: %v", err)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"hexlm/internal/services"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -74,6 +75,11 @@ func InitDataDirectories() error {
 
 // InitKeyPair 初始化 RSA 密钥对
 func InitKeyPair() error {
+	if strings.EqualFold(config.GetAppEnvironment(), "production") {
+		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
+			return fmt.Errorf("production RSA key storage requires a valid master salt: %w", err)
+		}
+	}
 	return kit.InitKeyPair()
 }
 
@@ -147,7 +153,7 @@ func InitIPRegion() {
 	}
 }
 
-// UpdateJWTSecret 更新 JWT 密钥
-func UpdateJWTSecret() {
-	kit.SecretKey = []byte(config.GetJWTSecret())
+// UpdateJWTSecret updates the process-wide JWT key only after configuration validation.
+func UpdateJWTSecret() error {
+	return kit.ValidateSecretKey()
 }

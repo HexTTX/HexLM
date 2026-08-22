@@ -281,7 +281,9 @@ func main() {
 	if err := bootstrap.InitQueue(); err != nil {
 		kit.SugaredLogger.Fatalf("[队列] 初始化失败: %v", err)
 	}
-	bootstrap.UpdateJWTSecret()
+	if err := bootstrap.UpdateJWTSecret(); err != nil {
+		kit.SugaredLogger.Fatalf("JWT 密钥验证失败: %v", err)
+	}
 
 	// 启动后台任务（JWT 清理、状态检查、Nonce 清理）
 	bootstrap.StartBackgroundTasks()

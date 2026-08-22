@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -22,32 +23,44 @@ var (
 	keyMutex         sync.RWMutex
 )
 
+const (
+	plainRSAPrivateKeyPEMType     = "RSA PRIVATE KEY"
+	encryptedRSAPrivateKeyPEMType = "HEXLM ENCRYPTED RSA PRIVATE KEY"
+)
+
 // InitKeyPair 初始化密钥对
 // 如果密钥对不存在，则自动生成
 func InitKeyPair() error {
 	keyMutex.Lock()
 	defer keyMutex.Unlock()
 
-	// 检查密钥对是否已存在
-	if keyPairExists() {
+	publicExists, privateExists, err := keyPairFilesPresent()
+	if err != nil {
+		return err
+	}
+	if publicExists && privateExists {
 		return loadKeyPair()
+	}
+	if publicExists || privateExists {
+		return fmt.Errorf("incomplete RSA key pair")
 	}
 
 	// 生成新的密钥对
 	return generateKeyPair()
 }
 
-// keyPairExists 检查密钥对是否存在
-func keyPairExists() bool {
-	// 检查公钥文件是否存在
-	if _, err := os.Stat(config.GetPublicKeyPath()); os.IsNotExist(err) {
-		return false
+func keyPairFilesPresent() (publicExists bool, privateExists bool, err error) {
+	if _, statErr := os.Stat(config.GetPublicKeyPath()); statErr == nil {
+		publicExists = true
+	} else if !os.IsNotExist(statErr) {
+		return false, false, fmt.Errorf("failed to inspect public key: %w", statErr)
 	}
-	// 检查私钥文件是否存在
-	if _, err := os.Stat(config.GetPrivateKeyPath()); os.IsNotExist(err) {
-		return false
+	if _, statErr := os.Stat(config.GetPrivateKeyPath()); statErr == nil {
+		privateExists = true
+	} else if !os.IsNotExist(statErr) {
+		return false, false, fmt.Errorf("failed to inspect private key: %w", statErr)
 	}
-	return true
+	return publicExists, privateExists, nil
 }
 
 // generateKeyPair 生成新的RSA密钥对
@@ -63,16 +76,19 @@ func generateKeyPair() error {
 		return fmt.Errorf("failed to generate RSA key pair: %w", err)
 	}
 
-	// 保存公钥（明文）
-	publicKeyPEM := publicKeyToPEM(&privateKey.PublicKey)
-	if err := os.WriteFile(config.GetPublicKeyPath(), []byte(publicKeyPEM), 0600); err != nil {
-		return fmt.Errorf("failed to save public key: %w", err)
+	privateKeyPEM, err := EncryptedPrivateKeyPEM(privateKey)
+	if err != nil {
+		return fmt.Errorf("failed to encrypt private key: %w", err)
 	}
-
-	// 保存私钥（明文）
-	privateKeyPEM := privateKeyToPEM(privateKey)
-	if err := os.WriteFile(config.GetPrivateKeyPath(), []byte(privateKeyPEM), 0600); err != nil {
+	publicKeyPEM, err := publicKeyToPEM(&privateKey.PublicKey)
+	if err != nil {
+		return fmt.Errorf("failed to encode public key: %w", err)
+	}
+	if err := os.WriteFile(config.GetPrivateKeyPath(), privateKeyPEM, 0600); err != nil {
 		return fmt.Errorf("failed to save private key: %w", err)
+	}
+	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyPEM, 0600); err != nil {
+		return fmt.Errorf("failed to save public key: %w", err)
 	}
 
 	// 缓存密钥对
@@ -84,50 +100,59 @@ func generateKeyPair() error {
 
 // loadKeyPair 加载密钥对
 func loadKeyPair() error {
-	// 加载公钥
-	publicKeyPEM, err := os.ReadFile(config.GetPublicKeyPath())
+	privateKey, publicKey, legacyPrivateKey, err := loadKeyPairFiles(config.GetPrivateKeyPath(), config.GetPublicKeyPath())
 	if err != nil {
-		return fmt.Errorf("failed to read public key: %w", err)
+		return err
+	}
+	if legacyPrivateKey {
+		encryptedPrivateKeyPEM, err := EncryptedPrivateKeyPEM(privateKey)
+		if err != nil {
+			return fmt.Errorf("failed to encrypt legacy private key: %w", err)
+		}
+		if err := os.WriteFile(config.GetPrivateKeyPath(), encryptedPrivateKeyPEM, 0600); err != nil {
+			return fmt.Errorf("failed to migrate legacy private key: %w", err)
+		}
 	}
 
-	block, _ := pem.Decode(publicKeyPEM)
-	if block == nil {
-		return fmt.Errorf("failed to decode public key PEM")
-	}
-
-	publicKey, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return fmt.Errorf("failed to parse public key: %w", err)
-	}
-
-	cachedPublicKey = publicKey.(*rsa.PublicKey)
-
-	// 加载私钥（明文）
-	privateKeyPEM, err := os.ReadFile(config.GetPrivateKeyPath())
-	if err != nil {
-		return fmt.Errorf("failed to read private key: %w", err)
-	}
-
-	block, _ = pem.Decode(privateKeyPEM)
-	if block == nil {
-		return fmt.Errorf("failed to decode private key PEM")
-	}
-
-	privateKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		return fmt.Errorf("failed to parse private key: %w", err)
-	}
-
+	// Publish the pair only after every file has parsed, matched, and any migration completed.
 	cachedPrivateKey = privateKey
+	cachedPublicKey = publicKey
 
 	return nil
 }
 
+func loadKeyPairFiles(privateKeyPath, publicKeyPath string) (*rsa.PrivateKey, *rsa.PublicKey, bool, error) {
+	publicKeyPEM, err := os.ReadFile(publicKeyPath)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("failed to read public key: %w", err)
+	}
+	publicKey, err := parseRSAPublicKeyPEM(publicKeyPEM)
+	if err != nil {
+		return nil, nil, false, err
+	}
+
+	privateKeyPEM, err := os.ReadFile(privateKeyPath)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("failed to read private key: %w", err)
+	}
+	privateKey, legacyPrivateKey, err := ParsePrivateKeyPEM(privateKeyPEM)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if privateKey.PublicKey.N.Cmp(publicKey.N) != 0 || privateKey.PublicKey.E != publicKey.E {
+		return nil, nil, false, fmt.Errorf("RSA public and private keys do not match")
+	}
+	return privateKey, publicKey, legacyPrivateKey, nil
+}
+
 // publicKeyToPEM 将公钥转换为PEM格式
-func publicKeyToPEM(publicKey *rsa.PublicKey) string {
+func publicKeyToPEM(publicKey *rsa.PublicKey) ([]byte, error) {
+	if publicKey == nil {
+		return nil, fmt.Errorf("public key is nil")
+	}
 	publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
 	if err != nil {
-		return ""
+		return nil, err
 	}
 
 	block := &pem.Block{
@@ -135,19 +160,80 @@ func publicKeyToPEM(publicKey *rsa.PublicKey) string {
 		Bytes: publicKeyBytes,
 	}
 
-	return string(pem.EncodeToMemory(block))
+	return pem.EncodeToMemory(block), nil
 }
 
-// privateKeyToPEM 将私钥转换为PEM格式
-func privateKeyToPEM(privateKey *rsa.PrivateKey) string {
-	privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
+func parseRSAPublicKeyPEM(data []byte) (*rsa.PublicKey, error) {
+	block, rest := pem.Decode(data)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, fmt.Errorf("failed to decode public key PEM")
+	}
+	if block.Type != "PUBLIC KEY" {
+		return nil, fmt.Errorf("unexpected public key PEM type %q", block.Type)
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse public key: %w", err)
+	}
+	publicKey, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("public key is not RSA")
+	}
+	return publicKey, nil
+}
 
-	block := &pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: privateKeyBytes,
+// EncryptedPrivateKeyPEM encodes an RSA private key in a dedicated PEM block
+// protected by the configured AES-GCM master key.
+func EncryptedPrivateKeyPEM(privateKey *rsa.PrivateKey) ([]byte, error) {
+	if privateKey == nil {
+		return nil, fmt.Errorf("private key is nil")
+	}
+	if err := privateKey.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid RSA private key: %w", err)
+	}
+	der := x509.MarshalPKCS1PrivateKey(privateKey)
+	ciphertext, err := EncryptKey(base64.StdEncoding.EncodeToString(der))
+	if err != nil {
+		return nil, fmt.Errorf("encrypt private key: %w", err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: encryptedRSAPrivateKeyPEMType, Bytes: []byte(ciphertext)}), nil
+}
+
+// ParsePrivateKeyPEM accepts the encrypted key format and reports whether a
+// legacy plaintext RSA PEM was loaded so callers can migrate it immediately.
+func ParsePrivateKeyPEM(data []byte) (*rsa.PrivateKey, bool, error) {
+	block, rest := pem.Decode(data)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, false, fmt.Errorf("failed to decode private key PEM")
 	}
 
-	return string(pem.EncodeToMemory(block))
+	var der []byte
+	legacy := false
+	switch block.Type {
+	case encryptedRSAPrivateKeyPEMType:
+		encodedDER, err := DecryptKey(string(block.Bytes))
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to decrypt private key: %w", err)
+		}
+		der, err = base64.StdEncoding.DecodeString(encodedDER)
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to decode encrypted private key: %w", err)
+		}
+	case plainRSAPrivateKeyPEMType:
+		der = block.Bytes
+		legacy = true
+	default:
+		return nil, false, fmt.Errorf("unexpected private key PEM type %q", block.Type)
+	}
+
+	privateKey, err := x509.ParsePKCS1PrivateKey(der)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to parse private key: %w", err)
+	}
+	if err := privateKey.Validate(); err != nil {
+		return nil, false, fmt.Errorf("invalid RSA private key: %w", err)
+	}
+	return privateKey, legacy, nil
 }
 
 // EncryptAppKey 加密应用密钥（混合加密）
@@ -347,6 +433,10 @@ func ReloadKeyPair() error {
 
 // EncryptAppKeyWithKey 使用指定的私钥加密应用密钥（用于密钥轮换）
 func EncryptAppKeyWithKey(appSecretKey string, privateKey *rsa.PrivateKey) (string, string, error) {
+	if privateKey == nil {
+		return "", "", fmt.Errorf("private key not initialized")
+	}
+
 	// 生成随机会话密钥（16字节 = 128位）
 	sessionKey := make([]byte, 16)
 	if _, err := rand.Read(sessionKey); err != nil {
@@ -392,13 +482,10 @@ func EncryptAppKeyWithKey(appSecretKey string, privateKey *rsa.PrivateKey) (stri
 
 // KeyPairExists 检查密钥对是否存在
 func KeyPairExists() bool {
-	// 检查公钥文件是否存在
-	if _, err := os.Stat("data/hexlm_public.pem"); os.IsNotExist(err) {
+	publicExists, privateExists, err := keyPairFilesPresent()
+	if err != nil || !publicExists || !privateExists {
 		return false
 	}
-	// 检查私钥文件是否存在
-	if _, err := os.Stat("data/hexlm_private.pem"); os.IsNotExist(err) {
-		return false
-	}
-	return true
+	_, _, _, err = loadKeyPairFiles(config.GetPrivateKeyPath(), config.GetPublicKeyPath())
+	return err == nil
 }

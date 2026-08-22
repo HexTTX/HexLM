@@ -168,3 +168,9 @@ func TestRecoverPendingKeyRotationActivatesCommittedStagedKeys(t *testing.T) {
 	_, err = os.Stat(rotationStatePath())
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+func TestRotateKeysRequiresConfirmationBeforePreflight(t *testing.T) {
+	err := RotateKeys(KeyRotationConfig{Confirm: false})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "Confirm=true")
+}

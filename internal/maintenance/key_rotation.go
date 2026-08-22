@@ -1,6 +1,7 @@
 package maintenance
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"hexlm/config"
@@ -118,6 +120,14 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	log.Println("=== 开始密钥轮换 ===")
 	log.Printf("配置: Confirm=%v, BackupPath=%s, KeepOld=%v, DryRun=%v\n",
 		rotationConfig.Confirm, rotationConfig.BackupPath, rotationConfig.KeepOld, rotationConfig.DryRun)
+	if !rotationConfig.DryRun && !rotationConfig.Confirm {
+		return fmt.Errorf("密钥轮换需要 Confirm=true")
+	}
+	if strings.EqualFold(config.GetAppEnvironment(), "production") {
+		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
+			return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
+		}
+	}
 
 	// 1. 安全检查
 	if err := preRotationCheck(); err != nil {
@@ -295,13 +305,14 @@ func saveKeyPairFiles(dir string, privateKey *rsa.PrivateKey, publicKey *rsa.Pub
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
-	privateKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: privateKeyBytes})
-	publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	privateKeyPEM, err := kit.EncryptedPrivateKeyPEM(privateKey)
 	if err != nil {
-		return fmt.Errorf("序列化公钥失败: %w", err)
+		return fmt.Errorf("加密私钥失败: %w", err)
 	}
-	publicKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicKeyBytes})
+	publicKeyPEM, err := encodePublicKeyPEM(publicKey)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(dir, "hexlm_private.pem"), privateKeyPEM, 0600); err != nil {
 		return err
 	}
@@ -316,11 +327,7 @@ func loadPrivateKeyFromFile(path string) (*rsa.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, fmt.Errorf("私钥 PEM 无效")
-	}
-	privateKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	privateKey, _, err := kit.ParsePrivateKeyPEM(data)
 	if err != nil {
 		return nil, fmt.Errorf("解析私钥失败: %w", err)
 	}
@@ -332,13 +339,35 @@ func loadPublicKeyFromFile(path string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	block, _ := pem.Decode(data)
-	if block == nil {
+	publicKey, err := parsePublicKeyPEM(data)
+	if err != nil {
+		return nil, fmt.Errorf("解析公钥失败: %w", err)
+	}
+	return publicKey, nil
+}
+
+func encodePublicKeyPEM(publicKey *rsa.PublicKey) ([]byte, error) {
+	if publicKey == nil {
+		return nil, fmt.Errorf("公钥为空")
+	}
+	der, err := x509.MarshalPKIXPublicKey(publicKey)
+	if err != nil {
+		return nil, fmt.Errorf("序列化公钥失败: %w", err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), nil
+}
+
+func parsePublicKeyPEM(data []byte) (*rsa.PublicKey, error) {
+	block, rest := pem.Decode(data)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
 		return nil, fmt.Errorf("公钥 PEM 无效")
+	}
+	if block.Type != "PUBLIC KEY" {
+		return nil, fmt.Errorf("公钥 PEM 类型无效: %s", block.Type)
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("解析公钥失败: %w", err)
+		return nil, err
 	}
 	publicKey, ok := parsed.(*rsa.PublicKey)
 	if !ok {
@@ -529,31 +558,7 @@ func reEncryptAllAppKeys(db *gorm.DB, oldPrivateKey, newPrivateKey *rsa.PrivateK
 // saveNewKeys 保存新密钥
 func saveNewKeys(privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
 	log.Println("保存新密钥...")
-
-	// 保存私钥
-	privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
-	privateKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: privateKeyBytes,
-	})
-	if err := os.WriteFile(config.GetPrivateKeyPath(), privateKeyPEM, 0600); err != nil {
-		return fmt.Errorf("保存私钥失败: %w", err)
-	}
-
-	// 保存公钥
-	publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
-	if err != nil {
-		return fmt.Errorf("序列化公钥失败: %w", err)
-	}
-	publicKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "PUBLIC KEY",
-		Bytes: publicKeyBytes,
-	})
-	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyPEM, 0600); err != nil {
-		return fmt.Errorf("保存公钥失败: %w", err)
-	}
-
-	return nil
+	return saveKeyPairFiles(config.GetDataDir(), privateKey, publicKey)
 }
 
 // verifyNewKeys 验证新密钥
