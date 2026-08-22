@@ -283,3 +283,26 @@ func TestAnnouncementServiceExecuteTaskPreservesCategory(t *testing.T) {
 	require.NoError(t, db.Where("title = ?", task.Title).First(&announcement).Error)
 	require.Equal(t, "system", announcement.Category)
 }
+
+func TestAnnouncementServiceExecuteTaskPersistsAudienceSnapshot(t *testing.T) {
+	db := setupAnnouncementServiceTestDB(t)
+	service := NewAnnouncementService(db)
+	task := &models.AnnouncementTask{
+		TaskID:        "task-audience-snapshot",
+		UserID:        "owner",
+		AppID:         "app-1",
+		Title:         "Version notice",
+		Content:       "Update required",
+		Target:        "all",
+		TargetVersion: "2.4.1",
+		Type:          models.AnnouncementTypeBanner,
+	}
+
+	_, err := service.ExecuteAnnouncementTask(task, time.Now())
+	require.NoError(t, err)
+
+	var announcement models.Announcement
+	require.NoError(t, db.Where("title = ?", task.Title).First(&announcement).Error)
+	require.Equal(t, task.Target, announcement.TargetUsers)
+	require.Equal(t, task.TargetVersion, announcement.TargetVersion)
+}

@@ -366,15 +366,17 @@ func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementT
 	}
 
 	announcement := models.Announcement{
-		AppID:       task.AppID,
-		UserID:      task.UserID,
-		Title:       task.Title,
-		Content:     task.Content,
-		Category:    task.Category,
-		Type:        task.Type,
-		Priority:    1,
-		Status:      models.AnnouncementStatusPublished,
-		PublishedAt: &now,
+		AppID:         task.AppID,
+		UserID:        task.UserID,
+		Title:         task.Title,
+		Content:       task.Content,
+		Category:      task.Category,
+		Type:          task.Type,
+		TargetUsers:   task.Target,
+		TargetVersion: task.TargetVersion,
+		Priority:      1,
+		Status:        models.AnnouncementStatusPublished,
+		PublishedAt:   &now,
 	}
 	if err := s.db.Create(&announcement).Error; err != nil {
 		return 0, err
