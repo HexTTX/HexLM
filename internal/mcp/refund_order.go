@@ -142,6 +142,9 @@ func mapRefundOrderRequestError(orderID string, err error) error {
 }
 
 func marshalRefundOrderResult(refund *models.Refund) (*mcpgo.CallToolResult, error) {
+	if refund == nil {
+		return nil, errors.New("refund result is nil")
+	}
 	payload, err := json.Marshal(mcpRefundOrderResult{
 		RefundID:          refund.RefundID,
 		OrderID:           refund.OrderID,

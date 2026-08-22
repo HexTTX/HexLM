@@ -146,6 +146,33 @@ func TestRefundOrderHandlerMapsUnexpectedServiceFailure(t *testing.T) {
 	require.Equal(t, ErrToolRefundOrderUnavailable.Error(), toolErrorText(t, result))
 }
 
+func TestRefundOrderHandlerRejectsNilRefundResult(t *testing.T) {
+	originalLookup := mcpRefundOrderLookup
+	originalOwnsApp := mcpRefundOrderOwnsApp
+	originalRequest := mcpRefundOrderRequest
+	t.Cleanup(func() {
+		mcpRefundOrderLookup = originalLookup
+		mcpRefundOrderOwnsApp = originalOwnsApp
+		mcpRefundOrderRequest = originalRequest
+	})
+
+	mcpRefundOrderLookup = func(string) (*models.Order, error) { return &models.Order{AppID: "app-owned"}, nil }
+	mcpRefundOrderOwnsApp = func(string, string) bool { return true }
+	mcpRefundOrderRequest = func(string, string, int64, string, string) (*models.Refund, error) {
+		return nil, nil
+	}
+
+	result, err := refundOrderTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+	}, toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolRefundOrderUnavailable.Error(), toolErrorText(t, result))
+}
+
 func TestParseRefundOrderArgumentsRejectsFractionalMinorUnits(t *testing.T) {
 	_, err := parseRefundOrderArguments(toolCallRequest(`{"order_id":"order-1","amount_minor":12.5,"reason":"customer request"}`))
 	require.ErrorIs(t, err, ErrToolRefundOrderInvalidArguments)
