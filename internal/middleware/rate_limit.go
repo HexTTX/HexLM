@@ -101,10 +101,12 @@ func MultiLevelRateLimitMiddleware(ipRate rate.Limit, ipBurst int, userRate rate
 			isUser = true
 		}
 
-		// 检查代理商
-		if agentID, exists := c.Get("agent_id"); exists {
-			userID = fmt.Sprintf("agent:%v", agentID)
-			isUser = true
+		// 仅在没有管理员身份时使用代理商身份，避免混合认证状态覆盖管理员限流桶。
+		if _, adminExists := c.Get("admin_id"); !adminExists {
+			if agentID, exists := c.Get("agent_id"); exists {
+				userID = fmt.Sprintf("agent:%v", agentID)
+				isUser = true
+			}
 		}
 
 		// 如果没有用户ID，使用IP限流
