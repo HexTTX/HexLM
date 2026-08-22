@@ -26,7 +26,7 @@ var mcpAgentPortalService = func() *services.AgentPortalService {
 // listAppsHandler returns only applications authorized for the authenticated
 // agent. Its owner and application scope are resolved by MCP authentication,
 // rather than accepting either value from tool arguments.
-func listAppsHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func listAppsHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	if err := requireEmptyToolArguments(request); err != nil {
 		return toolErrorResult(err), nil
 	}
@@ -41,14 +41,14 @@ func listAppsHandler(_ context.Context, invocation ToolInvocation, request *mcpg
 	if portal == nil {
 		return toolErrorResult(ErrToolListAppsUnavailable), nil
 	}
-	apps, err := portal.ListAuthorizedApps(agent)
+	apps, err := portal.ListAuthorizedAppsContext(ctx, agent)
 	if err != nil {
 		if kit.Logger != nil {
 			kit.Logger.Error("MCP 获取代理应用列表失败", zap.String("agent_id", agent.AgentID), zap.Error(err))
 		}
 		return toolErrorResult(ErrToolListAppsUnavailable), nil
 	}
-	summaries, err := portal.BuildAppSummaries(agent, apps, time.Now())
+	summaries, err := portal.BuildAppSummariesContext(ctx, agent, apps, time.Now())
 	if err != nil {
 		if kit.Logger != nil {
 			kit.Logger.Error("MCP 获取代理应用概览失败", zap.String("agent_id", agent.AgentID), zap.Error(err))

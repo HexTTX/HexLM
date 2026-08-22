@@ -160,3 +160,20 @@ func TestListAppsHandlerReturnsUnavailableWhenServiceIsNil(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolListAppsUnavailable.Error(), toolErrorText(t, result))
 }
+
+func TestListAppsHandlerPropagatesCancelledContextToQueries(t *testing.T) {
+	db := setupMCPAgentAppsTestDB(t)
+	useMCPAgentAppsTestService(t, db)
+	discardMCPToolCallAudit(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := listAppsHandler(ctx, ToolInvocation{AgentScope: &AgentScope{
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+		AuthorizedAppIDs: []string{"app-authorized"},
+	}}, toolCallRequest("{}"))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolListAppsUnavailable.Error(), toolErrorText(t, result))
+}

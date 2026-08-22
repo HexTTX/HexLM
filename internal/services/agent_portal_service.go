@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -59,6 +60,16 @@ func (s *AgentPortalService) ListAuthorizedApps(agent *models.Agent) ([]models.A
 		return nil, err
 	}
 	return apps, nil
+}
+
+// ListAuthorizedAppsContext is the request-scoped variant used by cancellable API paths.
+func (s *AgentPortalService) ListAuthorizedAppsContext(ctx context.Context, agent *models.Agent) ([]models.App, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return scoped.ListAuthorizedApps(agent)
 }
 
 // GetAuthorizedApp 获取代理商已授权的单个应用。未授权、未启用代理或不存在均返回 false。
@@ -125,6 +136,16 @@ func (s *AgentPortalService) BuildAppSummaries(agent *models.Agent, apps []model
 		})
 	}
 	return result, nil
+}
+
+// BuildAppSummariesContext is the request-scoped variant used by cancellable API paths.
+func (s *AgentPortalService) BuildAppSummariesContext(ctx context.Context, agent *models.Agent, apps []models.App, now time.Time) ([]AgentAppSummary, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return scoped.BuildAppSummaries(agent, apps, now)
 }
 
 // GetDashboardStats 获取代理门户仪表盘统计。
