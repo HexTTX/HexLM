@@ -78,30 +78,32 @@ func (s *AgentPortalAuditService) GetStats(userID, agentID string, appIDs []stri
 		return AgentPortalAuditStats{}, nil
 	}
 
-	var total, unused, used, expired int64
-	if err := s.baseQuery(userID, agentID, appIDs).Count(&total).Error; err != nil {
-		return AgentPortalAuditStats{}, err
+	var aggregates struct {
+		Total   int64 `gorm:"column:total"`
+		Unused  int64 `gorm:"column:unused"`
+		Used    int64 `gorm:"column:used"`
+		Expired int64 `gorm:"column:expired"`
 	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusUnused).Count(&unused).Error; err != nil {
-		return AgentPortalAuditStats{}, err
-	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusUsed).Count(&used).Error; err != nil {
-		return AgentPortalAuditStats{}, err
-	}
-	if err := s.baseQuery(userID, agentID, appIDs).Where(agentPortalAuditStatusFilter, models.AuditRecordStatusExpired).Count(&expired).Error; err != nil {
+	if err := s.baseQuery(userID, agentID, appIDs).
+		Select(`COUNT(*) AS total,
+			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS unused,
+			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS used,
+			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS expired`,
+			models.AuditRecordStatusUnused, models.AuditRecordStatusUsed, models.AuditRecordStatusExpired).
+		Scan(&aggregates).Error; err != nil {
 		return AgentPortalAuditStats{}, err
 	}
 
 	useRate := 0.0
-	if total > 0 {
-		useRate = float64(used) * 100 / float64(total)
+	if aggregates.Total > 0 {
+		useRate = float64(aggregates.Used) * 100 / float64(aggregates.Total)
 	}
 
 	return AgentPortalAuditStats{
-		Total:   total,
-		Unused:  unused,
-		Used:    used,
-		Expired: expired,
+		Total:   aggregates.Total,
+		Unused:  aggregates.Unused,
+		Used:    aggregates.Used,
+		Expired: aggregates.Expired,
 		UseRate: useRate,
 	}, nil
 }

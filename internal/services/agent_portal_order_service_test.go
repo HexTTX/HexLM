@@ -181,7 +181,9 @@ func TestAgentPortalOrderServiceCreateSupplyOrderCreatesOrderAndBalanceLog(t *te
 	require.NoError(t, db.Create(&models.Product{ProductID: "product-active", AppID: "app-1", Name: "Month", Type: models.ProductTypeTime, Price: 100, TimeValue: 43200, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-1", UserID: "owner-1", Username: "agent1", Name: "Agent", Balance: 500, DiscountRate: 80}).Error)
 
-	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 500, DiscountRate: 80}
+	// The caller's balance is stale; the ledger must use the value read from the
+	// row that was actually debited.
+	agent := &models.Agent{AgentID: "agent-1", UserID: "owner-1", Name: "Agent", Balance: 999, DiscountRate: 80}
 	order, err := service.CreateSupplyOrder(agent, AgentPortalCreateSupplyOrderRequest{
 		AppID:     "app-1",
 		ProductID: "product-active",

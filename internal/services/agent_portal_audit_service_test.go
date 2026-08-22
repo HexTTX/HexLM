@@ -109,6 +109,7 @@ func TestAgentPortalAuditServiceGetStats(t *testing.T) {
 	require.Equal(t, int64(2), stats.Used)
 	require.Equal(t, int64(1), stats.Expired)
 	require.Equal(t, 50.0, stats.UseRate)
+	require.Equal(t, stats.Total, stats.Unused+stats.Used+stats.Expired)
 }
 
 func TestAgentPortalAuditServiceReturnsEmptyForEmptyAppIDs(t *testing.T) {

@@ -269,7 +269,7 @@ func (s *AgentPortalOrderService) CreateSupplyOrder(agent *models.Agent, req Age
 				Username:      agent.Name,
 				Type:          models.BalanceLogTypeConsume,
 				MoneyChange:   -totalPrice,
-				BeforeMoney:   agent.Balance,
+				BeforeMoney:   updatedAgent.Balance + totalPrice,
 				AfterMoney:    updatedAgent.Balance,
 				RelatedType:   "agent_supply_order",
 				RelatedID:     order.OrderNo,
