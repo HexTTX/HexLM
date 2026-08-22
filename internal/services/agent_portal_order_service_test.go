@@ -98,6 +98,15 @@ func TestAgentPortalOrderServiceListSupplyOrdersFiltersAndPaginates(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, int64(0), empty.Total)
 	require.Empty(t, empty.Items)
+
+	for _, pagination := range [][2]int{{0, 0}, {-1, -1}, {1, maxServicePageSize + 1}} {
+		result, err := service.ListSupplyOrders("owner-1", "agent-1", []string{"app-1"}, AgentPortalSupplyOrderFilters{
+			Status:  models.SupplyOrderStatusPending,
+			Keyword: "Alpha",
+		}, pagination[0], pagination[1])
+		require.NoError(t, err)
+		require.Len(t, result.Items, 2)
+	}
 }
 
 func TestAgentPortalOrderServiceGetSupplyOrderStats(t *testing.T) {

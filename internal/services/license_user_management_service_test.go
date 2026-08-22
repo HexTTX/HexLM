@@ -180,6 +180,12 @@ func TestLicenseUserManagementServiceListUsersFiltersAndPaginates(t *testing.T) 
 	for _, user := range defaultResult.Items {
 		require.NotEqual(t, models.UserStatusHidden, user.Status)
 	}
+
+	for _, pagination := range [][2]int{{0, 0}, {-1, -1}, {1, maxServicePageSize + 1}} {
+		result, err := service.ListLicenseUsers([]string{"app-time"}, LicenseUserFilters{}, pagination[0], pagination[1])
+		require.NoError(t, err)
+		require.Len(t, result.Items, 3)
+	}
 }
 
 func TestLicenseUserManagementServiceStats(t *testing.T) {

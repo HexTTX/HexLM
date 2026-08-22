@@ -55,6 +55,15 @@ func TestAgentPortalUserServiceListUsersFiltersAndPaginates(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), expired.Total)
 	require.Equal(t, "user-expired", expired.Items[0].UserID)
+
+	for _, pagination := range [][2]int{{0, 0}, {-1, -1}, {1, maxServicePageSize + 1}} {
+		result, err := service.ListUsers("agent-1", []string{"app-1", "app-2"}, AgentPortalUserFilters{
+			Status:  models.UserStatusActive,
+			Keyword: "alpha",
+		}, pagination[0], pagination[1])
+		require.NoError(t, err)
+		require.Len(t, result.Items, 2)
+	}
 }
 
 func TestAgentPortalUserServiceCreateUser(t *testing.T) {

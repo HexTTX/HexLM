@@ -123,6 +123,7 @@ func (s *AgentPortalOrderService) ListSupplyOrders(userID, agentID string, appID
 	if len(appIDs) == 0 {
 		return &AgentPortalSupplyOrderListResult{Items: []models.SupplyOrder{}}, nil
 	}
+	page, pageSize = normalizeServicePagination(page, pageSize)
 
 	query := s.applySupplyOrderFilters(s.supplyOrderBaseQuery(userID, agentID, appIDs), filters)
 

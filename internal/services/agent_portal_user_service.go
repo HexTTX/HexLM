@@ -54,6 +54,7 @@ func (s *AgentPortalUserService) ListUsers(agentID string, appIDs []string, filt
 	if len(appIDs) == 0 {
 		return &AgentPortalUserListResult{Items: []models.LicenseUser{}}, nil
 	}
+	page, pageSize = normalizeServicePagination(page, pageSize)
 
 	query := s.db.Model(&models.LicenseUser{}).
 		Where("license_users.agent_id = ? AND license_users.app_id IN ?", agentID, appIDs)

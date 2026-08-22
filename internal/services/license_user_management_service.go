@@ -175,6 +175,7 @@ func (s *LicenseUserManagementService) ListLicenseUsers(appIDs []string, filters
 	if len(appIDs) == 0 {
 		return &LicenseUserListResult{Items: []models.LicenseUser{}}, nil
 	}
+	page, pageSize = normalizeServicePagination(page, pageSize)
 
 	query := s.db.Model(&models.LicenseUser{}).Where("license_users.app_id IN ?", appIDs)
 	query = applyLicenseUserManagementStatusFilter(query, filters.Status)
