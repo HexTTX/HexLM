@@ -441,6 +441,23 @@ func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {
 	require.Equal(t, 5, balanceLog.AfterPoints)
 }
 
+func TestOrderServiceRechargeRejectsNegativeAndOverflowEntitlements(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	service := NewOrderService(db)
+	maxInt := int(^uint(0) >> 1)
+	user := &models.LicenseUser{UserID: "user-invalid-entitlement", AppID: "app-invalid-entitlement", Username: "invalid", BalanceTime: maxInt}
+	require.NoError(t, db.Create(user).Error)
+	negative := &models.Order{OrderID: "order-negative-entitlement", OrderNo: "ORD-NEGATIVE", AppID: user.AppID, UserID: user.UserID, Status: models.OrderStatusPaid, TimeValue: -1}
+	require.NoError(t, db.Create(negative).Error)
+	require.Error(t, service.DeliverOrder(negative))
+	overflow := &models.Order{OrderID: "order-overflow-entitlement", OrderNo: "ORD-OVERFLOW", AppID: user.AppID, UserID: user.UserID, Status: models.OrderStatusPaid, TimeValue: 1}
+	require.NoError(t, db.Create(overflow).Error)
+	require.Error(t, service.DeliverOrder(overflow))
+	var stored models.LicenseUser
+	require.NoError(t, db.First(&stored, "user_id = ?", user.UserID).Error)
+	require.Equal(t, maxInt, stored.BalanceTime)
+}
+
 func TestFUL005OrderServiceRechargeRejectsCrossAppUser(t *testing.T) {
 	db := setupOrderServiceTestDB(t)
 	service := NewOrderService(db)

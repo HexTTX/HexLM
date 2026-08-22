@@ -1,6 +1,7 @@
 package services
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,6 +35,17 @@ func TestAmountArithmeticFeeDiscountAndProfit(t *testing.T) {
 	require.Equal(t, Amount(0), amount.CalculateDiscount(100))
 	require.Equal(t, Amount(60), amount.CalculatePlatformFee(0.6))
 	require.Equal(t, Amount(290), amount.CalculateProfit(3.5, 0.6))
+	require.Equal(t, Amount(1), NewAmountFromFen(101).CalculateFee(0.5, 0, 0))
+	require.Equal(t, Amount(10000), amount.CalculateDiscountedPrice(-10))
+	require.Equal(t, Amount(0), amount.CalculateDiscount(-10))
+	require.Equal(t, Amount(10000), amount.CalculateDiscountedPrice(math.NaN()))
+}
+
+func TestAmountArithmeticSaturatesInt64Overflow(t *testing.T) {
+	max := Amount(math.MaxInt64)
+	min := Amount(math.MinInt64)
+	require.Equal(t, max, max.Add(1))
+	require.Equal(t, min, min.Sub(1))
 }
 
 func TestCalculateFeeWithDetailAndSplit(t *testing.T) {

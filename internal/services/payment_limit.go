@@ -656,6 +656,11 @@ func (s *PaymentLimitService) CheckLimitForChannelAndBuyer(userID, buyerUsername
 	if channel == nil || channel.Status != models.PaymentChannelStatusActive {
 		return ErrPaymentChannelMissing
 	}
+	canonicalAmount, err := paymentLimitAmountFromYuan(amount)
+	if err != nil {
+		return err
+	}
+	amount = canonicalAmount.Yuan()
 	if err := s.ensureNoPendingChannelReconciliation(s.db, channel.UserID, channel.Code, time.Now()); err != nil {
 		return err
 	}

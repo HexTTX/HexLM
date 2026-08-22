@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -262,6 +263,21 @@ func TestAdminAgentServiceAcceptsZeroAmountRecharge(t *testing.T) {
 	var balanceLog models.BalanceLog
 	require.NoError(t, db.Where("license_user_id = ?", agent.AgentID).First(&balanceLog).Error)
 	require.Equal(t, 0.0, balanceLog.MoneyChange)
+}
+
+func TestAdminAgentServiceRejectsInvalidRechargeAmounts(t *testing.T) {
+	db := setupAdminAgentServiceTestDB(t)
+	service := NewAdminAgentService(db)
+	agent := &models.Agent{AgentID: "agent-invalid-recharge", UserID: "admin-agent", Name: "Invalid", Balance: 10}
+	require.NoError(t, db.Create(agent).Error)
+	for _, amount := range []float64{-1, math.NaN(), math.Inf(1)} {
+		result, err := service.RechargeAgent(agent, "admin-agent", amount, "invalid")
+		require.ErrorIs(t, err, ErrAdminAgentRechargeAmountInvalid)
+		require.Zero(t, result)
+	}
+	var stored models.Agent
+	require.NoError(t, db.First(&stored, "agent_id = ?", agent.AgentID).Error)
+	require.Equal(t, 10.0, stored.Balance)
 }
 
 func TestFUL018StaleAgentRechargePreservesAllCredits(t *testing.T) {

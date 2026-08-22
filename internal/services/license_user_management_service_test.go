@@ -64,6 +64,23 @@ func TestLicenseUserManagementServiceGrantTrialRejectsEmptyValues(t *testing.T) 
 	service := NewLicenseUserManagementService(setupLicenseUserManagementServiceTestDB(t))
 	_, err := service.GrantTrial(&models.LicenseUser{UserID: "trial-user"}, 0, 0, "admin-1", "")
 	require.ErrorIs(t, err, ErrLicenseUserManagementTrialValues)
+	_, err = service.GrantTrial(&models.LicenseUser{UserID: "trial-user"}, -1, 2, "admin-1", "")
+	require.ErrorIs(t, err, ErrLicenseUserManagementTrialValues)
+}
+
+func TestLicenseUserManagementServiceRejectsNegativeBatchEntitlements(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	user := models.LicenseUser{UserID: "batch-negative", AppID: "app-batch-negative", Username: "negative", BalanceTime: 10, BalancePoints: 10}
+	require.NoError(t, db.Create(&user).Error)
+	for _, action := range []string{"add_time", "add_points", "deduct_time", "deduct_points"} {
+		err := service.BatchUpdateLicenseUsers([]string{user.UserID}, action, -1)
+		require.ErrorIs(t, err, ErrLicenseUserManagementBatchValue, action)
+	}
+	var stored models.LicenseUser
+	require.NoError(t, db.First(&stored, "user_id = ?", user.UserID).Error)
+	require.Equal(t, 10, stored.BalanceTime)
+	require.Equal(t, 10, stored.BalancePoints)
 }
 
 func TestLicenseUserManagementServiceAppIDsSyncAndEffectiveStatuses(t *testing.T) {

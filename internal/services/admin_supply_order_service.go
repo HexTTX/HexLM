@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ var (
 	ErrSupplyOrderAgentAppUnauthorized = errors.New("supply order agent app unauthorized")
 	ErrSupplyOrderSnapshotNotReady     = errors.New("supply order snapshot not ready")
 	ErrSupplyOrderSnapshotRepairDenied = errors.New("supply order snapshot repair not allowed")
+	ErrSupplyOrderUnitPriceInvalid     = errors.New("supply order unit price must be finite and non-negative")
 )
 
 const (
@@ -218,6 +220,9 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 	if strings.TrimSpace(input.ProductID) == "" {
 		return nil, ErrSupplyOrderProductUnavailable
 	}
+	if input.UnitPrice != 0 && !isFiniteNonNegativeMoney(input.UnitPrice) {
+		return nil, ErrSupplyOrderUnitPriceInvalid
+	}
 
 	agent, err := s.FindAgentForUser(input.AgentID, userID)
 	if err != nil {
@@ -250,6 +255,9 @@ func (s *AdminSupplyOrderService) CreateSupplyOrder(userID string, input AdminCr
 				unitPrice = product.Price * agent.DiscountRate / 100
 			}
 			totalPrice := unitPrice * float64(input.Quantity)
+			if !isFiniteNonNegativeMoney(unitPrice) || math.IsNaN(totalPrice) || math.IsInf(totalPrice, 0) {
+				return ErrSupplyOrderUnitPriceInvalid
+			}
 
 			result := tx.Model(&models.Agent{}).
 				Where("agent_id = ? AND user_id = ? AND balance >= ?", agent.AgentID, userID, totalPrice).

@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -189,6 +190,9 @@ func TestPaymentLimitServiceCheckLimit(t *testing.T) {
 	require.True(t, errors.Is(service.CheckLimit("new-user", "alipay", 20), ErrChannelLimitExceeded))
 	require.True(t, errors.Is(service.CheckLimit("new-user", "wechat", 40), ErrPlatformLimitExceeded))
 	require.NoError(t, service.CheckLimit("new-user", "wechat", 10))
+	require.ErrorIs(t, service.CheckLimit("new-user", "wechat", math.NaN()), ErrPaymentAmountInvalid)
+	require.ErrorIs(t, service.CheckLimit("new-user", "wechat", math.Inf(1)), ErrPaymentAmountInvalid)
+	require.ErrorIs(t, service.CheckLimit("new-user", "wechat", -1), ErrPaymentAmountInvalid)
 }
 
 func TestPaymentLimitServiceCheckLimitUsesChannelSingleLimits(t *testing.T) {

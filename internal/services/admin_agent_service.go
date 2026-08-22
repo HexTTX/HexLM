@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"math"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -10,7 +11,10 @@ import (
 	"gorm.io/gorm"
 )
 
-var errAdminAgentBalanceChanged = errors.New("agent balance changed concurrently")
+var (
+	errAdminAgentBalanceChanged        = errors.New("agent balance changed concurrently")
+	ErrAdminAgentRechargeAmountInvalid = errors.New("agent recharge amount must be finite and non-negative")
+)
 
 const (
 	adminAgentIDFilter         = "agent_id = ?"
@@ -201,6 +205,9 @@ func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string
 
 // RechargeAgent 给代理商充值并写入余额日志。
 func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
+	if !isFiniteNonNegativeMoney(amount) {
+		return AdminAgentRechargeResult{}, ErrAdminAgentRechargeAmountInvalid
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		var result AdminAgentRechargeResult
 		err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -209,9 +216,13 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 				return err
 			}
 
+			newBalance := current.Balance + amount
+			if math.IsNaN(current.Balance) || math.IsInf(current.Balance, 0) || math.IsInf(newBalance, 0) {
+				return ErrAdminAgentRechargeAmountInvalid
+			}
 			result = AdminAgentRechargeResult{
 				OldBalance: current.Balance,
-				NewBalance: current.Balance + amount,
+				NewBalance: newBalance,
 			}
 			balanceUpdate := tx.Model(&models.Agent{}).
 				Where("agent_id = ? AND balance = ?", current.AgentID, current.Balance).

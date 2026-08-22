@@ -17,7 +17,27 @@ const (
 
 // NewAmountFromYuan 从元创建金额（浮点数）
 func NewAmountFromYuan(yuan float64) Amount {
-	return Amount(math.Round(yuan * 100))
+	return amountFromFloat(yuan * 100)
+}
+
+const (
+	maxAmountInt64 = float64(^uint64(0) >> 1)
+	minAmountInt64 = -maxAmountInt64 - 1
+)
+
+// amountFromFloat converts a computed amount without allowing float or int64
+// overflow to wrap into a plausible-looking balance.
+func amountFromFloat(value float64) Amount {
+	if math.IsNaN(value) {
+		return 0
+	}
+	if value >= maxAmountInt64 {
+		return Amount(math.MaxInt64)
+	}
+	if value <= minAmountInt64 {
+		return Amount(math.MinInt64)
+	}
+	return Amount(math.Round(value))
 }
 
 // NewAmountFromFen 从分创建金额（整数）
@@ -47,22 +67,40 @@ func (a Amount) YuanString() string {
 
 // Add 加法
 func (a Amount) Add(b Amount) Amount {
+	if b > 0 && a > Amount(math.MaxInt64)-b {
+		return Amount(math.MaxInt64)
+	}
+	if b < 0 && a < Amount(math.MinInt64)-b {
+		return Amount(math.MinInt64)
+	}
 	return a + b
 }
 
 // Sub 减法
 func (a Amount) Sub(b Amount) Amount {
+	if b < 0 && a > Amount(math.MaxInt64)+b {
+		return Amount(math.MaxInt64)
+	}
+	if b > 0 && a < Amount(math.MinInt64)+b {
+		return Amount(math.MinInt64)
+	}
 	return a - b
 }
 
 // Mul 乘法
 func (a Amount) Mul(factor float64) Amount {
-	return Amount(math.Round(float64(a) * factor))
+	return amountFromFloat(float64(a) * factor)
 }
 
 // Div 除法
 func (a Amount) Div(divisor float64) Amount {
-	return Amount(math.Round(float64(a) / divisor))
+	if divisor == 0 {
+		if a < 0 {
+			return Amount(math.MinInt64)
+		}
+		return Amount(math.MaxInt64)
+	}
+	return amountFromFloat(float64(a) / divisor)
 }
 
 // CalculateFee 计算手续费
@@ -70,8 +108,11 @@ func (a Amount) Div(divisor float64) Amount {
 // minFee: 最低手续费（分）
 // maxFee: 最高手续费（分），0 表示不限
 func (a Amount) CalculateFee(feeRate float64, minFee, maxFee Amount) Amount {
-	// 计算手续费
-	fee := a.Mul(feeRate / 100)
+	// 手续费按文档向上取整，避免低额交易因四舍五入少收一分。
+	if math.IsNaN(feeRate) || feeRate < 0 {
+		feeRate = 0
+	}
+	fee := amountFromFloat(math.Ceil(float64(a) * feeRate / 100))
 
 	// 最低手续费
 	if fee < minFee {
@@ -99,15 +140,49 @@ func CalculateTotalWithFee(amount Amount, feeRate float64, minFee, maxFee Amount
 // CalculateDiscount 计算折扣金额
 // discountRate: 折扣率（百分比，如 90 表示 9折）
 func (a Amount) CalculateDiscount(discountRate float64) Amount {
-	if discountRate >= 100 {
-		return 0
-	}
+	discountRate = normalizeDiscountRate(discountRate)
 	return a.Mul((100 - discountRate) / 100)
 }
 
 // CalculateDiscountedPrice 计算折扣后价格
 func (a Amount) CalculateDiscountedPrice(discountRate float64) Amount {
-	return a.Mul(discountRate / 100)
+	return a.Mul(normalizeDiscountRate(discountRate) / 100)
+}
+
+func normalizePercentage(value float64) float64 {
+	if math.IsNaN(value) || value <= 0 {
+		return 0
+	}
+	if math.IsInf(value, 1) || value >= 100 {
+		return 100
+	}
+	return value
+}
+
+func normalizeDiscountRate(value float64) float64 {
+	if math.IsNaN(value) || value < 0 {
+		return 100
+	}
+	if math.IsInf(value, 1) || value > 100 {
+		return 100
+	}
+	return value
+}
+
+func isFiniteNonNegativeMoney(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
+}
+
+func addIntWithoutOverflow(left, right int) (int, bool) {
+	maxInt := int(^uint(0) >> 1)
+	minInt := -maxInt - 1
+	if right > 0 && left > maxInt-right {
+		return 0, true
+	}
+	if right < 0 && left < minInt-right {
+		return 0, true
+	}
+	return left + right, false
 }
 
 // ========== 手续费精确计算 ==========
@@ -171,7 +246,7 @@ type SplitResult struct {
 // totalAmount: 总金额
 // agentRate: 代理分润比例（百分比，如 30 表示 30%）
 func CalculateSplit(totalAmount Amount, agentRate float64) SplitResult {
-	agentAmount := totalAmount.Mul(agentRate / 100)
+	agentAmount := totalAmount.Mul(normalizePercentage(agentRate) / 100)
 	platformAmount := totalAmount.Sub(agentAmount)
 
 	return SplitResult{

@@ -166,6 +166,20 @@ func TestAgentPortalUserServiceBatchUpdateUsersValidatesScopeAndAction(t *testin
 	require.NoError(t, err)
 }
 
+func TestAgentPortalUserServiceRejectsNegativeBatchEntitlements(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-negative", AppID: "app-1", AgentID: "agent-1", Username: "negative", BalanceTime: 10, BalancePoints: 10}).Error)
+	for _, action := range []string{"add_time", "add_points", "deduct_time", "deduct_points"} {
+		err := service.BatchUpdateUsers("agent-1", []string{"app-1"}, AgentPortalBatchUserUpdateRequest{Action: action, UserIDs: []string{"user-negative"}, Value: -1})
+		require.ErrorIs(t, err, ErrAgentPortalUserBatchValue, action)
+	}
+	var stored models.LicenseUser
+	require.NoError(t, db.First(&stored, "user_id = ?", "user-negative").Error)
+	require.Equal(t, 10, stored.BalanceTime)
+	require.Equal(t, 10, stored.BalancePoints)
+}
+
 func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)

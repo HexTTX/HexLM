@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -232,6 +233,18 @@ func TestFUL002AdminSupplyOrderServiceRejectsInsufficientBalanceWithoutSideEffec
 	require.NoError(t, db.Model(&models.BalanceLog{}).Count(&balanceLogCount).Error)
 	require.Zero(t, orderCount)
 	require.Zero(t, balanceLogCount)
+}
+
+func TestAdminSupplyOrderServiceRejectsInvalidCustomUnitPrice(t *testing.T) {
+	db := setupAdminSupplyOrderServiceTestDB(t)
+	service := NewAdminSupplyOrderService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-invalid-price", UserID: "owner-invalid-price", Name: "Agent", Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{"app-invalid-price"}, DiscountRate: 100, Balance: 100}).Error)
+	require.NoError(t, db.Create(&models.Product{ProductID: "product-invalid-price", AppID: "app-invalid-price", Name: "Product", Type: models.ProductTypeTime, TimeValue: 60, Price: 10, Status: models.ProductStatusActive}).Error)
+	for _, price := range []float64{-1, math.NaN(), math.Inf(1)} {
+		order, err := service.CreateSupplyOrder("owner-invalid-price", AdminCreateSupplyOrderInput{AppID: "app-invalid-price", AgentID: "agent-invalid-price", ProductID: "product-invalid-price", Quantity: 1, UnitPrice: price})
+		require.Nil(t, order)
+		require.ErrorIs(t, err, ErrSupplyOrderUnitPriceInvalid)
+	}
 }
 
 func TestFUL017AdminSupplyOrderServiceRejectsOutOfRangeQuantityWithoutSideEffects(t *testing.T) {

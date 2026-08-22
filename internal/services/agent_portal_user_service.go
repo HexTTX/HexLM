@@ -17,6 +17,7 @@ var (
 	ErrAgentPortalUserForbidden     = errors.New("agent portal user forbidden")
 	ErrAgentPortalUserBatchEmpty    = errors.New("agent portal user batch is empty")
 	ErrAgentPortalUserBatchTooLarge = errors.New("agent portal user batch is too large")
+	ErrAgentPortalUserBatchValue    = errors.New("agent portal user batch value must not be negative")
 	ErrAgentPortalUserUnknownAction = errors.New("agent portal user unknown action")
 )
 
@@ -244,6 +245,9 @@ func (s *AgentPortalUserService) BatchUpdateUsers(agentID string, appIDs []strin
 	affectedUsers, err := s.sessionAuthCacheUsersByIDs(agentID, req.UserIDs)
 	if err != nil {
 		return err
+	}
+	if (req.Action == "add_time" || req.Action == "add_points" || req.Action == "deduct_time" || req.Action == "deduct_points") && req.Value < 0 {
+		return ErrAgentPortalUserBatchValue
 	}
 	switch req.Action {
 	case "ban":

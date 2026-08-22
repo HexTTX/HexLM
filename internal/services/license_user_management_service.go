@@ -21,6 +21,7 @@ var (
 	ErrLicenseUserManagementUsernameExists = errors.New("license user management username exists")
 	ErrLicenseUserManagementBatchEmpty     = errors.New("license user management batch is empty")
 	ErrLicenseUserManagementBatchTooLarge  = errors.New("license user management batch is too large")
+	ErrLicenseUserManagementBatchValue     = errors.New("license user management batch value must not be negative")
 	ErrLicenseUserManagementTrialValues    = errors.New("trial time or points must be greater than zero")
 	ErrLicenseUserManagementNotFrozen      = errors.New("license user is not frozen")
 	ErrLicenseUserManagementNotSuspendable = errors.New("license user cannot be suspended from the current state")
@@ -362,20 +363,25 @@ func (s *LicenseUserManagementService) UpdateLicenseUser(user *models.LicenseUse
 // GrantTrial adds administrator-issued trial entitlements and records the
 // mutation in the balance ledger atomically.
 func (s *LicenseUserManagementService) GrantTrial(user *models.LicenseUser, timeValue, pointsValue int, operatorID, reason string) (*models.LicenseUser, error) {
-	if user == nil || (timeValue <= 0 && pointsValue <= 0) {
+	if user == nil || timeValue < 0 || pointsValue < 0 || (timeValue == 0 && pointsValue == 0) {
 		return nil, ErrLicenseUserManagementTrialValues
 	}
 
 	var updated models.LicenseUser
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current models.LicenseUser
-		if err := tx.Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
 			return err
 		}
 		beforeTime, beforePoints := current.BalanceTime, current.BalancePoints
+		afterTime, timeOverflow := addIntWithoutOverflow(beforeTime, timeValue)
+		afterPoints, pointsOverflow := addIntWithoutOverflow(beforePoints, pointsValue)
+		if timeOverflow || pointsOverflow {
+			return ErrLicenseUserManagementTrialValues
+		}
 		updates := map[string]interface{}{
-			"balance_time":   gorm.Expr("balance_time + ?", timeValue),
-			"balance_points": gorm.Expr("balance_points + ?", pointsValue),
+			"balance_time":   afterTime,
+			"balance_points": afterPoints,
 			"trial_used":     true,
 		}
 		if current.Status == models.UserStatusExpired {
@@ -457,6 +463,9 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 	affectedUsers, err := s.sessionAuthCacheUsersByIDs(userIDs)
 	if err != nil {
 		return err
+	}
+	if (action == "add_time" || action == "add_points" || action == "deduct_time" || action == "deduct_points") && value < 0 {
+		return ErrLicenseUserManagementBatchValue
 	}
 	switch action {
 	case "ban":

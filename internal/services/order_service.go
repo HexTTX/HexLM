@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // OrderService 订单服务
@@ -391,16 +392,25 @@ func (s *OrderService) RechargeUserFromOrder(order *models.Order, remark string)
 
 func (s *OrderService) rechargeUserFromOrderTx(tx *gorm.DB, order *models.Order, remark string) error {
 	var user models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", order.UserID, order.AppID).First(&user).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND app_id = ?", order.UserID, order.AppID).First(&user).Error; err != nil {
 		return err
 	}
-
-	beforeTime := user.BalanceTime
-	beforePoints := user.BalancePoints
-	afterTime := beforeTime + order.TimeValue
-	afterPoints := beforePoints + order.PointsValue
 	if _, _, err := NormalizeProductEntitlements(order.ProductType, order.IsPermanent, order.IsUnlimitedPoints, order.TimeValue, order.PointsValue); err != nil {
 		return err
+	}
+	if order.TimeValue < 0 || order.PointsValue < 0 {
+		return ErrInvalidProductCardContract
+	}
+	beforeTime := user.BalanceTime
+	beforePoints := user.BalancePoints
+	afterTime, overflow := addIntWithoutOverflow(beforeTime, order.TimeValue)
+	if overflow {
+		return ErrInvalidProductCardContract
+	}
+	afterPoints, overflow := addIntWithoutOverflow(beforePoints, order.PointsValue)
+	if overflow {
+		return ErrInvalidProductCardContract
 	}
 	updates := map[string]interface{}{
 		"balance_time":   afterTime,
