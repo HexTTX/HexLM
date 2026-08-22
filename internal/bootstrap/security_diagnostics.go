@@ -9,6 +9,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"math"
 	"net/netip"
 	"os"
 	"strings"
@@ -228,6 +229,7 @@ func checkDatabaseConnection(input startupSecurityDiagnosticInput) SecurityDiagn
 }
 
 func checkJWTSecret(secret string) SecurityDiagnosticItem {
+	secret = strings.TrimSpace(secret)
 	switch {
 	case strings.TrimSpace(secret) == "":
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
@@ -235,9 +237,28 @@ func checkJWTSecret(secret string) SecurityDiagnosticItem {
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
 	case len(secret) < 32:
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 长度不足", "配置至少 32 字符的随机密钥")
+	case !hasJWTSecretEntropy(secret):
+		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 熵不足", "使用密码学安全随机源生成 JWT secret")
 	default:
 		return okItem("jwt_secret", "JWT 密钥", "JWT secret 已配置且长度满足要求")
 	}
+}
+
+func hasJWTSecretEntropy(secret string) bool {
+	counts := make(map[rune]int)
+	for _, char := range secret {
+		counts[char]++
+	}
+	if len(counts) < 2 {
+		return false
+	}
+	entropy := 0.0
+	length := float64(len([]rune(secret)))
+	for _, count := range counts {
+		probability := float64(count) / length
+		entropy -= probability * math.Log2(probability)
+	}
+	return entropy >= 2
 }
 
 func checkMasterSalt(salt string) SecurityDiagnosticItem {

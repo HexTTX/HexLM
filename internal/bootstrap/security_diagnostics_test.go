@@ -363,6 +363,15 @@ func TestStartupSecurityDiagnosticsPassesForSecureInstalledState(t *testing.T) {
 	require.Zero(t, report.WarningCount)
 }
 
+func TestCheckJWTSecretRejectsLowEntropyAndTrimsWhitespace(t *testing.T) {
+	lowEntropy := checkJWTSecret(strings.Repeat("a", 32))
+	require.Equal(t, securityDiagnosticStatusWarning, lowEntropy.Status)
+	require.Contains(t, lowEntropy.Message, "熵不足")
+
+	trimmed := checkJWTSecret("  01234567890123456789012345678901  ")
+	require.Equal(t, securityDiagnosticStatusOK, trimmed.Status)
+}
+
 func diagnosticItemsByKey(report SecurityDiagnosticReport) map[string]SecurityDiagnosticItem {
 	items := make(map[string]SecurityDiagnosticItem, len(report.Items))
 	for _, item := range report.Items {
