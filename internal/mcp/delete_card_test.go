@@ -14,7 +14,7 @@ import (
 
 func TestDeleteCardHandlerDeletesScopedCardAndAuditRecordAfterConfirmation(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}))
+	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}))
 	useMCPAgentAppsTestService(t, db)
 	useMCPAgentCardTestService(t, db)
 	discardMCPToolCallAudit(t)
@@ -30,8 +30,9 @@ func TestDeleteCardHandlerDeletesScopedCardAndAuditRecordAfterConfirmation(t *te
 		RecordID: "audit-delete", AgentID: "agent-a", UserID: "owner-a", AppID: "app-authorized", CardID: "card-delete", CardCode: "MCP-MUST-NOT-LEAK-CODE",
 	}).Error)
 
+	ctx := WithClientUserAgent(WithClientIP(context.Background(), "127.0.0.1"), "mcp-delete-card-test")
 	result, err := deleteCardTool().call(
-		WithClientIP(context.Background(), "127.0.0.1"),
+		ctx,
 		deleteCardTestPrincipal([]string{"app-authorized"}),
 		toolCallRequest(`{"card_id":"card-delete","confirm":true,"reason":"retire unused inventory"}`),
 	)
@@ -50,6 +51,14 @@ func TestDeleteCardHandlerDeletesScopedCardAndAuditRecordAfterConfirmation(t *te
 	require.Zero(t, cardCount)
 	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("card_id = ?", "card-delete").Count(&auditCount).Error)
 	require.Zero(t, auditCount)
+
+	var operationLog models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ? AND target_id = ?", "card", "delete", "card-delete").First(&operationLog).Error)
+	require.Equal(t, "owner-a", operationLog.UserID)
+	require.Equal(t, "app-authorized", operationLog.AppID)
+	require.Equal(t, "127.0.0.1", operationLog.IP)
+	require.Equal(t, "mcp-delete-card-test", operationLog.UserAgent)
+	require.Contains(t, operationLog.Detail, "retire unused inventory")
 }
 
 func TestDeleteCardHandlerRejectsUnauthorizedAppAndUsedCard(t *testing.T) {

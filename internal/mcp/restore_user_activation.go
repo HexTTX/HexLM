@@ -104,7 +104,7 @@ func restoreUserActivationHandler(_ context.Context, invocation ToolInvocation, 
 		Module:   "license_user",
 		Action:   "unfreeze",
 		TargetID: user.UserID,
-		Detail:   "解冻授权用户: " + user.Username,
+		Detail:   "解冻授权用户: " + user.Username + "，原因：" + arguments.Reason,
 		Success:  true,
 	}); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("MCP 恢复授权用户领域审计记录失败", zap.String("user_id", user.UserID), zap.Error(err))

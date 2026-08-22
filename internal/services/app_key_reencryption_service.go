@@ -19,6 +19,7 @@ type AppKeyReencryptionRequest struct {
 	DryRun    bool
 	Confirm   bool
 	UserID    string
+	Reason    string
 	IP        string
 	UserAgent string
 }
@@ -66,14 +67,15 @@ type appKeyPlainField struct {
 }
 
 type appKeyReencryptLogDetail struct {
-	DryRun            bool `json:"dry_run"`
-	TotalApps         int  `json:"total_apps"`
-	CheckedApps       int  `json:"checked_apps"`
-	ReencryptedApps   int  `json:"reencrypted_apps"`
-	SkippedApps       int  `json:"skipped_apps"`
-	CheckedFields     int  `json:"checked_fields"`
-	ReencryptedFields int  `json:"reencrypted_fields"`
-	FailedFields      int  `json:"failed_fields"`
+	Reason            string `json:"reason"`
+	DryRun            bool   `json:"dry_run"`
+	TotalApps         int    `json:"total_apps"`
+	CheckedApps       int    `json:"checked_apps"`
+	ReencryptedApps   int    `json:"reencrypted_apps"`
+	SkippedApps       int    `json:"skipped_apps"`
+	CheckedFields     int    `json:"checked_fields"`
+	ReencryptedFields int    `json:"reencrypted_fields"`
+	FailedFields      int    `json:"failed_fields"`
 }
 
 // ReencryptAppKeys dry-run 校验或重新封装 apps 表中的应用密文字段。
@@ -158,6 +160,7 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 
 func (s *SecurityCenterService) CreateAppKeyReencryptionLog(input AppKeyReencryptionRequest, result AppKeyReencryptionResult) error {
 	detail, err := json.Marshal(appKeyReencryptLogDetail{
+		Reason:            input.Reason,
 		DryRun:            result.DryRun,
 		TotalApps:         result.TotalApps,
 		CheckedApps:       result.CheckedApps,

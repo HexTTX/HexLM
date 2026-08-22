@@ -24,6 +24,11 @@ type deleteCardResult struct {
 	CardID  string `json:"card_id"`
 }
 
+type deleteCardArguments struct {
+	CardID string
+	Reason string
+}
+
 func deleteCardTool() ToolDefinition {
 	return ToolDefinition{
 		Name:        "delete_card",
@@ -47,7 +52,7 @@ func deleteCardTool() ToolDefinition {
 }
 
 func deleteCardHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	cardID, err := parseDeleteCardArguments(request)
+	arguments, err := parseDeleteCardArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
@@ -55,7 +60,7 @@ func deleteCardHandler(ctx context.Context, invocation ToolInvocation, request *
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	card, err := mcpAgentPortalCardService().GetCard(agent.AgentID, "", cardID)
+	card, err := mcpAgentPortalCardService().GetCard(agent.AgentID, "", arguments.CardID)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPortalCardNotFound) || errors.Is(err, services.ErrAgentPortalCardForbidden) {
 			return toolErrorResult(ErrToolCardNotFound), nil
@@ -65,50 +70,58 @@ func deleteCardHandler(ctx context.Context, invocation ToolInvocation, request *
 	if _, ok := mcpAgentPortalService().GetAuthorizedApp(agent, card.AppID); !ok {
 		return toolErrorResult(ErrToolCardNotFound), nil
 	}
-	if _, err := mcpAgentPortalCardService().DeleteCard(ctx, agent.AgentID, cardID); err != nil {
+	clientIP, _ := ClientIPFromContext(ctx)
+	userAgent, _ := ClientUserAgentFromContext(ctx)
+	if _, err := mcpAgentPortalCardService().DeleteCardWithAudit(ctx, agent.AgentID, arguments.CardID, services.AgentPortalCardDeleteAudit{
+		UserID:    agent.UserID,
+		Reason:    arguments.Reason,
+		IP:        clientIP,
+		UserAgent: userAgent,
+	}); err != nil {
 		switch {
 		case errors.Is(err, services.ErrAgentPortalCardNotFound), errors.Is(err, services.ErrAgentPortalCardForbidden):
 			return toolErrorResult(ErrToolCardNotFound), nil
 		case errors.Is(err, services.ErrAgentPortalCardImmutable):
 			return toolErrorResult(ErrToolDeleteCardImmutable), nil
 		default:
-			kit.Logger.Error("MCP 删除代理卡密失败", zap.String("agent_id", agent.AgentID), zap.String("card_id", cardID), zap.Error(err))
+			kit.Logger.Error("MCP 删除代理卡密失败", zap.String("agent_id", agent.AgentID), zap.String("card_id", arguments.CardID), zap.Error(err))
 			return toolErrorResult(ErrToolDeleteCardUnavailable), nil
 		}
 	}
-	payload, err := json.Marshal(deleteCardResult{Deleted: true, CardID: cardID})
+	payload, err := json.Marshal(deleteCardResult{Deleted: true, CardID: arguments.CardID})
 	if err != nil {
 		return toolErrorResult(ErrToolDeleteCardUnavailable), nil
 	}
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
-func parseDeleteCardArguments(request *mcpgo.CallToolRequest) (string, error) {
+func parseDeleteCardArguments(request *mcpgo.CallToolRequest) (deleteCardArguments, error) {
 	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
-		return "", ErrToolDeleteCardInvalidArguments
+		return deleteCardArguments{}, ErrToolDeleteCardInvalidArguments
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(request.Params.Arguments, &raw); err != nil || raw == nil {
-		return "", ErrToolDeleteCardInvalidArguments
+		return deleteCardArguments{}, ErrToolDeleteCardInvalidArguments
 	}
 	for key := range raw {
 		switch key {
 		case "card_id", "confirm", "reason":
 		default:
-			return "", ErrToolDeleteCardInvalidArguments
+			return deleteCardArguments{}, ErrToolDeleteCardInvalidArguments
 		}
 	}
-	var cardID, reason string
+	var arguments deleteCardArguments
 	var confirm bool
 	confirmRaw, confirmOK := raw["confirm"]
-	if !decodeRequiredMCPString(raw, "card_id", &cardID) ||
-		!decodeRequiredMCPString(raw, "reason", &reason) ||
+	if !decodeRequiredMCPString(raw, "card_id", &arguments.CardID) ||
+		!decodeRequiredMCPString(raw, "reason", &arguments.Reason) ||
 		!confirmOK || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &confirm) != nil {
-		return "", ErrToolDeleteCardInvalidArguments
+		return deleteCardArguments{}, ErrToolDeleteCardInvalidArguments
 	}
-	cardID, reason = strings.TrimSpace(cardID), strings.TrimSpace(reason)
-	if cardID == "" || len(cardID) > 36 || !confirm || reason == "" || len(reason) > 255 {
-		return "", ErrToolDeleteCardInvalidArguments
+	arguments.CardID = strings.TrimSpace(arguments.CardID)
+	arguments.Reason = strings.TrimSpace(arguments.Reason)
+	if arguments.CardID == "" || len(arguments.CardID) > 36 || !confirm || arguments.Reason == "" || len(arguments.Reason) > 255 {
+		return deleteCardArguments{}, ErrToolDeleteCardInvalidArguments
 	}
-	return cardID, nil
+	return arguments, nil
 }

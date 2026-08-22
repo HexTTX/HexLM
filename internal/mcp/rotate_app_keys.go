@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
@@ -19,6 +20,7 @@ var (
 
 type rotateAppKeysArguments struct {
 	DryRun bool
+	Reason string
 }
 
 var mcpRotateAppKeys = func(ctx context.Context, input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
@@ -56,10 +58,15 @@ func rotateAppKeysHandler(ctx context.Context, invocation ToolInvocation, reques
 		return toolErrorResult(ErrToolRotateAppKeysUnavailable), nil
 	}
 
+	clientIP, _ := ClientIPFromContext(ctx)
+	userAgent, _ := ClientUserAgentFromContext(ctx)
 	result, err := mcpRotateAppKeys(ctx, services.AppKeyReencryptionRequest{
-		DryRun:  arguments.DryRun,
-		Confirm: true,
-		UserID:  invocation.Principal.UserID,
+		DryRun:    arguments.DryRun,
+		Confirm:   true,
+		UserID:    invocation.Principal.UserID,
+		Reason:    arguments.Reason,
+		IP:        clientIP,
+		UserAgent: userAgent,
 	})
 	if err != nil {
 		if kit.Logger != nil {
@@ -106,7 +113,16 @@ func parseRotateAppKeysArguments(request *mcpgo.CallToolRequest) (rotateAppKeysA
 			return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
 		}
 	}
-	if reasonRaw, ok := raw["reason"]; ok && isJSONNull(reasonRaw) {
+	var confirm bool
+	confirmRaw, ok := raw["confirm"]
+	if !ok || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &confirm) != nil || !confirm {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+	}
+	if !decodeRequiredMCPString(raw, "reason", &arguments.Reason) {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
+	}
+	arguments.Reason = strings.TrimSpace(arguments.Reason)
+	if arguments.Reason == "" || len([]rune(arguments.Reason)) > 500 {
 		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
 	}
 	return arguments, nil

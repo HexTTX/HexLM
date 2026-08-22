@@ -65,6 +65,7 @@ func TestRestoreUserActivationDelegatesOwnershipAndAudits(t *testing.T) {
 	require.Equal(t, "app-1", audit.AppID)
 	require.Equal(t, "license_user", audit.Module)
 	require.Equal(t, "unfreeze", audit.Action)
+	require.Contains(t, audit.Detail, "restore after review")
 }
 
 func TestRestoreUserActivationRejectsScopeAndStateConflicts(t *testing.T) {

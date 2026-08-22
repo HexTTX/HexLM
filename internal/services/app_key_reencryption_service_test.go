@@ -131,6 +131,7 @@ func TestSecurityCenterServiceReencryptAppKeysExecuteSuccessAndAudits(t *testing
 	result, err := NewSecurityCenterService(db).ReencryptAppKeys(AppKeyReencryptionRequest{
 		Confirm:   true,
 		UserID:    "admin-1",
+		Reason:    "replace compromised key material",
 		IP:        "127.0.0.1",
 		UserAgent: "test-agent",
 	})
@@ -154,6 +155,7 @@ func TestSecurityCenterServiceReencryptAppKeysExecuteSuccessAndAudits(t *testing
 	require.Equal(t, "admin-1", log.UserID)
 	require.Equal(t, "app_keys", log.TargetID)
 	require.True(t, log.Success)
+	require.Contains(t, log.Detail, "replace compromised key material")
 	require.NotContains(t, log.Detail, "secret-app-execute")
 	require.NotContains(t, log.Detail, after.SecretKeyEncrypted)
 }

@@ -17,7 +17,7 @@ func setupAgentPortalCardServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}))
+	require.NoError(t, db.AutoMigrate(&models.Card{}, &models.AgentAuditRecord{}, &models.OperationLog{}))
 	return db
 }
 
@@ -130,6 +130,40 @@ func TestAgentPortalCardServiceDeleteCardRemovesAuditRecord(t *testing.T) {
 	var auditCount int64
 	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("card_id = ?", "card-delete").Count(&auditCount).Error)
 	require.Equal(t, int64(0), auditCount)
+}
+
+func TestAgentPortalCardServiceDeleteCardWithAuditRollsBackWhenAuditWriteFails(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	require.NoError(t, db.Create(&models.Card{CardID: "card-rollback", AppID: "app-1", AgentID: "agent-1", Code: "CARD-ROLLBACK", Type: "month", Status: models.CardStatusUnused}).Error)
+	require.NoError(t, db.Create(&models.AgentAuditRecord{
+		RecordID: "audit-rollback",
+		CardID:   "card-rollback",
+		CardCode: "CARD-ROLLBACK",
+		AppID:    "app-1",
+		AgentID:  "agent-1",
+		UserID:   "owner-1",
+		Status:   models.AuditRecordStatusUnused,
+	}).Error)
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail-card-delete-operation-log", func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.OperationLog{}).TableName() {
+			tx.AddError(errors.New("operation log unavailable"))
+		}
+	}))
+
+	_, err := service.DeleteCardWithAudit(context.Background(), "agent-1", "card-rollback", AgentPortalCardDeleteAudit{
+		UserID: "owner-1",
+		Reason: "test rollback",
+	})
+	require.ErrorContains(t, err, "operation log unavailable")
+
+	var cardCount, auditCount, operationLogCount int64
+	require.NoError(t, db.Model(&models.Card{}).Where("card_id = ?", "card-rollback").Count(&cardCount).Error)
+	require.Equal(t, int64(1), cardCount)
+	require.NoError(t, db.Model(&models.AgentAuditRecord{}).Where("card_id = ?", "card-rollback").Count(&auditCount).Error)
+	require.Equal(t, int64(1), auditCount)
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", "card-rollback").Count(&operationLogCount).Error)
+	require.Zero(t, operationLogCount)
 }
 
 func TestAgentPortalCardServiceUpdateCardStatus(t *testing.T) {

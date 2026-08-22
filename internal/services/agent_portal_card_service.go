@@ -3,9 +3,12 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"hexlm/database/models"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -19,6 +22,14 @@ var (
 // AgentPortalCardService 管理代理门户卡密写操作。
 type AgentPortalCardService struct {
 	db *gorm.DB
+}
+
+// AgentPortalCardDeleteAudit is the operation metadata recorded when an agent deletes a card.
+type AgentPortalCardDeleteAudit struct {
+	UserID    string
+	Reason    string
+	IP        string
+	UserAgent string
 }
 
 // NewAgentPortalCardService 创建代理门户卡密服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
@@ -37,6 +48,15 @@ func (s *AgentPortalCardService) CreateCards(cards []models.Card) error {
 
 // DeleteCard 删除代理卡密及关联审计记录。
 func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID string) (*models.Card, error) {
+	return s.deleteCard(ctx, agentID, cardID, nil)
+}
+
+// DeleteCardWithAudit deletes an agent card and its legacy audit records together with an operation log.
+func (s *AgentPortalCardService) DeleteCardWithAudit(ctx context.Context, agentID, cardID string, audit AgentPortalCardDeleteAudit) (*models.Card, error) {
+	return s.deleteCard(ctx, agentID, cardID, &audit)
+}
+
+func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID string, audit *AgentPortalCardDeleteAudit) (*models.Card, error) {
 	db := s.db.WithContext(ctx)
 	card, err := s.getOwnedCard(db, agentID, cardID, "")
 	if err != nil {
@@ -52,6 +72,23 @@ func (s *AgentPortalCardService) DeleteCard(ctx context.Context, agentID, cardID
 		}
 		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
 			return err
+		}
+		if audit != nil {
+			if err := tx.Create(&models.OperationLog{
+				LogID:     uuid.New().String(),
+				CreatedAt: time.Now(),
+				AppID:     card.AppID,
+				UserID:    audit.UserID,
+				Module:    "card",
+				Action:    "delete",
+				TargetID:  card.CardID,
+				Detail:    fmt.Sprintf("删除代理商卡密，原因：%s", audit.Reason),
+				IP:        audit.IP,
+				UserAgent: audit.UserAgent,
+				Success:   true,
+			}).Error; err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
