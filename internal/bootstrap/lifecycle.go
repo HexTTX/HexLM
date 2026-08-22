@@ -81,10 +81,11 @@ func (r *AppLifecycleRegistry) Register(lifecycle AppLifecycle) {
 	}
 	r.lifecycles = append(r.lifecycles, lifecycle)
 	r.names[lifecycle.Name()] = struct{}{}
-	if r.started {
+	started := r.started
+	r.mu.Unlock()
+	if started {
 		lifecycle.Start()
 	}
-	r.mu.Unlock()
 }
 
 func (r *AppLifecycleRegistry) Start() {
@@ -97,10 +98,11 @@ func (r *AppLifecycleRegistry) Start() {
 		return
 	}
 	r.started = true
-	for _, lifecycle := range r.lifecycles {
+	lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
+	r.mu.Unlock()
+	for _, lifecycle := range lifecycles {
 		lifecycle.Start()
 	}
-	r.mu.Unlock()
 }
 
 func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
@@ -115,6 +117,7 @@ func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
 	}
 	r.stopped = true
 	lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
+	r.mu.Unlock()
 	for _, lifecycle := range lifecycles {
 		if contextAware, ok := lifecycle.(contextAwareStopper); ok {
 			contextAware.stopWithContext(ctx)
@@ -122,7 +125,6 @@ func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
 		}
 		lifecycle.Stop()
 	}
-	r.mu.Unlock()
 	return r.waitAll(ctx, lifecycles)
 }
 

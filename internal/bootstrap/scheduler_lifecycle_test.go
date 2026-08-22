@@ -131,7 +131,7 @@ func TestAppSchedulerLifecycleInventoryIncludesEveryDatabaseAndNetworkTask(t *te
 	}, appSchedulerLifecycleNames())
 }
 
-func TestAppLifecycleRegistrySerializesStartAndStop(t *testing.T) {
+func TestAppLifecycleRegistryDoesNotHoldRegistryLockDuringCallbacks(t *testing.T) {
 	registry := NewAppLifecycleRegistry()
 	lifecycle := &blockingStartLifecycle{
 		name:         "blocking",
@@ -156,9 +156,14 @@ func TestAppLifecycleRegistrySerializesStartAndStop(t *testing.T) {
 	go func() {
 		shutdownDone <- registry.StopAndWait(context.Background())
 	}()
+	select {
+	case <-lifecycle.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("registry stop callback was blocked by start callback")
+	}
 	require.Never(t, func() bool {
 		select {
-		case <-lifecycle.stopped:
+		case <-startDone:
 			return true
 		default:
 			return false
@@ -172,6 +177,27 @@ func TestAppLifecycleRegistrySerializesStartAndStop(t *testing.T) {
 		t.Fatal("registry start did not return")
 	}
 	require.NoError(t, <-shutdownDone)
+}
+
+func TestAppLifecycleRegistryAllowsCallbackReentrancy(t *testing.T) {
+	registry := NewAppLifecycleRegistry()
+	started := make(chan struct{})
+	child := &countingLifecycle{name: "child"}
+	parent := &functionLifecycle{
+		name: "parent",
+		start: func() {
+			registry.Register(child)
+			close(started)
+		},
+	}
+	registry.Register(parent)
+	registry.Start()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("reentrant lifecycle callback did not complete")
+	}
+	require.Equal(t, int32(1), child.starts.Load())
 }
 
 func TestAppLifecycleRegistryDeduplicatesLifecycleNames(t *testing.T) {
