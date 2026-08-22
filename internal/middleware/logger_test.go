@@ -72,6 +72,30 @@ func TestErrorLoggerMiddlewareIncludesRequestCorrelationFields(t *testing.T) {
 	require.Empty(t, observedString(entry, "token"))
 }
 
+func TestLoggerMiddlewareDoesNotDuplicateErrorLoggerFailures(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := withObservedLogger(t, zapcore.DebugLevel)
+	withLoggingLevel(t, "debug")
+
+	router := gin.New()
+	router.Use(RequestIDMiddleware(), LoggerMiddleware(), ErrorLoggerMiddleware())
+	router.GET("/fail", func(c *gin.Context) {
+		c.String(http.StatusBadRequest, "bad")
+	})
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/fail", nil))
+
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	count := 0
+	for _, entry := range logs.All() {
+		if entry.Message == "http request" || entry.Message == "http error response" {
+			count++
+		}
+	}
+	require.Equal(t, 1, count)
+}
+
 func TestSlowRequestMiddlewareIncludesRequestCorrelationFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logs := withObservedLogger(t, zapcore.WarnLevel)

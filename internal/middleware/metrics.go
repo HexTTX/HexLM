@@ -17,15 +17,12 @@ func RequestMetrics() gin.HandlerFunc {
 		monitor.IncrementActiveRequests()
 		monitor.RecordRequest()
 		startTime := time.Now()
+		defer func() {
+			monitor.DecrementActiveRequests()
+			monitor.RecordResponseTime(time.Since(startTime).Milliseconds())
+		}()
 
 		// 处理请求
 		c.Next()
-
-		// 记录请求结束
-		monitor.DecrementActiveRequests()
-
-		// 记录响应时间
-		elapsed := time.Since(startTime).Milliseconds()
-		monitor.RecordResponseTime(elapsed)
 	}
 }

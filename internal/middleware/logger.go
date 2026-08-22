@@ -9,11 +9,17 @@ import (
 	"go.uber.org/zap"
 )
 
+const errorResponseLoggedKey = "middleware.error_response_logged"
+
 // LoggerMiddleware 日志中间件
 func LoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		startTime := time.Now()
 		c.Next()
+
+		if logged, exists := c.Get(errorResponseLoggedKey); exists && logged == true {
+			return
+		}
 
 		duration := time.Since(startTime)
 		statusCode := c.Writer.Status()
@@ -50,6 +56,7 @@ func ErrorLoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
 		if c.Writer.Status() >= 400 {
+			c.Set(errorResponseLoggedKey, true)
 			requestID := GetRequestID(c)
 			kit.Logger.Warn("http error response",
 				zap.String("request_id", requestID),
