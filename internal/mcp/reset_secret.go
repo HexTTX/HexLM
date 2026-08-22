@@ -24,8 +24,8 @@ type resetSecretArguments struct {
 	Reason string
 }
 
-var mcpResetAppSecret = func(request services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
-	return services.DefaultProvider().AdminApp().ResetAppSecret(request)
+var mcpResetAppSecret = func(ctx context.Context, request services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	return services.DefaultProvider().AdminApp().WithContext(ctx).ResetAppSecret(request)
 }
 
 func resetSecretTool() ToolDefinition {
@@ -51,12 +51,15 @@ func resetSecretTool() ToolDefinition {
 	}
 }
 
-func resetSecretHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func resetSecretHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseResetSecretArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	result, err := mcpResetAppSecret(services.ResetAppSecretRequest{
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolResetSecretUnavailable), nil
+	}
+	result, err := mcpResetAppSecret(ctx, services.ResetAppSecretRequest{
 		AppID:  arguments.AppID,
 		UserID: invocation.Principal.UserID,
 		Type:   arguments.Type,

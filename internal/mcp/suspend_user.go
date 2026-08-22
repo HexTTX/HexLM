@@ -33,16 +33,16 @@ type suspendUserResult struct {
 	Status    string `json:"status"`
 }
 
-var mcpSuspendUserLookup = func(userID string) (*models.LicenseUser, error) {
-	return services.DefaultProvider().LicenseUserManagement().GetLicenseUser(userID)
+var mcpSuspendUserLookup = func(ctx context.Context, userID string) (*models.LicenseUser, error) {
+	return services.DefaultProvider().LicenseUserManagement().WithContext(ctx).GetLicenseUser(userID)
 }
 
-var mcpSuspendUser = func(user *models.LicenseUser) error {
-	return services.DefaultProvider().LicenseUserManagement().SuspendLicenseUser(user)
+var mcpSuspendUser = func(ctx context.Context, user *models.LicenseUser) error {
+	return services.DefaultProvider().LicenseUserManagement().WithContext(ctx).SuspendLicenseUser(user)
 }
 
-var mcpSuspendUserAudit = func(log *models.OperationLog) error {
-	return services.DefaultProvider().LogManagement().CreateOperationLog(log)
+var mcpSuspendUserAudit = func(ctx context.Context, log *models.OperationLog) error {
+	return services.DefaultProvider().LogManagement().WithContext(ctx).CreateOperationLog(log)
 }
 
 func suspendUserTool() ToolDefinition {
@@ -67,19 +67,22 @@ func suspendUserTool() ToolDefinition {
 	}
 }
 
-func suspendUserHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func suspendUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseSuspendUserArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	user, err := mcpSuspendUserLookup(arguments.UserID)
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolSuspendUserUnavailable), nil
+	}
+	user, err := mcpSuspendUserLookup(ctx, arguments.UserID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
 		return toolErrorResult(ErrToolSuspendUserUnavailable), nil
 	}
-	if err := mcpSuspendUser(user); err != nil {
+	if err := mcpSuspendUser(ctx, user); err != nil {
 		if errors.Is(err, services.ErrLicenseUserManagementNotSuspendable) {
 			return toolErrorResult(ErrToolSuspendUserConflict), nil
 		}
@@ -88,7 +91,10 @@ func suspendUserHandler(_ context.Context, invocation ToolInvocation, request *m
 		}
 		return toolErrorResult(ErrToolSuspendUserUnavailable), nil
 	}
-	if err := mcpSuspendUserAudit(&models.OperationLog{
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolSuspendUserUnavailable), nil
+	}
+	if err := mcpSuspendUserAudit(ctx, &models.OperationLog{
 		AppID:    user.AppID,
 		UserID:   invocation.Principal.UserID,
 		Module:   "license_user",

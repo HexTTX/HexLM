@@ -21,8 +21,8 @@ type rotateAppKeysArguments struct {
 	DryRun bool
 }
 
-var mcpRotateAppKeys = func(input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
-	return services.DefaultProvider().SecurityCenter().ReencryptAppKeys(input)
+var mcpRotateAppKeys = func(ctx context.Context, input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	return services.DefaultProvider().SecurityCenter().WithContext(ctx).ReencryptAppKeys(input)
 }
 
 func rotateAppKeysTool() ToolDefinition {
@@ -47,13 +47,16 @@ func rotateAppKeysTool() ToolDefinition {
 	}
 }
 
-func rotateAppKeysHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func rotateAppKeysHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseRotateAppKeysArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolRotateAppKeysUnavailable), nil
+	}
 
-	result, err := mcpRotateAppKeys(services.AppKeyReencryptionRequest{
+	result, err := mcpRotateAppKeys(ctx, services.AppKeyReencryptionRequest{
 		DryRun:  arguments.DryRun,
 		Confirm: true,
 		UserID:  invocation.Principal.UserID,

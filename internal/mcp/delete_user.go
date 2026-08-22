@@ -37,16 +37,19 @@ func deleteUserTool() ToolDefinition {
 	}
 }
 
-func deleteUserHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func deleteUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	userID, err := parseDeleteUserArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(errors.New("MCP delete_user is temporarily unavailable")), nil
 	}
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	if err := mcpAgentPortalUserService().DeleteUser(agent.AgentID, userID); err != nil {
+	if err := mcpAgentPortalUserService().WithContext(ctx).DeleteUser(agent.AgentID, userID); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}

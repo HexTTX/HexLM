@@ -14,7 +14,7 @@ import (
 
 func TestSuspendUserRequiresConfirmationBeforeLookup(t *testing.T) {
 	original := mcpSuspendUserLookup
-	mcpSuspendUserLookup = func(string) (*models.LicenseUser, error) {
+	mcpSuspendUserLookup = func(context.Context, string) (*models.LicenseUser, error) {
 		t.Fatal("suspend_user must reject missing confirmation before lookup")
 		return nil, nil
 	}
@@ -36,18 +36,18 @@ func TestSuspendUserDelegatesGloballyAndAudits(t *testing.T) {
 		mcpSuspendUserAudit = originalAudit
 	})
 	user := &models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "active-user", Status: models.UserStatusActive}
-	mcpSuspendUserLookup = func(userID string) (*models.LicenseUser, error) {
+	mcpSuspendUserLookup = func(_ context.Context, userID string) (*models.LicenseUser, error) {
 		require.Equal(t, "user-1", userID)
 		return user, nil
 	}
 	called := false
-	mcpSuspendUser = func(got *models.LicenseUser) error {
+	mcpSuspendUser = func(_ context.Context, got *models.LicenseUser) error {
 		called = true
 		require.Same(t, user, got)
 		return nil
 	}
 	var audit *models.OperationLog
-	mcpSuspendUserAudit = func(log *models.OperationLog) error {
+	mcpSuspendUserAudit = func(_ context.Context, log *models.OperationLog) error {
 		audit = log
 		return nil
 	}
@@ -69,20 +69,22 @@ func TestSuspendUserMapsConflictsAndFailures(t *testing.T) {
 		mcpSuspendUserLookup = originalLookup
 		mcpSuspendUser = originalSuspend
 	})
-	mcpSuspendUserLookup = func(string) (*models.LicenseUser, error) { return nil, gorm.ErrRecordNotFound }
+	mcpSuspendUserLookup = func(context.Context, string) (*models.LicenseUser, error) { return nil, gorm.ErrRecordNotFound }
 	result, err := suspendUserTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"user_id":"missing","confirm":true,"reason":"security review"}`))
 	require.NoError(t, err)
 	require.Equal(t, ErrToolUserNotFound.Error(), toolErrorText(t, result))
 
-	mcpSuspendUserLookup = func(string) (*models.LicenseUser, error) {
+	mcpSuspendUserLookup = func(context.Context, string) (*models.LicenseUser, error) {
 		return &models.LicenseUser{UserID: "user-1", AppID: "app-1", Username: "frozen", Status: models.UserStatusFrozen}, nil
 	}
-	mcpSuspendUser = func(*models.LicenseUser) error { return services.ErrLicenseUserManagementNotSuspendable }
+	mcpSuspendUser = func(context.Context, *models.LicenseUser) error {
+		return services.ErrLicenseUserManagementNotSuspendable
+	}
 	result, err = suspendUserTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"user_id":"user-1","confirm":true,"reason":"security review"}`))
 	require.NoError(t, err)
 	require.Equal(t, ErrToolSuspendUserConflict.Error(), toolErrorText(t, result))
 
-	mcpSuspendUser = func(*models.LicenseUser) error { return errors.New("database unavailable") }
+	mcpSuspendUser = func(context.Context, *models.LicenseUser) error { return errors.New("database unavailable") }
 	result, err = suspendUserTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"user_id":"user-1","confirm":true,"reason":"security review"}`))
 	require.NoError(t, err)
 	require.Equal(t, ErrToolSuspendUserUnavailable.Error(), toolErrorText(t, result))

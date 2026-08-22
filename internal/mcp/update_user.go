@@ -45,26 +45,32 @@ func updateUserTool() ToolDefinition {
 	}
 }
 
-func updateUserHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func updateUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	userID, updates, err := parseUpdateUserArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolUpdateUserUnavailable), nil
 	}
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	user, err := mcpAgentPortalUserService().GetUser(agent.AgentID, userID)
+	portalUsers := mcpAgentPortalUserService().WithContext(ctx)
+	user, err := portalUsers.GetUser(agent.AgentID, userID)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
 		return toolErrorResult(ErrToolUpdateUserUnavailable), nil
 	}
-	if _, ok := mcpAgentPortalService().GetAuthorizedApp(agent, user.AppID); !ok {
+	if _, ok, err := mcpAgentPortalService().WithContext(ctx).GetAuthorizedAppWithError(agent, user.AppID); err != nil {
+		return toolErrorResult(ErrToolUpdateUserUnavailable), nil
+	} else if !ok {
 		return toolErrorResult(ErrToolUserNotFound), nil
 	}
-	updated, err := mcpAgentPortalUserService().UpdateUser(agent.AgentID, userID, updates)
+	updated, err := portalUsers.UpdateUser(agent.AgentID, userID, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil

@@ -42,23 +42,26 @@ func unbindDeviceTool() ToolDefinition {
 	}
 }
 
-func unbindDeviceHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func unbindDeviceHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	userID, err := parseUnbindDeviceArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolUnbindDeviceUnavailable), nil
 	}
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	user, err := mcpAgentPortalUserService().GetUser(agent.AgentID, userID)
+	user, err := mcpAgentPortalUserService().WithContext(ctx).GetUser(agent.AgentID, userID)
 	if err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
 		return toolErrorResult(ErrToolUnbindDeviceUnavailable), nil
 	}
-	if err := mcpClientAuthService().UnbindDeviceInternal(services.DeviceUnbindInput{User: user, UnbindType: "admin"}); err != nil {
+	if err := mcpClientAuthService().WithContext(ctx).UnbindDeviceInternal(services.DeviceUnbindInput{User: user, UnbindType: "admin"}); err != nil {
 		kit.Logger.Error("MCP 解绑代理授权用户设备失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", userID), zap.Error(err))
 		return toolErrorResult(ErrToolUnbindDeviceUnavailable), nil
 	}

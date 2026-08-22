@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -35,6 +36,16 @@ type SecurityCenterService struct {
 func NewSecurityCenterService(db ...*gorm.DB) *SecurityCenterService {
 	selectedDB := selectServiceDB(db...)
 	return &SecurityCenterService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *SecurityCenterService) WithContext(ctx context.Context) *SecurityCenterService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // SaveConfig 保存单个安全中心配置。

@@ -35,16 +35,16 @@ type mcpCancelOrderResult struct {
 	CancelledAt string `json:"cancelled_at"`
 }
 
-var mcpCancelOrderLookup = func(orderID string) (*models.Order, error) {
-	return services.DefaultProvider().Order().GetOrderByID(orderID)
+var mcpCancelOrderLookup = func(ctx context.Context, orderID string) (*models.Order, error) {
+	return services.DefaultProvider().Order().WithContext(ctx).GetOrderByID(orderID)
 }
 
-var mcpCancelOrderOwnsApp = func(userID, appID string) bool {
-	return services.DefaultProvider().AppOwnership().OwnsApp(userID, appID)
+var mcpCancelOrderOwnsApp = func(ctx context.Context, userID, appID string) (bool, error) {
+	return services.DefaultProvider().AppOwnership().WithContext(ctx).OwnsAppWithError(userID, appID)
 }
 
-var mcpCancelOrder = func(orderID, reason string) error {
-	return services.NewOrderTimeoutService().CancelOrder(orderID, reason)
+var mcpCancelOrder = func(ctx context.Context, orderID, reason string) error {
+	return services.NewOrderTimeoutService().WithContext(ctx).CancelOrder(orderID, reason)
 }
 
 func cancelOrderTool() ToolDefinition {
@@ -69,24 +69,27 @@ func cancelOrderTool() ToolDefinition {
 	}
 }
 
-func cancelOrderHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func cancelOrderHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseCancelOrderArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	order, err := lookupCancelOrder(arguments.OrderID)
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolCancelOrderUnavailable), nil
+	}
+	order, err := lookupCancelOrder(ctx, arguments.OrderID)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	if err := validateCancelOrder(invocation, order); err != nil {
+	if err := validateCancelOrder(ctx, invocation, order); err != nil {
 		return toolErrorResult(err), nil
 	}
 
-	if err := mcpCancelOrder(arguments.OrderID, arguments.Reason); err != nil {
+	if err := mcpCancelOrder(ctx, arguments.OrderID, arguments.Reason); err != nil {
 		return toolErrorResult(mapCancelOrderError(arguments.OrderID, err)), nil
 	}
 
-	updated, err := reloadCancelOrder(arguments.OrderID)
+	updated, err := reloadCancelOrder(ctx, arguments.OrderID)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
@@ -100,8 +103,8 @@ func cancelOrderHandler(_ context.Context, invocation ToolInvocation, request *m
 	return result, nil
 }
 
-func lookupCancelOrder(orderID string) (*models.Order, error) {
-	order, err := mcpCancelOrderLookup(orderID)
+func lookupCancelOrder(ctx context.Context, orderID string) (*models.Order, error) {
+	order, err := mcpCancelOrderLookup(ctx, orderID)
 	if err == nil {
 		return order, nil
 	}
@@ -114,8 +117,15 @@ func lookupCancelOrder(orderID string) (*models.Order, error) {
 	return nil, ErrToolCancelOrderUnavailable
 }
 
-func validateCancelOrder(invocation ToolInvocation, order *models.Order) error {
-	if !mcpCancelOrderOwnsApp(invocation.Principal.UserID, order.AppID) {
+func validateCancelOrder(ctx context.Context, invocation ToolInvocation, order *models.Order) error {
+	owned, err := mcpCancelOrderOwnsApp(ctx, invocation.Principal.UserID, order.AppID)
+	if err != nil {
+		if kit.Logger != nil {
+			kit.Logger.Error("MCP 校验取消订单应用归属失败", zap.String("order_id", order.OrderID), zap.String("app_id", order.AppID), zap.Error(err))
+		}
+		return ErrToolCancelOrderUnavailable
+	}
+	if !owned {
 		return ErrToolAppNotAuthorized
 	}
 	if order.Status != models.OrderStatusPending {
@@ -134,8 +144,8 @@ func mapCancelOrderError(orderID string, err error) error {
 	return ErrToolCancelOrderUnavailable
 }
 
-func reloadCancelOrder(orderID string) (*models.Order, error) {
-	updated, err := mcpCancelOrderLookup(orderID)
+func reloadCancelOrder(ctx context.Context, orderID string) (*models.Order, error) {
+	updated, err := mcpCancelOrderLookup(ctx, orderID)
 	if err == nil {
 		return updated, nil
 	}

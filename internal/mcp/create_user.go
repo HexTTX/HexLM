@@ -60,10 +60,13 @@ func createUserTool() ToolDefinition {
 	}
 }
 
-func createUserHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func createUserHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseCreateUserArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolCreateUserUnavailable), nil
 	}
 
 	user := models.LicenseUser{
@@ -80,10 +83,13 @@ func createUserHandler(_ context.Context, invocation ToolInvocation, request *mc
 		if hashErr != nil {
 			return toolErrorResult(ErrToolCreateUserUnavailable), nil
 		}
+		if err := ctx.Err(); err != nil {
+			return toolErrorResult(ErrToolCreateUserUnavailable), nil
+		}
 		user.PasswordHash = string(hash)
 	}
 
-	created, err := createUserForInvocation(invocation, &user)
+	created, err := createUserForInvocation(ctx, invocation, &user)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrToolAppNotAuthorized), errors.Is(err, ErrToolCreateUserConflict):
@@ -104,33 +110,36 @@ func createUserHandler(_ context.Context, invocation ToolInvocation, request *mc
 	}, nil
 }
 
-func createUserForInvocation(invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
+func createUserForInvocation(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
 	if invocation.Principal.Role == models.UserRoleAgent {
-		return createAgentUser(invocation, user)
+		return createAgentUser(ctx, invocation, user)
 	}
-	return createAdminUser(invocation, user)
+	return createAdminUser(ctx, invocation, user)
 }
 
-func createAgentUser(invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
+func createAgentUser(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return nil, err
 	}
-	app, ok := mcpAgentPortalService().GetAuthorizedApp(agent, user.AppID)
+	app, ok, err := mcpAgentPortalService().WithContext(ctx).GetAuthorizedAppWithError(agent, user.AppID)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, ErrToolAppNotAuthorized
 	}
 	user.AgentID = agent.AgentID
 	user.UnbindQuota = app.DefaultUnbindQuota
-	created, err := mcpAgentPortalUserService().CreateUser(*user)
+	created, err := mcpAgentPortalUserService().WithContext(ctx).CreateUser(*user)
 	if errors.Is(err, services.ErrAgentPortalUserConflict) {
 		return nil, ErrToolCreateUserConflict
 	}
 	return created, err
 }
 
-func createAdminUser(invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
-	service := mcpLicenseUserManagementService()
+func createAdminUser(ctx context.Context, invocation ToolInvocation, user *models.LicenseUser) (*models.LicenseUser, error) {
+	service := mcpLicenseUserManagementService().WithContext(ctx)
 	appIDs, err := service.ListOwnerAppIDs(invocation.Principal.UserID)
 	if err != nil {
 		return nil, err

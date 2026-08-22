@@ -43,6 +43,16 @@ func NewOrderTimeoutService(db ...*gorm.DB) *OrderTimeoutService {
 	return &OrderTimeoutService{db: selectServiceDB(db...)}
 }
 
+// WithContext returns an immutable request-scoped service instance.
+func (s *OrderTimeoutService) WithContext(ctx context.Context) *OrderTimeoutService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
+}
+
 // StartOrderTimeoutScheduler 启动订单超时调度器
 func StartOrderTimeoutScheduler() {
 	scheduler := &OrderTimeoutScheduler{

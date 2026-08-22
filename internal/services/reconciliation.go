@@ -105,6 +105,18 @@ func NewReconciliationService(db ...*gorm.DB) *ReconciliationService {
 	return &ReconciliationService{db: selectServiceDB(db...)}
 }
 
+// WithContext returns a request-scoped service without changing the shared scheduler instance.
+func (s *ReconciliationService) WithContext(ctx context.Context) *ReconciliationService {
+	if ctx == nil {
+		return s
+	}
+	return &ReconciliationService{
+		db:               s.db.WithContext(ctx),
+		providerResolver: s.providerResolver,
+		now:              s.now,
+	}
+}
+
 func (s *ReconciliationService) nowUTC() time.Time {
 	if s != nil && s.now != nil {
 		return s.now().UTC()

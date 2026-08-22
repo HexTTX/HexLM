@@ -67,17 +67,20 @@ func batchCreateUsersTool() ToolDefinition {
 	}
 }
 
-func batchCreateUsersHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func batchCreateUsersHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseBatchCreateUsersArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolBatchCreateUsersUnavailable), nil
+	}
 
 	var created []models.LicenseUser
 	if invocation.Principal.Role == models.UserRoleAgent {
-		created, err = batchCreateAgentUsers(invocation, arguments.Users)
+		created, err = batchCreateAgentUsers(ctx, invocation, arguments.Users)
 	} else {
-		created, err = batchCreateAdminUsers(invocation, arguments.Users)
+		created, err = batchCreateAdminUsers(ctx, invocation, arguments.Users)
 	}
 	if err != nil {
 		switch {
@@ -99,8 +102,8 @@ func batchCreateUsersHandler(_ context.Context, invocation ToolInvocation, reque
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
 }
 
-func batchCreateAdminUsers(invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
-	management := mcpLicenseUserManagementService()
+func batchCreateAdminUsers(ctx context.Context, invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
+	management := mcpLicenseUserManagementService().WithContext(ctx)
 	appIDs, err := management.ListOwnerAppIDs(invocation.Principal.UserID)
 	if err != nil {
 		return nil, err
@@ -110,40 +113,46 @@ func batchCreateAdminUsers(invocation ToolInvocation, arguments []createUserArgu
 			return nil, ErrToolAppNotAuthorized
 		}
 	}
-	users, err := buildMCPCreateUsers(arguments)
+	users, err := buildMCPCreateUsers(ctx, arguments)
 	if err != nil {
 		return nil, err
 	}
 	return management.CreateLicenseUsers(users)
 }
 
-func batchCreateAgentUsers(invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
+func batchCreateAgentUsers(ctx context.Context, invocation ToolInvocation, arguments []createUserArguments) ([]models.LicenseUser, error) {
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return nil, err
 	}
-	portal := mcpAgentPortalService()
+	portal := mcpAgentPortalService().WithContext(ctx)
 	appUnbindQuotas := make(map[string]int)
 	for _, argument := range arguments {
 		if _, ok := appUnbindQuotas[argument.AppID]; ok {
 			continue
 		}
-		app, ok := portal.GetAuthorizedApp(agent, argument.AppID)
+		app, ok, err := portal.GetAuthorizedAppWithError(agent, argument.AppID)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
 			return nil, ErrToolAppNotAuthorized
 		}
 		appUnbindQuotas[argument.AppID] = app.DefaultUnbindQuota
 	}
-	users, err := buildMCPCreateUsers(arguments)
+	users, err := buildMCPCreateUsers(ctx, arguments)
 	if err != nil {
 		return nil, err
 	}
-	return mcpAgentPortalUserService().CreateUsersBatch(agent.AgentID, appUnbindQuotas, users)
+	return mcpAgentPortalUserService().WithContext(ctx).CreateUsersBatch(agent.AgentID, appUnbindQuotas, users)
 }
 
-func buildMCPCreateUsers(arguments []createUserArguments) ([]models.LicenseUser, error) {
+func buildMCPCreateUsers(ctx context.Context, arguments []createUserArguments) ([]models.LicenseUser, error) {
 	users := make([]models.LicenseUser, len(arguments))
 	for i, argument := range arguments {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		users[i] = models.LicenseUser{
 			AppID:         argument.AppID,
 			Username:      argument.Username,
@@ -159,6 +168,9 @@ func buildMCPCreateUsers(arguments []createUserArguments) ([]models.LicenseUser,
 		hash, err := bcrypt.GenerateFromPassword([]byte(argument.Password), bcrypt.DefaultCost)
 		if err != nil {
 			return nil, ErrToolBatchCreateUsersUnavailable
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		users[i].PasswordHash = string(hash)
 	}

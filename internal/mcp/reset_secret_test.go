@@ -13,7 +13,7 @@ import (
 
 func TestResetSecretHandlerRequiresConfirmationBeforeService(t *testing.T) {
 	original := mcpResetAppSecret
-	mcpResetAppSecret = func(services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	mcpResetAppSecret = func(context.Context, services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
 		t.Fatal("reset_secret must reject missing confirmation before invoking the service")
 		return nil, nil
 	}
@@ -29,7 +29,7 @@ func TestResetSecretHandlerDelegatesAndDoesNotExposeSecret(t *testing.T) {
 	original := mcpResetAppSecret
 	t.Cleanup(func() { mcpResetAppSecret = original })
 	var got services.ResetAppSecretRequest
-	mcpResetAppSecret = func(request services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	mcpResetAppSecret = func(_ context.Context, request services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
 		got = request
 		return &services.ResetAppSecretResult{AppID: "app-1", Type: "lightweight", SecretKey: "super-secret"}, nil
 	}
@@ -45,21 +45,21 @@ func TestResetSecretHandlerDelegatesAndDoesNotExposeSecret(t *testing.T) {
 func TestResetSecretHandlerReturnsPublicKeyAndMapsErrors(t *testing.T) {
 	original := mcpResetAppSecret
 	t.Cleanup(func() { mcpResetAppSecret = original })
-	mcpResetAppSecret = func(services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	mcpResetAppSecret = func(context.Context, services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
 		return &services.ResetAppSecretResult{AppID: "app-1", Type: "x25519", X25519PublicKey: "public-key"}, nil
 	}
 	result, err := resetSecretTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"app_id":"app-1","type":"x25519","confirm":true,"reason":"rotate"}`))
 	require.NoError(t, err)
 	require.JSONEq(t, `{"app_id":"app-1","type":"x25519","rotated":true,"x25519_public_key":"public-key"}`, toolErrorText(t, result))
 
-	mcpResetAppSecret = func(services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	mcpResetAppSecret = func(context.Context, services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	result, err = resetSecretTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"app_id":"missing","type":"x25519","confirm":true,"reason":"rotate"}`))
 	require.NoError(t, err)
 	require.Equal(t, ErrToolResetSecretNotFound.Error(), toolErrorText(t, result))
 
-	mcpResetAppSecret = func(services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
+	mcpResetAppSecret = func(context.Context, services.ResetAppSecretRequest) (*services.ResetAppSecretResult, error) {
 		return nil, errors.New("database unavailable")
 	}
 	result, err = resetSecretTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"app_id":"app-1","type":"x25519","confirm":true,"reason":"rotate"}`))

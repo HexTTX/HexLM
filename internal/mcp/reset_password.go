@@ -41,10 +41,13 @@ func resetPasswordTool() ToolDefinition {
 	}
 }
 
-func resetPasswordHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func resetPasswordHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	userID, password, err := parseResetPasswordArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolResetPasswordUnavailable), nil
 	}
 	agent, err := agentFromInvocation(invocation)
 	if err != nil {
@@ -54,7 +57,10 @@ func resetPasswordHandler(_ context.Context, invocation ToolInvocation, request 
 	if err != nil {
 		return toolErrorResult(ErrToolResetPasswordUnavailable), nil
 	}
-	if err := mcpAgentPortalUserService().UpdatePasswordHash(agent.AgentID, userID, string(passwordHash)); err != nil {
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolResetPasswordUnavailable), nil
+	}
+	if err := mcpAgentPortalUserService().WithContext(ctx).UpdatePasswordHash(agent.AgentID, userID, string(passwordHash)); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}

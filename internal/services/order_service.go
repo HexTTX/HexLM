@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,6 +24,16 @@ type OrderService struct {
 func NewOrderService(db ...*gorm.DB) *OrderService {
 	selectedDB := selectServiceDB(db...)
 	return &OrderService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *OrderService) WithContext(ctx context.Context) *OrderService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // AdminOrderListParams 管理后台订单列表筛选条件。

@@ -23,8 +23,8 @@ type reconcilePaymentArguments struct {
 	OrderNo string
 }
 
-var mcpReconcilePayment = func(userID, orderNo string) (*services.ReconciliationResult, error) {
-	return services.DefaultProvider().Reconciliation().ReconcileSingleOrderForOwner(userID, orderNo)
+var mcpReconcilePayment = func(ctx context.Context, userID, orderNo string) (*services.ReconciliationResult, error) {
+	return services.DefaultProvider().Reconciliation().WithContext(ctx).ReconcileSingleOrderForOwner(userID, orderNo)
 }
 
 func reconcilePaymentTool() ToolDefinition {
@@ -49,13 +49,16 @@ func reconcilePaymentTool() ToolDefinition {
 	}
 }
 
-func reconcilePaymentHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func reconcilePaymentHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseReconcilePaymentArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolReconcilePaymentUnavailable), nil
+	}
 
-	result, err := mcpReconcilePayment(invocation.Principal.UserID, arguments.OrderNo)
+	result, err := mcpReconcilePayment(ctx, invocation.Principal.UserID, arguments.OrderNo)
 	if err != nil {
 		if errors.Is(err, services.ErrReconciliationOrderNotFound) {
 			return toolErrorResult(ErrToolOrderNotFound), nil

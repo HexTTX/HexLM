@@ -1,6 +1,8 @@
 package services
 
 import (
+	"context"
+
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -16,18 +18,34 @@ func NewAppOwnershipService(db ...*gorm.DB) *AppOwnershipService {
 	return &AppOwnershipService{db: selectServiceDB(db...)}
 }
 
+// WithContext returns an immutable request-scoped service instance.
+func (s *AppOwnershipService) WithContext(ctx context.Context) *AppOwnershipService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
+}
+
 // OwnsApp 检查用户是否拥有指定应用。查询失败时按无权限处理。
 func (s *AppOwnershipService) OwnsApp(userID, appID string) bool {
+	owned, _ := s.OwnsAppWithError(userID, appID)
+	return owned
+}
+
+// OwnsAppWithError keeps database failures distinct from an ownership miss.
+func (s *AppOwnershipService) OwnsAppWithError(userID, appID string) (bool, error) {
 	if userID == "" || appID == "" {
-		return false
+		return false, nil
 	}
 
 	var count int64
 	if err := s.db.Model(&models.App{}).
 		Where("app_id = ? AND user_id = ?", appID, userID).
 		Count(&count).Error; err != nil {
-		return false
+		return false, err
 	}
 
-	return count > 0
+	return count > 0, nil
 }

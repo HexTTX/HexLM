@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"strings"
@@ -78,6 +79,16 @@ type LicenseUserManagementService struct {
 func NewLicenseUserManagementService(db ...*gorm.DB) *LicenseUserManagementService {
 	selectedDB := selectServiceDB(db...)
 	return &LicenseUserManagementService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *LicenseUserManagementService) WithContext(ctx context.Context) *LicenseUserManagementService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListOwnerAppIDs 查询管理员名下应用 ID。

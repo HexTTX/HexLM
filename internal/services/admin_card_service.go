@@ -1,6 +1,8 @@
 package services
 
 import (
+	"context"
+
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -71,6 +73,16 @@ type AdminCardService struct {
 func NewAdminCardService(db ...*gorm.DB) *AdminCardService {
 	selectedDB := selectServiceDB(db...)
 	return &AdminCardService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AdminCardService) WithContext(ctx context.Context) *AdminCardService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListOwnerAppIDs 查询管理员名下应用 ID。

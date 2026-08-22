@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -47,6 +48,16 @@ type AgentPortalUserService struct {
 func NewAgentPortalUserService(db ...*gorm.DB) *AgentPortalUserService {
 	selectedDB := selectServiceDB(db...)
 	return &AgentPortalUserService{db: selectedDB}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AgentPortalUserService) WithContext(ctx context.Context) *AgentPortalUserService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // ListUsers 获取代理终端用户列表。

@@ -16,7 +16,7 @@ func TestReconcilePaymentHandlerUsesAuthenticatedOwnerAndReturnsResult(t *testin
 	original := mcpReconcilePayment
 	t.Cleanup(func() { mcpReconcilePayment = original })
 	var gotUserID, gotOrderNo string
-	mcpReconcilePayment = func(userID, orderNo string) (*services.ReconciliationResult, error) {
+	mcpReconcilePayment = func(_ context.Context, userID, orderNo string) (*services.ReconciliationResult, error) {
 		gotUserID = userID
 		gotOrderNo = orderNo
 		return &services.ReconciliationResult{OrderNo: orderNo, LocalStatus: models.OrderStatusPending, Action: "synced", Message: "已完成对账"}, nil
@@ -43,7 +43,7 @@ func TestReconcilePaymentHandlerUsesAuthenticatedOwnerAndReturnsResult(t *testin
 func TestReconcilePaymentHandlerHidesOrdersOutsideOwnerScope(t *testing.T) {
 	original := mcpReconcilePayment
 	t.Cleanup(func() { mcpReconcilePayment = original })
-	mcpReconcilePayment = func(string, string) (*services.ReconciliationResult, error) {
+	mcpReconcilePayment = func(context.Context, string, string) (*services.ReconciliationResult, error) {
 		return nil, errors.Join(services.ErrReconciliationOrderNotFound, errors.New("ORD-OUTSIDE"))
 	}
 	discardMCPToolCallAudit(t)

@@ -56,20 +56,26 @@ func createSupplyOrderHandler(ctx context.Context, invocation ToolInvocation, re
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolCreateSupplyOrderUnavailable), nil
+	}
 	scopedAgent, err := agentFromInvocation(invocation)
 	if err != nil {
 		return toolErrorResult(ErrToolAgentScopeRequired), nil
 	}
-	if _, ok := mcpAgentPortalService().GetAuthorizedApp(scopedAgent, arguments.AppID); !ok {
+	if _, ok, err := mcpAgentPortalService().WithContext(ctx).GetAuthorizedAppWithError(scopedAgent, arguments.AppID); err != nil {
+		kit.Logger.Error("MCP 校验供货应用授权失败", zap.String("agent_id", scopedAgent.AgentID), zap.String("app_id", arguments.AppID), zap.Error(err))
+		return toolErrorResult(ErrToolCreateSupplyOrderUnavailable), nil
+	} else if !ok {
 		return toolErrorResult(ErrToolAppNotAuthorized), nil
 	}
 
-	agent, err := mcpAdminSupplyOrderService().FindAgentForUser(scopedAgent.AgentID, scopedAgent.UserID)
+	agent, err := mcpAdminSupplyOrderService().WithContext(ctx).FindAgentForUser(scopedAgent.AgentID, scopedAgent.UserID)
 	if err != nil {
 		kit.Logger.Error("MCP 获取供货代理信息失败", zap.String("agent_id", scopedAgent.AgentID), zap.Error(err))
 		return toolErrorResult(ErrToolCreateSupplyOrderUnavailable), nil
 	}
-	order, err := mcpAgentPortalOrderService().CreateSupplyOrder(agent, services.AgentPortalCreateSupplyOrderRequest{
+	order, err := mcpAgentPortalOrderService().WithContext(ctx).CreateSupplyOrder(agent, services.AgentPortalCreateSupplyOrderRequest{
 		AppID:     arguments.AppID,
 		ProductID: arguments.ProductID,
 		Quantity:  arguments.Quantity,

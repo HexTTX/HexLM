@@ -246,7 +246,14 @@ func getAgentUser(invocation ToolInvocation, userID string) (*models.LicenseUser
 }
 
 func getAdminUser(invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
-	management := mcpLicenseUserManagementService()
+	return getAdminUserWithManagement(mcpLicenseUserManagementService(), invocation, userID)
+}
+
+func getAdminUserWithContext(ctx context.Context, invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
+	return getAdminUserWithManagement(mcpLicenseUserManagementService().WithContext(ctx), invocation, userID)
+}
+
+func getAdminUserWithManagement(management *services.LicenseUserManagementService, invocation ToolInvocation, userID string) (*models.LicenseUser, error) {
 	user, err := management.GetLicenseUser(userID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -261,12 +268,16 @@ func getAdminUser(invocation ToolInvocation, userID string) (*models.LicenseUser
 	if !containsAppID(appIDs, user.AppID) {
 		return nil, ErrToolUserNotFound
 	}
-	return applyMCPUserEffectiveStatus(user)
+	return applyMCPUserEffectiveStatusWithManagement(management, user)
 }
 
 func applyMCPUserEffectiveStatus(user *models.LicenseUser) (*models.LicenseUser, error) {
+	return applyMCPUserEffectiveStatusWithManagement(mcpLicenseUserManagementService(), user)
+}
+
+func applyMCPUserEffectiveStatusWithManagement(management *services.LicenseUserManagementService, user *models.LicenseUser) (*models.LicenseUser, error) {
 	items := []models.LicenseUser{*user}
-	if err := mcpLicenseUserManagementService().ApplyEffectiveStatuses(items); err != nil {
+	if err := management.ApplyEffectiveStatuses(items); err != nil {
 		return nil, err
 	}
 	return &items[0], nil

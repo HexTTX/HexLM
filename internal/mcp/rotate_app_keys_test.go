@@ -22,7 +22,7 @@ func rotateAppKeysAdminPrincipal(userID string) Principal {
 
 func TestRotateAppKeysHandlerRequiresConfirmationBeforeService(t *testing.T) {
 	originalRotate := mcpRotateAppKeys
-	mcpRotateAppKeys = func(services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	mcpRotateAppKeys = func(context.Context, services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
 		t.Fatal("rotate_app_keys must reject missing confirmation before invoking the service")
 		return nil, nil
 	}
@@ -38,7 +38,7 @@ func TestRotateAppKeysHandlerDelegatesAndReturnsSafeResult(t *testing.T) {
 	originalRotate := mcpRotateAppKeys
 	t.Cleanup(func() { mcpRotateAppKeys = originalRotate })
 	var got services.AppKeyReencryptionRequest
-	mcpRotateAppKeys = func(input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	mcpRotateAppKeys = func(_ context.Context, input services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
 		got = input
 		return &services.AppKeyReencryptionResult{DryRun: true, TotalApps: 2, CheckedApps: 2, TotalFields: 4, CheckedFields: 4}, nil
 	}
@@ -54,7 +54,7 @@ func TestRotateAppKeysHandlerDelegatesAndReturnsSafeResult(t *testing.T) {
 func TestRotateAppKeysHandlerMarksPartialFailureWithoutExposingSecrets(t *testing.T) {
 	originalRotate := mcpRotateAppKeys
 	t.Cleanup(func() { mcpRotateAppKeys = originalRotate })
-	mcpRotateAppKeys = func(services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	mcpRotateAppKeys = func(context.Context, services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
 		return &services.AppKeyReencryptionResult{
 			DryRun: true, FailedFields: 1,
 			Failures: []services.AppKeyReencryptionFailure{{AppID: "app-1", Name: "Demo", Field: "secret_key_encrypted", Error: "ciphertext authentication failed"}},
@@ -72,7 +72,7 @@ func TestRotateAppKeysHandlerMarksPartialFailureWithoutExposingSecrets(t *testin
 func TestRotateAppKeysHandlerMapsUnavailableAndRejectsInvalidArguments(t *testing.T) {
 	originalRotate := mcpRotateAppKeys
 	t.Cleanup(func() { mcpRotateAppKeys = originalRotate })
-	mcpRotateAppKeys = func(services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
+	mcpRotateAppKeys = func(context.Context, services.AppKeyReencryptionRequest) (*services.AppKeyReencryptionResult, error) {
 		return nil, errors.New("database unavailable")
 	}
 	result, err := rotateAppKeysTool().call(context.Background(), rotateAppKeysAdminPrincipal("owner-a"), toolCallRequest(`{"confirm":true,"reason":"execute"}`))

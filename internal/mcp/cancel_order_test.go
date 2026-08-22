@@ -23,7 +23,7 @@ func mcpAdminOperationsPrincipal(userID string) Principal {
 
 func TestCancelOrderHandlerRequiresConfirmationBeforeLookup(t *testing.T) {
 	originalLookup := mcpCancelOrderLookup
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		t.Fatal("cancel_order must reject missing confirmation before loading the order")
 		return nil, nil
 	}
@@ -47,7 +47,7 @@ func TestCancelOrderHandlerVerifiesOwnershipAndReturnsCancelledOrder(t *testing.
 
 	cancelledAt := time.Date(2026, time.August, 21, 9, 30, 0, 0, time.UTC)
 	lookupCalls := 0
-	mcpCancelOrderLookup = func(orderID string) (*models.Order, error) {
+	mcpCancelOrderLookup = func(_ context.Context, orderID string) (*models.Order, error) {
 		require.Equal(t, "order-1", orderID)
 		lookupCalls++
 		if lookupCalls == 1 {
@@ -55,13 +55,13 @@ func TestCancelOrderHandlerVerifiesOwnershipAndReturnsCancelledOrder(t *testing.
 		}
 		return &models.Order{OrderID: orderID, OrderNo: "ORD-1", AppID: "app-owned", Status: models.OrderStatusCancelled, CancelledAt: &cancelledAt}, nil
 	}
-	mcpCancelOrderOwnsApp = func(userID, appID string) bool {
+	mcpCancelOrderOwnsApp = func(_ context.Context, userID, appID string) (bool, error) {
 		require.Equal(t, "owner-a", userID)
 		require.Equal(t, "app-owned", appID)
-		return true
+		return true, nil
 	}
 	var gotOrderID, gotReason string
-	mcpCancelOrder = func(orderID, reason string) error {
+	mcpCancelOrder = func(_ context.Context, orderID, reason string) error {
 		gotOrderID, gotReason = orderID, reason
 		return nil
 	}
@@ -84,11 +84,11 @@ func TestCancelOrderHandlerRejectsUnauthorizedAndStateConflicts(t *testing.T) {
 		mcpCancelOrderOwnsApp = originalOwnsApp
 		mcpCancelOrder = originalCancel
 	})
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		return &models.Order{OrderID: "order-1", AppID: "app-other", Status: models.OrderStatusPending}, nil
 	}
-	mcpCancelOrderOwnsApp = func(string, string) bool { return false }
-	mcpCancelOrder = func(string, string) error {
+	mcpCancelOrderOwnsApp = func(context.Context, string, string) (bool, error) { return false, nil }
+	mcpCancelOrder = func(context.Context, string, string) error {
 		t.Fatal("cancel_order must not cancel an unauthorized order")
 		return nil
 	}
@@ -98,8 +98,8 @@ func TestCancelOrderHandlerRejectsUnauthorizedAndStateConflicts(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
 
-	mcpCancelOrderOwnsApp = func(string, string) bool { return true }
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderOwnsApp = func(context.Context, string, string) (bool, error) { return true, nil }
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		return &models.Order{OrderID: "order-1", AppID: "app-owned", Status: models.OrderStatusPaid}, nil
 	}
 	result, err = cancelOrderTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
@@ -117,11 +117,11 @@ func TestCancelOrderHandlerMapsManagedShopAndConcurrentStateConflicts(t *testing
 		mcpCancelOrderOwnsApp = originalOwnsApp
 		mcpCancelOrder = originalCancel
 	})
-	mcpCancelOrderOwnsApp = func(string, string) bool { return true }
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderOwnsApp = func(context.Context, string, string) (bool, error) { return true, nil }
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		return &models.Order{OrderID: "order-1", AppID: "app-owned", Status: models.OrderStatusPending}, nil
 	}
-	mcpCancelOrder = func(string, string) error { return services.ErrShopOrderStateManaged }
+	mcpCancelOrder = func(context.Context, string, string) error { return services.ErrShopOrderStateManaged }
 
 	result, err := cancelOrderTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
@@ -129,14 +129,14 @@ func TestCancelOrderHandlerMapsManagedShopAndConcurrentStateConflicts(t *testing
 	require.Equal(t, ErrToolCancelOrderConflict.Error(), toolErrorText(t, result))
 
 	lookupCalls := 0
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		lookupCalls++
 		if lookupCalls == 1 {
 			return &models.Order{OrderID: "order-1", AppID: "app-owned", Status: models.OrderStatusPending}, nil
 		}
 		return &models.Order{OrderID: "order-1", AppID: "app-owned", Status: models.OrderStatusPaid}, nil
 	}
-	mcpCancelOrder = func(string, string) error { return nil }
+	mcpCancelOrder = func(context.Context, string, string) error { return nil }
 	result, err = cancelOrderTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -152,11 +152,11 @@ func TestCancelOrderHandlerMapsUnexpectedFailureAndRejectsInvalidArguments(t *te
 		mcpCancelOrderOwnsApp = originalOwnsApp
 		mcpCancelOrder = originalCancel
 	})
-	mcpCancelOrderLookup = func(string) (*models.Order, error) {
+	mcpCancelOrderLookup = func(context.Context, string) (*models.Order, error) {
 		return &models.Order{OrderID: "order-1", AppID: "app-owned", Status: models.OrderStatusPending}, nil
 	}
-	mcpCancelOrderOwnsApp = func(string, string) bool { return true }
-	mcpCancelOrder = func(string, string) error { return errors.New("database unavailable") }
+	mcpCancelOrderOwnsApp = func(context.Context, string, string) (bool, error) { return true, nil }
+	mcpCancelOrder = func(context.Context, string, string) error { return errors.New("database unavailable") }
 
 	result, err := cancelOrderTool().call(context.Background(), mcpAdminOperationsPrincipal("owner-a"), toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)

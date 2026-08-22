@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -124,6 +125,16 @@ func NewAdminAppService(db ...*gorm.DB) *AdminAppService {
 		db:                 selectedDB,
 		fileCleanupService: NewAppFileCleanupService(selectedDB),
 	}
+}
+
+// WithContext returns an immutable request-scoped service instance.
+func (s *AdminAppService) WithContext(ctx context.Context) *AdminAppService {
+	if ctx == nil {
+		return s
+	}
+	scoped := *s
+	scoped.db = s.db.WithContext(ctx)
+	return &scoped
 }
 
 // CreateApp 创建应用。

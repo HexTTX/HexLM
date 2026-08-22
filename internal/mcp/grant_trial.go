@@ -50,12 +50,15 @@ func grantTrialTool() ToolDefinition {
 	}
 }
 
-func grantTrialHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func grantTrialHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseGrantTrialArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
-	user, err := getAdminUser(invocation, arguments.UserID)
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolGrantTrialUnavailable), nil
+	}
+	user, err := getAdminUserWithContext(ctx, invocation, arguments.UserID)
 	if err != nil {
 		if errors.Is(err, ErrToolUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
@@ -63,7 +66,7 @@ func grantTrialHandler(_ context.Context, invocation ToolInvocation, request *mc
 		kit.Logger.Error("MCP 获取试用授权用户失败", zap.String("user_id", arguments.UserID), zap.Error(err))
 		return toolErrorResult(ErrToolGrantTrialUnavailable), nil
 	}
-	updated, err := mcpLicenseUserManagementService().GrantTrial(user, arguments.TimeValue, arguments.PointsValue, invocation.Principal.UserID, arguments.Reason)
+	updated, err := mcpLicenseUserManagementService().WithContext(ctx).GrantTrial(user, arguments.TimeValue, arguments.PointsValue, invocation.Principal.UserID, arguments.Reason)
 	if err != nil {
 		if errors.Is(err, services.ErrLicenseUserManagementTrialValues) {
 			return toolErrorResult(ErrToolGrantTrialInvalidArguments), nil

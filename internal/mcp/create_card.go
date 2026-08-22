@@ -64,13 +64,16 @@ func createCardTool() ToolDefinition {
 	}
 }
 
-func createCardHandler(_ context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+func createCardHandler(ctx context.Context, invocation ToolInvocation, request *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	arguments, err := parseCreateCardArguments(request)
 	if err != nil {
 		return toolErrorResult(err), nil
 	}
+	if err := ctx.Err(); err != nil {
+		return toolErrorResult(ErrToolCreateCardUnavailable), nil
+	}
 
-	service := mcpAdminCardService()
+	service := mcpAdminCardService().WithContext(ctx)
 	appIDs, err := service.ListOwnerAppIDs(invocation.Principal.UserID)
 	if err != nil {
 		kit.Logger.Error("MCP 查询单卡应用归属失败", zap.String("app_id", arguments.AppID), zap.Error(err))
