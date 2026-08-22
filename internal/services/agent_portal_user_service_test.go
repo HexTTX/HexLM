@@ -80,6 +80,26 @@ func TestAgentPortalUserServiceCreateUser(t *testing.T) {
 	require.ErrorIs(t, err, ErrAgentPortalUserConflict)
 }
 
+func TestAgentPortalUserServiceCreateUserMapsConcurrentDuplicate(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+
+	callbackName := "test:agent_user_create_duplicate"
+	inserted := false
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
+		user, ok := tx.Statement.Dest.(*models.LicenseUser)
+		if inserted || !ok || user.Username != "race-user" {
+			return
+		}
+		inserted = true
+		require.NoError(t, tx.Session(&gorm.Session{SkipHooks: true}).Create(&models.LicenseUser{AppID: user.AppID, Username: user.Username, Status: models.UserStatusActive}).Error)
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Create().Remove(callbackName)) })
+
+	_, err := service.CreateUser(models.LicenseUser{AppID: "app-1", AgentID: "agent-1", Username: "race-user"})
+	require.ErrorIs(t, err, ErrAgentPortalUserConflict)
+}
+
 func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)

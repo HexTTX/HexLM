@@ -1562,12 +1562,33 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 
 	if err := s.db.Create(&user).Error; err != nil {
 		if isRegisterDuplicateError(err) {
-			return nil, ErrRegisterUsernameExists
+			return nil, s.registerDuplicateIdentityError(input)
 		}
 		return nil, err
 	}
 
 	return &RegisterLicenseUserResult{User: &user}, nil
+}
+
+func (s *ClientAuthService) registerDuplicateIdentityError(input RegisterLicenseUserInput) error {
+	var count int64
+	if err := s.db.Model(&models.LicenseUser{}).
+		Where("app_id = ? AND username = ?", input.App.AppID, input.Username).Count(&count).Error; err == nil && count > 0 {
+		return ErrRegisterUsernameExists
+	}
+	if input.Email != "" {
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND email = ?", input.App.AppID, input.Email).Count(&count).Error; err == nil && count > 0 {
+			return ErrRegisterEmailExists
+		}
+	}
+	if input.Phone != "" {
+		if err := s.db.Model(&models.LicenseUser{}).
+			Where("app_id = ? AND phone = ?", input.App.AppID, input.Phone).Count(&count).Error; err == nil && count > 0 {
+			return ErrRegisterPhoneExists
+		}
+	}
+	return ErrRegisterUsernameExists
 }
 
 func isRegisterDuplicateError(err error) bool {

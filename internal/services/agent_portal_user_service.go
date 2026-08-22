@@ -104,6 +104,9 @@ func (s *AgentPortalUserService) CreateUser(user models.LicenseUser) (*models.Li
 	}
 
 	if err := s.db.Create(&user).Error; err != nil {
+		if isLicenseUserManagementDuplicateError(err) {
+			return nil, ErrAgentPortalUserConflict
+		}
 		return nil, err
 	}
 	return &user, nil
