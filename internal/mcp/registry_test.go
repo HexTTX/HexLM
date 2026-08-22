@@ -83,6 +83,21 @@ func TestAvailableToolsAreScopedByRoleAndPermission(t *testing.T) {
 	}
 }
 
+func TestAvailableToolsDeepCopiesSchemas(t *testing.T) {
+	principal := Principal{Role: models.UserRoleAgent, PermissionLevel: models.MCPTokenPermissionReadOnly, AgentID: "agent-a"}
+	first := toolNames(principal)["list_products"]
+	properties := first.InputSchema["properties"].(map[string]any)
+	properties["app_id"].(map[string]any)["maxLength"] = 1
+	properties["injected"] = map[string]any{"type": "string"}
+	first.InputSchema["additionalProperties"] = true
+
+	second := toolNames(principal)["list_products"]
+	secondProperties := second.InputSchema["properties"].(map[string]any)
+	require.Equal(t, 36, secondProperties["app_id"].(map[string]any)["maxLength"])
+	require.NotContains(t, secondProperties, "injected")
+	require.Equal(t, false, second.InputSchema["additionalProperties"])
+}
+
 func TestToolRegistryDefinitionsHaveRequiredSecurityMetadata(t *testing.T) {
 	for _, definition := range toolRegistry {
 		require.NotEmpty(t, definition.Name)

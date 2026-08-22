@@ -82,6 +82,7 @@ func AvailableTools(principal Principal) []ToolDefinition {
 	available := make([]ToolDefinition, 0, len(toolRegistry))
 	for _, definition := range toolRegistry {
 		if definition.allows(principal) {
+			definition.InputSchema = cloneToolSchema(definition.InputSchema)
 			available = append(available, definition)
 		}
 	}
@@ -708,4 +709,33 @@ func confirmationObjectSchema() map[string]any {
 		"reason":  map[string]any{"type": "string", "minLength": 1},
 	}
 	return schema
+}
+
+func cloneToolSchema(schema map[string]any) map[string]any {
+	cloned, ok := cloneToolSchemaValue(schema).(map[string]any)
+	if !ok {
+		return nil
+	}
+	return cloned
+}
+
+func cloneToolSchemaValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		cloned := make(map[string]any, len(typed))
+		for key, nested := range typed {
+			cloned[key] = cloneToolSchemaValue(nested)
+		}
+		return cloned
+	case []any:
+		cloned := make([]any, len(typed))
+		for index, nested := range typed {
+			cloned[index] = cloneToolSchemaValue(nested)
+		}
+		return cloned
+	case []string:
+		return append([]string(nil), typed...)
+	default:
+		return value
+	}
 }
