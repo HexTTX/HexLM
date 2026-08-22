@@ -240,7 +240,7 @@ func resolveIPDisplayMetadata(ip string, svc *IPRegionService) IPDisplayMetadata
 	if parsedIP == nil {
 		return IPDisplayMetadata{Location: "未知地区"}
 	}
-	if parsedIP.IsLoopback() || parsedIP.IsPrivate() || parsedIP.IsLinkLocalUnicast() {
+	if parsedIP.IsLoopback() || parsedIP.IsPrivate() || parsedIP.IsLinkLocalUnicast() || parsedIP.IsUnspecified() || parsedIP.IsMulticast() {
 		return IPDisplayMetadata{Location: "内网地址"}
 	}
 
