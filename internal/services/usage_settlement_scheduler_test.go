@@ -707,6 +707,22 @@ func TestLoadDueUsageSettlementBatchLoadsRelatedAppsAndUsers(t *testing.T) {
 	require.NotContains(t, batch.users, usageSettlementUserKey(timeApp.AppID, otherUser.UserID))
 }
 
+func TestLoadDueUsageSettlementBatchIncludesNullSettlementCursor(t *testing.T) {
+	db := setupUsageSettlementSchedulerTestDB(t)
+	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+	app := models.App{AppID: "app-batch-null-cursor", BillingMode: "time"}
+	user := models.LicenseUser{UserID: "user-batch-null-cursor", AppID: app.AppID, Username: "batch_null_cursor", Status: models.UserStatusActive, BalanceTime: 10}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Exec("INSERT INTO sessions (session_id, app_id, user_id, session_token, last_heartbeat_at, last_settled_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+		"session-batch-null-cursor", app.AppID, user.UserID, "token-batch-null-cursor", now, models.SessionStatusOnline, now, now).Error)
+
+	batch, err := loadDueUsageSettlementBatch(db, now, UsageSettlementBatchSize)
+	require.NoError(t, err)
+	require.Len(t, batch.sessions, 1)
+	require.Equal(t, "session-batch-null-cursor", batch.sessions[0].SessionID)
+}
+
 func TestRunUsageSettlementOnceSkipsAlreadySettledSessions(t *testing.T) {
 	db := setupUsageSettlementSchedulerTestDB(t)
 	now := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)

@@ -308,7 +308,7 @@ func loadDueUsageSettlementBatch(db *gorm.DB, now time.Time, limit int) (*dueUsa
 		Joins("INNER JOIN apps ON apps.app_id = sessions.app_id").
 		Where("sessions.status IN ?", []string{models.SessionStatusOnline, models.SessionStatusOffline}).
 		Where("apps.billing_mode = ?", "time").
-		Where("sessions.last_heartbeat_at > sessions.last_settled_at").
+		Where("sessions.last_settled_at IS NULL OR sessions.last_heartbeat_at > sessions.last_settled_at").
 		Order("sessions.last_heartbeat_at ASC").
 		Limit(limit).
 		Find(&batch.sessions).Error; err != nil {
