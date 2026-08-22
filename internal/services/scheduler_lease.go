@@ -52,6 +52,21 @@ func runAsSchedulerLeaseOwner(db *gorm.DB, taskName string, fn func()) bool {
 }
 
 func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, fn func()) bool {
+	if ttl <= 0 {
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s has invalid ttl %s", taskName, ttl)
+		}
+		return false
+	}
+	if renewInterval <= 0 {
+		renewInterval = ttl / 3
+	}
+	if renewInterval <= 0 {
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s has invalid renewal interval", taskName)
+		}
+		return false
+	}
 	acquired, err := client.Acquire(taskName, ownerID, now(), ttl)
 	if err != nil {
 		if kit.SugaredLogger != nil {
@@ -61,9 +76,6 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 	}
 	if !acquired {
 		return false
-	}
-	if renewInterval <= 0 {
-		renewInterval = ttl / 3
 	}
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})

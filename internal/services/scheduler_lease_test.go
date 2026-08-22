@@ -133,3 +133,21 @@ func TestRunAsSchedulerLeaseOwnerRenewsBeforeReleasing(t *testing.T) {
 		t.Fatal("scheduler lease was not released after work completed")
 	}
 }
+
+func TestRunAsSchedulerLeaseOwnerRejectsNonPositiveTTL(t *testing.T) {
+	client := &recordingSchedulerLeaseClient{
+		renewed:  make(chan struct{}, 1),
+		released: make(chan struct{}),
+	}
+	runs := 0
+
+	require.False(t, runAsSchedulerLeaseOwnerWith(client, "channel_health", "instance-a", 0, 0, time.Now, func() {
+		runs++
+	}))
+	require.Zero(t, runs)
+	select {
+	case <-client.released:
+		t.Fatal("scheduler lease was released despite an invalid TTL")
+	default:
+	}
+}
