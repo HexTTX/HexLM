@@ -68,6 +68,37 @@ func TestClientCloudPushServiceListFiltersTargetsTypeAndPagination(t *testing.T)
 	require.Equal(t, "push-all-old", result.Items[0].ID)
 }
 
+func TestClientCloudPushServiceListRejectsInvalidPagination(t *testing.T) {
+	service := NewClientCloudPushService(setupClientCloudPushServiceTestDB(t))
+	for _, input := range []ClientCloudPushListInput{
+		{Page: 0, PageSize: 1},
+		{Page: 1, PageSize: 0},
+		{Page: 1, PageSize: clientCloudPushMaxPageSize + 1},
+		{Page: clientCloudPushMaxPage + 1, PageSize: 1},
+	} {
+		result, err := service.List(input)
+		require.ErrorIs(t, err, ErrClientCloudPushInvalidPagination)
+		require.Nil(t, result)
+	}
+}
+
+func TestClientCloudPushServiceUsesOneTargetNormalizationForListAndRead(t *testing.T) {
+	db := setupClientCloudPushServiceTestDB(t)
+	service := NewClientCloudPushService(db)
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.CloudPush{
+		ID: "push-spaced-target", AppID: "app-spaced-target", UserID: "admin", TargetType: "user", TargetValue: "other,u ser",
+		Status: models.CloudPushStatusSent, SentAt: &now,
+	}).Error)
+
+	result, err := service.List(ClientCloudPushListInput{AppID: "app-spaced-target", UserID: "user", Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+
+	_, err = service.MarkRead(ClientCloudPushReadInput{AppID: "app-spaced-target", UserID: "u ser", PushID: "push-spaced-target", Now: now})
+	require.NoError(t, err)
+}
+
 func TestClientCloudPushServiceListTreatsDeviceIDPatternCharactersLiterally(t *testing.T) {
 	db := setupClientCloudPushServiceTestDB(t)
 	service := NewClientCloudPushService(db)

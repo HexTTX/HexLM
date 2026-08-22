@@ -13,6 +13,12 @@ import (
 )
 
 var ErrClientCloudPushNotFound = errors.New("client cloud push not found")
+var ErrClientCloudPushInvalidPagination = errors.New("client cloud push pagination is invalid")
+
+const (
+	clientCloudPushMaxPage     = 1_000_000
+	clientCloudPushMaxPageSize = 100
+)
 
 // ClientCloudPushService 管理客户端云推送读取与回执。
 type ClientCloudPushService struct {
@@ -76,6 +82,9 @@ type ClientCloudPushReadResult struct {
 
 // List 获取当前客户端可见的云推送列表。
 func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCloudPushListResult, error) {
+	if input.Page < 1 || input.Page > clientCloudPushMaxPage || input.PageSize < 1 || input.PageSize > clientCloudPushMaxPageSize {
+		return nil, ErrClientCloudPushInvalidPagination
+	}
 	query := s.db.Model(&models.CloudPush{}).
 		Where("cloud_pushes.app_id = ? AND cloud_pushes.status = ?", input.AppID, models.CloudPushStatusSent)
 
@@ -115,7 +124,8 @@ func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCl
 		}
 
 		var receipts []models.CloudPushReceipt
-		if err := s.db.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", input.AppID, input.UserID, pushIDs).
+		receiptDB := s.db.WithContext(query.Statement.Context)
+		if err := receiptDB.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", input.AppID, input.UserID, pushIDs).
 			Find(&receipts).Error; err != nil {
 			return nil, err
 		}
@@ -225,7 +235,7 @@ func buildClientCloudPushTargetCondition(userID string, deviceID string) (string
 }
 
 func buildClientCloudPushCSVMatchClause(targetType string, value string) (string, []interface{}) {
-	value = strings.TrimSpace(value)
+	value = normalizeClientCloudPushTargetToken(value)
 	if value == "" {
 		return "", nil
 	}
@@ -272,17 +282,21 @@ func clientCloudPushTargetsClient(push *models.CloudPush, userID string, deviceI
 }
 
 func clientCloudPushContainsTargetValue(targetValue string, expected string) bool {
-	expected = strings.TrimSpace(expected)
+	expected = normalizeClientCloudPushTargetToken(expected)
 	if expected == "" {
 		return false
 	}
 
 	for _, item := range splitClientCloudPushTargetValue(targetValue) {
-		if item == expected {
+		if normalizeClientCloudPushTargetToken(item) == expected {
 			return true
 		}
 	}
 	return false
+}
+
+func normalizeClientCloudPushTargetToken(value string) string {
+	return strings.ReplaceAll(strings.TrimSpace(value), " ", "")
 }
 
 func splitClientCloudPushTargetValue(value string) []string {
