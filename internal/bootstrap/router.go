@@ -59,7 +59,7 @@ func SetupMiddleware(r *gin.Engine) {
 		corsConfig.AllowCredentials = true
 		corsConfig.ExposeHeaders = []string{"X-CSRF-Token"}
 		r.Use(cors.New(corsConfig))
-		if config.GetLoggingLevel() == "debug" {
+		if config.GetLoggingLevel() == "debug" && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Debugf("[CORS] 已启用，允许源: %v", config.GetCORSOrigins())
 		}
 	}
@@ -67,7 +67,7 @@ func SetupMiddleware(r *gin.Engine) {
 	// CSRF
 	if config.IsCSRFEnabled() {
 		r.Use(middleware.CSRFMiddleware())
-		if config.GetLoggingLevel() == "debug" {
+		if config.GetLoggingLevel() == "debug" && kit.SugaredLogger != nil {
 			kit.SugaredLogger.Debug("[CSRF] 保护已启用")
 		}
 	}
