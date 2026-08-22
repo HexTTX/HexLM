@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -222,15 +223,6 @@ func appConfigForSession(sessionAppID string, providedApp ...*models.App) (*mode
 
 // CreateSession 创建会话
 func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App, c *gin.Context, deviceID, deviceInfo string) (*models.Session, error) {
-	// 并发会话控制
-	if err := s.controlConcurrentSessions(user, app, deviceID); err != nil {
-		kit.Logger.Error("控制并发会话失败",
-			zap.String("user_id", user.UserID),
-			zap.String("app_id", app.AppID),
-			zap.Error(err))
-		return nil, err
-	}
-
 	sessionID, err := kit.GenerateSessionID()
 	if err != nil {
 		return nil, err
@@ -240,21 +232,34 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 		return nil, err
 	}
 
-	// 创建新会话
-	session := &models.Session{
-		SessionID:       sessionID,
-		SessionToken:    sessionToken,
-		UserID:          user.UserID,
-		AppID:           user.AppID,
-		Status:          models.SessionStatusOnline,
-		LastHeartbeatAt: time.Now(),
-		DeviceID:        deviceID,
-		DeviceInfo:      deviceInfo,
-		IP:              c.ClientIP(),
-		UserAgent:       c.Request.UserAgent(),
-	}
+	var session *models.Session
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		var lockedUser models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+			First(&lockedUser).Error; err != nil {
+			return err
+		}
+		if err := s.controlConcurrentSessionsWithDB(tx, &lockedUser, app, deviceID); err != nil {
+			return err
+		}
 
-	if err := s.db.Create(session).Error; err != nil {
+		// Create only after the old-session transitions are part of this transaction.
+		session = &models.Session{
+			SessionID:       sessionID,
+			SessionToken:    sessionToken,
+			UserID:          lockedUser.UserID,
+			AppID:           lockedUser.AppID,
+			Status:          models.SessionStatusOnline,
+			LastHeartbeatAt: time.Now(),
+			DeviceID:        deviceID,
+			DeviceInfo:      deviceInfo,
+			IP:              c.ClientIP(),
+			UserAgent:       c.Request.UserAgent(),
+		}
+		return tx.Create(session).Error
+	})
+	if err != nil {
 		kit.Logger.Error("创建会话失败",
 			zap.String("user_id", user.UserID),
 			zap.String("app_id", app.AppID),
@@ -267,10 +272,14 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 
 // controlConcurrentSessions 控制并发会话
 func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) error {
+	return s.controlConcurrentSessionsWithDB(s.db, user, app, deviceID)
+}
+
+func (s *SessionService) controlConcurrentSessionsWithDB(db *gorm.DB, user *models.LicenseUser, app *models.App, deviceID string) error {
 	onlineCutoff := sessionOnlineCutoff(app.HeartbeatInterval, time.Now())
 	// 1. 如果不允许多开，踢掉该设备的旧会话
 	if !app.AllowMultiInstance && deviceID != "" {
-		if _, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+		if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
 			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff); err != nil {
 			return fmt.Errorf("mark same-device sessions offline: %w", err)
 		}
@@ -279,7 +288,7 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 	// 2. 检查并限制实例数（允许多开时）
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
 		var currentOnlineCount int64
-		if err := s.db.Model(&models.Session{}).
+		if err := db.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
 			Count(&currentOnlineCount).Error; err != nil {
 			return fmt.Errorf("count online sessions: %w", err)
@@ -287,7 +296,7 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 
 		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
 		if sessionsToKick > 0 {
-			if err := s.kickOldestSessions(app.AppID, user.UserID, sessionsToKick, onlineCutoff); err != nil {
+			if err := s.kickOldestSessionsWithDB(db, app.AppID, user.UserID, sessionsToKick, onlineCutoff); err != nil {
 				return fmt.Errorf("kick oldest sessions: %w", err)
 			}
 		}
@@ -296,7 +305,7 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 	// 3. 检查并限制设备数（允许多机时）
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
 		var currentDeviceCount int64
-		if err := s.db.Model(&models.Session{}).
+		if err := db.Model(&models.Session{}).
 			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
 				app.AppID, user.UserID, models.SessionStatusOnline, deviceID, onlineCutoff).
 			Distinct("device_id").
@@ -305,7 +314,7 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 		}
 
 		if int(currentDeviceCount) >= app.MaxDevices {
-			if err := s.kickOldestDevice(app.AppID, user.UserID, deviceID, onlineCutoff); err != nil {
+			if err := s.kickOldestDeviceWithDB(db, app.AppID, user.UserID, deviceID, onlineCutoff); err != nil {
 				return fmt.Errorf("kick oldest device: %w", err)
 			}
 		}
@@ -313,7 +322,7 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 
 	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		if _, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
+		if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
 			app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff); err != nil {
 			return fmt.Errorf("mark other sessions offline: %w", err)
 		}
@@ -324,8 +333,12 @@ func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app
 
 // kickOldestSessions 踢出最旧的会话
 func (s *SessionService) kickOldestSessions(appID, userID string, count int, onlineCutoff time.Time) error {
+	return s.kickOldestSessionsWithDB(s.db, appID, userID, count, onlineCutoff)
+}
+
+func (s *SessionService) kickOldestSessionsWithDB(db *gorm.DB, appID, userID string, count int, onlineCutoff time.Time) error {
 	var oldSessionIDs []string
-	if err := s.db.Model(&models.Session{}).
+	if err := db.Model(&models.Session{}).
 		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", appID, userID, models.SessionStatusOnline, onlineCutoff).
 		Order("last_heartbeat_at ASC").
 		Limit(count).
@@ -334,7 +347,7 @@ func (s *SessionService) kickOldestSessions(appID, userID string, count int, onl
 	}
 
 	if len(oldSessionIDs) > 0 {
-		_, err := s.markSessionsOffline("session_id IN ?", oldSessionIDs)
+		_, err := s.markSessionsOfflineWithDB(db, "session_id IN ?", oldSessionIDs)
 		return err
 	}
 	return nil
@@ -342,8 +355,12 @@ func (s *SessionService) kickOldestSessions(appID, userID string, count int, onl
 
 // kickOldestDevice 踢出最旧设备的会话
 func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string, onlineCutoff time.Time) error {
+	return s.kickOldestDeviceWithDB(s.db, appID, userID, currentDeviceID, onlineCutoff)
+}
+
+func (s *SessionService) kickOldestDeviceWithDB(db *gorm.DB, appID, userID, currentDeviceID string, onlineCutoff time.Time) error {
 	var oldestDeviceID string
-	if err := s.db.Model(&models.Session{}).
+	if err := db.Model(&models.Session{}).
 		Select("device_id").
 		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
 			appID, userID, models.SessionStatusOnline, currentDeviceID, onlineCutoff).
@@ -356,7 +373,7 @@ func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string,
 	}
 
 	if oldestDeviceID != "" {
-		_, err := s.markSessionsOffline("app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+		_, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
 			appID, userID, oldestDeviceID, models.SessionStatusOnline, onlineCutoff)
 		return err
 	}
@@ -448,13 +465,17 @@ func deleteSessionTokenCaches(tokens []string) {
 }
 
 func (s *SessionService) markSessionsOffline(where string, args ...interface{}) (int64, error) {
+	return s.markSessionsOfflineWithDB(s.db, where, args...)
+}
+
+func (s *SessionService) markSessionsOfflineWithDB(db *gorm.DB, where string, args ...interface{}) (int64, error) {
 	var tokens []string
-	if err := s.db.Model(&models.Session{}).
+	if err := db.Model(&models.Session{}).
 		Where(where, args...).
 		Pluck("session_token", &tokens).Error; err != nil {
 		return 0, err
 	}
-	result := s.db.Model(&models.Session{}).
+	result := db.Model(&models.Session{}).
 		Where(where, args...).
 		Update("status", models.SessionStatusOffline)
 	if result.Error != nil {
@@ -549,7 +570,7 @@ func (s *SessionService) GetAdminSessionStats(userID, appID string, now time.Tim
 		return AdminSessionStats{}, err
 	}
 	if err := s.adminSessionModelQuery(appIDs).
-		Where("sessions.status = ? OR sessions.last_heartbeat_at <= ?", models.SessionStatusOffline, timeout).
+		Where("sessions.status = ? OR (sessions.status = ? AND sessions.last_heartbeat_at <= ?)", models.SessionStatusOffline, models.SessionStatusOnline, timeout).
 		Count(&stats.Offline).Error; err != nil {
 		return AdminSessionStats{}, err
 	}

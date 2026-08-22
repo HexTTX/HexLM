@@ -460,6 +460,11 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.Equal(t, models.BalanceLogTypeCompensate, balanceLog.Type)
 	require.Equal(t, 100, balanceLog.BeforeTime)
 	require.Equal(t, 130, balanceLog.AfterTime)
+	err = service.ApproveCompensation(pending, "owner", adminName, now.Add(time.Minute))
+	require.Error(t, err, "已审批补偿不能再次发放")
+	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
+	require.Equal(t, 130, licenseUser.BalanceTime)
+	require.Equal(t, 13, licenseUser.BalancePoints)
 
 	require.NoError(t, service.RejectCompensation(stored, "owner", adminName, now))
 	require.NoError(t, db.Where("record_id = ?", "comp-created").First(stored).Error)

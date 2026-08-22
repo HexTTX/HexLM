@@ -132,6 +132,22 @@ func TestNonceCacheStatsReportsUsageAndCapacity(t *testing.T) {
 	require.InDelta(t, 66.6, stats.UsagePercent, 1.0)
 }
 
+func TestNonceCacheCapacityDoesNotEvictActiveNonce(t *testing.T) {
+	cache := newNonceCache(1)
+	now := time.Now().Unix()
+
+	require.True(t, cache.CheckAndSet("active", now+60))
+	require.False(t, cache.CheckAndSet("new", now+60))
+	require.False(t, cache.CheckAndSet("active", now+60), "容量拒绝不能让有效 nonce 变得可重放")
+
+	cache.mu.RLock()
+	_, activePresent := cache.nonces["active"]
+	_, newPresent := cache.nonces["new"]
+	cache.mu.RUnlock()
+	require.True(t, activePresent)
+	require.False(t, newPresent)
+}
+
 func TestDefaultNonceStoreCapacityGuardrail(t *testing.T) {
 	require.GreaterOrEqual(t, DefaultNonceStoreMaxEntries, 100000)
 }

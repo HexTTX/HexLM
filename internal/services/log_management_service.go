@@ -11,6 +11,7 @@ import (
 	"hexlm/internal/kit"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
@@ -655,7 +656,8 @@ func (s *LogManagementService) CreateCompensationRecord(record *models.Compensat
 func (s *LogManagementService) ApproveCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var licenseUser models.LicenseUser
-		if err := tx.Where("user_id = ? AND app_id = ?", record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id = ?", record.LicenseUserID, record.AppID).First(&licenseUser).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrLogManagementLicenseUserNotFound
 			}
@@ -667,13 +669,19 @@ func (s *LogManagementService) ApproveCompensation(record *models.CompensationRe
 		afterTime := beforeTime + record.TimeValue
 		afterPoints := beforePoints + record.PointsValue
 
-		if err := tx.Model(record).Updates(map[string]interface{}{
-			"status":        models.CompensationStatusApproved,
-			"processed_at":  now,
-			"operator_id":   operatorID,
-			"operator_name": operatorName,
-		}).Error; err != nil {
-			return err
+		update := tx.Model(&models.CompensationRecord{}).
+			Where("record_id = ? AND status = ?", record.RecordID, models.CompensationStatusPending).
+			Updates(map[string]interface{}{
+				"status":        models.CompensationStatusApproved,
+				"processed_at":  now,
+				"operator_id":   operatorID,
+				"operator_name": operatorName,
+			})
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected != 1 {
+			return fmt.Errorf("compensation record is no longer pending")
 		}
 
 		if err := tx.Model(&licenseUser).Updates(map[string]interface{}{

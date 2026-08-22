@@ -6,6 +6,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // BalanceMutationService centralizes low-level balance mutations.
@@ -37,7 +38,8 @@ func (s *BalanceMutationService) DeductPointsInTx(tx *gorm.DB, userID, appID str
 	}
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", userID, appID).First(&lockedUser).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND app_id = ?", userID, appID).First(&lockedUser).Error; err != nil {
 		return nil, err
 	}
 	if lockedUser.IsUnlimitedPoints {

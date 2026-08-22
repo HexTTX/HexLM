@@ -45,6 +45,11 @@ func TestPasswordResetSupportServiceVerifySecurityAnswerAndLogsUse(t *testing.T)
 	require.NoError(t, err)
 	require.False(t, ok)
 
+	emptyService := NewPasswordResetSupportService(setupPasswordResetSupportServiceTestDB(t))
+	ok, err = emptyService.VerifySecurityAnswer("user-without-questions", "app-1", map[int]string{1: "answer"})
+	require.NoError(t, err)
+	require.False(t, ok, "未配置密保问题不能默认验证成功")
+
 	require.NoError(t, service.LogSecurityQuestionUse("user-1", "app-1", models.SecurityQuestionActionVerify, 1, true, "127.0.0.1", "ua"))
 
 	var log models.SecurityQuestionLog
@@ -63,6 +68,7 @@ func TestPasswordResetSupportServiceEmailCodeLogLifecycle(t *testing.T) {
 
 	emailLog, err := service.CreateEmailCodeLog(app, user, "123456", now.Add(10*time.Minute))
 	require.NoError(t, err)
+	require.NotContains(t, emailLog.Content, "123456")
 	require.Equal(t, models.EmailStatusPending, emailLog.Status)
 	require.Equal(t, "password_reset", emailLog.Template)
 
@@ -92,6 +98,7 @@ func TestPasswordResetSupportServiceSMSCodeLogLifecycle(t *testing.T) {
 
 	smsLog, err := service.CreateSMSCodeLog(app, user, "123456", models.SMSProviderAliyun, now.Add(10*time.Minute))
 	require.NoError(t, err)
+	require.NotContains(t, smsLog.Content, "123456")
 	require.Equal(t, models.SMSStatusPending, smsLog.Status)
 	require.Equal(t, models.SMSProviderAliyun, smsLog.Provider)
 

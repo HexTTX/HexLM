@@ -247,7 +247,9 @@ func (nc *nonceCache) CheckAndSet(nonce string, expireAt int64) bool {
 	if nc.maxSize > 0 && len(nc.nonces) >= nc.maxSize {
 		nc.cleanupExpiredLocked(now)
 		if len(nc.nonces) >= nc.maxSize {
-			nc.evictEarliestLocked()
+			// Never evict an active nonce: doing so would let a still-valid
+			// request be replayed. The caller can retry after expiry cleanup.
+			return false
 		}
 	}
 

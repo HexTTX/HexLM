@@ -36,6 +36,9 @@ func (s *PasswordResetSupportService) VerifySecurityAnswer(userID, appID string,
 	if err != nil {
 		return false, err
 	}
+	if len(questions) == 0 {
+		return false, nil
+	}
 
 	for _, question := range questions {
 		answer, exists := answers[question.QuestionID]
@@ -90,7 +93,7 @@ func (s *PasswordResetSupportService) CreateEmailCodeLog(app *models.App, user *
 		ToUsername:          user.Username,
 		ToEmail:             user.Email,
 		Subject:             app.Name + " - 验证码",
-		Content:             "您的验证码是：" + code + "，10分钟内有效。请勿泄露给他人。",
+		Content:             "密码重置验证码已生成，10分钟内有效。请勿泄露给他人。",
 		Template:            "password_reset",
 		VerifyCode:          codeHash,
 		VerifyCodeSalt:      codeSalt,
@@ -145,7 +148,7 @@ func (s *PasswordResetSupportService) CreateSMSCodeLog(app *models.App, user *mo
 		ToUserID:            user.UserID,
 		ToUsername:          user.Username,
 		ToPhone:             user.Phone,
-		Content:             app.Name + "验证码：" + code + "，10分钟内有效。请勿泄露给他人。",
+		Content:             app.Name + "密码重置验证码已生成，10分钟内有效。请勿泄露给他人。",
 		Template:            "password_reset",
 		VerifyCode:          codeHash,
 		VerifyCodeSalt:      codeSalt,
