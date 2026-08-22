@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -112,7 +113,7 @@ func (d *SystemWebhookDispatcher) DispatchContext(ctx context.Context, channel m
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %w", ErrWebhookDispatchFailed, err)
+		return SystemWebhookDispatchResult{RequestSummary: requestSummary(req, channel.Provider)}, fmt.Errorf("%w: %w", ErrWebhookDispatchFailed, sanitizedWebhookError{err: err})
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -578,7 +579,7 @@ func buildMatrixWebhookRequest(config map[string]interface{}, event SystemWebhoo
 		"msgtype":        "m.notice",
 		"body":           renderWebhookPlainText(event),
 		"format":         "org.matrix.custom.html",
-		"formatted_body": renderWebhookMarkdown(event),
+		"formatted_body": renderWebhookHTML(event),
 	}, map[string]string{"Authorization": "Bearer " + accessToken}, nil
 }
 
@@ -652,8 +653,13 @@ func rewriteWebhookURLBase(rawURL string, rawBase string) (string, error) {
 	parsedURL.Scheme = parsedBase.Scheme
 	parsedURL.Host = parsedBase.Host
 	if basePath != "" {
-		parsedURL.Path = basePath + "/" + strings.TrimLeft(targetPath, "/")
-		parsedURL.RawPath = ""
+		escapedPath := basePath + "/" + strings.TrimLeft(targetPath, "/")
+		decodedPath, unescapeErr := url.PathUnescape(escapedPath)
+		if unescapeErr != nil {
+			return "", unescapeErr
+		}
+		parsedURL.Path = decodedPath
+		parsedURL.RawPath = escapedPath
 	}
 	return parsedURL.String(), nil
 }
@@ -699,6 +705,18 @@ func renderWebhookMarkdown(event SystemWebhookEvent) string {
 	}
 	for key, value := range event.Fields {
 		parts = append(parts, fmt.Sprintf("- %s: %s", key, value))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func renderWebhookHTML(event SystemWebhookEvent) string {
+	parts := []string{
+		"<h3>" + html.EscapeString(event.Title) + "</h3>",
+		"<p><strong>Level:</strong> " + html.EscapeString(event.Level) + "</p>",
+		"<p>" + html.EscapeString(event.Message) + "</p>",
+	}
+	for key, value := range event.Fields {
+		parts = append(parts, "<p><strong>"+html.EscapeString(key)+":</strong> "+html.EscapeString(value)+"</p>")
 	}
 	return strings.Join(parts, "\n")
 }

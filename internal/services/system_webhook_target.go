@@ -12,6 +12,9 @@ import (
 	"hexlm/database/models"
 )
 
+var systemWebhookLookupIPAddr = net.DefaultResolver.LookupIPAddr
+var systemWebhookDialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+
 // ValidateSystemWebhookOutboundConfig rejects explicit unsafe targets before a channel is saved.
 func ValidateSystemWebhookOutboundConfig(provider string, config map[string]interface{}) error {
 	for _, target := range systemWebhookOutboundTargets(provider, config) {
@@ -23,18 +26,11 @@ func ValidateSystemWebhookOutboundConfig(provider string, config map[string]inte
 }
 
 func newSafeSystemWebhookHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateWebhookTargetHost(ctx, host); err != nil {
-			return nil, err
-		}
-		return dialer.DialContext(ctx, network, address)
-	}
+	// A webhook endpoint must never inherit HTTP(S)_PROXY from the process
+	// environment: the proxy is outside the target validation boundary.
+	transport.Proxy = nil
+	transport.DialContext = dialSystemWebhookContext
 	return &http.Client{
 		Timeout:   5 * time.Second,
 		Transport: transport,
@@ -42,6 +38,29 @@ func newSafeSystemWebhookHTTPClient() *http.Client {
 			return validateWebhookTargetURL(req.URL.String())
 		},
 	}
+}
+
+// dialSystemWebhookContext validates DNS results once and dials one of those
+// exact addresses. Resolving again in net.Dialer would re-open a DNS rebinding
+// window between validation and the connection.
+func dialSystemWebhookContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := resolveWebhookTargetHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var lastDialError error
+	for _, resolved := range addresses {
+		connection, dialErr := systemWebhookDialContext(ctx, network, net.JoinHostPort(resolved.IP.String(), port))
+		if dialErr == nil {
+			return connection, nil
+		}
+		lastDialError = dialErr
+	}
+	return nil, lastDialError
 }
 
 func systemWebhookOutboundTargets(provider string, config map[string]interface{}) []string {
@@ -86,22 +105,31 @@ func validateWebhookTargetURL(raw string) error {
 }
 
 func validateWebhookTargetHost(ctx context.Context, host string) error {
+	_, err := resolveWebhookTargetHost(ctx, host)
+	return err
+}
+
+func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, error) {
+	host = strings.TrimSuffix(strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]"), ".")
 	if isUnsafeWebhookHost(host) {
-		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
+		return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 	}
-	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if address, err := netip.ParseAddr(host); err == nil {
+		return []net.IPAddr{{IP: net.IP(address.AsSlice())}}, nil
+	}
+	addresses, err := systemWebhookLookupIPAddr(ctx, host)
 	if err != nil {
-		return newWebhookDispatchError(webhookDispatchErrorKindDNS, err)
+		return nil, newWebhookDispatchError(webhookDispatchErrorKindDNS, err)
 	}
 	if len(addresses) == 0 {
-		return newWebhookTargetError(webhookDispatchErrorKindTargetNoResolvedAddress, "unsafe webhook target: no resolved address")
+		return nil, newWebhookTargetError(webhookDispatchErrorKindTargetNoResolvedAddress, "unsafe webhook target: no resolved address")
 	}
 	for _, address := range addresses {
 		if isUnsafeWebhookIP(address.IP) {
-			return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
+			return nil, newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 		}
 	}
-	return nil
+	return addresses, nil
 }
 
 func isUnsafeWebhookHost(host string) bool {

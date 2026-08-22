@@ -498,3 +498,16 @@ func TestWebhookRetryDelayUsesChannelPolicy(t *testing.T) {
 	channel.MaxRetryDelaySeconds = 12
 	require.Equal(t, 12*time.Second, webhookRetryDelay(channel, 3))
 }
+
+func TestWebhookRetryDelayCapsBeforeDurationOverflow(t *testing.T) {
+	channel := models.WebhookChannel{
+		RetryStrategy:        "exponential",
+		RetryIntervalSeconds: 24 * 60 * 60,
+		MaxRetryDelaySeconds: 7 * 24 * 60 * 60,
+	}
+	require.Equal(t, 7*24*time.Hour, webhookRetryDelay(channel, 20))
+
+	channel.MaxRetryDelaySeconds = 0
+	delay := webhookRetryDelay(channel, 20)
+	require.Greater(t, delay, time.Duration(0))
+}

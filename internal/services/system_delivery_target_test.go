@@ -121,3 +121,35 @@ func TestValidateSystemDeliveryHTTPSURLRejectsUnsafeHostsWithDNSRootDot(t *testi
 		})
 	}
 }
+
+func TestNewSafeSystemWebhookHTTPClientDisablesEnvironmentProxy(t *testing.T) {
+	client := newSafeSystemWebhookHTTPClient()
+	transport, ok := client.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.Nil(t, transport.Proxy)
+}
+
+func TestDialSystemWebhookContextDialsValidatedResolvedIP(t *testing.T) {
+	originalLookup := systemWebhookLookupIPAddr
+	originalDial := systemWebhookDialContext
+	t.Cleanup(func() {
+		systemWebhookLookupIPAddr = originalLookup
+		systemWebhookDialContext = originalDial
+	})
+
+	systemWebhookLookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+		require.Equal(t, "webhook.example.test", host)
+		return []net.IPAddr{{IP: net.ParseIP("8.8.8.8")}}, nil
+	}
+	dialError := errors.New("stop after address capture")
+	var dialedAddress string
+	systemWebhookDialContext = func(_ context.Context, network, address string) (net.Conn, error) {
+		require.Equal(t, "tcp", network)
+		dialedAddress = address
+		return nil, dialError
+	}
+
+	_, err := dialSystemWebhookContext(context.Background(), "tcp", "webhook.example.test:443")
+	require.ErrorIs(t, err, dialError)
+	require.Equal(t, "8.8.8.8:443", dialedAddress)
+}

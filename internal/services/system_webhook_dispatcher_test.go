@@ -3,9 +3,11 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+type webhookRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn webhookRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
 
 func TestSystemWebhookDispatcherSendsGenericPayload(t *testing.T) {
 	var receivedPath string
@@ -187,7 +195,7 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 				"/_matrix/client/v3/rooms/",
 				"/send/m.room.message/hexlm-",
 			},
-			wantContains: []string{`"msgtype":"m.notice"`, `"body"`},
+			wantContains: []string{`"msgtype":"m.notice"`, `"body"`, `"format":"org.matrix.custom.html"`, `"formatted_body"`},
 		},
 		{
 			name:                   "bark",
@@ -478,6 +486,54 @@ func TestSystemWebhookDispatcherSendsMatrixWithPutAndTransactionID(t *testing.T)
 	require.Contains(t, receivedPath, "/_matrix/client/v3/rooms/")
 	require.Contains(t, receivedPath, "/send/m.room.message/hexlm-")
 	require.Equal(t, "Bearer matrix-token", receivedAuth)
+}
+
+func TestMatrixWebhookFormattedBodyIsEscapedHTML(t *testing.T) {
+	_, payload, _, err := buildMatrixWebhookRequest(map[string]interface{}{
+		"homeserver_url": "https://matrix.example.test",
+		"room_id":        "!room:example",
+		"access_token":   "matrix-token",
+	}, SystemWebhookEvent{
+		Title:   "<Alert>",
+		Level:   models.WebhookLevelWarning,
+		Message: "<script>alert(1)</script>",
+		Fields:  map[string]string{"source": "<trusted?"},
+	})
+	require.NoError(t, err)
+	formatted, ok := payload["formatted_body"].(string)
+	require.True(t, ok)
+	require.Contains(t, formatted, "&lt;Alert&gt;")
+	require.Contains(t, formatted, "&lt;script&gt;alert(1)&lt;/script&gt;")
+	require.NotContains(t, formatted, "###")
+	require.NotContains(t, formatted, "**")
+}
+
+func TestRewriteWebhookURLBasePreservesEscapedPathSegments(t *testing.T) {
+	rewritten, err := rewriteWebhookURLBase(
+		"https://discord.com/api/webhooks/123/a%2Fb",
+		"https://proxy.example.test/base",
+	)
+	require.NoError(t, err)
+	parsed, err := url.Parse(rewritten)
+	require.NoError(t, err)
+	require.Equal(t, "/base/api/webhooks/123/a/b", parsed.Path)
+	require.Equal(t, "/base/api/webhooks/123/a%2Fb", parsed.EscapedPath())
+}
+
+func TestSystemWebhookDispatcherRedactsTelegramTokenFromTransportErrors(t *testing.T) {
+	transport := webhookRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return nil, errors.New(`Post "` + req.URL.String() + `": dial failed`)
+	})
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{Transport: transport})
+
+	_, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   models.WebhookProviderTelegram,
+		ConfigJSON: `{"api_base":"https://api.telegram.org","bot_token":"123456:super-secret","chat_id":"10086"}`,
+	}, SystemWebhookEvent{Title: "Transport failure"})
+
+	require.ErrorIs(t, err, ErrWebhookDispatchFailed)
+	require.NotContains(t, err.Error(), "super-secret")
+	require.NotContains(t, err.Error(), "123456:")
 }
 
 func TestSystemWebhookDispatcherReportsErrors(t *testing.T) {

@@ -28,12 +28,13 @@ var (
 const MaxWebhookDeliveryAttempts = 3
 
 const (
-	webhookRetryStrategyQuadratic   = "quadratic"
-	webhookRetryStrategyFixed       = "fixed"
-	webhookRetryStrategyExponential = "exponential"
-	maxWebhookDeliveryAttempts      = 20
-	maxWebhookRetryIntervalSeconds  = 24 * 60 * 60
-	maxWebhookRetryDelaySeconds     = 7 * 24 * 60 * 60
+	webhookRetryStrategyQuadratic         = "quadratic"
+	webhookRetryStrategyFixed             = "fixed"
+	webhookRetryStrategyExponential       = "exponential"
+	maxWebhookDeliveryAttempts            = 20
+	maxWebhookRetryIntervalSeconds        = 24 * 60 * 60
+	maxWebhookRetryDelaySeconds           = 7 * 24 * 60 * 60
+	maxWebhookRetryMultiplier       int64 = 1<<63 - 1
 )
 
 const (
@@ -882,20 +883,43 @@ func webhookRetryDelay(channel models.WebhookChannel, attempt int) time.Duration
 		baseSeconds = 60
 	}
 	delay := time.Duration(baseSeconds) * time.Second
-	switch channel.RetryStrategy {
-	case webhookRetryStrategyFixed:
-	case webhookRetryStrategyExponential:
-		delay *= time.Duration(1 << (attempt - 1))
-	default:
-		delay *= time.Duration(attempt * attempt)
-	}
+	multiplier := webhookRetryMultiplier(channel.RetryStrategy, attempt)
+	// Apply the configured cap before multiplying so large, valid policy
+	// values cannot overflow time.Duration and schedule a negative retry.
 	if channel.MaxRetryDelaySeconds > 0 {
 		maxDelay := time.Duration(channel.MaxRetryDelaySeconds) * time.Second
-		if delay > maxDelay {
+		if multiplier > int64(maxDelay/delay) {
 			return maxDelay
 		}
+	} else if multiplier > int64((time.Duration(1<<63-1))/delay) {
+		return time.Duration(1<<63 - 1)
 	}
-	return delay
+	return delay * time.Duration(multiplier)
+}
+
+func webhookRetryMultiplier(strategy string, attempt int) int64 {
+	if attempt < 1 {
+		attempt = 1
+	}
+	switch strategy {
+	case webhookRetryStrategyFixed:
+		return 1
+	case webhookRetryStrategyExponential:
+		multiplier := int64(1)
+		for i := 1; i < attempt; i++ {
+			if multiplier > maxWebhookRetryMultiplier/2 {
+				return maxWebhookRetryMultiplier
+			}
+			multiplier *= 2
+		}
+		return multiplier
+	default:
+		value := int64(attempt)
+		if value > maxWebhookRetryMultiplier/value {
+			return maxWebhookRetryMultiplier
+		}
+		return value * value
+	}
 }
 
 func normalizeWebhookRetryPolicy(channel *models.WebhookChannel) error {

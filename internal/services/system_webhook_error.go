@@ -238,6 +238,21 @@ var (
 	webhookHistoricHTTPStatusPattern          = regexp.MustCompile(`(?i)\b(?:http(?:\s+status)?|status)\s*[:=]?\s*([45][0-9]{2})\b`)
 )
 
+// sanitizedWebhookError preserves errors.Is/errors.As matching while keeping
+// credentials and endpoint paths out of the diagnostic string.
+type sanitizedWebhookError struct {
+	err error
+}
+
+func (e sanitizedWebhookError) Error() string {
+	if e.err == nil {
+		return ""
+	}
+	return sanitizeWebhookDiagnosticText(e.err.Error())
+}
+
+func (e sanitizedWebhookError) Unwrap() error { return e.err }
+
 func sanitizeWebhookDiagnosticText(value string) string {
 	value = webhookDiagnosticUnicodeEscapePattern.ReplaceAllStringFunc(value, func(escaped string) string {
 		codePoint, err := strconv.ParseInt(escaped[2:], 16, 32)
