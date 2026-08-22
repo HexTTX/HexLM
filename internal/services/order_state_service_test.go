@@ -106,6 +106,7 @@ func TestOrderTransitionAndStatusSets(t *testing.T) {
 		models.OrderStatusCompleted,
 		models.OrderStatusRefunding,
 		models.OrderStatusRefunded,
+		models.OrderStatusRefundFailed,
 	}, GetPaidStatuses())
 
 	require.ElementsMatch(t, []string{

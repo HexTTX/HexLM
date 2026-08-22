@@ -58,7 +58,11 @@ func DeriveOrderState(order *models.Order) DerivedOrderState {
 		state.RechargeSuccess = true
 		state.IsFinal = true
 
-	case models.OrderStatusRefunding, models.OrderStatusRefunded:
+	case models.OrderStatusRefunding:
+		state.RechargeStatus = RechargeStatusFailed
+		state.IsFinal = false
+
+	case models.OrderStatusRefunded:
 		state.RechargeStatus = RechargeStatusFailed
 		state.IsFinal = true
 
@@ -207,6 +211,7 @@ func GetPaidStatuses() []string {
 		models.OrderStatusCompleted,
 		models.OrderStatusRefunding,
 		models.OrderStatusRefunded,
+		models.OrderStatusRefundFailed,
 	}
 }
 
