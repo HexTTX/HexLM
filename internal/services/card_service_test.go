@@ -3,6 +3,7 @@ package services
 import (
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -304,4 +305,59 @@ func TestCardServiceFindOrCreateUserForCardRejectsShortCode(t *testing.T) {
 	require.EqualError(t, err, "卡密格式无效")
 	require.Nil(t, user)
 	require.False(t, created)
+}
+
+func TestCardServiceFindOrCreateUserForCardConcurrent(t *testing.T) {
+	db := setupCardServiceTestDB(t)
+	service := NewCardService(db)
+	card := models.Card{
+		CardID:    "card-find-create-concurrent",
+		AppID:     "app-find-create-concurrent",
+		Code:      "CONCURRENT-CARD",
+		Type:      "week",
+		UsageType: models.CardUsageLogin,
+		Status:    models.CardStatusUnused,
+	}
+	require.NoError(t, db.Create(&card).Error)
+
+	type result struct {
+		user    *models.LicenseUser
+		created bool
+		err     error
+	}
+	results := make(chan result, 2)
+	var start sync.WaitGroup
+	start.Add(1)
+	var workers sync.WaitGroup
+	workers.Add(2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			defer workers.Done()
+			start.Wait()
+			user, created, err := service.FindOrCreateUserForCard(&card, "device-concurrent")
+			results <- result{user: user, created: created, err: err}
+		}()
+	}
+	start.Done()
+	workers.Wait()
+	close(results)
+
+	var users []*models.LicenseUser
+	var createdCount int
+	for item := range results {
+		require.NoError(t, item.err)
+		require.NotNil(t, item.user)
+		users = append(users, item.user)
+		if item.created {
+			createdCount++
+		}
+	}
+	require.Equal(t, 1, createdCount)
+	require.Equal(t, users[0].UserID, users[1].UserID)
+
+	var count int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).
+		Where("app_id = ? AND username = ?", card.AppID, "card_"+strings.ReplaceAll(card.Code, "-", "")[:8]).
+		Count(&count).Error)
+	require.Equal(t, int64(1), count)
 }

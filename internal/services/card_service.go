@@ -14,6 +14,7 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var cardRandomReader io.Reader = rand.Reader
@@ -299,8 +300,17 @@ func (s *CardService) FindOrCreateUserForCard(card *models.Card, deviceID string
 			IsUnlimitedPoints: card.IsUnlimitedPoints,
 			DeviceID:          deviceID,
 		}
-		if err := s.db.Create(&user).Error; err != nil {
-			return nil, false, err
+		result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&user)
+		if result.Error != nil {
+			return nil, false, result.Error
+		}
+		if result.RowsAffected == 0 {
+			// Another request inserted the same app/username concurrently.
+			var existing models.LicenseUser
+			if err := s.db.Where("app_id = ? AND username = ?", card.AppID, cardUsername).First(&existing).Error; err != nil {
+				return nil, false, err
+			}
+			return &existing, false, nil
 		}
 		return &user, true, nil
 	}
