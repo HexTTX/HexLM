@@ -49,9 +49,6 @@ func RegisterAppLifecycle(lifecycle AppLifecycle) {
 
 // StartBackgroundTasks 启动所有后台定时任务
 func StartBackgroundTasks() {
-	// JWT 黑名单清理任务
-	startJWTCleanupTask()
-
 	// 状态检查任务（依赖数据库，纳入统一生命周期）
 	appLifecycleRegistry.Register(newTickerSchedulerLifecycle("status_check", time.Hour, func() {
 		api.CheckCardStatus()
@@ -63,6 +60,12 @@ func StartBackgroundTasks() {
 		middleware.StartNonceCleanupTask,
 		middleware.StopNonceCleanupTask,
 		middleware.WaitNonceCleanupTask,
+	))
+	appLifecycleRegistry.Register(newFunctionLifecycle(
+		"jwt_cleanup",
+		kit.StartJWTCleanupTask,
+		kit.StopJWTCleanupTask,
+		kit.WaitJWTCleanupTask,
 	))
 	appLifecycleRegistry.Start()
 
@@ -121,19 +124,4 @@ func startAppScheduler(scheduler appScheduler) {
 		}
 	}()
 	scheduler.start()
-}
-
-// startJWTCleanupTask JWT 黑名单清理任务
-func startJWTCleanupTask() {
-	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			kit.CleanupExpiredTokens()
-			kit.SugaredLogger.Debug("[任务] JWT 黑名单清理完成")
-		}
-	}()
-	if config.GetLoggingLevel() == "debug" {
-		kit.SugaredLogger.Debug("[任务] JWT 黑名单清理任务已启动")
-	}
 }

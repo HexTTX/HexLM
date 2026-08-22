@@ -30,6 +30,13 @@ var jwtBlacklist = struct {
 	tokens: make(map[string]time.Time),
 }
 
+var jwtCleanupLifecycle struct {
+	sync.Mutex
+	stop     chan struct{}
+	stopOnce *sync.Once
+	done     chan struct{}
+}
+
 // 密钥访问会话（内存存储，用于 Redis 不可用时）
 var secretSessions = struct {
 	sync.RWMutex
@@ -197,6 +204,73 @@ func CleanupExpiredTokens() {
 		if now.After(expireAt) {
 			delete(jwtBlacklist.tokens, token)
 		}
+	}
+}
+
+// StartJWTCleanupTask starts the process-local blacklist cleanup worker.
+func StartJWTCleanupTask() {
+	jwtCleanupLifecycle.Lock()
+	if jwtCleanupLifecycle.stop != nil {
+		jwtCleanupLifecycle.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	stopOnce := &sync.Once{}
+	done := make(chan struct{})
+	jwtCleanupLifecycle.stop = stop
+	jwtCleanupLifecycle.stopOnce = stopOnce
+	jwtCleanupLifecycle.done = done
+	jwtCleanupLifecycle.Unlock()
+
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		defer func() {
+			jwtCleanupLifecycle.Lock()
+			if jwtCleanupLifecycle.done == done {
+				jwtCleanupLifecycle.stop = nil
+				jwtCleanupLifecycle.stopOnce = nil
+				jwtCleanupLifecycle.done = nil
+			}
+			close(done)
+			jwtCleanupLifecycle.Unlock()
+		}()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				CleanupExpiredTokens()
+			}
+		}
+	}()
+}
+
+// StopJWTCleanupTask requests the JWT blacklist cleanup worker to stop.
+func StopJWTCleanupTask() {
+	jwtCleanupLifecycle.Lock()
+	if jwtCleanupLifecycle.stop != nil && jwtCleanupLifecycle.stopOnce != nil {
+		jwtCleanupLifecycle.stopOnce.Do(func() { close(jwtCleanupLifecycle.stop) })
+	}
+	jwtCleanupLifecycle.Unlock()
+}
+
+// WaitJWTCleanupTask waits for the JWT blacklist cleanup worker to exit.
+func WaitJWTCleanupTask(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	jwtCleanupLifecycle.Lock()
+	done := jwtCleanupLifecycle.done
+	jwtCleanupLifecycle.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

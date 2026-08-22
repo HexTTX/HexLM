@@ -737,6 +737,21 @@ func TestCleanupExpiredTokens(t *testing.T) {
 	}
 }
 
+func TestJWTCleanupLifecycleIsRestartableAndIdempotent(t *testing.T) {
+	StopJWTCleanupTask()
+	require.NoError(t, WaitJWTCleanupTask(context.Background()))
+
+	StartJWTCleanupTask()
+	StartJWTCleanupTask()
+	StopJWTCleanupTask()
+	StopJWTCleanupTask()
+	require.NoError(t, WaitJWTCleanupTask(context.Background()))
+
+	StartJWTCleanupTask()
+	StopJWTCleanupTask()
+	require.NoError(t, WaitJWTCleanupTask(context.Background()))
+}
+
 func TestAddTokenToBlacklistIgnoresAlreadyExpired(t *testing.T) {
 	tok := "already-expired-blacklist-attempt"
 	t.Cleanup(func() {
