@@ -84,8 +84,7 @@ func Shutdown() error {
 func Dispatch(task Task) error {
 	handler, ok := handlers.Load(task.Type)
 	if !ok {
-		// 没有注册处理器：标记为 done（忽略未知类型）
-		return nil
+		return fmt.Errorf("queue: no handler registered for task type %q", task.Type)
 	}
 	fn, ok := handler.(func(Task) error)
 	if !ok || fn == nil {

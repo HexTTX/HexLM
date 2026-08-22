@@ -11,6 +11,7 @@ import (
 	"hexlm/database/models"
 
 	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -347,6 +348,29 @@ func TestSQLiteQueue_ProcessOneClaimsPendingTaskOnce(t *testing.T) {
 	if stored.Status != string(TaskStatusDone) {
 		t.Fatalf("expected done task, got %s", stored.Status)
 	}
+}
+
+func TestSQLiteQueue_DoesNotOverwriteSupersededOutcome(t *testing.T) {
+	db := setupSQLiteDB(t)
+	q := NewSQLiteQueue(db, time.Minute)
+	now := time.Now()
+	record := models.QueueTask{ID: "sqlite-superseded", Type: "test", Status: string(TaskStatusPending), CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, db.Create(&record).Error)
+
+	err := q.processOne(record, func(Task) error {
+		return db.Model(&models.QueueTask{}).Where("id = ?", record.ID).Update("status", string(TaskStatusDone)).Error
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "superseded")
+	var stored models.QueueTask
+	require.NoError(t, db.First(&stored, "id = ?", record.ID).Error)
+	require.Equal(t, string(TaskStatusDone), stored.Status)
+}
+
+func TestDispatchRejectsUnknownTaskType(t *testing.T) {
+	err := Dispatch(Task{ID: "unknown", Type: "queue.unknown"})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no handler registered")
 }
 
 func TestSQLiteQueueNextPollIntervalBacksOffOnlyWhenIdle(t *testing.T) {
@@ -713,10 +737,10 @@ func TestRegisterHandlerRejectsNilAndDispatchRejectsInvalidValue(t *testing.T) {
 }
 
 func TestDispatchUnknownType(t *testing.T) {
-	// 未知类型不应报错
+	// 未知类型必须失败，避免持久化任务被错误标记为成功。
 	err := Dispatch(Task{ID: "unknown", Type: "unknown-type"})
-	if err != nil {
-		t.Fatalf("expected nil, got %v", err)
+	if err == nil {
+		t.Fatal("expected unknown task type to return an error")
 	}
 }
 

@@ -3,6 +3,7 @@ package queue
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -94,7 +95,10 @@ func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
 	if n <= 0 {
 		n = 1
 	}
-	q.recoverProcessing()
+	if err := q.recoverProcessing(); err != nil {
+		q.started = false
+		return fmt.Errorf("queue: recover processing tasks: %w", err)
+	}
 	for i := 0; i < n; i++ {
 		q.wg.Add(1)
 		go q.worker()
@@ -103,8 +107,8 @@ func (q *SQLiteQueue) Start(n int, handler func(Task) error) error {
 }
 
 // recoverProcessing 恢复启动前遗留的 processing 任务为 pending。
-func (q *SQLiteQueue) recoverProcessing() {
-	_ = q.db.Model(&models.QueueTask{}).
+func (q *SQLiteQueue) recoverProcessing() error {
+	return q.db.Model(&models.QueueTask{}).
 		Where("status = ?", string(TaskStatusProcessing)).
 		Updates(map[string]interface{}{
 			"status":     string(TaskStatusPending),
@@ -157,7 +161,9 @@ func (q *SQLiteQueue) processBatch(handler func(Task) error) bool {
 		if atomic.LoadInt32(&q.stopped) == 1 {
 			return false
 		}
-		q.processOne(record, handler)
+		if err := q.processOne(record, handler); err != nil {
+			log.Printf("[queue] process task %s: %v", record.ID, err)
+		}
 	}
 	return len(tasks) > 0
 }
@@ -175,7 +181,7 @@ func (q *SQLiteQueue) fetchPending() ([]models.QueueTask, error) {
 	return tasks, nil
 }
 
-func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) error) {
+func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) error) error {
 	task := Task{
 		ID:        record.ID,
 		Type:      record.Type,
@@ -194,11 +200,10 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 		"updated_at": now,
 	})
 	if claim.Error != nil {
-		log.Printf("[queue] mark processing %s: %v", record.ID, claim.Error)
-		return
+		return fmt.Errorf("claim task: %w", claim.Error)
 	}
 	if claim.RowsAffected == 0 {
-		return
+		return nil
 	}
 
 	err := handler(task)
@@ -223,7 +228,14 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 			updates["completed_at"] = now
 		}
 	}
-	_ = q.db.Model(&record).Updates(updates).Error
+	result := q.db.Model(&models.QueueTask{}).Where("id = ? AND status = ?", record.ID, string(TaskStatusProcessing)).Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("persist task outcome: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("task outcome superseded")
+	}
+	return nil
 }
 
 // Shutdown 优雅关闭。
