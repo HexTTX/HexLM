@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"hexlm/config"
@@ -84,11 +85,8 @@ func generateKeyPair() error {
 	if err != nil {
 		return fmt.Errorf("failed to encode public key: %w", err)
 	}
-	if err := os.WriteFile(config.GetPrivateKeyPath(), privateKeyPEM, 0600); err != nil {
-		return fmt.Errorf("failed to save private key: %w", err)
-	}
-	if err := os.WriteFile(config.GetPublicKeyPath(), publicKeyPEM, 0600); err != nil {
-		return fmt.Errorf("failed to save public key: %w", err)
+	if err := atomicallyPublishKeyPair(config.GetPrivateKeyPath(), privateKeyPEM, config.GetPublicKeyPath(), publicKeyPEM); err != nil {
+		return fmt.Errorf("failed to save key pair: %w", err)
 	}
 
 	// 缓存密钥对
@@ -96,6 +94,84 @@ func generateKeyPair() error {
 	cachedPublicKey = &privateKey.PublicKey
 
 	return nil
+}
+
+// atomicallyPublishKeyPair stages both artifacts before replacing either
+// configured path, and restores the previous pair if the second replacement
+// fails.
+func atomicallyPublishKeyPair(privatePath string, privateData []byte, publicPath string, publicData []byte) error {
+	privateDir := filepath.Dir(privatePath)
+	publicDir := filepath.Dir(publicPath)
+	if privateDir != publicDir {
+		return fmt.Errorf("key pair paths must share a directory")
+	}
+	if err := os.MkdirAll(privateDir, 0700); err != nil {
+		return fmt.Errorf("create key directory: %w", err)
+	}
+
+	stageDir, err := os.MkdirTemp(privateDir, ".keypair-stage-")
+	if err != nil {
+		return fmt.Errorf("create staging directory: %w", err)
+	}
+	defer os.RemoveAll(stageDir)
+
+	stagedPrivate := filepath.Join(stageDir, filepath.Base(privatePath))
+	stagedPublic := filepath.Join(stageDir, filepath.Base(publicPath))
+	if err := os.WriteFile(stagedPrivate, privateData, 0600); err != nil {
+		return fmt.Errorf("stage private key: %w", err)
+	}
+	if err := os.WriteFile(stagedPublic, publicData, 0600); err != nil {
+		return fmt.Errorf("stage public key: %w", err)
+	}
+
+	backupDir := filepath.Join(stageDir, "backup")
+	if err := os.Mkdir(backupDir, 0700); err != nil {
+		return fmt.Errorf("create key backup directory: %w", err)
+	}
+	backupPrivate := filepath.Join(backupDir, filepath.Base(privatePath))
+	backupPublic := filepath.Join(backupDir, filepath.Base(publicPath))
+	privateExisted := false
+	publicExisted := false
+	if _, err := os.Stat(privatePath); err == nil {
+		privateExisted = true
+		if err := os.Rename(privatePath, backupPrivate); err != nil {
+			return fmt.Errorf("backup private key: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("inspect private key: %w", err)
+	}
+	if _, err := os.Stat(publicPath); err == nil {
+		publicExisted = true
+		if err := os.Rename(publicPath, backupPublic); err != nil {
+			restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
+			return fmt.Errorf("backup public key: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
+		return fmt.Errorf("inspect public key: %w", err)
+	}
+
+	rollback := func() {
+		_ = os.Remove(privatePath)
+		_ = os.Remove(publicPath)
+		restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
+		restoreKeyPairFile(publicPath, backupPublic, publicExisted)
+	}
+	if err := os.Rename(stagedPrivate, privatePath); err != nil {
+		rollback()
+		return fmt.Errorf("publish private key: %w", err)
+	}
+	if err := os.Rename(stagedPublic, publicPath); err != nil {
+		rollback()
+		return fmt.Errorf("publish public key: %w", err)
+	}
+	return nil
+}
+
+func restoreKeyPairFile(path, backupPath string, existed bool) {
+	if existed {
+		_ = os.Rename(backupPath, path)
+	}
 }
 
 // loadKeyPair 加载密钥对

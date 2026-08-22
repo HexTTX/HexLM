@@ -92,6 +92,21 @@ func TestInitKeyPairPersistsEncryptedPrivateKey(t *testing.T) {
 	}
 }
 
+func TestInitKeyPairPublishesConfiguredPairTogether(t *testing.T) {
+	setupKeyPairStorageTest(t)
+
+	if err := InitKeyPair(); err != nil {
+		t.Fatalf("InitKeyPair: %v", err)
+	}
+	privateKey, publicKey, _, err := loadKeyPairFiles(config.GetPrivateKeyPath(), config.GetPublicKeyPath())
+	if err != nil {
+		t.Fatalf("load configured key pair: %v", err)
+	}
+	if privateKey.PublicKey.N.Cmp(publicKey.N) != 0 || privateKey.PublicKey.E != publicKey.E {
+		t.Fatal("configured key files are not a matching pair")
+	}
+}
+
 func TestInitKeyPairMigratesLegacyPrivateKeyAfterPairValidation(t *testing.T) {
 	setupKeyPairStorageTest(t)
 	privateKey, err := rsa.GenerateKey(rand.Reader, 1024)
