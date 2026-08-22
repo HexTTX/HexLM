@@ -27,6 +27,8 @@ const (
 	AccessDecisionReasonUserExpired         AccessDecisionReason = "user_expired"
 	AccessDecisionReasonSessionOffline      AccessDecisionReason = "session_offline"
 	AccessDecisionReasonFeatureCodeRequired AccessDecisionReason = "feature_code_required"
+	AccessDecisionReasonInvalidAction       AccessDecisionReason = "invalid_action"
+	AccessDecisionReasonInvalidQuantity     AccessDecisionReason = "invalid_quantity"
 )
 
 type AccessDecisionContext struct {
@@ -70,7 +72,7 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 	if req.Action == "" {
 		req.Action = AccessDecisionActionRun
 	}
-	if req.Quantity <= 0 {
+	if req.Quantity == 0 {
 		req.Quantity = 1
 	}
 
@@ -82,6 +84,12 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 		FeatureCode: req.FeatureCode,
 		Quantity:    req.Quantity,
 		ServerTime:  now.Unix(),
+	}
+	if req.Action != AccessDecisionActionRun && req.Action != AccessDecisionActionFeature {
+		return deny(decision, AccessDecisionReasonInvalidAction, "不支持的授权动作"), nil
+	}
+	if req.Quantity < 0 {
+		return deny(decision, AccessDecisionReasonInvalidQuantity, "授权数量必须为非负数"), nil
 	}
 	if ctx.App != nil {
 		decision.BillingMode = ctx.App.BillingMode

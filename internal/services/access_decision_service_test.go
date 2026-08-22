@@ -281,3 +281,23 @@ func TestAccessDecisionRejectsFeatureWithoutFeatureCode(t *testing.T) {
 	require.False(t, decision.Allowed)
 	require.Equal(t, AccessDecisionReasonFeatureCodeRequired, decision.Reason)
 }
+
+func TestAccessDecisionRejectsUnknownActionAndNegativeQuantity(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	ctx := newAccessDecisionContext(
+		models.App{AppID: "app-access-invalid", Status: "active", BillingMode: "points"},
+		models.LicenseUser{UserID: "user-access-invalid", Status: models.UserStatusActive, BalancePoints: 10},
+		models.Session{SessionID: "session-access-invalid", Status: models.SessionStatusOnline},
+	)
+
+	unknown, err := service.Evaluate(ctx, AccessDecisionRequest{Action: "delete", Quantity: 1}, time.Now())
+	require.NoError(t, err)
+	require.False(t, unknown.Allowed)
+	require.Equal(t, AccessDecisionReasonInvalidAction, unknown.Reason)
+
+	negative, err := service.Evaluate(ctx, AccessDecisionRequest{Action: AccessDecisionActionFeature, FeatureCode: "export", Quantity: -1}, time.Now())
+	require.NoError(t, err)
+	require.False(t, negative.Allowed)
+	require.Equal(t, AccessDecisionReasonInvalidQuantity, negative.Reason)
+	require.Equal(t, -1, negative.Quantity)
+}
