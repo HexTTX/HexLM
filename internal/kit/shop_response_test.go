@@ -22,3 +22,9 @@ func TestShopSensitiveJSONAlwaysSetsNoStoreHeaders(t *testing.T) {
 	require.Equal(t, ShopSensitivePragma, recorder.Header().Get("Pragma"))
 	require.Equal(t, ShopSensitiveReferrerPolicy, recorder.Header().Get("Referrer-Policy"))
 }
+
+func TestShopSensitiveJSONAcceptsNilContext(t *testing.T) {
+	require.NotPanics(t, func() {
+		ShopSensitiveJSON(nil, http.StatusOK, gin.H{"card_code": "secret"})
+	})
+}

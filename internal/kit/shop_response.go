@@ -22,6 +22,9 @@ func SetShopSensitiveResponseHeaders(c *gin.Context) {
 // ShopSensitiveJSON writes a JSON response with the mandatory secret-bearing
 // response policy. Public order handlers should use this for every outcome.
 func ShopSensitiveJSON(c *gin.Context, status int, payload interface{}) {
+	if c == nil {
+		return
+	}
 	SetShopSensitiveResponseHeaders(c)
 	c.JSON(status, payload)
 }
