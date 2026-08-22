@@ -37,7 +37,6 @@ func TestAgentPortalOrderServiceListProductsFiltersActiveKeywordAndSorts(t *test
 	for _, product := range products {
 		require.NoError(t, db.Create(&product).Error)
 	}
-
 	result, err := service.ListProducts("app-1", "Alpha")
 	require.NoError(t, err)
 	require.Len(t, result, 3)
@@ -58,6 +57,8 @@ func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
 	for _, product := range products {
 		require.NoError(t, db.Create(&product).Error)
 	}
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-1", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-active", Quantity: 2, TotalPrice: 18, Status: models.SupplyOrderStatusCompleted}).Error)
+	require.NoError(t, db.Create(&models.SupplyOrder{OrderNo: "SUP-STATS-2", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", ProductID: "product-inactive", Quantity: 3, TotalPrice: 27, Status: models.SupplyOrderStatusPending}).Error)
 
 	stats, err := service.GetProductStats("app-1")
 	require.NoError(t, err)
@@ -65,8 +66,8 @@ func TestAgentPortalOrderServiceGetProductStats(t *testing.T) {
 	require.Equal(t, int64(1), stats.Active)
 	require.Equal(t, int64(1), stats.Inactive)
 	require.Equal(t, int64(1), stats.Soldout)
-	require.Equal(t, int64(0), stats.TotalSold)
-	require.Equal(t, 0.0, stats.TotalRevenue)
+	require.Equal(t, int64(2), stats.TotalSold)
+	require.Equal(t, 18.0, stats.TotalRevenue)
 }
 
 func TestAgentPortalOrderServiceListSupplyOrdersFiltersAndPaginates(t *testing.T) {

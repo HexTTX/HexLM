@@ -103,6 +103,18 @@ func (s *AgentPortalOrderService) GetProductStats(appID string) (AgentPortalProd
 	if err := s.db.Model(&models.Product{}).Where("app_id = ? AND status = ?", appID, models.ProductStatusSoldout).Count(&stats.Soldout).Error; err != nil {
 		return stats, err
 	}
+	var sales struct {
+		TotalSold    int64
+		TotalRevenue float64
+	}
+	if err := s.db.Model(&models.SupplyOrder{}).
+		Where("app_id = ? AND status = ?", appID, models.SupplyOrderStatusCompleted).
+		Select("COALESCE(SUM(quantity), 0) AS total_sold, COALESCE(SUM(total_price), 0) AS total_revenue").
+		Scan(&sales).Error; err != nil {
+		return stats, err
+	}
+	stats.TotalSold = sales.TotalSold
+	stats.TotalRevenue = sales.TotalRevenue
 	return stats, nil
 }
 
