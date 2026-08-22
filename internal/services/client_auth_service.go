@@ -330,13 +330,15 @@ type ResetRequestCheckResult struct {
 type ResetCodeGateFailure string
 
 const (
-	ResetCodeGateFailureNone           ResetCodeGateFailure = ""
-	ResetCodeGateFailureMethodDisabled ResetCodeGateFailure = "method_disabled"
-	ResetCodeGateFailureNotFound       ResetCodeGateFailure = "not_found"
-	ResetCodeGateFailureBanned         ResetCodeGateFailure = "banned"
-	ResetCodeGateFailureLocked         ResetCodeGateFailure = "locked"
-	ResetCodeGateFailureCooldown       ResetCodeGateFailure = "cooldown"
-	ResetCodeGateFailureDailyLimit     ResetCodeGateFailure = "daily_limit"
+	ResetCodeGateFailureNone              ResetCodeGateFailure = ""
+	ResetCodeGateFailureMethodDisabled    ResetCodeGateFailure = "method_disabled"
+	ResetCodeGateFailureNotFound          ResetCodeGateFailure = "not_found"
+	ResetCodeGateFailureBanned            ResetCodeGateFailure = "banned"
+	ResetCodeGateFailureLocked            ResetCodeGateFailure = "locked"
+	ResetCodeGateFailureCooldown          ResetCodeGateFailure = "cooldown"
+	ResetCodeGateFailureDailyLimit        ResetCodeGateFailure = "daily_limit"
+	ResetCodeGateFailureContactMissing    ResetCodeGateFailure = "contact_missing"
+	ResetCodeGateFailureUnsupportedMethod ResetCodeGateFailure = "unsupported_method"
 )
 
 // ResetCodeGateInput 客户端重置验证码发送前门禁上下文。
@@ -377,11 +379,12 @@ type ReserveResetCodeResult struct {
 type ResetVerifyGateFailure string
 
 const (
-	ResetVerifyGateFailureNone           ResetVerifyGateFailure = ""
-	ResetVerifyGateFailureMethodDisabled ResetVerifyGateFailure = "method_disabled"
-	ResetVerifyGateFailureNotFound       ResetVerifyGateFailure = "not_found"
-	ResetVerifyGateFailureBanned         ResetVerifyGateFailure = "banned"
-	ResetVerifyGateFailureLocked         ResetVerifyGateFailure = "locked"
+	ResetVerifyGateFailureNone              ResetVerifyGateFailure = ""
+	ResetVerifyGateFailureMethodDisabled    ResetVerifyGateFailure = "method_disabled"
+	ResetVerifyGateFailureNotFound          ResetVerifyGateFailure = "not_found"
+	ResetVerifyGateFailureBanned            ResetVerifyGateFailure = "banned"
+	ResetVerifyGateFailureLocked            ResetVerifyGateFailure = "locked"
+	ResetVerifyGateFailureUnsupportedMethod ResetVerifyGateFailure = "unsupported_method"
 )
 
 // ResetVerifyGateInput 客户端重置身份验证门禁上下文。
@@ -927,6 +930,9 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 	if input.App == nil || input.Code == "" {
 		return nil, gorm.ErrInvalidData
 	}
+	if !resetVerificationMethodSupported(input.Method) {
+		return &ReserveResetCodeResult{Failure: ResetCodeGateFailureUnsupportedMethod}, nil
+	}
 	if !resetVerificationMethodEnabled(input.App, input.Method) {
 		return &ReserveResetCodeResult{Failure: ResetCodeGateFailureMethodDisabled}, nil
 	}
@@ -984,6 +990,7 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 		switch input.Method {
 		case "email":
 			if user.Email == "" {
+				result.Failure = ResetCodeGateFailureContactMissing
 				return nil
 			}
 			emailLog := &models.EmailLog{
@@ -1007,6 +1014,7 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 			result.EmailLog = emailLog
 		case "sms":
 			if user.Phone == "" {
+				result.Failure = ResetCodeGateFailureContactMissing
 				return nil
 			}
 			smsLog := &models.SMSLog{
@@ -1081,7 +1089,7 @@ func (s *ClientAuthService) VerifyManualResetCode(user *models.LicenseUser, code
 }
 
 func resetVerificationMethodEnabled(app *models.App, method string) bool {
-	if method == "" {
+	if app == nil || !resetVerificationMethodSupported(method) {
 		return false
 	}
 	for _, configuredMethod := range strings.Split(app.AuthMethods, ",") {
@@ -1090,6 +1098,10 @@ func resetVerificationMethodEnabled(app *models.App, method string) bool {
 		}
 	}
 	return false
+}
+
+func resetVerificationMethodSupported(method string) bool {
+	return method == "email" || method == "sms"
 }
 
 // ValidateResetVerifyCard 校验重置身份验证卡密是否属于当前用户。

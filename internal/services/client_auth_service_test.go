@@ -1459,6 +1459,30 @@ func TestClientAuthServiceResetGatesRejectMethodDisabledByPolicy(t *testing.T) {
 	require.Equal(t, user.UserID, verifyEnabledResult.User.UserID)
 }
 
+func TestClientAuthServiceReserveResetCodeRejectsUndeliverableAndUnsupportedMethods(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{AppID: "app-reset-contact", AuthMethods: "email, sms, device"}
+	user := models.LicenseUser{
+		UserID: "user-reset-contact", AppID: app.AppID, Username: "contact_user",
+		Status: models.UserStatusActive,
+	}
+	require.NoError(t, db.Create(&user).Error)
+
+	result, err := service.ReserveResetCodeSend(ReserveResetCodeInput{
+		App: app, Username: user.Username, Method: "email", Code: "123456",
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureContactMissing, result.Failure)
+	require.Nil(t, result.EmailLog)
+
+	result, err = service.ReserveResetCodeSend(ReserveResetCodeInput{
+		App: app, Username: user.Username, Method: "device", Code: "123456",
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureUnsupportedMethod, result.Failure)
+}
+
 func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
