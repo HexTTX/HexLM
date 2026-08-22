@@ -22,6 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 func getVersionUploadDir() string {
@@ -763,22 +764,18 @@ func SortVersions(c *gin.Context) {
 		})
 	}
 
-	if err := versionService.ValidateSameAppVersionOrders(userID, orders); err != nil {
-		if err == services.ErrAppVersionSortMixedApps {
+	if err := versionService.UpdateVersionSortBatch(userID, orders, time.Now()); err != nil {
+		if errors.Is(err, services.ErrAppVersionSortMixedApps) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "只能对同一应用下的版本进行排序"})
 			return
 		}
-		c.JSON(http.StatusNotFound, gin.H{"error": "存在无权访问或不存在的版本"})
-		return
-	}
-
-	now := time.Now()
-	for _, order := range orders {
-		if err := versionService.UpdateVersionSort(userID, order, now); err != nil {
-			kit.Logger.Error("更新版本排序失败", zap.Error(err), zap.String("version_id", order.ID))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新排序失败"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "存在无权访问或不存在的版本"})
 			return
 		}
+		kit.Logger.Error("更新版本排序失败", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新排序失败"})
+		return
 	}
 
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{

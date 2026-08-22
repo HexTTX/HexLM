@@ -143,3 +143,29 @@ func TestAppVersionServiceSortValidationAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 20, updated.SortOrder)
 }
+
+func TestAppVersionServiceSortBatchValidatesAndUpdatesAtomically(t *testing.T) {
+	db := setupAppVersionServiceTestDB(t)
+	service := NewAppVersionService(db)
+	now := time.Now()
+	require.NoError(t, db.Create(&[]models.AppVersion{
+		{ID: "batch-sort-1", AppID: "batch-app", UserID: "batch-admin", Version: "1.0.0", VersionKey: "key-1"},
+		{ID: "batch-sort-2", AppID: "other-app", UserID: "batch-admin", Version: "1.0.0", VersionKey: "key-2"},
+	}).Error)
+
+	err := service.UpdateVersionSortBatch("batch-admin", []AppVersionSortOrder{
+		{ID: "batch-sort-1", SortOrder: 10},
+		{ID: "batch-sort-2", SortOrder: 20},
+	}, now)
+	require.ErrorIs(t, err, ErrAppVersionSortMixedApps)
+	var version models.AppVersion
+	require.NoError(t, db.First(&version, "id = ?", "batch-sort-1").Error)
+	require.Equal(t, 0, version.SortOrder)
+}
+
+func TestAppVersionServiceNormalizesListPagination(t *testing.T) {
+	db := setupAppVersionServiceTestDB(t)
+	service := NewAppVersionService(db)
+	_, _, err := service.ListVersions(AppVersionListParams{AppID: "missing", UserID: "missing", Page: 0, PageSize: 0})
+	require.NoError(t, err)
+}

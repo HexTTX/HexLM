@@ -40,6 +40,7 @@ func NewAppVersionService(db ...*gorm.DB) *AppVersionService {
 
 // ListVersions 查询应用版本列表和总数。
 func (s *AppVersionService) ListVersions(params AppVersionListParams) ([]models.AppVersion, int64, error) {
+	params.Page, params.PageSize = normalizeAppVersionPagination(params.Page, params.PageSize)
 	query := s.db.Model(&models.AppVersion{}).Where("app_id = ? AND user_id = ?", params.AppID, params.UserID)
 	if params.Platform != "" && params.Platform != "all" {
 		query = query.Where("(platform = ? OR platform = 'all')", params.Platform)
@@ -135,9 +136,51 @@ func (s *AppVersionService) ValidateSameAppVersionOrders(userID string, orders [
 	return nil
 }
 
+func (s *AppVersionService) UpdateVersionSortBatch(userID string, orders []AppVersionSortOrder, now time.Time) error {
+	if len(orders) == 0 {
+		return ErrAppVersionSortMixedApps
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var appID string
+		for _, order := range orders {
+			var version models.AppVersion
+			if err := tx.Select("id, app_id").Where("id = ? AND user_id = ?", order.ID, userID).First(&version).Error; err != nil {
+				return err
+			}
+			if appID == "" {
+				appID = version.AppID
+			} else if appID != version.AppID {
+				return ErrAppVersionSortMixedApps
+			}
+		}
+		for _, order := range orders {
+			result := tx.Model(&models.AppVersion{}).
+				Where("id = ? AND user_id = ?", order.ID, userID).
+				Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		return nil
+	})
+}
+
 // UpdateVersionSort 更新单个版本排序。
 func (s *AppVersionService) UpdateVersionSort(userID string, order AppVersionSortOrder, now time.Time) error {
 	return s.db.Model(&models.AppVersion{}).
 		Where("id = ? AND user_id = ?", order.ID, userID).
 		Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now}).Error
+}
+
+func normalizeAppVersionPagination(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	return page, pageSize
 }
