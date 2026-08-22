@@ -27,6 +27,7 @@ func setupOrderTimeoutServiceTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
+		&models.App{},
 		&models.Order{},
 		&models.Product{},
 		&models.PaymentLimitBucket{},
@@ -70,6 +71,66 @@ func TestOrderTimeoutServiceExpirePendingOrders(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", "order-paid").First(&paid).Error)
 	require.Equal(t, models.OrderStatusPaid, paid.Status)
 	require.Nil(t, paid.CancelledAt)
+}
+
+func TestOrderTimeoutServiceReturnsPerOrderFailuresAfterProcessingBatch(t *testing.T) {
+	db := setupOrderTimeoutServiceTestDB(t)
+	service := NewOrderTimeoutService(db)
+	expiredAt := time.Now().UTC().Add(-time.Minute)
+	failed := models.Order{
+		OrderID: "order-timeout-failed", OrderNo: "ORDER-TIMEOUT-FAILED", AppID: "missing-app",
+		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPending, ExpiresAt: &expiredAt,
+	}
+	regular := models.Order{
+		OrderID: "order-timeout-regular", OrderNo: "ORDER-TIMEOUT-REGULAR", AppID: "app-timeout-regular",
+		Status: models.OrderStatusPending, CreatedAt: time.Now().Add(-DefaultOrderExpireDuration - time.Minute),
+	}
+	require.NoError(t, db.Create(&failed).Error)
+	require.NoError(t, db.Create(&regular).Error)
+
+	err := service.ExpirePendingOrders()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), failed.OrderNo)
+
+	var storedRegular models.Order
+	require.NoError(t, db.Where("order_id = ?", regular.OrderID).First(&storedRegular).Error)
+	require.Equal(t, models.OrderStatusCancelled, storedRegular.Status)
+	var storedFailed models.Order
+	require.NoError(t, db.Where("order_id = ?", failed.OrderID).First(&storedFailed).Error)
+	require.Equal(t, models.OrderStatusPending, storedFailed.Status)
+}
+
+func TestOrderTimeoutServiceRejectsIgnoredManagedShopReconciliation(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewOrderTimeoutService(db)
+	now := time.Now().UTC()
+	claimExpiresAt := now.Add(time.Minute)
+	app := &models.App{
+		AppID: "managed-timeout-busy-app", UserID: "managed-timeout-busy-owner",
+		Status: "active", LifecycleState: "active", LifecycleFence: 5,
+		LifecycleClaimToken: "other-worker", LifecycleClaimExpiresAt: &claimExpiresAt,
+	}
+	require.NoError(t, db.Create(app).Error)
+	channel := &models.PaymentChannel{ID: "managed-timeout-busy-channel", Code: "alipay", Name: "Managed Timeout Busy", Type: "online", Config: `{}`}
+	expiredAt := now.Add(-time.Minute)
+	order := &models.Order{
+		OrderID: "managed-timeout-busy-order", OrderNo: "ORD-MANAGED-TIMEOUT-BUSY", AppID: app.AppID,
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10,
+		PaymentChannelID: &channel.ID, CreatedAt: now, ExpiresAt: &expiredAt, LifecycleFence: app.LifecycleFence,
+	}
+	require.NoError(t, PrepareShopPaymentOrder(order, channel, now))
+	order.ExpiresAt = &expiredAt
+	order.LifecycleFence = app.LifecycleFence
+	require.NoError(t, db.Create(order).Error)
+
+	err := service.reconcileExpiredManagedShopOrder(order)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), `action="ignored"`)
+	require.Contains(t, err.Error(), "not claimable")
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
 }
 
 func TestOrderTimeoutServiceUsesPersistedShopExpiryInsteadOfCreatedAtThreshold(t *testing.T) {

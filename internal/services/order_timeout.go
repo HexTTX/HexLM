@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -136,9 +137,11 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 
 	// 逐个处理订单（使用 CAS 更新保证幂等）
 	successCount := 0
+	var processingErr error
 	for _, order := range orders {
 		if err := s.expireOrder(&order); err != nil {
 			kit.SugaredLogger.Error("failed to expire order %s: %v", order.OrderNo, err)
+			processingErr = errors.Join(processingErr, fmt.Errorf("expire order %s: %w", order.OrderNo, err))
 		} else {
 			successCount++
 		}
@@ -148,7 +151,7 @@ func (s *OrderTimeoutService) ExpirePendingOrders() error {
 		kit.SugaredLogger.Info("successfully expired %d orders", successCount)
 	}
 
-	return nil
+	return processingErr
 }
 
 // expireOrder 将单个订单标记为过期
@@ -171,10 +174,14 @@ func (s *OrderTimeoutService) expireOrder(order *models.Order) error {
 
 func (s *OrderTimeoutService) reconcileExpiredManagedShopOrder(order *models.Order) error {
 	result := NewReconciliationService(s.db).reconcileOrderWithMode(order, false)
-	if result.Action == "error" {
-		return errors.New(result.Message)
+	if result.Action == "fixed" {
+		return nil
 	}
-	return nil
+	message := strings.TrimSpace(result.Message)
+	if message == "" {
+		message = "no state-changing reconciliation outcome"
+	}
+	return fmt.Errorf("reconcile expired managed shop order: action=%q: %s", result.Action, message)
 }
 
 func (s *OrderTimeoutService) expireRegularOrder(order *models.Order) (bool, error) {
