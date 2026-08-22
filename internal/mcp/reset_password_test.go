@@ -12,6 +12,14 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestParseResetPasswordArgumentsPreservesPasswordRunes(t *testing.T) {
+	userID, password, err := parseResetPasswordArguments(toolCallRequest(`{"user_id":" user-a ","new_password":" 密码Aa123456 "}`))
+
+	require.NoError(t, err)
+	require.Equal(t, "user-a", userID)
+	require.Equal(t, " 密码Aa123456 ", password)
+}
+
 func TestResetPasswordHandlerHashesPasswordAndRevokesSessions(t *testing.T) {
 	db := setupMCPAgentAppsTestDB(t)
 	useMCPAgentAppsTestService(t, db)

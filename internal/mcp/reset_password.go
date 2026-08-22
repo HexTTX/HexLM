@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
@@ -83,8 +84,7 @@ func parseResetPasswordArguments(request *mcpgo.CallToolRequest) (string, string
 		return "", "", ErrToolResetPasswordInvalidArguments
 	}
 	userID = strings.TrimSpace(userID)
-	password = strings.TrimSpace(password)
-	if userID == "" || len(userID) > 36 || len(password) > 16 {
+	if userID == "" || utf8.RuneCountInString(userID) > 36 {
 		return "", "", ErrToolResetPasswordInvalidArguments
 	}
 	if err := kit.ValidateAccountPassword(password); err != nil {
