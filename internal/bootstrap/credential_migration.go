@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -19,45 +20,58 @@ const credentialMigrationPageSize = 100
 
 // migrateSensitiveCredentialStorage removes replayable values from historical
 // one-time credential and card-audit records after the versioned schema change.
-func migrateSensitiveCredentialStorage(now time.Time) {
+func migrateSensitiveCredentialStorage(now time.Time) error {
 	if core.DB == nil {
-		return
+		return errors.New("database is required for credential migration")
 	}
 	if now.IsZero() {
 		now = time.Now()
 	}
 
 	if hasCredentialMigrationColumns(&models.VerificationCode{}, "code", "code_salt", "code_version") {
-		migrateLegacyVerificationCodes(now)
-	}
-	if hasCredentialMigrationColumns(&models.LicenseUser{}, "pending_verify_code", "pending_verify_expires") {
-		migrateLegacyPendingCredentials(now)
-	}
-	if hasCredentialMigrationColumns(&models.AuthQueryLog{}, "query_type", "target") {
-		migrateLegacyAuthQueryLogs()
-	}
-	if hasCredentialMigrationColumns(&models.RechargeLog{}, "card_code") {
-		migrateLegacyRechargeLogs()
-	}
-	if hasCredentialMigrationColumns(&models.TransferLog{}, "transfer_type", "source", "target", "card_code") {
-		migrateLegacyTransferLogs()
-	}
-	if hasCredentialMigrationColumns(&models.SystemConfig{}, "id", "key", "value", "category", "encrypted") {
-		if systemCredentialMigrationKeyReady() {
-			migrateLegacySystemConfigCredentials()
+		if err := migrateLegacyVerificationCodes(now); err != nil {
+			return err
 		}
 	}
+	if hasCredentialMigrationColumns(&models.LicenseUser{}, "pending_verify_code", "pending_verify_expires") {
+		if err := migrateLegacyPendingCredentials(now); err != nil {
+			return err
+		}
+	}
+	if hasCredentialMigrationColumns(&models.AuthQueryLog{}, "query_type", "target") {
+		if err := migrateLegacyAuthQueryLogs(); err != nil {
+			return err
+		}
+	}
+	if hasCredentialMigrationColumns(&models.RechargeLog{}, "card_code") {
+		if err := migrateLegacyRechargeLogs(); err != nil {
+			return err
+		}
+	}
+	if hasCredentialMigrationColumns(&models.TransferLog{}, "transfer_type", "source", "target", "card_code") {
+		if err := migrateLegacyTransferLogs(); err != nil {
+			return err
+		}
+	}
+	if hasCredentialMigrationColumns(&models.SystemConfig{}, "id", "key", "value", "category", "encrypted") {
+		if err := systemCredentialMigrationKeyReady(); err != nil {
+			return err
+		}
+		if err := migrateLegacySystemConfigCredentials(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func systemCredentialMigrationKeyReady() bool {
+func systemCredentialMigrationKeyReady() error {
 	if !strings.EqualFold(config.GetAppEnvironment(), "production") {
-		return true
+		return nil
 	}
 	if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-		kit.Logger.Error("skip system credential migration without a valid production master salt", zap.Error(err))
-		return false
+		return fmt.Errorf("production credential migration requires a valid master salt: %w", err)
 	}
-	return true
+	return nil
 }
 
 func hasCredentialMigrationColumns(model any, columns ...string) bool {
@@ -73,27 +87,29 @@ func hasCredentialMigrationColumns(model any, columns ...string) bool {
 	return true
 }
 
-func migrateLegacySystemConfigCredentials() {
+func migrateLegacySystemConfigCredentials() error {
 	var configs []models.SystemConfig
 	if err := core.DB.Where("encrypted = ? AND key IN ? AND value <> ''", true, []string{
 		models.ConfigEmailPassword,
 		models.ConfigSMSAccessKey,
 		models.ConfigSMSSecretKey,
 	}).Find(&configs).Error; err != nil {
-		kit.Logger.Warn("migrate legacy system credentials failed", zap.Error(err))
-		return
+		return fmt.Errorf("load legacy system credentials: %w", err)
 	}
 
 	for _, config := range configs {
 		if strings.HasPrefix(config.Value, models.SystemConfigEncryptedValuePrefix) {
 			continue
 		}
-		migrateLegacySystemConfigCredential(config)
+		if err := migrateLegacySystemConfigCredential(config); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func migrateLegacySystemConfigCredential(snapshot models.SystemConfig) {
-	err := core.DB.Transaction(func(tx *gorm.DB) error {
+func migrateLegacySystemConfigCredential(snapshot models.SystemConfig) error {
+	return core.DB.Transaction(func(tx *gorm.DB) error {
 		var current models.SystemConfig
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", snapshot.ID).First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -112,12 +128,9 @@ func migrateLegacySystemConfigCredential(snapshot models.SystemConfig) {
 		}
 		return tx.Model(&models.SystemConfig{}).Where("id = ?", current.ID).Update("value", models.SystemConfigEncryptedValuePrefix+ciphertext).Error
 	})
-	if err != nil {
-		kit.Logger.Warn("migrate legacy system credential failed", zap.String("key", snapshot.Key), zap.Error(err))
-	}
 }
 
-func migrateLegacyVerificationCodes(now time.Time) {
+func migrateLegacyVerificationCodes(now time.Time) error {
 	var lastID uint
 	for {
 		var records []models.VerificationCode
@@ -128,11 +141,10 @@ func migrateLegacyVerificationCodes(now time.Time) {
 			Limit(credentialMigrationPageSize).
 			Find(&records).Error
 		if err != nil {
-			kit.Logger.Warn("migrate legacy verification codes failed", zap.Error(err))
-			return
+			return fmt.Errorf("load legacy verification codes: %w", err)
 		}
 		if len(records) == 0 {
-			return
+			return nil
 		}
 
 		for _, record := range records {
@@ -143,19 +155,21 @@ func migrateLegacyVerificationCodes(now time.Time) {
 					updates["code"] = verifier
 					updates["code_salt"] = salt
 				} else {
-					kit.Logger.Warn("clear unconvertible legacy verification code", zap.Uint("verification_code_id", record.ID), zap.Error(err))
+					return fmt.Errorf("encode legacy verification code %d: %w", record.ID, err)
 				}
 			}
-			if err := core.DB.Unscoped().Model(&models.VerificationCode{}).Where("id = ?", record.ID).Updates(updates).Error; err != nil {
-				kit.Logger.Warn("update migrated verification code failed", zap.Uint("verification_code_id", record.ID), zap.Error(err))
-				return
+			if err := core.DB.Unscoped().Model(&models.VerificationCode{}).
+				Where("id = ? AND code = ? AND (code_salt IS NULL OR code_salt = '')", record.ID, record.Code).
+				Updates(updates).Error; err != nil {
+				return fmt.Errorf("update migrated verification code %d: %w", record.ID, err)
 			}
 			lastID = record.ID
 		}
 	}
+	return nil
 }
 
-func migrateLegacyPendingCredentials(now time.Time) {
+func migrateLegacyPendingCredentials(now time.Time) error {
 	var lastUserID string
 	for {
 		var users []models.LicenseUser
@@ -165,11 +179,10 @@ func migrateLegacyPendingCredentials(now time.Time) {
 			Limit(credentialMigrationPageSize).
 			Find(&users).Error
 		if err != nil {
-			kit.Logger.Warn("migrate legacy pending credentials failed", zap.Error(err))
-			return
+			return fmt.Errorf("load legacy pending credentials: %w", err)
 		}
 		if len(users) == 0 {
-			return
+			return nil
 		}
 
 		for _, user := range users {
@@ -186,29 +199,39 @@ func migrateLegacyPendingCredentials(now time.Time) {
 					updates["pending_verify_code"] = encoded
 					updates["pending_verify_expires"] = user.PendingVerifyExpires
 				} else {
-					kit.Logger.Warn("clear unconvertible pending credential", zap.String("user_id", user.UserID), zap.Error(err))
+					return fmt.Errorf("encode pending credential %s: %w", user.UserID, err)
 				}
 			}
-			if err := core.DB.Unscoped().Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
-				kit.Logger.Warn("update migrated pending credential failed", zap.String("user_id", user.UserID), zap.Error(err))
-				return
+			err := core.DB.Transaction(func(tx *gorm.DB) error {
+				var current models.LicenseUser
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Unscoped().Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+					return err
+				}
+				if current.PendingVerifyCode != user.PendingVerifyCode || !sameTime(current.PendingVerifyExpires, user.PendingVerifyExpires) {
+					return nil
+				}
+				return tx.Unscoped().Model(&models.LicenseUser{}).Where("user_id = ? AND pending_verify_code = ?", user.UserID, user.PendingVerifyCode).Updates(updates).Error
+			})
+			if err != nil {
+				return fmt.Errorf("update migrated pending credential %s: %w", user.UserID, err)
 			}
 			lastUserID = user.UserID
 		}
 	}
+	return nil
 }
 
-func migrateLegacyAuthQueryLogs() {
+func migrateLegacyAuthQueryLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.AuthQueryLog
 		err := core.DB.Where("log_id > ? AND query_type = ? AND target <> ''", lastLogID, "card").Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy auth query logs failed", zap.Error(err))
-			return
+			return fmt.Errorf("load legacy auth query logs: %w", err)
 		}
 		if len(logs) == 0 {
-			return
+			return nil
 		}
 		for _, log := range logs {
 			target := kit.MaskCardCredential(log.Target)
@@ -218,24 +241,25 @@ func migrateLegacyAuthQueryLogs() {
 			}
 			if err := core.DB.Model(&models.AuthQueryLog{}).Where("log_id = ?", log.LogID).Update("target", target).Error; err != nil {
 				kit.Logger.Warn("redact auth query log failed", zap.String("log_id", log.LogID), zap.Error(err))
-				return
+				return fmt.Errorf("redact auth query log %s: %w", log.LogID, err)
 			}
 			lastLogID = log.LogID
 		}
 	}
+	return nil
 }
 
-func migrateLegacyRechargeLogs() {
+func migrateLegacyRechargeLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.RechargeLog
 		err := core.DB.Where("log_id > ? AND card_code <> ''", lastLogID).Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy recharge logs failed", zap.Error(err))
-			return
+			return fmt.Errorf("load legacy recharge logs: %w", err)
 		}
 		if len(logs) == 0 {
-			return
+			return nil
 		}
 		for _, log := range logs {
 			cardCode := kit.MaskCardCredential(log.CardCode)
@@ -245,24 +269,25 @@ func migrateLegacyRechargeLogs() {
 			}
 			if err := core.DB.Model(&models.RechargeLog{}).Where("log_id = ?", log.LogID).Update("card_code", cardCode).Error; err != nil {
 				kit.Logger.Warn("redact recharge log failed", zap.String("log_id", log.LogID), zap.Error(err))
-				return
+				return fmt.Errorf("redact recharge log %s: %w", log.LogID, err)
 			}
 			lastLogID = log.LogID
 		}
 	}
+	return nil
 }
 
-func migrateLegacyTransferLogs() {
+func migrateLegacyTransferLogs() error {
 	var lastLogID string
 	for {
 		var logs []models.TransferLog
 		err := core.DB.Where("log_id > ? AND transfer_type = ? AND (source <> '' OR target <> '' OR card_code <> '')", lastLogID, "card").Order("log_id ASC").Limit(credentialMigrationPageSize).Find(&logs).Error
 		if err != nil {
 			kit.Logger.Warn("migrate legacy transfer logs failed", zap.Error(err))
-			return
+			return fmt.Errorf("load legacy transfer logs: %w", err)
 		}
 		if len(logs) == 0 {
-			return
+			return nil
 		}
 		for _, log := range logs {
 			source := kit.MaskCardCredential(log.Source)
@@ -279,9 +304,17 @@ func migrateLegacyTransferLogs() {
 			}
 			if err := core.DB.Model(&models.TransferLog{}).Where("log_id = ?", log.LogID).Updates(updates).Error; err != nil {
 				kit.Logger.Warn("redact transfer log failed", zap.String("log_id", log.LogID), zap.Error(err))
-				return
+				return fmt.Errorf("redact transfer log %s: %w", log.LogID, err)
 			}
 			lastLogID = log.LogID
 		}
 	}
+	return nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }

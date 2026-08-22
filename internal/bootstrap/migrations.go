@@ -29,10 +29,18 @@ func RunStartupMigrations() error {
 	}
 	backfillAdminAccountAvatars()
 	backfillAdminAccountMetadata()
-	migrateAppX25519Keys()
-	migrateAppVersionKeys()
-	scrubPlaintextVerifyCodes()
-	migrateSensitiveCredentialStorage(time.Now())
+	if err := migrateAppX25519Keys(); err != nil {
+		return err
+	}
+	if err := migrateAppVersionKeys(); err != nil {
+		return err
+	}
+	if err := scrubPlaintextVerifyCodes(); err != nil {
+		return err
+	}
+	if err := migrateSensitiveCredentialStorage(time.Now()); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -136,7 +144,7 @@ func checkPlaintextAppKeys() {
 // clearPlaintextAppKeys 清空数据库中遗留的明文密钥字段（安全加固）
 func clearPlaintextAppKeys() error {
 	// 先统计明文密钥数量，没有则跳过所有 UPDATE
-	var countSecretKey, countObfuscationKey, countMLKEM, countEd, countX25519 int
+	var countSecretKey, countObfuscationKey, countSignKey, countMLKEM, countEd, countX25519 int
 	queries := []struct {
 		name   string
 		query  string
@@ -144,6 +152,7 @@ func clearPlaintextAppKeys() error {
 	}{
 		{name: "secret_key", query: "SELECT COUNT(*) FROM apps WHERE secret_key IS NOT NULL AND secret_key != ''", target: &countSecretKey},
 		{name: "obfuscation_key", query: "SELECT COUNT(*) FROM apps WHERE obfuscation_key IS NOT NULL AND obfuscation_key != ''", target: &countObfuscationKey},
+		{name: "sign_key", query: "SELECT COUNT(*) FROM apps WHERE sign_key IS NOT NULL AND sign_key != ''", target: &countSignKey},
 		{name: "mlkem_private_key", query: "SELECT COUNT(*) FROM apps WHERE mlkem_private_key IS NOT NULL AND mlkem_private_key != ''", target: &countMLKEM},
 		{name: "ed_private_key", query: "SELECT COUNT(*) FROM apps WHERE ed_private_key IS NOT NULL AND ed_private_key != ''", target: &countEd},
 		{name: "x25519_private_key", query: "SELECT COUNT(*) FROM apps WHERE x25519_private_key IS NOT NULL AND x25519_private_key != ''", target: &countX25519},
@@ -155,7 +164,7 @@ func clearPlaintextAppKeys() error {
 		}
 	}
 
-	if countSecretKey == 0 && countObfuscationKey == 0 && countMLKEM == 0 && countEd == 0 && countX25519 == 0 {
+	if countSecretKey == 0 && countObfuscationKey == 0 && countSignKey == 0 && countMLKEM == 0 && countEd == 0 && countX25519 == 0 {
 		return nil
 	}
 
@@ -163,11 +172,13 @@ func clearPlaintextAppKeys() error {
 		result := tx.Exec(`UPDATE apps SET
             secret_key = '',
             obfuscation_key = '',
+            sign_key = '',
             mlkem_private_key = '',
             ed_private_key = '',
             x25519_private_key = ''
 			WHERE (secret_key IS NOT NULL AND secret_key != '')
 			   OR (obfuscation_key IS NOT NULL AND obfuscation_key != '')
+			   OR (sign_key IS NOT NULL AND sign_key != '')
 			   OR (mlkem_private_key IS NOT NULL AND mlkem_private_key != '')
 			   OR (ed_private_key IS NOT NULL AND ed_private_key != '')
 			   OR (x25519_private_key IS NOT NULL AND x25519_private_key != '')`)
@@ -186,14 +197,13 @@ func clearPlaintextAppKeys() error {
 }
 
 // migrateAppX25519Keys 为现有 App 生成 X25519 密钥对
-func migrateAppX25519Keys() {
+func migrateAppX25519Keys() error {
 	var apps []models.App
-	if err := core.DB.Where("x25519_public_key IS NULL OR x25519_public_key = ''").Find(&apps).Error; err != nil {
-		kit.SugaredLogger.Warnf("[迁移] 查询需要生成 X25519 密钥的 App 失败: %v", err)
-		return
+	if err := core.DB.Where("x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = ''").Find(&apps).Error; err != nil {
+		return err
 	}
 	if len(apps) == 0 {
-		return
+		return nil
 	}
 
 	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个 App 需要生成 X25519 密钥", len(apps))
@@ -201,42 +211,39 @@ func migrateAppX25519Keys() {
 	for _, app := range apps {
 		x25519Pub, x25519Priv, err := kit.GenerateX25519Keys()
 		if err != nil {
-			kit.SugaredLogger.Warnf("[迁移] App %s 生成 X25519 密钥失败: %v", app.AppID, err)
-			continue
+			return err
 		}
 
 		// 加密私钥（使用 RSA 混合加密）
 		encryptedSessionKey, encryptedPriv, err := kit.EncryptAppKey(x25519Priv)
 		if err != nil {
-			kit.SugaredLogger.Warnf("[迁移] App %s 加密 X25519 私钥失败: %v", app.AppID, err)
-			continue
+			return err
 		}
 
-		if err := core.DB.Model(&app).Updates(map[string]interface{}{
+		if err := core.DB.Model(&models.App{}).Where("app_id = ? AND (x25519_public_key IS NULL OR x25519_public_key = '' OR x25519_private_key_encrypted IS NULL OR x25519_private_key_encrypted = '' OR encrypted_session_key IS NULL OR encrypted_session_key = '')", app.AppID).Updates(map[string]interface{}{
 			"x25519_public_key":            x25519Pub,
 			"x25519_private_key":           "",
 			"x25519_private_key_encrypted": encryptedPriv,
 			"encrypted_session_key":        encryptedSessionKey,
 		}).Error; err != nil {
-			kit.SugaredLogger.Warnf("[迁移] App %s 更新 X25519 密钥失败: %v", app.AppID, err)
-			continue
+			return err
 		}
 
 		kit.SugaredLogger.Debugf("[迁移] App %s 已生成 X25519 密钥", app.AppID)
 	}
 
 	kit.SugaredLogger.Debug("[迁移] X25519 密钥迁移完成")
+	return nil
 }
 
 // migrateAppVersionKeys 为现有版本生成版本密钥
-func migrateAppVersionKeys() {
+func migrateAppVersionKeys() error {
 	var versions []models.AppVersion
 	if err := core.DB.Where("version_key IS NULL OR version_key = ''").Find(&versions).Error; err != nil {
-		kit.SugaredLogger.Warnf("[迁移] 查询需要生成版本密钥的版本失败: %v", err)
-		return
+		return err
 	}
 	if len(versions) == 0 {
-		return
+		return nil
 	}
 
 	kit.SugaredLogger.Debugf("[迁移] 发现 %d 个版本需要生成版本密钥", len(versions))
@@ -244,54 +251,61 @@ func migrateAppVersionKeys() {
 	for _, version := range versions {
 		versionKey, err := kit.GenerateRandomKey(32)
 		if err != nil {
-			kit.SugaredLogger.Warnf("[迁移] 版本 %s 生成版本密钥失败: %v", version.Version, err)
-			continue
+			return err
 		}
 
-		if err := core.DB.Model(&version).Update("version_key", versionKey).Error; err != nil {
-			kit.SugaredLogger.Warnf("[迁移] 版本 %s 更新版本密钥失败: %v", version.Version, err)
-			continue
+		if err := core.DB.Model(&models.AppVersion{}).Where("id = ? AND (version_key IS NULL OR version_key = '')", version.ID).Update("version_key", versionKey).Error; err != nil {
+			return err
 		}
 	}
 
 	kit.SugaredLogger.Debug("[迁移] 版本密钥迁移完成")
+	return nil
 }
 
 // scrubPlaintextVerifyCodes 清空历史明文验证码。
 // 旧版本将验证码以明文写入 email_logs/sms_logs.verify_code；新版本改为加盐哈希后，
 // 这些遗留记录既无法被新校验逻辑识别（缺少 salt），又会在数据库泄露时暴露验证码。
 // 该迁移幂等：仅清空 verify_code_salt 为空且 verify_code 非空的遗留行。
-func scrubPlaintextVerifyCodes() {
+func scrubPlaintextVerifyCodes() error {
 	type tableSpec struct {
 		name   string
 		column string
+		model  any
 	}
 	tables := []tableSpec{
-		{name: "email_logs", column: "verify_code"},
-		{name: "sms_logs", column: "verify_code"},
+		{name: "email_logs", column: "verify_code", model: &models.EmailLog{}},
+		{name: "sms_logs", column: "verify_code", model: &models.SMSLog{}},
 	}
 
 	for _, tbl := range tables {
+		migrator := core.DB.Migrator()
+		if !migrator.HasTable(tbl.model) || !migrator.HasColumn(tbl.model, tbl.column) {
+			continue
+		}
+		saltPredicate := ""
+		if migrator.HasColumn(tbl.model, "verify_code_salt") {
+			saltPredicate = " AND (verify_code_salt IS NULL OR verify_code_salt = '')"
+		}
 		var count int64
-		// 表可能尚未创建（auto_migrate 关闭且从未写入），查询失败时跳过
 		result := core.DB.Raw(
-			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
+			"SELECT COUNT(*) FROM " + tbl.name + " WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
 		).Scan(&count)
 		if result.Error != nil {
-			kit.SugaredLogger.Warnf("[安全] 检查 %s 明文验证码失败: %v", tbl.name, result.Error)
-			continue
+			return result.Error
 		}
 		if count == 0 {
 			continue
 		}
 
 		result = core.DB.Exec(
-			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != '' AND (verify_code_salt IS NULL OR verify_code_salt = '')",
+			"UPDATE " + tbl.name + " SET " + tbl.column + " = '' WHERE " + tbl.column + " IS NOT NULL AND " + tbl.column + " != ''" + saltPredicate,
 		)
 		if result.Error != nil {
-			kit.SugaredLogger.Warnf("[安全] 清空 %s 明文验证码失败: %v", tbl.name, result.Error)
+			return result.Error
 		} else if result.RowsAffected > 0 {
 			kit.SugaredLogger.Infof("[安全] 已清空 %d 条 %s 明文验证码遗留记录", result.RowsAffected, tbl.name)
 		}
 	}
+	return nil
 }
