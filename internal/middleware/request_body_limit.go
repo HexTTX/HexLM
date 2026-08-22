@@ -12,6 +12,10 @@ import (
 
 const DefaultJSONRequestBodyLimit int64 = 10 << 20
 
+// MaxBufferedJSONRequestBodyLimit bounds the heap allocation used by the
+// pre-handler JSON buffering path when a route supplies an oversized limit.
+const MaxBufferedJSONRequestBodyLimit int64 = 64 << 20
+
 // RequestBodyLimit wraps a route group's body before its handlers parse it.
 func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -22,6 +26,7 @@ func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 
 // JSONRequestBodyLimit rejects oversized JSON before any binding handler runs.
 func JSONRequestBodyLimit(maxBytes int64) gin.HandlerFunc {
+	maxBytes = effectiveJSONRequestBodyLimit(maxBytes)
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
@@ -49,4 +54,11 @@ func JSONRequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		c.Next()
 	}
+}
+
+func effectiveJSONRequestBodyLimit(maxBytes int64) int64 {
+	if maxBytes > MaxBufferedJSONRequestBodyLimit {
+		return MaxBufferedJSONRequestBodyLimit
+	}
+	return maxBytes
 }

@@ -95,3 +95,8 @@ func TestJSONRequestBodyLimitAllowsSmallNonJSONBody(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, response.Code)
 	require.Equal(t, 1, handlerCalls)
 }
+
+func TestJSONRequestBodyLimitCapsBufferedBodyConfiguration(t *testing.T) {
+	require.Equal(t, MaxBufferedJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(MaxBufferedJSONRequestBodyLimit+1))
+	require.Equal(t, DefaultJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(DefaultJSONRequestBodyLimit))
+}
