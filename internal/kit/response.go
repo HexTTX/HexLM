@@ -475,6 +475,10 @@ func VerifyFailed(c *gin.Context) {
 
 // SendFailedWithError 发送失败（带错误信息）
 func SendFailedWithError(c *gin.Context, err error) {
+	if err == nil {
+		BusinessError(c, CodeSendFailed, GetErrorMessage(CodeSendFailed))
+		return
+	}
 	BusinessError(c, CodeSendFailed, "发送失败: "+err.Error())
 }
 
