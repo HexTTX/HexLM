@@ -103,6 +103,53 @@ func TestBusinessErrorCodeIncludesReason(t *testing.T) {
 	require.Equal(t, ReasonAppAuthFailed, response.Reason)
 }
 
+func TestContextualValidationErrorsUseEnglishTemplates(t *testing.T) {
+	t.Parallel()
+
+	gin.SetMode(gin.TestMode)
+	testCases := []struct {
+		name    string
+		handler gin.HandlerFunc
+		code    ErrorCode
+		message string
+		reason  string
+	}{
+		{
+			name:    "verification code",
+			handler: func(c *gin.Context) { VerifyCodeInvalid(c) },
+			code:    CodeVerificationCodeError,
+			message: "Verification code is invalid or expired",
+			reason:  ReasonCodeError,
+		},
+		{
+			name:    "card owner",
+			handler: func(c *gin.Context) { CardInvalidForUser(c) },
+			code:    CodeCardInvalid,
+			message: "Card is invalid or does not belong to this user",
+			reason:  ReasonCardDisabled,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			router := gin.New()
+			router.GET("/error", func(c *gin.Context) {
+				SetLocaleToContext(c, "en-US")
+				testCase.handler(c)
+			})
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/error", nil))
+
+			var response BusinessResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+			require.Equal(t, testCase.code, response.Code)
+			require.Equal(t, testCase.message, response.Message)
+			require.Equal(t, testCase.reason, response.Reason)
+		})
+	}
+}
+
 func TestBusinessErrorTemplateUsesLocalizedSafeArgs(t *testing.T) {
 	t.Parallel()
 

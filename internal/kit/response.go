@@ -524,7 +524,7 @@ func DataNotExist(c *gin.Context) {
 
 // VerifyCodeInvalid 验证码错误或已过期
 func VerifyCodeInvalid(c *gin.Context) {
-	BusinessError(c, CodeVerificationCodeError, "验证码错误或已过期")
+	BusinessErrorTemplate(c, CodeVerificationCodeError, "验证码错误或已过期", "Verification code is invalid or expired")
 }
 
 // ResetTokenInvalid 重置令牌无效
@@ -539,5 +539,5 @@ func StorageQuotaExhausted(c *gin.Context) {
 
 // CardInvalidForUser 卡密无效或不属于该用户
 func CardInvalidForUser(c *gin.Context) {
-	BusinessError(c, CodeCardInvalid, "卡密无效或不属于该用户")
+	BusinessErrorTemplate(c, CodeCardInvalid, "卡密无效或不属于该用户", "Card is invalid or does not belong to this user")
 }
