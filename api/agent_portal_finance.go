@@ -145,16 +145,25 @@ func GetAgentBalanceStats(c *gin.Context) {
 		return
 	}
 
-	totalExpense, err := serviceProvider().AgentPortalFinance().GetTotalExpense(agent.UserID, agent.AgentID)
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询余额统计失败"})
+		return
+	}
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
+	stats, err := serviceProvider().AgentPortalFinance().GetBalanceStatsForApps(agent.UserID, agent.AgentID, allowedAppIDs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询余额统计失败"})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"balance":       agent.Balance,
-		"total_income":  agent.TotalSales, // 简化处理，后续可添加余额明细表
-		"total_expense": totalExpense,
+		"balance":       stats.Balance,
+		"total_income":  stats.TotalIncome,
+		"total_expense": stats.TotalExpense,
 	})
 }
 
@@ -187,8 +196,17 @@ func GetAgentBalanceRecords(c *gin.Context) {
 		})
 		return
 	}
+	allowedApps, err := getAgentAuthorizedApps(agent)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载余额记录失败"})
+		return
+	}
+	allowedAppIDs := make([]string, 0, len(allowedApps))
+	for _, app := range allowedApps {
+		allowedAppIDs = append(allowedAppIDs, app.AppID)
+	}
 
-	result, err := serviceProvider().AgentPortalFinance().ListBalanceRecords(agent.UserID, agent.AgentID, agent.Balance, services.AgentPortalBalanceFilters{
+	result, err := serviceProvider().AgentPortalFinance().ListBalanceRecordsForApps(agent.UserID, agent.AgentID, allowedAppIDs, agent.Balance, services.AgentPortalBalanceFilters{
 		Keyword: keyword,
 		Type:    recordType,
 	}, page, pageSize)

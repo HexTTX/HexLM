@@ -28,7 +28,7 @@ const (
 // amountFromFloat converts a computed amount without allowing float or int64
 // overflow to wrap into a plausible-looking balance.
 func amountFromFloat(value float64) Amount {
-	if math.IsNaN(value) {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0
 	}
 	if value >= maxAmountInt64 {
@@ -94,11 +94,8 @@ func (a Amount) Mul(factor float64) Amount {
 
 // Div 除法
 func (a Amount) Div(divisor float64) Amount {
-	if divisor == 0 {
-		if a < 0 {
-			return Amount(math.MinInt64)
-		}
-		return Amount(math.MaxInt64)
+	if divisor == 0 || math.IsNaN(divisor) || math.IsInf(divisor, 0) {
+		return 0
 	}
 	return amountFromFloat(float64(a) / divisor)
 }
@@ -109,7 +106,7 @@ func (a Amount) Div(divisor float64) Amount {
 // maxFee: 最高手续费（分），0 表示不限
 func (a Amount) CalculateFee(feeRate float64, minFee, maxFee Amount) Amount {
 	// 手续费按文档向上取整，避免低额交易因四舍五入少收一分。
-	if math.IsNaN(feeRate) || feeRate < 0 {
+	if math.IsNaN(feeRate) || math.IsInf(feeRate, 0) || feeRate < 0 {
 		feeRate = 0
 	}
 	fee := amountFromFloat(math.Ceil(float64(a) * feeRate / 100))
@@ -220,8 +217,11 @@ func CalculateFeeWithDetail(originalAmount Amount, feeRate float64, minFee, maxF
 // platformFeeRate: 平台手续费率（如微信支付 0.6%）
 func (a Amount) CalculatePlatformFee(platformFeeRate float64) Amount {
 	// 平台手续费通常精确到分，向下取整（商家承担损失）
-	fee := int64(float64(a) * platformFeeRate / 100)
-	return Amount(fee)
+	if math.IsNaN(platformFeeRate) || math.IsInf(platformFeeRate, 0) || platformFeeRate < 0 {
+		return 0
+	}
+	platformFeeRate = normalizePercentage(platformFeeRate)
+	return amountFromFloat(math.Floor(float64(a) * platformFeeRate / 100))
 }
 
 // CalculateProfit 计算利润

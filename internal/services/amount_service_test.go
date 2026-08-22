@@ -46,6 +46,12 @@ func TestAmountArithmeticSaturatesInt64Overflow(t *testing.T) {
 	min := Amount(math.MinInt64)
 	require.Equal(t, max, max.Add(1))
 	require.Equal(t, min, min.Sub(1))
+	require.Zero(t, NewAmountFromYuan(math.Inf(1)))
+	require.Zero(t, Amount(100).Mul(math.Inf(1)))
+	require.Zero(t, Amount(100).Div(0))
+	require.Zero(t, Amount(100).Div(math.NaN()))
+	require.Zero(t, Amount(100).CalculateFee(math.Inf(1), 0, 0))
+	require.Zero(t, Amount(100).CalculatePlatformFee(math.Inf(1)))
 }
 
 func TestCalculateFeeWithDetailAndSplit(t *testing.T) {

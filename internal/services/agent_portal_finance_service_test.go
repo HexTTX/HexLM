@@ -134,6 +134,21 @@ func TestAgentPortalFinanceServiceGetTotalExpense(t *testing.T) {
 	require.Equal(t, 140.0, totalExpense)
 }
 
+func TestAgentPortalFinanceServiceBalanceStatsForAppsRejectsOutOfScopeHistory(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	service := NewAgentPortalFinanceService(db)
+	require.NoError(t, db.Create(&models.Agent{AgentID: "agent-scope-stats", UserID: "owner", Balance: 10, AuthorizedApps: models.StringArray{"app-ok"}}).Error)
+	for _, order := range []models.SupplyOrder{
+		{OrderNo: "scope-ok", UserID: "owner", AgentID: "agent-scope-stats", AppID: "app-ok", Status: models.SupplyOrderStatusCompleted, TotalPrice: 5},
+		{OrderNo: "scope-no", UserID: "owner", AgentID: "agent-scope-stats", AppID: "app-no", Status: models.SupplyOrderStatusCompleted, TotalPrice: 999},
+	} {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+	stats, err := service.GetBalanceStatsForApps("owner", "agent-scope-stats", []string{"app-ok"})
+	require.NoError(t, err)
+	require.Equal(t, 5.0, stats.TotalExpense)
+}
+
 func TestAgentPortalFinanceServiceGetBalanceStatsForAppsScopesHistoricalAmounts(t *testing.T) {
 	db := setupAgentPortalFinanceServiceTestDB(t)
 	service := NewAgentPortalFinanceService(db)
