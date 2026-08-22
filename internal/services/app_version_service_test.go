@@ -31,6 +31,7 @@ func TestAppVersionServiceListVersions(t *testing.T) {
 		{ID: "version-2", AppID: "app-1", UserID: "admin-1", Version: "1.1.0", VersionCode: 10100, VersionKey: "key-version-2", Platform: "windows", Status: models.AppVersionStatusActive, SortOrder: 1, CreatedAt: now.Add(-1 * time.Hour), UpdatedAt: now},
 		{ID: "version-3", AppID: "app-1", UserID: "admin-1", Version: "1.2.0", VersionCode: 10200, VersionKey: "key-version-3", Platform: "macos", Status: models.AppVersionStatusInactive, SortOrder: 3, CreatedAt: now, UpdatedAt: now},
 		{ID: "version-other", AppID: "app-2", UserID: "admin-1", Version: "9.0.0", VersionCode: 90000, VersionKey: "key-version-other", Platform: "windows", Status: models.AppVersionStatusActive, SortOrder: 1, CreatedAt: now, UpdatedAt: now},
+		{ID: "version-other-all", AppID: "app-2", UserID: "admin-1", Version: "9.0.1", VersionCode: 90100, VersionKey: "key-version-other-all", Platform: "all", Status: models.AppVersionStatusActive, SortOrder: 1, CreatedAt: now, UpdatedAt: now},
 	}
 	require.NoError(t, db.Create(&versions).Error)
 

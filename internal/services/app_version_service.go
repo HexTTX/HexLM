@@ -42,7 +42,7 @@ func NewAppVersionService(db ...*gorm.DB) *AppVersionService {
 func (s *AppVersionService) ListVersions(params AppVersionListParams) ([]models.AppVersion, int64, error) {
 	query := s.db.Model(&models.AppVersion{}).Where("app_id = ? AND user_id = ?", params.AppID, params.UserID)
 	if params.Platform != "" && params.Platform != "all" {
-		query = query.Where("platform = ? OR platform = 'all'", params.Platform)
+		query = query.Where("(platform = ? OR platform = 'all')", params.Platform)
 	}
 	if params.Status != "" {
 		query = query.Where("status = ?", params.Status)
