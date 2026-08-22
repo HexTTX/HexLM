@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 
 	"hexlm/database/models"
@@ -19,6 +20,8 @@ var (
 const (
 	shopAnnouncementMaxTitleLen        = 200
 	shopAnnouncementMaxContentLen      = 5000
+	shopAnnouncementMaxContentInputLen = 20000
+	shopAnnouncementMaxContentHTMLLen  = 20000
 	shopAnnouncementMaxContactLabelLen = 50
 	shopAnnouncementMaxContactValueLen = 500
 )
@@ -84,8 +87,15 @@ func normalizeShopAnnouncement(config models.ShopAnnouncement) (models.ShopAnnou
 		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
 	}
 	config.Title = truncateString(strings.TrimSpace(config.Title), shopAnnouncementMaxTitleLen)
-	config.Content = strings.TrimSpace(NormalizeShopAnnouncementContent(config.Content))
+	content := strings.TrimSpace(config.Content)
+	if len([]rune(content)) > shopAnnouncementMaxContentInputLen {
+		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
+	}
+	config.Content = strings.TrimSpace(NormalizeShopAnnouncementContent(content))
 	if shopAnnouncementVisibleTextLength(config.Content) > shopAnnouncementMaxContentLen {
+		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
+	}
+	if len([]rune(config.Content)) > shopAnnouncementMaxContentHTMLLen {
 		return models.ShopAnnouncement{}, ErrShopAnnouncementInvalidConfig
 	}
 	config.ContactMode = strings.TrimSpace(config.ContactMode)
@@ -115,7 +125,7 @@ func validateShopAnnouncement(config models.ShopAnnouncement) error {
 	hasContent := hasShopAnnouncementText(config.Content)
 	hasContact := false
 	if config.ContactEnabled {
-		if err := validateShopAnnouncementContactValue(config.ContactMode, config.ContactValue); err != nil {
+		if err := validateShopAnnouncementContactValue(config.AppID, config.ContactMode, config.ContactValue); err != nil {
 			return err
 		}
 		hasContact = config.ContactValue != ""
@@ -128,13 +138,13 @@ func validateShopAnnouncement(config models.ShopAnnouncement) error {
 
 // validateShopAnnouncementContactValue 校验客服值与模式的匹配：
 // upload 仅接受本系统相对路径；direct/link 仅接受 http(s) URL。
-func validateShopAnnouncementContactValue(mode, value string) error {
+func validateShopAnnouncementContactValue(appID, mode, value string) error {
 	if value == "" {
 		return nil
 	}
 	switch mode {
 	case models.ShopAnnouncementContactModeUpload:
-		if !strings.HasPrefix(value, ShopAnnouncementAssetURLPrefix) {
+		if !isShopAnnouncementAssetURL(appID, value) {
 			return ErrShopAnnouncementInvalidConfig
 		}
 	case models.ShopAnnouncementContactModeDirect, models.ShopAnnouncementContactModeLink:
@@ -145,6 +155,20 @@ func validateShopAnnouncementContactValue(mode, value string) error {
 		return ErrShopAnnouncementInvalidConfig
 	}
 	return nil
+}
+
+var shopAnnouncementAssetFilenamePattern = regexp.MustCompile(`^qr_[0-9]+_[a-f0-9]{32}\.(?:png|jpg|jpeg|webp)$`)
+
+func isShopAnnouncementAssetURL(appID, value string) bool {
+	if appID == "" || strings.ContainsAny(appID, `/\\?#`) || strings.ContainsAny(value, "?#") {
+		return false
+	}
+	remainder, ok := strings.CutPrefix(value, ShopAnnouncementAssetURLPrefix)
+	if !ok {
+		return false
+	}
+	parts := strings.Split(remainder, "/")
+	return len(parts) == 2 && parts[0] == appID && shopAnnouncementAssetFilenamePattern.MatchString(parts[1])
 }
 
 // isHTTPURL 仅接受 http(s) 绝对地址，拒绝 javascript:、data: 等协议。

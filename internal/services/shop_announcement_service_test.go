@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"hexlm/database/models"
@@ -126,7 +127,11 @@ func TestShopAnnouncementContactModeValidation(t *testing.T) {
 		{"link relative path", models.ShopAnnouncementContactModeLink, "/support", false},
 		{"direct https image", models.ShopAnnouncementContactModeDirect, "https://cdn.example.com/qr.png", true},
 		{"direct ftp", models.ShopAnnouncementContactModeDirect, "ftp://example.com/qr.png", false},
-		{"upload system prefix", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-1/qr_1.png", true},
+		{"upload system path", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-1/qr_1700000000_0123456789abcdef0123456789abcdef.png", true},
+		{"upload other app", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-2/qr_1700000000_0123456789abcdef0123456789abcdef.png", false},
+		{"upload traversal", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-1/../app-2/qr_1700000000_0123456789abcdef0123456789abcdef.png", false},
+		{"upload query suffix", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-1/qr_1700000000_0123456789abcdef0123456789abcdef.png?x=1", false},
+		{"upload client filename", models.ShopAnnouncementContactModeUpload, ShopAnnouncementAssetURLPrefix + "app-1/qr_test.png", false},
 		{"upload external url", models.ShopAnnouncementContactModeUpload, "https://evil.example.com/qr.png", false},
 		{"upload relative other path", models.ShopAnnouncementContactModeUpload, "/uploads/other/qr.png", false},
 		{"unknown mode", "sms", "123456", false},
@@ -134,8 +139,12 @@ func TestShopAnnouncementContactModeValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			appID := "app-" + tc.name
+			if strings.HasPrefix(tc.name, "upload") {
+				appID = "app-1"
+			}
 			_, err := service.SaveShopAnnouncement(models.ShopAnnouncement{
-				AppID:          "app-" + tc.name,
+				AppID:          appID,
 				Enabled:        true,
 				ContactEnabled: true,
 				ContactMode:    tc.mode,
@@ -184,6 +193,10 @@ func TestShopAnnouncementRejectsOversizedContent(t *testing.T) {
 	}
 
 	_, err := service.SaveShopAnnouncement(models.ShopAnnouncement{AppID: "app-1", Enabled: true, Content: string(tooLong)})
+	require.ErrorIs(t, err, ErrShopAnnouncementInvalidConfig)
+
+	richContent := strings.Repeat(`<a href="https://example.com">x</a>`, 700)
+	_, err = service.SaveShopAnnouncement(models.ShopAnnouncement{AppID: "app-rich", Enabled: true, Content: richContent})
 	require.ErrorIs(t, err, ErrShopAnnouncementInvalidConfig)
 }
 

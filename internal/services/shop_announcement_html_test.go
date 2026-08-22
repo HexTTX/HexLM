@@ -21,6 +21,8 @@ func TestSanitizeShopAnnouncementHTML(t *testing.T) {
 func TestNormalizeShopAnnouncementContentKeepsLegacyText(t *testing.T) {
 	require.Equal(t, "<p>维护通知<br>第二行</p>", NormalizeShopAnnouncementContent("  维护通知\r\n第二行  "))
 	require.Equal(t, "<p>安全文本</p>", NormalizeShopAnnouncementContent("<p>安全文本</p>"))
+	require.Equal(t, "<p>2 &lt; 3<br>u &gt; a<br>release &lt;v1.2&gt;</p>", NormalizeShopAnnouncementContent("2 < 3\nu > a\nrelease <v1.2>"))
+	require.Equal(t, "<p>安全文本</p>", NormalizeShopAnnouncementContent("<p>安全文本</p>"))
 }
 
 func TestIsSafeShopAnnouncementURL(t *testing.T) {

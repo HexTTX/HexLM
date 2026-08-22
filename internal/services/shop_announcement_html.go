@@ -1,11 +1,12 @@
 package services
 
 import (
-	"html"
+	stdhtml "html"
 	"net/url"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
+	xhtml "golang.org/x/net/html"
 )
 
 var shopAnnouncementHTMLPolicy = newShopAnnouncementHTMLPolicy()
@@ -31,17 +32,39 @@ func NormalizeShopAnnouncementContent(content string) string {
 	if content == "" {
 		return ""
 	}
-	if !strings.ContainsAny(content, "<>") {
+	if !containsAllowedShopAnnouncementMarkup(content) {
 		escaped := escapeShopAnnouncementText(content)
 		return `<p>` + strings.ReplaceAll(escaped, "\n", "<br>") + `</p>`
 	}
 	return SanitizeShopAnnouncementHTML(content)
 }
 
+var allowedShopAnnouncementElements = map[string]struct{}{
+	"p": {}, "br": {}, "strong": {}, "b": {}, "em": {}, "i": {}, "u": {}, "s": {}, "del": {},
+	"ul": {}, "ol": {}, "li": {}, "a": {},
+}
+
+func containsAllowedShopAnnouncementMarkup(content string) bool {
+	tokenizer := xhtml.NewTokenizer(strings.NewReader(content))
+	for {
+		tokenType := tokenizer.Next()
+		if tokenType == xhtml.ErrorToken {
+			return false
+		}
+		if tokenType != xhtml.StartTagToken && tokenType != xhtml.EndTagToken {
+			continue
+		}
+		name, _ := tokenizer.TagName()
+		if _, ok := allowedShopAnnouncementElements[strings.ToLower(string(name))]; ok {
+			return true
+		}
+	}
+}
+
 func escapeShopAnnouncementText(value string) string {
 	value = strings.ReplaceAll(value, "\r\n", "\n")
 	value = strings.ReplaceAll(value, "\r", "\n")
-	return html.EscapeString(value)
+	return stdhtml.EscapeString(value)
 }
 
 func hasShopAnnouncementText(value string) bool {
