@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"hexlm/config"
 	"os"
 	"strings"
 	"sync"
@@ -9,7 +10,9 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 )
 
 // 测试 JWT 相关函数。这些函数依赖包级 SecretKey，且共享内存级
@@ -230,6 +233,23 @@ func TestParseTokenRejectsGarbage(t *testing.T) {
 	if _, err := ParseToken(""); err == nil {
 		t.Fatalf("expected error parsing empty string")
 	}
+}
+
+func TestParseTokenRejectsNonHS256SigningMethods(t *testing.T) {
+	setupJWTSecret(t)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS384, Claims{
+		UserID:    "algorithm-user",
+		TokenType: "access",
+		Version:   config.GetJWTVersion(),
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+	})
+	signed, err := token.SignedString(SecretKey)
+	require.NoError(t, err)
+	_, err = ParseToken(signed)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "unsupported JWT signing algorithm")
 }
 
 func TestRefreshTokenRequiresRefreshType(t *testing.T) {

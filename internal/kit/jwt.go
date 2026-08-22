@@ -375,6 +375,9 @@ func ParseToken(tokenString string) (*Claims, error) {
 	}
 
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+		if token.Method != jwt.SigningMethodHS256 {
+			return nil, fmt.Errorf("unsupported JWT signing algorithm: %s", token.Method.Alg())
+		}
 		return SecretKey, nil
 	})
 
@@ -502,10 +505,14 @@ func RotateRefreshToken(refreshTokenString string) (string, string, error) {
 		return "", "", jwt.ErrTokenInvalidClaims
 	}
 
+	accessToken, replacementRefreshToken, err := GenerateTokenPair(claims.UserID, claims.Username, claims.Role)
+	if err != nil {
+		return "", "", err
+	}
 	if err := claimRefreshToken(refreshTokenString, claims.ExpiresAt.Time); err != nil {
 		return "", "", err
 	}
-	return GenerateTokenPair(claims.UserID, claims.Username, claims.Role)
+	return accessToken, replacementRefreshToken, nil
 }
 
 // generateRandomToken 生成随机token
