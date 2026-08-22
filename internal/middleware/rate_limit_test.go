@@ -233,23 +233,23 @@ func TestMultiLevelRateLimitMiddlewareSeparatesUserCounters(t *testing.T) {
 	require.Equal(t, http.StatusOK, otherUserRec.Code)
 }
 
-func TestMultiLevelRateLimitMiddlewarePrioritizesAdministratorIdentity(t *testing.T) {
+func TestMultiLevelRateLimitMiddlewareRejectsConflictingPrincipals(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
+	handlerCalled := false
 	router.GET("/mixed/:admin", func(c *gin.Context) {
 		c.Set("admin_id", c.Param("admin"))
 		c.Set("agent_id", "shared-agent")
 	}, MultiLevelRateLimitMiddleware(rate.Limit(1000), 1, rate.Limit(1000), 1), func(c *gin.Context) {
+		handlerCalled = true
 		c.Status(http.StatusOK)
 	})
 
 	first := httptest.NewRecorder()
 	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/mixed/admin-a", nil))
-	require.Equal(t, http.StatusOK, first.Code)
-
-	second := httptest.NewRecorder()
-	router.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/mixed/admin-b", nil))
-	require.Equal(t, http.StatusOK, second.Code)
+	require.Equal(t, http.StatusForbidden, first.Code)
+	require.Contains(t, first.Body.String(), "认证身份冲突")
+	require.False(t, handlerCalled)
 }

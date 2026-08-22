@@ -96,18 +96,27 @@ func MultiLevelRateLimitMiddleware(ipRate rate.Limit, ipBurst int, userRate rate
 		var userID string
 		var isUser bool
 
+		adminID, hasAdminIdentity := c.Get("admin_id")
+		agentID, hasAgentIdentity := c.Get("agent_id")
+		if hasAdminIdentity && hasAgentIdentity {
+			c.JSON(http.StatusForbidden, gin.H{
+				"error":   "认证身份冲突",
+				"message": "Conflicting authenticated principals",
+			})
+			c.Abort()
+			return
+		}
+
 		// 检查管理员
-		if adminID, exists := c.Get("admin_id"); exists {
+		if hasAdminIdentity {
 			userID = fmt.Sprintf("admin:%v", adminID)
 			isUser = true
 		}
 
-		// 仅在没有管理员身份时使用代理商身份，避免混合认证状态覆盖管理员限流桶。
-		if _, adminExists := c.Get("admin_id"); !adminExists {
-			if agentID, exists := c.Get("agent_id"); exists {
-				userID = fmt.Sprintf("agent:%v", agentID)
-				isUser = true
-			}
+		// 仅有代理商身份时使用代理商限流桶。
+		if hasAgentIdentity {
+			userID = fmt.Sprintf("agent:%v", agentID)
+			isUser = true
 		}
 
 		// 如果没有用户ID，使用IP限流
