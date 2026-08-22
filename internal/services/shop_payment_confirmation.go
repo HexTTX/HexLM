@@ -108,6 +108,13 @@ func PrepareShopPaymentOrder(order *models.Order, channel *models.PaymentChannel
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	channelSnapshot := shopPaymentChannelSnapshot{
+		ID:     strings.TrimSpace(channel.ID),
+		Code:   strings.TrimSpace(channel.Code),
+		Name:   channel.Name,
+		Type:   channel.Type,
+		Config: channel.Config,
+	}
 	currency, amountMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{
 		Amount:      order.TotalAmount,
 		Currency:    order.Currency,
@@ -116,7 +123,7 @@ func PrepareShopPaymentOrder(order *models.Order, channel *models.PaymentChannel
 	if err != nil || amountMinor <= 0 {
 		return ErrShopPaymentEvidenceInvalid
 	}
-	snapshot, err := json.Marshal(shopPaymentChannelSnapshot{ID: channel.ID, Code: channel.Code, Name: channel.Name, Type: channel.Type, Config: channel.Config})
+	snapshot, err := json.Marshal(channelSnapshot)
 	if err != nil {
 		return err
 	}
@@ -354,7 +361,7 @@ func (s *ShopPaymentConfirmationService) confirmPaidInTransaction(tx *gorm.DB, i
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyShopPaymentReceipt(tx, input, plan); err != nil {
+	if err := verifyShopPaymentReceipt(tx, input, plan, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if err := ensureShopPaymentFulfillment(tx, order, beforeStatus, plan.LateTransition); err != nil {
@@ -530,9 +537,9 @@ func markConfirmedShopPaymentOrder(tx *gorm.DB, order *models.Order, input ShopP
 	return beforeStatus, nil
 }
 
-func verifyShopPaymentReceipt(tx *gorm.DB, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan) error {
+func verifyShopPaymentReceipt(tx *gorm.DB, input ShopPaymentConfirmationInput, plan shopPaymentReceiptPlan, verifiedAt time.Time) error {
 	updates := map[string]interface{}{
-		"status": models.ShopPaymentReceiptStatusVerified, "paid_at": plan.PaidAt, "verified_at": plan.PaidAt,
+		"status": models.ShopPaymentReceiptStatusVerified, "paid_at": plan.PaidAt, "verified_at": verifiedAt,
 		"verified_by": input.VerifiedBy, "failure_reason": "",
 	}
 	query := tx.Model(&models.ShopPaymentReceipt{}).Where("receipt_key = ?", plan.ReceiptKey)
