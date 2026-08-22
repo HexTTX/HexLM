@@ -983,6 +983,19 @@ func TestReconciliationServiceGetReconciliationStatsReturnsLastState(t *testing.
 	require.Equal(t, "ORD-1: channel not found", state.ErrorSummary)
 }
 
+func TestReconciliationServiceGetReconciliationStatsPropagatesCountErrors(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	stats, err := service.GetReconciliationStats()
+	require.Error(t, err)
+	require.Nil(t, stats)
+	require.Contains(t, err.Error(), "count pending orders")
+}
+
 func TestReconciliationServiceRecordsErrorSummary(t *testing.T) {
 	db := setupReconciliationTestDB(t)
 	capture := setupReconciliationAlertCapture(t)

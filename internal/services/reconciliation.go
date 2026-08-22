@@ -1641,8 +1641,12 @@ func (s *ReconciliationService) GetReconciliationStats() (map[string]interface{}
 	now := time.Now()
 	thirtyMinutesAgo := now.Add(-30 * time.Minute)
 
-	s.db.Model(&models.Order{}).Where("status = ?", models.OrderStatusPending).Count(&pendingCount)
-	s.db.Model(&models.Order{}).Where("status = ? AND created_at < ?", models.OrderStatusPending, thirtyMinutesAgo).Count(&expiredCount)
+	if err := s.db.Model(&models.Order{}).Where("status = ?", models.OrderStatusPending).Count(&pendingCount).Error; err != nil {
+		return nil, fmt.Errorf("count pending orders: %w", err)
+	}
+	if err := s.db.Model(&models.Order{}).Where("status = ? AND created_at < ?", models.OrderStatusPending, thirtyMinutesAgo).Count(&expiredCount).Error; err != nil {
+		return nil, fmt.Errorf("count expired orders: %w", err)
+	}
 
 	var lastState *models.PaymentReconciliationState
 	var state models.PaymentReconciliationState
