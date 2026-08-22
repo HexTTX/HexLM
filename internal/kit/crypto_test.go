@@ -138,6 +138,9 @@ func TestGenerateRandomKey(t *testing.T) {
 	if a == b {
 		t.Fatalf("two random keys should differ, both = %q", a)
 	}
+	if _, err := GenerateRandomKey(-1); err == nil {
+		t.Fatal("expected negative key length to return an error")
+	}
 }
 
 func TestGenerateMasterSaltAndValidate(t *testing.T) {
@@ -157,6 +160,9 @@ func TestGenerateMasterSaltAndValidate(t *testing.T) {
 	// 长度不足应被拒绝
 	if err := ValidateMasterSalt(base64.StdEncoding.EncodeToString([]byte{1, 2})); err == nil {
 		t.Fatalf("expected ValidateMasterSalt to reject too-short salt")
+	}
+	if err := ValidateMasterSalt(base64.StdEncoding.EncodeToString(make([]byte, 12))); err == nil {
+		t.Fatalf("expected ValidateMasterSalt to measure decoded bytes")
 	}
 }
 

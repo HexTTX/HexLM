@@ -25,6 +25,8 @@ var (
 
 const developmentMasterSalt = "HexLm-Dev-Salt-Change-In-Production-2026"
 
+const minimumMasterSaltBytes = 16
+
 // 计算盐值的哈希，用于检测盐值是否变化
 func getSaltHash(salt string) string {
 	h := sha256.New()
@@ -261,6 +263,9 @@ func DecryptKey(ciphertext string) (string, error) {
 
 // GenerateRandomKey 生成随机密钥
 func GenerateRandomKey(length int) (string, error) {
+	if length < 0 {
+		return "", errors.New("key length cannot be negative")
+	}
 	key := make([]byte, length)
 	if _, err := rand.Read(key); err != nil {
 		return "", fmt.Errorf("failed to generate random key: %w", err)
@@ -282,12 +287,12 @@ func GenerateMasterSalt() (string, error) {
 // ValidateMasterSalt 验证盐值是否有效
 func ValidateMasterSalt(salt string) error {
 	// 解码验证
-	_, err := base64.StdEncoding.DecodeString(salt)
+	decoded, err := base64.StdEncoding.DecodeString(salt)
 	if err != nil {
 		return fmt.Errorf("invalid salt format: %w", err)
 	}
-	if len(salt) < 16 {
-		return fmt.Errorf("salt too short, must be at least 16 characters")
+	if len(decoded) < minimumMasterSaltBytes {
+		return fmt.Errorf("salt too short, must be at least %d decoded bytes", minimumMasterSaltBytes)
 	}
 	return nil
 }
