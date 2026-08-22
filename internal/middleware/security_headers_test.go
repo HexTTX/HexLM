@@ -97,11 +97,29 @@ func TestSecurityHeadersMiddlewareSetsHSTSOnlyForHTTPSUnlessForced(t *testing.T)
 	router.ServeHTTP(recorder, request)
 	require.Equal(t, "max-age=63072000; includeSubDomains; preload", recorder.Header().Get("Strict-Transport-Security"))
 
+	config.ConfigData.Server.ProxyMode = "nginx"
+	config.ConfigData.Server.TrustedProxies = []string{"127.0.0.1"}
 	recorder = httptest.NewRecorder()
 	request = httptest.NewRequest(http.MethodGet, "/health", nil)
+	request.RemoteAddr = "127.0.0.1:3456"
 	request.Header.Set("X-Forwarded-Proto", "https")
 	router.ServeHTTP(recorder, request)
 	require.Equal(t, "max-age=63072000; includeSubDomains; preload", recorder.Header().Get("Strict-Transport-Security"))
+
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/health", nil)
+	request.RemoteAddr = "198.51.100.10:3456"
+	request.Header.Set("X-Forwarded-Proto", "https")
+	router.ServeHTTP(recorder, request)
+	require.Empty(t, recorder.Header().Get("Strict-Transport-Security"))
+
+	config.ConfigData.Server.TrustedProxies = []string{"127.0.0.1", "invalid"}
+	recorder = httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/health", nil)
+	request.RemoteAddr = "127.0.0.1:3456"
+	request.Header.Set("X-Forwarded-Proto", "https")
+	router.ServeHTTP(recorder, request)
+	require.Empty(t, recorder.Header().Get("Strict-Transport-Security"))
 
 	config.ConfigData.Security.HSTS.Force = true
 	recorder = httptest.NewRecorder()
