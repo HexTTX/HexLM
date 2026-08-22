@@ -137,6 +137,21 @@ func TestErrorCodeMappingServiceBatchSaveMappingsValidatesAndUpserts(t *testing.
 	require.ErrorIs(t, err, ErrErrorCodeMappedDuplicate)
 }
 
+func TestErrorCodeMappingServiceBatchSaveMappingsUsesDatabaseAssignedIDs(t *testing.T) {
+	db := setupErrorCodeMappingServiceTestDB(t)
+	service := NewErrorCodeMappingService(db)
+	createErrorCodeApp(t, db, models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1", Status: "active"})
+	createErrorCodeMapping(t, db, models.ErrorCodeMapping{ID: 100, AppID: "app-1", OriginalCode: 100, MappedCode: 9100})
+
+	require.NoError(t, service.BatchSaveMappings("owner-1", "app-1", map[string]int{
+		"101": 9200,
+	}, time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)))
+
+	var mapping models.ErrorCodeMapping
+	require.NoError(t, db.Where("app_id = ? AND original_code = ?", "app-1", 101).First(&mapping).Error)
+	require.Equal(t, uint(101), mapping.ID)
+}
+
 func TestErrorCodeMappingServiceBatchSaveMappingsRejectsInvalidOriginalCode(t *testing.T) {
 	db := setupErrorCodeMappingServiceTestDB(t)
 	service := NewErrorCodeMappingService(db)
@@ -198,6 +213,23 @@ func TestErrorCodeMappingServiceGenerateRandomMappingsReusesExistingAndCreatesDe
 	var count int64
 	require.NoError(t, db.Model(&models.ErrorCodeMapping{}).Where("app_id = ?", "app-1").Count(&count).Error)
 	require.Equal(t, int64(len(models.GetDefaultMappings())), count)
+}
+
+func TestErrorCodeMappingServiceGenerateRandomMappingsUsesDatabaseAssignedIDs(t *testing.T) {
+	db := setupErrorCodeMappingServiceTestDB(t)
+	service := NewErrorCodeMappingService(db)
+	createErrorCodeApp(t, db, models.App{AppID: "app-1", UserID: "owner-1", Name: "App 1", Status: "active"})
+	createErrorCodeMapping(t, db, models.ErrorCodeMapping{ID: 200, AppID: "app-1", OriginalCode: 100, MappedCode: 9100})
+
+	_, err := service.GenerateRandomMappings("owner-1", "app-1", time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	var mappings []models.ErrorCodeMapping
+	require.NoError(t, db.Where("app_id = ?", "app-1").Order("id ASC").Find(&mappings).Error)
+	require.Equal(t, uint(200), mappings[0].ID)
+	for index, mapping := range mappings[1:] {
+		require.Equal(t, uint(201+index), mapping.ID)
+	}
 }
 
 func TestErrorCodeMappingServiceDeleteMapping(t *testing.T) {

@@ -26,14 +26,6 @@ func (ErrorCodeMapping) TableName() string {
 	return "error_code_mappings"
 }
 
-// BeforeCreate 创建前的钩子
-func (m *ErrorCodeMapping) BeforeCreate(tx *gorm.DB) (err error) {
-	if m.ID == 0 {
-		m.ID = uint(time.Now().UnixNano())
-	}
-	return nil
-}
-
 // GenerateRandomMappedCode 生成随机映射状态码
 // 生成范围: 1000-9999
 func GenerateRandomMappedCode() int {

@@ -120,8 +120,6 @@ func (s *ErrorCodeMappingService) BatchSaveMappings(userID, appID string, mappin
 }
 
 func saveBatchMappings(db *gorm.DB, appID string, entries []batchErrorCodeMapping, now time.Time) error {
-	idBase := uint(time.Now().UnixNano())
-	idOffset := uint(0)
 	for _, entry := range entries {
 		var mapping models.ErrorCodeMapping
 		err := db.Where(errorCodeMappingScopeCondition, appID, entry.originalCode).First(&mapping).Error
@@ -129,9 +127,7 @@ func saveBatchMappings(db *gorm.DB, appID string, entries []batchErrorCodeMappin
 			return err
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			idOffset++
 			mapping = models.ErrorCodeMapping{
-				ID:           idBase + idOffset,
 				AppID:        appID,
 				OriginalCode: entry.originalCode,
 				MappedCode:   entry.mappedCode,
@@ -184,15 +180,11 @@ func (s *ErrorCodeMappingService) GenerateRandomMappings(userID, appID string, n
 		mappings[original] = mapped
 	}
 
-	idBase := uint(time.Now().UnixNano())
-	idOffset := uint(0)
 	for original, mapped := range mappings {
 		if _, ok := existingByOriginal[original]; ok {
 			continue
 		}
-		idOffset++
 		mapping := models.ErrorCodeMapping{
-			ID:           idBase + idOffset,
 			AppID:        appID,
 			OriginalCode: original,
 			MappedCode:   mapped,
