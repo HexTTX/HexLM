@@ -107,6 +107,7 @@ var (
 	ErrCloudConfigValueInvalid              = errors.New("cloud config value invalid")
 	ErrCloudConfigVersionConflict           = errors.New("cloud config version conflict")
 	ErrCloudFunctionTriggerUnsupported      = errors.New("cloud function trigger unsupported")
+	ErrCloudFunctionStatusUnsupported       = errors.New("cloud function status unsupported")
 )
 
 // normalizeCloudConfigValue validates a typed value before it reaches storage
@@ -313,7 +314,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 		return err
 	}
 	result := tx.Model(&models.CloudConfig{}).
-		Where(cloudIDPredicate+" AND version = ?", item.ID, item.Version).
+		Where("id = ? AND app_id = ? AND user_id = ? AND version = ?", item.ID, item.AppID, item.UserID, item.Version).
 		Updates(prepared.updates)
 	if result.Error != nil {
 		return normalizeCloudConfigKeyConflict(result.Error)
@@ -321,7 +322,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 	if result.RowsAffected != 1 {
 		return ErrCloudConfigVersionConflict
 	}
-	return tx.First(item, cloudIDPredicate, item.ID).Error
+	return tx.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error
 }
 
 // UpdateCloudConfig 更新云配置并重新读取。
@@ -699,10 +700,16 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 			return nil, err
 		}
 	}
-	if err := s.db.Model(item).Updates(updates).Error; err != nil {
-		return nil, err
+	result := s.db.Model(&models.CloudFunction{}).
+		Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+		Updates(updates)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	if err := s.db.First(item, cloudIDPredicate, item.ID).Error; err != nil {
+	if result.RowsAffected != 1 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if err := s.db.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil
@@ -742,20 +749,29 @@ func (s *CloudManagementService) RecordCloudFunctionRun(item *models.CloudFuncti
 
 // UpdateCloudFunctionStatus 更新云函数状态。
 func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFunction, status string) error {
+	if status != models.CloudFunctionStatusActive && status != models.CloudFunctionStatusInactive {
+		return fmt.Errorf("%w: %s", ErrCloudFunctionStatusUnsupported, status)
+	}
 	if status == models.CloudFunctionStatusActive {
 		if err := validateCloudFunctionTrigger(item.TriggerType, item.TriggerConfig); err != nil {
 			return err
 		}
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(item).Update("status", status).Error; err != nil {
-			return err
+		result := tx.Model(&models.CloudFunction{}).
+			Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+			Update("status", status)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
 		}
 		if status != models.CloudFunctionStatusActive || !tx.Migrator().HasTable(&models.CloudFunctionTriggerReconciliationCase{}) {
 			return nil
 		}
 		return tx.Model(&models.CloudFunctionTriggerReconciliationCase{}).
-			Where("cloud_function_id = ? AND user_id = ? AND status = ?", item.ID, item.UserID, models.CloudFunctionTriggerReconciliationStatusPending).
+			Where("cloud_function_id = ? AND app_id = ? AND user_id = ? AND status = ?", item.ID, item.AppID, item.UserID, models.CloudFunctionTriggerReconciliationStatusPending).
 			Update("status", models.CloudFunctionTriggerReconciliationStatusResolved).Error
 	})
 }
@@ -921,11 +937,17 @@ func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorag
 // UpdateCloudStorageFile 更新云存储文件并重新读取。
 func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorage, updates map[string]interface{}) (*models.CloudStorage, error) {
 	if len(updates) > 0 {
-		if err := s.db.Model(item).Updates(updates).Error; err != nil {
-			return nil, err
+		result := s.db.Model(&models.CloudStorage{}).
+			Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+			Updates(updates)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return nil, gorm.ErrRecordNotFound
 		}
 	}
-	if err := s.db.First(item, cloudIDPredicate, item.ID).Error; err != nil {
+	if err := s.db.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil

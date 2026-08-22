@@ -701,6 +701,38 @@ func TestCloudManagementServiceDeleteMutationsScopeOwnership(t *testing.T) {
 	require.EqualValues(t, 1, count)
 }
 
+func TestCloudManagementServiceUpdateMutationsScopeOwnershipAndStatus(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	config := &models.CloudConfig{ID: "cfg-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Key: "update-owner-boundary", Value: "original", Type: "string", Status: models.CloudConfigStatusActive, Version: 1}
+	function := &models.CloudFunction{ID: "fn-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original", Runtime: "javascript", Status: models.CloudFunctionStatusActive}
+	storage := &models.CloudStorage{ID: "storage-update-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "original.txt", Path: "apps/app-1/update-owner-boundary.txt"}
+	require.NoError(t, db.Create(config).Error)
+	require.NoError(t, db.Create(function).Error)
+	require.NoError(t, db.Create(storage).Error)
+
+	_, err := service.UpdateCloudConfig(&models.CloudConfig{ID: config.ID, UserID: "owner-2", AppID: config.AppID, Key: config.Key, Value: config.Value, Type: config.Type, Status: config.Status, Version: config.Version}, map[string]interface{}{"value": "forged"})
+	require.Error(t, err)
+	_, err = service.UpdateCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual, Status: function.Status}, map[string]interface{}{"name": "forged"})
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = service.UpdateCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}, map[string]interface{}{"name": "forged.txt"})
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.ErrorIs(t, service.UpdateCloudFunctionStatus(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID, TriggerType: models.CloudFunctionTriggerManual}, models.CloudFunctionStatusInactive), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, service.UpdateCloudFunctionStatus(function, "unknown"), ErrCloudFunctionStatusUnsupported)
+
+	var storedConfig models.CloudConfig
+	require.NoError(t, db.First(&storedConfig, "id = ?", config.ID).Error)
+	require.Equal(t, "original", storedConfig.Value)
+	var storedFunction models.CloudFunction
+	require.NoError(t, db.First(&storedFunction, "id = ?", function.ID).Error)
+	require.Equal(t, "original", storedFunction.Name)
+	require.Equal(t, models.CloudFunctionStatusActive, storedFunction.Status)
+	var storedStorage models.CloudStorage
+	require.NoError(t, db.First(&storedStorage, "id = ?", storage.ID).Error)
+	require.Equal(t, "original.txt", storedStorage.Name)
+}
+
 func TestCloudManagementServiceEnsureCloudStorageFileConvergesConcurrentIndexes(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
