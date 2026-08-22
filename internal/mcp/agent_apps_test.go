@@ -124,3 +124,39 @@ func TestListAppsHandlerRejectsUnexpectedArgumentsBeforeQuerying(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolUnexpectedArguments.Error(), toolErrorText(t, result))
 }
+
+func TestListAppsHandlerReturnsUnavailableWhenServiceProviderIsMissing(t *testing.T) {
+	original := mcpAgentPortalService
+	mcpAgentPortalService = nil
+	t.Cleanup(func() { mcpAgentPortalService = original })
+	discardMCPToolCallAudit(t)
+
+	result, err := listAppsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}, toolCallRequest("{}"))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolListAppsUnavailable.Error(), toolErrorText(t, result))
+}
+
+func TestListAppsHandlerReturnsUnavailableWhenServiceIsNil(t *testing.T) {
+	original := mcpAgentPortalService
+	mcpAgentPortalService = func() *services.AgentPortalService { return nil }
+	t.Cleanup(func() { mcpAgentPortalService = original })
+	discardMCPToolCallAudit(t)
+
+	result, err := listAppsTool().call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "agent-a",
+		AgentOwnerUserID: "owner-a",
+	}, toolCallRequest("{}"))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolListAppsUnavailable.Error(), toolErrorText(t, result))
+}
