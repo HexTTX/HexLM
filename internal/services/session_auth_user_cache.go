@@ -1,6 +1,8 @@
 package services
 
 import (
+	"errors"
+
 	"hexlm/database/core"
 	"hexlm/database/models"
 
@@ -15,7 +17,6 @@ func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.Lice
 		db = selectServiceDB()
 	}
 	if db == nil {
-		core.InvalidateSessionAuthUserCache(appID, userID)
 		return nil
 	}
 
@@ -24,7 +25,9 @@ func refreshSessionAuthUserCache(db *gorm.DB, appID, userID string) *models.Lice
 		Select("user_id", "app_id", "username", "status", "balance_time", "balance_points", "is_permanent", "is_unlimited_points").
 		Where("user_id = ? AND app_id = ?", userID, appID).
 		First(&user).Error; err != nil {
-		core.InvalidateSessionAuthUserCache(appID, userID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			core.InvalidateSessionAuthUserCache(appID, userID)
+		}
 		return nil
 	}
 
