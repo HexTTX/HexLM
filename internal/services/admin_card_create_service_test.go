@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/stretchr/testify/require"
 )
@@ -31,7 +32,7 @@ func TestAdminCardServiceCreateAdminCardNormalizesAndPersists(t *testing.T) {
 	require.NotEmpty(t, card.CardID)
 	require.Regexp(t, `^M[0-9a-f]{31}$`, card.BatchNo)
 	require.NotNil(t, card.ExpiresAt)
-	require.Equal(t, time.Date(2026, 8, 20, 23, 59, 59, 0, time.UTC), *card.ExpiresAt)
+	require.Equal(t, time.Date(2026, 8, 20, 23, 59, 59, 0, biztime.GetBizLocation()), *card.ExpiresAt)
 
 	var stored models.Card
 	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&stored).Error)

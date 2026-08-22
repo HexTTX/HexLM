@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -146,7 +147,7 @@ func parseAdminCardExpiry(value string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
-	parsed, err := time.Parse("2006-01-02", value)
+	parsed, err := time.ParseInLocation("2006-01-02", value, biztime.GetBizLocation())
 	if err != nil {
 		return nil, ErrAdminCardCreateInvalidExpiry
 	}
