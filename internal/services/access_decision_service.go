@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -123,14 +124,20 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 		return deny(decision, AccessDecisionReasonFeatureCodeRequired, "缺少功能标识"), nil
 	}
 
-	expired := (ctx.User.Status == models.UserStatusExpired && !hasActiveEntitlement(ctx.App, ctx.User)) || balanceExpired(ctx.App, ctx.User)
-	if expired {
+	decision.FeatureCode = strings.TrimSpace(req.FeatureCode)
+	if req.Action == AccessDecisionActionFeature && decision.FeatureCode == "" {
+		return deny(decision, AccessDecisionReasonFeatureCodeRequired, "缺少功能标识"), nil
+	}
+	if ctx.User.Status == models.UserStatusExpired {
 		if ctx.App.AllowExpiredLogin && req.Action == AccessDecisionActionRun {
 			decision.Allowed = true
 			decision.Reason = AccessDecisionReasonAllowedExpired
 			decision.Message = "授权已过期，允许进入受限在线状态"
 			return decision, nil
 		}
+		return deny(decision, AccessDecisionReasonUserExpired, "授权已过期"), nil
+	}
+	if balanceExpired(ctx.App, ctx.User) {
 		return deny(decision, AccessDecisionReasonUserExpired, "授权已过期"), nil
 	}
 

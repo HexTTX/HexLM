@@ -200,6 +200,9 @@ func parseCreateUserRaw(raw map[string]json.RawMessage) (createUserArguments, er
 		utf8.RuneCountInString(arguments.Password) > 16 {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}
+	if arguments.VipLevel < 0 || arguments.BalanceTime < 0 || arguments.BalancePoints < 0 {
+		return createUserArguments{}, ErrToolCreateUserInvalidArguments
+	}
 	if err := services.ValidateLicenseUserEmail(arguments.Email); err != nil {
 		return createUserArguments{}, ErrToolCreateUserInvalidArguments
 	}

@@ -125,3 +125,16 @@ func TestCreateUserHandlerRejectsInvalidArgumentsBeforeQuerying(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolCreateUserInvalidArguments.Error(), toolErrorText(t, result))
 }
+
+func TestParseCreateUserRawRejectsNegativeBalances(t *testing.T) {
+	for _, raw := range []string{
+		`{"app_id":"app","username":"user","vip_level":-1}`,
+		`{"app_id":"app","username":"user","balance_time":-1}`,
+		`{"app_id":"app","username":"user","balance_points":-1}`,
+	} {
+		var arguments map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(raw), &arguments))
+		_, err := parseCreateUserRaw(arguments)
+		require.ErrorIs(t, err, ErrToolCreateUserInvalidArguments)
+	}
+}

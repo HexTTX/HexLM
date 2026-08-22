@@ -413,7 +413,7 @@ func (s *AdminCardService) DisableCards(cardIDs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ?", cardIDs).Update("status", models.CardStatusDisabled).Error; err != nil {
+	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND status IN ?", cardIDs, []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusExpired}).Update("status", models.CardStatusDisabled).Error; err != nil {
 		return err
 	}
 	invalidateClientQueryCardCaches(cards)
@@ -589,8 +589,7 @@ func (s *AdminCardService) applyAgentCardFilters(query *gorm.DB, filters AgentCa
 
 func (s *AdminCardService) agentCardBaseQuery(agentID string) *gorm.DB {
 	return s.db.Model(&models.Card{}).
-		Joins("INNER JOIN agent_audit_records ON agent_audit_records.card_id = cards.card_id AND agent_audit_records.deleted_at IS NULL").
-		Where("agent_audit_records.agent_id = ?", agentID)
+		Where("EXISTS (SELECT 1 FROM agent_audit_records aar WHERE aar.card_id = cards.card_id AND aar.agent_id = ? AND aar.deleted_at IS NULL)", agentID)
 }
 
 func nonEmptyAppID(appID string) []string {

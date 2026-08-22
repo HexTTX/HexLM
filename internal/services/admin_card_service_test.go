@@ -295,6 +295,7 @@ func TestAdminCardServiceAgentCardsAndStats(t *testing.T) {
 	for _, record := range records {
 		require.NoError(t, db.Create(&record).Error)
 	}
+	require.NoError(t, db.Create(&models.AgentAuditRecord{RecordID: "record-new-duplicate", UserID: "owner", AgentID: "agent-1", AppID: "app-1", CardID: "card-agent-new", CardCode: "AGENT-NEW"}).Error)
 
 	result, err := service.ListAgentCards("agent-1", AgentCardFilters{AppID: "app-1", Status: "all", Keyword: "AGENT", SupplyOrder: ""}, 1, 10)
 	require.NoError(t, err)

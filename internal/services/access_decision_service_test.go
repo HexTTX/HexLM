@@ -203,6 +203,19 @@ func TestAccessDecisionAllowsExpiredRunOnlyWhenAppAllowsExpiredLogin(t *testing.
 	require.Equal(t, "授权已过期，允许进入受限在线状态", decision.Message)
 }
 
+func TestAccessDecisionDoesNotAllowExhaustedBalanceThroughExpiredLoginException(t *testing.T) {
+	service := NewAccessDecisionService(nil)
+	ctx := newAccessDecisionContext(
+		models.App{AppID: "app-exhausted", Status: "active", BillingMode: "time", AllowExpiredLogin: true},
+		models.LicenseUser{UserID: "user-exhausted", Status: models.UserStatusActive, BalanceTime: 0},
+		models.Session{SessionID: "session-exhausted", Status: models.SessionStatusOnline},
+	)
+	decision, err := service.Evaluate(ctx, AccessDecisionRequest{Action: AccessDecisionActionRun}, time.Now())
+	require.NoError(t, err)
+	require.False(t, decision.Allowed)
+	require.Equal(t, AccessDecisionReasonUserExpired, decision.Reason)
+}
+
 func TestAccessDecisionRejectsExpiredFeatureEvenWhenExpiredLoginAllowed(t *testing.T) {
 	service := NewAccessDecisionService(nil)
 	ctx := newAccessDecisionContext(
