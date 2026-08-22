@@ -78,10 +78,12 @@ func TestDecryptKeyRejectsCorrupt(t *testing.T) {
 
 func TestEncryptKeyWithSaltRoundTrip(t *testing.T) {
 	const salt = "test-salt-1"
+	t.Setenv("HEXLM_INSTANCE_ID", "instance-a")
 	ciphertext, err := EncryptKeyWithSalt("hello", salt)
 	if err != nil {
 		t.Fatalf("EncryptKeyWithSalt err: %v", err)
 	}
+	t.Setenv("HEXLM_INSTANCE_ID", "instance-b")
 	got, err := DecryptKeyWithSalt(ciphertext, salt)
 	if err != nil {
 		t.Fatalf("DecryptKeyWithSalt err: %v", err)

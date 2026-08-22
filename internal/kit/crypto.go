@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -37,14 +36,6 @@ func getSaltHash(salt string) string {
 // deriveMasterKey 从盐值派生主密钥（使用 Argon2id）
 // Argon2id 是目前最安全的密钥派生函数之一，专为密码哈希和密钥派生设计
 func deriveMasterKey(salt string) []byte {
-	// 构建派生上下文信息（增加额外熵）
-	// 这些信息结合在一起，即使知道盐值也难以推导出主密钥
-	context := fmt.Sprintf("%s|%s|%s",
-		salt,
-		os.Getenv("HEXLM_INSTANCE_ID"), // 实例ID（可选）
-		runtime.GOOS,                   // 操作系统
-	)
-
 	// 使用 Argon2id 派生密钥
 	// 参数说明：
 	// - time=3: 迭代次数
@@ -52,7 +43,7 @@ func deriveMasterKey(salt string) []byte {
 	// - threads=4: 并行线程数
 	// - keyLen=32: 输出密钥长度32字节（AES-256）
 	masterKey := argon2.IDKey(
-		[]byte(context),               // 密码/上下文
+		[]byte(salt),                  // stable deployment secret
 		[]byte("HexLM-KDF-Salt-2026"), // 固定盐（增加混淆）
 		3,                             // 时间参数
 		64*1024,                       // 内存参数64MB
