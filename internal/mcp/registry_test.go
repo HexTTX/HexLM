@@ -157,6 +157,35 @@ func TestToolInvocationInjectsAuthenticatedAgentScope(t *testing.T) {
 	require.False(t, result.IsError)
 }
 
+func TestToolInvocationNormalizesAuthenticatedAgentScope(t *testing.T) {
+	definition := ToolDefinition{
+		Name:        "scoped_read_normalized",
+		Description: "test",
+		InputSchema: emptyObjectSchema(),
+		Role:        ToolRoleAgent,
+		Scope:       ToolScopeAgentApp,
+		Severity:    ToolSeverityRead,
+		Handler: func(_ context.Context, invocation ToolInvocation, _ *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+			require.Equal(t, "agent-a", invocation.AgentScope.AgentID)
+			require.Equal(t, "owner-a", invocation.AgentScope.AgentOwnerUserID)
+			require.True(t, invocation.AgentScope.AllowsApp("app-a"))
+			require.False(t, invocation.AgentScope.AllowsApp("app-b"))
+			return &mcpgo.CallToolResult{}, nil
+		},
+	}
+
+	result, err := definition.call(context.Background(), Principal{
+		OwnerType:        models.MCPTokenOwnerTypeAgent,
+		Role:             models.UserRoleAgent,
+		PermissionLevel:  models.MCPTokenPermissionReadOnly,
+		AgentID:          "  agent-a ",
+		AgentOwnerUserID: " owner-a ",
+		AuthorizedAppIDs: []string{" app-a ", "  "},
+	}, nil)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+}
+
 func TestToolInvocationAuditsSuccessfulAndRejectedCallsWithoutArguments(t *testing.T) {
 	originalPersist := persistMCPToolCallAudit
 	t.Cleanup(func() { persistMCPToolCallAudit = originalPersist })

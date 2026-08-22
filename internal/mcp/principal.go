@@ -49,16 +49,24 @@ type AgentScope struct {
 // AgentScopeFromPrincipal returns the immutable scope attached during MCP
 // authentication. Administrators do not receive an agent scope.
 func AgentScopeFromPrincipal(principal Principal) (AgentScope, bool) {
+	agentID := strings.TrimSpace(principal.AgentID)
+	ownerUserID := strings.TrimSpace(principal.AgentOwnerUserID)
 	if principal.OwnerType != models.MCPTokenOwnerTypeAgent ||
 		principal.Role != models.UserRoleAgent ||
-		strings.TrimSpace(principal.AgentID) == "" ||
-		strings.TrimSpace(principal.AgentOwnerUserID) == "" {
+		agentID == "" ||
+		ownerUserID == "" {
 		return AgentScope{}, false
 	}
+	authorizedAppIDs := make([]string, 0, len(principal.AuthorizedAppIDs))
+	for _, appID := range principal.AuthorizedAppIDs {
+		if appID = strings.TrimSpace(appID); appID != "" {
+			authorizedAppIDs = append(authorizedAppIDs, appID)
+		}
+	}
 	return AgentScope{
-		AgentID:          principal.AgentID,
-		AgentOwnerUserID: principal.AgentOwnerUserID,
-		AuthorizedAppIDs: append([]string(nil), principal.AuthorizedAppIDs...),
+		AgentID:          agentID,
+		AgentOwnerUserID: ownerUserID,
+		AuthorizedAppIDs: authorizedAppIDs,
 	}, true
 }
 
