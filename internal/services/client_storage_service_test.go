@@ -260,6 +260,40 @@ func TestClientStorageServiceDeleteRemovesValue(t *testing.T) {
 	require.True(t, errors.Is(err, ErrClientStorageNotFound))
 }
 
+func TestClientStorageServiceDeleteAllowsRecreatingKey(t *testing.T) {
+	db := setupClientStorageServiceTestDB(t)
+	service := NewClientStorageService(db)
+	appID := "app-storage-recreate"
+	userID := "user-storage-recreate"
+
+	require.NoError(t, db.Create(&models.UserStorage{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "token",
+		Value:         "old",
+		Size:          3,
+	}).Error)
+	require.NoError(t, service.Delete(appID, userID, "token"))
+
+	created, err := service.Set(ClientStorageSetInput{
+		AppID:         appID,
+		LicenseUserID: userID,
+		Key:           "token",
+		Value:         "new",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "token", created.Key)
+
+	var count int64
+	require.NoError(t, db.Unscoped().Model(&models.UserStorage{}).
+		Where("app_id = ? AND license_user_id = ? AND `key` = ?", appID, userID, "token").
+		Count(&count).Error)
+	require.EqualValues(t, 1, count)
+	got, err := service.Get(appID, userID, "token")
+	require.NoError(t, err)
+	require.Equal(t, "new", got.Value)
+}
+
 func TestClientStorageServiceListReturnsItemsAndTotalSize(t *testing.T) {
 	db := setupClientStorageServiceTestDB(t)
 	service := NewClientStorageService(db)

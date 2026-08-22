@@ -209,7 +209,9 @@ func (s *ClientStorageService) Get(appID, licenseUserID, key string) (*ClientSto
 // Delete 删除用户云存储键值。
 func (s *ClientStorageService) Delete(appID, licenseUserID, key string) error {
 	return s.withWriteTransaction(appID, licenseUserID, func(tx *gorm.DB) error {
-		result := clientStorageKeyScopeQuery(tx, appID, licenseUserID, key).Delete(&models.UserStorage{})
+		// Storage keys have no retention contract; hard-delete them so the live-row
+		// uniqueness index remains reusable after a delete.
+		result := clientStorageKeyScopeQuery(tx.Unscoped(), appID, licenseUserID, key).Delete(&models.UserStorage{})
 		if result.Error != nil {
 			return result.Error
 		}
