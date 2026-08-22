@@ -7,9 +7,13 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-var ErrAnnouncementNotAvailable = errors.New("announcement not available")
+var (
+	ErrAnnouncementNotAvailable      = errors.New("announcement not available")
+	ErrAnnouncementTaskStateConflict = errors.New("announcement task state conflict")
+)
 
 // AnnouncementFilters 管理后台公告筛选条件。
 type AnnouncementFilters struct {
@@ -145,7 +149,8 @@ func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, annou
 		}
 
 		var receipt models.AnnouncementReceipt
-		err := tx.Where("announcement_id = ? AND user_id = ?", announcementID, userID).First(&receipt).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("announcement_id = ? AND user_id = ?", announcementID, userID).First(&receipt).Error
 		if err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
@@ -168,9 +173,16 @@ func (s *AnnouncementService) MarkClientAnnouncementReceipt(appID, userID, annou
 		} else {
 			updates := map[string]interface{}{}
 			if receipt.ReadAt == nil {
-				updates["read_at"] = now
-				if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
-					return err
+				readResult := tx.Model(&models.AnnouncementReceipt{}).
+					Where("receipt_id = ? AND read_at IS NULL", receipt.ReceiptID).
+					Update("read_at", now)
+				if readResult.Error != nil {
+					return readResult.Error
+				}
+				if readResult.RowsAffected == 1 {
+					if err := tx.Model(&announcement).Update("view_count", gorm.Expr("view_count + ?", 1)).Error; err != nil {
+						return err
+					}
 				}
 			}
 			if confirm && receipt.ConfirmedAt == nil {
@@ -258,35 +270,35 @@ func (s *AnnouncementService) GetAnnouncementTaskForUser(id, userID string) (*mo
 }
 
 func (s *AnnouncementService) PauseAnnouncementTask(task *models.AnnouncementTask) error {
-	return s.db.Model(task).Update("status", models.AnnouncementTaskStatusPaused).Error
+	return updateAnnouncementTaskState(s.db, task, []string{models.AnnouncementTaskStatusPending, models.AnnouncementTaskStatusSending}, models.AnnouncementTaskStatusPaused)
 }
 
 func (s *AnnouncementService) ResumeAnnouncementTask(task *models.AnnouncementTask) error {
-	return s.db.Model(task).Update("status", models.AnnouncementTaskStatusPending).Error
+	return updateAnnouncementTaskState(s.db, task, []string{models.AnnouncementTaskStatusPaused}, models.AnnouncementTaskStatusPending)
 }
 
 func (s *AnnouncementService) RetryAnnouncementTask(task *models.AnnouncementTask) error {
-	return s.db.Model(task).Updates(map[string]interface{}{
+	return updateAnnouncementTask(s.db, task, []string{models.AnnouncementTaskStatusFailed}, map[string]interface{}{
 		"status":      models.AnnouncementTaskStatusPending,
 		"fail_reason": "",
 		"progress":    0,
-	}).Error
+	})
 }
 
 func (s *AnnouncementService) MarkAnnouncementTaskSending(task *models.AnnouncementTask) error {
-	return s.db.Model(task).Updates(map[string]interface{}{
+	return updateAnnouncementTask(s.db, task, []string{models.AnnouncementTaskStatusPending}, map[string]interface{}{
 		"status":   models.AnnouncementTaskStatusSending,
 		"progress": 0,
-	}).Error
+	})
 }
 
 func (s *AnnouncementService) CompleteAnnouncementTask(task *models.AnnouncementTask, targetCount int64, now time.Time) error {
-	return s.db.Model(task).Updates(map[string]interface{}{
+	return updateAnnouncementTask(s.db, task, []string{models.AnnouncementTaskStatusSending}, map[string]interface{}{
 		"status":       models.AnnouncementTaskStatusCompleted,
 		"progress":     100,
 		"sent_at":      now,
 		"target_count": targetCount,
-	}).Error
+	})
 }
 
 func (s *AnnouncementService) FailAnnouncementTask(task *models.AnnouncementTask, reason string) error {
@@ -294,17 +306,37 @@ func (s *AnnouncementService) FailAnnouncementTask(task *models.AnnouncementTask
 	if reason != "" {
 		updates["fail_reason"] = reason
 	}
-	return s.db.Model(task).Updates(updates).Error
+	return updateAnnouncementTask(s.db, task, []string{models.AnnouncementTaskStatusSending}, updates)
+}
+
+func updateAnnouncementTaskState(db *gorm.DB, task *models.AnnouncementTask, from []string, to string) error {
+	return updateAnnouncementTask(db, task, from, map[string]interface{}{"status": to})
+}
+
+func updateAnnouncementTask(db *gorm.DB, task *models.AnnouncementTask, from []string, updates map[string]interface{}) error {
+	if task == nil {
+		return ErrAnnouncementTaskStateConflict
+	}
+	result := db.Model(&models.AnnouncementTask{}).
+		Where("task_id = ? AND status IN ?", task.TaskID, from).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrAnnouncementTaskStateConflict
+	}
+	return nil
 }
 
 // ExecuteAnnouncementTask 统计目标用户并创建已发布公告记录。
 func (s *AnnouncementService) ExecuteAnnouncementTask(task *models.AnnouncementTask, now time.Time) (int64, error) {
 	var targetCount int64
-	query := s.db.Model(&models.LicenseUser{}).Where("app_id = ?", task.AppID)
+	query := s.db.Model(&models.LicenseUser{}).
+		Where("app_id = ? AND status != ?", task.AppID, models.UserStatusBanned)
 
 	switch task.Target {
 	case "all":
-		query = query.Where("status != ?", models.UserStatusBanned)
 	case "online":
 		onlineUserIDs, err := s.distinctSessionUserIDs(task.AppID, "status = ?", models.SessionStatusOnline)
 		if err != nil {

@@ -211,6 +211,20 @@ func TestAnnouncementServiceAppListsAndTaskStatus(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestAnnouncementServiceTaskTransitionsRejectStaleWrites(t *testing.T) {
+	db := setupAnnouncementServiceTestDB(t)
+	service := NewAnnouncementService(db)
+	task := &models.AnnouncementTask{
+		TaskID: "task-stale", UserID: "owner", AppID: "app-1",
+		Status: models.AnnouncementTaskStatusCompleted,
+	}
+	require.NoError(t, db.Create(task).Error)
+
+	require.ErrorIs(t, service.PauseAnnouncementTask(task), ErrAnnouncementTaskStateConflict)
+	require.ErrorIs(t, service.RetryAnnouncementTask(task), ErrAnnouncementTaskStateConflict)
+	require.ErrorIs(t, service.FailAnnouncementTask(task, "stale"), ErrAnnouncementTaskStateConflict)
+}
+
 func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *testing.T) {
 	db := setupAnnouncementServiceTestDB(t)
 	service := NewAnnouncementService(db)
