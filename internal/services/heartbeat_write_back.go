@@ -125,16 +125,7 @@ func DrainDeferredHeartbeatPersistence(ctx context.Context) error {
 			continue
 		case <-ctx.Done():
 			buffer.stop()
-			for {
-				buffer.mu.Lock()
-				if !buffer.running && len(buffer.pending) == 0 {
-					buffer.mu.Unlock()
-					return ctx.Err()
-				}
-				done := buffer.runDone
-				buffer.mu.Unlock()
-				<-done
-			}
+			return ctx.Err()
 		}
 	}
 }
