@@ -15,6 +15,13 @@ func TestResolveLocaleFromHeader(t *testing.T) {
 	require.Equal(t, DefaultLocale, ResolveLocaleFromHeader(""))
 }
 
+func TestResolveLocaleFromHeaderHonorsQualityAndOrder(t *testing.T) {
+	require.Equal(t, LocaleZh, ResolveLocaleFromHeader("en;q=0, zh;q=1"))
+	require.Equal(t, LocaleEn, ResolveLocaleFromHeader("fr-FR, en;q=0.9"))
+	require.Equal(t, LocaleEn, ResolveLocaleFromHeader("en;q=0.8, zh;q=0.8"))
+	require.Equal(t, DefaultLocale, ResolveLocaleFromHeader("en;q=0, zh;q=0"))
+}
+
 func TestGetMessageFallsBackToDefaultLocaleAndKey(t *testing.T) {
 	t.Parallel()
 

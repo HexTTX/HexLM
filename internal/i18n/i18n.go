@@ -1,6 +1,8 @@
 package i18n
 
 import (
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -43,19 +45,59 @@ func ResolveLocaleFromHeader(acceptLanguage string) Locale {
 		return DefaultLocale
 	}
 
-	// Accept-Language: zh-CN,zh;q=0.9,en;q=0.8
-	languages := strings.Split(acceptLanguage, ",")
-	if len(languages) > 0 {
-		// 取第一个语言
-		lang := languages[0]
-		// 去除权重参数
-		if idx := strings.Index(lang, ";"); idx > 0 {
-			lang = lang[:idx]
+	type languagePreference struct {
+		language string
+		quality  float64
+		order    int
+	}
+	preferences := make([]languagePreference, 0)
+	for order, item := range strings.Split(acceptLanguage, ",") {
+		parts := strings.Split(item, ";")
+		language := strings.ToLower(strings.TrimSpace(parts[0]))
+		if language == "" {
+			continue
 		}
-		return ResolveLocale(lang)
+		quality := 1.0
+		valid := true
+		for _, parameter := range parts[1:] {
+			keyValue := strings.SplitN(strings.TrimSpace(parameter), "=", 2)
+			if len(keyValue) != 2 || !strings.EqualFold(keyValue[0], "q") {
+				continue
+			}
+			quality, _ = strconv.ParseFloat(strings.TrimSpace(keyValue[1]), 64)
+			if quality < 0 || quality > 1 {
+				valid = false
+			}
+		}
+		if valid && quality > 0 {
+			preferences = append(preferences, languagePreference{language: language, quality: quality, order: order})
+		}
+	}
+	sort.SliceStable(preferences, func(i, j int) bool {
+		if preferences[i].quality == preferences[j].quality {
+			return preferences[i].order < preferences[j].order
+		}
+		return preferences[i].quality > preferences[j].quality
+	})
+	for _, preference := range preferences {
+		if locale, ok := supportedLocale(preference.language); ok {
+			return locale
+		}
 	}
 
 	return DefaultLocale
+}
+
+func supportedLocale(language string) (Locale, bool) {
+	language = strings.ToLower(strings.TrimSpace(language))
+	switch {
+	case strings.HasPrefix(language, "zh"), strings.HasPrefix(language, "cn"):
+		return LocaleZh, true
+	case strings.HasPrefix(language, "en"):
+		return LocaleEn, true
+	default:
+		return DefaultLocale, false
+	}
 }
 
 // PickString 根据语言选择字符串
