@@ -29,8 +29,10 @@ func claimShopAppLifecycle(tx *gorm.DB, appID string, expectedFence int64, token
 	if app.LifecycleState != "active" || (expectedFence != 0 && app.LifecycleFence != expectedFence) {
 		return ErrShopFulfillmentClaimLost
 	}
-	if app.LifecycleClaimToken != "" && app.LifecycleClaimExpiresAt != nil && app.LifecycleClaimExpiresAt.After(now) {
-		return ErrShopAppClaimBusy
+	if app.LifecycleClaimToken != "" {
+		if app.LifecycleClaimExpiresAt == nil || app.LifecycleClaimExpiresAt.After(now) {
+			return ErrShopAppClaimBusy
+		}
 	}
 	return tx.Model(&models.App{}).Where("app_id = ? AND lifecycle_state = ? AND lifecycle_fence = ?", appID, "active", app.LifecycleFence).Updates(map[string]interface{}{
 		"lifecycle_claim_token": token, "lifecycle_claimed_at": now, "lifecycle_claim_expires_at": expiresAt,

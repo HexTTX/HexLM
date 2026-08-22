@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -79,6 +80,7 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 	}
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})
+	var renewFailed atomic.Bool
 	go func() {
 		defer close(renewDone)
 		ticker := time.NewTicker(renewInterval)
@@ -86,8 +88,11 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 		for {
 			select {
 			case <-ticker.C:
-				if err := client.Renew(taskName, ownerID, now(), ttl); err != nil && kit.SugaredLogger != nil {
-					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
+				if err := client.Renew(taskName, ownerID, now(), ttl); err != nil {
+					renewFailed.Store(true)
+					if kit.SugaredLogger != nil {
+						kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
+					}
 				}
 			case <-renewStop:
 				return
@@ -102,5 +107,5 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 		}
 	}()
 	fn()
-	return true
+	return !renewFailed.Load()
 }

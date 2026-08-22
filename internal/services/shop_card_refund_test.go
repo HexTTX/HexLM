@@ -221,6 +221,17 @@ func TestShopCardRefundRequestRejectsActiveApplicationClaimWithoutMutation(t *te
 	require.Equal(t, models.CardStatusUnused, storedCard.Status)
 }
 
+func TestShopCardRefundRequestRejectsApplicationClaimWithoutExpiry(t *testing.T) {
+	db := setupShopCardRefundTestDB(t)
+	app, order := seedShopRefundLifecycleOrder(t, db, "refund-nil-expiry-claim-app", "active")
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", app.AppID).Updates(map[string]interface{}{
+		"lifecycle_claim_token": "claim-without-expiry", "lifecycle_claim_expires_at": nil,
+	}).Error)
+
+	_, err := NewShopCardRefundService(db).request(order.OrderID, "", 0, 10, "customer request", "admin")
+	require.ErrorIs(t, err, ErrShopAppClaimBusy)
+}
+
 func TestShopCardRefundManualReconcileRejectsActiveWorkerClaim(t *testing.T) {
 	db := setupShopCardRefundTestDB(t)
 	app, order := seedShopRefundLifecycleOrder(t, db, "refund-reconcile-claim-app", "active")

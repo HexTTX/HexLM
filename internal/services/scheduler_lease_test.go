@@ -14,6 +14,23 @@ type recordingSchedulerLeaseClient struct {
 	released chan struct{}
 }
 
+type failingRenewSchedulerLeaseClient struct {
+	released chan struct{}
+}
+
+func (c *failingRenewSchedulerLeaseClient) Acquire(string, string, time.Time, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (c *failingRenewSchedulerLeaseClient) Renew(string, string, time.Time, time.Duration) error {
+	return gorm.ErrRecordNotFound
+}
+
+func (c *failingRenewSchedulerLeaseClient) Release(string, string) error {
+	close(c.released)
+	return nil
+}
+
 func (c *recordingSchedulerLeaseClient) Acquire(string, string, time.Time, time.Duration) (bool, error) {
 	return true, nil
 }
@@ -131,6 +148,30 @@ func TestRunAsSchedulerLeaseOwnerRenewsBeforeReleasing(t *testing.T) {
 	case <-client.released:
 	case <-time.After(time.Second):
 		t.Fatal("scheduler lease was not released after work completed")
+	}
+}
+
+func TestRunAsSchedulerLeaseOwnerReportsRenewalLoss(t *testing.T) {
+	client := &failingRenewSchedulerLeaseClient{released: make(chan struct{})}
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	done := make(chan bool, 1)
+
+	go func() {
+		done <- runAsSchedulerLeaseOwnerWith(client, "channel_health", "instance-a", time.Minute, time.Millisecond, time.Now, func() {
+			close(started)
+			<-finish
+		})
+	}()
+
+	<-started
+	time.Sleep(5 * time.Millisecond)
+	close(finish)
+	require.False(t, <-done)
+	select {
+	case <-client.released:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler lease was not released after renewal loss")
 	}
 }
 
