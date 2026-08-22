@@ -1,0 +1,44 @@
+package kit
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+)
+
+func TestSecurityRotationLimitsValidateAndClamp(t *testing.T) {
+	size, backups, age, err := securityRotationLimits(1, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, 1, size)
+	require.Zero(t, backups)
+	require.Zero(t, age)
+
+	_, _, _, err = securityRotationLimits(0, 0, 0)
+	require.Error(t, err)
+	_, _, _, err = securityRotationLimits(1, -1, 0)
+	require.Error(t, err)
+	_, _, _, err = securityRotationLimits(1, 0, int(^uint(0)>>1))
+	require.Error(t, err)
+}
+
+func TestSecurityLogCoreOnlyWritesSecurityEvents(t *testing.T) {
+	var output bytes.Buffer
+	encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+	logger := zap.New(newSecurityLogCore(encoder, zapcore.AddSync(&output)))
+	logger.Warn("routine warning")
+	logger.Error("routine error")
+	logger.Info("ordinary info")
+	logger.Warn("Security Event", zap.String("event_type", "security"), zap.String("event", "test"))
+	require.NoError(t, logger.Sync())
+
+	content := output.String()
+	require.Contains(t, content, `"event_type":"security"`)
+	require.NotContains(t, content, "routine warning")
+	require.NotContains(t, content, "routine error")
+	require.NotContains(t, content, "ordinary info")
+	require.True(t, strings.Contains(content, `"event":"test"`))
+}

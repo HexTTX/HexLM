@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"fmt"
 	"hexlm/config"
 	"log"
 	"os"
@@ -24,6 +25,10 @@ func InitLogger(logDir string, level string, isDev bool) error {
 	maxBackups := config.GetLogMaxBackups() // 日志备份保留数量
 	maxAge := config.GetLogMaxAge()         // 日志保留时间（天）
 	compress := config.GetLogCompress()     // 是否压缩旧日志文件
+	securityMaxSize, securityMaxBackups, securityMaxAge, err := securityRotationLimits(maxSize, maxBackups, maxAge)
+	if err != nil {
+		return err
+	}
 
 	// 1. 配置日志级别
 	var zapLevel zapcore.Level
@@ -111,10 +116,10 @@ func InitLogger(logDir string, level string, isDev bool) error {
 	// 安全事件日志（单独文件，保留更长时间用于审计）
 	securityLogFile := &lumberjack.Logger{
 		Filename:   filepath.Join(logDir, "security.log"),
-		MaxSize:    maxSize / 2,    // 安全日志文件较小
-		MaxBackups: maxBackups * 3, // 保留更多备份
-		MaxAge:     maxAge * 6,     // 保留更长时间（6倍，用于长期审计）
-		Compress:   compress,       // 是否压缩 - 从配置文件读取
+		MaxSize:    securityMaxSize,
+		MaxBackups: securityMaxBackups,
+		MaxAge:     securityMaxAge,
+		Compress:   compress, // 是否压缩 - 从配置文件读取
 	}
 
 	// 所有日志文件输出
@@ -132,10 +137,9 @@ func InitLogger(logDir string, level string, isDev bool) error {
 	)
 
 	// 安全事件日志文件输出
-	securityFileCore := zapcore.NewCore(
+	securityFileCore := newSecurityLogCore(
 		fileEncoder,
 		zapcore.AddSync(securityLogFile),
-		zapcore.WarnLevel, // 记录警告及以上级别
 	)
 
 	// 组合 Core（控制台 + 文件）
@@ -145,6 +149,49 @@ func InitLogger(logDir string, level string, isDev bool) error {
 	Logger = zap.New(core, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
 	SugaredLogger = Logger.Sugar()
 
+	return nil
+}
+
+func securityRotationLimits(maxSize, maxBackups, maxAge int) (int, int, int, error) {
+	if maxSize <= 0 || maxBackups < 0 || maxAge < 0 {
+		return 0, 0, 0, fmt.Errorf("invalid log rotation configuration")
+	}
+	maxInt := int(^uint(0) >> 1)
+	if maxBackups > maxInt/3 || maxAge > maxInt/6 {
+		return 0, 0, 0, fmt.Errorf("log rotation configuration overflows int")
+	}
+	securityMaxSize := maxSize / 2
+	if securityMaxSize < 1 {
+		securityMaxSize = 1
+	}
+	return securityMaxSize, maxBackups * 3, maxAge * 6, nil
+}
+
+type securityLogCore struct {
+	zapcore.Core
+}
+
+func newSecurityLogCore(encoder zapcore.Encoder, writer zapcore.WriteSyncer) zapcore.Core {
+	return securityLogCore{Core: zapcore.NewCore(encoder, writer, zapcore.DebugLevel)}
+}
+
+func (c securityLogCore) With(fields []zap.Field) zapcore.Core {
+	return securityLogCore{Core: c.Core.With(fields)}
+}
+
+func (c securityLogCore) Check(entry zapcore.Entry, checked *zapcore.CheckedEntry) *zapcore.CheckedEntry {
+	if c.Enabled(entry.Level) {
+		return checked.AddCore(entry, c)
+	}
+	return checked
+}
+
+func (c securityLogCore) Write(entry zapcore.Entry, fields []zap.Field) error {
+	for _, field := range fields {
+		if field.Key == "event_type" && field.Type == zapcore.StringType && field.String == "security" {
+			return c.Core.Write(entry, fields)
+		}
+	}
 	return nil
 }
 
