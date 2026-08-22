@@ -240,7 +240,10 @@ func (s *CardService) CheckCardStatus() int {
 	statusCounts := make(map[string]int64)
 	for _, status := range []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired, models.CardStatusDisabled} {
 		var count int64
-		s.db.Model(&models.Card{}).Where("status = ?", status).Count(&count)
+		if err := s.db.Model(&models.Card{}).Where("status = ?", status).Count(&count).Error; err != nil {
+			kit.Logger.Warn("card status count query failed", zap.String("status", status), zap.Error(err))
+			continue
+		}
 		statusCounts[status] = count
 	}
 
