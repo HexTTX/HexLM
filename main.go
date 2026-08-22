@@ -215,7 +215,9 @@ func main() {
 	installReady := bootstrap.CheckInstallStatus()
 
 	// 设置 Gin 模式
-	bootstrap.InitGinMode()
+	if err := bootstrap.InitGinMode(); err != nil {
+		kit.SugaredLogger.Fatalf("Gin 运行模式配置无效: %v", err)
+	}
 
 	if installReady {
 		if err := bootstrap.InitDataDirectories(); err != nil {
@@ -276,7 +278,9 @@ func main() {
 	bootstrap.InitCache()
 	bootstrap.InitRateLimiter()
 	bootstrap.InitAlert()
-	bootstrap.InitQueue()
+	if err := bootstrap.InitQueue(); err != nil {
+		kit.SugaredLogger.Fatalf("[队列] 初始化失败: %v", err)
+	}
 	bootstrap.UpdateJWTSecret()
 
 	// 启动后台任务（JWT 清理、状态检查、Nonce 清理）

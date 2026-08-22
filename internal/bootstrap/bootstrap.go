@@ -3,6 +3,7 @@
 package bootstrap
 
 import (
+	"fmt"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
@@ -46,12 +47,16 @@ func InitLogger() error {
 }
 
 // InitGinMode 设置 Gin 运行模式
-func InitGinMode() {
+func InitGinMode() error {
 	ginMode := os.Getenv("GIN_MODE")
 	if ginMode == "" {
 		ginMode = "release"
 	}
+	if ginMode != gin.DebugMode && ginMode != gin.ReleaseMode {
+		return fmt.Errorf("invalid GIN_MODE %q (expected %q or %q)", ginMode, gin.DebugMode, gin.ReleaseMode)
+	}
 	gin.SetMode(ginMode)
+	return nil
 }
 
 // CheckInstallStatus 检查安装状态
@@ -122,17 +127,17 @@ func InitAlert() {
 
 // InitQueue 初始化全局任务队列。
 // 根据配置选择驱动（memory / sqlite），注册告警处理器。
-func InitQueue() {
+func InitQueue() error {
 	driver := config.GetQueueDriver()
 	workers := config.GetQueueWorkers()
 	size := config.GetQueueSize()
 	if err := queue.Init(driver, core.DB, workers, size); err != nil {
-		kit.SugaredLogger.Warnf("[队列] 初始化失败: %v", err)
-		return
+		return fmt.Errorf("queue initialization failed: %w", err)
 	}
 	// 注册队列处理器，使告警与客户端登录日志发送走队列
 	alert.RegisterQueueHandler()
 	services.RegisterClientLoginLogQueueHandler()
+	return nil
 }
 
 // InitIPRegion 初始化 IP 地区解析服务
