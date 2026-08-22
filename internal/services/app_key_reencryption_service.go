@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/kit"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 const appKeyReencryptionAction = "app_key_reencrypt"
@@ -44,6 +45,11 @@ type AppKeyReencryptionFailure struct {
 	Error string `json:"error"`
 }
 
+type appKeyReencryptionFailureSummary struct {
+	AppID string `json:"app_id"`
+	Field string `json:"field"`
+}
+
 type rawAppKeyRecord struct {
 	AppID                     string `gorm:"column:app_id"`
 	Name                      string `gorm:"column:name"`
@@ -67,16 +73,22 @@ type appKeyPlainField struct {
 }
 
 type appKeyReencryptLogDetail struct {
-	Reason            string `json:"reason"`
-	DryRun            bool   `json:"dry_run"`
-	TotalApps         int    `json:"total_apps"`
-	CheckedApps       int    `json:"checked_apps"`
-	ReencryptedApps   int    `json:"reencrypted_apps"`
-	SkippedApps       int    `json:"skipped_apps"`
-	CheckedFields     int    `json:"checked_fields"`
-	ReencryptedFields int    `json:"reencrypted_fields"`
-	FailedFields      int    `json:"failed_fields"`
+	Reason            string                             `json:"reason"`
+	DryRun            bool                               `json:"dry_run"`
+	TotalApps         int                                `json:"total_apps"`
+	CheckedApps       int                                `json:"checked_apps"`
+	ReencryptedApps   int                                `json:"reencrypted_apps"`
+	SkippedApps       int                                `json:"skipped_apps"`
+	CheckedFields     int                                `json:"checked_fields"`
+	ReencryptedFields int                                `json:"reencrypted_fields"`
+	FailedFields      int                                `json:"failed_fields"`
+	FailureCount      int                                `json:"failure_count"`
+	FailureSummary    []appKeyReencryptionFailureSummary `json:"failure_summary,omitempty"`
+	FailureTruncated  bool                               `json:"failure_truncated,omitempty"`
 }
+
+const appKeyReencryptionFailureMessage = "密钥重加密失败"
+const appKeyReencryptionFailureSummaryLimit = 5
 
 // ReencryptAppKeys dry-run 校验或重新封装 apps 表中的应用密文字段。
 func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest) (*AppKeyReencryptionResult, error) {
@@ -125,22 +137,24 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 		updates, err := reencryptAppKeyFieldUpdates(plainFields)
 		if err != nil {
 			result.FailedFields += len(plainFields)
+			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
 			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,
 				Field: "*",
-				Error: sanitizedCryptoError(err),
+				Error: appKeyReencryptionFailureMessage,
 			})
 			continue
 		}
 
 		if err := s.db.Model(&models.App{}).Where("app_id = ?", app.AppID).UpdateColumns(updates).Error; err != nil {
 			result.FailedFields += len(plainFields)
+			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
 			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,
 				Field: "*",
-				Error: sanitizedCryptoError(err),
+				Error: appKeyReencryptionFailureMessage,
 			})
 			continue
 		}
@@ -159,6 +173,7 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 }
 
 func (s *SecurityCenterService) CreateAppKeyReencryptionLog(input AppKeyReencryptionRequest, result AppKeyReencryptionResult) error {
+	failureSummary, truncated := appKeyReencryptionFailureSummaries(result.Failures)
 	detail, err := json.Marshal(appKeyReencryptLogDetail{
 		Reason:            input.Reason,
 		DryRun:            result.DryRun,
@@ -169,6 +184,9 @@ func (s *SecurityCenterService) CreateAppKeyReencryptionLog(input AppKeyReencryp
 		CheckedFields:     result.CheckedFields,
 		ReencryptedFields: result.ReencryptedFields,
 		FailedFields:      result.FailedFields,
+		FailureCount:      len(result.Failures),
+		FailureSummary:    failureSummary,
+		FailureTruncated:  truncated,
 	})
 	if err != nil {
 		return err
@@ -209,6 +227,7 @@ func encryptedAppKeyFields(app rawAppKeyRecord) []appKeyField {
 
 func decryptAppKeyFields(app rawAppKeyRecord, fields []appKeyField) ([]appKeyPlainField, []AppKeyReencryptionFailure) {
 	if strings.TrimSpace(app.EncryptedSessionKey) == "" {
+		kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "encrypted_session_key"), zap.String("error", "missing encrypted session key"))
 		return nil, []AppKeyReencryptionFailure{{
 			AppID: app.AppID,
 			Name:  app.Name,
@@ -222,6 +241,7 @@ func decryptAppKeyFields(app rawAppKeyRecord, fields []appKeyField) ([]appKeyPla
 	for _, field := range fields {
 		plaintext, err := kit.DecryptAppKey(app.EncryptedSessionKey, field.Ciphertext)
 		if err != nil {
+			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", field.Name), zap.Error(err))
 			failures = append(failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,
@@ -273,9 +293,24 @@ func sanitizedCryptoError(err error) string {
 	if err == nil {
 		return ""
 	}
-	msg := err.Error()
-	if runes := []rune(msg); len(runes) > 180 {
-		msg = string(runes[:180])
+	return appKeyReencryptionFailureMessage
+}
+
+func appKeyReencryptionFailureSummaries(failures []AppKeyReencryptionFailure) ([]appKeyReencryptionFailureSummary, bool) {
+	if len(failures) == 0 {
+		return nil, false
 	}
-	return msg
+
+	limit := len(failures)
+	truncated := false
+	if limit > appKeyReencryptionFailureSummaryLimit {
+		limit = appKeyReencryptionFailureSummaryLimit
+		truncated = true
+	}
+
+	summaries := make([]appKeyReencryptionFailureSummary, 0, limit)
+	for _, failure := range failures[:limit] {
+		summaries = append(summaries, appKeyReencryptionFailureSummary{AppID: failure.AppID, Field: failure.Field})
+	}
+	return summaries, truncated
 }

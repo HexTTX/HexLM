@@ -188,3 +188,25 @@ func TestExecuteAppKeyReencryptionDryRunAndExecute(t *testing.T) {
 	require.Equal(t, "admin-api", log.UserID)
 	require.True(t, log.Success)
 }
+
+func TestExecuteAppKeyReencryptionRedactsFailureDetails(t *testing.T) {
+	db := setupSecurityCenterAPITest(t)
+	app := models.App{
+		AppID:          "app-api-failure",
+		UserID:         "owner-api",
+		Name:           "API App Failure",
+		SecretKey:      "secret-api-failure",
+		ObfuscationKey: "obfuscation-api-failure",
+		SignKey:        "sign-api-failure",
+		EncryptionMode: "dynamic",
+		Status:         "active",
+	}
+	require.NoError(t, db.Create(&app).Error)
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "app-api-failure").Update("secret_key_encrypted", "bad-ciphertext").Error)
+
+	recorder := performAppKeyReencryptionRequest(map[string]interface{}{"dry_run": false, "confirm": true})
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"error":"密钥重加密失败"`)
+	require.NotContains(t, recorder.Body.String(), "bad-ciphertext")
+}

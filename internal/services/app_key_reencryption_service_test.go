@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -108,6 +109,8 @@ func TestSecurityCenterServiceReencryptAppKeysReportsFieldFailure(t *testing.T) 
 	require.Equal(t, 5, result.CheckedFields)
 	require.Len(t, result.Failures, 1)
 	require.Equal(t, "secret_key_encrypted", result.Failures[0].Field)
+	require.Equal(t, appKeyReencryptionFailureMessage, result.Failures[0].Error)
+	require.NotContains(t, result.Failures[0].Error, "bad-ciphertext")
 
 	result, err = NewSecurityCenterService(db).ReencryptAppKeys(AppKeyReencryptionRequest{Confirm: true})
 	require.NoError(t, err)
@@ -118,6 +121,50 @@ func TestSecurityCenterServiceReencryptAppKeysReportsFieldFailure(t *testing.T) 
 	require.NoError(t, db.Table("apps").Where("app_id = ?", "app-failure").Scan(&after).Error)
 	require.Equal(t, before.EncryptedSessionKey, after.EncryptedSessionKey)
 	require.Equal(t, before.SecretKeyEncrypted, after.SecretKeyEncrypted)
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ?", "security_center", appKeyReencryptionAction).First(&log).Error)
+	require.Contains(t, log.Detail, `"failure_count":1`)
+	require.Contains(t, log.Detail, `"failure_summary":[{"app_id":"app-failure","field":"secret_key_encrypted"}]`)
+	require.NotContains(t, log.Detail, "bad-ciphertext")
+}
+
+func TestSecurityCenterServiceReencryptAppKeysTruncatesFailureSummary(t *testing.T) {
+	setupAppKeyReencryptionKeys(t)
+	db := setupAppKeyReencryptionTestDB(t)
+	createEncryptedAppForReencryption(t, db, "app-truncated")
+	require.NoError(t, db.Table("apps").Where("app_id = ?", "app-truncated").Updates(map[string]interface{}{
+		"secret_key_encrypted":         base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-1")),
+		"obfuscation_key_encrypted":    base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-2")),
+		"sign_key_encrypted":           base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-3")),
+		"mlkem_private_key_encrypted":  base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-4")),
+		"ed_private_key_encrypted":     base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-5")),
+		"x25519_private_key_encrypted": base64.StdEncoding.EncodeToString([]byte("bad-ciphertext-6")),
+	}).Error)
+
+	result, err := NewSecurityCenterService(db).ReencryptAppKeys(AppKeyReencryptionRequest{Confirm: true})
+	require.NoError(t, err)
+	require.Equal(t, 6, result.FailedFields)
+	require.Len(t, result.Failures, 6)
+	for _, failure := range result.Failures {
+		require.Equal(t, appKeyReencryptionFailureMessage, failure.Error)
+		require.NotContains(t, failure.Error, "bad-ciphertext")
+	}
+
+	var log models.OperationLog
+	require.NoError(t, db.Where("module = ? AND action = ?", "security_center", appKeyReencryptionAction).First(&log).Error)
+	var detail struct {
+		FailureCount   int `json:"failure_count"`
+		FailureSummary []struct {
+			AppID string `json:"app_id"`
+			Field string `json:"field"`
+		} `json:"failure_summary"`
+		FailureTruncated bool `json:"failure_truncated"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(log.Detail), &detail))
+	require.Equal(t, 6, detail.FailureCount)
+	require.Len(t, detail.FailureSummary, 5)
+	require.True(t, detail.FailureTruncated)
 }
 
 func TestSecurityCenterServiceReencryptAppKeysExecuteSuccessAndAudits(t *testing.T) {
