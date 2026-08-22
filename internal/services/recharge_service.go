@@ -248,6 +248,11 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		return nil, err
 	}
 
+	if err := s.createRechargeLogWithDB(tx, app.AppID, "recharge", user.Username, cardCode, ctx, "success", "", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+
 	if err := tx.Commit().Error; err != nil {
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "事务提交失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 		return nil, err
@@ -270,8 +275,6 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 	invalidateClientQueryAccountCache(app.AppID, user.Username)
 	invalidateClientQueryCardCache(app.AppID, card.Code)
 
-	s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "success", "", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
-
 	return &RechargeResult{
 		AddedTime:         card.TimeValue,
 		AddedPoints:       card.PointsValue,
@@ -284,6 +287,10 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 
 // CreateRechargeLog 创建客户端充值日志。
 func (s *RechargeService) CreateRechargeLog(appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) error {
+	return s.createRechargeLogWithDB(s.db, appID, rechargeType, target, cardCode, ctx, status, errorMsg, userID, username, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints)
+}
+
+func (s *RechargeService) createRechargeLogWithDB(db *gorm.DB, appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) error {
 	rechargeLog := models.RechargeLog{
 		AppID:         appID,
 		RechargeType:  rechargeType,
@@ -306,7 +313,7 @@ func (s *RechargeService) CreateRechargeLog(appID, rechargeType, target, cardCod
 		AfterPoints:   afterPoints,
 	}
 
-	return s.db.Create(&rechargeLog).Error
+	return db.Create(&rechargeLog).Error
 }
 
 func (s *RechargeService) createRechargeLog(appID, rechargeType, target, cardCode string, ctx RechargeRequestContext, status, errorMsg, userID, username string, addedTime, addedPoints, beforeTime, beforePoints, afterTime, afterPoints int) {
