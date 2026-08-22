@@ -144,6 +144,37 @@ func TestChannelHealthServiceReturnsErrorWhenStatusWriteFails(t *testing.T) {
 	require.EqualError(t, err, "health status write failed")
 }
 
+func TestChannelHealthServicePersistsMalformedConfigAndUnknownChannelAsUnavailable(t *testing.T) {
+	db := setupChannelHealthServiceTestDB(t)
+	service := NewChannelHealthService(db)
+	malformed := models.PaymentChannel{ID: "channel-malformed", UserID: "owner-health", Name: "Malformed", Code: "card", Type: "card", Status: models.PaymentChannelStatusActive, Config: "{"}
+	require.NoError(t, db.Create(&malformed).Error)
+	info, err := service.CheckChannelHealth(&malformed)
+	require.NoError(t, err)
+	require.Equal(t, HealthStatusUnhealthy, info.Status)
+	var stored models.PaymentChannel
+	require.NoError(t, db.First(&stored, "id = ?", malformed.ID).Error)
+	require.Equal(t, string(HealthStatusUnhealthy), stored.HealthStatus)
+
+	unknown := models.PaymentChannel{ID: "channel-unknown", UserID: "owner-health", Name: "Unknown", Code: "future", Type: "online", Status: models.PaymentChannelStatusActive, HealthStatus: ""}
+	require.NoError(t, db.Create(&unknown).Error)
+	info, err = service.CheckChannelHealth(&unknown)
+	require.NoError(t, err)
+	require.Equal(t, HealthStatusUnhealthy, info.Status)
+	require.False(t, info.IsAvailable)
+	stored = models.PaymentChannel{}
+	require.NoError(t, db.First(&stored, "id = ?", unknown.ID).Error)
+	require.Equal(t, string(HealthStatusUnhealthy), stored.HealthStatus)
+
+	available, err := service.GetAvailableChannels("owner-health")
+	require.NoError(t, err)
+	for _, item := range available {
+		if item.ChannelID == unknown.ID {
+			require.False(t, item.IsAvailable)
+		}
+	}
+}
+
 func TestChannelHealthServiceGetAvailableChannelsFiltersAndSorts(t *testing.T) {
 	db := setupChannelHealthServiceTestDB(t)
 	service := NewChannelHealthService(db)

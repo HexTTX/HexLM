@@ -80,7 +80,7 @@ func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel
 		if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
 			info.Status = HealthStatusUnhealthy
 			info.Message = "配置解析失败"
-			return info, nil
+			return info, s.persistChannelHealth(channel, info)
 		}
 	}
 
@@ -114,6 +114,15 @@ func (s *ChannelHealthService) CheckChannelHealth(channel *models.PaymentChannel
 	}
 
 	return info, nil
+}
+
+func (s *ChannelHealthService) persistChannelHealth(channel *models.PaymentChannel, info *ChannelHealthInfo) error {
+	now := time.Now()
+	info.LastCheck = &now
+	return s.db.Model(channel).Updates(map[string]interface{}{
+		"health_status": string(info.Status), "last_health_check": now,
+		"health_message": info.Message, "latency_ms": info.LatencyMs,
+	}).Error
 }
 
 // CheckAllChannels 检查所有活跃渠道
@@ -165,7 +174,7 @@ func (s *ChannelHealthService) GetAvailableChannels(userID string) ([]ChannelHea
 
 		// 判断是否可用：状态活跃且健康
 		info.IsAvailable = ch.Status == models.PaymentChannelStatusActive &&
-			(ch.HealthStatus == string(HealthStatusHealthy) || ch.HealthStatus == "")
+			ch.HealthStatus == string(HealthStatusHealthy)
 
 		results = append(results, info)
 	}
@@ -192,7 +201,7 @@ func (s *ChannelHealthService) GetChannelHealth(channelID string) (*ChannelHealt
 		LatencyMs:   channel.LatencyMs,
 		LastCheck:   channel.LastHealthCheck,
 		IsAvailable: channel.Status == models.PaymentChannelStatusActive &&
-			(channel.HealthStatus == string(HealthStatusHealthy) || channel.HealthStatus == ""),
+			channel.HealthStatus == string(HealthStatusHealthy),
 	}, nil
 }
 
@@ -224,6 +233,9 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		}
 		return true, "微信支付网关正常"
 
 	case "paypal":
@@ -236,6 +248,9 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		}
 		return true, "PayPal 网关正常"
 
 	case "stripe":
@@ -248,6 +263,9 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+		}
 		return true, "Stripe 网关正常"
 
 	case "card":
@@ -275,7 +293,7 @@ func (s *ChannelHealthService) testChannelConnection(code string, config map[str
 			}
 			return false, fmt.Sprintf("API 响应异常: %d", resp.StatusCode)
 		}
-		return true, "配置已保存"
+		return false, "未识别的渠道类型或缺少 API 地址"
 	}
 }
 
