@@ -17,6 +17,12 @@ type AppLifecycle interface {
 	Wait(context.Context) error
 }
 
+// contextAwareStopper lets lifecycle implementations propagate the shutdown
+// deadline without changing the compatibility contract of AppLifecycle.
+type contextAwareStopper interface {
+	stopWithContext(context.Context)
+}
+
 type functionLifecycle struct {
 	name  string
 	start func()
@@ -110,6 +116,10 @@ func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
 	r.stopped = true
 	lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
 	for _, lifecycle := range lifecycles {
+		if contextAware, ok := lifecycle.(contextAwareStopper); ok {
+			contextAware.stopWithContext(ctx)
+			continue
+		}
 		lifecycle.Stop()
 	}
 	r.mu.Unlock()
@@ -233,14 +243,27 @@ func (s *httpServerLifecycle) Name() string { return s.name }
 func (s *httpServerLifecycle) Start()       { s.startOnce.Do(func() {}) }
 
 func (s *httpServerLifecycle) Stop() {
+	s.stopWithContext(context.Background())
+}
+
+func (s *httpServerLifecycle) stopWithContext(ctx context.Context) {
 	if s == nil {
 		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	s.stopOnce.Do(func() {
 		go func() {
 			if s.server != nil {
 				s.mu.Lock()
-				s.stopErr = s.server.Shutdown(context.Background())
+				shutdownErr := s.server.Shutdown(ctx)
+				if shutdownErr != nil && ctx.Err() != nil {
+					if closeErr := s.server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
+						shutdownErr = errors.Join(shutdownErr, closeErr)
+					}
+				}
+				s.stopErr = shutdownErr
 				s.mu.Unlock()
 			}
 			close(s.done)
