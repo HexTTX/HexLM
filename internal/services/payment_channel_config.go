@@ -105,9 +105,39 @@ func isPaymentChannelMaskedPlaceholder(current interface{}, incoming string) boo
 
 func isPaymentChannelConfigSecretKey(key string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(key))
-	return strings.Contains(normalized, "key") ||
-		strings.Contains(normalized, "secret") ||
-		strings.Contains(normalized, "token") ||
-		strings.Contains(normalized, "password") ||
-		strings.Contains(normalized, "private")
+	_, ok := paymentChannelConfigSecretKeys[normalized]
+	return ok
+}
+
+// paymentChannelConfigSecretKeys is intentionally an exact-key allowlist. Payment
+// channel configs also contain ordinary fields such as "monkey", "tokenized_amount",
+// and "private_mode" that must remain visible and editable.
+var paymentChannelConfigSecretKeys = map[string]struct{}{
+	"api_key":            {},
+	"api_v3_key":         {},
+	"apikey":             {},
+	"api_secret":         {},
+	"app_key":            {},
+	"app_secret":         {},
+	"private_key":        {},
+	"public_key":         {},
+	"secret":             {},
+	"secret_key":         {},
+	"password":           {},
+	"passwd":             {},
+	"token":              {},
+	"access_token":       {},
+	"refresh_token":      {},
+	"callback_token":     {},
+	"client_secret":      {},
+	"certificate":        {},
+	"client_certificate": {},
+	"client_cert":        {},
+	"client_key":         {},
+	"wechat_api_key":     {},
+	"wechat_api_v3_key":  {},
+	"wechat_private_key": {},
+	"alipay_public_key":  {},
+	"alipay_private_key": {},
+	"unionpay_md5_key":   {},
 }
