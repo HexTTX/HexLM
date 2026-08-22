@@ -8,19 +8,41 @@ import (
 )
 
 func TestComputeValidityDaysAndExpiryDate(t *testing.T) {
-	from := time.Date(2024, 2, 29, 9, 0, 0, 0, time.UTC)
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	from := time.Date(2024, 2, 29, 9, 0, 0, 0, loc)
 
 	require.Equal(t, 10, ComputeValidityDays(10, ValidityDay, &from))
 	require.Equal(t, 14, ComputeValidityDays(2, ValidityWeek, &from))
 	require.Equal(t, 29, ComputeValidityDays(1, ValidityMonth, &from))
 	require.Equal(t, 366, ComputeValidityDays(1, ValidityYear, &from))
-	require.Equal(t, 5, ComputeValidityDays(5, ValidityUnit("unknown"), &from))
+	require.Equal(t, 0, ComputeValidityDays(5, ValidityUnit("unknown"), &from))
+	require.Equal(t, 0, ComputeValidityDays(-1, ValidityDay, &from))
 
 	require.Equal(t, from.AddDate(0, 0, 10), ComputeExpiryDate(10, ValidityDay, &from))
 	require.Equal(t, from.AddDate(0, 0, 14), ComputeExpiryDate(2, ValidityWeek, &from))
 	require.Equal(t, from.AddDate(0, 1, 0), ComputeExpiryDate(1, ValidityMonth, &from))
 	require.Equal(t, from.AddDate(1, 0, 0), ComputeExpiryDate(1, ValidityYear, &from))
-	require.Equal(t, from.AddDate(0, 0, 5), ComputeExpiryDate(5, ValidityUnit("unknown"), &from))
+	require.Equal(t, time.Time{}, ComputeExpiryDate(5, ValidityUnit("unknown"), &from))
+	require.Equal(t, time.Time{}, ComputeExpiryDate(-1, ValidityDay, &from))
+}
+
+func TestComputeValidityDaysUsesCalendarDaysAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	from := time.Date(2024, 3, 9, 9, 0, 0, 0, loc)
+
+	require.Equal(t, 31, ComputeValidityDays(1, ValidityMonth, &from))
+	require.Equal(t, from.AddDate(0, 1, 0), ComputeExpiryDate(1, ValidityMonth, &from))
+}
+
+func TestRemainingDaysUsesCalendarBoundaryAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	now := time.Date(2024, 3, 9, 23, 30, 0, 0, loc)
+	expiry := time.Date(2024, 3, 10, 0, 15, 0, 0, loc)
+
+	require.Equal(t, 1, remainingDaysAt(expiry, now))
 }
 
 func TestValidityLabelsAndUnitParsing(t *testing.T) {
@@ -36,7 +58,7 @@ func TestValidityLabelsAndUnitParsing(t *testing.T) {
 	require.Equal(t, ValidityWeek, ParseValidityUnit("w"))
 	require.Equal(t, ValidityMonth, ParseValidityUnit("months"))
 	require.Equal(t, ValidityYear, ParseValidityUnit("y"))
-	require.Equal(t, ValidityDay, ParseValidityUnit("unexpected"))
+	require.Equal(t, ValidityUnit(""), ParseValidityUnit("unexpected"))
 
 	require.True(t, IsValidityUnit("day"))
 	require.True(t, IsValidityUnit("weeks"))

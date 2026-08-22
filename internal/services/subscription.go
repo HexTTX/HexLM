@@ -21,8 +21,24 @@ type SubscriptionValidity struct {
 	Unit  ValidityUnit `json:"unit"`  // 单位
 }
 
+func validValidity(value int, unit ValidityUnit) bool {
+	return value >= 0 && IsValidityUnit(string(unit))
+}
+
+func calendarDate(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func calendarDaysBetween(from, to time.Time) int {
+	return int(calendarDate(to).Sub(calendarDate(from)).Hours() / 24)
+}
+
 // ComputeValidityDays 计算有效天数
 func ComputeValidityDays(value int, unit ValidityUnit, fromDate *time.Time) int {
+	if !validValidity(value, unit) {
+		return 0
+	}
+
 	from := time.Now()
 	if fromDate != nil {
 		from = *fromDate
@@ -36,22 +52,24 @@ func ComputeValidityDays(value int, unit ValidityUnit, fromDate *time.Time) int 
 		return value * 7
 
 	case ValidityMonth:
-		// 计算到 value 个月后同一天的天数差
 		target := from.AddDate(0, value, 0)
-		return int(target.Sub(from).Hours() / 24)
+		return calendarDaysBetween(from, target)
 
 	case ValidityYear:
-		// 计算到 value 年后同一天的天数差
 		target := from.AddDate(value, 0, 0)
-		return int(target.Sub(from).Hours() / 24)
+		return calendarDaysBetween(from, target)
 
 	default:
-		return value
+		return 0
 	}
 }
 
 // ComputeExpiryDate 计算过期日期
 func ComputeExpiryDate(value int, unit ValidityUnit, fromDate *time.Time) time.Time {
+	if !validValidity(value, unit) {
+		return time.Time{}
+	}
+
 	from := time.Now()
 	if fromDate != nil {
 		from = *fromDate
@@ -71,7 +89,7 @@ func ComputeExpiryDate(value int, unit ValidityUnit, fromDate *time.Time) time.T
 		return from.AddDate(value, 0, 0)
 
 	default:
-		return from.AddDate(0, 0, value)
+		return time.Time{}
 	}
 }
 
@@ -124,7 +142,7 @@ func ParseValidityUnit(s string) ValidityUnit {
 	case "year", "y", "years":
 		return ValidityYear
 	default:
-		return ValidityDay
+		return ValidityUnit("")
 	}
 }
 
@@ -140,16 +158,26 @@ func IsValidityUnit(s string) bool {
 
 // RemainingDays 计算剩余天数
 func RemainingDays(expiryDate time.Time) int {
-	now := time.Now()
+	return remainingDaysAt(expiryDate, time.Now())
+}
+
+func remainingDaysAt(expiryDate, now time.Time) int {
 	if expiryDate.Before(now) {
 		return 0
 	}
-	return int(expiryDate.Sub(now).Hours() / 24)
+	days := calendarDaysBetween(now.In(expiryDate.Location()), expiryDate)
+	if days < 0 {
+		return 0
+	}
+	return days
 }
 
 // RemainingTimeFormat 格式化剩余时间
 func RemainingTimeFormat(expiryDate time.Time, lang string) string {
-	now := time.Now()
+	return remainingTimeFormatAt(expiryDate, time.Now(), lang)
+}
+
+func remainingTimeFormatAt(expiryDate, now time.Time, lang string) string {
 	if expiryDate.Before(now) {
 		if lang == "en" {
 			return "Expired"
@@ -189,16 +217,23 @@ func IsExpired(expiryDate time.Time) bool {
 
 // WillExpireSoon 检查是否即将过期（默认7天内）
 func WillExpireSoon(expiryDate time.Time, days int) bool {
+	return willExpireSoonAt(expiryDate, days, time.Now())
+}
+
+func willExpireSoonAt(expiryDate time.Time, days int, now time.Time) bool {
 	if days <= 0 {
 		days = 7
 	}
-	now := time.Now()
 	threshold := now.AddDate(0, 0, days)
 	return expiryDate.After(now) && expiryDate.Before(threshold)
 }
 
 // ExtendExpiry 延长有效期
 func ExtendExpiry(currentExpiry *time.Time, value int, unit ValidityUnit) time.Time {
+	if !validValidity(value, unit) {
+		return time.Time{}
+	}
+
 	// 如果当前未过期，从当前过期时间延长
 	if currentExpiry != nil && currentExpiry.After(time.Now()) {
 		return ComputeExpiryDate(value, unit, currentExpiry)
@@ -221,15 +256,15 @@ type SubscriptionStatus struct {
 func GetSubscriptionStatus(expiryDate time.Time, lang string) SubscriptionStatus {
 	now := time.Now()
 	isExpired := expiryDate.Before(now)
-	remaining := RemainingDays(expiryDate)
+	remaining := remainingDaysAt(expiryDate, now)
 
 	return SubscriptionStatus{
 		IsValid:        !isExpired,
 		IsExpired:      isExpired,
-		IsExpiringSoon: WillExpireSoon(expiryDate, 7),
+		IsExpiringSoon: willExpireSoonAt(expiryDate, 7, now),
 		ExpiryDate:     expiryDate,
 		RemainingDays:  remaining,
-		RemainingText:  RemainingTimeFormat(expiryDate, lang),
+		RemainingText:  remainingTimeFormatAt(expiryDate, now, lang),
 	}
 }
 
