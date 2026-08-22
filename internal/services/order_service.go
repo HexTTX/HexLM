@@ -539,7 +539,7 @@ func (s *OrderService) CreateOrder(order *models.Order) error {
 	if err != nil {
 		return err
 	}
-	if order.PaidAt != nil || order.DeliveredAt != nil || order.CompletedAt != nil || order.RefundedAt != nil || order.CancelledAt != nil {
+	if hasManualOrderControlledFacts(order) {
 		return ErrManualOrderTimestamps
 	}
 	if err := PrepareOrderCardContract(order); err != nil {
@@ -551,6 +551,22 @@ func (s *OrderService) CreateOrder(order *models.Order) error {
 	}
 	s.ClearOrderStatsCache(order.AppID)
 	return nil
+}
+
+func hasManualOrderControlledFacts(order *models.Order) bool {
+	if order == nil {
+		return false
+	}
+	return order.PaidAt != nil || order.PaidAtUnixMS != nil ||
+		order.DeliveredAt != nil || order.CompletedAt != nil || order.RefundedAt != nil || order.CancelledAt != nil ||
+		order.PaymentChannelID != nil || strings.TrimSpace(order.PaymentNo) != "" ||
+		order.ShopContractVersion != 0 || order.ExpiresAt != nil ||
+		strings.TrimSpace(order.PaymentProvider) != "" || strings.TrimSpace(order.PaymentChannelSnapshotEncrypted) != "" ||
+		strings.TrimSpace(order.PaymentChannelSnapshotFingerprint) != "" || strings.TrimSpace(order.CancelReason) != "" ||
+		strings.TrimSpace(order.PaymentInitStatus) != "" || strings.TrimSpace(order.PaymentPayloadEncrypted) != "" ||
+		order.PaymentInitAttempts != 0 || order.PaymentNextCheckAt != nil || strings.TrimSpace(order.PaymentClaimToken) != "" ||
+		order.PaymentClaimedAt != nil || order.PaymentClaimExpiresAt != nil || strings.TrimSpace(order.PaymentInitError) != "" ||
+		order.LifecycleFence != 0
 }
 
 // FindApp 按应用 ID 查询应用。
@@ -671,8 +687,8 @@ func (s *OrderService) applyAdminOrderFilters(query *gorm.DB, params AdminOrderL
 	}
 	if params.EndDate != "" {
 		if t, err := time.Parse("2006-01-02", params.EndDate); err == nil {
-			t = t.Add(24*time.Hour - time.Second)
-			query = query.Where("created_at <= ?", t)
+			nextDay := t.AddDate(0, 0, 1)
+			query = query.Where("created_at < ?", nextDay)
 		}
 	}
 	return query

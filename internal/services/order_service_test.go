@@ -47,6 +47,7 @@ func TestOrderServiceListOrdersFiltersAndPaginates(t *testing.T) {
 		{OrderID: "order-4", OrderNo: "ORD-OTHER-STATUS", AppID: "app-1", Username: "alpha", Status: models.OrderStatusPending, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(2 * time.Hour)},
 		{OrderID: "order-5", OrderNo: "ORD-OTHER-PAY", AppID: "app-1", Username: "alpha", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodWechat, CreatedAt: now.Add(3 * time.Hour)},
 		{OrderID: "order-6", OrderNo: "ORD-OTHER-APP", AppID: "app-2", Username: "alpha", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: now.Add(4 * time.Hour)},
+		{OrderID: "order-end-fraction", OrderNo: "ORD-END-FRACTION", AppID: "app-1", Username: "alpha-fraction", Status: models.OrderStatusPaid, PaymentMethod: models.PaymentMethodAlipay, CreatedAt: time.Date(2026, 5, 15, 23, 59, 59, 500000000, time.UTC)},
 	}
 	for _, order := range orders {
 		require.NoError(t, db.Create(&order).Error)
@@ -63,9 +64,9 @@ func TestOrderServiceListOrdersFiltersAndPaginates(t *testing.T) {
 		PageSize:      1,
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(2), total)
+	require.Equal(t, int64(3), total)
 	require.Len(t, result, 1)
-	require.Equal(t, "order-2", result[0].OrderID)
+	require.Equal(t, "order-end-fraction", result[0].OrderID)
 
 	empty, total, err := service.ListOrders(AdminOrderListParams{AppIDs: nil, Page: 1, PageSize: 20})
 	require.NoError(t, err)
@@ -187,6 +188,22 @@ func TestFUL023OrderServiceCreateOrderEnforcesPendingInitialStatus(t *testing.T)
 		service := NewOrderService(db)
 		now := time.Now()
 		order := &models.Order{AppID: "app-1", Status: models.OrderStatusPending, PaidAt: &now}
+
+		require.ErrorIs(t, service.CreateOrder(order), ErrManualOrderTimestamps)
+		var orderCount int64
+		require.NoError(t, db.Model(&models.Order{}).Count(&orderCount).Error)
+		require.Zero(t, orderCount)
+	})
+
+	t.Run("rejects payment facts and initialization state", func(t *testing.T) {
+		db := setupOrderServiceTestDB(t)
+		service := NewOrderService(db)
+		trade := "manual-trade"
+		paidAtUnixMS := time.Now().UnixMilli()
+		order := &models.Order{
+			AppID: "app-1", Status: models.OrderStatusPending, PaymentNo: trade,
+			PaidAtUnixMS: &paidAtUnixMS, PaymentInitStatus: "ready", PaymentInitAttempts: 1,
+		}
 
 		require.ErrorIs(t, service.CreateOrder(order), ErrManualOrderTimestamps)
 		var orderCount int64
