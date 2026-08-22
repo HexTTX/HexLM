@@ -16,6 +16,7 @@ import (
 )
 
 var ErrInvalidSystemConfigCategory = errors.New("invalid system config category")
+var ErrSystemConfigCredentialUnavailable = errors.New("system config credential unavailable")
 
 var systemConfigAllowedKeys = map[string][]string{
 	"email": {
@@ -107,7 +108,10 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		allowedSet[key] = true
 	}
 
-	mergedValues := s.MapByCategory(category)
+	mergedValues, err := s.loadCategoryValues(category)
+	if err != nil {
+		return err
+	}
 	for key, value := range values {
 		if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
 			continue
@@ -151,6 +155,25 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		}
 		return nil
 	})
+}
+
+func (s *SystemConfigService) loadCategoryValues(category string) (map[string]string, error) {
+	configs, err := s.ListByCategory(category)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string)
+	for _, cfg := range configs {
+		value, ok := runtimeSystemConfigValue(cfg)
+		if !ok {
+			if models.IsSensitiveSystemConfigKey(cfg.Key) {
+				return nil, fmt.Errorf("%w: %s", ErrSystemConfigCredentialUnavailable, cfg.Key)
+			}
+			continue
+		}
+		result[cfg.Key] = value
+	}
+	return result, nil
 }
 
 func storageSystemConfigValue(key, value string) (string, error) {

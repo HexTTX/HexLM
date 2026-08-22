@@ -226,6 +226,25 @@ func TestSystemConfigServiceSaveCategoryConfigsSkipsMaskedEncryptedValues(t *tes
 	require.Equal(t, "Hexon", service.GetValue(models.ConfigSMSSignName))
 }
 
+func TestSystemConfigServiceSaveRejectsUnreadableExistingCredential(t *testing.T) {
+	db := setupSystemConfigServiceTestDB(t)
+	service := NewSystemConfigService(db)
+	require.NoError(t, db.Create(&models.SystemConfig{
+		ID: "cfg-unreadable", Key: models.ConfigSMSSecretKey,
+		Value: "enc:v1:not-valid-ciphertext", Category: "sms", Encrypted: true,
+	}).Error)
+
+	err := service.SaveCategoryConfigs("sms", map[string]string{
+		models.ConfigSMSSignName:  "Hexon",
+		models.ConfigSMSSecretKey: "****",
+	})
+	require.ErrorIs(t, err, ErrSystemConfigCredentialUnavailable)
+
+	var stored models.SystemConfig
+	require.NoError(t, db.Where("key = ?", models.ConfigSMSSignName).First(&stored).Error)
+	require.Equal(t, "", stored.Value)
+}
+
 func TestSystemConfigServiceSavesCredentialThatResemblesLegacyMask(t *testing.T) {
 	db := setupSystemConfigServiceTestDB(t)
 	service := NewSystemConfigService(db)
