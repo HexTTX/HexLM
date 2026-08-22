@@ -29,6 +29,13 @@ func TestEncodedCredentialVerifierRejectsMalformedValues(t *testing.T) {
 	}
 }
 
+func TestEncodeCredentialVerifierRejectsKindsContainingSeparator(t *testing.T) {
+	encoded, err := EncodeCredentialVerifier("RESET:unexpected", "token-123")
+
+	require.Error(t, err)
+	require.Empty(t, encoded)
+}
+
 func TestMaskCardCredentialPreservesStableNonReplayableIdentifier(t *testing.T) {
 	require.Equal(t, "CARD****1234", MaskCardCredential("CARD-CODE-1234"))
 	require.Equal(t, "****", MaskCardCredential("1234"))

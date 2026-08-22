@@ -42,6 +42,9 @@ func EncodeCredentialVerifier(kind, credential string) (string, error) {
 	if kind == "" {
 		return "", errors.New("credential kind is empty")
 	}
+	if strings.Contains(kind, ":") {
+		return "", errors.New("credential kind contains separator")
+	}
 
 	salt, verifier, err := NewCredentialVerifier(credential)
 	if err != nil {
