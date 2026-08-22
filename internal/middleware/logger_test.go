@@ -142,6 +142,30 @@ func TestLoggerMiddlewareLogsGinErrorsWithRequestID(t *testing.T) {
 	require.Equal(t, "/gin-error", observedString(entry, "path"))
 }
 
+func TestLoggingMiddlewaresDoNotRequireInitializedLogger(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldLogger := kit.Logger
+	oldSugaredLogger := kit.SugaredLogger
+	kit.Logger = zap.NewNop()
+	kit.SugaredLogger = kit.Logger.Sugar()
+	t.Cleanup(func() {
+		kit.Logger = oldLogger
+		kit.SugaredLogger = oldSugaredLogger
+	})
+
+	router := gin.New()
+	router.Use(RequestIDMiddleware(), LoggerMiddleware(), ErrorLoggerMiddleware(), SlowRequestMiddleware(time.Nanosecond))
+	router.GET("/ready", func(c *gin.Context) {
+		time.Sleep(time.Millisecond)
+		c.String(http.StatusInternalServerError, "not ready")
+	})
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ready", nil))
+
+	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+}
+
 func withObservedLogger(t *testing.T, level zapcore.Level) *observer.ObservedLogs {
 	t.Helper()
 

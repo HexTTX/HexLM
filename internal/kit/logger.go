@@ -11,8 +11,11 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-var Logger *zap.Logger
-var SugaredLogger *zap.SugaredLogger
+var (
+	// Keep logging calls safe while bootstrap is still initializing services.
+	Logger        = zap.NewNop()
+	SugaredLogger = Logger.Sugar()
+)
 
 // InitLogger 初始化日志系统
 func InitLogger(logDir string, level string, isDev bool) error {
