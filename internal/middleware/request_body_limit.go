@@ -18,6 +18,7 @@ const MaxBufferedJSONRequestBodyLimit int64 = 64 << 20
 
 // RequestBodyLimit wraps a route group's body before its handlers parse it.
 func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
+	maxBytes = effectiveRequestBodyLimit(maxBytes)
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		c.Next()
@@ -57,8 +58,16 @@ func JSONRequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 }
 
 func effectiveJSONRequestBodyLimit(maxBytes int64) int64 {
+	maxBytes = effectiveRequestBodyLimit(maxBytes)
 	if maxBytes > MaxBufferedJSONRequestBodyLimit {
 		return MaxBufferedJSONRequestBodyLimit
+	}
+	return maxBytes
+}
+
+func effectiveRequestBodyLimit(maxBytes int64) int64 {
+	if maxBytes <= 0 {
+		return DefaultJSONRequestBodyLimit
 	}
 	return maxBytes
 }

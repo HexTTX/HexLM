@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -99,4 +100,26 @@ func TestJSONRequestBodyLimitAllowsSmallNonJSONBody(t *testing.T) {
 func TestJSONRequestBodyLimitCapsBufferedBodyConfiguration(t *testing.T) {
 	require.Equal(t, MaxBufferedJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(MaxBufferedJSONRequestBodyLimit+1))
 	require.Equal(t, DefaultJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(DefaultJSONRequestBodyLimit))
+	require.Equal(t, DefaultJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(0))
+	require.Equal(t, DefaultJSONRequestBodyLimit, effectiveJSONRequestBodyLimit(-1))
+}
+
+func TestRequestBodyLimitNormalizesNonPositiveConfiguration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	for _, limit := range []int64{0, -1} {
+		t.Run("limit", func(t *testing.T) {
+			router := gin.New()
+			router.POST("/write", RequestBodyLimit(limit), func(c *gin.Context) {
+				body, err := io.ReadAll(c.Request.Body)
+				require.NoError(t, err)
+				require.Equal(t, []byte("{}"), body)
+				c.Status(http.StatusNoContent)
+			})
+
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/write", strings.NewReader("{}")))
+			require.Equal(t, http.StatusNoContent, response.Code)
+		})
+	}
 }
