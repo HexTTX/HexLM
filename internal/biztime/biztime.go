@@ -1,6 +1,11 @@
 package biztime
 
-import "time"
+import (
+	"time"
+
+	// Keep named business timezone rules available in minimal/Windows environments.
+	_ "time/tzdata"
+)
 
 // 业务时区配置
 const (
