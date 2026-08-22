@@ -24,10 +24,12 @@ var (
 )
 
 type refundOrderArguments struct {
-	OrderID     string
-	AmountMinor int64
-	Currency    string
-	Reason      string
+	OrderID        string
+	AmountMinor    int64
+	Currency       string
+	Reason         string
+	AmountMinorSet bool
+	CurrencySet    bool
 }
 
 type mcpRefundOrderResult struct {
@@ -50,11 +52,7 @@ var mcpRefundOrderOwnsApp = func(userID, appID string) bool {
 }
 
 var mcpRefundOrderRequest = func(orderID, currency string, amountMinor int64, reason, applicantID string) (*models.Refund, error) {
-	service := services.DefaultProvider().RefundRetry()
-	if amountMinor != 0 || currency != "" {
-		return service.RequestRefundCanonical(orderID, currency, amountMinor, reason, applicantID)
-	}
-	return service.RequestRefund(orderID, 0, reason, applicantID)
+	return services.DefaultProvider().RefundRetry().RequestRefundCanonical(orderID, currency, amountMinor, reason, applicantID)
 }
 
 func refundOrderTool() ToolDefinition {
@@ -112,7 +110,8 @@ func lookupRefundOrder(orderID string) (*models.Order, error) {
 		return order, nil
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrToolOrderNotFound
+		// Do not distinguish an unknown order from an order in another tenant.
+		return nil, ErrToolAppNotAuthorized
 	}
 	if kit.Logger != nil {
 		kit.Logger.Error("MCP 查询退款订单失败", zap.String("order_id", orderID), zap.Error(err))
@@ -171,6 +170,8 @@ func parseRefundOrderArguments(request *mcpgo.CallToolRequest) (refundOrderArgum
 		!decodeMCPOptionalString(raw, "currency", &arguments.Currency) {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
 	}
+	_, arguments.AmountMinorSet = raw["amount_minor"]
+	_, arguments.CurrencySet = raw["currency"]
 	if !decodeMCPOptionalInt64(raw, "amount_minor", &arguments.AmountMinor) {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
 	}
@@ -178,7 +179,8 @@ func parseRefundOrderArguments(request *mcpgo.CallToolRequest) (refundOrderArgum
 	arguments.Currency = strings.ToUpper(strings.TrimSpace(arguments.Currency))
 	arguments.Reason = strings.TrimSpace(arguments.Reason)
 	if arguments.OrderID == "" || len(arguments.OrderID) > 36 ||
-		arguments.AmountMinor < 0 || len(arguments.Currency) > 3 ||
+		!arguments.AmountMinorSet || !arguments.CurrencySet ||
+		arguments.AmountMinor < 0 || arguments.Currency == "" || len(arguments.Currency) > 3 ||
 		arguments.Reason == "" || utf8.RuneCountInString(arguments.Reason) > 500 {
 		return refundOrderArguments{}, ErrToolRefundOrderInvalidArguments
 	}

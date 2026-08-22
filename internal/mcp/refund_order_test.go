@@ -10,6 +10,7 @@ import (
 	"hexlm/internal/services"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestRefundOrderHandlerRequiresConfirmationBeforeLookup(t *testing.T) {
@@ -100,11 +101,23 @@ func TestRefundOrderHandlerRejectsUnauthorizedAndMapsStateConflicts(t *testing.T
 		UserID:          "owner-a",
 		Role:            models.UserRoleAdmin,
 		PermissionLevel: models.MCPTokenPermissionOperations,
-	}, toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
+	}, toolCallRequest(`{"order_id":"order-1","amount_minor":100,"currency":"CNY","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
 
+	mcpRefundOrderLookup = func(string) (*models.Order, error) { return nil, gorm.ErrRecordNotFound }
+	result, err = refundOrderTool().call(context.Background(), Principal{
+		OwnerType:       models.MCPTokenOwnerTypeAdmin,
+		UserID:          "owner-a",
+		Role:            models.UserRoleAdmin,
+		PermissionLevel: models.MCPTokenPermissionOperations,
+	}, toolCallRequest(`{"order_id":"missing-order","amount_minor":100,"currency":"CNY","confirm":true,"reason":"customer request"}`))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, ErrToolAppNotAuthorized.Error(), toolErrorText(t, result))
+
+	mcpRefundOrderLookup = func(string) (*models.Order, error) { return &models.Order{OrderID: "order-1", AppID: "app-owned"}, nil }
 	mcpRefundOrderOwnsApp = func(string, string) bool { return true }
 	mcpRefundOrderRequest = func(string, string, int64, string, string) (*models.Refund, error) {
 		return nil, services.ErrRefundAlreadyExists
@@ -114,7 +127,7 @@ func TestRefundOrderHandlerRejectsUnauthorizedAndMapsStateConflicts(t *testing.T
 		UserID:          "owner-a",
 		Role:            models.UserRoleAdmin,
 		PermissionLevel: models.MCPTokenPermissionOperations,
-	}, toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
+	}, toolCallRequest(`{"order_id":"order-1","amount_minor":100,"currency":"CNY","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolRefundOrderConflict.Error(), toolErrorText(t, result))
@@ -140,7 +153,7 @@ func TestRefundOrderHandlerMapsUnexpectedServiceFailure(t *testing.T) {
 		UserID:          "owner-a",
 		Role:            models.UserRoleAdmin,
 		PermissionLevel: models.MCPTokenPermissionOperations,
-	}, toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
+	}, toolCallRequest(`{"order_id":"order-1","amount_minor":100,"currency":"CNY","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolRefundOrderUnavailable.Error(), toolErrorText(t, result))
@@ -167,7 +180,7 @@ func TestRefundOrderHandlerRejectsNilRefundResult(t *testing.T) {
 		UserID:          "owner-a",
 		Role:            models.UserRoleAdmin,
 		PermissionLevel: models.MCPTokenPermissionOperations,
-	}, toolCallRequest(`{"order_id":"order-1","confirm":true,"reason":"customer request"}`))
+	}, toolCallRequest(`{"order_id":"order-1","amount_minor":100,"currency":"CNY","confirm":true,"reason":"customer request"}`))
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Equal(t, ErrToolRefundOrderUnavailable.Error(), toolErrorText(t, result))
@@ -176,4 +189,14 @@ func TestRefundOrderHandlerRejectsNilRefundResult(t *testing.T) {
 func TestParseRefundOrderArgumentsRejectsFractionalMinorUnits(t *testing.T) {
 	_, err := parseRefundOrderArguments(toolCallRequest(`{"order_id":"order-1","amount_minor":12.5,"reason":"customer request"}`))
 	require.ErrorIs(t, err, ErrToolRefundOrderInvalidArguments)
+}
+
+func TestParseRefundOrderArgumentsRequiresCanonicalRefundFields(t *testing.T) {
+	_, err := parseRefundOrderArguments(toolCallRequest(`{"order_id":"order-1","reason":"customer request"}`))
+	require.ErrorIs(t, err, ErrToolRefundOrderInvalidArguments)
+
+	arguments, err := parseRefundOrderArguments(toolCallRequest(`{"order_id":"order-1","amount_minor":0,"currency":"cny","reason":"customer request"}`))
+	require.NoError(t, err)
+	require.True(t, arguments.AmountMinorSet)
+	require.True(t, arguments.CurrencySet)
 }
