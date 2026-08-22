@@ -65,6 +65,46 @@ func TestUsageSettlementServiceSettlesUnsettledTimeUsage(t *testing.T) {
 	require.Equal(t, user.UserID, balanceLog.LicenseUserID)
 }
 
+func TestUsageSettlementServiceRejectsSingleSessionOwnershipMismatch(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-owner-single", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-owner-single", AppID: app.AppID, Username: "owner_single", Status: models.UserStatusActive, BalanceTime: 10}
+	stored := &models.Session{SessionID: "session-usage-owner-single", AppID: "other-app", UserID: "other-user", SessionToken: "token-owner-single", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(stored).Error)
+
+	_, err := service.SettleTimeUsage(app, &models.Session{SessionID: stored.SessionID, AppID: app.AppID, UserID: user.UserID}, user, now)
+	require.Error(t, err)
+	var unchanged models.Session
+	require.NoError(t, db.First(&unchanged, "session_id = ?", stored.SessionID).Error)
+	require.True(t, unchanged.LastSettledAt.Before(now))
+	var balance int
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).Pluck("balance_time", &balance).Error)
+	require.Equal(t, 10, balance)
+}
+
+func TestUsageSettlementServiceRejectsGroupedSessionOwnershipMismatch(t *testing.T) {
+	db := setupUsageSettlementTestDB(t)
+	service := NewUsageSettlementService(db)
+	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-usage-owner-group", BillingMode: "time"}
+	user := &models.LicenseUser{UserID: "user-usage-owner-group", AppID: app.AppID, Username: "owner_group", Status: models.UserStatusActive, BalanceTime: 10}
+	stored := &models.Session{SessionID: "session-usage-owner-group", AppID: "other-app", UserID: "other-user", SessionToken: "token-owner-group", Status: models.SessionStatusOnline, LastHeartbeatAt: now, LastSettledAt: now.Add(-3 * time.Minute)}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(stored).Error)
+
+	_, err := service.SettleTimeUsageGroupWithTrigger(app, []*models.Session{{SessionID: stored.SessionID, AppID: app.AppID, UserID: user.UserID}}, user, now, "test")
+	require.NoError(t, err)
+	var unchanged models.Session
+	require.NoError(t, db.First(&unchanged, "session_id = ?", stored.SessionID).Error)
+	require.True(t, unchanged.LastSettledAt.Before(now))
+	var balance int
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).Pluck("balance_time", &balance).Error)
+	require.Equal(t, 10, balance)
+}
+
 func TestUsageSettlementServiceAdvancesPermanentUserCursorWithoutDeduction(t *testing.T) {
 	db := setupUsageSettlementTestDB(t)
 	service := NewUsageSettlementService(db)

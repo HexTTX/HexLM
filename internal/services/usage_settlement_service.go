@@ -96,7 +96,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 		}
 
 		var storedSessionRows []models.Session
-		if err := tx.Where("session_id IN ?", sessionIDs).Find(&storedSessionRows).Error; err != nil {
+		if err := tx.Where("session_id IN ? AND app_id = ? AND user_id = ?", sessionIDs, app.AppID, user.UserID).Find(&storedSessionRows).Error; err != nil {
 			return err
 		}
 		storedByID := make(map[string]models.Session, len(storedSessionRows))
@@ -150,7 +150,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 		totalElapsed := 0
 		for _, batch := range groupSettlementCursorUpdates(cursorUpdates) {
 			for _, sessionID := range batch.SessionIDs {
-				query := tx.Model(&models.Session{}).Where("session_id = ?", sessionID)
+				query := tx.Model(&models.Session{}).Where("session_id = ? AND app_id = ? AND user_id = ?", sessionID, app.AppID, user.UserID)
 				if batch.Cursor.IsZero() {
 					query = query.Where("last_settled_at = ? OR last_settled_at IS NULL", batch.Cursor)
 				} else {
@@ -323,7 +323,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var storedSession models.Session
-		if err := tx.Where("session_id = ?", session.SessionID).First(&storedSession).Error; err != nil {
+		if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", session.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
 			return err
 		}
 
@@ -372,7 +372,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			lockedUser.Status = models.UserStatusExpired
 		}
 		cursorUpdate := tx.Model(&models.Session{}).
-			Where("session_id = ? AND last_settled_at = ?", storedSession.SessionID, cursor).
+			Where("session_id = ? AND app_id = ? AND user_id = ? AND last_settled_at = ?", storedSession.SessionID, app.AppID, user.UserID, cursor).
 			Update("last_settled_at", settledUntil)
 		if cursorUpdate.Error != nil {
 			return cursorUpdate.Error
@@ -384,7 +384,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 				return err
 			}
 			var currentSession models.Session
-			if err := tx.Where("session_id = ?", storedSession.SessionID).First(&currentSession).Error; err != nil {
+			if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
 				return err
 			}
 			result.DeductedTime = 0
@@ -432,7 +432,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 				return err
 			}
 		}
-		if err := tx.Where("session_id = ?", storedSession.SessionID).First(&storedSession).Error; err != nil {
+		if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
 			return err
 		}
 
