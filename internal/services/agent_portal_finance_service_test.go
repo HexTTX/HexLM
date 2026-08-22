@@ -156,7 +156,7 @@ func TestAgentPortalFinanceServiceGetBalanceStatsForAppsScopesHistoricalAmounts(
 
 	empty, err := service.GetBalanceStatsForApps("owner-1", "agent-balance-stats", nil)
 	require.NoError(t, err)
-	require.Equal(t, 88.5, empty.Balance)
+	require.Zero(t, empty.Balance)
 	require.Zero(t, empty.TotalIncome)
 	require.Zero(t, empty.TotalExpense)
 }
@@ -189,10 +189,24 @@ func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {
 	require.Equal(t, 88.5, result.Items[0].BalanceAfter)
 	require.Equal(t, "采购商品: 高级套餐", result.Items[0].Description)
 
+	pageTwo, err := service.ListBalanceRecords("owner-1", "agent-1", 88.5, AgentPortalBalanceFilters{}, 2, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), pageTwo.Total)
+	require.Len(t, pageTwo.Items, 1)
+	require.Equal(t, "SUP-BAL-1", pageTwo.Items[0].ID)
+	require.Equal(t, 288.5, pageTwo.Items[0].BalanceAfter)
+
 	empty, err := service.ListBalanceRecords("owner-1", "agent-1", 88.5, AgentPortalBalanceFilters{Type: "income"}, 1, 20)
 	require.NoError(t, err)
 	require.Zero(t, empty.Total)
 	require.Empty(t, empty.Items)
+}
+
+func TestNormalizeAgentPortalFinancePageBoundsOffset(t *testing.T) {
+	page, pageSize := normalizeAgentPortalFinancePage(1_000_000, 20)
+	require.Equal(t, 501, page)
+	require.Equal(t, 20, pageSize)
+	require.LessOrEqual(t, (page-1)*pageSize, maxAgentPortalFinancePaginationOffset)
 }
 
 func TestAgentPortalFinanceServiceListBalanceRecordsForAppsScopesOrders(t *testing.T) {

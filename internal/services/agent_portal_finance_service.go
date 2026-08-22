@@ -10,6 +10,8 @@ import (
 
 const supplyOrderStatusCondition = "status = ?"
 
+const maxAgentPortalFinancePaginationOffset = 10_000
+
 // AgentPortalSalesStats 是代理门户销售统计。
 type AgentPortalSalesStats struct {
 	TotalSales      float64
@@ -104,12 +106,7 @@ func (s *AgentPortalFinanceService) ListSalesRecords(userID, agentID string, app
 	if userID == "" || agentID == "" || len(appIDs) == 0 {
 		return &AgentPortalSalesListResult{Items: []models.SupplyOrder{}}, nil
 	}
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 {
-		pageSize = 20
-	}
+	page, pageSize = normalizeAgentPortalFinancePage(page, pageSize)
 
 	query := applyAgentPortalSalesFilters(s.salesBaseQuery(userID, agentID, appIDs), filters)
 
@@ -153,15 +150,15 @@ func (s *AgentPortalFinanceService) GetBalanceStatsForApps(userID, agentID strin
 	if userID == "" || agentID == "" {
 		return AgentPortalBalanceStats{}, nil
 	}
+	if len(appIDs) == 0 {
+		return AgentPortalBalanceStats{}, nil
+	}
 
 	balance, err := s.GetAgentBalance(userID, agentID)
 	if err != nil {
 		return AgentPortalBalanceStats{}, err
 	}
 	stats := AgentPortalBalanceStats{Balance: balance}
-	if len(appIDs) == 0 {
-		return stats, nil
-	}
 
 	var historical struct {
 		TotalIncome  float64
@@ -222,12 +219,7 @@ func (s *AgentPortalFinanceService) listBalanceRecords(query *gorm.DB, userID, a
 	if filters.Type != "" && filters.Type != "all" && filters.Type != "expense" {
 		return &AgentPortalBalanceRecordListResult{Items: []AgentPortalBalanceRecord{}}, nil
 	}
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 {
-		pageSize = 20
-	}
+	page, pageSize = normalizeAgentPortalFinancePage(page, pageSize)
 
 	if filters.Keyword != "" {
 		query = query.Where("order_id LIKE ? OR product_name LIKE ?", "%"+filters.Keyword+"%", "%"+filters.Keyword+"%")
@@ -238,27 +230,53 @@ func (s *AgentPortalFinanceService) listBalanceRecords(query *gorm.DB, userID, a
 		return nil, err
 	}
 
+	offset := (page - 1) * pageSize
 	var orders []models.SupplyOrder
-	if err := query.Order("created_at DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
+	if err := query.Order("created_at DESC, supply_order_id DESC").
+		Limit(offset + pageSize).
 		Find(&orders).Error; err != nil {
 		return nil, err
 	}
+	if offset >= len(orders) {
+		return &AgentPortalBalanceRecordListResult{Total: total, Items: []AgentPortalBalanceRecord{}}, nil
+	}
+	pageOrders := orders[offset:]
+	if len(pageOrders) > pageSize {
+		pageOrders = pageOrders[:pageSize]
+	}
 
-	records := make([]AgentPortalBalanceRecord, 0, len(orders))
-	for _, order := range orders {
+	currentBalance := balanceAfter
+	for _, order := range orders[:offset] {
+		currentBalance += order.TotalPrice
+	}
+	records := make([]AgentPortalBalanceRecord, 0, len(pageOrders))
+	for _, order := range pageOrders {
 		records = append(records, AgentPortalBalanceRecord{
 			ID:           order.OrderNo,
 			Type:         "expense",
 			Amount:       order.TotalPrice,
-			BalanceAfter: balanceAfter,
+			BalanceAfter: currentBalance,
 			Description:  "采购商品: " + order.ProductName,
 			CreatedAt:    order.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		})
+		currentBalance += order.TotalPrice
 	}
 
 	return &AgentPortalBalanceRecordListResult{Total: total, Items: records}, nil
+}
+
+func normalizeAgentPortalFinancePage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	maxPage := maxAgentPortalFinancePaginationOffset/pageSize + 1
+	if page > maxPage {
+		page = maxPage
+	}
+	return page, pageSize
 }
 
 func (s *AgentPortalFinanceService) salesBaseQuery(userID, agentID string, appIDs []string) *gorm.DB {
