@@ -59,11 +59,12 @@ func (s *ClientPublicQueryService) FindLatestClientVersion(ctx context.Context, 
 		query = query.Order("version_code DESC")
 	}
 
-	if err := query.First(&latestVersion).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrClientVersionNotFound
-		}
-		return nil, err
+	result := query.Limit(1).Find(&latestVersion)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, ErrClientVersionNotFound
 	}
 
 	return &latestVersion, nil
