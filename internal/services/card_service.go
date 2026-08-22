@@ -150,8 +150,13 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 	if _, _, err := NormalizeProductEntitlements(card.Type, card.IsPermanent, card.IsUnlimitedPoints, card.TimeValue, card.PointsValue); err != nil {
 		return err
 	}
+	var settledUser models.LicenseUser
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := applyCardRechargeEntitlements(tx, user, card); err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&settledUser).Error; err != nil {
+			return err
+		}
+		if err := applyCardRechargeEntitlements(tx, &settledUser, card); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -165,6 +170,14 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 		return nil
 	}); err != nil {
 		return err
+	}
+	user.BalanceTime = settledUser.BalanceTime + card.TimeValue
+	user.BalancePoints = settledUser.BalancePoints + card.PointsValue
+	if card.IsPermanent {
+		user.IsPermanent = true
+	}
+	if card.IsUnlimitedPoints {
+		user.IsUnlimitedPoints = true
 	}
 	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	invalidateClientQueryCardCache(card.AppID, card.Code)
@@ -184,6 +197,7 @@ func applyCardRechargeEntitlements(tx *gorm.DB, user *models.LicenseUser, card *
 	}
 	if (card.IsPermanent || card.IsUnlimitedPoints) && user.Status == models.UserStatusExpired {
 		updates["status"] = models.UserStatusActive
+		user.Status = models.UserStatusActive
 	}
 	return tx.Model(user).Updates(updates).Error
 }

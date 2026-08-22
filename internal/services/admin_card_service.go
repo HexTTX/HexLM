@@ -291,15 +291,23 @@ func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
 // DeleteCardsByBatch 按批次删除卡密。
 func (s *AdminCardService) DeleteCardsByBatch(appID, batchNo string) (int64, error) {
 	var cards []models.Card
-	if err := s.db.Where("app_id = ? AND batch_no = ?", appID, batchNo).Find(&cards).Error; err != nil {
+	var deleted int64
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND batch_no = ?", appID, batchNo).Find(&cards).Error; err != nil {
+			return err
+		}
+		result := tx.Where("app_id = ? AND batch_no = ?", appID, batchNo).Delete(&models.Card{})
+		if result.Error != nil {
+			return result.Error
+		}
+		deleted = result.RowsAffected
+		return nil
+	}); err != nil {
 		return 0, err
 	}
-	result := s.db.Where("app_id = ? AND batch_no = ?", appID, batchNo).Delete(&models.Card{})
-	if result.Error != nil {
-		return 0, result.Error
-	}
 	invalidateClientQueryCardCaches(cards)
-	return result.RowsAffected, nil
+	return deleted, nil
 }
 
 // CardCodeExists 检查卡密 code 是否存在。
