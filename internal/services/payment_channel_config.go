@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -64,6 +65,9 @@ func maskPaymentChannelConfigValue(value interface{}, sensitive bool) interface{
 		}
 		return masked
 	default:
+		if sensitive {
+			return maskSecretValue(fmt.Sprint(value))
+		}
 		return value
 	}
 }
@@ -77,7 +81,10 @@ func mergePaymentChannelConfigValue(current, incoming interface{}, sensitive boo
 		return incomingValue
 	case map[string]interface{}:
 		currentMap, _ := current.(map[string]interface{})
-		merged := make(map[string]interface{}, len(incomingValue))
+		merged := make(map[string]interface{}, len(currentMap)+len(incomingValue))
+		for key, currentValue := range currentMap {
+			merged[key] = currentValue
+		}
 		for key, nestedIncoming := range incomingValue {
 			merged[key] = mergePaymentChannelConfigValue(currentMap[key], nestedIncoming, sensitive || isPaymentChannelConfigSecretKey(key))
 		}

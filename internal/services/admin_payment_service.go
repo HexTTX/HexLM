@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 var ErrPaymentChannelReconciliationCaseNotFound = errors.New("payment channel reconciliation case not found")
 var ErrInvalidPromotionStatus = errors.New("invalid promotion status")
+var ErrInvalidPaymentChannelConfig = errors.New("invalid payment channel config")
 
 // AdminPaymentChannelFilters 管理后台支付渠道筛选条件。
 type AdminPaymentChannelFilters struct {
@@ -117,6 +119,10 @@ func (s *AdminPaymentService) UpdatePaymentChannel(channel *models.PaymentChanne
 		return nil, err
 	}
 	if config, ok := updates["config"].(string); ok {
+		var incomingData map[string]interface{}
+		if err := json.Unmarshal([]byte(config), &incomingData); err != nil || incomingData == nil {
+			return nil, ErrInvalidPaymentChannelConfig
+		}
 		updates["config"] = mergePaymentChannelConfig(channel.Config, config)
 	}
 	if err := s.db.Model(channel).Updates(updates).Error; err != nil {

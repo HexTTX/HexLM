@@ -213,7 +213,7 @@ func TestAdminPaymentServiceUpdatePaymentChannelPreservesMaskedConfigSecrets(t *
 	require.Contains(t, updated.Config, "token-nested-original")
 	require.Contains(t, updated.Config, "api-key-array-original")
 	require.Contains(t, updated.Config, "token-array-original")
-	require.NotContains(t, updated.Config, "remove-me")
+	require.Contains(t, updated.Config, "remove-me")
 	require.Contains(t, updated.Config, "merchant-updated")
 
 	updated, err = service.UpdatePaymentChannel(updated, map[string]interface{}{
@@ -241,7 +241,9 @@ func TestAdminPaymentServiceUpdatePaymentChannelPreservesMaskedConfigSecrets(t *
 
 	updated, err = service.UpdatePaymentChannel(updated, map[string]interface{}{"config": `{}`})
 	require.NoError(t, err)
-	require.JSONEq(t, `{}`, updated.Config)
+	require.Contains(t, updated.Config, "new****secret")
+	_, err = service.UpdatePaymentChannel(updated, map[string]interface{}{"config": `{malformed`})
+	require.ErrorIs(t, err, ErrInvalidPaymentChannelConfig)
 }
 
 func TestAdminPaymentServiceListAndStatsPromotions(t *testing.T) {

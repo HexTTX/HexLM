@@ -152,6 +152,9 @@ func MarkShopPaymentInitialized(db *gorm.DB, orderID string, response *payment.C
 	if db == nil || strings.TrimSpace(orderID) == "" || response == nil {
 		return ErrShopPaymentEvidenceInvalid
 	}
+	if err := ValidateShopPaymentPresentation(response); err != nil {
+		return err
+	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
@@ -381,7 +384,7 @@ func loadConfirmableShopPaymentOrder(tx *gorm.DB, input ShopPaymentConfirmationI
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(shopPaymentOrderIDScope, input.OrderID).First(&order).Error; err != nil {
 		return nil, err
 	}
-	if order.ShopContractVersion <= 0 && order.Source != "shop" {
+	if order.Source != "shop" {
 		return nil, ErrShopPaymentEvidenceInvalid
 	}
 	if err := validateShopPaymentOrderEvidence(tx, &order, input); err != nil {

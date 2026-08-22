@@ -38,8 +38,18 @@ func TestMaskPaymentChannelConfigMasksNestedAndAliasedCredentialFields(t *testin
 	require.Equal(t, "platform-serial", platformCert["serial_no"])
 }
 
+func TestMaskPaymentChannelConfigMasksNonStringSecrets(t *testing.T) {
+	masked := MaskPaymentChannelConfig(`{"api_key":12345,"password":true,"credentials":{"private_key":{"value":"secret"}}}`)
+	var config map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(masked), &config))
+	require.NotEqual(t, float64(12345), config["api_key"])
+	require.NotEqual(t, true, config["password"])
+	credentials := config["credentials"].(map[string]interface{})
+	require.NotEqual(t, map[string]interface{}{"value": "secret"}, credentials["private_key"])
+}
+
 func TestMergePaymentChannelConfigTreatsOnlyKnownSecretsAsMasked(t *testing.T) {
-	current := `{"api_key":"api-original","monkey":"monkey-original","private_mode":"mode-original"}`
+	current := `{"api_key":"api-original","monkey":"monkey-original","private_mode":"mode-original","legacy":"preserve"}`
 	incoming := `{"api_key":"ap****al","monkey":"mo****al","private_mode":"pr****al"}`
 
 	merged := mergePaymentChannelConfig(current, incoming)
@@ -48,4 +58,5 @@ func TestMergePaymentChannelConfigTreatsOnlyKnownSecretsAsMasked(t *testing.T) {
 	require.Equal(t, "api-original", config["api_key"])
 	require.Equal(t, "mo****al", config["monkey"])
 	require.Equal(t, "pr****al", config["private_mode"])
+	require.Equal(t, "preserve", config["legacy"])
 }
