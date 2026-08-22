@@ -12,6 +12,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/kit/alert"
 	"hexlm/payment"
 
 	"gorm.io/gorm"
@@ -425,6 +426,16 @@ func (s *PaymentCallbackService) finalizePaymentSuccess(order *models.Order, not
 	if autoDeliver && order.Status == models.OrderStatusDelivered && order.UserID != "" {
 		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
 	}
+	if autoDeliver && order.Source != "shop" && order.Status == models.OrderStatusPaid {
+		var fulfillment models.OrderFulfillment
+		if err := s.db.Where("order_id = ?", order.OrderID).First(&fulfillment).Error; err == nil &&
+			(fulfillment.Status == models.OrderFulfillmentStatusFailed || fulfillment.Status == models.OrderFulfillmentStatusManualReview) {
+			alert.SendEvent("payment.fulfillment_failed", alert.LevelCritical,
+				"payment_fulfillment_failed:"+order.OrderNo, "支付订单履约失败",
+				"自动充值失败，订单已支付但权益尚未发放",
+				alert.Field{Key: "order_no", Value: order.OrderNo}, alert.Field{Key: "app_id", Value: order.AppID})
+		}
+	}
 
 	logPaymentCallbackInfo("payment success: order_no=%s, trade_no=%s, amount=%.2f, auto_deliver=%v",
 		order.OrderNo, notification.TradeNo, notification.Amount, autoDeliver)
@@ -620,9 +631,26 @@ func (s *PaymentCallbackService) writePaymentAuditLog(tx *gorm.DB, order *models
 }
 
 func (s *PaymentCallbackService) autoDeliverPaymentOrder(tx *gorm.DB, order *models.Order) (bool, error) {
-	if err := s.rechargeUserFromOrder(tx, order); err != nil {
+	// Isolate balance mutation from the payment fact transaction. If the
+	// ledger insert fails after the user update, the nested transaction/savepoint
+	// rolls the partial balance change back while leaving room to persist the
+	// paid order's durable fulfillment failure below.
+	if err := tx.Transaction(func(rechargeTx *gorm.DB) error {
+		return s.rechargeUserFromOrder(rechargeTx, order)
+	}); err != nil {
 		logPaymentCallbackError("auto deliver failed: %v", err)
+		if order.Source == "shop" {
+			return false, err
+		}
+		if recordErr := s.recordPaymentFulfillmentFailure(tx, order, err); recordErr != nil {
+			return false, recordErr
+		}
 		return true, nil
+	}
+	if order.Source != "shop" {
+		if err := s.clearPaymentFulfillmentFailure(tx, order); err != nil {
+			return false, err
+		}
 	}
 
 	deliveredAt := time.Now()

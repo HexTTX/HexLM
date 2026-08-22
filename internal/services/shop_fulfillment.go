@@ -81,6 +81,9 @@ func loadClaimableShopFulfillment(tx *gorm.DB, now time.Time) (*models.OrderFulf
 		Where("(status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR (status = ? AND next_attempt_at <= ?) OR (status = ? AND claim_expires_at <= ?)",
 			models.OrderFulfillmentStatusPending, now, models.OrderFulfillmentStatusFailed, now, models.OrderFulfillmentStatusProcessing, now).
 		Where("EXISTS (SELECT 1 FROM apps WHERE apps.app_id = order_fulfillments.app_id AND apps.market_auto_deliver = ? AND apps.lifecycle_state = ?)", true, "active").
+		// Keep legacy/orphan shop tasks claimable for compatibility, but never
+		// let a direct-recharge failure row be consumed by the card worker.
+		Where("NOT EXISTS (SELECT 1 FROM orders WHERE orders.order_id = order_fulfillments.order_id) OR EXISTS (SELECT 1 FROM orders WHERE orders.order_id = order_fulfillments.order_id AND orders.source = ? AND orders.shop_contract_version > ?)", "shop", 0).
 		Order("COALESCE(next_attempt_at, created_at) ASC, fulfillment_id ASC").
 		Limit(1).
 		First(&candidate).Error

@@ -878,8 +878,13 @@ func TestPaymentCallbackServiceHandlePaymentSuccessAutoDeliverFailureRollsBackTo
 	require.Equal(t, int64(0), balanceLogCount)
 
 	var auditCount int64
-	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ?", "ORD-PAYMENT-DELIVER-FAIL").Count(&auditCount).Error)
-	require.Equal(t, int64(1), auditCount)
+	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_no = ? AND action IN ?", "ORD-PAYMENT-DELIVER-FAIL", []string{models.OrderAuditPaid, models.OrderAuditFulfillmentFailed}).Count(&auditCount).Error)
+	require.Equal(t, int64(2), auditCount)
+
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.Where("order_id = ?", "order-payment-deliver-fail").First(&fulfillment).Error)
+	require.Equal(t, models.OrderFulfillmentStatusFailed, fulfillment.Status)
+	require.Equal(t, 1, fulfillment.AttemptCount)
 }
 
 func TestPaymentCallbackServiceRollsBackWhenPaymentAuditWriteFails(t *testing.T) {
@@ -965,4 +970,88 @@ func TestPaymentCallbackServiceRollsBackWhenDeliveryAuditWriteFails(t *testing.T
 	var auditCount int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&auditCount).Error)
 	require.Zero(t, auditCount)
+}
+
+func TestPaymentCallbackServiceRetriesFailedFulfillmentExactlyOnce(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "retry-user", AppID: "retry-app", Username: "retry", BalanceTime: 2, BalancePoints: 3}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "retry-order", OrderNo: "ORD-RETRY", AppID: "retry-app", UserID: "retry-user", Status: models.OrderStatusPaid, TimeValue: 30, PointsValue: 40}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{AppID: "retry-app", OrderID: "retry-order", OrderNo: "ORD-RETRY", Status: models.OrderFulfillmentStatusFailed, AttemptCount: 1, NextAttemptAt: &now, LastError: "missing user"}).Error)
+
+	require.NoError(t, service.RetryPaymentOrderFulfillment("ORD-RETRY"))
+
+	var order models.Order
+	require.NoError(t, db.First(&order, "order_id = ?", "retry-order").Error)
+	require.Equal(t, models.OrderStatusDelivered, order.Status)
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.First(&fulfillment, "order_id = ?", "retry-order").Error)
+	require.Equal(t, models.OrderFulfillmentStatusDelivered, fulfillment.Status)
+	var user models.LicenseUser
+	require.NoError(t, db.First(&user, "user_id = ?", "retry-user").Error)
+	require.Equal(t, 32, user.BalanceTime)
+	require.Equal(t, 43, user.BalancePoints)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "retry-order").Count(&balanceLogCount).Error)
+	require.Equal(t, int64(1), balanceLogCount)
+}
+
+func TestPaymentCallbackServiceConcurrentFulfillmentRetryCreditsOnce(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "concurrent-retry-user", AppID: "concurrent-retry-app", Username: "retry", BalanceTime: 1, BalancePoints: 1}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "concurrent-retry-order", OrderNo: "ORD-CONCURRENT-RETRY", AppID: "concurrent-retry-app", UserID: "concurrent-retry-user", Status: models.OrderStatusPaid, TimeValue: 10, PointsValue: 20}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{AppID: "concurrent-retry-app", OrderID: "concurrent-retry-order", OrderNo: "ORD-CONCURRENT-RETRY", Status: models.OrderFulfillmentStatusFailed, AttemptCount: 1, NextAttemptAt: &now}).Error)
+
+	results := make(chan error, 2)
+	go func() { results <- service.RetryPaymentOrderFulfillment("ORD-CONCURRENT-RETRY") }()
+	go func() { results <- service.RetryPaymentOrderFulfillment("ORD-CONCURRENT-RETRY") }()
+	<-results
+	<-results
+	var user models.LicenseUser
+	require.NoError(t, db.First(&user, "user_id = ?", "concurrent-retry-user").Error)
+	require.Equal(t, 11, user.BalanceTime)
+	require.Equal(t, 21, user.BalancePoints)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", "concurrent-retry-order").Count(&balanceLogCount).Error)
+	require.Equal(t, int64(1), balanceLogCount)
+}
+
+func TestPaymentCallbackServiceRetryFulfillmentExhaustionRequiresManualReview(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.Order{OrderID: "exhausted-order", OrderNo: "ORD-EXHAUSTED", AppID: "exhausted-app", UserID: "missing-retry-user", Status: models.OrderStatusPaid, TimeValue: 10}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{AppID: "exhausted-app", OrderID: "exhausted-order", OrderNo: "ORD-EXHAUSTED", Status: models.OrderFulfillmentStatusFailed, AttemptCount: paymentFulfillmentMaxAttempts - 1, NextAttemptAt: &now}).Error)
+
+	require.Error(t, service.RetryPaymentOrderFulfillment("ORD-EXHAUSTED"))
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.First(&fulfillment, "order_id = ?", "exhausted-order").Error)
+	require.Equal(t, models.OrderFulfillmentStatusManualReview, fulfillment.Status)
+	require.Equal(t, paymentFulfillmentMaxAttempts, fulfillment.AttemptCount)
+	require.Nil(t, fulfillment.NextAttemptAt)
+}
+
+func TestPaymentCallbackServiceBalanceLogFailurePersistsFulfillmentFailure(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{AppID: "balance-log-failure-app", UserID: "owner", Name: "Balance Log Failure", MarketAutoDeliver: true}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "balance-log-failure-user", AppID: "balance-log-failure-app", Username: "balance-failure", BalanceTime: 4, BalancePoints: 5}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "balance-log-failure-order", OrderNo: "ORD-BALANCE-LOG-FAILURE", AppID: "balance-log-failure-app", UserID: "balance-log-failure-user", Status: models.OrderStatusPending, TotalAmount: 100, TimeValue: 30, PointsValue: 40}).Error)
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail_payment_balance_log", func(tx *gorm.DB) {
+		if balanceLog, ok := tx.Statement.Dest.(*models.BalanceLog); ok && balanceLog.RelatedID == "balance-log-failure-order" {
+			_ = tx.AddError(errors.New("balance log insert failed"))
+		}
+	}))
+
+	require.NoError(t, service.HandlePaymentSuccess(&payment.PaymentNotification{OrderNo: "ORD-BALANCE-LOG-FAILURE", TradeNo: "TRADE-BALANCE-LOG-FAILURE", Amount: 100, Status: payment.PaymentStatusPaid}))
+	var user models.LicenseUser
+	require.NoError(t, db.First(&user, "user_id = ?", "balance-log-failure-user").Error)
+	require.Equal(t, 4, user.BalanceTime)
+	require.Equal(t, 5, user.BalancePoints)
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.First(&fulfillment, "order_id = ?", "balance-log-failure-order").Error)
+	require.Equal(t, models.OrderFulfillmentStatusFailed, fulfillment.Status)
 }

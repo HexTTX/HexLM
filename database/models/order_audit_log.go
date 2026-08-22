@@ -55,19 +55,20 @@ func (l *OrderAuditLog) BeforeCreate(tx *gorm.DB) error {
 
 // OrderAuditAction 审计操作类型
 const (
-	OrderAuditCreated          = "ORDER_CREATED"        // 订单创建
-	OrderAuditPaid             = "ORDER_PAID"           // 订单支付
-	OrderAuditRecharging       = "ORDER_RECHARGING"     // 开始充值
-	OrderAuditDelivered        = "ORDER_DELIVERED"      // 订单发货
-	OrderAuditCompleted        = "ORDER_COMPLETED"      // 订单完成
-	OrderAuditCancelled        = "ORDER_CANCELLED"      // 订单取消
-	OrderAuditExpired          = "ORDER_EXPIRED"        // 订单过期
-	OrderAuditRefundRequested  = "REFUND_REQUESTED"     // 退款申请
-	OrderAuditRefundProcessing = "REFUND_PROCESSING"    // 退款处理中
-	OrderAuditRefundCompleted  = "REFUND_COMPLETED"     // 退款完成
-	OrderAuditRefundFailed     = "REFUND_FAILED"        // 退款失败
-	OrderAuditStatusChanged    = "ORDER_STATUS_CHANGED" // 状态变更
-	OrderAuditPaymentRejected  = "PAYMENT_REJECTED"     // 支付回调已拒绝
+	OrderAuditCreated           = "ORDER_CREATED"        // 订单创建
+	OrderAuditPaid              = "ORDER_PAID"           // 订单支付
+	OrderAuditRecharging        = "ORDER_RECHARGING"     // 开始充值
+	OrderAuditDelivered         = "ORDER_DELIVERED"      // 订单发货
+	OrderAuditCompleted         = "ORDER_COMPLETED"      // 订单完成
+	OrderAuditCancelled         = "ORDER_CANCELLED"      // 订单取消
+	OrderAuditExpired           = "ORDER_EXPIRED"        // 订单过期
+	OrderAuditRefundRequested   = "REFUND_REQUESTED"     // 退款申请
+	OrderAuditRefundProcessing  = "REFUND_PROCESSING"    // 退款处理中
+	OrderAuditRefundCompleted   = "REFUND_COMPLETED"     // 退款完成
+	OrderAuditRefundFailed      = "REFUND_FAILED"        // 退款失败
+	OrderAuditStatusChanged     = "ORDER_STATUS_CHANGED" // 状态变更
+	OrderAuditPaymentRejected   = "PAYMENT_REJECTED"     // 支付回调已拒绝
+	OrderAuditFulfillmentFailed = "FULFILLMENT_FAILED"   // 支付履约失败
 )
 
 // CreateOrderAuditLog 创建订单审计日志
