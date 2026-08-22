@@ -18,6 +18,8 @@ func TestValidateAccountPasswordPolicy(t *testing.T) {
 		{name: "missing upper", password: "secret123"},
 		{name: "missing lower", password: "SECRET123"},
 		{name: "missing digit", password: "SecretPass"},
+		{name: "unicode uppercase does not replace ascii uppercase", password: "ééééééé1a"},
+		{name: "unicode lowercase does not replace ascii lowercase", password: "ÉÉÉÉÉÉÉ1A"},
 	}
 
 	for _, tc := range cases {

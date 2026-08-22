@@ -444,8 +444,8 @@ describe('AgentList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="代理商名称"]').setValue('New Agent')
     await wrapper.get<HTMLInputElement>('input[placeholder="代理登录账号"]').setValue('new_agent')
-    expect(wrapper.text()).not.toContain('8-16 位，需包含大写字母、小写字母和数字')
-    expect(agentPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.text()).not.toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
+    expect(agentPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     await agentPasswordInput(wrapper).setValue('Agent123')
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
@@ -474,7 +474,7 @@ describe('AgentList', () => {
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
-    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
@@ -706,7 +706,7 @@ describe('AgentList', () => {
     await exactButtonByText(wrapper, '保存').trigger('click')
     await flushPromises()
 
-    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPut).not.toHaveBeenCalled()
   })
 

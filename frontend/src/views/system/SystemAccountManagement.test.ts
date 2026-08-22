@@ -825,7 +825,7 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
 
     await wrapper.get('[data-testid="account-management-create-button"]').trigger('click')
-    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     await setBodyInput('[data-testid="account-create-username"]', 'operator')
     await setBodyInput('[data-testid="account-create-password"]', 'Secret123')
     await setBodyInput('[data-testid="account-create-email"]', 'operator@example.test')
@@ -855,7 +855,7 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-create-submit"]').click()
     await flushPromises()
 
-    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="account-management-drawer-panel"]').textContent).toContain('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts', expect.anything())
   })
 
@@ -930,7 +930,7 @@ describe('SystemAccountManagement', () => {
     await flushPromises()
     expect(window.prompt).not.toHaveBeenCalled()
     expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('重置密码')
-    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     await setBodyInput('[data-testid="account-reset-password-input"]', 'NewSecret123')
     await setBodyInput('[data-testid="account-reset-password-confirm"]', 'NewSecret123')
     getBodyElement('[data-testid="account-reset-password-submit"]').click()
@@ -1012,7 +1012,7 @@ describe('SystemAccountManagement', () => {
     getBodyElement('[data-testid="account-reset-password-submit"]').click()
     await flushPromises()
 
-    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="account-reset-password-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPost).not.toHaveBeenCalledWith('system/accounts/admin/reset-password', { new_password: 'secret123' })
   })
 

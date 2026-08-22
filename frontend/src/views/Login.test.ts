@@ -547,7 +547,7 @@ describe('Login', () => {
 
     expect(push).not.toHaveBeenCalled()
     expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('必须修改密码')
-    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
 
     await setBodyInput('[data-testid="force-password-change-new"]', 'NewSecret123')
     await setBodyInput('[data-testid="force-password-change-confirm"]', 'NewSecret123')
@@ -652,7 +652,7 @@ describe('Login', () => {
     getBodyElement('[data-testid="force-password-change-submit"]').click()
     await flushPromises()
 
-    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(getBodyElement('[data-testid="force-password-change-dialog"]').textContent).toContain('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 

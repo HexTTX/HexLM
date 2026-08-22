@@ -125,7 +125,7 @@ describe('Install', () => {
     expect(inputValue(wrapper, 'admin')).toBe('admin')
     expect(inputValue(wrapper, 'admin@example.com')).toBe('')
     expect(adminPasswordInput(wrapper).element.value).toBe('')
-    expect(adminPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(adminPasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(wrapper.text()).toContain('未启用时使用内存缓存，适合中小规模部署')
     const footer = wrapper.get('[data-testid="install-footer"]')
     expect(footer.text()).toContain(`v${version}`)
@@ -240,7 +240,7 @@ describe('Install', () => {
     expect(passwordField.classes()).not.toContain('md:col-span-2')
 
     const hint = wrapper.get('[data-testid="install-admin-password-hint"]')
-    expect(hint.text()).toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(hint.text()).toBe('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(passwordField.find('[data-testid="install-admin-password-label-row"] [data-testid="install-admin-password-hint"]').exists()).toBe(false)
 
     const children = passwordField.element.children
@@ -427,7 +427,7 @@ describe('Install', () => {
     await installButton(wrapper).trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedPublicPost).not.toHaveBeenCalled()
   })
 

@@ -485,8 +485,8 @@ describe('UserList', () => {
 
     await wrapper.get<HTMLInputElement>('input[placeholder="3-50位字符"]').setValue('new_user')
     await wrapper.get<HTMLInputElement>('input[placeholder="可选"]').setValue('new@example.com')
-    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
-    expect(licenseUserCreatePasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.text()).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
+    expect(licenseUserCreatePasswordInput(wrapper).attributes('placeholder')).not.toBe('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     await licenseUserCreatePasswordInput(wrapper).setValue('Secret123')
     await exactButtonByText(wrapper, '创建').trigger('click')
     await flushPromises()
@@ -558,7 +558,7 @@ describe('UserList', () => {
     await exactButtonByText(wrapper, '创建').trigger('click')
     await flushPromises()
 
-    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 
@@ -775,7 +775,7 @@ describe('UserList', () => {
     await flushPromises()
 
     const passwordInput = licenseUserResetPasswordInput(wrapper)
-    expect(passwordInput.attributes('placeholder')).not.toBe('8-16 位，需包含大写字母、小写字母和数字')
+    expect(passwordInput.attributes('placeholder')).not.toBe('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     await passwordInput.setValue('')
     await exactButtonByText(wrapper, '确认重置').trigger('click')
     await flushPromises()
@@ -805,7 +805,7 @@ describe('UserList', () => {
     await exactButtonByText(wrapper, '确认重置').trigger('click')
     await flushPromises()
 
-    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(toast.warning).toHaveBeenCalledWith('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedApiPost).not.toHaveBeenCalled()
   })
 

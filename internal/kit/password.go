@@ -7,8 +7,8 @@ import (
 
 // ========== 密码安全配置读取函数 ==========
 
-const AccountPasswordPolicyHint = "8-16 位，需包含大写字母、小写字母和数字"               // #nosec G101 -- password policy text, not a credential
-const AccountPasswordPolicyDescription = "密码需为 8-16 位，且同时包含大写字母、小写字母和数字" // #nosec G101 -- password policy text, not a credential
+const AccountPasswordPolicyHint = "8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字"               // #nosec G101 -- password policy text, not a credential
+const AccountPasswordPolicyDescription = "密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字" // #nosec G101 -- password policy text, not a credential
 
 var (
 	passwordUpperPattern = regexp.MustCompile(`[A-Z]`)

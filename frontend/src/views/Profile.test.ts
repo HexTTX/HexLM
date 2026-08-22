@@ -110,7 +110,7 @@ describe('Profile', () => {
     expect(wrapper.text()).toContain('管理您的账号设置和偏好。')
     expect(wrapper.text()).toContain('基本信息')
     expect(wrapper.text()).toContain('安全设置')
-    expect(wrapper.text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.text()).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(value(wrapper, '#username')).toBe('admin')
     expect(value(wrapper, '#email')).toBe('admin@example.com')
     expect(mockedAuthGet).toHaveBeenCalledWith('/auth/me', { timeout: 5000 })
@@ -139,7 +139,7 @@ describe('Profile', () => {
     expect(wrapper.get('[data-testid="profile-summary"]').classes()).toContain('max-sm:hidden')
     expect(wrapper.get('[data-testid="profile-password-policy"]').attributes('aria-label')).toBe('查看密码规则')
     expect(wrapper.get('[data-testid="profile-password-policy"]').classes()).toContain('shrink-0')
-    expect(wrapper.get('[data-testid="tooltip-content"]').text()).toContain('8-16 位，需包含大写字母、小写字母和数字')
+    expect(wrapper.get('[data-testid="tooltip-content"]').text()).toContain('8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
   })
 
   it('validates username and email before saving profile', async () => {
@@ -215,7 +215,7 @@ describe('Profile', () => {
     await input(wrapper, '#confirm').setValue('new-password')
     await buttonByText(wrapper, '修改密码').trigger('click')
 
-    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含大写字母、小写字母和数字')
+    expect(wrapper.text()).toContain('密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字')
     expect(mockedAuthPut).not.toHaveBeenCalled()
   })
 

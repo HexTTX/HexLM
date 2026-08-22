@@ -1,5 +1,5 @@
-export const accountPasswordPolicyHint = '8-16 位，需包含大写字母、小写字母和数字'
-export const accountPasswordPolicyMessage = '密码需为 8-16 位，且同时包含大写字母、小写字母和数字'
+export const accountPasswordPolicyHint = '8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
+export const accountPasswordPolicyMessage = '密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
 export const accountPasswordMaxLength = 16
 const accountPasswordMinLength = 8
 const upperChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
