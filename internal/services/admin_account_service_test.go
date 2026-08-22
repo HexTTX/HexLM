@@ -644,7 +644,12 @@ func TestAdminAccountServiceSecurityActions(t *testing.T) {
 
 	require.NoError(t, service.SetForcePasswordChange("admin-security", true, AdminAccountOperationContext{UserID: "admin-root"}))
 	require.NoError(t, service.ResetPassword("admin-security", "NewSecret123", AdminAccountOperationContext{UserID: "admin-root"}))
+	cache := &recordingCache{}
+	oldCache := core.Cache
+	core.Cache = cache
+	t.Cleanup(func() { core.Cache = oldCache })
 	require.NoError(t, service.UnlockAccount("admin-security", AdminAccountOperationContext{UserID: "admin-root"}))
+	require.Contains(t, cache.deleted, core.AdminCachePrefix+"admin-security")
 
 	var user models.User
 	require.NoError(t, db.Where("user_id = ?", "admin-security").First(&user).Error)

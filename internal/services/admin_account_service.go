@@ -429,7 +429,7 @@ func (s *AdminAccountService) SetForcePasswordChange(id string, force bool, ctx 
 }
 
 func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperationContext) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := requireAdminAccountSuperAdmin(tx, ctx.UserID); err != nil {
 			return err
 		}
@@ -450,7 +450,11 @@ func (s *AdminAccountService) UnlockAccount(id string, ctx AdminAccountOperation
 			return err
 		}
 		return createAdminAccountOperationLog(tx, ctx, "unlock", user.UserID, fmt.Sprintf("解锁账户: %s", user.Username))
-	})
+	}); err != nil {
+		return err
+	}
+	core.RefreshAdminCache(id)
+	return nil
 }
 
 func (s *AdminAccountService) SendVerificationEmail(id string, ctx AdminAccountOperationContext) error {
