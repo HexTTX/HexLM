@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestAdminCardServiceCreateAdminCardNormalizesAndPersists(t *testing.T) {
 	require.Equal(t, 43200, card.TimeValue)
 	require.Equal(t, models.CardStatusUnused, card.Status)
 	require.NotEmpty(t, card.CardID)
-	require.Regexp(t, `^M\d{14}$`, card.BatchNo)
+	require.Regexp(t, `^M[0-9a-f]{31}$`, card.BatchNo)
 	require.NotNil(t, card.ExpiresAt)
 	require.Equal(t, time.Date(2026, 8, 20, 23, 59, 59, 0, time.UTC), *card.ExpiresAt)
 
@@ -36,6 +37,51 @@ func TestAdminCardServiceCreateAdminCardNormalizesAndPersists(t *testing.T) {
 	require.NoError(t, db.Where("card_id = ?", card.CardID).First(&stored).Error)
 	require.Equal(t, card.Code, stored.Code)
 	require.Equal(t, card.BatchNo, stored.BatchNo)
+}
+
+func TestAdminCardServiceCreateAdminCardBatchNumbersAreUniqueConcurrently(t *testing.T) {
+	const count = 100
+
+	batchNumbers := make(chan string, count)
+	var waitGroup sync.WaitGroup
+	waitGroup.Add(count)
+	for range count {
+		go func() {
+			defer waitGroup.Done()
+			batchNumbers <- newAdminCardBatchNo()
+		}()
+	}
+	waitGroup.Wait()
+	close(batchNumbers)
+
+	seen := make(map[string]struct{}, count)
+	for batchNo := range batchNumbers {
+		require.Regexp(t, `^M[0-9a-f]{31}$`, batchNo)
+		_, duplicate := seen[batchNo]
+		require.False(t, duplicate, batchNo)
+		seen[batchNo] = struct{}{}
+	}
+	require.Len(t, seen, count)
+}
+
+func TestAdminCardServiceGenerateCardBatchRejectsInvalidExpiry(t *testing.T) {
+	db := setupAdminCardServiceTestDB(t)
+	service := NewAdminCardService(db)
+
+	result, err := service.GenerateCardBatch(AdminCardBatchInput{
+		AppID:         "app-batch",
+		Type:          "month",
+		Count:         1,
+		ExpiresAt:     "2026-02-30",
+		CodeGenerator: func(string) (string, error) { return "BATCH-CODE", nil },
+	})
+	require.Nil(t, result)
+	require.ErrorIs(t, err, ErrAdminCardBatchInvalidExpiry)
+	require.True(t, IsAdminCardBatchValidationError(err))
+
+	var count int64
+	require.NoError(t, db.Model(&models.Card{}).Count(&count).Error)
+	require.Zero(t, count)
 }
 
 func TestAdminCardServiceCreateAdminCardRejectsClientErrors(t *testing.T) {

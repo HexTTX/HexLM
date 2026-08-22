@@ -15,6 +15,7 @@ var (
 	ErrAdminCardBatchInvalidInput   = errors.New("批量制卡参数无效")
 	ErrAdminCardBatchInvalidCount   = errors.New("生成数量必须在 1-1000 之间")
 	ErrAdminCardBatchInvalidUsage   = errors.New("用途类型无效，只能是 login、recharge 或 unbind")
+	ErrAdminCardBatchInvalidExpiry  = errors.New("过期时间格式无效，应为 YYYY-MM-DD")
 	ErrAdminCardBatchCodeGeneration = errors.New("生成卡密失败")
 )
 
@@ -76,7 +77,10 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 		return nil, err
 	}
 
-	expiresAt := parseAdminCardBatchExpiry(input.ExpiresAt)
+	expiresAt, err := parseAdminCardBatchExpiry(input.ExpiresAt)
+	if err != nil {
+		return nil, err
+	}
 
 	codeGenerator := input.CodeGenerator
 	if codeGenerator == nil {
@@ -111,16 +115,16 @@ func defaultAdminCardBatchEntitlements(input AdminCardBatchInput) (int, int) {
 	return timeValue, pointsValue
 }
 
-func parseAdminCardBatchExpiry(value string) *time.Time {
+func parseAdminCardBatchExpiry(value string) (*time.Time, error) {
 	if value == "" {
-		return nil
+		return nil, nil
 	}
 	parsed, err := time.Parse("2006-01-02", value)
 	if err != nil {
-		return nil
+		return nil, ErrAdminCardBatchInvalidExpiry
 	}
 	parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-	return &parsed
+	return &parsed, nil
 }
 
 func generateAdminBatchCards(input AdminCardBatchInput, contract CardUsageContract, expiresAt *time.Time, batchNo string, codeGenerator func(string) (string, error)) ([]models.Card, error) {
@@ -240,6 +244,7 @@ func IsAdminCardBatchValidationError(err error) bool {
 	return errors.Is(err, ErrAdminCardBatchInvalidInput) ||
 		errors.Is(err, ErrAdminCardBatchInvalidCount) ||
 		errors.Is(err, ErrAdminCardBatchInvalidUsage) ||
+		errors.Is(err, ErrAdminCardBatchInvalidExpiry) ||
 		errors.Is(err, ErrInvalidCardUsageContract) ||
 		errors.Is(err, ErrInvalidProductCardContract) ||
 		errors.Is(err, ErrEntitlementKindsConflict) ||

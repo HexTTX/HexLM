@@ -8,6 +8,7 @@ import (
 
 	"hexlm/database/models"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -87,7 +88,7 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		UnbindQuota:       contract.UnbindQuota,
 		Status:            models.CardStatusUnused,
 		ExpiresAt:         expiresAt,
-		BatchNo:           "M" + time.Now().Format("20060102150405"),
+		BatchNo:           newAdminCardBatchNo(),
 	}
 	if err := s.CreateCard(card); err != nil {
 		if isAdminCardCodeConflict(err) {
@@ -96,6 +97,11 @@ func (s *AdminCardService) CreateAdminCard(input AdminCardCreateInput) (*models.
 		return nil, err
 	}
 	return card, nil
+}
+
+func newAdminCardBatchNo() string {
+	// Keep the historical M prefix while fitting the card batch column's 32-byte limit.
+	return "M" + strings.ReplaceAll(uuid.NewString(), "-", "")[:31]
 }
 
 func normalizeAdminCardCreateInput(input AdminCardCreateInput) AdminCardCreateInput {
