@@ -8,6 +8,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrClientVersionNotFound = errors.New("client version not found")
@@ -48,10 +49,17 @@ func (s *ClientPublicQueryService) FindLatestClientVersion(ctx context.Context, 
 	var latestVersion models.AppVersion
 	query := s.db.WithContext(ctx).Where("app_id = ? AND status = ?", appID, models.AppVersionStatusActive)
 	if platform != "all" {
-		query = query.Where("platform IN (?, ?)", "all", platform)
+		query = query.Where("platform IN (?, ?)", "all", platform).Order(clause.OrderBy{
+			Expression: clause.Expr{
+				SQL:  "version_code DESC, CASE WHEN platform = ? THEN 0 ELSE 1 END",
+				Vars: []interface{}{platform},
+			},
+		})
+	} else {
+		query = query.Order("version_code DESC")
 	}
 
-	if err := query.Order("version_code DESC").First(&latestVersion).Error; err != nil {
+	if err := query.First(&latestVersion).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrClientVersionNotFound
 		}

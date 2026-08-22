@@ -101,6 +101,22 @@ func TestClientPublicQueryServiceFindLatestClientVersionFiltersPlatform(t *testi
 	require.Equal(t, "1.2.0", allVersion.Version)
 }
 
+func TestClientPublicQueryServiceFindLatestClientVersionPrefersExactPlatformAtSameVersionCode(t *testing.T) {
+	db := setupClientPublicQueryServiceTestDB(t)
+	service := NewClientPublicQueryService(db)
+	publishedAt := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+
+	versions := []models.AppVersion{
+		{AppID: "app-platform-priority", UserID: "admin", Version: "1.2.0", VersionCode: 120, Status: models.AppVersionStatusActive, Platform: "all", Title: "universal", VersionKey: "version-key-universal", PublishedAt: &publishedAt},
+		{AppID: "app-platform-priority", UserID: "admin", Version: "1.2.0-windows", VersionCode: 120, Status: models.AppVersionStatusActive, Platform: "windows", Title: "windows", VersionKey: "version-key-windows-priority", PublishedAt: &publishedAt},
+	}
+	require.NoError(t, db.Create(&versions).Error)
+
+	version, err := service.FindLatestClientVersion(context.Background(), "app-platform-priority", "windows")
+	require.NoError(t, err)
+	require.Equal(t, "windows", version.Title)
+}
+
 func TestClientPublicQueryServiceFindLatestClientVersionReturnsNotFound(t *testing.T) {
 	db := setupClientPublicQueryServiceTestDB(t)
 	service := NewClientPublicQueryService(db)
