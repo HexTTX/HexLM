@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 )
 
 type systemHealthServiceCache struct {
-	entries map[string]string
+	entries     map[string]string
+	deleteCalls int
+	failDelete  bool
 }
 
 func (c *systemHealthServiceCache) Get(key string) (string, error) {
@@ -31,6 +34,11 @@ func (c *systemHealthServiceCache) Set(key string, value string, _ time.Duration
 }
 
 func (c *systemHealthServiceCache) Delete(key string) error {
+	c.deleteCalls++
+	if c.failDelete {
+		c.failDelete = false
+		return errors.New("delete failed")
+	}
 	delete(c.entries, key)
 	return nil
 }
@@ -118,6 +126,14 @@ func TestSystemHealthServiceReturnsAdminAndAgentSafeStatus(t *testing.T) {
 	require.Equal(t, AgentPortalSystemHealthStatus{Services: []AgentPortalServiceStatus{{
 		ID: "agent_portal", Name: "代理门户", Status: SystemHealthStatusOperational,
 	}}}, agentStatus)
+}
+
+func TestRunSystemHealthCacheProbeRetriesFailedCleanup(t *testing.T) {
+	cache := &systemHealthServiceCache{entries: make(map[string]string), failDelete: true}
+
+	require.False(t, runSystemHealthCacheProbe(cache))
+	require.Equal(t, 2, cache.deleteCalls)
+	require.Empty(t, cache.entries)
 }
 
 func TestSystemHealthServiceRejectsCanceledAdminStatusRequest(t *testing.T) {

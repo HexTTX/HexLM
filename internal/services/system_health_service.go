@@ -62,43 +62,36 @@ func NewSystemHealthService(db ...*gorm.DB) *SystemHealthService {
 
 // GetDatabaseStatus 检查数据库状态。
 func (s *SystemHealthService) GetDatabaseStatus() string {
-	if s.db == nil {
-		return SystemHealthStatusOutage
-	}
-
-	sqlDB, err := s.db.DB()
-	if err != nil {
-		return SystemHealthStatusOutage
-	}
-
-	if err := sqlDB.Ping(); err != nil {
-		return SystemHealthStatusDegraded
-	}
-
-	return SystemHealthStatusOperational
+	status, _, _ := s.measureDatabase()
+	return status
 }
 
-// MeasureDBLatency 测量数据库延迟。healthy 表示本次 ping 是否成功。
-func (s *SystemHealthService) MeasureDBLatency() (int, bool) {
-	start := time.Now()
+func (s *SystemHealthService) measureDatabase() (string, int, bool) {
 	if s.db == nil {
-		return SystemHealthFailedLatency, false
+		return SystemHealthStatusOutage, SystemHealthFailedLatency, false
 	}
 
 	sqlDB, err := s.db.DB()
 	if err != nil {
-		return SystemHealthFailedLatency, false
+		return SystemHealthStatusOutage, SystemHealthFailedLatency, false
 	}
 
+	start := time.Now()
 	if err := sqlDB.Ping(); err != nil {
-		return SystemHealthFailedLatency, false
+		return SystemHealthStatusDegraded, SystemHealthFailedLatency, false
 	}
 
 	latency := int(time.Since(start).Milliseconds())
 	if latency < 1 {
 		latency = 1
 	}
-	return latency, true
+	return SystemHealthStatusOperational, latency, true
+}
+
+// MeasureDBLatency 测量数据库延迟。healthy 表示本次 ping 是否成功。
+func (s *SystemHealthService) MeasureDBLatency() (int, bool) {
+	_, latency, healthy := s.measureDatabase()
+	return latency, healthy
 }
 
 // MeasureAuthHealth verifies that the active JWT key can serve authentication.
@@ -163,7 +156,6 @@ func runSystemHealthCacheProbe(cache core.CacheInterface) bool {
 	}
 
 	if err := cache.Delete(key); err != nil {
-		cleanupNeeded = false
 		return false
 	}
 	cleanupNeeded = false
@@ -199,8 +191,7 @@ func (s *SystemHealthService) GetAdminSystemHealth(ctx context.Context) (AdminSy
 		return AdminSystemHealthStatus{}, err
 	}
 
-	dbStatus := s.GetDatabaseStatus()
-	dbLatency, dbHealthy := s.MeasureDBLatency()
+	dbStatus, dbLatency, dbHealthy := s.measureDatabase()
 	if !dbHealthy && dbStatus == SystemHealthStatusOperational {
 		dbStatus = SystemHealthStatusDegraded
 	}
