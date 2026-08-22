@@ -29,12 +29,16 @@ type Principal struct {
 
 // WithPrincipal attaches an authenticated MCP identity to a request context.
 func WithPrincipal(ctx context.Context, principal Principal) context.Context {
+	principal.AuthorizedAppIDs = append([]string(nil), principal.AuthorizedAppIDs...)
 	return context.WithValue(ctx, principalContextKey{}, principal)
 }
 
 // PrincipalFromContext returns the authenticated MCP identity, when present.
 func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 	principal, ok := ctx.Value(principalContextKey{}).(Principal)
+	if ok {
+		principal.AuthorizedAppIDs = append([]string(nil), principal.AuthorizedAppIDs...)
+	}
 	return principal, ok
 }
 
@@ -66,7 +70,7 @@ func AgentScopeFromPrincipal(principal Principal) (AgentScope, bool) {
 	return AgentScope{
 		AgentID:          agentID,
 		AgentOwnerUserID: ownerUserID,
-		AuthorizedAppIDs: authorizedAppIDs,
+		AuthorizedAppIDs: append([]string(nil), authorizedAppIDs...),
 	}, true
 }
 

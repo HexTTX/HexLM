@@ -257,6 +257,26 @@ func TestRefreshTokenRequiresRefreshType(t *testing.T) {
 	}
 }
 
+func TestTypedTokenParsersRejectWrongPurpose(t *testing.T) {
+	setupJWTSecret(t)
+	access, refresh, err := GenerateTokenPair("typed-parser-user", "typed", "admin")
+	if err != nil {
+		t.Fatalf("GenerateTokenPair err: %v", err)
+	}
+	if _, err := ParseAccessToken(refresh); err == nil {
+		t.Fatal("ParseAccessToken should reject refresh tokens")
+	}
+	if _, err := ParseRefreshToken(access); err == nil {
+		t.Fatal("ParseRefreshToken should reject access tokens")
+	}
+	if _, err := ParseAccessToken(access); err != nil {
+		t.Fatalf("ParseAccessToken rejected access token: %v", err)
+	}
+	if _, err := ParseRefreshToken(refresh); err != nil {
+		t.Fatalf("ParseRefreshToken rejected refresh token: %v", err)
+	}
+}
+
 func TestLogoutBlacklistsAccessAndRefreshTokens(t *testing.T) {
 	setupJWTSecret(t)
 
@@ -280,6 +300,51 @@ func TestLogoutBlacklistsAccessAndRefreshTokens(t *testing.T) {
 	// 黑名单令牌不应再能解析
 	if _, err := ParseToken(access); err == nil {
 		t.Fatalf("ParseToken should reject blacklisted token")
+	}
+}
+
+func TestAddTokenToBlacklistEReportsRedisWriteFailure(t *testing.T) {
+	setupJWTSecret(t)
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	if err := client.Close(); err != nil {
+		t.Fatalf("close redis client: %v", err)
+	}
+
+	err := AddTokenToBlacklistE("redis-write-failure", time.Now().Add(time.Minute))
+	if err == nil {
+		t.Fatal("expected Redis blacklist write failure")
+	}
+}
+
+func TestGenerateSecretSessionTokenEReportsRedisWriteFailure(t *testing.T) {
+	oldRedisEnabled := redisEnabled
+	oldRedisClient := redisClient
+	t.Cleanup(func() {
+		redisEnabled = oldRedisEnabled
+		redisClient = oldRedisClient
+	})
+
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	redisEnabled = true
+	redisClient = client
+	if err := client.Close(); err != nil {
+		t.Fatalf("close redis client: %v", err)
+	}
+
+	token, err := GenerateSecretSessionTokenE("redis-write-failure-user", "redis-write-failure-app", time.Minute)
+	if err == nil || token != "" {
+		t.Fatalf("expected secret-session write failure, token=%q err=%v", token, err)
 	}
 }
 

@@ -23,7 +23,7 @@ func AdminAuthMiddleware() gin.HandlerFunc {
 		}
 
 		// 解析 Token
-		claims, err := kit.ParseToken(tokenString)
+		claims, err := kit.ParseAccessToken(tokenString)
 		if err != nil {
 			kit.Logger.Warn("管理员认证失败：Token无效",
 				zap.String("ip", c.ClientIP()),

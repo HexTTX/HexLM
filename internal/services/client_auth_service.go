@@ -1423,7 +1423,7 @@ func consumeVerificationCodeInTransaction(tx *gorm.DB, input ConsumeVerification
 
 	var verificationCode *models.VerificationCode
 	for i := range verificationCodes {
-		if verificationCodes[i].CodeVersion == kit.CredentialVerifierVersion && kit.VerifyCredentialVerifier(input.Code, verificationCodes[i].CodeSalt, verificationCodes[i].Code) {
+		if kit.VerifyCredentialVerifierVersioned(input.Code, verificationCodes[i].CodeSalt, verificationCodes[i].Code, verificationCodes[i].CodeVersion) {
 			verificationCode = &verificationCodes[i]
 			break
 		}

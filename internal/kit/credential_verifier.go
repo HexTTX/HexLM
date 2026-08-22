@@ -7,9 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+
+	"golang.org/x/crypto/pbkdf2"
 )
 
-const CredentialVerifierVersion = "v1"
+const CredentialVerifierVersion = "v2"
+const legacyCredentialVerifierVersion = "v1"
+const credentialVerifierIterations = 120000
 
 // NewCredentialVerifier returns a random salt and verifier without retaining
 // the original credential.
@@ -30,10 +34,26 @@ func NewCredentialVerifier(credential string) (salt, verifier string, err error)
 // VerifyCredentialVerifier compares a credential against a persisted verifier
 // without exposing a prefix-dependent timing signal.
 func VerifyCredentialVerifier(credential, salt, verifier string) bool {
+	return VerifyCredentialVerifierVersioned(credential, salt, verifier, CredentialVerifierVersion) ||
+		VerifyCredentialVerifierVersioned(credential, salt, verifier, legacyCredentialVerifierVersion)
+}
+
+// VerifyCredentialVerifierVersioned verifies a persisted verifier using the
+// algorithm declared by its version field. Unknown versions are rejected.
+func VerifyCredentialVerifierVersioned(credential, salt, verifier, version string) bool {
 	if credential == "" || salt == "" || len(verifier) != sha256.Size*2 {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(credentialVerifier(credential, salt)), []byte(verifier)) == 1
+	var expected string
+	switch version {
+	case CredentialVerifierVersion:
+		expected = credentialVerifier(credential, salt)
+	case legacyCredentialVerifierVersion:
+		expected = legacyCredentialVerifier(credential, salt)
+	default:
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(verifier)) == 1
 }
 
 // EncodeCredentialVerifier formats a versioned verifier for fields that must
@@ -59,14 +79,14 @@ func VerifyEncodedCredential(encoded, kind, credential string) bool {
 		return false
 	}
 	parts := strings.Split(encoded, ":")
-	return VerifyCredentialVerifier(credential, parts[2], parts[3])
+	return VerifyCredentialVerifierVersioned(credential, parts[2], parts[3], parts[1])
 }
 
 // IsEncodedCredentialVerifier reports whether encoded has the complete current
 // verifier format without attempting to validate a credential.
 func IsEncodedCredentialVerifier(encoded, kind string) bool {
 	parts := strings.Split(encoded, ":")
-	if len(parts) != 4 || parts[0] != kind || parts[1] != CredentialVerifierVersion {
+	if len(parts) != 4 || parts[0] != kind || (parts[1] != CredentialVerifierVersion && parts[1] != legacyCredentialVerifierVersion) {
 		return false
 	}
 	if len(parts[2]) != 32 || len(parts[3]) != sha256.Size*2 {
@@ -93,6 +113,11 @@ func MaskCardCredential(cardCode string) string {
 }
 
 func credentialVerifier(credential, salt string) string {
+	digest := pbkdf2.Key([]byte(credential), []byte(salt), credentialVerifierIterations, sha256.Size, sha256.New)
+	return hex.EncodeToString(digest)
+}
+
+func legacyCredentialVerifier(credential, salt string) string {
 	digest := sha256.Sum256([]byte(credential + ":" + salt))
 	return hex.EncodeToString(digest[:])
 }

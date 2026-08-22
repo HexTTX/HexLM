@@ -27,7 +27,7 @@ func (e *ValidationError) Error() string {
 func getUserIDFromToken(c *gin.Context) (string, error) {
 	tokenString := c.GetHeader("Authorization")
 	tokenString = strings.TrimPrefix(tokenString, "Bearer ")
-	claims, err := kit.ParseToken(tokenString)
+	claims, err := kit.ParseAccessToken(tokenString)
 	if err != nil {
 		return "", err
 	}

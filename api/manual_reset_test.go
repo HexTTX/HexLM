@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zeebo/blake3"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -89,6 +91,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 		Name:                 "Manual Reset Test App",
 		Status:               "active",
 		EncryptionMode:       "stone",
+		SignKey:              "manual-reset-test-sign-key",
 		AuthMethods:          "manual",
 		ResetFailMaxAttempts: 2,
 		ResetFailLockMinutes: 30,
@@ -177,6 +180,16 @@ func performJSONRequest(t *testing.T, router http.Handler, method, path string, 
 	req.Header.Set("Content-Type", "application/json")
 	for key, value := range headers {
 		req.Header.Set(key, value)
+	}
+	if req.Header.Get("X-App-ID") != "" && req.Header.Get("X-Sign") == "" {
+		var app models.App
+		if err := core.DB.Where("app_id = ?", req.Header.Get("X-App-ID")).First(&app).Error; err == nil && app.SignKey != "" {
+			timestamp := req.Header.Get("X-Timestamp")
+			nonce := req.Header.Get("X-Nonce")
+			signData := []byte(path + string(reqBody) + timestamp + nonce + app.SignKey)
+			digest := blake3.Sum256(signData)
+			req.Header.Set("X-Sign", hex.EncodeToString(digest[:]))
+		}
 	}
 
 	w := httptest.NewRecorder()

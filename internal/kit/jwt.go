@@ -117,25 +117,36 @@ func ValidateSecretKey() error {
 // 2. 多实例部署黑名单不共享 -> 使用 Redis 共享存储
 // 3. 没有持久化机制 -> Redis 提供持久化
 func AddTokenToBlacklist(token string, expireAt time.Time) {
+	_ = AddTokenToBlacklistE(token, expireAt)
+}
+
+// AddTokenToBlacklistE reports durable blacklist failures to security-sensitive callers.
+func AddTokenToBlacklistE(token string, expireAt time.Time) error {
 	// 计算过期时间
 	expiration := time.Until(expireAt)
 	if expiration <= 0 {
-		return // 已过期，无需加入黑名单
+		return nil // 已过期，无需加入黑名单
 	}
 
-	if redisEnabled && redisClient != nil {
+	if redisEnabled {
+		if redisClient == nil {
+			return errors.New("JWT 黑名单存储不可用")
+		}
 		// 使用 Redis 存储
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
 		key := jwtBlacklistKeyPrefix + token
-		redisClient.Set(ctx, key, "1", expiration)
+		if err := redisClient.Set(ctx, key, "1", expiration).Err(); err != nil {
+			return fmt.Errorf("写入 JWT 黑名单失败: %w", err)
+		}
 	} else {
 		// 使用内存存储
 		jwtBlacklist.Lock()
 		defer jwtBlacklist.Unlock()
 		jwtBlacklist.tokens[token] = expireAt
 	}
+	return nil
 }
 
 // IsTokenBlacklisted 检查 token 是否在黑名单中
@@ -343,7 +354,7 @@ func GenerateTokenPair(userID string, username, role string) (accessToken, refre
 		return "", "", err
 	}
 
-	refreshClaims, err := ParseToken(refreshToken)
+	refreshClaims, err := ParseRefreshToken(refreshToken)
 	if err != nil {
 		return "", "", err
 	}
@@ -384,21 +395,25 @@ func ParseToken(tokenString string) (*Claims, error) {
 
 // Logout 登出，将 access/refresh token 加入黑名单
 func Logout(accessTokenString string, refreshTokenString string) error {
-	claims, err := ParseToken(accessTokenString)
+	claims, err := ParseAccessToken(accessTokenString)
 	if err != nil {
 		return err
 	}
-	AddTokenToBlacklist(accessTokenString, claims.ExpiresAt.Time)
+	if err := AddTokenToBlacklistE(accessTokenString, claims.ExpiresAt.Time); err != nil {
+		return err
+	}
 
 	if strings.TrimSpace(refreshTokenString) != "" {
-		refreshClaims, err := ParseToken(refreshTokenString)
+		refreshClaims, err := ParseRefreshToken(refreshTokenString)
 		if err != nil {
 			return err
 		}
 		if refreshClaims.TokenType != "refresh" {
 			return jwt.ErrTokenInvalidClaims
 		}
-		AddTokenToBlacklist(refreshTokenString, refreshClaims.ExpiresAt.Time)
+		if err := AddTokenToBlacklistE(refreshTokenString, refreshClaims.ExpiresAt.Time); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -406,7 +421,7 @@ func Logout(accessTokenString string, refreshTokenString string) error {
 
 // RefreshToken 使用刷新令牌获取新的访问令牌
 func RefreshToken(refreshTokenString string) (string, error) {
-	claims, err := ParseToken(refreshTokenString)
+	claims, err := ParseRefreshToken(refreshTokenString)
 	if err != nil {
 		return "", err
 	}
@@ -414,6 +429,28 @@ func RefreshToken(refreshTokenString string) (string, error) {
 		return "", jwt.ErrTokenInvalidClaims
 	}
 	return GenerateTokenWithSession(claims.UserID, claims.Username, claims.Role, claims.ID)
+}
+
+func ParseAccessToken(tokenString string) (*Claims, error) {
+	claims, err := ParseToken(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if claims.TokenType != "access" {
+		return nil, jwt.ErrTokenInvalidClaims
+	}
+	return claims, nil
+}
+
+func ParseRefreshToken(tokenString string) (*Claims, error) {
+	claims, err := ParseToken(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	if claims.TokenType != "refresh" {
+		return nil, jwt.ErrTokenInvalidClaims
+	}
+	return claims, nil
 }
 
 // claimRefreshToken atomically revokes a refresh token before it is rotated.
@@ -457,7 +494,7 @@ func claimRefreshToken(token string, expireAt time.Time) error {
 
 // RotateRefreshToken 使用刷新令牌轮换新的 token 对
 func RotateRefreshToken(refreshTokenString string) (string, string, error) {
-	claims, err := ParseToken(refreshTokenString)
+	claims, err := ParseRefreshToken(refreshTokenString)
 	if err != nil {
 		return "", "", err
 	}
@@ -478,13 +515,23 @@ func generateRandomToken() string {
 
 // GenerateSecretSessionToken 生成密钥访问会话token
 func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) string {
+	token, _ := GenerateSecretSessionTokenE(userID, appID, expiresIn)
+	return token
+}
+
+func GenerateSecretSessionTokenE(userID, appID string, expiresIn time.Duration) (string, error) {
 	token := generateRandomToken()
 	key := fmt.Sprintf("secret_session:%s:%s", userID, appID)
 
-	if redisEnabled && redisClient != nil {
+	if redisEnabled {
+		if redisClient == nil {
+			return "", errors.New("密钥会话存储不可用")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		redisClient.Set(ctx, key, token, expiresIn)
+		if err := redisClient.Set(ctx, key, token, expiresIn).Err(); err != nil {
+			return "", fmt.Errorf("写入密钥会话失败: %w", err)
+		}
 	} else {
 		// 使用内存存储
 		secretSessions.Lock()
@@ -498,7 +545,7 @@ func GenerateSecretSessionToken(userID, appID string, expiresIn time.Duration) s
 		}
 	}
 
-	return token
+	return token, nil
 }
 
 func constantTimeSecretSessionTokenEqual(storedToken, token string) bool {

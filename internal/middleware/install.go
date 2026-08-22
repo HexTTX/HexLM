@@ -21,15 +21,10 @@ func InstallGuard() gin.HandlerFunc {
 			return
 		}
 
-		if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/client/") {
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-				"error":            "系统尚未完成安装",
-				"install_required": true,
-			})
-			return
-		}
-
-		c.Next()
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+			"error":            "系统尚未完成安装",
+			"install_required": true,
+		})
 	}
 }
 

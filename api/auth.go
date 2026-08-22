@@ -8,6 +8,7 @@ import (
 	"hexlm/internal/middleware"
 	"io"
 	"net/http"
+	"net/mail"
 	"regexp"
 	"strings"
 
@@ -172,7 +173,7 @@ func Login(c *gin.Context) {
 	}
 
 	if !loginResult.IsAgent {
-		refreshClaims, parseErr := kit.ParseToken(refreshToken)
+		refreshClaims, parseErr := kit.ParseRefreshToken(refreshToken)
 		if parseErr != nil || refreshClaims.ID == "" {
 			kit.Logger.Error("登录失败：后台会话标识生成失败",
 				zap.String("username", req.Username),
@@ -224,7 +225,7 @@ func GetProfile(c *gin.Context) {
 		tokenString = tokenString[7:]
 	}
 
-	claims, err := kit.ParseToken(tokenString)
+	claims, err := kit.ParseAccessToken(tokenString)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
 		return
@@ -296,9 +297,12 @@ func validateEmail(email string) error {
 		return nil // 邮箱是可选的
 	}
 
-	// 基本邮箱格式验证
-	regex := regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
-	if !regex.MatchString(email) {
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email || strings.Count(email, "@") != 1 {
+		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
+	}
+	local, emailDomain, _ := strings.Cut(email, "@")
+	if local == "" || emailDomain == "" || !strings.Contains(emailDomain, ".") || strings.ContainsAny(local, `,;<>():\\"[]`) {
 		return &ValidationError{Field: "email", Message: "邮箱格式不正确"}
 	}
 
@@ -369,7 +373,7 @@ func UpdateProfile(c *gin.Context) {
 		tokenString = tokenString[7:]
 	}
 
-	claims, err := kit.ParseToken(tokenString)
+	claims, err := kit.ParseAccessToken(tokenString)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
 		return
@@ -560,8 +564,8 @@ func RefreshToken(c *gin.Context) {
 		return
 	}
 
-	claims, err := kit.ParseToken(refreshToken)
-	if err != nil || claims.TokenType != "refresh" {
+	claims, err := kit.ParseRefreshToken(refreshToken)
+	if err != nil {
 		kit.Logger.Warn("刷新Token失败：无效的Refresh Token",
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
@@ -571,7 +575,7 @@ func RefreshToken(c *gin.Context) {
 	}
 
 	if ok, statusCode, message := ensureActiveAgentClaims(claims); !ok {
-		kit.AddTokenToBlacklist(refreshToken, claims.ExpiresAt.Time)
+		_ = kit.AddTokenToBlacklistE(refreshToken, claims.ExpiresAt.Time)
 		clearRefreshTokenCookie(c)
 		c.JSON(statusCode, gin.H{"error": message})
 		return
@@ -588,7 +592,7 @@ func RefreshToken(c *gin.Context) {
 	}
 
 	if claims.Role != models.UserRoleAgent {
-		newRefreshClaims, parseErr := kit.ParseToken(newRefreshToken)
+		newRefreshClaims, parseErr := kit.ParseRefreshToken(newRefreshToken)
 		if parseErr != nil || newRefreshClaims.ID == "" {
 			kit.Logger.Error("刷新Token失败：后台会话标识生成失败",
 				zap.String("user_id", claims.UserID),
@@ -609,7 +613,7 @@ func RefreshToken(c *gin.Context) {
 		if !activeSession {
 			kit.Logger.Warn("刷新Token失败：后台会话已失效",
 				zap.String("user_id", claims.UserID))
-			kit.AddTokenToBlacklist(refreshToken, claims.ExpiresAt.Time)
+			_ = kit.AddTokenToBlacklistE(refreshToken, claims.ExpiresAt.Time)
 			clearRefreshTokenCookie(c)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "登录已过期，请重新登录"})
 			return
@@ -652,7 +656,7 @@ func Logout(c *gin.Context) {
 
 	var refreshClaims *kit.Claims
 	if refreshToken != "" {
-		if claims, err := kit.ParseToken(refreshToken); err == nil && claims.TokenType == "refresh" {
+		if claims, err := kit.ParseRefreshToken(refreshToken); err == nil {
 			refreshClaims = claims
 		}
 	}
@@ -672,7 +676,11 @@ func Logout(c *gin.Context) {
 		}
 	} else if refreshToken != "" {
 		if refreshClaims != nil {
-			kit.AddTokenToBlacklist(refreshToken, refreshClaims.ExpiresAt.Time)
+			if err := kit.AddTokenToBlacklistE(refreshToken, refreshClaims.ExpiresAt.Time); err != nil {
+				kit.Logger.Warn("登出失败：刷新令牌黑名单写入失败", zap.Error(err))
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "登出暂时不可用，请稍后重试"})
+				return
+			}
 		}
 	}
 

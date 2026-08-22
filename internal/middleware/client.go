@@ -757,11 +757,6 @@ var (
 // VerifyRequestSign 验证请求签名
 // 返回: 是否验证通过
 func VerifyRequestSign(path string, body []byte, timestamp, nonce, signKey, providedSign string, encryptionMode string, edPublicKey []byte) bool {
-	// 明文模式不需要签名
-	if encryptionMode == "stone" || encryptionMode == "plain" {
-		return true
-	}
-
 	// 空签名无效
 	if providedSign == "" {
 		return false
@@ -856,6 +851,12 @@ func ClientAuth() gin.HandlerFunc {
 			}
 			// 重新设置请求体以便后续处理
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+
+			if !VerifyRequestSign(requestPath, bodyBytes, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, nil) {
+				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
+				respondError(c, http.StatusUnauthorized, "签名验证失败")
+				return
+			}
 
 			if !checkAndSetNonce(c.Request.Context(), appID, nonceHeader) {
 				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthNonce, http.StatusUnauthorized)

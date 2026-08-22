@@ -128,6 +128,7 @@ func TestHeartbeatSessionAuthMissingTokenRecordsInvalidSession(t *testing.T) {
 		Name:           "Heartbeat Session Auth",
 		Status:         "active",
 		EncryptionMode: "plain",
+		SignKey:        plainTestSignKey,
 	}).Error)
 
 	before := kit.GetHeartbeatDiagnosticsSnapshot()
@@ -137,6 +138,7 @@ func TestHeartbeatSessionAuthMissingTokenRecordsInvalidSession(t *testing.T) {
 	req.Header.Set("X-App-ID", "heartbeat-session-auth")
 	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Nonce", "nonce-heartbeat-session-auth")
+	req.Header.Set("X-Sign", computeTestRequestSign("/client/heartbeat", "", req.Header.Get("X-Timestamp"), req.Header.Get("X-Nonce"), plainTestSignKey))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 

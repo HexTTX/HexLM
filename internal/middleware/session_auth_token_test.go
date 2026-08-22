@@ -56,7 +56,7 @@ func TestSessionAuthRejectsTokenFromDifferentClientApp(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}))
 	core.DB = db
 
-	require.NoError(t, db.Create(&models.App{AppID: "app-client-auth", UserID: "owner-a", Name: "Client Auth App", Status: "active", EncryptionMode: "plain"}).Error)
+	require.NoError(t, db.Create(&models.App{AppID: "app-client-auth", UserID: "owner-a", Name: "Client Auth App", Status: "active", EncryptionMode: "plain", SignKey: plainTestSignKey}).Error)
 	require.NoError(t, db.Create(&models.App{AppID: "app-session-token", UserID: "owner-b", Name: "Session App", Status: "active", EncryptionMode: "plain"}).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-session-token", AppID: "app-session-token", Username: "session_user", Status: models.UserStatusActive, BalanceTime: 60}).Error)
 	require.NoError(t, db.Create(&models.Session{
@@ -78,6 +78,7 @@ func TestSessionAuthRejectsTokenFromDifferentClientApp(t *testing.T) {
 	req.Header.Set("X-App-ID", "app-client-auth")
 	req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	req.Header.Set("X-Nonce", "nonce-cross-app")
+	req.Header.Set("X-Sign", computeTestRequestSign("/client/protected", "", req.Header.Get("X-Timestamp"), req.Header.Get("X-Nonce"), plainTestSignKey))
 	req.Header.Set("X-Session-Token", "token-cross-app")
 	rec := httptest.NewRecorder()
 

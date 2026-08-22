@@ -878,9 +878,27 @@ func TestInstallGuard(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	// 未安装时应该允许访问安装相关接口，但这个测试接口应该被放行
-	// InstallGuard 的逻辑是：如果已安装，阻止访问安装接口；如果未安装，允许访问
-	assert.Equal(t, http.StatusOK, w.Code)
+	// 未安装时只有安装向导白名单可访问，普通已注册路由必须被阻断。
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Contains(t, w.Body.String(), "install_required")
+}
+
+func TestValidateEmailRejectsSMTPDelimiters(t *testing.T) {
+	for _, email := range []string{
+		"user@example.com",
+		"user+tag@example.com",
+	} {
+		require.NoError(t, validateEmail(email), email)
+	}
+	for _, email := range []string{
+		"user,other@example.com",
+		"user;other@example.com",
+		"user<other>@example.com",
+		"user@example",
+		"Display Name <user@example.com>",
+	} {
+		require.Error(t, validateEmail(email), email)
+	}
 }
 
 func requireRefreshTokenCookie(t *testing.T, response *http.Response) string {

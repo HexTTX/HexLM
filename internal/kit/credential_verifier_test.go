@@ -20,13 +20,26 @@ func TestEncodedCredentialVerifierRejectsMalformedValues(t *testing.T) {
 	for _, encoded := range []string{
 		"",
 		"RESET:token-123",
-		"RESET:v2:0123456789abcdef0123456789abcdef:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"RESET:v1:not-hex-0123456789abcdef012345:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"RESET:v1:0123456789abcdef0123456789abcdef:too-short",
+		"RESET:v3:0123456789abcdef0123456789abcdef:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	} {
 		require.False(t, IsEncodedCredentialVerifier(encoded, "RESET"), encoded)
 		require.False(t, VerifyEncodedCredential(encoded, "RESET", "token-123"), encoded)
 	}
+
+	// A well-formed v2 verifier is structurally valid even when it does not
+	// match this credential.
+	v2 := "RESET:v2:0123456789abcdef0123456789abcdef:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	require.True(t, IsEncodedCredentialVerifier(v2, "RESET"))
+	require.False(t, VerifyEncodedCredential(v2, "RESET", "token-123"))
+}
+
+func TestEncodedCredentialVerifierAcceptsLegacyV1(t *testing.T) {
+	salt := "0123456789abcdef0123456789abcdef"
+	encoded := "RESET:v1:" + salt + ":" + legacyCredentialVerifier("token-123", salt)
+	require.True(t, IsEncodedCredentialVerifier(encoded, "RESET"))
+	require.True(t, VerifyEncodedCredential(encoded, "RESET", "token-123"))
 }
 
 func TestEncodeCredentialVerifierRejectsKindsContainingSeparator(t *testing.T) {

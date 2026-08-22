@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -67,7 +68,14 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 	}
 
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.Card{}).Error; err != nil {
+		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, card.AppID)
+		if err != nil {
+			return err
+		}
+		if isAgentPortalCardImmutable(lockedCard.Status) {
+			return ErrAgentPortalCardImmutable
+		}
+		if err := tx.Where(agentPortalCardIDCondition+" AND app_id = ?", cardID, card.AppID).Delete(&models.Card{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {

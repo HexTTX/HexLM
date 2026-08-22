@@ -84,8 +84,12 @@ func signedPlainClientRequest(appID string, nonce string, timestamp int64) *http
 	req.Header.Set("X-App-ID", appID)
 	req.Header.Set("X-Timestamp", strconv.FormatInt(timestamp, 10))
 	req.Header.Set("X-Nonce", nonce)
+	timestampValue := strconv.FormatInt(timestamp, 10)
+	req.Header.Set("X-Sign", computeTestRequestSign("/client", "", timestampValue, nonce, plainTestSignKey))
 	return req
 }
+
+const plainTestSignKey = "plain-test-sign-key"
 
 func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 	db := setupClientAuthMiddlewareTest(t)
@@ -95,6 +99,7 @@ func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 		Name:           "Active App",
 		Status:         "active",
 		EncryptionMode: "plain",
+		SignKey:        plainTestSignKey,
 	}).Error)
 
 	req := signedPlainClientRequest("app-active", "nonce-1", time.Now().Unix())
@@ -108,6 +113,26 @@ func TestClientAuthAllowsActivePlainApp(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "app-active", body["app_id"])
 	require.Equal(t, "app-active", body["app_db_id"])
+}
+
+func TestClientAuthRejectsInvalidPlainSignature(t *testing.T) {
+	db := setupClientAuthMiddlewareTest(t)
+	require.NoError(t, db.Create(&models.App{
+		AppID:          "app-plain-signature",
+		UserID:         "owner-1",
+		Name:           "Plain Signature",
+		Status:         "active",
+		EncryptionMode: "plain",
+		SignKey:        plainTestSignKey,
+	}).Error)
+
+	req := signedPlainClientRequest("app-plain-signature", "nonce-invalid-signature", time.Now().Unix())
+	req.Header.Set("X-Sign", "invalid")
+	rec := httptest.NewRecorder()
+	clientAuthTestRouter().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Contains(t, rec.Body.String(), "签名验证失败")
 }
 
 func TestClientAuthHeartbeatRecordsTimestampFailure(t *testing.T) {
@@ -496,6 +521,7 @@ func TestClientAuthRejectsExpiredTimestamp(t *testing.T) {
 		Name:           "Active App",
 		Status:         "active",
 		EncryptionMode: "plain",
+		SignKey:        plainTestSignKey,
 	}).Error)
 
 	req := signedPlainClientRequest("app-active", "nonce-1", time.Now().Add(-(TimestampWindow+1)*time.Second).Unix())
@@ -515,6 +541,7 @@ func TestClientAuthRejectsReusedNonce(t *testing.T) {
 		Name:           "Active App",
 		Status:         "active",
 		EncryptionMode: "plain",
+		SignKey:        plainTestSignKey,
 	}).Error)
 
 	router := clientAuthTestRouter()

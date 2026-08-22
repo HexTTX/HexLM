@@ -60,15 +60,15 @@ func generateResetCodeHandler(_ context.Context, invocation ToolInvocation, requ
 	}
 	code := hex.EncodeToString(codeBytes)
 	expiresAt := time.Now().Add(24 * time.Hour)
+	payload, err := json.Marshal(map[string]any{"reset_code": code, "expires_at": expiresAt})
+	if err != nil {
+		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
+	}
 	if err := mcpAgentPortalUserService().SetManualResetCode(agent.AgentID, arguments.UserID, code, expiresAt); err != nil {
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			return toolErrorResult(ErrToolUserNotFound), nil
 		}
 		kit.Logger.Error("MCP 生成代理授权用户重置码失败", zap.String("agent_id", agent.AgentID), zap.String("user_id", arguments.UserID), zap.Error(err))
-		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
-	}
-	payload, err := json.Marshal(map[string]any{"reset_code": code, "expires_at": expiresAt})
-	if err != nil {
 		return toolErrorResult(ErrToolGenerateResetCodeUnavailable), nil
 	}
 	return &mcpgo.CallToolResult{Content: []mcpgo.Content{&mcpgo.TextContent{Text: string(payload)}}}, nil
