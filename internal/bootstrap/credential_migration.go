@@ -136,7 +136,6 @@ func migrateLegacyVerificationCodes(now time.Time) {
 		}
 
 		for _, record := range records {
-			lastID = record.ID
 			updates := map[string]any{"code": "", "code_salt": "", "code_version": kit.CredentialVerifierVersion}
 			if !record.Used && record.ExpiresAt.After(now) {
 				salt, verifier, err := kit.NewCredentialVerifier(record.Code)
@@ -149,7 +148,9 @@ func migrateLegacyVerificationCodes(now time.Time) {
 			}
 			if err := core.DB.Unscoped().Model(&models.VerificationCode{}).Where("id = ?", record.ID).Updates(updates).Error; err != nil {
 				kit.Logger.Warn("update migrated verification code failed", zap.Uint("verification_code_id", record.ID), zap.Error(err))
+				return
 			}
+			lastID = record.ID
 		}
 	}
 }
@@ -172,8 +173,8 @@ func migrateLegacyPendingCredentials(now time.Time) {
 		}
 
 		for _, user := range users {
-			lastUserID = user.UserID
 			if kit.IsEncodedCredentialVerifier(user.PendingVerifyCode, "MANUAL") || kit.IsEncodedCredentialVerifier(user.PendingVerifyCode, "RESET") {
+				lastUserID = user.UserID
 				continue
 			}
 
@@ -190,7 +191,9 @@ func migrateLegacyPendingCredentials(now time.Time) {
 			}
 			if err := core.DB.Unscoped().Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).Updates(updates).Error; err != nil {
 				kit.Logger.Warn("update migrated pending credential failed", zap.String("user_id", user.UserID), zap.Error(err))
+				return
 			}
+			lastUserID = user.UserID
 		}
 	}
 }
@@ -208,14 +211,16 @@ func migrateLegacyAuthQueryLogs() {
 			return
 		}
 		for _, log := range logs {
-			lastLogID = log.LogID
 			target := kit.MaskCardCredential(log.Target)
 			if target == log.Target {
+				lastLogID = log.LogID
 				continue
 			}
 			if err := core.DB.Model(&models.AuthQueryLog{}).Where("log_id = ?", log.LogID).Update("target", target).Error; err != nil {
 				kit.Logger.Warn("redact auth query log failed", zap.String("log_id", log.LogID), zap.Error(err))
+				return
 			}
+			lastLogID = log.LogID
 		}
 	}
 }
@@ -233,14 +238,16 @@ func migrateLegacyRechargeLogs() {
 			return
 		}
 		for _, log := range logs {
-			lastLogID = log.LogID
 			cardCode := kit.MaskCardCredential(log.CardCode)
 			if cardCode == log.CardCode {
+				lastLogID = log.LogID
 				continue
 			}
 			if err := core.DB.Model(&models.RechargeLog{}).Where("log_id = ?", log.LogID).Update("card_code", cardCode).Error; err != nil {
 				kit.Logger.Warn("redact recharge log failed", zap.String("log_id", log.LogID), zap.Error(err))
+				return
 			}
+			lastLogID = log.LogID
 		}
 	}
 }
@@ -258,11 +265,11 @@ func migrateLegacyTransferLogs() {
 			return
 		}
 		for _, log := range logs {
-			lastLogID = log.LogID
 			source := kit.MaskCardCredential(log.Source)
 			target := kit.MaskCardCredential(log.Target)
 			cardCode := kit.MaskCardCredential(log.CardCode)
 			if source == log.Source && target == log.Target && cardCode == log.CardCode {
+				lastLogID = log.LogID
 				continue
 			}
 			updates := map[string]any{
@@ -272,7 +279,9 @@ func migrateLegacyTransferLogs() {
 			}
 			if err := core.DB.Model(&models.TransferLog{}).Where("log_id = ?", log.LogID).Updates(updates).Error; err != nil {
 				kit.Logger.Warn("redact transfer log failed", zap.String("log_id", log.LogID), zap.Error(err))
+				return
 			}
+			lastLogID = log.LogID
 		}
 	}
 }

@@ -179,6 +179,40 @@ func TestMigrateSensitiveCredentialStorageConvertsOrClearsLegacyValuesIdempotent
 	require.Equal(t, migratedAuthLog.Target, repeatedAuthLog.Target)
 }
 
+func TestLegacyCredentialMigrationRetriesRowAfterWriteFailure(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	prevDB := core.DB
+	defer func() { core.DB = prevDB }()
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.VerificationCode{}))
+	core.DB = db
+
+	record := models.VerificationCode{
+		AppID:     "app-retry",
+		Code:      "123456",
+		Type:      "login",
+		Target:    "target",
+		ExpiresAt: time.Now().Add(time.Hour),
+	}
+	require.NoError(t, db.Create(&record).Error)
+	require.NoError(t, db.Exec(`CREATE TRIGGER fail_credential_migration BEFORE UPDATE ON verification_codes
+        BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END`).Error)
+
+	migrateLegacyVerificationCodes(time.Now())
+	var failed models.VerificationCode
+	require.NoError(t, db.Where("id = ?", record.ID).First(&failed).Error)
+	require.Equal(t, "123456", failed.Code, "failed row must remain eligible for retry")
+
+	require.NoError(t, db.Exec("DROP TRIGGER fail_credential_migration").Error)
+	migrateLegacyVerificationCodes(time.Now())
+	var migrated models.VerificationCode
+	require.NoError(t, db.Where("id = ?", record.ID).First(&migrated).Error)
+	require.NotEqual(t, "123456", migrated.Code)
+	require.True(t, kit.VerifyCredentialVerifier("123456", migrated.CodeSalt, migrated.Code))
+}
+
 func TestMigrateSensitiveCredentialStorageEncryptsLegacySystemCredentialsIdempotently(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	prevDB := core.DB
