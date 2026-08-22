@@ -126,7 +126,7 @@ func ensureClientStorageQuota(tx *gorm.DB, input ClientStorageSetInput, valueSiz
 	return nil
 }
 
-func upsertClientStorage(tx *gorm.DB, input ClientStorageSetInput, valueSize int64) (models.UserStorage, error) {
+func upsertClientStorage(tx *gorm.DB, input ClientStorageSetInput, valueSize int64, updatedAt time.Time) (models.UserStorage, error) {
 	var storage models.UserStorage
 	err := clientStorageKeyScopeQuery(tx, input.AppID, input.LicenseUserID, input.Key).First(&storage).Error
 	switch {
@@ -137,6 +137,7 @@ func upsertClientStorage(tx *gorm.DB, input ClientStorageSetInput, valueSize int
 			Key:           input.Key,
 			Value:         input.Value,
 			Size:          valueSize,
+			UpdatedAt:     updatedAt,
 		}
 		if err := tx.Create(&storage).Error; err != nil {
 			return models.UserStorage{}, err
@@ -144,11 +145,16 @@ func upsertClientStorage(tx *gorm.DB, input ClientStorageSetInput, valueSize int
 	case err != nil:
 		return models.UserStorage{}, err
 	default:
-		storage.Value = input.Value
-		storage.Size = valueSize
-		if err := tx.Save(&storage).Error; err != nil {
+		if err := tx.Model(&storage).UpdateColumns(map[string]interface{}{
+			"value":      input.Value,
+			"size":       valueSize,
+			"updated_at": updatedAt,
+		}).Error; err != nil {
 			return models.UserStorage{}, err
 		}
+		storage.Value = input.Value
+		storage.Size = valueSize
+		storage.UpdatedAt = updatedAt
 	}
 	return storage, nil
 }
@@ -165,7 +171,7 @@ func (s *ClientStorageService) Set(input ClientStorageSetInput) (*ClientStorageS
 		if err := ensureClientStorageQuota(tx, input, valueSize); err != nil {
 			return err
 		}
-		storage, err := upsertClientStorage(tx, input, valueSize)
+		storage, err := upsertClientStorage(tx, input, valueSize, updatedAt)
 		if err != nil {
 			return err
 		}

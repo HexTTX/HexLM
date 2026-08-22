@@ -65,6 +65,7 @@ func TestClientStorageServiceSetCreatesAndUpdatesValue(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "second-value", got.Value)
 	require.Equal(t, int64(len("second-value")), got.Size)
+	require.Equal(t, now.Add(time.Minute), got.UpdatedAt)
 }
 
 func TestClientStorageServiceSetRejectsValueTooLarge(t *testing.T) {
