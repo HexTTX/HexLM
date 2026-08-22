@@ -139,6 +139,9 @@ func (s *ShopNotificationDeliveryService) Ensure(ctx context.Context, input Shop
 	if s == nil || s.db == nil || strings.TrimSpace(input.AppID) == "" || strings.TrimSpace(input.OrderID) == "" || strings.TrimSpace(input.EventType) == "" || strings.TrimSpace(input.GenerationID) == "" {
 		return nil, ErrShopNotificationClaimLost
 	}
+	if !IsShopOrderMailNotificationEvent(input.EventType) {
+		return nil, ErrShopNotificationStateInvalid
+	}
 	var delivery models.ShopNotificationDelivery
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", input.OrderID, input.EventType, input.GenerationID).First(&delivery)
@@ -157,7 +160,22 @@ func (s *ShopNotificationDeliveryService) Ensure(ctx context.Context, input Shop
 			TemplateID: input.TemplateID, RecipientPreview: input.RecipientPreview,
 			Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: input.LifecycleFence,
 		}
-		return tx.Create(&delivery).Error
+		result = tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "order_id"}, {Name: "event_type"}, {Name: "generation_id"}},
+			DoNothing: true,
+		}).Create(&delivery)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			if err := tx.Where("order_id = ? AND event_type = ? AND generation_id = ?", input.OrderID, input.EventType, input.GenerationID).First(&delivery).Error; err != nil {
+				return err
+			}
+			if delivery.AppID != input.AppID {
+				return ErrShopNotificationClaimLost
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -184,6 +202,9 @@ func (s *ShopNotificationDeliveryService) claimNext(ctx context.Context, now tim
 	}
 	if ttl <= 0 {
 		ttl = ShopNotificationClaimTTL
+	}
+	if eventType != "" && !IsShopOrderMailNotificationEvent(eventType) {
+		return nil, ErrShopNotificationStateInvalid
 	}
 	token, err := newShopClaimToken()
 	if err != nil {
@@ -325,7 +346,7 @@ func (s *ShopNotificationDeliveryService) MarkFailed(ctx context.Context, delive
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.ShopNotificationDelivery{}).
-			Where("delivery_id = ? AND status = ? AND claim_token = ?", deliveryID, models.ShopNotificationDeliveryStatusSending, claimToken).Updates(updates)
+			Where("delivery_id = ? AND status = ? AND claim_token = ? AND claim_expires_at > ?", deliveryID, models.ShopNotificationDeliveryStatusSending, claimToken, now).Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -361,21 +382,36 @@ func (s *ShopNotificationDeliveryService) RecoverExpiredClaims(ctx context.Conte
 	}
 	var recovered int64
 	for _, delivery := range deliveries {
+		manualReviewRecovered := false
 		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			updates := map[string]interface{}{"status": models.ShopNotificationDeliveryStatusFailed, "next_attempt_at": now, "claim_token": "", "claim_expires_at": nil, "error_message": "sending lease expired", "updated_at": now}
+			manualReview := delivery.AttemptCount >= ShopNotificationMaxAttempts
+			if manualReview {
+				updates["status"] = models.ShopNotificationDeliveryStatusManualReview
+				updates["next_attempt_at"] = nil
+			}
 			result := tx.Model(&models.ShopNotificationDelivery{}).
 				Where("delivery_id = ? AND status = ? AND claim_expires_at <= ?", delivery.DeliveryID, models.ShopNotificationDeliveryStatusSending, now).
-				Updates(map[string]interface{}{"status": models.ShopNotificationDeliveryStatusFailed, "next_attempt_at": now, "claim_token": "", "claim_expires_at": nil, "error_message": "sending lease expired", "updated_at": now})
+				Updates(updates)
 			if result.Error != nil {
 				return result.Error
 			}
 			if result.RowsAffected == 1 {
 				recovered++
-				return releaseShopAppLifecycle(tx, delivery.AppID, delivery.ClaimToken)
+				manualReviewRecovered = manualReview
+				if err := releaseShopAppLifecycle(tx, delivery.AppID, delivery.ClaimToken); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
 		if err != nil {
 			return recovered, err
+		}
+		if manualReviewRecovered {
+			if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopNotificationFailed, &models.Order{AppID: delivery.AppID, OrderID: delivery.OrderID}, delivery.EventType); err != nil {
+				return recovered, err
+			}
 		}
 	}
 	return recovered, nil
