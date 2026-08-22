@@ -31,7 +31,7 @@ func NewSystemChangelogService(db ...*gorm.DB) *SystemChangelogService {
 // LoadLegacyDBItems 从旧 changelogs 表读取最多 100 条更新日志，并解析 changes JSON。
 func (s *SystemChangelogService) LoadLegacyDBItems() ([]SystemChangelogItem, error) {
 	var changelogs []models.Changelog
-	if err := s.db.Order("created_at DESC").Limit(100).Find(&changelogs).Error; err != nil {
+	if err := s.db.Order("created_at DESC, changelog_id DESC").Limit(100).Find(&changelogs).Error; err != nil {
 		return nil, err
 	}
 
@@ -40,7 +40,7 @@ func (s *SystemChangelogService) LoadLegacyDBItems() ([]SystemChangelogItem, err
 		var changes []models.ChangeItem
 		if log.Changes != "" {
 			if err := json.Unmarshal([]byte(log.Changes), &changes); err != nil {
-				return nil, err
+				continue
 			}
 		}
 

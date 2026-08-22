@@ -77,6 +77,22 @@ func TestSystemChangelogServiceLoadLegacyDBItemsRejectsInvalidChangesJSON(t *tes
 		Changes:     `{"invalid"`,
 	}).Error)
 
-	_, err := service.LoadLegacyDBItems()
-	require.Error(t, err)
+	items, err := service.LoadLegacyDBItems()
+	require.NoError(t, err)
+	require.Empty(t, items)
+}
+
+func TestSystemChangelogServiceLoadLegacyDBItemsSkipsMalformedRowsAndOrdersTies(t *testing.T) {
+	db := setupSystemChangelogServiceTestDB(t)
+	service := NewSystemChangelogService(db)
+	createdAt := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create([]models.Changelog{
+		{ChangelogID: "changelog-a", Version: "1.0.1", Date: "2026-05-14", Changes: `[{"type":"fix","desc":"a"}]`, CreatedAt: createdAt},
+		{ChangelogID: "changelog-b", Version: "1.0.2", Date: "2026-05-14", Changes: `{"invalid"`, CreatedAt: createdAt},
+		{ChangelogID: "changelog-c", Version: "1.0.3", Date: "2026-05-14", Changes: `[{"type":"feature","desc":"c"}]`, CreatedAt: createdAt},
+	}).Error)
+
+	items, err := service.LoadLegacyDBItems()
+	require.NoError(t, err)
+	require.Equal(t, []string{"changelog-c", "changelog-a"}, []string{items[0].ID, items[1].ID})
 }
