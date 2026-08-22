@@ -348,10 +348,22 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
 		}
-		if err := tx.Model(&models.CloudConfig{}).Where(cloudIDPredicate, item.ID).Update("client_visible_key", nil).Error; err != nil {
-			return err
+		owner := "id = ? AND app_id = ? AND user_id = ?"
+		result := tx.Model(&models.CloudConfig{}).Where(owner, item.ID, item.AppID, item.UserID).Update("client_visible_key", nil)
+		if result.Error != nil {
+			return result.Error
 		}
-		return tx.Delete(item).Error
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		result = tx.Where(owner, item.ID, item.AppID, item.UserID).Delete(&models.CloudConfig{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -698,7 +710,14 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 
 // DeleteCloudFunction 删除云函数。
 func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction) error {
-	return s.db.Delete(item).Error
+	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudFunction{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // RecordCloudFunctionRun 更新云函数运行统计。
@@ -819,7 +838,14 @@ func (s *CloudManagementService) CancelCloudPush(item *models.CloudPush) error {
 
 // DeleteCloudPush 删除云推送。
 func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
-	return s.db.Delete(item).Error
+	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudPush{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // RetryCloudPush 将失败或取消的云推送重置为待发送。
@@ -882,7 +908,14 @@ func (s *CloudManagementService) GetCloudStorageFileForUser(id, userID string) (
 
 // DeleteCloudStorageFile 删除云存储文件记录。
 func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorage) error {
-	return s.db.Delete(item).Error
+	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudStorage{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // UpdateCloudStorageFile 更新云存储文件并重新读取。

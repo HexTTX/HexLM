@@ -672,6 +672,35 @@ func TestCloudManagementServiceCloudStorageListStatsDeleteUpdatePathCreateAndLis
 	require.Error(t, err)
 }
 
+func TestCloudManagementServiceDeleteMutationsScopeOwnership(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	config := &models.CloudConfig{ID: "cfg-owner-boundary", UserID: "owner-1", AppID: "app-1", Key: "owner-boundary", Value: "value", Status: models.CloudConfigStatusActive, Version: 1}
+	function := &models.CloudFunction{ID: "fn-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Status: models.CloudFunctionStatusActive}
+	push := &models.CloudPush{ID: "push-owner-boundary", UserID: "owner-1", AppID: "app-1", Title: "owner-boundary", TargetType: "all", Status: models.CloudPushStatusPending}
+	storage := &models.CloudStorage{ID: "storage-owner-boundary", UserID: "owner-1", AppID: "app-1", Name: "owner-boundary", Path: "apps/app-1/owner-boundary.txt"}
+	require.NoError(t, db.Create(config).Error)
+	require.NoError(t, db.Create(function).Error)
+	require.NoError(t, db.Create(push).Error)
+	require.NoError(t, db.Create(storage).Error)
+
+	require.ErrorIs(t, service.DeleteCloudConfig(&models.CloudConfig{ID: config.ID, UserID: "owner-2", AppID: config.AppID, Key: config.Key}), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, service.DeleteCloudFunction(&models.CloudFunction{ID: function.ID, UserID: "owner-2", AppID: function.AppID}), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, service.DeleteCloudPush(&models.CloudPush{ID: push.ID, UserID: "owner-2", AppID: push.AppID}), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, service.DeleteCloudStorageFile(&models.CloudStorage{ID: storage.ID, UserID: "owner-2", AppID: storage.AppID}), gorm.ErrRecordNotFound)
+
+	var count int64
+	require.NoError(t, db.Model(&models.CloudConfig{}).Where("id = ?", config.ID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+	require.NoError(t, db.Model(&models.CloudFunction{}).Where("id = ?", function.ID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+	require.NoError(t, db.Model(&models.CloudPush{}).Where("id = ?", push.ID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+	require.NoError(t, db.Model(&models.CloudStorage{}).Where("id = ?", storage.ID).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
 func TestCloudManagementServiceEnsureCloudStorageFileConvergesConcurrentIndexes(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
