@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,13 +19,20 @@ import (
 type fakeShopNotificationSchedulerService struct {
 	recoveryErr error
 	deliveryErr map[string]error
+	started     chan struct{}
+	startedOnce sync.Once
 }
 
-func (f *fakeShopNotificationSchedulerService) RecoverExpiredClaims(context.Context, time.Time, int) (int64, error) {
+func (f *fakeShopNotificationSchedulerService) RecoverExpiredClaims(_ context.Context, _ time.Time, _ int) (int64, error) {
 	return 0, f.recoveryErr
 }
 
-func (f *fakeShopNotificationSchedulerService) ProcessNextByEvent(_ context.Context, _ time.Time, eventType string, _ ShopNotificationSender) (bool, error) {
+func (f *fakeShopNotificationSchedulerService) ProcessNextByEvent(ctx context.Context, _ time.Time, eventType string, _ ShopNotificationSender) (bool, error) {
+	if f.started != nil {
+		f.startedOnce.Do(func() { close(f.started) })
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
 	if err := f.deliveryErr[eventType]; err != nil {
 		return false, err
 	}
@@ -82,4 +90,19 @@ func TestShopNotificationSchedulerLogsRecoveryAndDeliveryErrors(t *testing.T) {
 	require.Len(t, deliveryLog, 1)
 	require.Equal(t, ShopRecoveryNotificationEvent, deliveryLog[0].ContextMap()["event_type"])
 	require.Equal(t, deliveryErr.Error(), deliveryLog[0].ContextMap()["error"])
+}
+
+func TestShopNotificationSchedulerStopCancelsWorkContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	service := &fakeShopNotificationSchedulerService{deliveryErr: map[string]error{}, started: make(chan struct{})}
+	scheduler := &shopNotificationScheduler{ctx: ctx, cancel: cancel, service: service, stopChan: make(chan struct{}), sender: func(context.Context, *models.ShopNotificationDelivery) error { return nil }}
+	go scheduler.processDue()
+	// The production scheduler passes its lifecycle context to every delivery call.
+	<-service.started
+	scheduler.stop()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("work context was not cancelled")
+	}
 }

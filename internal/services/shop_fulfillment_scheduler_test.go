@@ -16,9 +16,11 @@ import (
 
 type fakeShopFulfillmentSchedulerService struct {
 	recoveryErr error
+	ctx         context.Context
 }
 
-func (f *fakeShopFulfillmentSchedulerService) RecoverExpiredClaims(context.Context, time.Time, int) (int64, error) {
+func (f *fakeShopFulfillmentSchedulerService) RecoverExpiredClaims(ctx context.Context, _ time.Time, _ int) (int64, error) {
+	f.ctx = ctx
 	return 0, f.recoveryErr
 }
 
@@ -70,4 +72,24 @@ func TestShopFulfillmentSchedulerLogsProcessingError(t *testing.T) {
 	entries := logs.FilterMessage("shop fulfillment processing failed").All()
 	require.Len(t, entries, 1)
 	require.Equal(t, processingErr.Error(), entries[0].ContextMap()["error"])
+}
+
+func TestShopFulfillmentSchedulerStopCancelsWorkContext(t *testing.T) {
+	service := &fakeShopFulfillmentSchedulerService{}
+	started := make(chan struct{})
+	process := func(ctx context.Context, _ time.Time, _ int) (int, error) {
+		close(started)
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	scheduler := &shopFulfillmentScheduler{service: service, process: process, ctx: ctx, cancel: cancel, stopChan: make(chan struct{})}
+	go scheduler.processDueAt(time.Now().UTC())
+	<-started
+	scheduler.stop()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("work context was not cancelled")
+	}
 }

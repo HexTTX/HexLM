@@ -415,17 +415,30 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 	if guardErr := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); guardErr != nil {
 		return guardErr
 	}
-	refund.Status = models.RefundStatusFailed
-	refund.RefundOrderKey = nil
-	refund.LastError = err.Error()
+	if refund.UpdatedAt.IsZero() {
+		return fmt.Errorf("refund claim timestamp is required")
+	}
+	message := err.Error()
+	updates := map[string]interface{}{
+		"status":           models.RefundStatusFailed,
+		"refund_order_key": nil,
+		"last_error":       message,
+		"updated_at":       time.Now().UTC(),
+		"claim_token":      "",
+		"claimed_at":       nil,
+		"claim_expires_at": nil,
+	}
+	var nextRetryAt *time.Time
 
-	// 计算下次重试时间（指数退避）
-	if refund.CanRetry() {
-		nextRetry := time.Now().Add(RefundRetryInterval * time.Duration(1<<refund.RetryCount))
-		refund.NextRetryAt = &nextRetry
+	// 计算下次重试时间（指数退避）。处理中的 claim 失败后会转为 failed，
+	// 因此这里按计数判断，而不是调用依赖当前 status 的 CanRetry。
+	if refund.RetryCount < refund.MaxRetry {
+		nextRetry := time.Now().UTC().Add(RefundRetryInterval * time.Duration(1<<refund.RetryCount))
+		nextRetryAt = &nextRetry
+		updates["next_retry_at"] = nextRetry
 	} else {
 		// 已达最大重试次数，不再重试 —— 这是资金类静默故障，必须告警运维
-		refund.NextRetryAt = nil
+		updates["next_retry_at"] = nil
 		kit.SugaredLogger.Warn("refund reached max retry count: %s", refund.RefundNo)
 		alert.SendEvent("refund.exhausted", alert.LevelCritical,
 			"refund_exhausted:"+refund.RefundNo,
@@ -438,7 +451,24 @@ func (s *RefundRetryService) handleRefundFailure(refund *models.Refund, err erro
 		)
 	}
 
-	return s.db.Save(refund).Error
+	result := s.db.Model(&models.Refund{}).
+		Where("refund_id = ? AND status = ? AND updated_at = ?", refund.RefundID, models.RefundStatusProcessing, refund.UpdatedAt).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("refund claim changed before failure settlement")
+	}
+	refund.Status = models.RefundStatusFailed
+	refund.RefundOrderKey = nil
+	refund.LastError = message
+	refund.NextRetryAt = nextRetryAt
+	refund.ClaimToken = ""
+	refund.ClaimedAt = nil
+	refund.ClaimExpiresAt = nil
+	refund.UpdatedAt = updates["updated_at"].(time.Time)
+	return nil
 }
 
 // handleRefundSuccess 处理退款成功
@@ -456,7 +486,7 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 	if guardErr := rejectManagedShopRefundByOrderID(s.db, refund.OrderID); guardErr != nil {
 		return guardErr
 	}
-	current, err := s.loadRefundForSuccess(refund.RefundID)
+	current, err := s.loadRefundForSuccess(refund.RefundID, refund.UpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -491,7 +521,7 @@ func (s *RefundRetryService) handleRefundSuccess(refund *models.Refund, resp *pa
 	return nil
 }
 
-func (s *RefundRetryService) loadRefundForSuccess(refundID string) (*models.Refund, error) {
+func (s *RefundRetryService) loadRefundForSuccess(refundID string, expectedUpdatedAt time.Time) (*models.Refund, error) {
 	var current models.Refund
 	if err := s.db.Where(refundIDPredicate, refundID).First(&current).Error; err != nil {
 		return nil, err
@@ -501,6 +531,9 @@ func (s *RefundRetryService) loadRefundForSuccess(refundID string) (*models.Refu
 	}
 	if current.Status != models.RefundStatusProcessing {
 		return nil, fmt.Errorf("refund is not processing: %s", current.Status)
+	}
+	if expectedUpdatedAt.IsZero() || !current.UpdatedAt.Equal(expectedUpdatedAt) {
+		return nil, fmt.Errorf("refund claim changed before success settlement")
 	}
 	return &current, nil
 }
@@ -516,7 +549,7 @@ func (s *RefundRetryService) completeRefundSuccess(refund *models.Refund, update
 		if beforeStatus != models.OrderStatusRefunding {
 			return fmt.Errorf("order is not refunding: %s", beforeStatus)
 		}
-		if err := markRefundSuccess(tx, refund.RefundID, updates); err != nil {
+		if err := markRefundSuccess(tx, refund, updates, now); err != nil {
 			return err
 		}
 		if err := markOrderRefunded(tx, order.OrderID, now); err != nil {
@@ -543,9 +576,19 @@ func (s *RefundRetryService) completeRefundSuccess(refund *models.Refund, update
 	return &order, nil
 }
 
-func markRefundSuccess(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
-	result := tx.Model(&models.Refund{}).
-		Where("refund_id = ? AND status = ?", refundID, models.RefundStatusProcessing).
+func markRefundSuccess(tx *gorm.DB, refund *models.Refund, updates map[string]interface{}, now time.Time) error {
+	if refund == nil || refund.UpdatedAt.IsZero() {
+		return fmt.Errorf("refund claim timestamp is required")
+	}
+	query := tx.Model(&models.Refund{}).
+		Where("refund_id = ? AND status = ? AND updated_at = ?", refund.RefundID, models.RefundStatusProcessing, refund.UpdatedAt)
+	if refund.ClaimToken != "" {
+		query = query.Where("claim_token = ? AND claim_expires_at > ?", refund.ClaimToken, now)
+		updates["claim_token"] = ""
+		updates["claimed_at"] = nil
+		updates["claim_expires_at"] = nil
+	}
+	result := query.
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error

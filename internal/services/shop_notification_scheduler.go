@@ -17,6 +17,8 @@ const shopNotificationSchedulerName = "shop_notification_delivery"
 type shopNotificationScheduler struct {
 	service  shopNotificationSchedulerService
 	sender   ShopNotificationSender
+	ctx      context.Context
+	cancel   context.CancelFunc
 	ticker   *time.Ticker
 	stopChan chan struct{}
 	stopOnce sync.Once
@@ -29,9 +31,12 @@ type shopNotificationSchedulerService interface {
 }
 
 func StartShopNotificationDeliveryScheduler() {
+	ctx, cancel := context.WithCancel(context.Background())
 	scheduler := &shopNotificationScheduler{
 		service:  NewProvider(nil).ShopNotificationDelivery(),
 		sender:   NewShopRecoveryMailer().Send,
+		ctx:      ctx,
+		cancel:   cancel,
 		stopChan: make(chan struct{}),
 	}
 	startShopNotificationScheduler(serviceSchedulerWaits, scheduler, ShopNotificationCheckInterval)
@@ -58,7 +63,21 @@ func WaitShopNotificationDeliveryScheduler(ctx context.Context) error {
 	return serviceSchedulerWaits.wait(shopNotificationSchedulerName, ctx)
 }
 
-func (s *shopNotificationScheduler) stop() { s.stopOnce.Do(func() { close(s.stopChan) }) }
+func (s *shopNotificationScheduler) stop() {
+	s.stopOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		close(s.stopChan)
+	})
+}
+
+func (s *shopNotificationScheduler) context() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
 
 func (s *shopNotificationScheduler) run() {
 	registry := s.registry
@@ -90,7 +109,8 @@ func (s *shopNotificationScheduler) run() {
 }
 
 func (s *shopNotificationScheduler) processDue() {
-	if _, err := s.service.RecoverExpiredClaims(context.Background(), time.Now().UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
+	ctx := s.context()
+	if _, err := s.service.RecoverExpiredClaims(ctx, time.Now().UTC(), ShopNotificationBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop notification lease recovery failed", zap.Error(err))
 	}
 	events := []string{
@@ -101,7 +121,7 @@ func (s *shopNotificationScheduler) processDue() {
 	}
 	for _, eventType := range events {
 		for range ShopNotificationBatchSize {
-			processed, err := s.service.ProcessNextByEvent(context.Background(), time.Now().UTC(), eventType, s.sender)
+			processed, err := s.service.ProcessNextByEvent(ctx, time.Now().UTC(), eventType, s.sender)
 			if err != nil {
 				if kit.Logger != nil {
 					kit.Logger.Error("shop notification delivery failed", zap.String("event_type", eventType), zap.Error(err))

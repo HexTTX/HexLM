@@ -563,6 +563,33 @@ func TestRefundRetryServiceHandleRefundFailureMaxRetry(t *testing.T) {
 	require.Nil(t, stored.NextRetryAt)
 }
 
+func TestRefundRetryServiceHandleRefundFailureRejectsStaleClaim(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	refund := models.Refund{
+		RefundID:   "refund-stale-failure",
+		OrderID:    "order-stale-failure",
+		OrderNo:    "ORD-STALE-FAILURE",
+		AppID:      "app-refund",
+		RefundNo:   "REF-STALE-FAILURE",
+		Status:     models.RefundStatusProcessing,
+		RetryCount: 1,
+		MaxRetry:   3,
+	}
+	require.NoError(t, db.Create(&refund).Error)
+	claimUpdatedAt := refund.UpdatedAt
+	newUpdatedAt := claimUpdatedAt.Add(time.Second)
+	require.NoError(t, db.Model(&models.Refund{}).Where("refund_id = ?", refund.RefundID).
+		Updates(map[string]interface{}{"updated_at": newUpdatedAt, "last_error": "new worker"}).Error)
+
+	err := service.handleRefundFailure(&refund, errors.New("stale worker"))
+	require.EqualError(t, err, "refund claim changed before failure settlement")
+	var stored models.Refund
+	require.NoError(t, db.Where("refund_id = ?", refund.RefundID).First(&stored).Error)
+	require.Equal(t, models.RefundStatusProcessing, stored.Status)
+	require.Equal(t, "new worker", stored.LastError)
+}
+
 // TestRefundExhaustedTriggersAlert 验证退款耗尽时触发 critical 告警。
 // 这是 P2 告警闭环的关键接入点：用户钱没退回去，运维必须知道。
 func TestRefundExhaustedTriggersAlert(t *testing.T) {

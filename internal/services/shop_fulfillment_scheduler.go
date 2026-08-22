@@ -17,6 +17,8 @@ const shopFulfillmentSchedulerName = "shop_fulfillment"
 type shopFulfillmentScheduler struct {
 	service  shopFulfillmentSchedulerService
 	process  func(context.Context, time.Time, int) (int, error)
+	ctx      context.Context
+	cancel   context.CancelFunc
 	ticker   *time.Ticker
 	stopChan chan struct{}
 	stopOnce sync.Once
@@ -29,9 +31,12 @@ type shopFulfillmentSchedulerService interface {
 
 func StartShopFulfillmentScheduler() {
 	service := NewProvider(nil).ShopFulfillment()
+	ctx, cancel := context.WithCancel(context.Background())
 	scheduler := &shopFulfillmentScheduler{
 		service:  service,
 		process:  NewShopCardFulfillmentService(service.db).ProcessDueTasks,
+		ctx:      ctx,
+		cancel:   cancel,
 		ticker:   time.NewTicker(ShopFulfillmentCheckInterval),
 		stopChan: make(chan struct{}),
 	}
@@ -48,7 +53,21 @@ func WaitShopFulfillmentScheduler(ctx context.Context) error {
 	return serviceSchedulerWaits.wait(shopFulfillmentSchedulerName, ctx)
 }
 
-func (s *shopFulfillmentScheduler) stop() { s.stopOnce.Do(func() { close(s.stopChan) }) }
+func (s *shopFulfillmentScheduler) stop() {
+	s.stopOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		close(s.stopChan)
+	})
+}
+
+func (s *shopFulfillmentScheduler) context() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
 
 func (s *shopFulfillmentScheduler) run() {
 	registry := s.registry
@@ -92,13 +111,13 @@ func (s *shopFulfillmentScheduler) processDue() {
 }
 
 func (s *shopFulfillmentScheduler) processDueAt(now time.Time) {
-	if _, err := s.process(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
+	if _, err := s.process(s.context(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop fulfillment processing failed", zap.Error(err))
 	}
 }
 
 func (s *shopFulfillmentScheduler) recoverExpiredAt(now time.Time) {
-	if _, err := s.service.RecoverExpiredClaims(context.Background(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
+	if _, err := s.service.RecoverExpiredClaims(s.context(), now, ShopFulfillmentBatchSize); err != nil && kit.Logger != nil {
 		kit.Logger.Error("shop fulfillment lease recovery failed", zap.Error(err))
 	}
 }
