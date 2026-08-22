@@ -56,7 +56,9 @@ func (s *ShopCardFulfillmentService) ProcessDueTasks(ctx context.Context, now ti
 			break
 		}
 		if err := s.issueClaimed(ctx, task.FulfillmentID, task.ClaimToken, now); err != nil {
-			_ = NewShopFulfillmentService(s.db).Fail(ctx, task.FulfillmentID, task.ClaimToken, now, err)
+			if cleanupErr := NewShopFulfillmentService(s.db).Fail(ctx, task.FulfillmentID, task.ClaimToken, now, err); cleanupErr != nil {
+				return processed, errors.Join(err, fmt.Errorf("cleanup failed fulfillment claim: %w", cleanupErr))
+			}
 			processed++
 			continue
 		}
@@ -73,7 +75,7 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 	}
 	now := time.Now().UTC()
 	var order models.Order
-	if err := s.db.Where(shopFulfillmentOrderIDCondition, orderID).First(&order).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where(shopFulfillmentOrderIDCondition, orderID).First(&order).Error; err != nil {
 		return err
 	}
 	if !isManagedShopOrder(&order) {
@@ -86,7 +88,7 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		return ErrShopFulfillmentStateInvalid
 	}
 	var task models.OrderFulfillment
-	if err := s.db.Where(shopFulfillmentOrderIDCondition, orderID).First(&task).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where(shopFulfillmentOrderIDCondition, orderID).First(&task).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrShopCardFulfillmentNotFound
 		}
@@ -103,7 +105,9 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		return ErrShopFulfillmentClaimLost
 	}
 	if err := s.issueClaimedWithRemark(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, adminRemark); err != nil {
-		_ = NewShopFulfillmentService(s.db).Fail(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, err)
+		if cleanupErr := NewShopFulfillmentService(s.db).Fail(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, err); cleanupErr != nil {
+			return errors.Join(err, fmt.Errorf("cleanup failed fulfillment claim: %w", cleanupErr))
+		}
 		return err
 	}
 	return nil
