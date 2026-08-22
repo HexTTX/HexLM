@@ -120,6 +120,9 @@ func (config Config) RateLimitFor(sourceIP string, defaultRate time.Duration, de
 	}
 
 	parsedSource, err := netip.ParseAddr(strings.TrimSpace(sourceIP))
+	if err == nil {
+		parsedSource = parsedSource.Unmap()
+	}
 	if err != nil || parsedSource != config.AllowedIP {
 		return defaultRate, defaultBurst
 	}
