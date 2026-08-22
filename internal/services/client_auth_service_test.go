@@ -3983,7 +3983,7 @@ func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.
 	require.Equal(t, user.UserID, result.User.UserID)
 
 	require.NoError(t, service.CompleteCardLoginPreSession(CompleteCardLoginPreSessionInput{
-		App:             &models.App{AppID: card.AppID, BindDevice: true},
+		App:             &models.App{AppID: card.AppID, UserID: "owner-card-existing", BindDevice: true},
 		Card:            result.Card,
 		User:            result.User,
 		DeviceID:        "device-existing-card-user",
@@ -4021,6 +4021,7 @@ func TestClientAuthServiceCardLoginRechargesExistingUserAndBindsCard(t *testing.
 	require.Equal(t, 1, balanceLogs[0].BeforePoints)
 	require.Equal(t, 130, balanceLogs[0].AfterTime)
 	require.Equal(t, 10, balanceLogs[0].AfterPoints)
+	require.Equal(t, "owner-card-existing", balanceLogs[0].UserID)
 }
 
 func TestClientAuthServiceCardLoginRollsBackWhenBalanceLedgerWriteFails(t *testing.T) {

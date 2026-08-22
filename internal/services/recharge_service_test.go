@@ -139,7 +139,7 @@ func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	service := NewRechargeService(db)
 	useClientQueryMemoryCache(t)
 	now := time.Date(2026, 5, 6, 10, 0, 0, 0, time.UTC)
-	app := &models.App{AppID: "app-recharge-success"}
+	app := &models.App{AppID: "app-recharge-success", UserID: "owner-recharge-success"}
 	user := &models.LicenseUser{UserID: "user-recharge-success", AppID: app.AppID, Username: "recharge_user", Status: models.UserStatusExpired, BalanceTime: 10, BalancePoints: 5}
 	card := &models.Card{AppID: app.AppID, Code: "RECHARGE-SUCCESS", Type: "month", UsageType: models.CardUsageRecharge, Status: models.CardStatusUnused, TimeValue: 60, PointsValue: 7}
 	require.NoError(t, db.Create(user).Error)
@@ -192,6 +192,7 @@ func TestRechargeServiceRechargeSuccessUpdatesBalancesCardAndLog(t *testing.T) {
 	require.Equal(t, 5, balanceLogs[0].BeforePoints)
 	require.Equal(t, 70, balanceLogs[0].AfterTime)
 	require.Equal(t, 12, balanceLogs[0].AfterPoints)
+	require.Equal(t, "owner-recharge-success", balanceLogs[0].UserID)
 }
 
 func TestRechargeServiceRechargeRollsBackWhenBalanceLedgerWriteFails(t *testing.T) {

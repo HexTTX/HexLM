@@ -517,15 +517,16 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 	if (action == "add_time" || action == "add_points" || action == "deduct_time" || action == "deduct_points") && value < 0 {
 		return ErrLicenseUserManagementBatchValue
 	}
+	var sessionTokens []string
 	switch action {
 	case "ban":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusBanned)
+		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusBanned)
 	case "unban":
 		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "set_expired":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusExpired)
+		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusExpired)
 	case "hide":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusHidden)
+		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusHidden)
 	case "unhide":
 		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	case "delete":
@@ -543,7 +544,7 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
 			Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
 	case "freeze":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusFrozen)
+		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusFrozen)
 	case "unfreeze":
 		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
 	default:
@@ -554,8 +555,8 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 	}
 	invalidateSessionAuthUserCaches(affectedUsers)
 	invalidateClientQueryAccountCaches(affectedUsers)
-	if licenseUserBatchActionShouldRevokeSessions(action) {
-		return s.revokeUserSessions(userIDs)
+	if len(sessionTokens) > 0 {
+		deleteSessionTokenCaches(sessionTokens)
 	}
 	return nil
 }
@@ -649,6 +650,7 @@ func (s *LicenseUserManagementService) FreezeLicenseUser(user *models.LicenseUse
 		return err
 	}
 	deleteSessionTokenCaches(sessionTokens)
+	invalidateSessionAuthUserCache(user.AppID, user.UserID)
 	invalidateClientQueryAccountCache(user.AppID, user.Username)
 	return nil
 }
@@ -748,6 +750,27 @@ func (s *LicenseUserManagementService) AddUnbindQuota(user *models.LicenseUser, 
 
 func (s *LicenseUserManagementService) batchUpdateStatus(userIDs []string, status string) error {
 	return s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).Update("status", status).Error
+}
+
+func (s *LicenseUserManagementService) batchUpdateStatusAndRevokeSessions(userIDs []string, status string) ([]string, error) {
+	var sessionTokens []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", userIDs); err != nil {
+			return err
+		}
+		if err := tx.Model(&models.LicenseUser{}).
+			Where("user_id IN ?", userIDs).
+			Update("status", status).Error; err != nil {
+			return err
+		}
+		var err error
+		sessionTokens, err = revokeOnlineUserSessionsInTransaction(tx, userIDs)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionTokens, nil
 }
 
 func (s *LicenseUserManagementService) batchDeleteUsers(userIDs []string) error {

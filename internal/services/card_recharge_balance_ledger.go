@@ -8,12 +8,13 @@ import (
 
 func createCardRechargeBalanceLog(
 	tx *gorm.DB,
+	ownerID string,
 	user *models.LicenseUser,
 	card *models.Card,
 	beforeTime, beforePoints, afterTime, afterPoints int,
 ) error {
 	return tx.Create(&models.BalanceLog{
-		UserID:        user.UserID,
+		UserID:        ownerID,
 		AppID:         user.AppID,
 		LicenseUserID: user.UserID,
 		Username:      user.Username,

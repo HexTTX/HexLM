@@ -242,7 +242,7 @@ func (s *RechargeService) Recharge(app *models.App, user *models.LicenseUser, ca
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "充值失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 		return nil, err
 	}
-	if err := createCardRechargeBalanceLog(tx, &lockedUser, &card, beforeTime, beforePoints, newBalanceTime, newBalancePoints); err != nil {
+	if err := createCardRechargeBalanceLog(tx, app.UserID, &lockedUser, &card, beforeTime, beforePoints, newBalanceTime, newBalancePoints); err != nil {
 		tx.Rollback()
 		s.createRechargeLog(app.AppID, "recharge", user.Username, cardCode, ctx, "failed", "记录余额流水失败", user.UserID, user.Username, card.TimeValue, card.PointsValue, beforeTime, beforePoints, newBalanceTime, newBalancePoints)
 		return nil, err

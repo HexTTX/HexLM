@@ -31,6 +31,10 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.ShopOrderSession{},
 		&models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{},
+		&models.OrderFulfillmentReconciliationCase{},
+		&models.OrderPaidTimeReconciliationCase{},
+		&models.PaymentChannelReconciliationCase{},
+		&models.RefundReconciliationCase{},
 		&models.ShopNotificationDelivery{},
 		&models.UserStorage{},
 		&models.AppVersion{},
@@ -61,6 +65,8 @@ func setupAdminAppServiceTestDB(t *testing.T) *gorm.DB {
 		&models.CloudPush{},
 		&models.CloudStorage{},
 		&models.Promotion{},
+		&models.PromotionUsage{},
+		&models.ShopAnnouncement{},
 		&models.AppFileCleanupTask{},
 		&models.ErrorCodeMapping{},
 		&models.AgentAuditRecord{},
@@ -662,6 +668,12 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "force-announcement", AppID: app.AppID, UserID: app.UserID, Title: "Notice", Type: models.AnnouncementTypePopup, Status: models.AnnouncementStatusDraft}).Error)
 	require.NoError(t, db.Create(&models.Product{ProductID: "force-product", AppID: app.AppID, Name: "Product", Type: models.ProductTypeTime, Price: 10, Status: models.ProductStatusActive}).Error)
 	require.NoError(t, db.Create(&models.Refund{RefundID: "force-refund", AppID: app.AppID, OrderID: "force-order", OrderNo: "FORCE-ORDER", RefundNo: "FORCE-REFUND", RefundAmount: 10, Status: models.RefundStatusPending}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillmentReconciliationCase{CaseID: "force-fulfillment-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderFulfillmentStatusPending, Reason: "review"}).Error)
+	require.NoError(t, db.Create(&models.OrderPaidTimeReconciliationCase{CaseID: "force-paid-time-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalPaidAt: "legacy", Reason: "review"}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannelReconciliationCase{CaseID: "force-channel-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, Reason: "review"}).Error)
+	require.NoError(t, db.Create(&models.RefundReconciliationCase{CaseID: "force-refund-case", OrderID: "force-order", OrderNo: "FORCE-ORDER", AppID: app.AppID, OriginalStatus: models.OrderStatusRefunded, Reason: "review"}).Error)
+	require.NoError(t, db.Create(&models.PromotionUsage{UsageID: "force-promotion-usage", PromotionID: "force-promotion", AppID: app.AppID, OrderID: "force-order", Status: models.PromotionUsageStatusConsumed}).Error)
+	require.NoError(t, db.Create(&models.ShopAnnouncement{AppID: app.AppID, Content: "notice"}).Error)
 	require.NoError(t, db.Create(&models.SupplyOrder{AppID: app.AppID, UserID: app.UserID, AgentID: "force-agent", AgentName: "Agent", ProductID: "force-product", ProductName: "Product", ProductType: models.ProductTypeTime, Quantity: 1, Status: models.SupplyOrderStatusPending}).Error)
 	require.NoError(t, db.Create(&models.AuthQueryLog{LogID: "force-auth-log", AppID: app.AppID, QueryType: "account", Target: "force", Status: "success"}).Error)
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "force-operation-log", AppID: app.AppID, UserID: app.UserID, Module: "app", Action: "delete", Success: true}).Error)
@@ -679,23 +691,29 @@ func TestAdminAppServiceForceDeleteAppCascadeRemovesLinkedRecords(t *testing.T) 
 	require.Equal(t, int64(1), summary.OrderCount)
 
 	for name, model := range map[string]any{
-		"apps":                                  &models.App{},
-		"license_users":                         &models.LicenseUser{},
-		"cards":                                 &models.Card{},
-		"orders":                                &models.Order{},
-		"sessions":                              &models.Session{},
-		"cloud_configs":                         &models.CloudConfig{},
-		"cloud_config_key_reconciliation_cases": &models.CloudConfigKeyReconciliationCase{},
-		"cloud_functions":                       &models.CloudFunction{},
-		"cloud_pushes":                          &models.CloudPush{},
-		"cloud_storage":                         &models.CloudStorage{},
-		"shop_links":                            &models.ShopLink{},
-		"announcements":                         &models.Announcement{},
-		"products":                              &models.Product{},
-		"refunds":                               &models.Refund{},
-		"supply_orders":                         &models.SupplyOrder{},
-		"auth_query_logs":                       &models.AuthQueryLog{},
-		"operation_logs":                        &models.OperationLog{},
+		"apps":                                   &models.App{},
+		"license_users":                          &models.LicenseUser{},
+		"cards":                                  &models.Card{},
+		"orders":                                 &models.Order{},
+		"sessions":                               &models.Session{},
+		"cloud_configs":                          &models.CloudConfig{},
+		"cloud_config_key_reconciliation_cases":  &models.CloudConfigKeyReconciliationCase{},
+		"cloud_functions":                        &models.CloudFunction{},
+		"cloud_pushes":                           &models.CloudPush{},
+		"cloud_storage":                          &models.CloudStorage{},
+		"shop_links":                             &models.ShopLink{},
+		"announcements":                          &models.Announcement{},
+		"products":                               &models.Product{},
+		"refunds":                                &models.Refund{},
+		"order_fulfillment_reconciliation_cases": &models.OrderFulfillmentReconciliationCase{},
+		"order_paid_time_reconciliation_cases":   &models.OrderPaidTimeReconciliationCase{},
+		"payment_channel_reconciliation_cases":   &models.PaymentChannelReconciliationCase{},
+		"refund_reconciliation_cases":            &models.RefundReconciliationCase{},
+		"promotion_usages":                       &models.PromotionUsage{},
+		"shop_announcements":                     &models.ShopAnnouncement{},
+		"supply_orders":                          &models.SupplyOrder{},
+		"auth_query_logs":                        &models.AuthQueryLog{},
+		"operation_logs":                         &models.OperationLog{},
 	} {
 		var count int64
 		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&count).Error, name)

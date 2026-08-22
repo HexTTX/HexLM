@@ -182,6 +182,7 @@ func deleteAdminAgentCascadeRecords(tx *gorm.DB, agentID string) error {
 		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.SupplyOrder{}},
 		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.Card{}},
 		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.LicenseUser{}},
+		{condition: adminAgentIDFilter, args: []interface{}{agentID}, model: &models.Order{}},
 		{condition: "module = ? AND target_id = ?", args: []interface{}{"agent", agentID}, model: &models.OperationLog{}},
 		{condition: "license_user_id = ?", args: []interface{}{agentID}, model: &models.BalanceLog{}},
 		{condition: "buyer_type = ? AND buyer_id = ?", args: []interface{}{"agent", agentID}, model: &models.SalesRecord{}},

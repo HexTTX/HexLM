@@ -160,6 +160,7 @@ func TestLicenseUserManagementServiceFreezeDeletesSessionCaches(t *testing.T) {
 		core.SessionCachePrefix + "token-freeze-cache-2",
 		heartbeatFreshCachePrefix + "token-freeze-cache-1",
 		heartbeatFreshCachePrefix + "token-freeze-cache-2",
+		core.SessionAuthUserCachePrefix + user.AppID + ":" + user.UserID,
 	}, cache.deleted)
 }
 
@@ -398,6 +399,31 @@ func TestLicenseUserManagementServiceBatchOperations(t *testing.T) {
 
 	err = service.BatchUpdateLicenseUsers([]string{"user-3"}, "unknown", 0)
 	require.ErrorIs(t, err, ErrLicenseUserManagementUnknownAction)
+}
+
+func TestLicenseUserManagementServiceBatchStatusAndSessionRevocationRollsBackTogether(t *testing.T) {
+	db := setupLicenseUserManagementServiceTestDB(t)
+	service := NewLicenseUserManagementService(db)
+	user := &models.LicenseUser{UserID: "batch-atomic-user", AppID: "app-batch-atomic", Username: "batch-atomic", Status: models.UserStatusActive}
+	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.Create(&models.Session{SessionID: "batch-atomic-session", AppID: user.AppID, UserID: user.UserID, SessionToken: "batch-atomic-token", Status: models.SessionStatusOnline}).Error)
+	const callbackName = "test:batch-status-session-failure"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Table == (models.Session{}).TableName() {
+			tx.AddError(errors.New("forced session revocation failure"))
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(callbackName) })
+
+	err := service.BatchUpdateLicenseUsers([]string{user.UserID}, "ban", 0)
+	require.EqualError(t, err, "forced session revocation failure")
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ?", user.UserID).First(&storedUser).Error)
+	require.Equal(t, models.UserStatusActive, storedUser.Status)
+	var storedSession models.Session
+	require.NoError(t, db.Where("session_id = ?", "batch-atomic-session").First(&storedSession).Error)
+	require.Equal(t, models.SessionStatusOnline, storedSession.Status)
 }
 
 func TestLicenseUserManagementServiceStopsBatchWriteWhenCacheTargetLookupFails(t *testing.T) {

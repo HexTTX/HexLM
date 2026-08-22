@@ -29,6 +29,7 @@ func setupAdminAgentServiceTestDB(t *testing.T) *gorm.DB {
 		&models.OperationLog{},
 		&models.BalanceLog{},
 		&models.SalesRecord{},
+		&models.Order{},
 	))
 	return db
 }
@@ -141,6 +142,8 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	require.NoError(t, db.Create(&models.OperationLog{LogID: "operation-agent-delete", UserID: "admin-agent", Module: "agent", Action: "update", TargetID: "agent-delete", Success: true}).Error)
 	require.NoError(t, db.Create(&models.BalanceLog{LogID: "balance-agent-delete", AppID: "", UserID: "admin-agent", LicenseUserID: "agent-delete", Username: "Delete", Type: models.BalanceLogTypeRecharge}).Error)
 	require.NoError(t, db.Create(&models.SalesRecord{RecordID: "sales-agent-delete", AppID: "app-delete", UserID: "admin-agent", BuyerType: "agent", BuyerID: "agent-delete"}).Error)
+	agentID := "agent-delete"
+	require.NoError(t, db.Create(&models.Order{OrderID: "order-agent-delete", AppID: "app-delete", OrderNo: "ORDER-AGENT-DELETE", AgentID: &agentID, Status: models.OrderStatusCancelled}).Error)
 
 	require.NoError(t, service.DeleteAgentCascade(reloaded))
 
@@ -162,6 +165,10 @@ func TestAdminAgentServiceDeleteCascadeAndStatus(t *testing.T) {
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("target_id = ?", "agent-delete").Count(&logCount).Error)
 	require.Equal(t, int64(0), logCount)
+
+	var orderCount int64
+	require.NoError(t, db.Model(&models.Order{}).Where("agent_id = ?", "agent-delete").Count(&orderCount).Error)
+	require.Equal(t, int64(0), orderCount)
 }
 
 func TestAdminAgentServiceUpdateStatusClearsAgentInfoCache(t *testing.T) {
