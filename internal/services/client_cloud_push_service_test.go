@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/client_cloud_push_service_test.go
  *  Description: Unit tests for client_cloud_push_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -288,7 +288,7 @@ func TestClientCloudPushServiceMarkReadCreatesReceiptAndIncrementsOnce(t *testin
 	require.NoError(t, db.First(&push, "id = ?", "push-read-target").Error)
 	require.Equal(t, 1, push.ReadCount)
 
-	_, err = service.MarkRead(ClientCloudPushReadInput{
+	secondResult, err := service.MarkRead(ClientCloudPushReadInput{
 		AppID:     appID,
 		UserID:    userID,
 		DeviceID:  deviceID,
@@ -297,6 +297,7 @@ func TestClientCloudPushServiceMarkReadCreatesReceiptAndIncrementsOnce(t *testin
 		Now:       now.Add(time.Minute),
 	})
 	require.NoError(t, err)
+	require.Equal(t, now, secondResult.ReadAt)
 	require.NoError(t, db.First(&push, "id = ?", "push-read-target").Error)
 	require.Equal(t, 1, push.ReadCount)
 	require.NoError(t, db.Where("push_id = ? AND license_user_id = ?", "push-read-target", userID).First(&receipt).Error)

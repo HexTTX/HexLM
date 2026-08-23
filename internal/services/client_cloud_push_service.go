@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/client_cloud_push_service.go
  *  Description: Business service for client / cloud / service, providing ClientCloudPushService and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -263,10 +263,17 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 	if err != nil {
 		return nil, err
 	}
+	var persistedReceipt models.CloudPushReceipt
+	if err := s.db.Unscoped().Where("app_id = ? AND push_id = ? AND license_user_id = ?", input.AppID, push.ID, input.UserID).First(&persistedReceipt).Error; err != nil {
+		return nil, err
+	}
+	if persistedReceipt.ReadAt == nil {
+		return nil, errors.New("client cloud push receipt has no read timestamp")
+	}
 
 	return &ClientCloudPushReadResult{
 		ID:     push.ID,
-		ReadAt: now,
+		ReadAt: *persistedReceipt.ReadAt,
 	}, nil
 }
 
