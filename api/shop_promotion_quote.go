@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/shop_promotion_quote.go
  *  Description: HTTP API handlers for shop / promotion, providing shopPromotionQuoteRatePolicy and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-17
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -87,12 +87,32 @@ func enforceShopPromotionQuoteRateLimitsWithPolicies(ctx context.Context, source
 		values[dimension] = digest
 	}
 
+	shortWindows := make([]kit.RateLimitWindow, 0, len(policies))
 	for _, policy := range policies {
 		value := values[policy.Dimension]
 		if !validShopPromotionQuoteRatePolicy(policy, value) {
 			return errShopPromotionQuoteProtectionDown
 		}
-		if err := allowShopPromotionQuoteRatePolicy(ctx, policy, value); err != nil {
+		shortWindows = append(shortWindows, kit.RateLimitWindow{
+			Key:      fmt.Sprintf("shop-promotion-quote:%s:rate:%s", policy.Dimension, value),
+			Interval: policy.RateInterval,
+			Burst:    policy.RateBurst,
+		})
+	}
+	allowed, err := shopPromotionQuoteRateLimiter.AllowAll(ctx, shortWindows)
+	if err != nil {
+		return errShopPromotionQuoteProtectionDown
+	}
+	if !allowed {
+		return errShopPromotionQuoteRateLimited
+	}
+
+	// The daily windows intentionally remain a separate policy until the
+	// approved rate-window atomicity change defines their durable reservation
+	// contract.
+	for _, policy := range policies {
+		value := values[policy.Dimension]
+		if err := allowShopPromotionQuoteDailyRatePolicy(ctx, policy, value); err != nil {
 			return err
 		}
 	}
@@ -103,23 +123,18 @@ func validShopPromotionQuoteRatePolicy(policy shopPromotionQuoteRatePolicy, valu
 	return value != "" && policy.RateInterval > 0 && policy.RateBurst > 0 && policy.DailyInterval > 0 && policy.DailyBurst > 0
 }
 
-func allowShopPromotionQuoteRatePolicy(ctx context.Context, policy shopPromotionQuoteRatePolicy, value string) error {
-	windows := []struct {
-		name     string
-		interval time.Duration
-		burst    int
-	}{
-		{name: "rate", interval: policy.RateInterval, burst: policy.RateBurst},
-		{name: "day", interval: policy.DailyInterval, burst: policy.DailyBurst},
+func allowShopPromotionQuoteDailyRatePolicy(ctx context.Context, policy shopPromotionQuoteRatePolicy, value string) error {
+	allowed, err := shopPromotionQuoteRateLimiter.AllowWithLimit(
+		ctx,
+		fmt.Sprintf("shop-promotion-quote:%s:day:%s", policy.Dimension, value),
+		policy.DailyInterval,
+		policy.DailyBurst,
+	)
+	if err != nil {
+		return errShopPromotionQuoteProtectionDown
 	}
-	for _, window := range windows {
-		allowed, err := shopPromotionQuoteRateLimiter.AllowWithLimit(ctx, fmt.Sprintf("shop-promotion-quote:%s:%s:%s", policy.Dimension, window.name, value), window.interval, window.burst)
-		if err != nil {
-			return errShopPromotionQuoteProtectionDown
-		}
-		if !allowed {
-			return errShopPromotionQuoteRateLimited
-		}
+	if !allowed {
+		return errShopPromotionQuoteRateLimited
 	}
 	return nil
 }

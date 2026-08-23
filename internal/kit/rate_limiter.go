@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/rate_limiter.go
  *  Description: Shared utilities for rate, providing RateLimiter and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -757,6 +757,16 @@ type RateLimitManager struct {
 	ipLimiter   RateLimiter
 	userLimiter RateLimiter
 	config      RateLimitConfig
+	atomicMu    sync.Mutex
+}
+
+// RateLimitWindow describes one custom limit reservation in an atomic batch.
+// Callers use this for independent dimensions that must either all reserve or
+// leave the previously accepted dimensions unchanged.
+type RateLimitWindow struct {
+	Key      string
+	Interval time.Duration
+	Burst    int
 }
 
 // NewRateLimitManager 创建限流管理器
@@ -858,6 +868,12 @@ func cleanupCustomLimiters() {
 // rate: 每N秒允许1次请求
 // burst: 突发容量
 func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) (bool, error) {
+	r.atomicMu.Lock()
+	defer r.atomicMu.Unlock()
+	return r.allowWithLimit(ctx, ip, rate, burst)
+}
+
+func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) (bool, error) {
 	if !r.config.Enabled {
 		return true, nil
 	}
@@ -892,6 +908,53 @@ func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate t
 
 	limiter := value.(RateLimiter)
 	return limiter.Allow(ctx, ipKey)
+}
+
+// AllowAll reserves independent custom windows as one decision. If a later
+// reservation is denied, earlier reservations are released before returning.
+// The operation is serialized per manager so in-process callers cannot race a
+// release with another batch. Daily-window reservations remain the caller's
+// responsibility and can use AllowWithLimit separately.
+func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWindow) (bool, error) {
+	if len(windows) == 0 {
+		return false, fmt.Errorf("rate limit batch must not be empty")
+	}
+	if !r.config.Enabled {
+		return true, nil
+	}
+
+	r.atomicMu.Lock()
+	defer r.atomicMu.Unlock()
+
+	reserved := make([]RateLimitWindow, 0, len(windows))
+	for _, window := range windows {
+		allowed, err := r.allowWithLimit(ctx, window.Key, window.Interval, window.Burst)
+		if err != nil || !allowed {
+			for _, accepted := range reserved {
+				if resetErr := r.resetWithLimit(ctx, accepted.Key, accepted.Interval, accepted.Burst); resetErr != nil && err == nil {
+					err = resetErr
+				}
+			}
+			return allowed, err
+		}
+		reserved = append(reserved, window)
+	}
+	return true, nil
+}
+
+func (r *RateLimitManager) resetWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) error {
+	if rate <= 0 || burst <= 0 {
+		return fmt.Errorf("invalid rate limit: rate and burst must be positive")
+	}
+	limitKey := fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst)
+	ipKey := fmt.Sprintf("ip:%s", ip)
+	if value, ok := customLimiters.Load(limitKey); ok {
+		return value.(RateLimiter).Reset(ctx, ipKey)
+	}
+	if r.ipLimiter == nil {
+		return nil
+	}
+	return r.ipLimiter.Reset(ctx, ipKey)
 }
 
 var globalRateLimiter atomic.Pointer[RateLimitManager]

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/shop_promotion_quote_test.go
  *  Description: Unit tests for shop_promotion_quote module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-17
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -104,6 +104,28 @@ func TestShopPromotionQuoteRateLimitsRejectEachDimension(t *testing.T) {
 			require.ErrorIs(t, err, errShopPromotionQuoteRateLimited)
 		})
 	}
+}
+
+func TestShopPromotionQuoteRateLimitsRollbackEarlierDimensions(t *testing.T) {
+	setupShopPromotionQuoteTestEnv(t)
+	policies := []shopPromotionQuoteRatePolicy{
+		{Dimension: "ip", RateInterval: 23 * time.Hour, RateBurst: 1, DailyInterval: 24 * time.Hour, DailyBurst: 1000},
+		{Dimension: "app", RateInterval: 23 * time.Hour, RateBurst: 1, DailyInterval: 24 * time.Hour, DailyBurst: 1000},
+		{Dimension: "product", RateInterval: 23 * time.Hour, RateBurst: 1, DailyInterval: 24 * time.Hour, DailyBurst: 1000},
+	}
+
+	// Exhaust only the later product dimension. The next request must release
+	// its earlier IP and app reservations when product is rejected.
+	require.NoError(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.200", "rollback-seed-app", "rollback-product", policies[2:],
+	))
+	require.ErrorIs(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.201", "rollback-candidate-app", "rollback-product", policies,
+	), errShopPromotionQuoteRateLimited)
+
+	require.NoError(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.201", "rollback-candidate-app", "rollback-other-product", policies,
+	))
 }
 
 func TestShopPromotionQuoteIssuesBoundCredentialForChannels(t *testing.T) {

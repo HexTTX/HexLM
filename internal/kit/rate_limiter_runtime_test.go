@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/rate_limiter_runtime_test.go
  *  Description: Unit tests for rate_limiter_runtime module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -107,6 +107,26 @@ func TestAllowWithLimitCreatesCustomLimitersConcurrently(t *testing.T) {
 	count := customLimitersCount
 	customLimitersMu.Unlock()
 	require.Equal(t, workers, count)
+}
+
+func TestAllowAllRollsBackEarlierReservationsWhenLaterWindowRejects(t *testing.T) {
+	resetCustomLimitersForTest(t)
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 1})
+	ctx := context.Background()
+	first := RateLimitWindow{Key: "batch:first", Interval: 17 * time.Hour, Burst: 1}
+	later := RateLimitWindow{Key: "batch:later", Interval: 19 * time.Hour, Burst: 1}
+
+	allowed, err := manager.AllowWithLimit(ctx, later.Key, later.Interval, later.Burst)
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	allowed, err = manager.AllowAll(ctx, []RateLimitWindow{first, later})
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	allowed, err = manager.AllowWithLimit(ctx, first.Key, first.Interval, first.Burst)
+	require.NoError(t, err)
+	require.True(t, allowed, "the first window must be available after the batch rolls back")
 }
 
 func TestGlobalRateLimiterPublishesAtomically(t *testing.T) {
