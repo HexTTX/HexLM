@@ -71,7 +71,11 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})
 	var renewFailed atomic.Bool
-	go runSchedulerLeaseRenewer(client, taskName, ownerID, ttl, renewInterval, now, renewStop, renewDone, &renewFailed)
+	go runSchedulerLeaseRenewer(schedulerLeaseRenewerState{
+		client: client, taskName: taskName, ownerID: ownerID,
+		ttl: ttl, renewInterval: renewInterval, now: now,
+		renewStop: renewStop, renewDone: renewDone, renewFailed: &renewFailed,
+	})
 	defer releaseSchedulerLease(client, taskName, ownerID, renewStop, renewDone)
 
 	fn()
@@ -98,21 +102,34 @@ func validateSchedulerLeaseSettings(client schedulerLeaseClient, taskName string
 	return renewInterval, true
 }
 
+// schedulerLeaseRenewerState 聚合续租 goroutine 所需的全部参数。
+type schedulerLeaseRenewerState struct {
+	client        schedulerLeaseClient
+	taskName      string
+	ownerID       string
+	ttl           time.Duration
+	renewInterval time.Duration
+	now           func() time.Time
+	renewStop     <-chan struct{}
+	renewDone     chan<- struct{}
+	renewFailed   *atomic.Bool
+}
+
 // runSchedulerLeaseRenewer 在后台定期续租，直到收到停止信号。
-func runSchedulerLeaseRenewer(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, renewStop <-chan struct{}, renewDone chan<- struct{}, renewFailed *atomic.Bool) {
-	defer close(renewDone)
-	ticker := time.NewTicker(renewInterval)
+func runSchedulerLeaseRenewer(state schedulerLeaseRenewerState) {
+	defer close(state.renewDone)
+	ticker := time.NewTicker(state.renewInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			if err := client.Renew(taskName, ownerID, now(), ttl); err != nil {
-				renewFailed.Store(true)
+			if err := state.client.Renew(state.taskName, state.ownerID, state.now(), state.ttl); err != nil {
+				state.renewFailed.Store(true)
 				if kit.SugaredLogger != nil {
-					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
+					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", state.taskName, err)
 				}
 			}
-		case <-renewStop:
+		case <-state.renewStop:
 			return
 		}
 	}

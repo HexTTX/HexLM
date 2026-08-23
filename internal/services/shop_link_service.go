@@ -120,14 +120,20 @@ func (s *ShopLinkService) createLinkWithPublicCodeAttempts(tx *gorm.DB, appID, o
 			}
 			return nil, false, err
 		}
-		if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
-			if err := tx.Model(&models.App{}).Where(shopLinkAppIDPredicate, appID).Update("shop_key", link.PublicCode).Error; err != nil {
-				return nil, false, err
-			}
+		if err := syncAdminLinkShopKey(tx, ownerType, sequence, appID, link); err != nil {
+			return nil, false, err
 		}
 		return link, false, nil
 	}
 	return nil, false, nil
+}
+
+// syncAdminLinkShopKey 默认管理员链接生成后同步应用的 shop_key。
+func syncAdminLinkShopKey(tx *gorm.DB, ownerType string, sequence int, appID string, link *models.ShopLink) error {
+	if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
+		return tx.Model(&models.App{}).Where(shopLinkAppIDPredicate, appID).Update("shop_key", link.PublicCode).Error
+	}
+	return nil
 }
 
 func (s *ShopLinkService) RegenerateDefaultAdminLink(appID, ownerID string) (*models.ShopLink, error) {

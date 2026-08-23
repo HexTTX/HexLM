@@ -300,29 +300,9 @@ func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID str
 
 // updateUserForAgentTx 在事务内完成代理用户更新的授权、落库与会话吊销。
 func (s *AgentPortalUserService) updateUserForAgentTx(tx *gorm.DB, agentID, ownerID, userID string, updates map[string]interface{}) (models.LicenseUser, string, []string, error) {
-	var agent models.Agent
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
-		}
+	user, err := lockAgentPortalUserForUpdate(tx, agentID, ownerID, userID)
+	if err != nil {
 		return models.LicenseUser{}, "", nil, err
-	}
-	var user models.LicenseUser
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.LicenseUser{}, "", nil, ErrAgentPortalUserNotFound
-		}
-		return models.LicenseUser{}, "", nil, err
-	}
-	var app models.App
-	if err := tx.Where("app_id = ? AND user_id = ? AND agent_enabled = ?", user.AppID, ownerID, true).First(&app).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
-		}
-		return models.LicenseUser{}, "", nil, err
-	}
-	if !containsString(agent.AuthorizedApps, user.AppID) {
-		return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
 	}
 	oldUsername := user.Username
 	if len(updates) > 0 {
@@ -343,6 +323,35 @@ func (s *AgentPortalUserService) updateUserForAgentTx(tx *gorm.DB, agentID, owne
 		return models.LicenseUser{}, "", nil, err
 	}
 	return updated, oldUsername, sessionTokens, nil
+}
+
+// lockAgentPortalUserForUpdate 行锁校验代理与用户归属关系后返回目标用户。
+func lockAgentPortalUserForUpdate(tx *gorm.DB, agentID, ownerID, userID string) (models.LicenseUser, error) {
+	var agent models.Agent
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, ErrAgentPortalUserForbidden
+		}
+		return models.LicenseUser{}, err
+	}
+	var user models.LicenseUser
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, ErrAgentPortalUserNotFound
+		}
+		return models.LicenseUser{}, err
+	}
+	var app models.App
+	if err := tx.Where("app_id = ? AND user_id = ? AND agent_enabled = ?", user.AppID, ownerID, true).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, ErrAgentPortalUserForbidden
+		}
+		return models.LicenseUser{}, err
+	}
+	if !containsString(agent.AuthorizedApps, user.AppID) {
+		return models.LicenseUser{}, ErrAgentPortalUserForbidden
+	}
+	return user, nil
 }
 
 // DeleteUser 删除代理终端用户及其会话 / 云存储。

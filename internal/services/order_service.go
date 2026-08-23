@@ -336,43 +336,7 @@ func (s *OrderService) deliverOrderTransaction(order *models.Order, adminRemark,
 	now := time.Now()
 	var deliveredOrder models.Order
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&deliveredOrder).Error; err != nil {
-			return err
-		}
-		if isManagedShopOrder(&deliveredOrder) {
-			return ErrShopOrderFulfillmentRequired
-		}
-		if canDeliver, msg := s.CanDeliver(&deliveredOrder); !canDeliver {
-			return fmt.Errorf("%s", msg)
-		}
-		if deliveredOrder.UserID != "" {
-			if err := s.rechargeUserFromOrderTx(tx, &deliveredOrder, rechargeRemark); err != nil {
-				kit.Logger.Error("订单发货：用户充值失败",
-					zap.String("order_no", deliveredOrder.OrderID),
-					zap.String("user_id", deliveredOrder.UserID),
-					zap.Error(err))
-				return err
-			}
-		}
-
-		updates := map[string]interface{}{
-			"status":       models.OrderStatusDelivered,
-			"delivered_at": now,
-		}
-		if adminRemark != "" {
-			updates["admin_remark"] = adminRemark
-		}
-
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", deliveredOrder.OrderID, models.OrderStatusPaid).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return fmt.Errorf("订单状态已变化，无法发货")
-		}
-		return nil
+		return s.updateOrderDeliveryState(tx, order, &deliveredOrder, adminRemark, rechargeRemark, now)
 	})
 	if err != nil {
 		return err
@@ -383,6 +347,47 @@ func (s *OrderService) deliverOrderTransaction(order *models.Order, adminRemark,
 	order.DeliveredAt = &now
 	if adminRemark != "" {
 		order.AdminRemark = adminRemark
+	}
+	return nil
+}
+
+// updateOrderDeliveryState 在发货事务内校验、充值并更新订单与任务状态。
+func (s *OrderService) updateOrderDeliveryState(tx *gorm.DB, order *models.Order, deliveredOrder *models.Order, adminRemark, rechargeRemark string, now time.Time) error {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(deliveredOrder).Error; err != nil {
+		return err
+	}
+	if isManagedShopOrder(deliveredOrder) {
+		return ErrShopOrderFulfillmentRequired
+	}
+	if canDeliver, msg := s.CanDeliver(deliveredOrder); !canDeliver {
+		return fmt.Errorf("%s", msg)
+	}
+	if deliveredOrder.UserID != "" {
+		if err := s.rechargeUserFromOrderTx(tx, deliveredOrder, rechargeRemark); err != nil {
+			kit.Logger.Error("订单发货：用户充值失败",
+				zap.String("order_no", deliveredOrder.OrderID),
+				zap.String("user_id", deliveredOrder.UserID),
+				zap.Error(err))
+			return err
+		}
+	}
+
+	updates := map[string]interface{}{
+		"status":       models.OrderStatusDelivered,
+		"delivered_at": now,
+	}
+	if adminRemark != "" {
+		updates["admin_remark"] = adminRemark
+	}
+
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", deliveredOrder.OrderID, models.OrderStatusPaid).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("订单状态已变化，无法发货")
 	}
 	return nil
 }

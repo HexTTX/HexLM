@@ -76,23 +76,29 @@ func parseLanguagePreferences(acceptLanguage string) []languagePreference {
 		if language == "" {
 			continue
 		}
-		quality := 1.0
-		valid := true
-		for _, parameter := range parts[1:] {
-			keyValue := strings.SplitN(strings.TrimSpace(parameter), "=", 2)
-			if len(keyValue) != 2 || !strings.EqualFold(keyValue[0], "q") {
-				continue
-			}
-			quality, _ = strconv.ParseFloat(strings.TrimSpace(keyValue[1]), 64)
-			if quality < 0 || quality > 1 {
-				valid = false
-			}
-		}
+		quality, valid := parseLanguageQuality(parts[1:])
 		if valid && quality > 0 {
 			preferences = append(preferences, languagePreference{language: language, quality: quality, order: order})
 		}
 	}
 	return preferences
+}
+
+// parseLanguageQuality 解析多个 ;q=0.5 参数，返回语言质量值与是否合法。
+func parseLanguageQuality(parameters []string) (float64, bool) {
+	quality := 1.0
+	valid := true
+	for _, parameter := range parameters {
+		keyValue := strings.SplitN(strings.TrimSpace(parameter), "=", 2)
+		if len(keyValue) != 2 || !strings.EqualFold(keyValue[0], "q") {
+			continue
+		}
+		quality, _ = strconv.ParseFloat(strings.TrimSpace(keyValue[1]), 64)
+		if quality < 0 || quality > 1 {
+			valid = false
+		}
+	}
+	return quality, valid
 }
 
 func supportedLocale(language string) (Locale, bool) {
