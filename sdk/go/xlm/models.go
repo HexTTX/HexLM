@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: sdk/go/xlm/models.go
+ *  Description: xlm module for models, providing XlmConfig and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-28
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package xlm
 
 type XlmConfig struct {

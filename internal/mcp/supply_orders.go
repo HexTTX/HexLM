@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/mcp/supply_orders.go
+ *  Description: MCP tools for supply orders, providing listSupplyOrdersArguments and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package mcp
 
 import (

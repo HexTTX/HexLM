@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/mcp/create_supply_order.go
+ *  Description: MCP tools for order, providing createSupplyOrderArguments
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package mcp
 
 import (

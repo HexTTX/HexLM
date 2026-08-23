@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/middleware/sqlite_write_admission.go
+ *  Description: HTTP middleware for sqlite write admission, exposing SQLiteWriteAdmissionMiddleware
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-14
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package middleware
 
 import (

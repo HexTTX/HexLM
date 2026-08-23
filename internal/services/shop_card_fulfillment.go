@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_card_fulfillment.go
+ *  Description: Business service for shop / card / fulfillment, providing ShopCardFulfillmentService
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

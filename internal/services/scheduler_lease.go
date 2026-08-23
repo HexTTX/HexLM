@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/scheduler_lease.go
+ *  Description: Business service for scheduler / lease, providing SchedulerLeaseService and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-26
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

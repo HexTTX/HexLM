@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/agent_audit.go
+ *  Description: HTTP API handlers for agent / audit, providing AgentAuditListResponse
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

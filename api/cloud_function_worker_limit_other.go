@@ -1,4 +1,20 @@
 //go:build !windows && !linux && !darwin
+/******************************************************************************
+ *  File: api/cloud_function_worker_limit_other.go
+ *  Description: HTTP API handlers for cloud / worker / rate limit, with helper functions
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 
 package api
 

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_payment_confirmation.go
+ *  Description: Business service for shop / payment, providing ShopPaymentPresentation and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

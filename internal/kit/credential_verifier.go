@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/kit/credential_verifier.go
+ *  Description: Shared utilities for credential, exposing NewCredentialVerifier, VerifyCredentialVerifier, VerifyCredentialVerifierVersioned
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package kit
 
 import (

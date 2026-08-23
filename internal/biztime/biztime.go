@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/biztime/biztime.go
+ *  Description: Business time handling for biztime, exposing GetBizLocation, ToBizTime, ToBizDateStr
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package biztime
 
 import (

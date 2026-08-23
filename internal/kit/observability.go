@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/kit/observability.go
+ *  Description: Shared utilities for observability, exposing RequestIDFromContext, LogRequestFields, LogErrorCode
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-31
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package kit
 
 import (

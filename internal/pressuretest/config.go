@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/pressuretest/config.go
+ *  Description: Load test harness for configuration, providing Mode and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-17
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package pressuretest
 
 import (

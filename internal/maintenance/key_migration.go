@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/maintenance/key_migration.go
+ *  Description: Maintenance task for key / migration, providing appKeyMigrationData
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package maintenance
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/mcp/suspend_user.go
+ *  Description: MCP tools for user, providing suspendUserArguments and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-21
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package mcp
 
 import (

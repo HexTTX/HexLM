@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/device.go
+ *  Description: Data models for device, providing Device and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_link_service.go
+ *  Description: Business service for shop / service, providing ShopLinkService
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-29
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

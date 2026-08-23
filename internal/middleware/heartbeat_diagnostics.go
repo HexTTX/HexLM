@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/middleware/heartbeat_diagnostics.go
+ *  Description: HTTP middleware for heartbeat diagnostics, providing heartbeatDiagnosticLogKey and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-17
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package middleware
 
 import (

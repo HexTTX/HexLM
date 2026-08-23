@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/client_login_audit.go
+ *  Description: HTTP API handlers for client / login / audit, providing clientLoginAuditRecorder
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import "hexlm/internal/services"

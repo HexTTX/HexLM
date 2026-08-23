@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/alert_webhook_outbox.go
+ *  Description: Startup bootstrap for alert / webhook, providing systemWebhookAlertOutbox
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package bootstrap
 
 import (

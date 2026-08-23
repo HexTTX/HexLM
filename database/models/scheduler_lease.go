@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/scheduler_lease.go
+ *  Description: Data models for scheduler / lease, providing SchedulerLease
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-26
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import "time"

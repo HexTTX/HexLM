@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/promotion_usage.go
+ *  Description: Data models for promotion, providing PromotionUsage
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-22
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/bootstrap.go
+ *  Description: Startup bootstrap for bootstrap, providing Config
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package bootstrap 提供应用初始化的可组合函数
 // 将 main.go 中的初始化逻辑拆分为可独立调用、可测试的函数
 package bootstrap

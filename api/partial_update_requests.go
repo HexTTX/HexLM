@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/partial_update_requests.go
+ *  Description: HTTP API handlers for partial update requests, providing optionalNullableDateString and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

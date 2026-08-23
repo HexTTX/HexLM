@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/agent_portal_users.go
+ *  Description: HTTP API handlers for agent, exposing GetAgentLicenseUsers, CreateAgentLicenseUser, GetAgentLicenseUser
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

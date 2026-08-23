@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/shop_announcement.go
+ *  Description: Data models for shop / announcement, providing ShopAnnouncement
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import "time"

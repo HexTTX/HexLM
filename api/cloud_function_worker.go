@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/cloud_function_worker.go
+ *  Description: HTTP API handlers for cloud / worker, providing cloudFunctionWorkerRequest and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/usage_settlement_service.go
+ *  Description: Business service for service, providing UsageSettlementService and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-07
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

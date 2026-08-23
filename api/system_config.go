@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/system_config.go
+ *  Description: HTTP API handlers for system / configuration, providing aliyunSMSSender and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

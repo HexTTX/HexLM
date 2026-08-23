@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/client_access_decision.go
+ *  Description: HTTP API handlers for client, providing ClientAccessDecisionRequest
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-24
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

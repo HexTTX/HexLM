@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/card_usage_contract.go
+ *  Description: Business service for card, providing CardUsageContract
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

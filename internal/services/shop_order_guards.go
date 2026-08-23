@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_order_guards.go
+ *  Description: Business service for shop / order, with helper functions
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

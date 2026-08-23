@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/migrations.go
+ *  Description: Startup bootstrap for migrations, exposing RunStartupMigrations
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package bootstrap 提供启动期一次性数据迁移
 //
 // 这些函数在数据库初始化完成后、HTTP 服务启动前执行：

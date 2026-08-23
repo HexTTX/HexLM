@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/mcp/restore_user_activation.go
+ *  Description: MCP tools for user, providing restoreUserActivationArguments and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-21
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package mcp
 
 import (

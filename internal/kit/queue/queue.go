@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/kit/queue/queue.go
+ *  Description: queue module for queue, providing TaskStatus and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-04
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 // Package queue 提供轻量级的任务队列抽象层。
 //
 // 核心设计：

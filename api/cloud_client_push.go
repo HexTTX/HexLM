@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/cloud_client_push.go
+ *  Description: HTTP API handlers for cloud / client, providing ClientCloudPushItem and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

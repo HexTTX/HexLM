@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: sdk/go/xlm/transport.go
+ *  Description: xlm module for transport, providing httpResponse
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-28
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package xlm
 
 import (

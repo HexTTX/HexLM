@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/billing_operation.go
+ *  Description: Data models for billing operation, providing BillingOperation
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-07
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import (

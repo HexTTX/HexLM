@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/models/app_file_cleanup_task.go
+ *  Description: Data models for application / task, providing AppFileCleanupTask
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-22
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package models
 
 import (

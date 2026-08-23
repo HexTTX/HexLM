@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_announcement_service.go
+ *  Description: Business service for shop / announcement / service, providing ShopAnnouncementService
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

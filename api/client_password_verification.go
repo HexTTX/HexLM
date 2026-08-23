@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/client_password_verification.go
+ *  Description: HTTP API handlers for client / password / verification, exposing SendVerificationCode, VerifyVerificationCode
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

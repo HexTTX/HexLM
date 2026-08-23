@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/session_lock_order.go
+ *  Description: Business service for session / order, with helper functions
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

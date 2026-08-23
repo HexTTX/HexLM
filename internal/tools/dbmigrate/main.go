@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/tools/dbmigrate/main.go
+ *  Description: main module for main, with helper functions
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package main
 
 import (

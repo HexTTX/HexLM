@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/database_pool_guardrail.go
+ *  Description: Business service for database / guardrail, providing DatabasePoolSnapshot and related types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

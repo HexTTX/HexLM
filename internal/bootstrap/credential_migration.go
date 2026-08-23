@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/credential_migration.go
+ *  Description: Startup bootstrap for credential / migration, providing credentialMigrationStep
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package bootstrap
 
 import (
