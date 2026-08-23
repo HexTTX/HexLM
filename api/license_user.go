@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/license_user.go
  *  Description: HTTP API handlers for license / user, providing LicenseUserListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -61,6 +61,14 @@ func licenseUserToDTO(user models.LicenseUser) gin.H {
 		"created_at":          user.CreatedAt,
 		"updated_at":          user.UpdatedAt,
 	}
+}
+
+func hashLicenseUserPassword(password string) (string, error) {
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(hashedPassword), nil
 }
 
 // LicenseUserListResponse 用户列表响应
@@ -279,8 +287,13 @@ func CreateLicenseUser(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		user.PasswordHash = string(hashedPassword)
+		hashedPassword, err := hashLicenseUserPassword(password)
+		if err != nil {
+			kit.Logger.Error("创建授权用户密码加密失败", zap.String("username", req.Username), zap.Error(err))
+			c.JSON(http.StatusBadRequest, gin.H{"error": "密码长度超出限制"})
+			return
+		}
+		user.PasswordHash = hashedPassword
 	}
 
 	if err := service.CreateLicenseUser(&user); err != nil {
@@ -367,8 +380,13 @@ func UpdateLicenseUser(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		updates["password_hash"] = string(hashedPassword)
+		hashedPassword, err := hashLicenseUserPassword(password)
+		if err != nil {
+			kit.Logger.Error("更新授权用户密码加密失败", zap.String("user_id", id), zap.Error(err))
+			c.JSON(http.StatusBadRequest, gin.H{"error": "密码长度超出限制"})
+			return
+		}
+		updates["password_hash"] = hashedPassword
 	}
 	if req.Status != nil {
 		updates["status"] = *req.Status
@@ -658,9 +676,17 @@ func AdminResetPassword(c *gin.Context) {
 	}
 
 	// 加密新密码
-	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	hashedPassword, err := hashLicenseUserPassword(req.NewPassword)
+	if err != nil {
+		kit.Logger.Error("管理员重置密码加密失败",
+			zap.String("user_id", user.UserID),
+			zap.String("username", user.Username),
+			zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": "密码长度超出限制"})
+		return
+	}
 
-	if err := service.AdminResetPassword(user, string(hashedPassword)); err != nil {
+	if err := service.AdminResetPassword(user, hashedPassword); err != nil {
 		kit.Logger.Error("管理员重置密码失败",
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),
