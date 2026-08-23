@@ -14,6 +14,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// agentPortalAuthAppLoadError 是代理授权应用加载失败的统一日志文案。
+const agentPortalAuthAppLoadError = "获取代理授权应用失败"
+
 type AgentCreateSupplyOrderRequest struct {
 	AppID     string `json:"app_id" binding:"required"`
 	ProductID string `json:"product_id" binding:"required"`
@@ -76,7 +79,7 @@ func GetAgentProductStats(c *gin.Context) {
 
 	app, ok, authErr := serviceProvider().AgentPortal().GetAuthorizedAppWithError(agent, appID)
 	if authErr != nil {
-		kit.Logger.Error("获取代理授权应用失败",
+		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(authErr))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品统计失败"})
@@ -124,7 +127,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 
 	allowedApps, err := getAgentAuthorizedApps(agent)
 	if err != nil {
-		kit.Logger.Error("获取代理授权应用失败",
+		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货订单失败，请稍后再试"})
@@ -174,7 +177,7 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 
 	allowedApps, err := getAgentAuthorizedApps(agent)
 	if err != nil {
-		kit.Logger.Error("获取代理授权应用失败",
+		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货统计失败，请稍后再试"})

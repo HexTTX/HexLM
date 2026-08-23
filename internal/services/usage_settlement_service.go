@@ -10,6 +10,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// settlementOwnershipPredicate 是结算会话归属的公共 SQL 谓词。
+const settlementOwnershipPredicate = "session_id = ? AND app_id = ? AND user_id = ?"
+
 // UsageSettlementService settles billable usage outside the heartbeat hot path.
 type UsageSettlementService struct {
 	db *gorm.DB
@@ -150,7 +153,7 @@ func (s *UsageSettlementService) settleTimeUsageGroupWithTriggerAfterCommit(app 
 		totalElapsed := 0
 		for _, batch := range groupSettlementCursorUpdates(cursorUpdates) {
 			for _, sessionID := range batch.SessionIDs {
-				query := tx.Model(&models.Session{}).Where("session_id = ? AND app_id = ? AND user_id = ?", sessionID, app.AppID, user.UserID)
+				query := tx.Model(&models.Session{}).Where(settlementOwnershipPredicate, sessionID, app.AppID, user.UserID)
 				if batch.Cursor.IsZero() {
 					query = query.Where("last_settled_at = ? OR last_settled_at IS NULL", batch.Cursor)
 				} else {
@@ -323,7 +326,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 	var offlineTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var storedSession models.Session
-		if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", session.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
+		if err := tx.Where(settlementOwnershipPredicate, session.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
 			return err
 		}
 
@@ -342,7 +345,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 		cursor := storedSession.LastSettledAt
 		if cursor.IsZero() {
 			cursorUpdate := tx.Model(&models.Session{}).
-				Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).
+				Where(settlementOwnershipPredicate, storedSession.SessionID, app.AppID, user.UserID).
 				Where("last_settled_at IS NULL OR last_settled_at = ?", cursor).
 				Update("last_settled_at", settledUntil)
 			if cursorUpdate.Error != nil {
@@ -350,7 +353,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			}
 			if cursorUpdate.RowsAffected == 0 {
 				var currentSession models.Session
-				if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
+				if err := tx.Where(settlementOwnershipPredicate, storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
 					return err
 				}
 				result.SettledUntil = currentSession.LastSettledAt
@@ -399,7 +402,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 				return err
 			}
 			var currentSession models.Session
-			if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
+			if err := tx.Where(settlementOwnershipPredicate, storedSession.SessionID, app.AppID, user.UserID).First(&currentSession).Error; err != nil {
 				return err
 			}
 			result.DeductedTime = 0
@@ -410,7 +413,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 			return nil
 		}
 		if lockedUser.IsPermanent {
-			if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
+			if err := tx.Where(settlementOwnershipPredicate, storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
 				return err
 			}
 			result.DeductedTime = 0
@@ -458,7 +461,7 @@ func (s *UsageSettlementService) SettleTimeUsageWithTrigger(app *models.App, ses
 				return err
 			}
 		}
-		if err := tx.Where("session_id = ? AND app_id = ? AND user_id = ?", storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
+		if err := tx.Where(settlementOwnershipPredicate, storedSession.SessionID, app.AppID, user.UserID).First(&storedSession).Error; err != nil {
 			return err
 		}
 

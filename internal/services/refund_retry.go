@@ -19,6 +19,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// refundIDStatusInPredicate 是退款状态集合查询的公共 SQL 谓词。
+const refundIDStatusInPredicate = "refund_id = ? AND status IN ?"
+
 const (
 	// RefundRetryInterval 退款重试间隔（指数退避）
 	RefundRetryInterval = 5 * time.Minute
@@ -984,7 +987,7 @@ func manualRefundSettlementUpdates(externalReference, reason, operatorID, orderK
 
 func markManualRefundSettled(tx *gorm.DB, refundID string, updates map[string]interface{}) error {
 	result := tx.Model(&models.Refund{}).
-		Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusProcessing, models.RefundStatusFailed}).
+		Where(refundIDStatusInPredicate, refundID, []string{models.RefundStatusPending, models.RefundStatusProcessing, models.RefundStatusFailed}).
 		Updates(updates)
 	if result.Error != nil {
 		return result.Error
@@ -1102,7 +1105,7 @@ func validateManagedShopRefundRetry(db *gorm.DB, refund *models.Refund, order *m
 
 func resetManagedShopRefundRetry(tx *gorm.DB, refund *models.Refund, order *models.Order, now time.Time) error {
 	updates := map[string]interface{}{"status": models.RefundStatusFailed, "retry_count": 0, "next_retry_at": now, "last_error": "", "refund_order_key": order.OrderID, "shop_order_key": order.OrderID, "claim_token": "", "claimed_at": nil, "claim_expires_at": nil}
-	result := tx.Model(&models.Refund{}).Where("refund_id = ? AND status IN ?", refund.RefundID, []string{models.RefundStatusFailed, models.RefundStatusPending, models.RefundStatusProcessing}).Updates(updates)
+	result := tx.Model(&models.Refund{}).Where(refundIDStatusInPredicate, refund.RefundID, []string{models.RefundStatusFailed, models.RefundStatusPending, models.RefundStatusProcessing}).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -1158,7 +1161,7 @@ func (s *RefundRetryService) CancelRefund(refundID, reason string) error {
 			return err
 		}
 		return tx.Model(&models.Refund{}).
-			Where("refund_id = ? AND status IN ?", refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
+			Where(refundIDStatusInPredicate, refundID, []string{models.RefundStatusPending, models.RefundStatusFailed}).
 			Updates(map[string]interface{}{
 				"status":           models.RefundStatusCancelled,
 				"refund_order_key": nil,

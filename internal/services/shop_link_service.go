@@ -14,6 +14,9 @@ import (
 
 var shopPublicCodePattern = regexp.MustCompile(`^[bcdfghjkmnpqrstvwxyz][aeiou][bcdfghjkmnpqrstvwxyz][aeiou]-[0-9]{4}$`)
 
+// shopLinkAppIDPredicate 是商城销售链接按应用查找的公共 SQL 谓词。
+const shopLinkAppIDPredicate = "app_id = ?"
+
 const createShopLinkMaxAttempts = 5
 
 // ShopLinkService 管理公开商城销售链接。
@@ -38,7 +41,7 @@ func (s *ShopLinkService) EnsureDefaultAdminLink(appID, ownerID string) (*models
 	}
 
 	var app models.App
-	if err := s.db.Where("app_id = ?", appID).First(&app).Error; err != nil {
+	if err := s.db.Where(shopLinkAppIDPredicate, appID).First(&app).Error; err != nil {
 		return nil, err
 	}
 	legacyCode := ""
@@ -103,7 +106,7 @@ func (s *ShopLinkService) createLinkInTransaction(tx *gorm.DB, appID, ownerType,
 				return nil, err
 			}
 			if ownerType == models.ShopLinkOwnerAdmin && sequence == 1 {
-				if err := tx.Model(&models.App{}).Where("app_id = ?", appID).Update("shop_key", link.PublicCode).Error; err != nil {
+				if err := tx.Model(&models.App{}).Where(shopLinkAppIDPredicate, appID).Update("shop_key", link.PublicCode).Error; err != nil {
 					return nil, err
 				}
 			}
@@ -214,7 +217,7 @@ func (s *ShopLinkService) generateUniquePublicCode(parts ...interface{}) (string
 }
 
 func (s *ShopLinkService) syncAppShopKey(appID, publicCode string) error {
-	return s.db.Model(&models.App{}).Where("app_id = ?", appID).Update("shop_key", publicCode).Error
+	return s.db.Model(&models.App{}).Where(shopLinkAppIDPredicate, appID).Update("shop_key", publicCode).Error
 }
 
 func isShopLinkPublicCodeDuplicateError(err error) bool {

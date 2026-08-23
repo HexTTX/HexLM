@@ -25,6 +25,9 @@ var (
 	ErrHeartbeatPersistenceBackpressure = errors.New("heartbeat persistence backpressure")
 )
 
+// sessionUserAppPredicate 是会话归属到用户与应用的公共 SQL 谓词。
+const sessionUserAppPredicate = "user_id = ? AND app_id = ?"
+
 const (
 	maxHeartbeatPersistInterval = 5 * time.Minute
 	heartbeatPersistCachePrefix = "session:heartbeat:persisted:"
@@ -236,7 +239,7 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var lockedUser models.LicenseUser
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+			Where(sessionUserAppPredicate, user.UserID, app.AppID).
 			First(&lockedUser).Error; err != nil {
 			return err
 		}
@@ -1083,7 +1086,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 	}()
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where(sessionUserAppPredicate, user.UserID, app.AppID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -1104,7 +1107,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		"last_unbind_at":     now,
 	}
 	userUpdate := tx.Model(&models.LicenseUser{}).
-		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID)
+		Where(sessionUserAppPredicate, user.UserID, app.AppID)
 	if app.MaxUnbindsDaily > 0 {
 		userUpdate = userUpdate.Where("last_unbind_at IS NULL OR last_unbind_at <= ? OR unbind_count_today < ?", today, app.MaxUnbindsDaily)
 	}
@@ -1128,7 +1131,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 		if app.MaxUnbindsDaily > 0 {
 			var currentUser models.LicenseUser
 			if err := tx.Select("unbind_count_today", "last_unbind_at").
-				Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+				Where(sessionUserAppPredicate, user.UserID, app.AppID).
 				First(&currentUser).Error; err == nil &&
 				currentUser.LastUnbindAt != nil &&
 				currentUser.LastUnbindAt.After(today) &&
@@ -1143,7 +1146,7 @@ func (s *SessionService) UnbindDevice(app *models.App, user *models.LicenseUser,
 
 	var updatedUser models.LicenseUser
 	if err := tx.Select("unbind_count_today", "balance_points", "balance_time").
-		Where("user_id = ? AND app_id = ?", user.UserID, app.AppID).
+		Where(sessionUserAppPredicate, user.UserID, app.AppID).
 		First(&updatedUser).Error; err != nil {
 		tx.Rollback()
 		return err
@@ -1298,7 +1301,7 @@ func (s *SessionService) handleDeviceSwitchWithoutRebind(request deviceSwitchReq
 	}
 	if request.user.DeviceID == "" {
 		result := s.db.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", request.user.UserID, request.app.AppID).
+			Where(sessionUserAppPredicate, request.user.UserID, request.app.AppID).
 			Update("device_id", request.newDeviceID)
 		if result.Error != nil {
 			return nil, true, result.Error
@@ -1324,7 +1327,7 @@ func (s *SessionService) switchBoundUserDevice(request deviceSwitchRequest) (*De
 	}()
 
 	var lockedUser models.LicenseUser
-	if err := tx.Where("user_id = ? AND app_id = ?", request.user.UserID, request.app.AppID).First(&lockedUser).Error; err != nil {
+	if err := tx.Where(sessionUserAppPredicate, request.user.UserID, request.app.AppID).First(&lockedUser).Error; err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -1394,7 +1397,7 @@ type deviceSwitchPersistence struct {
 }
 
 func (s *SessionService) persistDeviceSwitch(tx *gorm.DB, persistence deviceSwitchPersistence) ([]string, error) {
-	userUpdate := tx.Model(&models.LicenseUser{}).Where("user_id = ? AND app_id = ?", persistence.user.UserID, persistence.app.AppID)
+	userUpdate := tx.Model(&models.LicenseUser{}).Where(sessionUserAppPredicate, persistence.user.UserID, persistence.app.AppID)
 	if persistence.charge.method == "free_quota" {
 		userUpdate = userUpdate.Where("unbind_quota > 0")
 	}

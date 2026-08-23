@@ -94,6 +94,8 @@ type CloudManagementService struct {
 	db *gorm.DB
 }
 
+// cloudItemOwnershipPredicate 是云配置项归属校验的公共 SQL 谓词。
+const cloudItemOwnershipPredicate = "id = ? AND app_id = ? AND user_id = ?"
 const cloudIDPredicate = "id = ?"
 const cloudConfigReconciliationPredicate = "app_id = ? AND config_key = ? AND status = ?"
 const cloudAppIDPredicate = "app_id = ?"
@@ -322,7 +324,7 @@ func updateCloudConfigInTransaction(tx *gorm.DB, item *models.CloudConfig, prepa
 	if result.RowsAffected != 1 {
 		return ErrCloudConfigVersionConflict
 	}
-	return tx.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error
+	return tx.First(item, cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Error
 }
 
 // UpdateCloudConfig 更新云配置并重新读取。
@@ -352,7 +354,7 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
 			return err
 		}
-		owner := "id = ? AND app_id = ? AND user_id = ?"
+		owner := cloudItemOwnershipPredicate
 		result := tx.Model(&models.CloudConfig{}).Where(owner, item.ID, item.AppID, item.UserID).Update("client_visible_key", nil)
 		if result.Error != nil {
 			return result.Error
@@ -704,7 +706,7 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 		}
 	}
 	result := s.db.Model(&models.CloudFunction{}).
-		Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+		Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).
 		Updates(updates)
 	if result.Error != nil {
 		return nil, result.Error
@@ -712,7 +714,7 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 	if result.RowsAffected != 1 {
 		return nil, gorm.ErrRecordNotFound
 	}
-	if err := s.db.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error; err != nil {
+	if err := s.db.First(item, cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil
@@ -720,7 +722,7 @@ func (s *CloudManagementService) UpdateCloudFunction(item *models.CloudFunction,
 
 // DeleteCloudFunction 删除云函数。
 func (s *CloudManagementService) DeleteCloudFunction(item *models.CloudFunction) error {
-	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudFunction{})
+	result := s.db.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudFunction{})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -762,7 +764,7 @@ func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFun
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.CloudFunction{}).
-			Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+			Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).
 			Update("status", status)
 		if result.Error != nil {
 			return result.Error
@@ -857,7 +859,7 @@ func (s *CloudManagementService) CancelCloudPush(item *models.CloudPush) error {
 
 // DeleteCloudPush 删除云推送。
 func (s *CloudManagementService) DeleteCloudPush(item *models.CloudPush) error {
-	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudPush{})
+	result := s.db.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudPush{})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -941,7 +943,7 @@ func (s *CloudManagementService) GetCloudStorageFileForUser(id, userID string) (
 
 // DeleteCloudStorageFile 删除云存储文件记录。
 func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorage) error {
-	result := s.db.Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Delete(&models.CloudStorage{})
+	result := s.db.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudStorage{})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -955,7 +957,7 @@ func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorag
 func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorage, updates map[string]interface{}) (*models.CloudStorage, error) {
 	if len(updates) > 0 {
 		result := s.db.Model(&models.CloudStorage{}).
-			Where("id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).
+			Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).
 			Updates(updates)
 		if result.Error != nil {
 			return nil, result.Error
@@ -964,7 +966,7 @@ func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorag
 			return nil, gorm.ErrRecordNotFound
 		}
 	}
-	if err := s.db.First(item, "id = ? AND app_id = ? AND user_id = ?", item.ID, item.AppID, item.UserID).Error; err != nil {
+	if err := s.db.First(item, cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Error; err != nil {
 		return nil, err
 	}
 	return item, nil

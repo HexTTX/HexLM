@@ -15,6 +15,9 @@ import (
 var ErrClientCloudPushNotFound = errors.New("client cloud push not found")
 var ErrClientCloudPushInvalidPagination = errors.New("client cloud push pagination is invalid")
 
+// readCountIncrementSQL 是云推送已读计数的自增 SQL 表达式。
+const readCountIncrementSQL = "read_count + ?"
+
 const (
 	clientCloudPushMaxPage     = 1_000_000
 	clientCloudPushMaxPageSize = 100
@@ -193,7 +196,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 				}
 				return markExistingCloudPushReceiptRead(tx, input, push.ID, now)
 			}
-			return tx.Model(&push).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+			return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
 		case err != nil:
 			return err
 		default:
@@ -206,7 +209,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 					Where("id = ? AND deleted_at IS NOT NULL", receipt.ID).Updates(updates).Error; err != nil {
 					return err
 				}
-				return tx.Model(&push).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+				return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
 			}
 			if receipt.ReadAt != nil {
 				return nil
@@ -229,7 +232,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 			if result.RowsAffected != 1 {
 				return err
 			}
-			return tx.Model(&push).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+			return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
 		}
 	})
 	if err != nil {
@@ -255,7 +258,7 @@ func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInpu
 		if err := tx.Unscoped().Model(&models.CloudPushReceipt{}).Where("id = ? AND deleted_at IS NOT NULL", receipt.ID).Updates(updates).Error; err != nil {
 			return err
 		}
-		return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+		return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
 	}
 	if receipt.ReadAt != nil {
 		return nil
@@ -268,7 +271,7 @@ func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInpu
 	if result.Error != nil || result.RowsAffected == 0 {
 		return result.Error
 	}
-	return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr("read_count + ?", 1)).Error
+	return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
 }
 
 func isCloudPushReceiptConflict(err error) bool {

@@ -17,6 +17,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// auditDateLayout 是 MCP 审计记录日期筛选使用的时间布局。
+const auditDateLayout = "2006-01-02"
+
 var (
 	ErrToolAuditRecordsInvalidArguments = errors.New("MCP audit_records requires valid optional filters and pagination")
 	ErrToolAuditRecordsUnavailable      = errors.New("MCP audit_records is temporarily unavailable")
@@ -191,8 +194,8 @@ func parseAuditRecordsArguments(request *mcpgo.CallToolRequest) (auditRecordsArg
 		return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
 	}
 	if arguments.StartDate != "" && arguments.EndDate != "" {
-		start, _ := time.ParseInLocation("2006-01-02", arguments.StartDate, biztime.GetBizLocation())
-		end, _ := time.ParseInLocation("2006-01-02", arguments.EndDate, biztime.GetBizLocation())
+		start, _ := time.ParseInLocation(auditDateLayout, arguments.StartDate, biztime.GetBizLocation())
+		end, _ := time.ParseInLocation(auditDateLayout, arguments.EndDate, biztime.GetBizLocation())
 		if start.After(end) {
 			return auditRecordsArguments{}, ErrToolAuditRecordsInvalidArguments
 		}
@@ -212,12 +215,12 @@ func isMCPAuditRecordStatus(status string) bool {
 func mcpAuditRecordDateRange(arguments auditRecordsArguments) (*time.Time, *time.Time) {
 	var startDate, endDate *time.Time
 	if arguments.StartDate != "" {
-		parsed, _ := time.ParseInLocation("2006-01-02", arguments.StartDate, biztime.GetBizLocation())
+		parsed, _ := time.ParseInLocation(auditDateLayout, arguments.StartDate, biztime.GetBizLocation())
 		parsed = parsed.UTC()
 		startDate = &parsed
 	}
 	if arguments.EndDate != "" {
-		parsed, _ := time.ParseInLocation("2006-01-02", arguments.EndDate, biztime.GetBizLocation())
+		parsed, _ := time.ParseInLocation(auditDateLayout, arguments.EndDate, biztime.GetBizLocation())
 		parsed = parsed.AddDate(0, 0, 1).UTC()
 		endDate = &parsed
 	}

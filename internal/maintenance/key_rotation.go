@@ -22,6 +22,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// 密钥轮换期间使用的私钥/公钥文件名常量。
+const (
+	backupPrivateKeyFileName = "hexlm_private.pem"
+	backupPublicKeyFileName  = "hexlm_public.pem"
+)
+
 // KeyRotationConfig 密钥轮换配置
 type KeyRotationConfig struct {
 	Confirm    bool   // 是否确认执行
@@ -279,7 +285,7 @@ func backupOldKeys(customPath string) (string, error) {
 		return "", fmt.Errorf("读取私钥失败: %w", err)
 	}
 	// #nosec G703 -- backupDir comes from the local key-rotation CLI operator and may intentionally be outside the application directory.
-	if err := os.WriteFile(filepath.Join(backupDir, "hexlm_private.pem"), privateKeyData, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(backupDir, backupPrivateKeyFileName), privateKeyData, 0600); err != nil {
 		return "", fmt.Errorf("备份私钥失败: %w", err)
 	}
 
@@ -289,7 +295,7 @@ func backupOldKeys(customPath string) (string, error) {
 		return "", fmt.Errorf("读取公钥失败: %w", err)
 	}
 	// #nosec G703 -- backupDir is a trusted local maintenance destination.
-	if err := os.WriteFile(filepath.Join(backupDir, "hexlm_public.pem"), publicKeyData, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(backupDir, backupPublicKeyFileName), publicKeyData, 0600); err != nil {
 		return "", fmt.Errorf("备份公钥失败: %w", err)
 	}
 
@@ -315,10 +321,10 @@ func saveKeyPairFiles(dir string, privateKey *rsa.PrivateKey, publicKey *rsa.Pub
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "hexlm_private.pem"), privateKeyPEM, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, backupPrivateKeyFileName), privateKeyPEM, 0600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "hexlm_public.pem"), publicKeyPEM, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, backupPublicKeyFileName), publicKeyPEM, 0600); err != nil {
 		return err
 	}
 	return nil
@@ -379,11 +385,11 @@ func parsePublicKeyPEM(data []byte) (*rsa.PublicKey, error) {
 }
 
 func activateStagedKeys(state keyRotationState, privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
-	stagedPrivate, err := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, "hexlm_private.pem"))
+	stagedPrivate, err := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, backupPrivateKeyFileName))
 	if err != nil {
 		return err
 	}
-	stagedPublic, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+	stagedPublic, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
 	if err != nil {
 		return err
 	}
@@ -433,13 +439,13 @@ func recoverPendingKeyRotation() error {
 	if err != nil || state.State == "" {
 		return err
 	}
-	oldPrivateKey, oldErr := loadPrivateKeyFromFile(filepath.Join(state.BackupDir, "hexlm_private.pem"))
-	newPrivateKey, newErr := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, "hexlm_private.pem"))
+	oldPrivateKey, oldErr := loadPrivateKeyFromFile(filepath.Join(state.BackupDir, backupPrivateKeyFileName))
+	newPrivateKey, newErr := loadPrivateKeyFromFile(filepath.Join(state.StagedDir, backupPrivateKeyFileName))
 	if state.State == "db_committed" {
 		if newErr != nil {
 			return fmt.Errorf("读取已提交的暂存私钥失败: %w", newErr)
 		}
-		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
 		if err != nil {
 			return err
 		}
@@ -460,7 +466,7 @@ func recoverPendingKeyRotation() error {
 	case oldOK && !newOK:
 		return clearKeyRotationState(state)
 	case newOK && !oldOK:
-		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, "hexlm_public.pem"))
+		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
 		if err != nil {
 			return err
 		}
@@ -626,13 +632,13 @@ func RollbackKeys(backupDir string) error {
 	}
 
 	// 读取备份的私钥
-	privateKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_private.pem")) // #nosec -- backupDir is a trusted local maintenance destination
+	privateKeyData, err := os.ReadFile(filepath.Join(backupDir, backupPrivateKeyFileName)) // #nosec -- backupDir is a trusted local maintenance destination
 	if err != nil {
 		return fmt.Errorf("读取备份私钥失败: %w", err)
 	}
 
 	// 读取备份的公钥
-	publicKeyData, err := os.ReadFile(filepath.Join(backupDir, "hexlm_public.pem")) // #nosec -- backupDir is a trusted local maintenance destination
+	publicKeyData, err := os.ReadFile(filepath.Join(backupDir, backupPublicKeyFileName)) // #nosec -- backupDir is a trusted local maintenance destination
 	if err != nil {
 		return fmt.Errorf("读取备份公钥失败: %w", err)
 	}

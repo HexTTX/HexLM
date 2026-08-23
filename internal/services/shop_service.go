@@ -16,6 +16,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// shopOrderStatusPredicate 是商城订单按状态查询的公共 SQL 谓词。
+const shopOrderStatusPredicate = "order_id = ? AND status = ?"
+
 const (
 	createOrderMaxAttempts               = 5
 	promotionCheckoutTransactionAttempts = 5
@@ -1103,7 +1106,7 @@ func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Ord
 		// after the conditional cancellation so every release uses durable facts.
 		var cancelledOrder models.Order
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusCancelled).
+			Where(shopOrderStatusPredicate, order.OrderID, models.OrderStatusCancelled).
 			First(&cancelledOrder).Error; err != nil {
 			return err
 		}
@@ -1123,7 +1126,7 @@ func (s *ShopService) cancelPendingOrderAndReleaseReservations(order *models.Ord
 
 func (s *ShopService) cancelPendingOrder(tx *gorm.DB, order *models.Order, reason string, now time.Time) (bool, error) {
 	result := tx.Model(&models.Order{}).
-		Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+		Where(shopOrderStatusPredicate, order.OrderID, models.OrderStatusPending).
 		Updates(pendingOrderCancellationUpdates(reason, now))
 	if result.Error != nil {
 		return false, result.Error
@@ -1218,7 +1221,7 @@ func (s *ShopService) validateCheckoutPaymentChannel(tx *gorm.DB, order *models.
 
 func releasePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {
 	var usage models.PromotionUsage
-	err := tx.Where("order_id = ? AND status = ?", order.OrderID, models.PromotionUsageStatusReserved).
+	err := tx.Where(shopOrderStatusPredicate, order.OrderID, models.PromotionUsageStatusReserved).
 		First(&usage).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
@@ -1250,7 +1253,7 @@ func releasePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time
 
 func consumePromotionUsageReservation(tx *gorm.DB, order *models.Order, now time.Time) error {
 	return tx.Model(&models.PromotionUsage{}).
-		Where("order_id = ? AND status = ?", order.OrderID, models.PromotionUsageStatusReserved).
+		Where(shopOrderStatusPredicate, order.OrderID, models.PromotionUsageStatusReserved).
 		Updates(map[string]interface{}{
 			"status":      models.PromotionUsageStatusConsumed,
 			"consumed_at": now,

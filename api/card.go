@@ -29,6 +29,9 @@ type shopCardFulfillmentMetadata struct {
 	DeliveredAt *time.Time
 }
 
+// cardOperationForbidden 是无法操作应用时的统一错误文案。
+const cardOperationForbidden = "无权操作此应用"
+
 // GetCards 获取卡密列表
 func GetCards(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -288,7 +291,7 @@ func GenerateCards(c *gin.Context) {
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": cardOperationForbidden})
 		return
 	}
 	userID, _ := getUserID(c)
@@ -316,7 +319,7 @@ func GenerateCards(c *gin.Context) {
 			return
 		}
 		if services.IsAdminCardBatchAuthorizationError(err) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": cardOperationForbidden})
 			return
 		}
 		kit.Logger.Error("批量生成卡密失败",
@@ -603,7 +606,7 @@ func CreateCard(c *gin.Context) {
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, req.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": cardOperationForbidden})
 		return
 	}
 

@@ -13,6 +13,9 @@ import (
 
 const dashboardUserStatsLoadError = "加载用户统计失败"
 
+// dashboardRegionStatsLoadError 是获取地区分布失败时的统一错误文案。
+const dashboardRegionStatsLoadError = "获取地区分布失败"
+
 // DashboardStats 仪表盘统计响应
 type DashboardStats = services.DashboardStats
 
@@ -238,13 +241,13 @@ func GetRegionDistribution(c *gin.Context) {
 	}
 	appIDs, err = filterOwnedAppIDs(c, userID, appIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return
 	}
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return
 	}
 	c.JSON(http.StatusOK, result)
@@ -265,7 +268,7 @@ func GetAgentRegionDistribution(c *gin.Context) {
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取地区分布失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
 		return
 	}
 	c.JSON(http.StatusOK, result)

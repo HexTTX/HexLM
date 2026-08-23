@@ -13,6 +13,10 @@ import (
 	"go.uber.org/zap"
 )
 
+// appKeyReencryptionFailedError 是应用密钥重加密失败的统一日志文案。
+const appKeyReencryptionFailedError = "应用密钥重加密失败"
+
+// appKeyReencryptionAction 标识密钥重加密内部动作。
 const appKeyReencryptionAction = "app_key_reencrypt"
 const appKeyReencryptionSelectColumns = "app_id, name, encrypted_session_key, secret_key_encrypted, obfuscation_key_encrypted, sign_key_encrypted, mlkem_private_key_encrypted, ed_private_key_encrypted, x25519_private_key_encrypted"
 
@@ -137,7 +141,7 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 		updates, err := reencryptAppKeyFieldUpdates(plainFields)
 		if err != nil {
 			result.FailedFields += len(plainFields)
-			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
+			kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
 			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,
@@ -149,7 +153,7 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 
 		if err := s.db.Model(&models.App{}).Where("app_id = ?", app.AppID).UpdateColumns(updates).Error; err != nil {
 			result.FailedFields += len(plainFields)
-			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
+			kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
 			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,
@@ -227,7 +231,7 @@ func encryptedAppKeyFields(app rawAppKeyRecord) []appKeyField {
 
 func decryptAppKeyFields(app rawAppKeyRecord, fields []appKeyField) ([]appKeyPlainField, []AppKeyReencryptionFailure) {
 	if strings.TrimSpace(app.EncryptedSessionKey) == "" {
-		kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "encrypted_session_key"), zap.String("error", "missing encrypted session key"))
+		kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "encrypted_session_key"), zap.String("error", "missing encrypted session key"))
 		return nil, []AppKeyReencryptionFailure{{
 			AppID: app.AppID,
 			Name:  app.Name,
@@ -241,7 +245,7 @@ func decryptAppKeyFields(app rawAppKeyRecord, fields []appKeyField) ([]appKeyPla
 	for _, field := range fields {
 		plaintext, err := kit.DecryptAppKey(app.EncryptedSessionKey, field.Ciphertext)
 		if err != nil {
-			kit.Logger.Error("应用密钥重加密失败", zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", field.Name), zap.Error(err))
+			kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", field.Name), zap.Error(err))
 			failures = append(failures, AppKeyReencryptionFailure{
 				AppID: app.AppID,
 				Name:  app.Name,

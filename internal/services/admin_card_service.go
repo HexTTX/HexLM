@@ -9,6 +9,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// cardIDInPredicate / cardIDAndStatusInPredicate 是卡密批量操作的公共 SQL 谓词。
+const cardIDInPredicate = "card_id IN ?"
+const cardIDAndStatusInPredicate = "card_id IN ? AND status IN ?"
+
 // AdminCardFilters 管理后台卡密筛选条件。
 type AdminCardFilters struct {
 	AppIDs  []string
@@ -277,10 +281,10 @@ func (s *AdminCardService) DeleteCardsByIDs(cardIDs []string) error {
 	var cards []models.Card
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+			Where(cardIDInPredicate, cardIDs).Find(&cards).Error; err != nil {
 			return err
 		}
-		return tx.Where("card_id IN ?", cardIDs).Delete(&models.Card{}).Error
+		return tx.Where(cardIDInPredicate, cardIDs).Delete(&models.Card{}).Error
 	}); err != nil {
 		return err
 	}
@@ -396,7 +400,7 @@ func applyCardUsageUpdates(card *models.Card, updates map[string]interface{}) {
 // GetCardsByIDs 读取卡密集合。
 func (s *AdminCardService) GetCardsByIDs(cardIDs []string) ([]models.Card, error) {
 	var cards []models.Card
-	if err := s.db.Where("card_id IN ?", cardIDs).Find(&cards).Error; err != nil {
+	if err := s.db.Where(cardIDInPredicate, cardIDs).Find(&cards).Error; err != nil {
 		return nil, err
 	}
 	return cards, nil
@@ -408,7 +412,7 @@ func (s *AdminCardService) ExpireCards(cardIDs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND status IN ?", cardIDs, []string{models.CardStatusUnused, models.CardStatusExpired}).Update("status", models.CardStatusExpired).Error; err != nil {
+	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusExpired}).Update("status", models.CardStatusExpired).Error; err != nil {
 		return err
 	}
 	invalidateClientQueryCardCaches(cards)
@@ -421,7 +425,7 @@ func (s *AdminCardService) DisableCards(cardIDs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.db.Model(&models.Card{}).Where("card_id IN ? AND status IN ?", cardIDs, []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusExpired}).Update("status", models.CardStatusDisabled).Error; err != nil {
+	if err := s.db.Model(&models.Card{}).Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusUnused, models.CardStatusBound, models.CardStatusExpired}).Update("status", models.CardStatusDisabled).Error; err != nil {
 		return err
 	}
 	invalidateClientQueryCardCaches(cards)
@@ -441,7 +445,7 @@ func (s *AdminCardService) CountUsedCards(cardIDs []string) (int64, error) {
 func (s *AdminCardService) FindInvalidEnableCards(cardIDs []string) ([]AdminCardInvalidStatus, error) {
 	var invalidCards []AdminCardInvalidStatus
 	if err := s.db.Model(&models.Card{}).
-		Where("card_id IN ? AND status IN ?", cardIDs, []string{models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired}).
+		Where(cardIDAndStatusInPredicate, cardIDs, []string{models.CardStatusBound, models.CardStatusRecharged, models.CardStatusExpired}).
 		Select("card_id, status").
 		Find(&invalidCards).Error; err != nil {
 		return nil, err

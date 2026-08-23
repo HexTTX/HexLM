@@ -21,6 +21,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// orderPasswordFailureKeyPredicate 按指纹键加载失败记录。
+const orderPasswordFailureKeyPredicate = "key = ?"
+
 const (
 	ShopQueryPasswordHashPrefix   = "bcrypt-sha256-v1$" // #nosec G101 -- version marker, never a credential.
 	ShopQueryPasswordMinRunes     = 8
@@ -703,7 +706,7 @@ func (s *ShopOrderSecurityService) isPasswordCoolingDown(ctx context.Context, ke
 		return s.orderPasswordFailureStore().isCoolingDown(key, now), nil
 	}
 	var failure models.ShopOrderPasswordFailure
-	err := s.db.WithContext(ctx).Where("key = ?", key).First(&failure).Error
+	err := s.db.WithContext(ctx).Where(orderPasswordFailureKeyPredicate, key).First(&failure).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
@@ -714,7 +717,7 @@ func (s *ShopOrderSecurityService) isPasswordCoolingDown(ctx context.Context, ke
 		return true, nil
 	}
 	if passwordFailureRowExpired(&failure, now) {
-		if err := s.db.WithContext(ctx).Where("key = ?", key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where(orderPasswordFailureKeyPredicate, key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
 			return false, err
 		}
 	}
@@ -731,7 +734,7 @@ func (s *ShopOrderSecurityService) recordOrderPasswordFailure(ctx context.Contex
 	limited := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var failure models.ShopOrderPasswordFailure
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("key = ?", key).First(&failure).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderPasswordFailureKeyPredicate, key).First(&failure).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			failure = models.ShopOrderPasswordFailure{Key: key}
 		} else if err != nil {
@@ -768,7 +771,7 @@ func (s *ShopOrderSecurityService) recordOrderPasswordFailure(ctx context.Contex
 
 func (s *ShopOrderSecurityService) clearPasswordFailures(ctx context.Context, failureStore *shopOrderPasswordFailureStore, key string) error {
 	if s != nil && s.db != nil {
-		if err := s.db.WithContext(ctx).Where("key = ?", key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
+		if err := s.db.WithContext(ctx).Where(orderPasswordFailureKeyPredicate, key).Delete(&models.ShopOrderPasswordFailure{}).Error; err != nil {
 			return err
 		}
 	}

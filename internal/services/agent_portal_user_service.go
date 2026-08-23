@@ -12,6 +12,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// userIDAndAgentIDPredicate / userIDInPredicate 是代理门户终端用户查询的公共 SQL 谓词。
+const userIDAndAgentIDPredicate = "user_id = ? AND agent_id = ?"
+const userIDInPredicate = "user_id IN ?"
+
 var (
 	ErrAgentPortalUserNotFound      = errors.New("agent portal user not found")
 	ErrAgentPortalUserConflict      = errors.New("agent portal user conflict")
@@ -222,7 +226,7 @@ func (s *AgentPortalUserService) createAgentPortalUsersBatch(tx *gorm.DB, agentI
 // GetUser 获取代理名下单个终端用户。
 func (s *AgentPortalUserService) GetUser(agentID, userID string) (*models.LicenseUser, error) {
 	var user models.LicenseUser
-	if err := s.db.Where("user_id = ? AND agent_id = ?", userID, agentID).First(&user).Error; err != nil {
+	if err := s.db.Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAgentPortalUserNotFound
 		}
@@ -278,7 +282,7 @@ func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID str
 			return err
 		}
 		var user models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND agent_id = ?", userID, agentID).First(&user).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAgentPortalUserNotFound
 			}
@@ -307,7 +311,7 @@ func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID str
 				return err
 			}
 		}
-		return tx.Where("user_id = ? AND agent_id = ?", userID, agentID).First(&updated).Error
+		return tx.Where(userIDAndAgentIDPredicate, userID, agentID).First(&updated).Error
 	})
 	if err != nil {
 		return nil, err
@@ -330,7 +334,7 @@ func (s *AgentPortalUserService) DeleteUser(agentID, userID string) error {
 
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id = ? AND agent_id = ?", user.UserID, agentID); err != nil {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, userIDAndAgentIDPredicate, user.UserID, agentID); err != nil {
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
@@ -531,11 +535,11 @@ func (s *AgentPortalUserService) deleteUsers(agentID string, userIDs []string) e
 			return err
 		}
 		if err := tx.Model(&models.Session{}).
-			Where("user_id IN ?", userIDs).
+			Where(userIDInPredicate, userIDs).
 			Pluck("session_token", &sessionTokens).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("user_id IN ?", userIDs).Delete(&models.Session{}).Error; err != nil {
+		if err := tx.Where(userIDInPredicate, userIDs).Delete(&models.Session{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("license_user_id IN ?", userIDs).Delete(&models.UserStorage{}).Error; err != nil {
@@ -569,7 +573,7 @@ func (s *AgentPortalUserService) revokeUserSessions(userIDs []string) error {
 	}
 	var sessionTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockLicenseUsersBeforeSessionMutation(tx, "user_id IN ?", userIDs); err != nil {
+		if err := lockLicenseUsersBeforeSessionMutation(tx, userIDInPredicate, userIDs); err != nil {
 			return err
 		}
 		var err error

@@ -24,6 +24,9 @@ const (
 	appFileCleanupMaxErrorLength    = 1024
 )
 
+// appFileCleanupClaimPredicate 是任务失败重试领取的公共 SQL 谓词。
+const appFileCleanupClaimPredicate = "id = ? AND status = ? AND attempt_count = ?"
+
 var appFileCleanupDeleteTimeout = appFileCleanupProcessingLease
 
 var (
@@ -292,7 +295,7 @@ func (s *AppFileCleanupService) removeAllWithLease(task *models.AppFileCleanupTa
 func (s *AppFileCleanupService) renewTaskLease(task *models.AppFileCleanupTask) error {
 	now := s.now().UTC()
 	result := s.db.Model(&models.AppFileCleanupTask{}).
-		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Where(appFileCleanupClaimPredicate, task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
 		Updates(map[string]interface{}{"processing_started_at": now, "updated_at": now})
 	if result.Error != nil {
 		return result.Error
@@ -306,7 +309,7 @@ func (s *AppFileCleanupService) renewTaskLease(task *models.AppFileCleanupTask) 
 func (s *AppFileCleanupService) completeTask(task *models.AppFileCleanupTask) error {
 	now := s.now().UTC()
 	result := s.db.Model(&models.AppFileCleanupTask{}).
-		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Where(appFileCleanupClaimPredicate, task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
 		Updates(map[string]interface{}{
 			"status":                models.AppFileCleanupStatusCompleted,
 			"completed_at":          now,
@@ -327,7 +330,7 @@ func (s *AppFileCleanupService) failTask(task *models.AppFileCleanupTask, taskEr
 	now := s.now().UTC()
 	message := appFileCleanupErrorMessage(taskErr)
 	result := s.db.Model(&models.AppFileCleanupTask{}).
-		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Where(appFileCleanupClaimPredicate, task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
 		Updates(map[string]interface{}{
 			"status":                models.AppFileCleanupStatusFailed,
 			"processing_started_at": nil,
@@ -349,7 +352,7 @@ func (s *AppFileCleanupService) terminalizeTask(task *models.AppFileCleanupTask,
 	now := s.now().UTC()
 	message := appFileCleanupErrorMessage(taskErr)
 	result := s.db.Model(&models.AppFileCleanupTask{}).
-		Where("id = ? AND status = ? AND attempt_count = ?", task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
+		Where(appFileCleanupClaimPredicate, task.ID, models.AppFileCleanupStatusProcessing, task.AttemptCount).
 		Updates(map[string]interface{}{
 			"status":                models.AppFileCleanupStatusTerminal,
 			"processing_started_at": nil,

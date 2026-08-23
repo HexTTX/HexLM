@@ -9,6 +9,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// appVersionOwnershipPredicate 是版本归属校验的公共 SQL 谓词。
+const appVersionOwnershipPredicate = "id = ? AND user_id = ?"
+
 var ErrAppVersionSortMixedApps = errors.New("app version sort contains mixed apps")
 var ErrAppVersionAlreadyExists = errors.New("app version already exists")
 
@@ -70,7 +73,7 @@ func (s *AppVersionService) ListVersions(params AppVersionListParams) ([]models.
 // GetVersionForUser 获取当前管理员名下的版本。
 func (s *AppVersionService) GetVersionForUser(versionID, userID string) (*models.AppVersion, error) {
 	var version models.AppVersion
-	if err := s.db.Where("id = ? AND user_id = ?", versionID, userID).First(&version).Error; err != nil {
+	if err := s.db.Where(appVersionOwnershipPredicate, versionID, userID).First(&version).Error; err != nil {
 		return nil, err
 	}
 	return &version, nil
@@ -156,7 +159,7 @@ func (s *AppVersionService) UpdateVersionSortBatch(userID string, orders []AppVe
 		var appID string
 		for _, order := range orders {
 			var version models.AppVersion
-			if err := tx.Select("id, app_id").Where("id = ? AND user_id = ?", order.ID, userID).First(&version).Error; err != nil {
+			if err := tx.Select("id, app_id").Where(appVersionOwnershipPredicate, order.ID, userID).First(&version).Error; err != nil {
 				return err
 			}
 			if appID == "" {
@@ -167,7 +170,7 @@ func (s *AppVersionService) UpdateVersionSortBatch(userID string, orders []AppVe
 		}
 		for _, order := range orders {
 			result := tx.Model(&models.AppVersion{}).
-				Where("id = ? AND user_id = ?", order.ID, userID).
+				Where(appVersionOwnershipPredicate, order.ID, userID).
 				Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now})
 			if result.Error != nil {
 				return result.Error
@@ -183,7 +186,7 @@ func (s *AppVersionService) UpdateVersionSortBatch(userID string, orders []AppVe
 // UpdateVersionSort 更新单个版本排序。
 func (s *AppVersionService) UpdateVersionSort(userID string, order AppVersionSortOrder, now time.Time) error {
 	return s.db.Model(&models.AppVersion{}).
-		Where("id = ? AND user_id = ?", order.ID, userID).
+		Where(appVersionOwnershipPredicate, order.ID, userID).
 		Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now}).Error
 }
 
