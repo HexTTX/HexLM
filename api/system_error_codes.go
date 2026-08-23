@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_error_codes.go
  *  Description: HTTP API handlers for system, exposing GetErrorCodeMappings, SaveErrorCodeMapping, BatchSaveErrorCodeMappings
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -206,8 +206,12 @@ func DeleteErrorCodeMapping(c *gin.Context) {
 
 	// 验证应用是否存在且属于当前用户
 	userID := c.GetString("user_id")
-	original, _ := strconv.Atoi(originalCode)
-	err := serviceProvider().ErrorCodeMapping().DeleteMapping(userID, appID, original)
+	original, err := strconv.Atoi(originalCode)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "original_code 参数错误"})
+		return
+	}
+	err = serviceProvider().ErrorCodeMapping().DeleteMapping(userID, appID, original)
 	if errors.Is(err, services.ErrErrorCodeAppNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "应用不存在"})
 		return

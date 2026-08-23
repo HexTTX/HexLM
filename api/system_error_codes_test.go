@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_error_codes_test.go
  *  Description: Unit tests for system_error_codes module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,6 +30,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestDeleteErrorCodeMappingRejectsMalformedOriginalCode(t *testing.T) {
+	response := invokeJSONHandler(t, DeleteErrorCodeMapping, http.MethodDelete, "/api/v1/error-code-mappings?app_id=app&original_code=abc", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", "owner")
+	})
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	payload := decodeJSONBody(t, response)
+	require.Equal(t, "original_code 参数错误", payload["error"])
+}
 
 func setupSystemErrorCodesTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
