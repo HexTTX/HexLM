@@ -420,10 +420,11 @@ func UpdateOrderStatus(c *gin.Context) {
 	updates := buildOrderStatusUpdates(order, req.Status, req.AdminRemark, now)
 	autoDeliver := shouldAutoDeliverOrder(orderService, order, req.Status)
 
-	// 如果自动发货，直接更新为 delivered 状态
+	// 自动交付：先推进到 paid，再由交付事务完成充值/发卡并标记 delivered。
+	// 交付失败时订单停留在 paid（便于重试交付），错误以 500 报告给调用方。
 	if autoDeliver {
-		updates["status"] = models.OrderStatusDelivered
-		updates["delivered_at"] = now
+		updates["status"] = models.OrderStatusPaid
+		delete(updates, "delivered_at")
 	}
 
 	manualDelivery, err := applyOrderStatusUpdate(c.Request.Context(), orderService, order, req.Status, req.AdminRemark, updates)
@@ -432,10 +433,19 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	finalStatus := updates["status"]
+	if autoDeliver {
+		if err := orderService.DeliverOrderWithAdminRemark(order, req.AdminRemark); err != nil {
+			handleOrderStatusUpdateError(c, order, req.Status, false, err)
+			return
+		}
+		finalStatus = models.OrderStatusDelivered
+	}
+
 	kit.Logger.Info("更新订单状态成功",
 		zap.String("order_no", order.OrderID),
 		zap.String("old_status", order.Status),
-		zap.String("new_status", updates["status"].(string)),
+		zap.String("new_status", finalStatus.(string)),
 		zap.String("admin_remark", req.AdminRemark),
 		zap.Bool("auto_deliver", autoDeliver))
 
