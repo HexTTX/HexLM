@@ -97,13 +97,10 @@ func resetDailyUnbindCountAt(user *models.LicenseUser, now time.Time) {
 }
 
 func deviceSwitchBalanceEnough(app *models.App, user *models.LicenseUser) bool {
-	if app.UnbindCostTime > 0 && user.BalanceTime < app.UnbindCostTime {
-		return false
+	if app.BillingMode == "points" {
+		return user.IsUnlimitedPoints || app.UnbindCost <= 0 || user.BalancePoints >= app.UnbindCost
 	}
-	if app.UnbindCost > 0 && !user.IsUnlimitedPoints && user.BalancePoints < app.UnbindCost {
-		return false
-	}
-	return true
+	return app.UnbindCostTime <= 0 || user.BalanceTime >= app.UnbindCostTime
 }
 
 func cardCheckReason(card *models.Card, expired bool, deviceBanned bool) (string, string) {

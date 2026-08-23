@@ -243,6 +243,13 @@ func TestResetDailyUnbindCountUsesBusinessMidnight(t *testing.T) {
 	require.Equal(t, 0, user.UnbindCountToday)
 }
 
+func TestDeviceSwitchBalanceEnoughUsesActiveBillingMode(t *testing.T) {
+	user := &models.LicenseUser{BalanceTime: 100, BalancePoints: 1}
+
+	require.True(t, deviceSwitchBalanceEnough(&models.App{BillingMode: "time", UnbindCostTime: 10, UnbindCost: 50}, user))
+	require.False(t, deviceSwitchBalanceEnough(&models.App{BillingMode: "points", UnbindCostTime: 10, UnbindCost: 2}, user))
+}
+
 func TestClientDeviceSwitchCheckUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, _ := setupClientSessionTestEnv(t)
 	require.NoError(t, db.Model(&user).Updates(map[string]interface{}{
