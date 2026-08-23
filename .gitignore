@@ -119,6 +119,9 @@ temp/
 docs/superpowers/
 .pi/
 
+# Local spec-driven workflow docs - must never be committed
+/OpenSpec/
+
 # SDK build outputs
 sdk/cpp/build/
 sdk/cpp/build-x86/
