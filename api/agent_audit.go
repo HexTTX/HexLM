@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_audit.go
  *  Description: HTTP API handlers for agent / audit, providing AgentAuditListResponse
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -54,18 +54,10 @@ func GetAgentAuditRecords(c *gin.Context) {
 		pageSize = 20
 	}
 
-	var parsedStartDate *time.Time
-	if startDate != "" {
-		if t, err := time.Parse("2006-01-02", startDate); err == nil {
-			parsedStartDate = &t
-		}
-	}
-	var parsedEndDate *time.Time
-	if endDate != "" {
-		if t, err := time.Parse("2006-01-02", endDate); err == nil {
-			t = t.Add(24*time.Hour - time.Second)
-			parsedEndDate = &t
-		}
+	parsedStartDate, parsedEndDate, dateErr := parseAPIQueryDateRange(startDate, endDate)
+	if dateErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": dateErr.Error()})
+		return
 	}
 
 	userID, _ := getUserID(c)

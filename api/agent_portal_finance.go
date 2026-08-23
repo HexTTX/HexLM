@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_finance.go
  *  Description: HTTP API handlers for agent, exposing GetAgentSalesStats, GetAgentSalesRecords, GetAgentBalanceStats
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"hexlm/internal/services"
 
@@ -124,17 +123,10 @@ func GetAgentSalesRecords(c *gin.Context) {
 		return
 	}
 
-	var start *time.Time
-	if startDate != "" {
-		if t, err := time.Parse("2006-01-02", startDate); err == nil {
-			start = &t
-		}
-	}
-	var end *time.Time
-	if endDate != "" {
-		if t, err := time.Parse("2006-01-02", endDate); err == nil {
-			end = &t
-		}
+	start, end, dateErr := parseAPIQueryDateRange(startDate, endDate)
+	if dateErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": dateErr.Error()})
+		return
 	}
 
 	result, err := serviceProvider().AgentPortalFinance().ListSalesRecords(agent.UserID, agent.AgentID, allowedAppIDs, services.AgentPortalSalesFilters{

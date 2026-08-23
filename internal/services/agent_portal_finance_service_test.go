@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_finance_service_test.go
  *  Description: Unit tests for agent_portal_finance_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -100,7 +100,7 @@ func TestAgentPortalFinanceServiceListSalesRecordsFiltersAndPaginates(t *testing
 	}
 
 	start := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 5, 11, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 	result, err := service.ListSalesRecords("owner-1", "agent-1", []string{"app-1"}, AgentPortalSalesFilters{
 		Keyword:   "ALPHA",
 		Status:    models.SupplyOrderStatusCompleted,

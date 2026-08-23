@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_finance_service.go
  *  Description: Business service for agent / service, providing AgentPortalSalesStats and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -356,7 +356,7 @@ func applyAgentPortalSalesFilters(query *gorm.DB, filters AgentPortalSalesFilter
 		query = query.Where("created_at >= ?", *filters.StartDate)
 	}
 	if filters.EndDate != nil {
-		query = query.Where("created_at < ?", filters.EndDate.AddDate(0, 0, 1))
+		query = query.Where("created_at < ?", *filters.EndDate)
 	}
 	return query
 }

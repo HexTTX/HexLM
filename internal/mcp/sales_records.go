@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/sales_records.go
  *  Description: MCP tools for sales records, providing salesRecordsArguments and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -144,6 +144,10 @@ func parseSalesRecordsArguments(request *mcpgo.CallToolRequest) (salesRecordsArg
 	}
 	if arguments.StartDate != nil && arguments.EndDate != nil && arguments.StartDate.After(*arguments.EndDate) {
 		return salesRecordsArguments{}, ErrToolSalesRecordsInvalidArguments
+	}
+	if arguments.EndDate != nil {
+		exclusive := arguments.EndDate.AddDate(0, 0, 1)
+		arguments.EndDate = &exclusive
 	}
 	return arguments, nil
 }
