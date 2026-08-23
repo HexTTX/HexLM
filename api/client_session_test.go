@@ -22,6 +22,7 @@ import (
 	"go/token"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,6 +249,24 @@ func TestDeviceSwitchBalanceEnoughUsesActiveBillingMode(t *testing.T) {
 
 	require.True(t, deviceSwitchBalanceEnough(&models.App{BillingMode: "time", UnbindCostTime: 10, UnbindCost: 50}, user))
 	require.False(t, deviceSwitchBalanceEnough(&models.App{BillingMode: "points", UnbindCostTime: 10, UnbindCost: 2}, user))
+}
+
+func TestClientStorageReadAndDeleteRejectOversizedKeys(t *testing.T) {
+	_, app, user, _ := setupClientSessionTestEnv(t)
+	key := strings.Repeat("k", 101)
+	setup := func(c *gin.Context, _ *http.Request) {
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Params = gin.Params{{Key: "key", Value: key}}
+	}
+
+	getResp := invokeJSONHandler(t, ClientStorageGet, http.MethodGet, "/client/storage/"+key, nil, setup)
+	require.Equal(t, http.StatusOK, getResp.Code)
+	require.Equal(t, float64(kit.CodeParamError), decodeJSONBody(t, getResp)["code"])
+
+	deleteResp := invokeJSONHandler(t, ClientStorageDel, http.MethodDelete, "/client/storage/"+key, nil, setup)
+	require.Equal(t, http.StatusOK, deleteResp.Code)
+	require.Equal(t, float64(kit.CodeParamError), decodeJSONBody(t, deleteResp)["code"])
 }
 
 func TestClientDeviceSwitchCheckUsesSessionServiceAndKeepsResponseShape(t *testing.T) {

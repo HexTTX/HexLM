@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_storage.go
  *  Description: HTTP API handlers for client, exposing ClientStorageSet, ClientStorageGet, ClientStorageDel
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,6 +30,10 @@ import (
 
 func clientStorageService() *services.ClientStorageService {
 	return serviceProvider().ClientStorage()
+}
+
+func validClientStorageKey(key string) bool {
+	return key != "" && len(key) <= 100
 }
 
 // ========== 用户云存储 API ==========
@@ -93,7 +97,7 @@ func ClientStorageGet(c *gin.Context) {
 	user := c.MustGet("user").(*models.LicenseUser)
 	key := c.Param("key")
 
-	if key == "" {
+	if !validClientStorageKey(key) {
 		kit.ParamError(c)
 		return
 	}
@@ -125,7 +129,7 @@ func ClientStorageDel(c *gin.Context) {
 	user := c.MustGet("user").(*models.LicenseUser)
 	key := c.Param("key")
 
-	if key == "" {
+	if !validClientStorageKey(key) {
 		kit.ParamError(c)
 		return
 	}
