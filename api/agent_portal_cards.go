@@ -189,6 +189,10 @@ func UpdateAgentCardStatus(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "已使用/已绑定的卡密不能修改状态"})
 			return
 		}
+		if errors.Is(err, services.ErrAgentPortalCardInvalidTransition) {
+			c.JSON(http.StatusConflict, gin.H{"error": "不允许的卡密状态迁移"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新状态失败"})
 		return
 	}

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/update_card_status.go
  *  Description: MCP tools for card, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -82,6 +82,8 @@ func updateCardStatusHandler(ctx context.Context, invocation ToolInvocation, req
 		case errors.Is(err, services.ErrAgentPortalCardNotFound), errors.Is(err, services.ErrAgentPortalCardForbidden):
 			return toolErrorResult(ErrToolCardNotFound), nil
 		case errors.Is(err, services.ErrAgentPortalCardImmutable):
+			return toolErrorResult(ErrToolUpdateCardStatusImmutable), nil
+		case errors.Is(err, services.ErrAgentPortalCardInvalidTransition):
 			return toolErrorResult(ErrToolUpdateCardStatusImmutable), nil
 		default:
 			kit.Logger.Error("MCP 更新代理卡密状态失败", zap.String("agent_id", invocation.AgentScope.AgentID), zap.String("card_id", cardID), zap.Error(err))

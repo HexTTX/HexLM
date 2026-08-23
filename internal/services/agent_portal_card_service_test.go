@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_card_service_test.go
  *  Description: Unit tests for agent_portal_card_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -213,4 +213,23 @@ func TestAgentPortalCardServiceRejectsInvalidStatus(t *testing.T) {
 	var stored models.Card
 	require.NoError(t, db.Where("card_id = ?", "card-invalid-status").First(&stored).Error)
 	require.Equal(t, models.CardStatusUnused, stored.Status)
+}
+
+func TestAgentPortalCardServiceRejectsTerminalCardReactivation(t *testing.T) {
+	db := setupAgentPortalCardServiceTestDB(t)
+	service := NewAgentPortalCardService(db)
+	for _, status := range []string{models.CardStatusExpired, models.CardStatusDisabled} {
+		cardID := "card-terminal-" + status
+		require.NoError(t, db.Create(&models.Card{
+			CardID: cardID, AppID: "app-1", AgentID: "agent-1", Code: cardID,
+			Type: "month", Status: status,
+		}).Error)
+
+		_, err := service.UpdateCardStatus(context.Background(), "agent-1", cardID, models.CardStatusUnused)
+		require.ErrorIs(t, err, ErrAgentPortalCardInvalidTransition)
+
+		var stored models.Card
+		require.NoError(t, db.Where("card_id = ?", cardID).First(&stored).Error)
+		require.Equal(t, status, stored.Status)
+	}
 }

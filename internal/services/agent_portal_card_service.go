@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_card_service.go
  *  Description: Business service for agent / card / service, providing AgentPortalCardService and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,11 +30,12 @@ import (
 )
 
 var (
-	ErrAgentPortalCardNotFound      = errors.New("agent portal card not found")
-	ErrAgentPortalCardForbidden     = errors.New("agent portal card forbidden")
-	ErrAgentPortalCardImmutable     = errors.New("agent portal card immutable")
-	ErrAgentPortalCardInvalidStatus = errors.New("invalid agent portal card status")
-	agentPortalCardIDCondition      = "card_id = ?"
+	ErrAgentPortalCardNotFound          = errors.New("agent portal card not found")
+	ErrAgentPortalCardForbidden         = errors.New("agent portal card forbidden")
+	ErrAgentPortalCardImmutable         = errors.New("agent portal card immutable")
+	ErrAgentPortalCardInvalidStatus     = errors.New("invalid agent portal card status")
+	ErrAgentPortalCardInvalidTransition = errors.New("invalid agent portal card status transition")
+	agentPortalCardIDCondition          = "card_id = ?"
 )
 
 // AgentPortalCardService 管理代理门户卡密写操作。
@@ -147,8 +148,11 @@ func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, 
 		if isAgentPortalCardImmutable(lockedCard.Status) {
 			return ErrAgentPortalCardImmutable
 		}
+		if !isValidAgentPortalCardTransition(lockedCard.Status, status) {
+			return ErrAgentPortalCardInvalidTransition
+		}
 		result := tx.Model(&models.Card{}).
-			Where(agentPortalCardIDCondition+" AND app_id = ? AND status NOT IN ?", cardID, lockedCard.AppID, []string{models.CardStatusBound, models.CardStatusRecharged}).
+			Where(agentPortalCardIDCondition+" AND app_id = ? AND status = ?", cardID, lockedCard.AppID, lockedCard.Status).
 			Update("status", status)
 		if result.Error != nil {
 			return result.Error
@@ -210,6 +214,17 @@ func isValidAgentPortalCardStatus(status string) bool {
 	switch status {
 	case models.CardStatusUnused, models.CardStatusExpired, models.CardStatusDisabled:
 		return true
+	default:
+		return false
+	}
+}
+
+func isValidAgentPortalCardTransition(currentStatus, targetStatus string) bool {
+	switch currentStatus {
+	case models.CardStatusUnused:
+		return targetStatus == models.CardStatusUnused || targetStatus == models.CardStatusExpired || targetStatus == models.CardStatusDisabled
+	case models.CardStatusExpired, models.CardStatusDisabled:
+		return targetStatus == currentStatus
 	default:
 		return false
 	}

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_cards_test.go
  *  Description: Unit tests for agent_portal_cards module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -163,4 +163,27 @@ func TestDeleteAgentCardDoesNotPersistAfterRequestCancellation(t *testing.T) {
 	var count int64
 	require.NoError(t, env.db.Model(&models.Card{}).Where("card_id = ?", card.CardID).Count(&count).Error)
 	require.Equal(t, int64(1), count)
+}
+
+func TestUpdateAgentCardStatusRejectsTerminalCardReactivation(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	for _, status := range []string{models.CardStatusExpired, models.CardStatusDisabled} {
+		cardID := "card-reactivate-" + status
+		require.NoError(t, env.db.Create(&models.Card{
+			CardID: cardID, AppID: env.app.AppID, AgentID: env.agent.AgentID,
+			Code: cardID, Type: "month", Status: status,
+		}).Error)
+
+		resp := invokeJSONHandler(t, UpdateAgentCardStatus, http.MethodPost, "/agent/cards/"+cardID+"/status", map[string]any{
+			"status": models.CardStatusUnused,
+		}, func(c *gin.Context, _ *http.Request) {
+			c.Set("agent", &env.agent)
+			c.Params = gin.Params{{Key: "id", Value: cardID}}
+		})
+
+		require.Equal(t, http.StatusConflict, resp.Code)
+		var stored models.Card
+		require.NoError(t, env.db.Where("card_id = ?", cardID).First(&stored).Error)
+		require.Equal(t, status, stored.Status)
+	}
 }
