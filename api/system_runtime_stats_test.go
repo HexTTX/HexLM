@@ -58,6 +58,25 @@ func TestRuntimeProbeURLNormalizesPort(t *testing.T) {
 	}
 }
 
+func TestRound2RoundsToTwoDecimalPlaces(t *testing.T) {
+	tests := []struct {
+		name  string
+		input float64
+		want  float64
+	}{
+		{name: "rounds up", input: 12.999, want: 13},
+		{name: "rounds down", input: 12.994, want: 12.99},
+		{name: "rounds negative values", input: -12.995, want: -13},
+		{name: "preserves integers", input: 42, want: 42},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, round2(tt.input))
+		})
+	}
+}
+
 func TestRuntimeProbeHTTPClientDoesNotFollowRedirects(t *testing.T) {
 	var externalCalls atomic.Int32
 	externalServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

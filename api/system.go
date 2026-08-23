@@ -650,7 +650,7 @@ func formatUptime(d time.Duration) string {
 
 // round2 保留两位小数
 func round2(f float64) float64 {
-	return float64(int(f*100)) / 100
+	return math.Round(f*100) / 100
 }
 
 // GetSystemDebug 调试接口 - 查看系统数据
