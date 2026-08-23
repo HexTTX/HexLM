@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_audit.go
  *  Description: HTTP API handlers for agent / audit, exposing GetAgentAuditRecordsPortal, GetAgentAuditStatsPortal
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -63,7 +63,15 @@ func GetAgentAuditRecordsPortal(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		_, ok, authErr := getAuthorizedAgentApp(agent, appID)
+		if authErr != nil {
+			kit.Logger.Error("校验代理授权应用失败",
+				zap.String("agent_id", agent.AgentID),
+				zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+			return
+		}
+		if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}
@@ -117,7 +125,15 @@ func GetAgentAuditStatsPortal(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		_, ok, authErr := getAuthorizedAgentApp(agent, appID)
+		if authErr != nil {
+			kit.Logger.Error("校验代理授权应用失败",
+				zap.String("agent_id", agent.AgentID),
+				zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计统计失败，请稍后再试"})
+			return
+		}
+		if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}

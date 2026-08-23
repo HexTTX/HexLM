@@ -21,9 +21,11 @@ import (
 	"strconv"
 	"strings"
 
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 func GetAgentSalesStats(c *gin.Context) {
@@ -46,7 +48,11 @@ func GetAgentSalesStats(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载销售统计失败"})
+			return
+		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}
@@ -111,7 +117,11 @@ func GetAgentSalesRecords(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载销售记录失败"})
+			return
+		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}

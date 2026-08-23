@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal.go
  *  Description: HTTP API handlers for agent, exposing GetAgentApps, GetAgentDashboardStats
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -41,8 +41,8 @@ func getAgentAuthorizedApps(agent *models.Agent) ([]models.App, error) {
 	return serviceProvider().AgentPortal().ListAuthorizedApps(agent)
 }
 
-func getAuthorizedAgentApp(agent *models.Agent, appID string) (*models.App, bool) {
-	return serviceProvider().AgentPortal().GetAuthorizedApp(agent, appID)
+func getAuthorizedAgentApp(agent *models.Agent, appID string) (*models.App, bool, error) {
+	return serviceProvider().AgentPortal().GetAuthorizedAppWithError(agent, appID)
 }
 
 func GetAgentApps(c *gin.Context) {

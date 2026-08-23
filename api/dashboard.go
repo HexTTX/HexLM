@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/dashboard.go
  *  Description: HTTP API handlers for dashboard, providing DashboardStats and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -280,7 +280,11 @@ func GetAgentRegionDistribution(c *gin.Context) {
 	period := c.DefaultQuery("period", "24h")
 	scope := c.DefaultQuery("scope", "domestic")
 
-	appIDs := filterAgentAppIDs(agent, appIDsParam)
+	appIDs, err := filterAgentAppIDs(agent, appIDsParam)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardRegionStatsLoadError})
+		return
+	}
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetRegionDistribution(appIDs, period, scope, time.Now())
 	if err != nil {
@@ -329,7 +333,11 @@ func GetAgentUserStats(c *gin.Context) {
 	appIDsParam := c.Query("app_ids")
 	period := c.DefaultQuery("period", "24h")
 
-	appIDs := filterAgentAppIDs(agent, appIDsParam)
+	appIDs, err := filterAgentAppIDs(agent, appIDsParam)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": dashboardUserStatsLoadError})
+		return
+	}
 
 	result, err := serviceProvider().Dashboard().WithContext(c.Request.Context()).GetUserStats(appIDs, period, time.Now())
 	if err != nil {
@@ -398,10 +406,10 @@ func GetFinanceTrends(c *gin.Context) {
 }
 
 // filterAgentAppIDs 过滤代理商授权的应用ID
-func filterAgentAppIDs(agent *models.Agent, appIDsParam string) []string {
+func filterAgentAppIDs(agent *models.Agent, appIDsParam string) ([]string, error) {
 	allowedApps, err := getAgentAuthorizedApps(agent)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	allowedSet := make(map[string]bool, len(allowedApps))
@@ -414,7 +422,7 @@ func filterAgentAppIDs(agent *models.Agent, appIDsParam string) []string {
 		for _, app := range allowedApps {
 			appIDs = append(appIDs, app.AppID)
 		}
-		return appIDs
+		return appIDs, nil
 	}
 
 	requestedAppIDs := splitAppIDs(appIDsParam)
@@ -424,5 +432,5 @@ func filterAgentAppIDs(agent *models.Agent, appIDsParam string) []string {
 			appIDs = append(appIDs, id)
 		}
 	}
-	return appIDs
+	return appIDs, nil
 }

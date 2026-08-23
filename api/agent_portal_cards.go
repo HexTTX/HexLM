@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_cards.go
  *  Description: HTTP API handlers for agent, exposing CreateAgentCard, BatchCreateAgentCards, DeleteAgentCard
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -55,7 +55,13 @@ func CreateAgentCard(c *gin.Context) {
 	}
 
 	// 验证应用权限
-	if _, ok := getAuthorizedAgentApp(agent, req.AppID); !ok {
+	if _, ok, authErr := getAuthorizedAgentApp(agent, req.AppID); authErr != nil {
+		kit.Logger.Error("校验代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		return
+	} else if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}
@@ -90,7 +96,13 @@ func BatchCreateAgentCards(c *gin.Context) {
 		return
 	}
 
-	if _, ok := getAuthorizedAgentApp(agent, req.AppID); !ok {
+	if _, ok, authErr := getAuthorizedAgentApp(agent, req.AppID); authErr != nil {
+		kit.Logger.Error("校验代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		return
+	} else if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}

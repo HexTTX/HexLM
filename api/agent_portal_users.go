@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_users.go
  *  Description: HTTP API handlers for agent, exposing GetAgentLicenseUsers, CreateAgentLicenseUser, GetAgentLicenseUser
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -66,7 +66,11 @@ func GetAgentLicenseUsers(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+			return
+		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}
@@ -125,7 +129,12 @@ func CreateAgentLicenseUser(c *gin.Context) {
 		}
 	}
 
-	app, ok := getAuthorizedAgentApp(agent, req.AppID)
+	app, ok, authErr := getAuthorizedAgentApp(agent, req.AppID)
+	if authErr != nil {
+		kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		return
+	}
 	if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_portal_orders.go
  *  Description: HTTP API handlers for agent, providing AgentCreateSupplyOrderRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -54,7 +54,11 @@ func GetAgentProducts(c *gin.Context) {
 		return
 	}
 
-	if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+	if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+		kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载商品列表失败，请稍后再试"})
+		return
+	} else if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 		return
 	}
@@ -156,7 +160,11 @@ func GetAgentSupplyOrders(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+			kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货订单失败，请稍后再试"})
+			return
+		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}
@@ -206,7 +214,11 @@ func GetAgentSupplyOrderStats(c *gin.Context) {
 	}
 
 	if appID != "" {
-		if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
+			kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货统计失败，请稍后再试"})
+			return
+		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 			return
 		}
@@ -258,7 +270,11 @@ func CreateAgentSupplyOrder(c *gin.Context) {
 		return
 	}
 
-	if _, ok := getAuthorizedAgentApp(agent, req.AppID); !ok {
+	if _, ok, authErr := getAuthorizedAgentApp(agent, req.AppID); authErr != nil {
+		kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "验证应用权限失败"})
+		return
+	} else if !ok {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此应用"})
 		return
 	}
