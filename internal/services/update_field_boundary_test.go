@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/update_field_boundary_test.go
+ *  Description: Unit tests for update_field_boundary module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/middleware/heartbeat_diagnostics_integration_test.go
+ *  Description: Unit tests for heartbeat_diagnostics_integration module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-16
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package middleware
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/kit/rate_limiter_memory_test.go
+ *  Description: Unit tests for rate_limiter_memory module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-14
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package kit
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/app_identifier_immutability_test.go
+ *  Description: Unit tests for app_identifier_immutability module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

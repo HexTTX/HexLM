@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: config/release_config_boundary_test.go
+ *  Description: Unit tests for release_config_boundary module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package config
 
 import (

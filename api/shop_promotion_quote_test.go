@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/shop_promotion_quote_test.go
+ *  Description: Unit tests for shop_promotion_quote module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-17
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/api002_administrative_write_test.go
+ *  Description: Unit tests for api002_administrative_write module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-22
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

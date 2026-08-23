@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/heartbeat_write_back_h12_test.go
+ *  Description: Unit tests for heartbeat_write_back_h12 module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-23
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

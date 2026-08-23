@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/bootstrap/routes_agent_diagnostics_test.go
+ *  Description: Unit tests for routes_agent_diagnostics module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package bootstrap
 
 import (

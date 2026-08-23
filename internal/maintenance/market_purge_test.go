@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/maintenance/market_purge_test.go
+ *  Description: Unit tests for market_purge module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-29
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package maintenance
 
 import (

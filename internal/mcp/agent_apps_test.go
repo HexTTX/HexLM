@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/mcp/agent_apps_test.go
+ *  Description: Unit tests for agent_apps module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package mcp
 
 import (

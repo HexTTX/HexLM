@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/middleware/request_body_limit_test.go
+ *  Description: Unit tests for request_body_limit module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package middleware
 
 import (

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/system_cgroup_test.go
+ *  Description: Unit tests for system_cgroup module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

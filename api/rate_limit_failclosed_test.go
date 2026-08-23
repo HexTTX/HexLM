@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/rate_limit_failclosed_test.go
+ *  Description: Unit tests for rate_limit_failclosed module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

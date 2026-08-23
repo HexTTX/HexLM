@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/shop_public_channels_test.go
+ *  Description: Unit tests for shop_public_channels module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-14
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

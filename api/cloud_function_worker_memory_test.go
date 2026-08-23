@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/cloud_function_worker_memory_test.go
+ *  Description: Unit tests for cloud_function_worker_memory module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

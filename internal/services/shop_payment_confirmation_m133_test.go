@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/services/shop_payment_confirmation_m133_test.go
+ *  Description: Unit tests for shop_payment_confirmation_m133 module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-22
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package services
 
 import (

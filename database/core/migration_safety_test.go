@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: database/core/migration_safety_test.go
+ *  Description: Unit tests for migration_safety module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-15
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package core
 
 import (

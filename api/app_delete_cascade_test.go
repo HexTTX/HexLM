@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: api/app_delete_cascade_test.go
+ *  Description: Unit tests for app_delete_cascade module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-29
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package api
 
 import (

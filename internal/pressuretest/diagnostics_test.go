@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: internal/pressuretest/diagnostics_test.go
+ *  Description: Unit tests for diagnostics module
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-18
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 package pressuretest
 
 import (
