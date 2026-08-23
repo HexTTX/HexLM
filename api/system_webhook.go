@@ -276,6 +276,14 @@ func SortSystemWebhookChannels(c *gin.Context) {
 		orders = append(orders, services.WebhookChannelSortOrder{ID: order.ID, SortOrder: order.SortOrder})
 	}
 	if err := serviceProvider().SystemWebhook().SortChannels(orders); err != nil {
+		if errors.Is(err, services.ErrInvalidWebhookChannelSort) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "排序参数错误"})
+			return
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "排序更新失败"})
 		return
 	}

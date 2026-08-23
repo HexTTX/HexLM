@@ -304,6 +304,45 @@ func TestSystemWebhookServiceOrdersAndSortsChannels(t *testing.T) {
 	})
 }
 
+func TestSystemWebhookServiceRejectsInvalidChannelSortRequestsAtomically(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	service := NewSystemWebhookService(db)
+	require.NoError(t, db.Create(&models.WebhookChannel{
+		ChannelID: "webhook-sort-valid", SortOrder: 7,
+	}).Error)
+
+	tests := []struct {
+		name   string
+		orders []WebhookChannelSortOrder
+	}{
+		{name: "missing id", orders: []WebhookChannelSortOrder{{SortOrder: 0}}},
+		{name: "negative sort order", orders: []WebhookChannelSortOrder{{ID: "webhook-sort-valid", SortOrder: -1}}},
+		{name: "duplicate id", orders: []WebhookChannelSortOrder{
+			{ID: "webhook-sort-valid", SortOrder: 0},
+			{ID: "webhook-sort-valid", SortOrder: 1},
+		}},
+		{name: "unknown id", orders: []WebhookChannelSortOrder{
+			{ID: "webhook-sort-valid", SortOrder: 0},
+			{ID: "webhook-sort-missing", SortOrder: 1},
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := service.SortChannels(tt.orders)
+			if tt.name == "unknown id" {
+				require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+			} else {
+				require.ErrorIs(t, err, ErrInvalidWebhookChannelSort)
+			}
+
+			var channel models.WebhookChannel
+			require.NoError(t, db.Where("channel_id = ?", "webhook-sort-valid").First(&channel).Error)
+			require.Equal(t, 7, channel.SortOrder)
+		})
+	}
+}
+
 func TestSystemWebhookServiceTestChannelRecordsDeliveryLog(t *testing.T) {
 	db := setupSystemWebhookServiceTestDB(t)
 	service := NewSystemWebhookService(db)

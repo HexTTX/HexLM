@@ -38,6 +38,7 @@ var (
 	ErrInvalidWebhookProvider       = errors.New("invalid webhook provider")
 	ErrWebhookDeliveryNotReplayable = errors.New("webhook delivery is not replayable")
 	ErrInvalidWebhookRetryPolicy    = errors.New("invalid webhook retry policy")
+	ErrInvalidWebhookChannelSort    = errors.New("invalid webhook channel sort request")
 	ErrWebhookDeliveryClaimLost     = errors.New("webhook delivery claim lost")
 )
 
@@ -440,15 +441,38 @@ func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 }
 
 func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) error {
+	ids := make([]string, 0, len(orders))
+	seen := make(map[string]struct{}, len(orders))
+	for _, order := range orders {
+		if strings.TrimSpace(order.ID) == "" || order.SortOrder < 0 {
+			return ErrInvalidWebhookChannelSort
+		}
+		if _, exists := seen[order.ID]; exists {
+			return ErrInvalidWebhookChannelSort
+		}
+		seen[order.ID] = struct{}{}
+		ids = append(ids, order.ID)
+	}
+
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		for _, order := range orders {
-			if order.ID == "" {
-				continue
-			}
-			if err := tx.Model(&models.WebhookChannel{}).
-				Where(webhookChannelIDCondition, order.ID).
-				Update("sort_order", order.SortOrder).Error; err != nil {
+		if len(ids) > 0 {
+			var channels []models.WebhookChannel
+			if err := tx.Where("channel_id IN ?", ids).Find(&channels).Error; err != nil {
 				return err
+			}
+			if len(channels) != len(ids) {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		for _, order := range orders {
+			result := tx.Model(&models.WebhookChannel{}).
+				Where(webhookChannelIDCondition, order.ID).
+				Update("sort_order", order.SortOrder)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return gorm.ErrRecordNotFound
 			}
 		}
 		return nil

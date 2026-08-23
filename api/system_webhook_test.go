@@ -215,6 +215,41 @@ func TestSystemWebhookAPISortsChannels(t *testing.T) {
 	require.Equal(t, float64(1), items[1].(map[string]any)["sort_order"])
 }
 
+func TestSystemWebhookAPISortRejectsInvalidRequestsWithoutSuccessAudit(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	require.NoError(t, db.Create(&models.WebhookChannel{
+		ChannelID: "webhook-sort-api", Name: "API", Provider: models.WebhookProviderBark, SortOrder: 4,
+	}).Error)
+
+	for _, test := range []struct {
+		name string
+		body any
+		want int
+	}{
+		{name: "unknown id", body: map[string]any{"orders": []map[string]any{{"id": "webhook-missing", "sort_order": 0}}}, want: http.StatusNotFound},
+		{name: "duplicate id", body: map[string]any{"orders": []map[string]any{
+			{"id": "webhook-sort-api", "sort_order": 0},
+			{"id": "webhook-sort-api", "sort_order": 1},
+		}}, want: http.StatusBadRequest},
+		{name: "negative sort order", body: map[string]any{"orders": []map[string]any{{"id": "webhook-sort-api", "sort_order": -1}}}, want: http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			resp := invokeJSONHandler(t, SortSystemWebhookChannels, http.MethodPost, "/api/v1/system/webhooks/sort", test.body, withSystemWebhookAPIUser("admin-webhook"))
+			require.Equal(t, test.want, resp.Code)
+		})
+	}
+
+	var successCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).
+		Where("module = ? AND action = ? AND success = ?", "webhook", "sort", true).
+		Count(&successCount).Error)
+	require.Zero(t, successCount)
+
+	var channel models.WebhookChannel
+	require.NoError(t, db.Where("channel_id = ?", "webhook-sort-api").First(&channel).Error)
+	require.Equal(t, 4, channel.SortOrder)
+}
+
 func TestSystemWebhookAPIListsDeliveryLogs(t *testing.T) {
 	db := setupSystemWebhookAPITestEnv(t)
 	channel := models.WebhookChannel{
