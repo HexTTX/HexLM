@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/logs.go
  *  Description: HTTP API handlers for logs, providing OperationLogListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -20,6 +20,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -320,7 +321,11 @@ func ApproveUnbindLog(c *gin.Context) {
 		return
 	}
 
-	adminName, _ := logService.FindAdminName(userID)
+	adminName, err := logService.FindAdminName(userID)
+	if err != nil || strings.TrimSpace(adminName) == "" {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		return
+	}
 
 	now := time.Now()
 	if err := logService.ApproveUnbindLog(item, adminName, now); err != nil {
@@ -364,7 +369,11 @@ func RejectUnbindLog(c *gin.Context) {
 		return
 	}
 
-	adminName, _ := logService.FindAdminName(userID)
+	adminName, err := logService.FindAdminName(userID)
+	if err != nil || strings.TrimSpace(adminName) == "" {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		return
+	}
 
 	now := time.Now()
 	if err := logService.RejectUnbindLog(item, adminName, now); err != nil {
@@ -469,7 +478,7 @@ func ApproveCompensation(c *gin.Context) {
 	}
 
 	adminName, err := logService.FindAdminName(userID)
-	if err != nil {
+	if err != nil || strings.TrimSpace(adminName) == "" {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
 		return
 	}
@@ -533,7 +542,7 @@ func RejectCompensation(c *gin.Context) {
 	}
 
 	adminName, err := logService.FindAdminName(userID)
-	if err != nil {
+	if err != nil || strings.TrimSpace(adminName) == "" {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
 		return
 	}
@@ -597,7 +606,11 @@ func CreateCompensation(c *gin.Context) {
 		return
 	}
 
-	adminName, _ := logService.FindAdminName(userID)
+	adminName, err := logService.FindAdminName(userID)
+	if err != nil || strings.TrimSpace(adminName) == "" {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		return
+	}
 
 	compensationType := req.Type
 	if compensationType == "" {

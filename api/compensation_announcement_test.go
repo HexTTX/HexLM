@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/compensation_announcement_test.go
  *  Description: Unit tests for compensation_announcement module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -306,6 +306,27 @@ func TestApproveCompensationUsesRecordIDAndAppliesBalanceOnce(t *testing.T) {
 	require.Len(t, balanceLogs, 1)
 	assert.Equal(t, 10, balanceLogs[0].BeforeTime)
 	assert.Equal(t, 40, balanceLogs[0].AfterTime)
+}
+
+func TestApproveCompensationRejectsMissingOperatorIdentity(t *testing.T) {
+	env := setupCompensationAnnouncementTestEnv(t)
+	record := models.CompensationRecord{
+		RecordID: "comp-missing-operator", AppID: env.app.AppID, LicenseUserID: env.user.UserID,
+		Username: env.user.Username, Type: "time", TimeValue: 30, Status: models.CompensationStatusPending,
+		UserID: env.admin.UserID, OperatorID: env.admin.UserID, OperatorName: env.admin.Username,
+	}
+	require.NoError(t, env.db.Create(&record).Error)
+	require.NoError(t, env.db.Delete(&models.User{}, "user_id = ?", env.admin.UserID).Error)
+
+	recorder := invokeHandler(t, ApproveCompensation, http.MethodPut, "/compensations/comp-missing-operator/approve", nil, func(c *gin.Context) {
+		c.Set("user_id", env.admin.UserID)
+		c.Params = gin.Params{{Key: "id", Value: record.RecordID}}
+	})
+
+	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	var current models.CompensationRecord
+	require.NoError(t, env.db.Where("record_id = ?", record.RecordID).First(&current).Error)
+	require.Equal(t, models.CompensationStatusPending, current.Status)
 }
 
 func TestGetCompensationRecordsSupportsStatusFilter(t *testing.T) {
