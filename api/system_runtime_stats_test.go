@@ -1,27 +1,31 @@
 /******************************************************************************
  *  File: api/system_runtime_stats_test.go
  *  Description: Unit tests for system_runtime_stats module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-15
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
+	"hexlm/config"
 	"hexlm/database/core"
 
 	"github.com/glebarez/sqlite"
@@ -72,6 +76,41 @@ func TestRuntimeProbeHTTPClientDoesNotFollowRedirects(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, response.Body.Close()) })
 	require.Equal(t, http.StatusFound, response.StatusCode)
 	require.Zero(t, externalCalls.Load())
+}
+
+func TestMeasureAPILatencyUsesConfiguredListenerAndRejectsHTTPFailures(t *testing.T) {
+	oldConfig := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+	t.Setenv("PORT", "1")
+
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/ping" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(server.Close)
+
+			host, portText, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+			require.NoError(t, err)
+			port, err := strconv.Atoi(portText)
+			require.NoError(t, err)
+			cfg := config.DefaultConfig()
+			cfg.Server.Host = host
+			cfg.Server.Port = port
+			config.ConfigData = cfg
+
+			latency := measureAPILatency()
+			if status == http.StatusOK {
+				require.Less(t, latency, 999)
+			} else {
+				require.Equal(t, 999, latency)
+			}
+		})
+	}
 }
 
 func TestGetSystemMetricsIncludesDatabaseRuntimeSnapshot(t *testing.T) {

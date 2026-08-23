@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system.go
  *  Description: HTTP API handlers for system, providing LinuxMemInfo and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -19,14 +19,17 @@ package api
 import (
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
 
@@ -539,11 +542,14 @@ func measureAPILatency() int {
 	client := runtimeProbeHTTPClient()
 
 	start := time.Now()
-	resp, err := client.Get(runtimeProbeURL(os.Getenv("PORT")))
+	resp, err := client.Get(runtimeProbeURLForListener(config.GetServerHost(), config.GetServerPort()))
 	if err != nil {
 		return 999
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return 999
+	}
 
 	latency := int(time.Since(start).Milliseconds())
 	if latency < 1 {
@@ -563,7 +569,21 @@ func runtimeProbeURL(port string) string {
 	if err != nil || parsedPort < 1 || parsedPort > 65535 {
 		parsedPort = defaultPort
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d/ping", parsedPort)
+	return runtimeProbeURLForListener("127.0.0.1", parsedPort)
+}
+
+func runtimeProbeURLForListener(host string, port int) string {
+	if port < 1 || port > 65535 {
+		port = 8080
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return fmt.Sprintf("http://%s/ping", net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
 func runtimeProbeHTTPClient() *http.Client {
