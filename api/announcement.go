@@ -581,7 +581,7 @@ func SendAnnouncementTask(c *gin.Context) {
 		return
 	}
 
-	if task.Status != models.AnnouncementTaskStatusPending && task.Status != models.AnnouncementTaskStatusPaused {
+	if task.Status != models.AnnouncementTaskStatusPending {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "只能发送等待中或已暂停的任务"})
 		return
 	}
