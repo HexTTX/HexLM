@@ -192,3 +192,54 @@ func TestRunAsSchedulerLeaseOwnerRejectsNonPositiveTTL(t *testing.T) {
 	default:
 	}
 }
+
+func TestValidateSchedulerLeaseSettingsDefaultsRenewalInterval(t *testing.T) {
+	client := &recordingSchedulerLeaseClient{
+		renewed:  make(chan struct{}, 1),
+		released: make(chan struct{}),
+	}
+
+	// ttl 为正但续签间隔非正时回退到 ttl/3。
+	interval, ok := validateSchedulerLeaseSettings(client, "channel_health", 9*time.Minute, 0)
+	require.True(t, ok)
+	require.Equal(t, 3*time.Minute, interval)
+
+	// 续签间隔回退后仍非正时拒绝。
+	_, ok = validateSchedulerLeaseSettings(client, "channel_health", time.Nanosecond, 0)
+	require.False(t, ok)
+
+	// 显式合法的续签间隔保持不变。
+	interval, ok = validateSchedulerLeaseSettings(client, "channel_health", time.Minute, 15*time.Second)
+	require.True(t, ok)
+	require.Equal(t, 15*time.Second, interval)
+}
+
+type acquiringFailingSchedulerLeaseClient struct{ released chan struct{} }
+
+func (c *acquiringFailingSchedulerLeaseClient) Acquire(string, string, time.Time, time.Duration) (bool, error) {
+	return false, gorm.ErrRecordNotFound
+}
+
+func (c *acquiringFailingSchedulerLeaseClient) Renew(string, string, time.Time, time.Duration) error {
+	return nil
+}
+
+func (c *acquiringFailingSchedulerLeaseClient) Release(string, string) error {
+	close(c.released)
+	return nil
+}
+
+func TestRunAsSchedulerLeaseOwnerSkipsOnAcquireError(t *testing.T) {
+	client := &acquiringFailingSchedulerLeaseClient{released: make(chan struct{})}
+	runs := 0
+
+	require.False(t, runAsSchedulerLeaseOwnerWith(client, "channel_health", "instance-a", time.Minute, time.Second, time.Now, func() {
+		runs++
+	}))
+	require.Zero(t, runs)
+	select {
+	case <-client.released:
+		t.Fatal("scheduler lease was released despite an acquire failure")
+	default:
+	}
+}
