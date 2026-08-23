@@ -23,6 +23,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"hexlm/database/models"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -107,6 +109,22 @@ func TestAgentAuditPropagatesAuthorizationLookupFailures(t *testing.T) {
 			require.Equal(t, http.StatusInternalServerError, response.Code)
 		})
 	}
+}
+
+func TestAgentAuditRecordsBoundsExtremePageWithoutOverflow(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	require.NoError(t, env.db.Create(&models.AgentAuditRecord{
+		RecordID: "audit-extreme-page", UserID: env.agent.UserID, AgentID: env.agent.AgentID,
+		AppID: env.app.AppID, CardID: "card-extreme-page", CardCode: "CARD-EXTREME",
+		Status: models.AuditRecordStatusUnused,
+	}).Error)
+
+	response := invokeAgentPortalGet(t, env, GetAgentAuditRecordsPortal,
+		"/api/v1/agent/audit/records?app_id="+env.app.AppID+"&page=9223372036854775807&page_size=100")
+	require.Equal(t, http.StatusOK, response.Code)
+	body := decodeJSONBody(t, response)
+	require.Equal(t, float64(1), body["total"])
+	require.Empty(t, body["items"])
 }
 
 func TestAgentDashboardPropagatesAuthorizedAppLookupFailures(t *testing.T) {

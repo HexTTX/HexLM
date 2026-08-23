@@ -44,7 +44,10 @@ type AgentPortalAuditStats struct {
 	UseRate float64
 }
 
-const agentPortalAuditStatusFilter = "status = ?"
+const (
+	agentPortalAuditStatusFilter = "status = ?"
+	maxAgentPortalAuditOffset    = 10_000
+)
 
 // AgentPortalAuditService 管理代理门户审计记录查询。
 type AgentPortalAuditService struct {
@@ -62,12 +65,7 @@ func (s *AgentPortalAuditService) ListRecords(userID, agentID string, appIDs []s
 	if userID == "" || agentID == "" || len(appIDs) == 0 {
 		return &AgentPortalAuditListResult{Items: []models.AgentAuditRecord{}}, nil
 	}
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 {
-		pageSize = 20
-	}
+	page, pageSize = normalizeAgentPortalAuditPage(page, pageSize)
 
 	query := s.baseQuery(userID, agentID, appIDs)
 	query = applyAgentPortalAuditFilters(query, filters)
@@ -138,4 +136,18 @@ func applyAgentPortalAuditFilters(query *gorm.DB, filters AgentPortalAuditFilter
 			"%"+keyword+"%", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	return query
+}
+
+func normalizeAgentPortalAuditPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > maxServicePageSize {
+		pageSize = defaultServicePageSize
+	}
+	maxPage := maxAgentPortalAuditOffset/pageSize + 1
+	if page > maxPage {
+		page = maxPage
+	}
+	return page, pageSize
 }

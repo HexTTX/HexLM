@@ -102,6 +102,41 @@ func TestAgentPortalAuditServiceListRecordsFiltersStatusKeywordAndPaginates(t *t
 	require.Equal(t, "record-old-match", result.Items[0].RecordID)
 }
 
+func TestNormalizeAgentPortalAuditPageBoundsOffset(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+	for _, test := range []struct {
+		name         string
+		page         int
+		pageSize     int
+		wantPage     int
+		wantPageSize int
+	}{
+		{name: "defaults invalid values", page: 0, pageSize: 0, wantPage: 1, wantPageSize: defaultServicePageSize},
+		{name: "caps maximum integer", page: maxInt, pageSize: maxInt, wantPage: maxAgentPortalAuditOffset/defaultServicePageSize + 1, wantPageSize: defaultServicePageSize},
+		{name: "uses maximum page size", page: maxInt, pageSize: maxServicePageSize, wantPage: maxAgentPortalAuditOffset/maxServicePageSize + 1, wantPageSize: maxServicePageSize},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			page, pageSize := normalizeAgentPortalAuditPage(test.page, test.pageSize)
+			require.Equal(t, test.wantPage, page)
+			require.Equal(t, test.wantPageSize, pageSize)
+			require.LessOrEqual(t, (page-1)*pageSize, maxAgentPortalAuditOffset)
+		})
+	}
+}
+
+func TestAgentPortalAuditServiceListRecordsReturnsEmptyForCappedPage(t *testing.T) {
+	db := setupAgentPortalAuditServiceTestDB(t)
+	service := NewAgentPortalAuditService(db)
+	createAgentPortalAuditRecord(t, db, models.AgentAuditRecord{
+		RecordID: "record-capped-page", UserID: "owner-1", AgentID: "agent-1", AppID: "app-1", CardID: "card-1",
+	})
+
+	result, err := service.ListRecords("owner-1", "agent-1", []string{"app-1"}, AgentPortalAuditFilters{}, int(^uint(0)>>1), maxServicePageSize)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Empty(t, result.Items)
+}
+
 func TestAgentPortalAuditServiceGetStats(t *testing.T) {
 	db := setupAgentPortalAuditServiceTestDB(t)
 	service := NewAgentPortalAuditService(db)
