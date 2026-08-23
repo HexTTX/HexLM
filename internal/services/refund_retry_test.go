@@ -1051,3 +1051,32 @@ func (a *alertCapture) wait(want int, timeout time.Duration) bool {
 	}
 	return false
 }
+
+func TestRefundRetryServiceSortsCandidatesByNextRetryNilFirst(t *testing.T) {
+	db := setupRefundRetryTestDB(t)
+	service := NewRefundRetryService(db)
+	now := time.Now().UTC()
+
+	orders := []models.Order{
+		{OrderID: "ord-sort-a", OrderNo: "ORD-SORT-A", AppID: "app-refund", Status: models.OrderStatusRefunding, TotalAmount: 10},
+		{OrderID: "ord-sort-b", OrderNo: "ORD-SORT-B", AppID: "app-refund", Status: models.OrderStatusRefunding, TotalAmount: 10},
+		{OrderID: "ord-sort-c", OrderNo: "ORD-SORT-C", AppID: "app-refund", Status: models.OrderStatusRefunding, TotalAmount: 10},
+	}
+	require.NoError(t, db.Create(&orders).Error)
+	dueFailed := now.Add(-5 * time.Minute)
+	older := now.Add(-3 * time.Hour)
+	refunds := []models.Refund{
+		{RefundID: "refund-sort-nil", RefundNo: "REF-SORT-NIL", OrderID: "ord-sort-a", Status: models.RefundStatusPending},
+		{RefundID: "refund-sort-future", RefundNo: "REF-SORT-FUTURE", OrderID: "ord-sort-b", Status: models.RefundStatusFailed, NextRetryAt: &dueFailed},
+		{RefundID: "refund-sort-later", RefundNo: "REF-SORT-LATER", OrderID: "ord-sort-c", Status: models.RefundStatusProcessing, NextRetryAt: &older, UpdatedAt: now.Add(-2 * time.Hour)},
+	}
+	require.NoError(t, db.Create(&refunds).Error)
+
+	got, err := service.retryableRefunds(now, now.Add(-time.Hour))
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	// Every candidate status is picked up; the nil NextRetryAt pending candidate sorts first.
+	require.Equal(t, "refund-sort-nil", got[0].RefundID)
+	ids := []string{got[0].RefundID, got[1].RefundID, got[2].RefundID}
+	require.ElementsMatch(t, []string{"refund-sort-nil", "refund-sort-future", "refund-sort-later"}, ids)
+}
