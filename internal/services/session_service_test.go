@@ -795,6 +795,37 @@ func TestDrainDeferredHeartbeatPersistenceHonorsDeadline(t *testing.T) {
 	buffer.mu.Unlock()
 }
 
+func TestDrainDeferredHeartbeatPersistenceReturnsPromptlyAfterDeadlineEvenIfRunDoneBlocks(t *testing.T) {
+	buffer := &globalHeartbeatWriteBack
+	buffer.mu.Lock()
+	buffer.pending = make(map[string]pendingHeartbeatWrite)
+	buffer.running = true
+	buffer.stopping = false
+	buffer.runDone = make(chan struct{})
+	buffer.runCtx = context.Background()
+	buffer.cancel = func() {}
+	buffer.mu.Unlock()
+	t.Cleanup(func() {
+		buffer.mu.Lock()
+		buffer.pending = make(map[string]pendingHeartbeatWrite)
+		buffer.running = false
+		buffer.stopping = false
+		buffer.runDone = nil
+		buffer.runCtx = nil
+		buffer.cancel = nil
+		buffer.mu.Unlock()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	require.ErrorIs(t, DrainDeferredHeartbeatPersistence(ctx), context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 200*time.Millisecond)
+	buffer.mu.Lock()
+	require.True(t, buffer.stopping)
+	buffer.mu.Unlock()
+}
+
 func TestHeartbeatWriteBackDropsPersistentFailuresAfterBoundedAttempts(t *testing.T) {
 	db := setupSessionServiceTestDB(t)
 	require.Eventually(t, heartbeatWriteBackIdle, 2*time.Second, 10*time.Millisecond)
