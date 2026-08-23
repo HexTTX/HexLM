@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/partial_update_requests.go
  *  Description: HTTP API handlers for partial update requests, providing optionalNullableDateString and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -23,6 +23,10 @@ import (
 	"strings"
 	"time"
 )
+
+func hasPartialUpdates(updates map[string]interface{}) bool {
+	return len(updates) > 0
+}
 
 // optionalNullableDateString distinguishes an omitted field from an explicit JSON null.
 type optionalNullableDateString struct {

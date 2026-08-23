@@ -208,6 +208,10 @@ func UpdateAnnouncement(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 		return
 	}
+	if !hasPartialUpdates(updates) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少提供一个更新字段"})
+		return
+	}
 
 	item, err = announcementService.UpdateAnnouncement(item, updates)
 	if err != nil {

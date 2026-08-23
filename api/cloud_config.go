@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_config.go
  *  Description: HTTP API handlers for cloud / configuration, providing CloudConfigListResponse
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -222,7 +222,12 @@ func UpdateCloudConfig(c *gin.Context) {
 		return
 	}
 
-	updated, err := cloudService.UpdateCloudConfig(item, req.updates())
+	updates := req.updates()
+	if !hasPartialUpdates(updates) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少提供一个更新字段"})
+		return
+	}
+	updated, err := cloudService.UpdateCloudConfig(item, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) || isCloudConfigValidationError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})

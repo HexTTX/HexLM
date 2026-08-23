@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/payment.go
  *  Description: HTTP API handlers for payment, providing PaymentChannelListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -218,7 +218,12 @@ func UpdatePaymentChannel(c *gin.Context) {
 		return
 	}
 
-	item, err = paymentService.UpdatePaymentChannel(item, req.updates())
+	updates := req.updates()
+	if !hasPartialUpdates(updates) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少提供一个更新字段"})
+		return
+	}
+	item, err = paymentService.UpdatePaymentChannel(item, updates)
 	if err != nil {
 		if errors.Is(err, services.ErrUnsupportedUpdateField) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
@@ -751,6 +756,10 @@ func UpdatePromotion(c *gin.Context) {
 	updates, err := req.updates()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+	if !hasPartialUpdates(updates) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少提供一个更新字段"})
 		return
 	}
 

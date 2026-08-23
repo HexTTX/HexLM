@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/update_field_boundary_test.go
  *  Description: Unit tests for update_field_boundary module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -115,6 +115,34 @@ func TestAPI003UnknownFieldsReturnBadRequestWithoutAudit(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			response := invokeJSONHandler(t, test.handler, http.MethodPut, "/", map[string]any{"not_a_field": true}, withAPI003Owner(test.id))
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			assertNoSuccessfulAPI003UpdateAudits(t, db)
+		})
+	}
+}
+
+func TestAPI003EmptyPartialUpdatesReturnBadRequestWithoutAudit(t *testing.T) {
+	db := setupAPI003UpdateBoundaryTest(t)
+	require.NoError(t, db.Create(&models.CloudConfig{ID: "config", AppID: "app-owner", UserID: "owner", Key: "flag", Status: "active", Version: 1}).Error)
+	require.NoError(t, db.Create(&models.CloudFunction{ID: "function", AppID: "app-owner", UserID: "owner", Name: "function", Code: "function handler() {}", Status: "active"}).Error)
+	require.NoError(t, db.Create(&models.Announcement{AnnouncementID: "announcement", AppID: "app-owner", UserID: "owner", Title: "announcement", Status: models.AnnouncementStatusPublished}).Error)
+	require.NoError(t, db.Create(&models.PaymentChannel{ID: "channel", UserID: "owner", Name: "channel", Code: "manual", Type: "offline", Status: models.PaymentChannelStatusActive}).Error)
+	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promotion", AppID: "app-owner", UserID: "owner", Name: "promotion", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusActive}).Error)
+
+	tests := []struct {
+		name    string
+		handler gin.HandlerFunc
+		id      string
+	}{
+		{name: "cloud config", handler: UpdateCloudConfig, id: "config"},
+		{name: "cloud function", handler: UpdateCloudFunction, id: "function"},
+		{name: "announcement", handler: UpdateAnnouncement, id: "announcement"},
+		{name: "payment channel", handler: UpdatePaymentChannel, id: "channel"},
+		{name: "promotion", handler: UpdatePromotion, id: "promotion"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := invokeJSONHandler(t, test.handler, http.MethodPut, "/", map[string]any{}, withAPI003Owner(test.id))
 			require.Equal(t, http.StatusBadRequest, response.Code)
 			assertNoSuccessfulAPI003UpdateAudits(t, db)
 		})

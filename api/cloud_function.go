@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_function.go
  *  Description: HTTP API handlers for cloud, providing cloudFunctionResourceError and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -334,6 +334,10 @@ func UpdateCloudFunction(c *gin.Context) {
 	updates := req.updates()
 	if req.Timeout != nil {
 		updates["timeout"] = timeout
+	}
+	if !hasPartialUpdates(updates) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少提供一个更新字段"})
+		return
 	}
 	updated, err := cloudService.UpdateCloudFunction(item, updates)
 	if err != nil {
