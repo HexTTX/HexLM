@@ -1497,3 +1497,26 @@ func TestReconciliationServiceResolvesChannelFromSnapshot(t *testing.T) {
 	_, err = service.resolveReconciliationPaymentChannel(order)
 	require.ErrorIs(t, err, ErrShopPaymentEvidenceInvalid)
 }
+
+func TestReconciliationServiceClaimErrorSurfacesMessage(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	require.NoError(t, db.Create(&models.App{AppID: "claim-error-app", UserID: "claim-admin"}).Error)
+
+	order := &models.Order{
+		OrderID: "claim-error-order", OrderNo: "ORD-CLAIM-ERROR", AppID: "claim-error-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10,
+		ShopContractVersion: 2, LifecycleFence: 1,
+	}
+	require.NoError(t, db.Create(order).Error)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	var result ReconciliationResult
+	claimed, gotResult, handled := service.claimManagedShopPaymentForReconciliation(order, false, result)
+	require.Nil(t, claimed)
+	require.True(t, handled)
+	require.Equal(t, "error", gotResult.Action)
+	require.Contains(t, gotResult.Message, "claim shop payment work")
+}
