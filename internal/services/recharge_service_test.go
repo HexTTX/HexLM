@@ -337,29 +337,29 @@ func TestRechargeServiceCreateRechargeLog(t *testing.T) {
 	db := setupRechargeServiceTestDB(t)
 	service := NewRechargeService(db)
 
-	err := service.CreateRechargeLog(
-		"app-create-recharge-log",
-		"recharge",
-		"target_user",
-		"LOG-CARD",
-		RechargeRequestContext{
+	err := service.CreateRechargeLog(rechargeLogInput{
+		AppID:        "app-create-recharge-log",
+		RechargeType: "recharge",
+		Target:       "target_user",
+		CardCode:     "LOG-CARD",
+		Ctx: RechargeRequestContext{
 			DeviceID:      "device-log",
 			IP:            "127.0.0.1",
 			UserAgent:     "test-agent",
 			DeviceInfo:    "Windows 11",
 			ClientVersion: "1.0.0",
 		},
-		"failed",
-		"参数错误",
-		"user-log",
-		"log_user",
-		30,
-		3,
-		10,
-		1,
-		40,
-		4,
-	)
+		Status:       "failed",
+		ErrorMsg:     "参数错误",
+		UserID:       "user-log",
+		Username:     "log_user",
+		AddedTime:    30,
+		AddedPoints:  3,
+		BeforeTime:   10,
+		BeforePoints: 1,
+		AfterTime:    40,
+		AfterPoints:  4,
+	})
 	require.NoError(t, err)
 
 	var log models.RechargeLog

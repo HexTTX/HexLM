@@ -366,6 +366,10 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		}
 	}
 
+	if migration.Version == 8 {
+		return skipMigration8Statement(db, migration, normalized)
+	}
+
 	switch migration.Version {
 	case 36:
 		if strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") {
@@ -667,16 +671,20 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "modify column code") || strings.Contains(normalized, "alter column code type"):
 			return credentialVerifierCodeColumnHasCapacity(db)
 		}
-	case 8:
-		if normalizeMigrationDriver(migration.Driver) != "mysql" {
-			return false
-		}
-		switch {
-		case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
-			return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
-		case strings.Contains(normalized, "create index idx_app_file_cleanup_tasks_due"):
-			return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_due")
-		}
+	}
+	return false
+}
+
+// skipMigration8Statement 判断 000008 迁移语句是否已应用（仅 MySQL 驱动需要）。
+func skipMigration8Statement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	if normalizeMigrationDriver(migration.Driver) != "mysql" {
+		return false
+	}
+	switch {
+	case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
+		return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+	case strings.Contains(normalized, "create index idx_app_file_cleanup_tasks_due"):
+		return db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_due")
 	}
 	return false
 }

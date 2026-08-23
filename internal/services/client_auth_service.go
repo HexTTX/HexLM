@@ -1766,7 +1766,12 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 					Updates(updates).Error; err != nil {
 					return err
 				}
-				if err := createCardRechargeBalanceLog(tx, input.App.UserID, input.User, input.Card, beforeTime, beforePoints, afterTime, afterPoints); err != nil {
+				if err := createCardRechargeBalanceLog(tx, input.App.UserID, input.User, input.Card, cardRechargeBalanceChange{
+					BeforeTime:   beforeTime,
+					BeforePoints: beforePoints,
+					AfterTime:    afterTime,
+					AfterPoints:  afterPoints,
+				}); err != nil {
 					return err
 				}
 				if err := tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error; err != nil {
