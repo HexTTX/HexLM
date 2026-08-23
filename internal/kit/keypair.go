@@ -115,42 +115,22 @@ func atomicallyPublishKeyPair(privatePath string, privateData []byte, publicPath
 	}
 	defer os.RemoveAll(stageDir)
 
-	stagedPrivate := filepath.Join(stageDir, filepath.Base(privatePath))
-	stagedPublic := filepath.Join(stageDir, filepath.Base(publicPath))
-	if err := os.WriteFile(stagedPrivate, privateData, 0600); err != nil {
-		return fmt.Errorf("stage private key: %w", err)
-	}
-	if err := os.WriteFile(stagedPublic, publicData, 0600); err != nil {
-		return fmt.Errorf("stage public key: %w", err)
+	stagedPrivate, stagedPublic, err := stageKeyPairFiles(stageDir, privatePath, publicPath, privateData, publicData)
+	if err != nil {
+		return err
 	}
 
 	backupDir := filepath.Join(stageDir, "backup")
 	if err := os.Mkdir(backupDir, 0700); err != nil {
 		return fmt.Errorf("create key backup directory: %w", err)
 	}
-	backupPrivate := filepath.Join(backupDir, filepath.Base(privatePath))
-	backupPublic := filepath.Join(backupDir, filepath.Base(publicPath))
-	privateExisted := false
-	publicExisted := false
-	if _, err := os.Stat(privatePath); err == nil {
-		privateExisted = true
-		if err := os.Rename(privatePath, backupPrivate); err != nil {
-			return fmt.Errorf("backup private key: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("inspect private key: %w", err)
-	}
-	if _, err := os.Stat(publicPath); err == nil {
-		publicExisted = true
-		if err := os.Rename(publicPath, backupPublic); err != nil {
-			restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
-			return fmt.Errorf("backup public key: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
-		return fmt.Errorf("inspect public key: %w", err)
+	privateExisted, publicExisted, err := backupExistingKeyPair(privatePath, publicPath, backupDir)
+	if err != nil {
+		return err
 	}
 
+	backupPrivate := filepath.Join(backupDir, filepath.Base(privatePath))
+	backupPublic := filepath.Join(backupDir, filepath.Base(publicPath))
 	rollback := func() {
 		_ = os.Remove(privatePath)
 		_ = os.Remove(publicPath)
@@ -166,6 +146,46 @@ func atomicallyPublishKeyPair(privatePath string, privateData []byte, publicPath
 		return fmt.Errorf("publish public key: %w", err)
 	}
 	return nil
+}
+
+// stageKeyPairFiles 写入阶段文件，任何一个失败都不会触碰正式路径。
+func stageKeyPairFiles(stageDir, privatePath, publicPath string, privateData, publicData []byte) (string, string, error) {
+	stagedPrivate := filepath.Join(stageDir, filepath.Base(privatePath))
+	stagedPublic := filepath.Join(stageDir, filepath.Base(publicPath))
+	if err := os.WriteFile(stagedPrivate, privateData, 0600); err != nil {
+		return "", "", fmt.Errorf("stage private key: %w", err)
+	}
+	if err := os.WriteFile(stagedPublic, publicData, 0600); err != nil {
+		return "", "", fmt.Errorf("stage public key: %w", err)
+	}
+	return stagedPrivate, stagedPublic, nil
+}
+
+// backupExistingKeyPair 把已存在的旧密钥对移到备份目录，供失败时恢复。
+func backupExistingKeyPair(privatePath, publicPath, backupDir string) (bool, bool, error) {
+	backupPrivate := filepath.Join(backupDir, filepath.Base(privatePath))
+	backupPublic := filepath.Join(backupDir, filepath.Base(publicPath))
+	privateExisted := false
+	publicExisted := false
+	if _, err := os.Stat(privatePath); err == nil {
+		privateExisted = true
+		if err := os.Rename(privatePath, backupPrivate); err != nil {
+			return false, false, fmt.Errorf("backup private key: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return false, false, fmt.Errorf("inspect private key: %w", err)
+	}
+	if _, err := os.Stat(publicPath); err == nil {
+		publicExisted = true
+		if err := os.Rename(publicPath, backupPublic); err != nil {
+			restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
+			return false, false, fmt.Errorf("backup public key: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		restoreKeyPairFile(privatePath, backupPrivate, privateExisted)
+		return false, false, fmt.Errorf("inspect public key: %w", err)
+	}
+	return privateExisted, publicExisted, nil
 }
 
 func restoreKeyPairFile(path, backupPath string, existed bool) {

@@ -733,32 +733,9 @@ func (s *ShopOrderSecurityService) recordOrderPasswordFailure(ctx context.Contex
 	}
 	limited := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var failure models.ShopOrderPasswordFailure
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderPasswordFailureKeyPredicate, key).First(&failure).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			failure = models.ShopOrderPasswordFailure{Key: key}
-		} else if err != nil {
-			return err
-		}
-		if passwordFailureRowExpired(&failure, now) {
-			failure = models.ShopOrderPasswordFailure{Key: key}
-		}
-		if failure.CooldownUntil != nil && now.Before(failure.CooldownUntil.UTC()) {
-			limited = true
-			return nil
-		}
-		if failure.WindowStartedAt == nil || !now.Before(failure.WindowStartedAt.UTC().Add(ShopOrderPasswordFailureWindow)) {
-			failure.FailedAttempts = 0
-			failure.WindowStartedAt = &now
-		}
-		failure.FailedAttempts++
-		failure.UpdatedAt = now
-		if failure.FailedAttempts >= ShopOrderPasswordMaxFailures {
-			cooldownUntil := now.Add(ShopOrderPasswordCooldown)
-			failure.CooldownUntil = &cooldownUntil
-			limited = true
-		}
-		return tx.Save(&failure).Error
+		var err error
+		limited, err = recordOrderPasswordFailureTx(tx, key, now)
+		return err
 	})
 	if err != nil {
 		return err
@@ -767,6 +744,35 @@ func (s *ShopOrderSecurityService) recordOrderPasswordFailure(ctx context.Contex
 		return ErrShopQueryPasswordRateLimited
 	}
 	return ErrShopQueryPasswordInvalid
+}
+
+// recordOrderPasswordFailureTx 在行锁事务内维护失败计数窗口与冷却期。
+func recordOrderPasswordFailureTx(tx *gorm.DB, key string, now time.Time) (bool, error) {
+	var failure models.ShopOrderPasswordFailure
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderPasswordFailureKeyPredicate, key).First(&failure).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		failure = models.ShopOrderPasswordFailure{Key: key}
+	} else if err != nil {
+		return false, err
+	}
+	if passwordFailureRowExpired(&failure, now) {
+		failure = models.ShopOrderPasswordFailure{Key: key}
+	}
+	if failure.CooldownUntil != nil && now.Before(failure.CooldownUntil.UTC()) {
+		return true, tx.Save(&failure).Error
+	}
+	if failure.WindowStartedAt == nil || !now.Before(failure.WindowStartedAt.UTC().Add(ShopOrderPasswordFailureWindow)) {
+		failure.FailedAttempts = 0
+		failure.WindowStartedAt = &now
+	}
+	failure.FailedAttempts++
+	failure.UpdatedAt = now
+	if failure.FailedAttempts >= ShopOrderPasswordMaxFailures {
+		cooldownUntil := now.Add(ShopOrderPasswordCooldown)
+		failure.CooldownUntil = &cooldownUntil
+		return true, tx.Save(&failure).Error
+	}
+	return false, tx.Save(&failure).Error
 }
 
 func (s *ShopOrderSecurityService) clearPasswordFailures(ctx context.Context, failureStore *shopOrderPasswordFailureStore, key string) error {

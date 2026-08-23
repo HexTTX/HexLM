@@ -142,28 +142,9 @@ func (s *AgentPortalUserService) CreateUsersBatchForAgent(agentID, ownerID strin
 		return nil, err
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var agent models.Agent
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAgentPortalUserForbidden
-			}
+		quotas, err := resolveAgentPortalUserQuotas(tx, agentID, ownerID, uniqueAgentPortalUserAppIDs(users))
+		if err != nil {
 			return err
-		}
-		appIDs := uniqueAgentPortalUserAppIDs(users)
-		var apps []models.App
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND agent_enabled = ? AND app_id IN ?", ownerID, true, appIDs).Find(&apps).Error; err != nil {
-			return err
-		}
-		quotas := make(map[string]int, len(apps))
-		for _, app := range apps {
-			if !containsString(agent.AuthorizedApps, app.AppID) {
-				continue
-			}
-			quotas[app.AppID] = app.DefaultUnbindQuota
-		}
-		if len(quotas) != len(appIDs) {
-			return ErrAgentPortalUserForbidden
 		}
 		return s.createAgentPortalUsersBatch(tx, agentID, quotas, users)
 	})
@@ -171,6 +152,33 @@ func (s *AgentPortalUserService) CreateUsersBatchForAgent(agentID, ownerID strin
 		return nil, err
 	}
 	return users, nil
+}
+
+// resolveAgentPortalUserQuotas 在校验 agent 归属与应用授权后，解出每个应用的默认解绑配额。
+func resolveAgentPortalUserQuotas(tx *gorm.DB, agentID, ownerID string, appIDs []string) (map[string]int, error) {
+	var agent models.Agent
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAgentPortalUserForbidden
+		}
+		return nil, err
+	}
+	var apps []models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND agent_enabled = ? AND app_id IN ?", ownerID, true, appIDs).Find(&apps).Error; err != nil {
+		return nil, err
+	}
+	quotas := make(map[string]int, len(apps))
+	for _, app := range apps {
+		if !containsString(agent.AuthorizedApps, app.AppID) {
+			continue
+		}
+		quotas[app.AppID] = app.DefaultUnbindQuota
+	}
+	if len(quotas) != len(appIDs) {
+		return nil, ErrAgentPortalUserForbidden
+	}
+	return quotas, nil
 }
 
 func uniqueAgentPortalUserAppIDs(users []models.LicenseUser) []string {

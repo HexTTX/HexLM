@@ -119,23 +119,9 @@ func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCl
 		return nil, err
 	}
 
-	receiptByPushID := make(map[string]models.CloudPushReceipt)
-	if len(pushes) > 0 {
-		pushIDs := make([]string, 0, len(pushes))
-		for _, push := range pushes {
-			pushIDs = append(pushIDs, push.ID)
-		}
-
-		var receipts []models.CloudPushReceipt
-		receiptDB := s.db.WithContext(query.Statement.Context)
-		if err := receiptDB.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", input.AppID, input.UserID, pushIDs).
-			Where("deleted_at IS NULL").
-			Find(&receipts).Error; err != nil {
-			return nil, err
-		}
-		for _, receipt := range receipts {
-			receiptByPushID[receipt.PushID] = receipt
-		}
+	receiptByPushID, err := s.loadCloudPushReceipts(query.Statement.Context, input.AppID, input.UserID, pushes)
+	if err != nil {
+		return nil, err
 	}
 
 	items := make([]ClientCloudPushItem, 0, len(pushes))
@@ -158,6 +144,29 @@ func (s *ClientCloudPushService) List(input ClientCloudPushListInput) (*ClientCl
 		Total: total,
 		Items: items,
 	}, nil
+}
+
+// loadCloudPushReceipts 批量加载当前客户端对应的云推送回执；无推送时返回空映射。
+func (s *ClientCloudPushService) loadCloudPushReceipts(ctx context.Context, appID, userID string, pushes []models.CloudPush) (map[string]models.CloudPushReceipt, error) {
+	receiptByPushID := make(map[string]models.CloudPushReceipt)
+	if len(pushes) == 0 {
+		return receiptByPushID, nil
+	}
+	pushIDs := make([]string, 0, len(pushes))
+	for _, push := range pushes {
+		pushIDs = append(pushIDs, push.ID)
+	}
+	var receipts []models.CloudPushReceipt
+	receiptDB := s.db.WithContext(ctx)
+	if err := receiptDB.Where("app_id = ? AND license_user_id = ? AND push_id IN ?", appID, userID, pushIDs).
+		Where("deleted_at IS NULL").
+		Find(&receipts).Error; err != nil {
+		return nil, err
+	}
+	for _, receipt := range receipts {
+		receiptByPushID[receipt.PushID] = receipt
+	}
+	return receiptByPushID, nil
 }
 
 // MarkRead 标记当前客户端可见云推送为已读。

@@ -92,6 +92,28 @@ func rotateAppKeysHandler(ctx context.Context, invocation ToolInvocation, reques
 	return response, nil
 }
 
+// parseRotateAppKeysDryRun 解析可选的 dry_run 布尔字段；未提供时视为 false。
+func parseRotateAppKeysDryRun(raw map[string]json.RawMessage, arguments *rotateAppKeysArguments) bool {
+	dryRunRaw, ok := raw["dry_run"]
+	if !ok {
+		return true
+	}
+	if isJSONNull(dryRunRaw) || json.Unmarshal(dryRunRaw, &arguments.DryRun) != nil {
+		return false
+	}
+	return true
+}
+
+// parseRotateAppKeysConfirm 解析必填的 confirm 字段（必须显式为 true）。
+func parseRotateAppKeysConfirm(raw map[string]json.RawMessage) bool {
+	var confirm bool
+	confirmRaw, ok := raw["confirm"]
+	if !ok || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &confirm) != nil || !confirm {
+		return false
+	}
+	return true
+}
+
 func parseRotateAppKeysArguments(request *mcpgo.CallToolRequest) (rotateAppKeysArguments, error) {
 	if request == nil || request.Params == nil || len(request.Params.Arguments) == 0 {
 		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
@@ -108,14 +130,10 @@ func parseRotateAppKeysArguments(request *mcpgo.CallToolRequest) (rotateAppKeysA
 		}
 	}
 	arguments := rotateAppKeysArguments{}
-	if dryRunRaw, ok := raw["dry_run"]; ok {
-		if isJSONNull(dryRunRaw) || json.Unmarshal(dryRunRaw, &arguments.DryRun) != nil {
-			return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
-		}
+	if !parseRotateAppKeysDryRun(raw, &arguments) {
+		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
 	}
-	var confirm bool
-	confirmRaw, ok := raw["confirm"]
-	if !ok || isJSONNull(confirmRaw) || json.Unmarshal(confirmRaw, &confirm) != nil || !confirm {
+	if !parseRotateAppKeysConfirm(raw) {
 		return rotateAppKeysArguments{}, ErrToolRotateAppKeysInvalidArguments
 	}
 	if !decodeRequiredMCPString(raw, "reason", &arguments.Reason) {

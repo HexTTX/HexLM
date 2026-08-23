@@ -256,21 +256,25 @@ func (s *httpServerLifecycle) stopWithContext(ctx context.Context) {
 		ctx = context.Background()
 	}
 	s.stopOnce.Do(func() {
-		go func() {
-			if s.server != nil {
-				s.mu.Lock()
-				shutdownErr := s.server.Shutdown(ctx)
-				if shutdownErr != nil && ctx.Err() != nil {
-					if closeErr := s.server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
-						shutdownErr = errors.Join(shutdownErr, closeErr)
-					}
-				}
-				s.stopErr = shutdownErr
-				s.mu.Unlock()
-			}
-			close(s.done)
-		}()
+		go s.shutdownServer(ctx)
 	})
+}
+
+// shutdownServer 执行一次 HTTP 服务器平滑关闭并记录停止错误。
+func (s *httpServerLifecycle) shutdownServer(ctx context.Context) {
+	defer close(s.done)
+	if s.server == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shutdownErr := s.server.Shutdown(ctx)
+	if shutdownErr != nil && ctx.Err() != nil {
+		if closeErr := s.server.Close(); closeErr != nil && !errors.Is(closeErr, http.ErrServerClosed) {
+			shutdownErr = errors.Join(shutdownErr, closeErr)
+		}
+	}
+	s.stopErr = shutdownErr
 }
 
 func (s *httpServerLifecycle) Wait(ctx context.Context) error {

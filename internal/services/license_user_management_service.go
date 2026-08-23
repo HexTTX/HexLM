@@ -331,30 +331,34 @@ func (s *LicenseUserManagementService) CreateLicenseUsersForOwner(ownerID string
 	if len(users) > MaxLicenseUserBatchCreateCount {
 		return nil, ErrLicenseUserManagementBatchTooLarge
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		appIDs := uniqueLicenseUserAppIDs(users)
-		var count int64
-		if err := tx.Model(&models.App{}).Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND app_id IN ?", ownerID, appIDs).Count(&count).Error; err != nil {
-			return err
-		}
-		if count != int64(len(appIDs)) {
-			return ErrLicenseUserManagementForbidden
-		}
-		for i := range users {
-			if err := tx.Create(&users[i]).Error; err != nil {
-				if isLicenseUserManagementDuplicateError(err) {
-					return ErrLicenseUserManagementUsernameExists
-				}
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return createLicenseUsersForOwnerTx(tx, ownerID, users)
+	}); err != nil {
 		return nil, err
 	}
 	return users, nil
+}
+
+// createLicenseUsersForOwnerTx 在持有 app 行锁的事务内重验归属并批量创建用户，防止所有权 TOCTOU。
+func createLicenseUsersForOwnerTx(tx *gorm.DB, ownerID string, users []models.LicenseUser) error {
+	appIDs := uniqueLicenseUserAppIDs(users)
+	var count int64
+	if err := tx.Model(&models.App{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND app_id IN ?", ownerID, appIDs).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(appIDs)) {
+		return ErrLicenseUserManagementForbidden
+	}
+	for i := range users {
+		if err := tx.Create(&users[i]).Error; err != nil {
+			if isLicenseUserManagementDuplicateError(err) {
+				return ErrLicenseUserManagementUsernameExists
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 var ErrLicenseUserManagementForbidden = errors.New("license user application is not owned by current administrator")

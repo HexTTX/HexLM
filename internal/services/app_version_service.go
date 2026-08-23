@@ -156,31 +156,49 @@ func (s *AppVersionService) UpdateVersionSortBatch(userID string, orders []AppVe
 		return ErrAppVersionSortMixedApps
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		var appID string
-		for _, order := range orders {
-			var version models.AppVersion
-			if err := tx.Select("id, app_id").Where(appVersionOwnershipPredicate, order.ID, userID).First(&version).Error; err != nil {
-				return err
-			}
-			if appID == "" {
-				appID = version.AppID
-			} else if appID != version.AppID {
-				return ErrAppVersionSortMixedApps
-			}
+		appID, err := validateVersionSortBatchOwnership(tx, userID, orders)
+		if err != nil {
+			return err
 		}
-		for _, order := range orders {
-			result := tx.Model(&models.AppVersion{}).
-				Where(appVersionOwnershipPredicate, order.ID, userID).
-				Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now})
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				return gorm.ErrRecordNotFound
-			}
+		if err := applyVersionSortBatchUpdates(tx, userID, orders, now); err != nil {
+			return err
 		}
+		_ = appID
 		return nil
 	})
+}
+
+// validateVersionSortBatchOwnership 校验批量版本均归属同一应用。
+func validateVersionSortBatchOwnership(tx *gorm.DB, userID string, orders []AppVersionSortOrder) (string, error) {
+	var appID string
+	for _, order := range orders {
+		var version models.AppVersion
+		if err := tx.Select("id, app_id").Where(appVersionOwnershipPredicate, order.ID, userID).First(&version).Error; err != nil {
+			return "", err
+		}
+		if appID == "" {
+			appID = version.AppID
+		} else if appID != version.AppID {
+			return "", ErrAppVersionSortMixedApps
+		}
+	}
+	return appID, nil
+}
+
+// applyVersionSortBatchUpdates 批量写入排序值，逐条校验受影响行数。
+func applyVersionSortBatchUpdates(tx *gorm.DB, userID string, orders []AppVersionSortOrder, now time.Time) error {
+	for _, order := range orders {
+		result := tx.Model(&models.AppVersion{}).
+			Where(appVersionOwnershipPredicate, order.ID, userID).
+			Updates(map[string]interface{}{"sort_order": order.SortOrder, "updated_at": now})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+	}
+	return nil
 }
 
 // UpdateVersionSort 更新单个版本排序。

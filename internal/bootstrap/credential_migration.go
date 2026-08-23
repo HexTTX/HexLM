@@ -148,23 +148,30 @@ func migrateLegacyVerificationCodes(now time.Time) error {
 		}
 
 		for _, record := range records {
-			updates := map[string]any{"code": "", "code_salt": "", "code_version": kit.CredentialVerifierVersion}
-			if !record.Used && record.ExpiresAt.After(now) {
-				salt, verifier, err := kit.NewCredentialVerifier(record.Code)
-				if err == nil {
-					updates["code"] = verifier
-					updates["code_salt"] = salt
-				} else {
-					return fmt.Errorf("encode legacy verification code %d: %w", record.ID, err)
-				}
-			}
-			if err := core.DB.Unscoped().Model(&models.VerificationCode{}).
-				Where("id = ? AND code = ? AND (code_salt IS NULL OR code_salt = '')", record.ID, record.Code).
-				Updates(updates).Error; err != nil {
-				return fmt.Errorf("update migrated verification code %d: %w", record.ID, err)
+			if err := migrateLegacyVerificationCodeRecord(record, now); err != nil {
+				return err
 			}
 			lastID = record.ID
 		}
+	}
+	return nil
+}
+
+// migrateLegacyVerificationCodeRecord 将单条明文验证码转换为凭证校验器存储。
+func migrateLegacyVerificationCodeRecord(record models.VerificationCode, now time.Time) error {
+	updates := map[string]any{"code": "", "code_salt": "", "code_version": kit.CredentialVerifierVersion}
+	if !record.Used && record.ExpiresAt.After(now) {
+		salt, verifier, err := kit.NewCredentialVerifier(record.Code)
+		if err != nil {
+			return fmt.Errorf("encode legacy verification code %d: %w", record.ID, err)
+		}
+		updates["code"] = verifier
+		updates["code_salt"] = salt
+	}
+	if err := core.DB.Unscoped().Model(&models.VerificationCode{}).
+		Where("id = ? AND code = ? AND (code_salt IS NULL OR code_salt = '')", record.ID, record.Code).
+		Updates(updates).Error; err != nil {
+		return fmt.Errorf("update migrated verification code %d: %w", record.ID, err)
 	}
 	return nil
 }

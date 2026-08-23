@@ -152,36 +152,45 @@ func (s *CardService) RechargeCardToUser(user *models.LicenseUser, card *models.
 	}
 	var settledUser models.LicenseUser
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(&settledUser).Error; err != nil {
-			return err
-		}
-		if err := applyCardRechargeEntitlements(tx, &settledUser, card); err != nil {
-			return err
-		}
-		now := time.Now()
-		if err := claimRechargeCard(tx, card, user.UserID, now); err != nil {
-			return err
-		}
-		if err := completeShopOrderForCardTx(tx, card.CardID, now); err != nil {
-			return err
-		}
-
-		return nil
+		return rechargeCardToUserTx(tx, &settledUser, user, card)
 	}); err != nil {
 		return err
 	}
-	user.BalanceTime = settledUser.BalanceTime + card.TimeValue
-	user.BalancePoints = settledUser.BalancePoints + card.PointsValue
+	settleRechargedCardUserBalance(user, &settledUser, card)
+	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	invalidateClientQueryCardCache(card.AppID, card.Code)
+	return nil
+}
+
+// rechargeCardToUserTx 在单事务内完成用户余额锁定、权益叠加、卡密兑付与商城订单完结。
+func rechargeCardToUserTx(tx *gorm.DB, settledUser *models.LicenseUser, user *models.LicenseUser, card *models.Card) error {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).First(settledUser).Error; err != nil {
+		return err
+	}
+	if err := applyCardRechargeEntitlements(tx, settledUser, card); err != nil {
+		return err
+	}
+	now := time.Now()
+	if err := claimRechargeCard(tx, card, user.UserID, now); err != nil {
+		return err
+	}
+	if err := completeShopOrderForCardTx(tx, card.CardID, now); err != nil {
+		return err
+	}
+	return nil
+}
+
+// settleRechargedCardUserBalance 把事务结算后的余额与永久权益回写到用户对象。
+func settleRechargedCardUserBalance(user *models.LicenseUser, settled *models.LicenseUser, card *models.Card) {
+	user.BalanceTime = settled.BalanceTime + card.TimeValue
+	user.BalancePoints = settled.BalancePoints + card.PointsValue
 	if card.IsPermanent {
 		user.IsPermanent = true
 	}
 	if card.IsUnlimitedPoints {
 		user.IsUnlimitedPoints = true
 	}
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
-	invalidateClientQueryCardCache(card.AppID, card.Code)
-	return nil
 }
 
 func applyCardRechargeEntitlements(tx *gorm.DB, user *models.LicenseUser, card *models.Card) error {

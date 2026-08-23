@@ -351,29 +351,34 @@ func (s *CloudManagementService) DeleteCloudConfig(item *models.CloudConfig) err
 		return fmt.Errorf("%w: nil config", ErrCloudConfigValueInvalid)
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
-			return err
-		}
-		owner := cloudItemOwnershipPredicate
-		result := tx.Model(&models.CloudConfig{}).Where(owner, item.ID, item.AppID, item.UserID).Update("client_visible_key", nil)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		result = tx.Where(owner, item.ID, item.AppID, item.UserID).Delete(&models.CloudConfig{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		return nil
+		return deleteCloudConfigTx(tx, item)
 	}); err != nil {
 		return err
 	}
 	core.InvalidateCloudConfigs(item.AppID)
+	return nil
+}
+
+// deleteCloudConfigTx 校验归属与待对账状态后清空可见键并删除配置记录。
+func deleteCloudConfigTx(tx *gorm.DB, item *models.CloudConfig) error {
+	if err := ensureCloudConfigIsNotPendingReconciliationCandidate(tx, item.AppID, item.Key, item.ID); err != nil {
+		return err
+	}
+	owner := cloudItemOwnershipPredicate
+	result := tx.Model(&models.CloudConfig{}).Where(owner, item.ID, item.AppID, item.UserID).Update("client_visible_key", nil)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	result = tx.Where(owner, item.ID, item.AppID, item.UserID).Delete(&models.CloudConfig{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
 	return nil
 }
 

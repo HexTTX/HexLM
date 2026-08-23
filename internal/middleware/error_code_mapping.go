@@ -57,11 +57,8 @@ func getErrorCodeMappingsWithContext(ctx context.Context, appID string) (map[int
 	cacheKey := versionedMappingKey(errorCodeMappingCachePrefix, appID, generation)
 
 	// 尝试从缓存获取
-	if kit.GlobalCache != nil {
-		var cachedMappings map[int]int
-		if err := kit.GlobalCache.Get(ctx, cacheKey, &cachedMappings); err == nil {
-			return cachedMappings, nil
-		}
+	if cachedMappings, ok := lookupErrorCodeMappingsCache(ctx, cacheKey); ok {
+		return cachedMappings, nil
 	}
 
 	// 从服务层加载 DB 映射
@@ -74,20 +71,41 @@ func getErrorCodeMappingsWithContext(ctx context.Context, appID string) (map[int
 	}
 
 	// 存入缓存（缓存5分钟）
-	if kit.GlobalCache != nil {
-		if len(mappings) == 0 {
-			emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
-			if err := kit.GlobalCache.Set(ctx, emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
-				kit.SugaredLogger.Warnf("failed to cache empty error code mappings: %v", err)
-			}
-		} else if mappingGeneration(appID) == generation {
-			if err := kit.GlobalCache.Set(ctx, cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
-				kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
-			}
-		}
-	}
+	storeErrorCodeMappings(ctx, appID, generation, cacheKey, mappings)
 
 	return mappings, nil
+}
+
+// lookupErrorCodeMappingsCache 尝试从缓存获取映射；命中返回 (mappings, true)。
+func lookupErrorCodeMappingsCache(ctx context.Context, cacheKey string) (map[int]int, bool) {
+	if kit.GlobalCache == nil {
+		return nil, false
+	}
+	var cachedMappings map[int]int
+	if err := kit.GlobalCache.Get(ctx, cacheKey, &cachedMappings); err != nil {
+		return nil, false
+	}
+	return cachedMappings, true
+}
+
+// storeErrorCodeMappings 将映射存入缓存；空映射记录在独立 key 上，均带 5 分钟 TTL。
+func storeErrorCodeMappings(ctx context.Context, appID string, generation uint64, cacheKey string, mappings map[int]int) {
+	if kit.GlobalCache == nil {
+		return
+	}
+	if len(mappings) == 0 {
+		emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
+		if err := kit.GlobalCache.Set(ctx, emptyKey, true, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("failed to cache empty error code mappings: %v", err)
+		}
+		return
+	}
+	if mappingGeneration(appID) != generation {
+		return
+	}
+	if err := kit.GlobalCache.Set(ctx, cacheKey, mappings, 5*time.Minute); err != nil && kit.SugaredLogger != nil {
+		kit.SugaredLogger.Warnf("failed to cache error code mappings: %v", err)
+	}
 }
 
 // RefreshMappingCache 刷新映射缓存

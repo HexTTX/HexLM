@@ -74,18 +74,11 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		return ErrShopCardFulfillmentNotFound
 	}
 	now := time.Now().UTC()
-	var order models.Order
-	if err := s.db.WithContext(ctx).Where(shopFulfillmentOrderIDCondition, orderID).First(&order).Error; err != nil {
+	if err := s.requireDeliverableShopOrder(ctx, orderID); err != nil {
+		if errors.Is(err, errShopFulfillmentAlreadyCompleted) {
+			return nil
+		}
 		return err
-	}
-	if !isManagedShopOrder(&order) {
-		return ErrShopOrderFulfillmentRequired
-	}
-	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
-		return nil
-	}
-	if order.Status != models.OrderStatusPaid {
-		return ErrShopFulfillmentStateInvalid
 	}
 	var task models.OrderFulfillment
 	if err := s.db.WithContext(ctx).Where(shopFulfillmentOrderIDCondition, orderID).First(&task).Error; err != nil {
@@ -94,7 +87,7 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		}
 		return err
 	}
-	if task.Status == models.OrderFulfillmentStatusDelivered && task.CardID != nil {
+	if shopFulfillmentWasDelivered(&task) {
 		return nil
 	}
 	claimed, err := s.claimByID(ctx, task.FulfillmentID, now, ShopFulfillmentClaimTTL)
@@ -105,12 +98,37 @@ func (s *ShopCardFulfillmentService) DeliverOrder(ctx context.Context, orderID, 
 		return ErrShopFulfillmentClaimLost
 	}
 	if err := s.issueClaimedWithRemark(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, adminRemark); err != nil {
-		if cleanupErr := NewShopFulfillmentService(s.db).Fail(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, err); cleanupErr != nil {
-			return errors.Join(err, fmt.Errorf("cleanup failed fulfillment claim: %w", cleanupErr))
-		}
-		return err
+		return s.failClaimedFulfillment(ctx, claimed, now, err)
 	}
 	return nil
+}
+
+var errShopFulfillmentAlreadyCompleted = errors.New("shop fulfillment already completed")
+
+// requireDeliverableShopOrder 校验订单存在、受商城履约管理且处于可交付状态。
+func (s *ShopCardFulfillmentService) requireDeliverableShopOrder(ctx context.Context, orderID string) error {
+	var order models.Order
+	if err := s.db.WithContext(ctx).Where(shopFulfillmentOrderIDCondition, orderID).First(&order).Error; err != nil {
+		return err
+	}
+	if !isManagedShopOrder(&order) {
+		return ErrShopOrderFulfillmentRequired
+	}
+	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
+		return errShopFulfillmentAlreadyCompleted
+	}
+	if order.Status != models.OrderStatusPaid {
+		return ErrShopFulfillmentStateInvalid
+	}
+	return nil
+}
+
+// failClaimedFulfillment 领取后发行失败时回滚履约任务。
+func (s *ShopCardFulfillmentService) failClaimedFulfillment(ctx context.Context, claimed *models.OrderFulfillment, now time.Time, cause error) error {
+	if cleanupErr := NewShopFulfillmentService(s.db).Fail(ctx, claimed.FulfillmentID, claimed.ClaimToken, now, cause); cleanupErr != nil {
+		return errors.Join(cause, fmt.Errorf("cleanup failed fulfillment claim: %w", cleanupErr))
+	}
+	return cause
 }
 
 func (s *ShopCardFulfillmentService) claimByID(ctx context.Context, fulfillmentID string, now time.Time, ttl time.Duration) (*models.OrderFulfillment, error) {
@@ -186,6 +204,20 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 	if claimToken == "" {
 		return ErrShopFulfillmentClaimLost
 	}
+	publishedOrder, err := s.issueClaimedShopOrderTx(ctx, fulfillmentID, claimToken, now, adminRemark)
+	if err != nil {
+		return err
+	}
+	if publishedOrder != nil {
+		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// issueClaimedShopOrderTx 兑现已领取的履约任务：校验状态、发行卡密并释放 app 生命周期锁。
+func (s *ShopCardFulfillmentService) issueClaimedShopOrderTx(ctx context.Context, fulfillmentID, claimToken string, now time.Time, adminRemark string) (*models.Order, error) {
 	var publishedOrder *models.Order
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		task, order, err := loadClaimedShopFulfillment(tx, fulfillmentID, claimToken, now)
@@ -209,14 +241,9 @@ func (s *ShopCardFulfillmentService) issueClaimedWithRemark(ctx context.Context,
 		return releaseShopAppLifecycle(tx, task.AppID, claimToken)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if publishedOrder != nil {
-		if err := PublishShopOrderEvent(s.db, SystemWebhookEventShopDelivered, publishedOrder, models.OrderStatusDelivered); err != nil {
-			return err
-		}
-	}
-	return nil
+	return publishedOrder, nil
 }
 
 func loadClaimedShopFulfillment(tx *gorm.DB, fulfillmentID, claimToken string, now time.Time) (*models.OrderFulfillment, *models.Order, error) {
