@@ -475,7 +475,7 @@ func RunCloudFunction(c *gin.Context) {
 	defer release()
 
 	// 执行云函数
-	result, err := executeCloudFunction(item.Code, item.Runtime, req.Params, item.Timeout)
+	result, err := executeCloudFunction(c.Request.Context(), item.Code, item.Runtime, req.Params, item.Timeout)
 
 	duration := time.Since(startTime)
 	now := time.Now()
@@ -523,14 +523,14 @@ func RunCloudFunction(c *gin.Context) {
 }
 
 // executeCloudFunction 执行云函数代码
-func executeCloudFunction(code, runtime string, params map[string]interface{}, timeout int) (interface{}, error) {
+func executeCloudFunction(ctx context.Context, code, runtime string, params map[string]interface{}, timeout int) (interface{}, error) {
 	timeout = normalizeCloudFunctionTimeout(timeout)
 	if err := validateCloudFunctionResources(code, params, timeout); err != nil {
 		return nil, err
 	}
 
 	// 创建带超时的上下文
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
 	switch runtime {

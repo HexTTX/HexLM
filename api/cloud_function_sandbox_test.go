@@ -1,22 +1,23 @@
 /******************************************************************************
  *  File: api/cloud_function_sandbox_test.go
  *  Description: Unit tests for cloud_function_sandbox module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -36,6 +37,7 @@ func TestCloudFunctionWorkerProcess(t *testing.T) {
 // Worker processes share the CI job's memory budget, so these tests run serially.
 func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
 	result, err := executeCloudFunction(
+		context.Background(),
 		`function main(params) { return { ok: true, value: params.value }; }`,
 		"javascript",
 		map[string]interface{}{"value": "dragon"},
@@ -49,6 +51,7 @@ func TestExecuteCloudFunctionReturnsMainResult(t *testing.T) {
 func TestExecuteCloudFunctionInterruptsInfiniteLoopOnTimeout(t *testing.T) {
 	startedAt := time.Now()
 	result, err := executeCloudFunction(
+		context.Background(),
 		`function main() { while (true) {} }`,
 		"javascript",
 		map[string]interface{}{},
@@ -61,8 +64,27 @@ func TestExecuteCloudFunctionInterruptsInfiniteLoopOnTimeout(t *testing.T) {
 	require.Less(t, time.Since(startedAt), 3*time.Second)
 }
 
+func TestExecuteCloudFunctionHonorsCanceledParentContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	startedAt := time.Now()
+
+	result, err := executeCloudFunction(
+		ctx,
+		`function main() { while (true) {} }`,
+		"javascript",
+		map[string]interface{}{},
+		30,
+	)
+
+	require.Nil(t, result)
+	require.Error(t, err)
+	require.Less(t, time.Since(startedAt), time.Second)
+}
+
 func TestExecuteCloudFunctionDoesNotExposeHostCapabilities(t *testing.T) {
 	result, err := executeCloudFunction(
+		context.Background(),
 		`function main() {
 			return {
 				fetch: typeof fetch,
@@ -93,7 +115,7 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 	t.Parallel()
 
 	largeCode := strings.Repeat("a", maxCloudFunctionCodeBytes+1)
-	result, err := executeCloudFunction(largeCode, "javascript", nil, 1)
+	result, err := executeCloudFunction(context.Background(), largeCode, "javascript", nil, 1)
 	require.Nil(t, result)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "代码体积超限")
@@ -101,7 +123,7 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 	require.True(t, errors.As(err, &resourceErr))
 	require.Equal(t, "CLOUD_FUNCTION_CODE_SIZE_EXCEEDED", resourceErr.Code)
 
-	result, err = executeCloudFunction(`function main() { return true; }`, "javascript", map[string]interface{}{
+	result, err = executeCloudFunction(context.Background(), `function main() { return true; }`, "javascript", map[string]interface{}{
 		"payload": strings.Repeat("x", maxCloudFunctionParamsBytes+1),
 	}, 1)
 	require.Nil(t, result)
@@ -110,7 +132,7 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 	require.True(t, errors.As(err, &resourceErr))
 	require.Equal(t, "CLOUD_FUNCTION_PARAMS_SIZE_EXCEEDED", resourceErr.Code)
 
-	result, err = executeCloudFunction(`function main() { return true; }`, "javascript", nil, maxCloudFunctionTimeoutSeconds+1)
+	result, err = executeCloudFunction(context.Background(), `function main() { return true; }`, "javascript", nil, maxCloudFunctionTimeoutSeconds+1)
 	require.Nil(t, result)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "超时时间超限")
@@ -120,6 +142,7 @@ func TestExecuteCloudFunctionRejectsResourceLimitViolations(t *testing.T) {
 
 func TestReviewCLD024CloudFunctionMemoryLimitRejectsLargeAllocation(t *testing.T) {
 	result, err := executeCloudFunction(
+		context.Background(),
 		// Commit pages so the process limit is exercised instead of only reserving virtual address space.
 		`function main() { const bytes = new Uint8Array(256 * 1024 * 1024); bytes.fill(1); return bytes.byteLength; }`,
 		"javascript",

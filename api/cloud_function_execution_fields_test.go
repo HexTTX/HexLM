@@ -1,22 +1,23 @@
 /******************************************************************************
  *  File: api/cloud_function_execution_fields_test.go
  *  Description: Unit tests for cloud_function_execution_fields module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -180,7 +181,7 @@ func TestReviewCLD018CloudFunctionReconciliationCasesAreScopedAndVisible(t *test
 }
 
 func TestReviewAPI027CloudFunctionDoesNotRunUnknownRuntime(t *testing.T) {
-	result, err := executeCloudFunction(`function main() { return "executed"; }`, "python", nil, 1)
+	result, err := executeCloudFunction(context.Background(), `function main() { return "executed"; }`, "python", nil, 1)
 
 	require.Nil(t, result)
 	require.Error(t, err)
