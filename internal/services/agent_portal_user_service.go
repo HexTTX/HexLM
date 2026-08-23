@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_user_service.go
  *  Description: Business service for agent / user / service, providing AgentPortalUserFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -40,6 +40,7 @@ var (
 	ErrAgentPortalUserBatchTooLarge = errors.New("agent portal user batch is too large")
 	ErrAgentPortalUserBatchValue    = errors.New("agent portal user batch value must not be negative")
 	ErrAgentPortalUserUnknownAction = errors.New("agent portal user unknown action")
+	ErrAgentPortalUserInvalidUpdate = errors.New("agent portal user update violates invariants")
 )
 
 // AgentPortalUserFilters 是代理门户终端用户列表过滤条件。
@@ -261,6 +262,9 @@ func (s *AgentPortalUserService) GetUser(agentID, userID string) (*models.Licens
 
 // UpdateUser 更新代理终端用户。
 func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[string]interface{}) (*models.LicenseUser, error) {
+	if err := validateAgentPortalUserUpdates(updates); err != nil {
+		return nil, err
+	}
 	user, err := s.GetUser(agentID, userID)
 	if err != nil {
 		return nil, err
@@ -291,9 +295,51 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	return updatedUser, nil
 }
 
+func validateAgentPortalUserUpdates(updates map[string]interface{}) error {
+	for key, value := range updates {
+		switch key {
+		case "email":
+			if _, ok := value.(string); !ok {
+				return ErrAgentPortalUserInvalidUpdate
+			}
+		case "vip_level":
+			v, ok := value.(int)
+			if !ok || v < 0 {
+				return ErrAgentPortalUserInvalidUpdate
+			}
+		case "balance_time", "balance_points":
+			v, ok := value.(int64)
+			if !ok || v < 0 {
+				return ErrAgentPortalUserInvalidUpdate
+			}
+		case "unbind_quota":
+			v, ok := value.(int)
+			if !ok || v < 0 {
+				return ErrAgentPortalUserInvalidUpdate
+			}
+		case "status":
+			v, ok := value.(string)
+			if !ok {
+				return ErrAgentPortalUserInvalidUpdate
+			}
+			switch v {
+			case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden:
+			default:
+				return ErrAgentPortalUserInvalidUpdate
+			}
+		default:
+			return ErrAgentPortalUserInvalidUpdate
+		}
+	}
+	return nil
+}
+
 // UpdateUserForAgent binds current agent authorization, target ownership and
 // the update to one transaction for scoped integrations.
 func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID string, updates map[string]interface{}) (*models.LicenseUser, error) {
+	if err := validateAgentPortalUserUpdates(updates); err != nil {
+		return nil, err
+	}
 	var updated models.LicenseUser
 	var oldUsername string
 	var sessionTokens []string

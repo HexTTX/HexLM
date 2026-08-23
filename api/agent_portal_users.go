@@ -254,6 +254,10 @@ func UpdateAgentLicenseUser(c *gin.Context) {
 
 	user, err := serviceProvider().AgentPortalUser().UpdateUser(agent.AgentID, userID, updates)
 	if err != nil {
+		if errors.Is(err, services.ErrAgentPortalUserInvalidUpdate) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "更新参数不满足用户不变量"})
+			return
+		}
 		if errors.Is(err, services.ErrAgentPortalUserNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
 			return

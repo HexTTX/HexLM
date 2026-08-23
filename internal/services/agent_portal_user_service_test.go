@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_user_service_test.go
  *  Description: Unit tests for agent_portal_user_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -195,6 +195,25 @@ func TestAgentPortalUserServiceRejectsNegativeBatchEntitlements(t *testing.T) {
 	require.NoError(t, db.First(&stored, "user_id = ?", "user-negative").Error)
 	require.Equal(t, 10, stored.BalanceTime)
 	require.Equal(t, 10, stored.BalancePoints)
+}
+
+func TestAgentPortalUserServiceRejectsInvalidDirectUpdates(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-invalid-update", AppID: "app-1", AgentID: "agent-1", Username: "invariant", BalanceTime: 10}).Error)
+	for _, updates := range []map[string]interface{}{
+		{"balance_time": int64(-1)},
+		{"balance_points": int64(-1)},
+		{"unbind_quota": -1},
+		{"status": "unknown"},
+		{"password_hash": "changed"},
+	} {
+		_, err := service.UpdateUser("agent-1", "user-invalid-update", updates)
+		require.ErrorIs(t, err, ErrAgentPortalUserInvalidUpdate)
+	}
+	var stored models.LicenseUser
+	require.NoError(t, db.First(&stored, "user_id = ?", "user-invalid-update").Error)
+	require.Equal(t, 10, stored.BalanceTime)
 }
 
 func TestAgentPortalUserServiceStatusAndSessionRevocationRollBackTogether(t *testing.T) {
