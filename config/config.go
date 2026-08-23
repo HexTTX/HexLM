@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: config/config.go
  *  Description: Configuration for configuration, providing Config and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -663,9 +663,23 @@ func SaveFullConfig(configPath string) error {
 	if ConfigData == nil {
 		return fmt.Errorf("配置未初始化")
 	}
+	if err := SaveFullConfigValue(configPath, ConfigData); err != nil {
+		return err
+	}
+	ConfigPath = normalizeConfigPath(configPath)
+	ConfigFileExists = true
+	return nil
+}
+
+// SaveFullConfigValue serializes a staged configuration without publishing it
+// as the process-wide runtime configuration.
+func SaveFullConfigValue(configPath string, cfg *Config) error {
+	if cfg == nil {
+		return fmt.Errorf("配置未初始化")
+	}
 
 	configPath = normalizeConfigPath(configPath)
-	data, err := yaml.Marshal(ConfigData)
+	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("序列化配置失败: %w", err)
 	}
@@ -674,17 +688,61 @@ func SaveFullConfig(configPath string) error {
 		return fmt.Errorf("写入配置文件失败: %w", err)
 	}
 
-	ConfigPath = configPath
+	return nil
+}
+
+// PublishConfig commits a previously persisted staged configuration to runtime.
+func PublishConfig(cfg *Config, configPath string) error {
+	if cfg == nil {
+		return fmt.Errorf("配置未初始化")
+	}
+	ConfigData = cfg
+	ConfigPath = normalizeConfigPath(configPath)
 	ConfigFileExists = true
 	return nil
 }
 
 func writeSecretConfigFile(configPath string, data []byte) error {
 	// #nosec G703 -- configPath is chosen by the local startup/install operator; arbitrary paths are intentionally supported.
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+	dir := filepath.Dir(configPath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	return os.Chmod(configPath, 0600)
+	tmp, err := os.CreateTemp(dir, ".hexlm-config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, configPath); err != nil {
+		// Windows cannot rename over an existing file. The target is replaced
+		// only after the staged file is complete and closed.
+		if removeErr := os.Remove(configPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			return err
+		}
+		if renameErr := os.Rename(tmpPath, configPath); renameErr != nil {
+			return renameErr
+		}
+	}
+	if err := os.Chmod(configPath, 0600); err != nil {
+		return err
+	}
+	return nil
 }
 
 // DefaultConfig 返回默认配置

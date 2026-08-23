@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/database_test.go
  *  Description: Unit tests for database module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -162,6 +162,33 @@ func TestDetectInstallStatusRecognizesPostgresConfig(t *testing.T) {
 	installed, reason := DetectInstallStatus()
 	require.False(t, installed)
 	require.NotEqual(t, "数据库类型不受支持", reason)
+}
+
+func TestInstallPendingMarkerForcesRecoveryStatus(t *testing.T) {
+	oldConfigData := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	oldConfigExists := config.ConfigFileExists
+	oldInstalled := IsRuntimeInstalled()
+	t.Cleanup(func() {
+		_ = ClearInstallPending()
+		config.ConfigData = oldConfigData
+		config.ConfigPath = oldConfigPath
+		config.ConfigFileExists = oldConfigExists
+		SetRuntimeInstalled(oldInstalled)
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = filepath.Join(t.TempDir(), "config.yaml")
+	config.ConfigFileExists = false
+	SetRuntimeInstalled(false)
+	require.NoError(t, CreateInstallPending())
+
+	installed, reason := DetectInstallStatus()
+	require.False(t, installed)
+	require.Contains(t, reason, "安装未完成")
+	require.True(t, HasInstallPending())
+	require.NoError(t, ClearInstallPending())
+	require.False(t, HasInstallPending())
 }
 
 func TestOpenDatabaseWithConfigOpensSQLiteRelativeToConfigDir(t *testing.T) {

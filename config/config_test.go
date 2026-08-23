@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: config/config_test.go
  *  Description: Unit tests for config module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func preserveConfigGlobals(t *testing.T) {
@@ -88,6 +89,30 @@ func TestConfigWritersUseOwnerOnlyPermissions(t *testing.T) {
 	require.NoError(t, os.Chmod(configPath, 0644))
 	require.NoError(t, SaveFullConfig(configPath))
 	assertConfigFilePermissions(t, configPath)
+}
+
+func TestSaveFullConfigValueDoesNotPublishStagedConfig(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	old := DefaultConfig()
+	old.App.Name = "published"
+	ConfigData = old
+	ConfigPath = filepath.Join(t.TempDir(), "old.yaml")
+	ConfigFileExists = true
+	staged := DefaultConfig()
+	staged.App.Name = "staged"
+	path := filepath.Join(t.TempDir(), "staged.yaml")
+
+	require.NoError(t, SaveFullConfigValue(path, staged))
+	require.Same(t, old, ConfigData)
+	require.Equal(t, filepath.Join(filepath.Dir(ConfigPath), "old.yaml"), ConfigPath)
+	require.True(t, ConfigFileExists)
+
+	loaded := DefaultConfig()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, yaml.Unmarshal(data, loaded))
+	require.Equal(t, "staged", loaded.App.Name)
 }
 
 func assertConfigFilePermissions(t *testing.T, path string) {

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/install.go
  *  Description: HTTP API handlers for install, providing InstallStatusResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -203,45 +203,57 @@ func SubmitInstall(c *gin.Context) {
 		}
 	}
 
-	config.ConfigData = cfg
 	if err := core.TestDatabaseConnection(cfg.Database); err != nil {
 		kit.Logger.Warn("database connection failed during install", zap.Error(err))
 		c.JSON(http.StatusBadRequest, gin.H{"error": "数据库连接失败，请检查配置"})
 		return
 	}
 
-	// 先初始化 JWT 密钥（内存中），再初始化数据库
-	if err := kit.ValidateSecretKey(); err != nil {
+	if err := kit.ValidateSecretKeyValue(cfg.JWT.Secret); err != nil {
 		kit.Logger.Warn("jwt initialization failed during install", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
 		return
 	}
 
-	// 先初始化数据库（创建表、种子用户），成功后再保存配置文件
-	// 这样确保原子性：如果数据库初始化失败，配置文件不会被写入
-	if err := core.InitDatabase(); err != nil {
+	if err := core.CreateInstallPending(); err != nil {
+		kit.Logger.Error("failed to create install recovery marker", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		return
+	}
+
+	// Initialize from staged configuration; ConfigData remains unpublished.
+	if err := core.InitDatabaseForInstall(cfg); err != nil {
 		kit.Logger.Warn("database initialization failed during install", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "数据库初始化失败，请重试"})
 		return
 	}
 
-	// 数据库初始化成功，最后才保存配置文件到磁盘
 	configPath := config.GetConfigPath()
 	if configPath == "" {
 		configPath = config.GetDefaultConfigPath()
 	}
-	if err := config.SaveFullConfig(configPath); err != nil {
+	if err := config.SaveFullConfigValue(configPath, cfg); err != nil {
 		kit.Logger.Error("config file save failed after database init", zap.Error(err))
-		// 配置文件保存失败，但数据库已经初始化，记录错误但不回滚
-		// 用户可以手动检查配置或重新启动服务
+		core.CloseDatabase()
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "配置文件保存失败，请检查文件权限"})
 		return
 	}
+
+	// Both durable stages succeeded; publish runtime configuration at the commit point.
+	if err := config.PublishConfig(cfg, configPath); err != nil {
+		kit.Logger.Error("failed to publish installed configuration", zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		return
+	}
+	kit.SecretKey = []byte(cfg.JWT.Secret)
 
 	// 创建安装锁文件（快速检测安装状态的标记）
 	if err := core.CreateInstallLock(); err != nil {
 		kit.Logger.Warn("failed to create install lock file", zap.Error(err))
 		// 锁文件创建失败不影响安装结果，只是下次启动检测会稍慢
+	}
+	if err := core.ClearInstallPending(); err != nil {
+		kit.Logger.Warn("failed to clear install recovery marker", zap.Error(err))
 	}
 
 	installed, _ = core.DetectInstallStatus()

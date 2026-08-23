@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/install.go
  *  Description: Core database for install, exposing SetRuntimeInstalled, IsRuntimeInstalled, CreateInstallLock
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,6 +30,10 @@ var runtimeInstalled atomic.Bool
 
 func getInstallLockPath() string {
 	return config.ResolvePath(filepath.Join("data", "install.lock"))
+}
+
+func getInstallPendingPath() string {
+	return config.ResolvePath(filepath.Join("data", "install.pending"))
 }
 
 func SetRuntimeInstalled(installed bool) {
@@ -58,6 +62,30 @@ func CreateInstallLock() error {
 	return nil
 }
 
+// CreateInstallPending marks an installation that has not reached its commit point.
+func CreateInstallPending() error {
+	path := getInstallPendingPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+		return fmt.Errorf("创建安装恢复目录失败: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(time.Now().Format(time.RFC3339)), 0600); err != nil {
+		return fmt.Errorf("创建安装恢复标记失败: %w", err)
+	}
+	return nil
+}
+
+func ClearInstallPending() error {
+	if err := os.Remove(getInstallPendingPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("清理安装恢复标记失败: %w", err)
+	}
+	return nil
+}
+
+func HasInstallPending() bool {
+	_, err := os.Stat(getInstallPendingPath())
+	return err == nil
+}
+
 // HasInstallLock 检查安装锁文件是否存在
 func HasInstallLock() bool {
 	_, err := os.Stat(getInstallLockPath())
@@ -69,6 +97,9 @@ func DetectInstallStatus() (bool, string) {
 	// 避免每次请求都重新检测数据库连接
 	if runtimeInstalled.Load() {
 		return true, "ok"
+	}
+	if HasInstallPending() {
+		return false, "安装未完成，请继续安装或恢复"
 	}
 
 	// 优先检查安装锁文件（快速路径）

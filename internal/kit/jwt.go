@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/jwt.go
  *  Description: Shared utilities for JWT, providing Claims
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -119,8 +119,11 @@ type Claims struct {
 
 // ValidateSecretKey 验证密钥配置
 func ValidateSecretKey() error {
-	// 从配置获取密钥
-	secret := config.GetJWTSecret()
+	return ValidateSecretKeyValue(config.GetJWTSecret())
+}
+
+// ValidateSecretKeyValue validates a staged secret without changing SecretKey.
+func ValidateSecretKeyValue(secret string) error {
 	if secret == "" {
 		return fmt.Errorf("JWT secret 未配置，请在配置文件中设置 jwt.secret")
 	}

@@ -42,6 +42,33 @@ import (
 
 var DB *gorm.DB
 
+// InitDatabaseForInstall initializes the database from a staged configuration
+// while keeping the published runtime configuration unchanged.
+func InitDatabaseForInstall(staged *config.Config) error {
+	if staged == nil {
+		return fmt.Errorf("staged configuration is nil")
+	}
+	previous := config.ConfigData
+	config.ConfigData = staged
+	err := InitDatabase()
+	config.ConfigData = previous
+	if err != nil {
+		CloseDatabase()
+	}
+	return err
+}
+
+// CloseDatabase releases the active database connection after a failed staged install.
+func CloseDatabase() {
+	if DB == nil {
+		return
+	}
+	if sqlDB, err := DB.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+	DB = nil
+}
+
 // SlowQueryMonitor 慢查询监控器
 type SlowQueryMonitor struct {
 	totalQueries   int64         // 总查询数
