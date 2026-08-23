@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/strict_json.go
  *  Description: HTTP API handlers for strict json, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -51,6 +51,9 @@ func bindStrictJSON(c *gin.Context, target any) error {
 }
 
 func validateStrictJSONObject(body []byte, target any) (map[string]json.RawMessage, error) {
+	if err := rejectDuplicateJSONObjectKeys(body); err != nil {
+		return nil, err
+	}
 	var rawFields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &rawFields); err != nil {
 		return nil, err
@@ -60,6 +63,9 @@ func validateStrictJSONObject(body []byte, target any) (map[string]json.RawMessa
 	}
 
 	targetType := reflect.TypeOf(target)
+	if targetType == nil {
+		return nil, fmt.Errorf("json: Unmarshal(nil)")
+	}
 	for targetType.Kind() == reflect.Pointer {
 		targetType = targetType.Elem()
 	}
@@ -67,17 +73,16 @@ func validateStrictJSONObject(body []byte, target any) (map[string]json.RawMessa
 		return rawFields, nil
 	}
 
-	allowedFields := make(map[string]struct{}, targetType.NumField())
-	for index := 0; index < targetType.NumField(); index++ {
-		field := targetType.Field(index)
-		jsonName := strictJSONFieldName(field)
-		if jsonName == "" {
-			continue
-		}
-		allowedFields[jsonName] = struct{}{}
-	}
+	allowedFields := strictJSONFieldNames(targetType)
 	for jsonName := range rawFields {
-		if _, allowed := allowedFields[jsonName]; !allowed {
+		matched := false
+		for allowedName := range allowedFields {
+			if strings.EqualFold(jsonName, allowedName) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			return nil, fmt.Errorf("unknown field %q", jsonName)
 		}
 	}
@@ -85,11 +90,114 @@ func validateStrictJSONObject(body []byte, target any) (map[string]json.RawMessa
 	return rawFields, nil
 }
 
+func rejectDuplicateJSONObjectKeys(body []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	var walk func() error
+	walk = func() error {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		switch delimiter := token.(type) {
+		case json.Delim:
+			switch delimiter {
+			case '{':
+				seen := make(map[string]struct{})
+				for decoder.More() {
+					nameToken, err := decoder.Token()
+					if err != nil {
+						return err
+					}
+					name := nameToken.(string)
+					if _, exists := seen[name]; exists {
+						return fmt.Errorf("duplicate field %q", name)
+					}
+					seen[name] = struct{}{}
+					if err := walk(); err != nil {
+						return err
+					}
+				}
+				_, err = decoder.Token()
+				return err
+			case '[':
+				for decoder.More() {
+					if err := walk(); err != nil {
+						return err
+					}
+				}
+				_, err = decoder.Token()
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("request body must contain one JSON value")
+		}
+		return err
+	}
+	return nil
+}
+
+func strictJSONFieldNames(targetType reflect.Type) map[string]struct{} {
+	fields := make(map[string]struct{})
+	var visit func(reflect.Type)
+	visit = func(current reflect.Type) {
+		for index := 0; index < current.NumField(); index++ {
+			field := current.Field(index)
+			if field.PkgPath != "" { // unexported
+				continue
+			}
+			name, options := strictJSONFieldNameAndOptions(field)
+			if name == "" {
+				if field.Anonymous {
+					embedded := field.Type
+					if embedded.Kind() == reflect.Pointer {
+						embedded = embedded.Elem()
+					}
+					if embedded.Kind() == reflect.Struct {
+						visit(embedded)
+					}
+				}
+				continue
+			}
+			if options == "-" {
+				continue
+			}
+			fields[name] = struct{}{}
+		}
+	}
+	visit(targetType)
+	return fields
+}
+
+func strictJSONFieldNameAndOptions(field reflect.StructField) (string, string) {
+	tag := field.Tag.Get("json")
+	parts := strings.Split(tag, ",")
+	if len(parts) > 0 && parts[0] == "-" {
+		return "", "-"
+	}
+	if len(parts) > 0 && parts[0] != "" {
+		return parts[0], ""
+	}
+	if field.Anonymous {
+		return "", ""
+	}
+	return field.Name, ""
+}
+
 // rejectNullPointerFields keeps partial-update DTOs from treating an explicit
 // null as an omitted business field. Fields that allow null use a custom
 // non-pointer wrapper, such as optionalNullableDateString.
 func rejectNullPointerFields(rawFields map[string]json.RawMessage, target any) error {
 	targetType := reflect.TypeOf(target)
+	if targetType == nil {
+		return fmt.Errorf("json: Unmarshal(nil)")
+	}
 	for targetType.Kind() == reflect.Pointer {
 		targetType = targetType.Elem()
 	}
