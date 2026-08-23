@@ -392,7 +392,10 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return true, "微信支付网关连接正常"
+		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			return true, "微信支付网关连接正常"
+		}
+		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
 
 	case "paypal":
 		// PayPal 网关测试
@@ -405,7 +408,10 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return true, "PayPal 网关连接正常"
+		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			return true, "PayPal 网关连接正常"
+		}
+		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
 
 	case "stripe":
 		// Stripe 网关测试
@@ -418,7 +424,10 @@ func testPaymentChannelConnection(code string, config map[string]interface{}) (b
 			return false, fmt.Sprintf("网关连接失败: %v", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return true, "Stripe 网关连接正常"
+		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			return true, "Stripe 网关连接正常"
+		}
+		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
 
 	case "card":
 		// 卡密支付不需要外部连接

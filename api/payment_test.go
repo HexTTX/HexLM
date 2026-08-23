@@ -34,6 +34,12 @@ import (
 	"gorm.io/gorm"
 )
 
+type paymentRoundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f paymentRoundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 func setupPaymentAPITestEnv(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -357,6 +363,30 @@ func TestTestPaymentChannelHandlesLocalAndInvalidConfigurations(t *testing.T) {
 	require.Equal(t, false, unsafeBody["success"])
 	require.Contains(t, unsafeBody["message"], "API 地址不允许访问")
 	require.False(t, called, "unsafe local API URL must be rejected before outbound request")
+}
+
+func TestPaymentChannelConnectionRejectsProviderHTTPFailures(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+
+	for _, provider := range []struct {
+		code   string
+		config map[string]interface{}
+	}{
+		{code: "wechat", config: map[string]interface{}{"mch_id": "merchant"}},
+		{code: "paypal", config: map[string]interface{}{"client_id": "client"}},
+		{code: "stripe", config: map[string]interface{}{"api_key": "secret"}},
+	} {
+		t.Run(provider.code, func(t *testing.T) {
+			http.DefaultTransport = paymentRoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody, Header: make(http.Header), Request: req}, nil
+			})
+
+			success, message := testPaymentChannelConnection(provider.code, provider.config)
+			require.False(t, success)
+			require.Equal(t, "网关响应异常: 401", message)
+		})
+	}
 }
 
 func TestCheckChannelHealthRejectsUnpersistedResult(t *testing.T) {
