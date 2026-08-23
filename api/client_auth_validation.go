@@ -24,6 +24,9 @@ import (
 
 // ValidateClientVersion 验证客户端版本
 func ValidateClientVersion(app *models.App, clientVersion string) error {
+	if app == nil {
+		return fmt.Errorf("应用配置不能为空")
+	}
 	if app.ForceUpdate && app.MinVersion != "" {
 		// 简单版本比较（实际可能需要更复杂的版本比较逻辑）
 		if clientVersion < app.MinVersion {
@@ -35,6 +38,9 @@ func ValidateClientVersion(app *models.App, clientVersion string) error {
 
 // ValidateLoginData 二次校检登录数据
 func ValidateLoginData(app *models.App, clientData map[string]interface{}) error {
+	if app == nil {
+		return fmt.Errorf("应用配置不能为空")
+	}
 	// 这里可以实现配置对比逻辑
 	// 例如：检查客户端发送的配置是否与服务端配置一致
 	// 如果不一致，记录日志并返回错误

@@ -33,6 +33,10 @@ func TestValidateClientVersionHonorsForcedMinimum(t *testing.T) {
 	require.NoError(t, ValidateClientVersion(&models.App{ForceUpdate: true}, "1.0.0"))
 }
 
+func TestValidateClientVersionRejectsNilApp(t *testing.T) {
+	require.EqualError(t, ValidateClientVersion(nil, "1.0.0"), "应用配置不能为空")
+}
+
 func TestValidateLoginDataRequiresMatchingConfiguration(t *testing.T) {
 	app := &models.App{AppID: "client-app", LoginMode: "password", EncryptionMode: "aes"}
 	valid := map[string]interface{}{"app_id": "client-app", "login_mode": "password", "encryption_mode": "aes"}
@@ -65,4 +69,9 @@ func TestValidateLoginDataRejectsNonStringRequiredFields(t *testing.T) {
 			require.EqualError(t, ValidateLoginData(app, payload), "参数类型无效："+field)
 		})
 	}
+}
+
+func TestValidateLoginDataRejectsNilApp(t *testing.T) {
+	valid := map[string]interface{}{"app_id": "client-app", "login_mode": "password", "encryption_mode": "aes"}
+	require.EqualError(t, ValidateLoginData(nil, valid), "应用配置不能为空")
 }
