@@ -59,7 +59,7 @@ describe('DialogContent', () => {
   })
 
   it('animates the scrollable dialog panel on open and close', () => {
-    const source = readFileSync(scrollContentPath, 'utf8')
+    const source = readFileSync(scrollContentPath, 'utf8').replace(/\r\n/g, '\n')
 
     expect(source).toContain('DialogOverlay\n      class="fixed inset-0 z-modal-backdrop')
     expect(source).toContain('<div class="pointer-events-none fixed inset-0 z-modal grid place-items-center overflow-y-auto">')
