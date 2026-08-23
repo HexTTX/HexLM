@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent.go
  *  Description: HTTP API handlers for agent, providing AgentListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -149,6 +149,14 @@ type CreateAgentRequest struct {
 	Remark         string   `json:"remark"`
 }
 
+func isValidAgentLevel(level string) bool {
+	return level == models.AgentLevelGold || level == models.AgentLevelSilver || level == models.AgentLevelBronze
+}
+
+func isValidAgentStatus(status string) bool {
+	return status == models.AgentStatusActive || status == models.AgentStatusInactive || status == models.AgentStatusPending
+}
+
 func hasConflictingLoginUsername(username string, excludeAgentID string) (bool, error) {
 	return serviceProvider().AdminAgent().HasConflictingLoginUsername(username, excludeAgentID)
 }
@@ -203,9 +211,17 @@ func CreateAgent(c *gin.Context) {
 	if level == "" {
 		level = models.AgentLevelBronze
 	}
+	if !isValidAgentLevel(level) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的等级值"})
+		return
+	}
 	status := req.Status
 	if status == "" {
 		status = models.AgentStatusPending
+	}
+	if !isValidAgentStatus(status) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+		return
 	}
 	discountRate := req.Discount
 	if discountRate == 0 {
@@ -325,9 +341,17 @@ func UpdateAgent(c *gin.Context) {
 		updates["email"] = *req.Email
 	}
 	if req.Level != nil {
+		if !isValidAgentLevel(*req.Level) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的等级值"})
+			return
+		}
 		updates["level"] = *req.Level
 	}
 	if req.Status != nil {
+		if !isValidAgentStatus(*req.Status) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+			return
+		}
 		updates["status"] = *req.Status
 	}
 	if req.Discount != nil {
@@ -482,12 +506,7 @@ func UpdateAgentStatus(c *gin.Context) {
 	}
 
 	// 验证状态值
-	validStatuses := map[string]bool{
-		models.AgentStatusActive:   true,
-		models.AgentStatusInactive: true,
-		models.AgentStatusPending:  true,
-	}
-	if !validStatuses[req.Status] {
+	if !isValidAgentStatus(req.Status) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
 		return
 	}

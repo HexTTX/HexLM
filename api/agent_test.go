@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/agent_test.go
  *  Description: Unit tests for agent module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-06
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -94,4 +94,66 @@ func TestUpdateAgentRejectsWeakPassword(t *testing.T) {
 	require.NoError(t, env.db.Where("agent_id = ?", "agent-weak-update").First(&agent).Error)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(agent.PasswordHash), []byte("Agent123")))
 	require.Equal(t, models.StringArray{env.app1.AppID}, agent.AuthorizedApps)
+}
+
+func TestCreateAgentRejectsInvalidEnums(t *testing.T) {
+	env := setupAuthTestEnv(t)
+
+	tests := []struct {
+		name string
+		body map[string]any
+	}{
+		{
+			name: "level",
+			body: map[string]any{
+				"name": "Invalid Level Agent", "username": "invalid_level_agent", "password": "Agent123", "level": "platinum",
+			},
+		},
+		{
+			name: "status",
+			body: map[string]any{
+				"name": "Invalid Status Agent", "username": "invalid_status_agent", "password": "Agent123", "status": "deleted",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := invokeAdminAgentHandler(t, env, http.MethodPost, "/agents", "/agents", tt.body, CreateAgent)
+
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Contains(t, w.Body.String(), "无效的")
+		})
+	}
+}
+
+func TestUpdateAgentRejectsInvalidEnums(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID: "agent-invalid-enum-update", UserID: env.admin.UserID, Name: "Enum Update",
+		Username: "enum_update_agent", PasswordHash: "hash", Level: models.AgentLevelSilver,
+		Status: models.AgentStatusActive, AuthorizedApps: models.StringArray{env.app1.AppID},
+	}).Error)
+
+	tests := []struct {
+		name string
+		body map[string]any
+	}{
+		{name: "level", body: map[string]any{"level": "platinum"}},
+		{name: "status", body: map[string]any{"status": "deleted"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := invokeAdminAgentHandler(t, env, http.MethodPut, "/agents/:id", "/agents/agent-invalid-enum-update", tt.body, UpdateAgent)
+
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			require.Contains(t, w.Body.String(), "无效的")
+		})
+	}
+
+	var agent models.Agent
+	require.NoError(t, env.db.Where("agent_id = ?", "agent-invalid-enum-update").First(&agent).Error)
+	require.Equal(t, models.AgentLevelSilver, agent.Level)
+	require.Equal(t, models.AgentStatusActive, agent.Status)
 }
