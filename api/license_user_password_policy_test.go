@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/license_user_password_policy_test.go
  *  Description: Unit tests for license_user_password_policy module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-06
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -18,6 +18,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"hexlm/database/models"
@@ -26,6 +27,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 )
+
+func TestHashLicenseUserPasswordPropagatesBcryptErrors(t *testing.T) {
+	_, err := hashLicenseUserPassword(strings.Repeat("a", 73))
+	require.ErrorIs(t, err, bcrypt.ErrPasswordTooLong)
+}
 
 func TestCreateLicenseUserRejectsWeakPassword(t *testing.T) {
 	env := setupManualResetTestEnv(t)
@@ -80,6 +86,21 @@ func TestUpdateLicenseUserRejectsWeakPassword(t *testing.T) {
 
 	user := reloadLicenseUser(t, env.db, env.user.UserID)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("OldPass123")))
+}
+
+func TestUpdateLicenseUserRejectsInvalidEmail(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+
+	resp := invokeJSONHandler(t, UpdateLicenseUser, http.MethodPut, "/api/v1/license/users/"+env.user.UserID, map[string]any{
+		"email": "not-an-email",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Params = gin.Params{{Key: "id", Value: env.user.UserID}}
+		req.Header.Set("Authorization", "Bearer "+env.token)
+	})
+
+	require.Equal(t, http.StatusBadRequest, resp.Code)
+	user := reloadLicenseUser(t, env.db, env.user.UserID)
+	require.Equal(t, env.user.Email, user.Email)
 }
 
 func TestAdminResetPasswordRejectsWeakLicenseUserPassword(t *testing.T) {

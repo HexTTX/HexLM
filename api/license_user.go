@@ -355,6 +355,10 @@ func UpdateLicenseUser(c *gin.Context) {
 		updates["username"] = *req.Username
 	}
 	if req.Email != nil {
+		if err := services.ValidateLicenseUserEmail(*req.Email); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		updates["email"] = *req.Email
 	}
 	if req.Password != nil {
