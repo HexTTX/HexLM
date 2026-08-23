@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/shop_card_refund.go
  *  Description: Business service for shop / card / refund, providing ShopCardRefundService
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-09
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -53,6 +53,10 @@ func NewShopCardRefundService(db ...*gorm.DB) *ShopCardRefundService {
 }
 
 func (s *ShopCardRefundService) request(orderID, currency string, amountMinor int64, amount float64, reason, applicantID string) (*models.Refund, error) {
+	return s.requestWithPresence(orderID, currency, amountMinor, amountMinor != 0, amount, amount != 0, reason, applicantID)
+}
+
+func (s *ShopCardRefundService) requestWithPresence(orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrShopRefundEvidence
 	}
@@ -63,7 +67,7 @@ func (s *ShopCardRefundService) request(orderID, currency string, amountMinor in
 	var created *models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		created, err = s.createShopRefundRequest(tx, orderID, currency, amountMinor, amount, reason, applicantID)
+		created, err = s.createShopRefundRequest(tx, orderID, currency, amountMinor, amountMinorSet, amount, amountSet, reason, applicantID)
 		return err
 	})
 	if err != nil {
@@ -75,7 +79,7 @@ func (s *ShopCardRefundService) request(orderID, currency string, amountMinor in
 	return created, nil
 }
 
-func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, currency string, amountMinor int64, amount float64, reason, applicantID string) (*models.Refund, error) {
+func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
 	order, err := loadRefundRequestOrder(tx, orderID)
 	if err != nil {
 		return nil, err
@@ -91,7 +95,7 @@ func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, cu
 	if err != nil {
 		return nil, err
 	}
-	currency, amountMinor, amount, err = canonicalShopRefundAmount(order, currency, amountMinor, amount)
+	currency, amountMinor, amount, err = canonicalShopRefundAmount(order, currency, amountMinor, amountMinorSet, amount, amountSet)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +152,7 @@ func newShopRefundRequest(order *models.Order, currency string, amountMinor int6
 	}
 }
 
-func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor int64, amount float64) (string, int64, float64, error) {
+func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool) (string, int64, float64, error) {
 	if order == nil {
 		return "", 0, 0, ErrShopRefundEvidence
 	}
@@ -167,12 +171,24 @@ func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor
 	if err != nil {
 		return "", 0, 0, err
 	}
-	if amountMinor == 0 {
-		if amount <= 0 {
-			amountMinor = totalMinor
-		} else {
-			_, amountMinor, _ = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: requestedCurrency})
+	if amountMinorSet {
+		if amountMinor <= 0 {
+			return "", 0, 0, ErrRefundAmountInvalid
 		}
+		if amountSet {
+			_, canonicalMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: requestedCurrency})
+			if err != nil || canonicalMinor != amountMinor {
+				return "", 0, 0, ErrRefundAmountInvalid
+			}
+		}
+	} else if amountSet {
+		_, amountMinor, err = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: requestedCurrency})
+		if err != nil {
+			return "", 0, 0, ErrRefundAmountInvalid
+		}
+	} else {
+		// Legacy service callers omit both fields to request the full order total.
+		amountMinor = totalMinor
 	}
 	if amountMinor != totalMinor {
 		return "", 0, 0, ErrRefundAmountInvalid

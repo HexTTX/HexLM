@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/order_refund_test.go
  *  Description: Unit tests for order_refund module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -180,6 +180,60 @@ func TestRequestOrderRefundRejectsManagedShopOrderWithoutMutation(t *testing.T) 
 	require.Zero(t, refundCount)
 	require.Zero(t, auditCount)
 	require.Zero(t, operationCount)
+}
+
+func TestRequestOrderRefundRejectsMissingMinorForPartialShopAmount(t *testing.T) {
+	db := setupReviewFUL021APITestDB(t)
+	const ownerID = "owner-refund-presence"
+	const appID = "app-refund-presence"
+	const orderID = "order-refund-presence"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: ownerID, Name: "Refund amount presence", MarketAllowRefund: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: orderID, OrderNo: "ORD-REFUND-PRESENCE", AppID: appID, Source: "shop",
+		ShopContractVersion: 1, Currency: "CNY", TotalAmount: 20, TotalAmountMinor: 2000,
+		Status: models.OrderStatusDelivered,
+	}).Error)
+
+	response := invokeJSONHandler(t, RequestOrderRefund, http.MethodPost, "/api/orders/"+orderID+"/refund", map[string]any{
+		"amount": 10, "currency": "CNY", "reason": "partial request",
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusBadRequest, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", orderID).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
+}
+
+func TestRequestOrderRefundRejectsExplicitZeroMinorForShopOrder(t *testing.T) {
+	db := setupReviewFUL021APITestDB(t)
+	const ownerID = "owner-refund-zero-minor"
+	const appID = "app-refund-zero-minor"
+	const orderID = "order-refund-zero-minor"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: ownerID, Name: "Refund explicit zero", MarketAllowRefund: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: orderID, OrderNo: "ORD-REFUND-ZERO-MINOR", AppID: appID, Source: "shop",
+		ShopContractVersion: 1, Currency: "CNY", TotalAmount: 20, TotalAmountMinor: 2000,
+		Status: models.OrderStatusDelivered,
+	}).Error)
+
+	response := invokeJSONHandler(t, RequestOrderRefund, http.MethodPost, "/api/orders/"+orderID+"/refund", map[string]any{
+		"amount_minor": 0, "currency": "CNY", "reason": "invalid zero amount",
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusBadRequest, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	var refundCount int64
+	require.NoError(t, db.Model(&models.Refund{}).Where("order_id = ?", orderID).Count(&refundCount).Error)
+	require.Zero(t, refundCount)
 }
 
 func TestReconcileOrderRefundRejectsManagedShopOrderWithoutMutation(t *testing.T) {

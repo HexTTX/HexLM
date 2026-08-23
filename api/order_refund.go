@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/order_refund.go
  *  Description: HTTP API handlers for order / refund, providing requestOrderRefundRequest and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -29,10 +29,10 @@ import (
 )
 
 type requestOrderRefundRequest struct {
-	Amount      float64 `json:"amount"`
-	Currency    string  `json:"currency"`
-	AmountMinor int64   `json:"amount_minor"`
-	Reason      string  `json:"reason" binding:"required"`
+	Amount      *float64 `json:"amount"`
+	Currency    string   `json:"currency"`
+	AmountMinor *int64   `json:"amount_minor"`
+	Reason      string   `json:"reason" binding:"required"`
 }
 
 // RequestOrderRefund starts the audited refund workflow for an eligible order.
@@ -54,10 +54,22 @@ func RequestOrderRefund(c *gin.Context) {
 	}
 	applicantID, _ := getUserID(c)
 	var refund *models.Refund
-	if (order.Source == "shop" || order.ShopContractVersion > 0) && (req.AmountMinor != 0 || strings.TrimSpace(req.Currency) != "") {
-		refund, err = serviceProvider().RefundRetry().RequestRefundCanonical(orderID, req.Currency, req.AmountMinor, req.Reason, applicantID)
+	if order.Source == "shop" || order.ShopContractVersion > 0 {
+		amountMinor, amountMinorSet := int64(0), req.AmountMinor != nil
+		if amountMinorSet {
+			amountMinor = *req.AmountMinor
+		}
+		amount, amountSet := float64(0), req.Amount != nil
+		if amountSet {
+			amount = *req.Amount
+		}
+		refund, err = serviceProvider().RefundRetry().RequestRefundCanonicalWithAmount(orderID, req.Currency, amountMinor, amountMinorSet, amount, amountSet, req.Reason, applicantID)
 	} else {
-		refund, err = serviceProvider().RefundRetry().RequestRefund(orderID, req.Amount, req.Reason, applicantID)
+		amount := float64(0)
+		if req.Amount != nil {
+			amount = *req.Amount
+		}
+		refund, err = serviceProvider().RefundRetry().RequestRefund(orderID, amount, req.Reason, applicantID)
 	}
 	if err != nil {
 		writeRefundWorkflowError(c, err)

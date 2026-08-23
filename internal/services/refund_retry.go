@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/refund_retry.go
  *  Description: Business service for refund, providing RefundRetryScheduler and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -713,9 +713,18 @@ func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reaso
 // RequestRefundCanonical is the explicit integer-minor-unit entry point used
 // by the public-shop refund API. Legacy callers remain float-compatible.
 func (s *RefundRetryService) RequestRefundCanonical(orderID, currency string, amountMinor int64, reason, applicantID string) (*models.Refund, error) {
+	return s.RequestRefundCanonicalWithAmount(orderID, currency, amountMinor, true, 0, false, reason, applicantID)
+}
+
+// RequestRefundCanonicalWithAmount preserves whether each amount representation
+// was supplied so omitted values cannot be mistaken for an explicit zero.
+func (s *RefundRetryService) RequestRefundCanonicalWithAmount(orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
 	var order models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(refundOrderIDPredicate, orderID).First(&order).Error; err == nil && isManagedShopOrder(&order) {
-		return NewShopCardRefundService(s.db).request(orderID, currency, amountMinor, 0, reason, applicantID)
+		return NewShopCardRefundService(s.db).requestWithPresence(orderID, currency, amountMinor, amountMinorSet, amount, amountSet, reason, applicantID)
+	}
+	if amountSet {
+		return s.RequestRefund(orderID, amount, reason, applicantID)
 	}
 	return s.RequestRefund(orderID, float64(amountMinor)/100, reason, applicantID)
 }

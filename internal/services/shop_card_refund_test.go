@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/shop_card_refund_test.go
  *  Description: Unit tests for shop_card_refund module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-09
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -190,6 +190,27 @@ func TestShopCardRefundRequestValidatesInputAndCanonicalAmount(t *testing.T) {
 			require.Equal(t, models.OrderStatusRefunding, storedOrder.Status)
 		})
 	}
+}
+
+func TestCanonicalShopRefundAmountPreservesMissingAndExplicitZero(t *testing.T) {
+	order := &models.Order{Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000}
+
+	currency, amountMinor, amount, err := canonicalShopRefundAmount(order, "CNY", 0, false, 10, true)
+	require.NoError(t, err)
+	require.Equal(t, "CNY", currency)
+	require.Equal(t, int64(1000), amountMinor)
+	require.Equal(t, 10.0, amount)
+
+	_, amountMinor, _, err = canonicalShopRefundAmount(order, "CNY", 1000, true, 0, false)
+	require.NoError(t, err)
+	require.Equal(t, int64(1000), amountMinor)
+
+	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 0, false, 5, true)
+	require.ErrorIs(t, err, ErrRefundAmountInvalid)
+	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 0, true, 0, false)
+	require.ErrorIs(t, err, ErrRefundAmountInvalid)
+	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 1000, true, 9.99, true)
+	require.ErrorIs(t, err, ErrRefundAmountInvalid)
 }
 
 func TestShopCardRefundCancelsExpiredUnshippedFulfillment(t *testing.T) {
