@@ -1841,6 +1841,19 @@ func BuildApiDocs() gin.H {
 					),
 					schemaField("total", "number", true),
 				}),
+				endpointWithSchema("GET", "/api/shop/payment/channels/available", "获取可用支付渠道", "获取当前启用且健康的支付渠道列表；供商城结算页在提交商品报价前展示可选支付方式", false, []gin.H{}, `{"channels":[{"channel_id":"pay_001","channel_name":"微信支付","channel_code":"wxpay","status":"healthy","message":"","latency_ms":35,"last_check":"2026-04-21T10:00:00Z","is_available":true}],"total":1}`, []gin.H{
+					schemaField("channels", "array", true,
+						schemaField("channel_id", "string", true),
+						schemaField("channel_name", "string", true),
+						schemaField("channel_code", "string", true),
+						schemaField("status", "string", true),
+						schemaField("message", "string", true),
+						schemaField("latency_ms", "number", true),
+						schemaField("last_check", "string", true),
+						schemaField("is_available", "boolean", true),
+					),
+					schemaField("total", "number", true),
+				}),
 				endpointWithSchema("GET", "/api/shop/promotions", "获取商城促销活动", "获取指定应用当前有效的公开促销活动", false, []gin.H{
 					{"name": "app_id", "type": "query", "required": true, "desc": "应用 ID"},
 				}, `{"promotions":[{"id":"promo_001","name":"首购优惠","description":"首次购买享 85 折","banner":"https://example.com/banner.png","type":"discount","discount_type":"percent","discount_value":15,"gift_time":0,"gift_points":0,"min_purchase":10,"end_at":"2026-05-01T00:00:00Z"}],"total":1}`, []gin.H{
