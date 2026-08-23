@@ -918,8 +918,9 @@ func TestSendVerificationCodeDailyLimitKeepsResponseShape(t *testing.T) {
 
 func TestSendVerificationCodeDoesNotDirectlyUseCoreDBForServiceWork(t *testing.T) {
 	body := clientPasswordFunctionBody(t, "SendVerificationCode")
-	require.Contains(t, body, "CheckVerificationCodeGate")
-	require.Contains(t, body, "CreateVerificationCode")
+	require.Contains(t, body, "ReserveVerificationCode")
+	require.Contains(t, body, "PublishVerificationCode")
+	require.Contains(t, body, "FailVerificationCode")
 	require.NotContains(t, body, "core.DB")
 	require.NotContains(t, body, "models.VerificationCode")
 	require.NotContains(t, body, "recentCount")

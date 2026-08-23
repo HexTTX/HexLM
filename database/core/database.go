@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/database.go
  *  Description: Core database for database, providing SlowQueryMonitor and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -452,6 +452,7 @@ func databaseSchemaModels() []interface{} {
 		&models.WebhookDelivery{},
 		&models.ClientConfigNonce{},
 		&models.VerificationCode{},
+		&models.VerificationCodeDeliveryLock{},
 		&models.TrialRecord{},
 		&models.RegisterLog{},
 		&models.LoginLog{},

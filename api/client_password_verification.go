@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_password_verification.go
  *  Description: HTTP API handlers for client / password / verification, exposing SendVerificationCode, VerifyVerificationCode
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -86,29 +86,8 @@ func SendVerificationCode(c *gin.Context) {
 		}
 	}
 
-	authService := serviceProvider().ClientAuth()
-	gateResult, err := authService.CheckVerificationCodeGate(services.VerificationCodeGateInput{
-		AppID:      app.AppID,
-		CodeType:   req.Type,
-		Target:     req.Target,
-		Cooldown:   app.ResetCodeCooldown,
-		DailyLimit: app.ResetCodeDailyLimit,
-	})
-	if err != nil {
-		kit.SystemError(c)
-		return
-	}
-	switch gateResult.Failure {
-	case services.VerificationCodeGateFailureCooldown:
-		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeRateLimited, "error": fmt.Sprintf("验证码发送过于频繁，请%d秒后再试", app.ResetCodeCooldown), "data": gin.H{"cooldown": app.ResetCodeCooldown}})
-		return
-	case services.VerificationCodeGateFailureDailyLimit:
-		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeVerificationDailyLimit, "error": fmt.Sprintf("今日验证码发送次数已达上限（%d次）", app.ResetCodeDailyLimit), "data": gin.H{"daily_limit": app.ResetCodeDailyLimit}})
-		return
-	}
-
 	b := make([]byte, 3)
-	_, err = cryptoRand.Read(b)
+	_, err := cryptoRand.Read(b)
 	if err != nil {
 		kit.SystemError(c)
 		return
@@ -116,17 +95,28 @@ func SendVerificationCode(c *gin.Context) {
 	code := fmt.Sprintf("%06d", int(b[0])*10000+int(b[1])*100+int(b[2]))
 	expiresAt := time.Now().Add(10 * time.Minute)
 
-	if _, err := authService.CreateVerificationCode(services.CreateVerificationCodeInput{
-		AppID:     app.AppID,
-		CodeType:  req.Type,
-		Target:    req.Target,
-		Code:      code,
-		ExpiresAt: expiresAt,
-		IP:        c.ClientIP(),
-	}); err != nil {
+	reserveResult, err := serviceProvider().ClientAuth().ReserveVerificationCode(services.ReserveVerificationCodeInput{
+		AppID: app.AppID, CodeType: req.Type, Target: req.Target, Code: code, ExpiresAt: expiresAt, IP: c.ClientIP(),
+		Cooldown: app.ResetCodeCooldown, DailyLimit: app.ResetCodeDailyLimit,
+	})
+	if err != nil {
 		kit.SystemError(c)
 		return
 	}
+	switch reserveResult.Failure {
+	case services.VerificationCodeGateFailureCooldown:
+		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeRateLimited, "error": fmt.Sprintf("验证码发送过于频繁，请%d秒后再试", app.ResetCodeCooldown), "data": gin.H{"cooldown": app.ResetCodeCooldown}})
+		return
+	case services.VerificationCodeGateFailureDailyLimit:
+		c.JSON(http.StatusTooManyRequests, gin.H{"code": kit.CodeVerificationDailyLimit, "error": fmt.Sprintf("今日验证码发送次数已达上限（%d次）", app.ResetCodeDailyLimit), "data": gin.H{"daily_limit": app.ResetCodeDailyLimit}})
+		return
+	}
+	if reserveResult.VerificationCode == nil {
+		kit.SystemError(c)
+		return
+	}
+	verificationCode := reserveResult.VerificationCode
+	authService := serviceProvider().ClientAuth()
 
 	var sendErr error
 	if isEmail {
@@ -136,7 +126,12 @@ func SendVerificationCode(c *gin.Context) {
 	}
 
 	if sendErr != nil {
+		_ = authService.FailVerificationCode(services.FailVerificationCodeInput{ID: verificationCode.ID, Error: sendErr})
 		kit.SendFailedWithError(c, sendErr)
+		return
+	}
+	if err := authService.PublishVerificationCode(services.PublishVerificationCodeInput{ID: verificationCode.ID}); err != nil {
+		kit.SystemError(c)
 		return
 	}
 

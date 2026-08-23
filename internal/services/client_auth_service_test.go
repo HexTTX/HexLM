@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/client_auth_service_test.go
  *  Description: Unit tests for client_auth_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -69,7 +69,7 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -2320,6 +2320,109 @@ func TestClientAuthServiceCreateVerificationCode(t *testing.T) {
 	require.Equal(t, kit.CredentialVerifierVersion, stored.CodeVersion)
 	require.Equal(t, "127.0.0.1", stored.IP)
 	require.True(t, stored.ExpiresAt.Equal(expiresAt))
+}
+
+func TestClientAuthServiceVerificationCodeDeliveryState(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	pendingReservation, err := service.ReserveVerificationCode(ReserveVerificationCodeInput{
+		AppID: "app-verification-delivery-state", CodeType: "register", Target: "pending@example.com",
+		Code: "123456", ExpiresAt: now.Add(10 * time.Minute), Cooldown: 60, DailyLimit: 5, Now: now,
+	})
+	require.NoError(t, err)
+	pending := pendingReservation.VerificationCode
+	require.NotNil(t, pending)
+	require.Equal(t, models.VerificationCodeStatusPending, pending.Status)
+	require.NoError(t, service.FailVerificationCode(FailVerificationCodeInput{ID: pending.ID, Error: errors.New("provider unavailable"), Now: now}))
+	var failed models.VerificationCode
+	require.NoError(t, db.First(&failed, pending.ID).Error)
+	require.Equal(t, models.VerificationCodeStatusFailed, failed.Status)
+	require.Equal(t, "provider unavailable", failed.DeliveryError)
+	require.ErrorIs(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID: pending.AppID, CodeType: pending.Type, Target: pending.Target, Code: "123456", Now: now,
+	}), ErrVerificationCodeInvalid)
+
+	successReservation, err := service.ReserveVerificationCode(ReserveVerificationCodeInput{
+		AppID: "app-verification-delivery-state", CodeType: "register", Target: "success@example.com",
+		Code: "654321", ExpiresAt: now.Add(10 * time.Minute), Cooldown: 60, DailyLimit: 5, Now: now,
+	})
+	require.NoError(t, err)
+	success := successReservation.VerificationCode
+	require.NotNil(t, success)
+	require.NoError(t, service.PublishVerificationCode(PublishVerificationCodeInput{ID: success.ID, Now: now}))
+	require.NoError(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID: success.AppID, CodeType: success.Type, Target: success.Target, Code: "654321", Now: now,
+	}))
+}
+
+func TestClientAuthServiceVerificationGateIgnoresFailedDelivery(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	salt, verifier := mustCreateCredentialVerifier(t, "123456")
+	require.NoError(t, db.Create(&models.VerificationCode{
+		AppID: "app-verification-gate-failed", Code: verifier, CodeSalt: salt, CodeVersion: kit.CredentialVerifierVersion,
+		Type: "register", Target: "retry@example.com", Status: models.VerificationCodeStatusFailed,
+		ExpiresAt: now.Add(10 * time.Minute), CreatedAt: now.Add(-time.Second),
+	}).Error)
+	result, err := service.CheckVerificationCodeGate(VerificationCodeGateInput{
+		AppID: "app-verification-gate-failed", CodeType: "register", Target: "retry@example.com",
+		Cooldown: 60, DailyLimit: 1, Now: now,
+	})
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureNone, result.Failure)
+}
+
+func TestClientAuthServiceVerificationReservationBlocksConcurrentDelivery(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	input := ReserveVerificationCodeInput{
+		AppID: "app-verification-reservation", CodeType: "register", Target: "concurrent@example.com",
+		Code: "123456", ExpiresAt: now.Add(10 * time.Minute), Cooldown: 0, DailyLimit: 5, Now: now,
+	}
+	first, err := service.ReserveVerificationCode(input)
+	require.NoError(t, err)
+	require.NotNil(t, first.VerificationCode)
+	secondInput := input
+	secondInput.Code = "654321"
+	second, err := service.ReserveVerificationCode(secondInput)
+	require.NoError(t, err)
+	require.Equal(t, VerificationCodeGateFailureCooldown, second.Failure)
+	require.Nil(t, second.VerificationCode)
+
+	require.NoError(t, service.FailVerificationCode(FailVerificationCodeInput{ID: first.VerificationCode.ID, Error: errors.New("timeout"), Now: now}))
+	third, err := service.ReserveVerificationCode(secondInput)
+	require.NoError(t, err)
+	require.NotNil(t, third.VerificationCode)
+}
+
+func TestClientAuthServicePublishVerificationCodeInvalidatesPriorSuccess(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	oldCode, err := service.CreateVerificationCode(CreateVerificationCodeInput{
+		AppID: "app-verification-publish", CodeType: "register", Target: "rotate@example.com",
+		Code: "123456", ExpiresAt: now.Add(10 * time.Minute),
+	})
+	require.NoError(t, err)
+	pending, err := service.CreateVerificationCode(CreateVerificationCodeInput{
+		AppID: "app-verification-publish", CodeType: "register", Target: "rotate@example.com",
+		Code: "654321", ExpiresAt: now.Add(10 * time.Minute), Pending: true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, service.PublishVerificationCode(PublishVerificationCodeInput{ID: pending.ID, Now: now}))
+
+	var storedOld models.VerificationCode
+	require.NoError(t, db.First(&storedOld, oldCode.ID).Error)
+	require.True(t, storedOld.Used)
+	require.ErrorIs(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID: oldCode.AppID, CodeType: oldCode.Type, Target: oldCode.Target, Code: "123456", Now: now,
+	}), ErrVerificationCodeUsed)
+	require.NoError(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
+		AppID: pending.AppID, CodeType: pending.Type, Target: pending.Target, Code: "654321", Now: now,
+	}))
 }
 
 func TestClientAuthServiceConsumeVerificationCodeRejectsInvalidUsedAndExpired(t *testing.T) {

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/versioned_migrations_test.go
  *  Description: Unit tests for versioned_migrations module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 37
+const expectedMigrationCount = 38
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -171,6 +171,9 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.True(t, db.Migrator().HasIndex(&models.ClientConfigNonce{}, "idx_client_config_nonces_expires_at"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_salt"))
 	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "code_version"))
+	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "status"))
+	require.True(t, db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error"))
+	require.True(t, db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{}))
 	require.True(t, db.Migrator().HasTable("app_file_cleanup_tasks"))
 	require.True(t, db.Migrator().HasTable("promotion_usages"))
 	require.True(t, db.Migrator().HasIndex("promotion_usages", "idx_promotion_usages_order_id"))

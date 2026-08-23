@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/versioned_migrations.go
  *  Description: Core database for versioned migrations, providing SchemaMigration and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -387,6 +387,15 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 38:
+		switch {
+		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "verification_code_delivery_locks"):
+			return db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{})
+		case strings.HasPrefix(normalized, "alter table verification_codes add column status"):
+			return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "status")
+		case strings.HasPrefix(normalized, "alter table verification_codes add column delivery_error"):
+			return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error")
+		}
 	case 36:
 		if strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") {
 			return !db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at")

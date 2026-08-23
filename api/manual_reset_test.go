@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/manual_reset_test.go
  *  Description: Unit tests for manual_reset module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -97,7 +97,7 @@ func setupManualResetTestEnv(t *testing.T) *manualResetTestEnv {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.SystemConfig{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.User{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.SystemConfig{}, &models.OperationLog{}))
 	core.DB = db
 
 	ownerID := "admin-test-user"
