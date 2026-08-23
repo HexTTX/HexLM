@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_auth_validation.go
  *  Description: HTTP API handlers for client / authentication, exposing ValidateClientVersion, ValidateLoginData
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -46,19 +46,23 @@ func ValidateLoginData(app *models.App, clientData map[string]interface{}) error
 		if !exists {
 			return fmt.Errorf("缺少必要参数：%s", key)
 		}
+		value, ok := clientValue.(string)
+		if !ok {
+			return fmt.Errorf("参数类型无效：%s", key)
+		}
 
 		// 可以根据需要添加更详细的校验逻辑
 		switch key {
 		case "app_id":
-			if clientValue != app.AppID {
+			if value != app.AppID {
 				return fmt.Errorf("应用ID不匹配")
 			}
 		case "login_mode":
-			if clientValue != app.LoginMode {
+			if value != app.LoginMode {
 				return fmt.Errorf("登录模式不匹配")
 			}
 		case "encryption_mode":
-			if clientValue != app.EncryptionMode {
+			if value != app.EncryptionMode {
 				return fmt.Errorf("加密模式不匹配")
 			}
 		}

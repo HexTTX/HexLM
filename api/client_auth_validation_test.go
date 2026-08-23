@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_auth_validation_test.go
  *  Description: Unit tests for client_auth_validation module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-14
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -52,5 +52,17 @@ func TestValidateLoginDataRequiresMatchingConfiguration(t *testing.T) {
 	}
 	for _, mismatch := range mismatches {
 		require.Error(t, ValidateLoginData(app, mismatch))
+	}
+}
+
+func TestValidateLoginDataRejectsNonStringRequiredFields(t *testing.T) {
+	app := &models.App{AppID: "client-app", LoginMode: "password", EncryptionMode: "aes"}
+	for _, field := range []string{"app_id", "login_mode", "encryption_mode"} {
+		t.Run(field, func(t *testing.T) {
+			payload := map[string]interface{}{"app_id": "client-app", "login_mode": "password", "encryption_mode": "aes"}
+			payload[field] = 1
+
+			require.EqualError(t, ValidateLoginData(app, payload), "参数类型无效："+field)
+		})
 	}
 }
