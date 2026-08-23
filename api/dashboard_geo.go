@@ -1,22 +1,23 @@
 /******************************************************************************
  *  File: api/dashboard_geo.go
  *  Description: HTTP API handlers for dashboard, exposing GetDashboardGeoMap
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,6 +31,8 @@ import (
 var geoMapHTTPClient = &http.Client{Timeout: 5 * time.Second}
 var geoMapDataVBaseURL = "https://geo.datav.aliyun.com/areas_v3/bound"
 var geoMapWorldURL = "https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/json/world.json" // #nosec G101 -- public map asset URL, not a credential
+
+const maxGeoMapResponseBytes = 16 * 1024 * 1024
 
 var allowedGeoMapAdcodes = map[int]struct{}{
 	100000: {},
@@ -72,9 +75,17 @@ func GetDashboardGeoMap(c *gin.Context) {
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGeoMapResponseBytes+1))
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to read map data"})
+		return
+	}
+	if len(data) > maxGeoMapResponseBytes {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "map data exceeds size limit"})
+		return
+	}
+	if !json.Valid(data) {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "map data upstream returned invalid JSON"})
 		return
 	}
 

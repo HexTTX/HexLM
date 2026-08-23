@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/dashboard_geo_test.go
  *  Description: Unit tests for dashboard_geo module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -19,6 +19,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,4 +84,43 @@ func TestDashboardGeoMapWorldURLUsesAvailableEChartsMapPackage(t *testing.T) {
 
 func TestGetDashboardGeoMapUsesTimeoutClient(t *testing.T) {
 	require.LessOrEqual(t, geoMapHTTPClient.Timeout, 5*time.Second)
+}
+
+func TestGetDashboardGeoMapRejectsInvalidUpstreamPayload(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "empty"},
+		{name: "malformed JSON", body: `{"features":`},
+		{name: "oversized", body: strings.Repeat(" ", maxGeoMapResponseBytes+1)},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(testCase.body))
+			}))
+			defer upstream.Close()
+
+			oldBaseURL := geoMapDataVBaseURL
+			oldClient := geoMapHTTPClient
+			geoMapDataVBaseURL = upstream.URL
+			geoMapHTTPClient = upstream.Client()
+			t.Cleanup(func() {
+				geoMapDataVBaseURL = oldBaseURL
+				geoMapHTTPClient = oldClient
+			})
+
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/geo-map?adcode=100000", nil)
+
+			GetDashboardGeoMap(c)
+
+			require.Equal(t, http.StatusBadGateway, recorder.Code)
+		})
+	}
 }
