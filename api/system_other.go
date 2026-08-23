@@ -1,20 +1,20 @@
 //go:build !linux && !windows
+
 /******************************************************************************
  *  File: api/system_other.go
  *  Description: HTTP API handlers for system, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
-
 
 package api
 
@@ -29,5 +29,5 @@ func getLinuxCPUUsage() (float64, error) {
 }
 
 func readLinuxMemInfo() (*LinuxMemInfo, error) {
-	return nil, nil
+	return nil, fmt.Errorf("not supported on this platform")
 }
