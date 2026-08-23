@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_session.go
  *  Description: HTTP API handlers for client / session, providing HeartbeatRequest and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -111,8 +111,7 @@ func ClientVerify(c *gin.Context) {
 	}
 
 	// 检查余额
-	authorized := (app.BillingMode != "time" || user.BalanceTime > 0) &&
-		(app.BillingMode != "points" || user.BalancePoints > 0)
+	authorized := !accountExpired(app, user)
 
 	if !authorized && !app.AllowExpiredLogin {
 		c.JSON(http.StatusForbidden, gin.H{

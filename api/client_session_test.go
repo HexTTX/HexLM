@@ -178,6 +178,22 @@ func TestHighFrequencySessionHandlersCallRateLimit(t *testing.T) {
 	assertHandlerCallsRateLimit(t, "ClientAccessDecision")
 }
 
+func TestClientVerifyHonorsPermanentAndUnlimitedEntitlements(t *testing.T) {
+	tests := []struct {
+		name string
+		app  models.App
+		user models.LicenseUser
+	}{
+		{name: "permanent time", app: models.App{BillingMode: "time"}, user: models.LicenseUser{Status: models.UserStatusActive, IsPermanent: true}},
+		{name: "unlimited points", app: models.App{BillingMode: "points"}, user: models.LicenseUser{Status: models.UserStatusActive, IsUnlimitedPoints: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.False(t, accountExpired(&tt.app, &tt.user))
+		})
+	}
+}
+
 func TestClientDeductPointsUsesSessionServiceAndKeepsResponseShape(t *testing.T) {
 	db, app, user, session := setupClientSessionTestEnv(t)
 
