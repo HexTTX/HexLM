@@ -187,6 +187,12 @@ func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunction
 		return nil, fmt.Errorf("启动受限云函数运行器: %w", err)
 	}
 	defer cleanup()
+	stopMemoryMonitor, memoryExceeded, memoryMonitorErr, err := startCloudFunctionWorkerMemoryMonitor(command.Process, maxCloudFunctionMemoryBytes)
+	if err != nil {
+		stopCloudFunctionWorker(command)
+		return nil, fmt.Errorf("启动云函数运行器内存监控: %w", err)
+	}
+	defer stopMemoryMonitor()
 	if err := writeCloudFunctionWorkerPayload(ctx, stdinWriter, payload); err != nil {
 		stopCloudFunctionWorker(command)
 		if ctx.Err() != nil {
@@ -196,6 +202,13 @@ func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunction
 	}
 
 	err = command.Wait()
+	select {
+	case <-memoryExceeded:
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数内存超限")
+	case monitorErr := <-memoryMonitorErr:
+		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_LIMIT_UNAVAILABLE", monitorErr.Error())
+	default:
+	}
 	if ctx.Err() != nil {
 		return nil, cloudFunctionWorkerContextError(ctx)
 	}
