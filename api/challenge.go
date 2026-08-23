@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/challenge.go
  *  Description: HTTP API handlers for challenge, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -34,6 +34,9 @@ func getChallengeScenes() []string {
 		if part != "" {
 			result = append(result, part)
 		}
+	}
+	if len(result) == 0 {
+		return []string{"register"}
 	}
 	return result
 }
