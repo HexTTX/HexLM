@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/shop_order_operations.go
  *  Description: HTTP API handlers for shop / order, providing resendShopOrderNotificationRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-09
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -112,7 +112,7 @@ func getOwnedShopOrder(c *gin.Context) (*models.Order, bool) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此订单"})
 		return nil, false
 	}
-	if order.Source != "shop" && order.ShopContractVersion <= 0 {
+	if order.Source != "shop" || order.ShopContractVersion <= 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": "仅商城订单支持此操作"})
 		return nil, false
 	}

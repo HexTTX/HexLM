@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/shop_order_operations_test.go
  *  Description: Unit tests for shop_order_operations module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-14
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -27,9 +27,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReconcileShopOrderReceiptRejectsMissingOrCompletedReceipt(t *testing.T) {
+func TestReconcileShopOrderReceiptRejectsNonShopOrderAndInvalidReceipts(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
 	require.NoError(t, db.AutoMigrate(&models.ShopPaymentReceipt{}))
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: "operations-reconcile-non-shop", OrderNo: "ORD-OPERATIONS-NON-SHOP", AppID: "shop-limit-app",
+		Source: "market", ShopContractVersion: 1, Status: models.OrderStatusPaid,
+	}).Error)
 	require.NoError(t, db.Create(&models.Order{
 		OrderID: "operations-reconcile-missing", OrderNo: "ORD-OPERATIONS-MISSING", AppID: "shop-limit-app",
 		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,
@@ -48,6 +52,10 @@ func TestReconcileShopOrderReceiptRejectsMissingOrCompletedReceipt(t *testing.T)
 			c.Set("user_id", "admin-shop-limit")
 		}
 	}
+	nonShop := invokeJSONHandler(t, ReconcileShopOrderReceipt, http.MethodPost, "/api/admin/shop/orders/operations-reconcile-non-shop/reconcile", map[string]any{}, withOrderAndUser("operations-reconcile-non-shop"))
+	require.Equal(t, http.StatusConflict, nonShop.Code)
+	require.Equal(t, "仅商城订单支持此操作", decodeJSONBody(t, nonShop)["error"])
+
 	missing := invokeJSONHandler(t, ReconcileShopOrderReceipt, http.MethodPost, "/api/admin/shop/orders/operations-reconcile-missing/reconcile", map[string]any{}, withOrderAndUser("operations-reconcile-missing"))
 	require.Equal(t, http.StatusConflict, missing.Code)
 	require.Equal(t, "该订单没有待核对的付款收据", decodeJSONBody(t, missing)["error"])
