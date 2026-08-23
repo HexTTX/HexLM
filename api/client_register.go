@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_register.go
  *  Description: HTTP API handlers for client / registration, providing ClientRegisterRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -188,10 +188,12 @@ func ClientRegister(c *gin.Context) {
 	_ = CreateRegisterLog(app.AppID, user.UserID, user.Username, req.Email, req.Phone,
 		req.DeviceID, c.ClientIP(), c.GetHeader("User-Agent"), req.DeviceInfo,
 		c.ClientIP(), req.ClientVersion, "success", "")
-	_ = serviceProvider().SystemWebhook().PublishBusinessEvent(services.NewSystemWebhookBusinessEvent(
+	if err := serviceProvider().SystemWebhook().PublishBusinessEvent(services.NewSystemWebhookBusinessEvent(
 		services.SystemWebhookEventUserRegistered, user.UserID, "用户注册成功", "新用户注册已完成",
 		map[string]string{"app_id": app.AppID, "user_id": user.UserID, "username": user.Username},
-	))
+	)); err != nil {
+		kit.Logger.Error("注册业务事件入队失败", zap.String("app_id", app.AppID), zap.String("user_id", user.UserID), zap.Error(err))
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,
