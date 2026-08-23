@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_query_test.go
  *  Description: Unit tests for client_query module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -19,6 +19,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"hexlm/database/core"
 	"hexlm/database/models"
@@ -225,46 +226,43 @@ func TestClientQueryCardMasksCodeAndWritesSuccessLog(t *testing.T) {
 	require.Equal(t, "query-card-test", log.UserAgent)
 }
 
-func TestClientQueryAccountCachedResponseDoesNotExposeInternalID(t *testing.T) {
-	_, app, user, _ := setupClientQueryTestEnv(t)
+func TestClientQueryAccountRefreshesMutableState(t *testing.T) {
+	db, app, user, _ := setupClientQueryTestEnv(t)
 	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
 
-	for i := 0; i < 2; i++ {
-		resp := invokeJSONHandler(t, ClientQueryAccount, http.MethodPost, "/client/query/account", map[string]any{
-			"username": user.Username,
-		}, func(c *gin.Context, _ *http.Request) {
-			c.Set("app", &app)
-		})
+	resp := invokeJSONHandler(t, ClientQueryAccount, http.MethodPost, "/client/query/account", map[string]any{
+		"username": user.Username,
+	}, func(c *gin.Context, _ *http.Request) { c.Set("app", &app) })
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), decodeJSONBody(t, resp)["code"])
 
-		require.Equal(t, http.StatusOK, resp.Code)
-		body := decodeJSONBody(t, resp)
-		data := body["data"].(map[string]any)
-		require.NotContains(t, data, "user_id")
-		require.NotContains(t, data, "created_at")
-		require.Equal(t, user.Username, data["username"])
-	}
+	// A cached account must not hide a status change made after the first query.
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("user_id = ?", user.UserID).
+		Update("status", models.UserStatusBanned).Error)
+	resp = invokeJSONHandler(t, ClientQueryAccount, http.MethodPost, "/client/query/account", map[string]any{
+		"username": user.Username,
+	}, func(c *gin.Context, _ *http.Request) { c.Set("app", &app) })
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeAccountDisabled), decodeJSONBody(t, resp)["code"])
 }
 
-func TestClientQueryCardCachedResponseDoesNotExposeInternalID(t *testing.T) {
-	_, app, _, card := setupClientQueryTestEnv(t)
+func TestClientQueryCardRefreshesMutableState(t *testing.T) {
+	db, app, _, card := setupClientQueryTestEnv(t)
 	kit.GlobalCache = kit.NewCacheManager(kit.NewMemoryCache(), nil)
 
-	for i := 0; i < 2; i++ {
-		resp := invokeJSONHandler(t, ClientQueryCard, http.MethodPost, "/client/query/card", map[string]any{
-			"card_code": card.Code,
-		}, func(c *gin.Context, _ *http.Request) {
-			c.Set("app", &app)
-		})
+	resp := invokeJSONHandler(t, ClientQueryCard, http.MethodPost, "/client/query/card", map[string]any{
+		"card_code": card.Code,
+	}, func(c *gin.Context, _ *http.Request) { c.Set("app", &app) })
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(100), decodeJSONBody(t, resp)["code"])
 
-		require.Equal(t, http.StatusOK, resp.Code)
-		body := decodeJSONBody(t, resp)
-		data := body["data"].(map[string]any)
-		require.NotContains(t, data, "card_id")
-		require.NotContains(t, data, "user_id")
-		require.NotContains(t, data, "created_at")
-		require.NotContains(t, data, "expires_at")
-		require.Equal(t, "QUER****1234", data["code"])
-		require.Equal(t, card.IsPermanent, data["is_permanent"])
-		require.Equal(t, card.IsUnlimitedPoints, data["is_unlimited_points"])
-	}
+	// Expiration must be evaluated from the current record, not a cached card.
+	expiredAt := time.Now().Add(-time.Minute)
+	require.NoError(t, db.Model(&models.Card{}).Where("card_id = ?", card.CardID).
+		Update("expires_at", expiredAt).Error)
+	resp = invokeJSONHandler(t, ClientQueryCard, http.MethodPost, "/client/query/card", map[string]any{
+		"card_code": card.Code,
+	}, func(c *gin.Context, _ *http.Request) { c.Set("app", &app) })
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeCardExpired), decodeJSONBody(t, resp)["code"])
 }

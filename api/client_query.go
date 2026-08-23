@@ -1,23 +1,22 @@
 /******************************************************************************
  *  File: api/client_query.go
  *  Description: HTTP API handlers for client / query, providing QueryAccountRequest and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -232,38 +231,6 @@ func ClientQueryAccount(c *gin.Context) {
 		}
 	}
 
-	// 尝试从缓存获取账号信息
-	cacheKey := fmt.Sprintf("account:%s:%s", app.AppID, req.Username)
-	var cachedUser models.LicenseUser
-	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Get(c.Request.Context(), cacheKey, &cachedUser); err == nil {
-			// 检查账号是否被封禁
-			if cachedUser.Status == models.UserStatusBanned {
-				// 记录查询日志
-				CreateAuthQueryLog(app.AppID, "account", req.Username, req.DeviceID, c.ClientIP(),
-					c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, "failed", "账号已被封禁", cachedUser.UserID, cachedUser.Username, cachedUser.BalanceTime, cachedUser.BalancePoints)
-				kit.AccountDisabled(c)
-				return
-			}
-
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, "account", req.Username, req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, "success", "", cachedUser.UserID, cachedUser.Username, cachedUser.BalanceTime, cachedUser.BalancePoints)
-
-			c.JSON(http.StatusOK, gin.H{
-				"code":    100,
-				"message": "查询成功",
-				"data": gin.H{
-					"username":            cachedUser.Username,
-					"status":              cachedUser.Status,
-					"is_permanent":        cachedUser.IsPermanent,
-					"is_unlimited_points": cachedUser.IsUnlimitedPoints,
-				},
-			})
-			return
-		}
-	}
-
 	// 查询账号
 	user, err := serviceProvider().ClientAuth().FindQueryAccount(app.AppID, req.Username)
 	if err != nil {
@@ -287,13 +254,6 @@ func ClientQueryAccount(c *gin.Context) {
 	now := time.Now()
 	if err := serviceProvider().ClientAuth().TouchAccountQueryAt(user, now); err != nil {
 		kit.Logger.Warn("failed to update account query timestamp", zap.Error(err))
-	}
-
-	// 将结果存入缓存（5分钟过期）
-	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Set(c.Request.Context(), cacheKey, *user, 5*time.Minute); err != nil {
-			kit.Logger.Warn("failed to cache account query result", zap.Error(err))
-		}
 	}
 
 	// 记录查询日志
@@ -474,39 +434,6 @@ func ClientQueryCard(c *gin.Context) {
 		}
 	}
 
-	// 尝试从缓存获取卡密信息
-	cacheKey := fmt.Sprintf("card:%s:%s", app.AppID, req.CardCode)
-	var cachedCard models.Card
-	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Get(c.Request.Context(), cacheKey, &cachedCard); err == nil {
-			// 检查卡密状态
-			if cachedCard.Status == models.CardStatusDisabled || cachedCard.Status == models.CardStatusExpired {
-				// 记录查询日志
-				CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-					c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, "failed", "卡密已失效", "", "", cachedCard.TimeValue, cachedCard.PointsValue)
-				kit.CardExpired(c)
-				return
-			}
-
-			// 记录查询日志
-			CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, "success", "", getUsedBy(cachedCard.UsedBy), "", cachedCard.TimeValue, cachedCard.PointsValue)
-
-			c.JSON(http.StatusOK, gin.H{
-				"code":    100,
-				"message": "查询成功",
-				"data": gin.H{
-					"code":                maskCardCode(cachedCard.Code),
-					"type":                cachedCard.Type,
-					"status":              cachedCard.Status,
-					"is_permanent":        cachedCard.IsPermanent,
-					"is_unlimited_points": cachedCard.IsUnlimitedPoints,
-				},
-			})
-			return
-		}
-	}
-
 	// 查询卡密
 	card, err := serviceProvider().ClientAuth().FindQueryCard(app.AppID, req.CardCode)
 	if err != nil {
@@ -518,7 +445,8 @@ func ClientQueryCard(c *gin.Context) {
 	}
 
 	// 检查卡密状态
-	if card.Status == models.CardStatusDisabled || card.Status == models.CardStatusExpired {
+	if card.Status == models.CardStatusDisabled || card.Status == models.CardStatusExpired ||
+		(card.ExpiresAt != nil && !card.ExpiresAt.After(time.Now())) {
 		// 记录查询日志
 		CreateAuthQueryLog(app.AppID, "card", req.CardCode, req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, "failed", "卡密已失效", "", "", card.TimeValue, card.PointsValue)
@@ -530,13 +458,6 @@ func ClientQueryCard(c *gin.Context) {
 	now := time.Now()
 	if err := serviceProvider().ClientAuth().TouchCardQueryAt(card, now); err != nil {
 		kit.Logger.Warn("failed to update card query timestamp", zap.Error(err))
-	}
-
-	// 将结果存入缓存（5分钟过期）
-	if kit.GlobalCache != nil {
-		if err := kit.GlobalCache.Set(c.Request.Context(), cacheKey, *card, 5*time.Minute); err != nil {
-			kit.Logger.Warn("failed to cache card query result", zap.Error(err))
-		}
 	}
 
 	// 记录查询日志
