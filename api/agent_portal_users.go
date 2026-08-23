@@ -313,6 +313,7 @@ func BatchUpdateAgentLicenseUsers(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "单次最多操作100个用户"})
 		return
 	}
+	req.UserIDs = uniqueAgentPortalBatchUserIDs(req.UserIDs)
 
 	// 获取授权应用列表
 	allowedApps, err := getAgentAuthorizedApps(agent)
@@ -380,6 +381,19 @@ func BatchUpdateAgentLicenseUsers(c *gin.Context) {
 		"message": "操作成功",
 		"count":   len(req.UserIDs),
 	})
+}
+
+func uniqueAgentPortalBatchUserIDs(userIDs []string) []string {
+	uniqueIDs := make([]string, 0, len(userIDs))
+	seen := make(map[string]struct{}, len(userIDs))
+	for _, userID := range userIDs {
+		if _, exists := seen[userID]; exists {
+			continue
+		}
+		seen[userID] = struct{}{}
+		uniqueIDs = append(uniqueIDs, userID)
+	}
+	return uniqueIDs
 }
 
 // UnbindAgentLicenseUser 解绑设备

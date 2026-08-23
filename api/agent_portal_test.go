@@ -127,6 +127,29 @@ func TestAgentAuditRecordsBoundsExtremePageWithoutOverflow(t *testing.T) {
 	require.Empty(t, body["items"])
 }
 
+func TestBatchUpdateAgentLicenseUsersReportsEffectiveUniqueCount(t *testing.T) {
+	env := setupAgentPortalCardsTestEnv(t)
+	require.NoError(t, env.db.Create(&models.LicenseUser{
+		UserID: "batch-count-user", AppID: env.app.AppID, AgentID: env.agent.AgentID,
+		Username: "batch-count", Status: models.UserStatusActive,
+	}).Error)
+
+	response := invokeJSONHandler(t, BatchUpdateAgentLicenseUsers, http.MethodPost, "/api/v1/agent/license/users/batch", map[string]any{
+		"action":   "add_points",
+		"user_ids": []string{"batch-count-user", "batch-count-user"},
+		"value":    3,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("agent", &env.agent)
+	})
+	require.Equal(t, http.StatusOK, response.Code)
+	body := decodeJSONBody(t, response)
+	require.Equal(t, float64(1), body["count"])
+
+	var user models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", "batch-count-user").First(&user).Error)
+	require.Equal(t, 3, user.BalancePoints)
+}
+
 func TestAgentDashboardPropagatesAuthorizedAppLookupFailures(t *testing.T) {
 	tests := []struct {
 		name    string
