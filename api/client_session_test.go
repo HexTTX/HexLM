@@ -17,6 +17,7 @@
 package api
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -267,6 +268,35 @@ func TestClientStorageReadAndDeleteRejectOversizedKeys(t *testing.T) {
 	deleteResp := invokeJSONHandler(t, ClientStorageDel, http.MethodDelete, "/client/storage/"+key, nil, setup)
 	require.Equal(t, http.StatusOK, deleteResp.Code)
 	require.Equal(t, float64(kit.CodeParamError), decodeJSONBody(t, deleteResp)["code"])
+}
+
+func TestKickSessionDistinguishesMissingAndDatabaseFailures(t *testing.T) {
+	t.Run("missing session", func(t *testing.T) {
+		setupClientSessionTestEnv(t)
+		response := invokeJSONHandler(t, KickSession, http.MethodPost, "/sessions/missing", nil, func(c *gin.Context, _ *http.Request) {
+			c.Params = gin.Params{{Key: "id", Value: "missing"}}
+		})
+		require.Equal(t, http.StatusNotFound, response.Code)
+	})
+
+	t.Run("database failure", func(t *testing.T) {
+		db, _, _, _ := setupClientSessionTestEnv(t)
+		injectedErr := errors.New("session lookup failed")
+		callbackName := "test:kick-session-lookup-failure"
+		require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+			if tx.Statement.Schema != nil && tx.Statement.Schema.Table == "sessions" {
+				_ = tx.AddError(injectedErr)
+			}
+		}))
+		t.Cleanup(func() {
+			require.NoError(t, db.Callback().Query().Remove(callbackName))
+		})
+
+		response := invokeJSONHandler(t, KickSession, http.MethodPost, "/sessions/failure", nil, func(c *gin.Context, _ *http.Request) {
+			c.Params = gin.Params{{Key: "id", Value: "failure"}}
+		})
+		require.Equal(t, http.StatusInternalServerError, response.Code)
+	})
 }
 
 func TestClientDeviceSwitchCheckUsesSessionServiceAndKeepsResponseShape(t *testing.T) {

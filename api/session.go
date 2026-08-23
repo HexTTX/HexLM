@@ -1,28 +1,30 @@
 /******************************************************************************
  *  File: api/session.go
  *  Description: HTTP API handlers for session, providing SessionListResponse
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"hexlm/internal/services"
 )
 
@@ -102,7 +104,11 @@ func KickSession(c *gin.Context) {
 	sessionService := serviceProvider().Session()
 	session, err := sessionService.GetSessionByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "会话不存在"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取会话失败"})
+		}
 		return
 	}
 
