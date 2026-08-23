@@ -39,8 +39,11 @@ func GetSessions(c *gin.Context) {
 	appID := c.Query("app_id")
 	status := c.Query("status")
 	keyword := c.Query("keyword")
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	page, pageSize, err := parseSessionPagination(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	if page < 1 {
 		page = 1
@@ -68,6 +71,18 @@ func GetSessions(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, SessionListResponse{Total: result.Total, Items: result.Items})
+}
+
+func parseSessionPagination(c *gin.Context) (int, int, error) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil {
+		return 0, 0, errors.New("page 参数错误")
+	}
+	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if err != nil {
+		return 0, 0, errors.New("page_size 参数错误")
+	}
+	return page, pageSize, nil
 }
 
 // GetSessionStats 获取会话统计
