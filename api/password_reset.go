@@ -1,22 +1,24 @@
 /******************************************************************************
  *  File: api/password_reset.go
  *  Description: HTTP API handlers for password / reset, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"errors"
+	"fmt"
 	"hexlm/database/models"
 	"time"
 )
@@ -43,14 +45,19 @@ func logSecurityQuestionUse(userID, appID, action string, questionID int, succes
 // sendReservedEmailCode 发送已经预约的邮件验证码并更新交付结果。
 func sendReservedEmailCode(app *models.App, user *models.LicenseUser, code string, emailLog *models.EmailLog) error {
 	resetService := serviceProvider().PasswordResetSupport()
+	if err := resetService.MarkEmailCodeLogSending(emailLog, time.Now()); err != nil {
+		return err
+	}
 
 	if err := sendEmailCode(user.Email, code, app.Name); err != nil {
-		_ = resetService.MarkEmailCodeLogFailed(emailLog, err)
+		if markErr := resetService.MarkEmailCodeLogFailed(emailLog, err); markErr != nil {
+			return errors.Join(err, fmt.Errorf("record email delivery failure: %w", markErr))
+		}
 		return err
 	}
 
 	if err := resetService.MarkEmailCodeLogSent(emailLog, time.Now()); err != nil {
-		return err
+		return fmt.Errorf("email delivered but failed to record delivery: %w", err)
 	}
 
 	return nil
@@ -59,6 +66,9 @@ func sendReservedEmailCode(app *models.App, user *models.LicenseUser, code strin
 // sendReservedSMSCode 发送已经预约的短信验证码并更新交付结果。
 func sendReservedSMSCode(app *models.App, user *models.LicenseUser, code string, smsLog *models.SMSLog) error {
 	resetService := serviceProvider().PasswordResetSupport()
+	if err := resetService.MarkSMSCodeLogSending(smsLog, time.Now()); err != nil {
+		return err
+	}
 
 	configs := getConfigsByCategory("sms")
 	var messageID string
@@ -66,12 +76,14 @@ func sendReservedSMSCode(app *models.App, user *models.LicenseUser, code string,
 	messageID, sendErr = sendSMSWithMessageID(configs, user.Phone, code)
 
 	if sendErr != nil {
-		_ = resetService.MarkSMSCodeLogFailed(smsLog, sendErr)
+		if markErr := resetService.MarkSMSCodeLogFailed(smsLog, sendErr); markErr != nil {
+			return errors.Join(sendErr, fmt.Errorf("record SMS delivery failure: %w", markErr))
+		}
 		return sendErr
 	}
 
 	if err := resetService.MarkSMSCodeLogSent(smsLog, time.Now(), messageID); err != nil {
-		return err
+		return fmt.Errorf("SMS delivered but failed to record delivery: %w", err)
 	}
 
 	return nil

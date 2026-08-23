@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/notification.go
  *  Description: Data models for notification, providing EmailLog and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -78,6 +78,7 @@ const (
 	EmailStatusSending = "sending"
 	EmailStatusSuccess = "success"
 	EmailStatusFailed  = "failed"
+	EmailStatusExpired = "expired"
 )
 
 // SMSLog 短信发送记录
@@ -135,6 +136,7 @@ const (
 	SMSStatusSending = "sending"
 	SMSStatusSuccess = "success"
 	SMSStatusFailed  = "failed"
+	SMSStatusExpired = "expired"
 )
 
 // Notification 站内信

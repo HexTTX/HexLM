@@ -946,6 +946,9 @@ func (s *ClientAuthService) CheckResetCodeGate(input ResetCodeGateInput) (*Reset
 			Failure: ResetCodeGateFailureLocked,
 		}, nil
 	}
+	if err := expireStaleResetCodeLogs(s.db, user.UserID, input.App.AppID, input.Method, now); err != nil {
+		return nil, err
+	}
 
 	cooldownOK, remaining, err := s.checkResetCodeSendCooldown(user.UserID, input.App.AppID, input.Method, input.App.ResetCodeCooldown, now)
 	if err != nil {
@@ -1013,6 +1016,9 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 		if user.LockedUntil != nil && user.LockedUntil.After(now) {
 			result.Failure = ResetCodeGateFailureLocked
 			return nil
+		}
+		if err := expireStaleResetCodeLogs(tx, user.UserID, input.App.AppID, input.Method, now); err != nil {
+			return err
 		}
 
 		cooldownOK, remaining, err := checkResetCodeSendCooldownWithDB(tx, user.UserID, input.App.AppID, input.Method, input.App.ResetCodeCooldown, now)
@@ -1091,6 +1097,32 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 		return nil, err
 	}
 	return result, nil
+}
+
+// expireStaleResetCodeLogs releases reservations left pending/in-flight after
+// their verification window. It is deliberately scoped to one user, app and
+// delivery method so a retry cannot consume another account's quota.
+func expireStaleResetCodeLogs(db *gorm.DB, userID, appID, method string, now time.Time) error {
+	if db == nil || userID == "" || appID == "" {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	switch method {
+	case "email":
+		return db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status IN ? AND verify_code_expires_at IS NOT NULL AND verify_code_expires_at <= ?",
+				userID, appID, []string{models.EmailStatusPending, models.EmailStatusSending}, now).
+			Updates(map[string]interface{}{"status": models.EmailStatusExpired}).Error
+	case "sms":
+		return db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND status IN ? AND verify_code_expires_at IS NOT NULL AND verify_code_expires_at <= ?",
+				userID, appID, []string{models.SMSStatusPending, models.SMSStatusSending}, now).
+			Updates(map[string]interface{}{"status": models.SMSStatusExpired}).Error
+	default:
+		return nil
+	}
 }
 
 // CheckResetVerifyGate 完成客户端重置身份验证前的用户查询和门禁检查。

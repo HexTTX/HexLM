@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/password_reset_support_service.go
  *  Description: Business service for password / reset / service, providing PasswordResetSupportService
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,6 +30,15 @@ import (
 type PasswordResetSupportService struct {
 	db *gorm.DB
 }
+
+var (
+	// ErrPasswordResetDeliveryNotPending indicates that a reservation cannot be
+	// moved into the requested delivery state anymore.
+	ErrPasswordResetDeliveryNotPending = errors.New("password reset delivery is no longer pending")
+	// ErrPasswordResetDeliveryExpired indicates that the verification code
+	// expired before delivery was durably recorded.
+	ErrPasswordResetDeliveryExpired = errors.New("password reset delivery expired")
+)
 
 // NewPasswordResetSupportService 创建密码重置辅助服务实例。允许注入 DB，便于测试；无参时使用默认 DB。
 func NewPasswordResetSupportService(db ...*gorm.DB) *PasswordResetSupportService {
@@ -123,37 +132,90 @@ func (s *PasswordResetSupportService) CreateEmailCodeLog(app *models.App, user *
 	return emailLog, nil
 }
 
+// MarkEmailCodeLogSending moves an email reservation into the in-flight state.
+// The conditional update prevents a second caller from sending the same code.
+func (s *PasswordResetSupportService) MarkEmailCodeLogSending(emailLog *models.EmailLog, now time.Time) error {
+	if emailLog == nil || emailLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	result := s.db.Model(&models.EmailLog{}).
+		Where("log_id = ? AND status = ? AND (verify_code_expires_at IS NULL OR verify_code_expires_at > ?)", emailLog.LogID, models.EmailStatusPending, now).
+		Updates(map[string]interface{}{"status": models.EmailStatusSending})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPasswordResetDeliveryNotPending
+	}
+	emailLog.Status = models.EmailStatusSending
+	return nil
+}
+
 // MarkEmailCodeLogFailed 标记邮件验证码发送失败。
 func (s *PasswordResetSupportService) MarkEmailCodeLogFailed(emailLog *models.EmailLog, sendErr error) error {
+	if emailLog == nil || emailLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
 	errorMessage := ""
 	if sendErr != nil {
 		errorMessage = sendErr.Error()
 	}
-	err := s.db.Model(emailLog).Updates(map[string]interface{}{
-		"status":        models.EmailStatusFailed,
-		"error_message": errorMessage,
-	}).Error
-	if err == nil {
+	result := s.db.Model(&models.EmailLog{}).
+		Where("log_id = ? AND status IN ?", emailLog.LogID, []string{models.EmailStatusPending, models.EmailStatusSending}).
+		Updates(map[string]interface{}{
+			"status":        models.EmailStatusFailed,
+			"error_message": errorMessage,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		if emailLog.Status == models.EmailStatusFailed || emailLog.Status == models.EmailStatusExpired || emailLog.Status == models.EmailStatusSuccess {
+			return nil
+		}
+		return ErrPasswordResetDeliveryNotPending
+	}
+	if result.RowsAffected == 1 {
 		emailLog.Status = models.EmailStatusFailed
 		emailLog.ErrorMessage = errorMessage
 	}
-	return err
+	return nil
 }
 
 // MarkEmailCodeLogSent 标记邮件验证码发送成功。
 func (s *PasswordResetSupportService) MarkEmailCodeLogSent(emailLog *models.EmailLog, sentAt time.Time) error {
+	if emailLog == nil || emailLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
+	if sentAt.IsZero() {
+		sentAt = time.Now()
+	}
 	messageID := "SMTP-" + emailLog.LogID
-	err := s.db.Model(emailLog).Updates(map[string]interface{}{
-		"status":     models.EmailStatusSuccess,
-		"sent_at":    sentAt,
-		"message_id": messageID,
-	}).Error
-	if err == nil {
+	result := s.db.Model(&models.EmailLog{}).
+		Where("log_id = ? AND status IN ? AND (verify_code_expires_at IS NULL OR verify_code_expires_at > ?)", emailLog.LogID, []string{models.EmailStatusPending, models.EmailStatusSending}, sentAt).
+		Updates(map[string]interface{}{
+			"status":     models.EmailStatusSuccess,
+			"sent_at":    sentAt,
+			"message_id": messageID,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		if emailLog.Status == models.EmailStatusSuccess {
+			return nil
+		}
+		return ErrPasswordResetDeliveryExpired
+	}
+	if result.RowsAffected == 1 {
 		emailLog.Status = models.EmailStatusSuccess
 		emailLog.SentAt = &sentAt
 		emailLog.MessageID = messageID
 	}
-	return err
+	return nil
 }
 
 // CreateSMSCodeLog 创建短信验证码发送记录。
@@ -178,39 +240,91 @@ func (s *PasswordResetSupportService) CreateSMSCodeLog(app *models.App, user *mo
 	return smsLog, nil
 }
 
+// MarkSMSCodeLogSending moves an SMS reservation into the in-flight state.
+func (s *PasswordResetSupportService) MarkSMSCodeLogSending(smsLog *models.SMSLog, now time.Time) error {
+	if smsLog == nil || smsLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	result := s.db.Model(&models.SMSLog{}).
+		Where("log_id = ? AND status = ? AND (verify_code_expires_at IS NULL OR verify_code_expires_at > ?)", smsLog.LogID, models.SMSStatusPending, now).
+		Updates(map[string]interface{}{"status": models.SMSStatusSending})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPasswordResetDeliveryNotPending
+	}
+	smsLog.Status = models.SMSStatusSending
+	return nil
+}
+
 // MarkSMSCodeLogFailed 标记短信验证码发送失败。
 func (s *PasswordResetSupportService) MarkSMSCodeLogFailed(smsLog *models.SMSLog, sendErr error) error {
+	if smsLog == nil || smsLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
 	errorMessage := ""
 	if sendErr != nil {
 		errorMessage = sendErr.Error()
 	}
-	err := s.db.Model(smsLog).Updates(map[string]interface{}{
-		"status":        models.SMSStatusFailed,
-		"error_message": errorMessage,
-	}).Error
-	if err == nil {
+	result := s.db.Model(&models.SMSLog{}).
+		Where("log_id = ? AND status IN ?", smsLog.LogID, []string{models.SMSStatusPending, models.SMSStatusSending}).
+		Updates(map[string]interface{}{
+			"status":        models.SMSStatusFailed,
+			"error_message": errorMessage,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		if smsLog.Status == models.SMSStatusFailed || smsLog.Status == models.SMSStatusExpired || smsLog.Status == models.SMSStatusSuccess {
+			return nil
+		}
+		return ErrPasswordResetDeliveryNotPending
+	}
+	if result.RowsAffected == 1 {
 		smsLog.Status = models.SMSStatusFailed
 		smsLog.ErrorMessage = errorMessage
 	}
-	return err
+	return nil
 }
 
 // MarkSMSCodeLogSent 标记短信验证码发送成功。
 func (s *PasswordResetSupportService) MarkSMSCodeLogSent(smsLog *models.SMSLog, sentAt time.Time, messageID string) error {
+	if smsLog == nil || smsLog.LogID == "" {
+		return gorm.ErrInvalidData
+	}
+	if sentAt.IsZero() {
+		sentAt = time.Now()
+	}
 	if messageID == "" {
 		messageID = "SMS-" + smsLog.LogID
 	}
-	err := s.db.Model(smsLog).Updates(map[string]interface{}{
-		"status":     models.SMSStatusSuccess,
-		"sent_at":    sentAt,
-		"message_id": messageID,
-	}).Error
-	if err == nil {
+	result := s.db.Model(&models.SMSLog{}).
+		Where("log_id = ? AND status IN ? AND (verify_code_expires_at IS NULL OR verify_code_expires_at > ?)", smsLog.LogID, []string{models.SMSStatusPending, models.SMSStatusSending}, sentAt).
+		Updates(map[string]interface{}{
+			"status":     models.SMSStatusSuccess,
+			"sent_at":    sentAt,
+			"message_id": messageID,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		if smsLog.Status == models.SMSStatusSuccess {
+			return nil
+		}
+		return ErrPasswordResetDeliveryExpired
+	}
+	if result.RowsAffected == 1 {
 		smsLog.Status = models.SMSStatusSuccess
 		smsLog.SentAt = &sentAt
 		smsLog.MessageID = messageID
 	}
-	return err
+	return nil
 }
 
 // VerifyEmailCode 验证邮件验证码，成功后清空哈希与盐。

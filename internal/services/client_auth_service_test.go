@@ -1432,6 +1432,33 @@ func TestClientAuthServiceCheckResetCodeGateAllowsRetryAfterFailedDelivery(t *te
 	require.Equal(t, user.UserID, result.User.UserID)
 }
 
+func TestClientAuthServiceCheckResetCodeGateExpiresStaleReservations(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 5, 12, 11, 0, 0, 0, time.UTC)
+	app := &models.App{AppID: "app-reset-code-gate-expired", AuthMethods: "email", ResetCodeCooldown: 60, ResetCodeDailyLimit: 1}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("Secret123"), bcrypt.DefaultCost)
+	require.NoError(t, err)
+	user := models.LicenseUser{
+		UserID: "user-reset-code-gate-expired", AppID: app.AppID, Username: "expired_delivery_user",
+		PasswordHash: string(passwordHash), Status: models.UserStatusActive, Email: "expired@example.com",
+	}
+	require.NoError(t, db.Create(&user).Error)
+	expiredAt := now.Add(-time.Minute)
+	require.NoError(t, db.Create(&models.EmailLog{
+		AppID: app.AppID, ToUserID: user.UserID, ToUsername: user.Username, ToEmail: user.Email,
+		Subject: "code", Status: models.EmailStatusSending, VerifyCodeExpiresAt: &expiredAt, CreatedAt: now.Add(-2 * time.Minute),
+	}).Error)
+
+	result, err := service.CheckResetCodeGate(ResetCodeGateInput{App: app, Username: user.Username, Method: "email", Now: now})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNone, result.Failure)
+
+	var stored models.EmailLog
+	require.NoError(t, db.Where("to_user_id = ?", user.UserID).First(&stored).Error)
+	require.Equal(t, models.EmailStatusExpired, stored.Status)
+}
+
 func TestClientAuthServiceResetGatesRejectMethodDisabledByPolicy(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)

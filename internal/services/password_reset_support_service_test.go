@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/password_reset_support_service_test.go
  *  Description: Unit tests for password_reset_support_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -105,6 +105,39 @@ func TestPasswordResetSupportServiceEmailCodeLogLifecycle(t *testing.T) {
 	require.Equal(t, sendErr.Error(), failedStored.ErrorMessage)
 }
 
+func TestPasswordResetSupportServiceEmailDeliveryTransitionIsRetryable(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	app := &models.App{AppID: "app-email-transition", Name: "Email App"}
+	user := &models.LicenseUser{UserID: "user-email-transition", Username: "email_user", Email: "transition@example.com"}
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+
+	emailLog, err := service.CreateEmailCodeLog(app, user, "123456", now.Add(10*time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, service.MarkEmailCodeLogSending(emailLog, now))
+
+	failOnce := true
+	callbackName := "test:fail-email-delivery-transition-once"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if failOnce && tx.Statement.Table == emailLog.TableName() {
+			failOnce = false
+			tx.AddError(errors.New("temporary database failure"))
+		}
+	}))
+	t.Cleanup(func() { require.NoError(t, db.Callback().Update().Remove(callbackName)) })
+
+	require.Error(t, service.MarkEmailCodeLogSent(emailLog, now))
+	var pending models.EmailLog
+	require.NoError(t, db.First(&pending, "log_id = ?", emailLog.LogID).Error)
+	require.Equal(t, models.EmailStatusSending, pending.Status)
+
+	require.NoError(t, service.MarkEmailCodeLogSent(&pending, now.Add(time.Second)))
+	require.NoError(t, service.MarkEmailCodeLogFailed(&pending, errors.New("late provider failure")))
+	var stored models.EmailLog
+	require.NoError(t, db.First(&stored, "log_id = ?", emailLog.LogID).Error)
+	require.Equal(t, models.EmailStatusSuccess, stored.Status)
+}
+
 func TestPasswordResetSupportServiceSMSCodeLogLifecycle(t *testing.T) {
 	db := setupPasswordResetSupportServiceTestDB(t)
 	service := NewPasswordResetSupportService(db)
@@ -133,6 +166,22 @@ func TestPasswordResetSupportServiceSMSCodeLogLifecycle(t *testing.T) {
 	require.NoError(t, db.Where("log_id = ?", failedLog.LogID).First(&failedStored).Error)
 	require.Equal(t, models.SMSStatusFailed, failedStored.Status)
 	require.Equal(t, sendErr.Error(), failedStored.ErrorMessage)
+}
+
+func TestPasswordResetSupportServiceSMSDeliveryTransitionRequiresPendingReservation(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	smsLog := &models.SMSLog{
+		AppID: "app-sms-transition", ToUserID: "user-sms-transition", ToPhone: "13800138000",
+		Content: "content", Status: models.SMSStatusSuccess, VerifyCodeExpiresAt: timePtr(now.Add(10 * time.Minute)),
+	}
+	require.NoError(t, db.Create(smsLog).Error)
+	require.ErrorIs(t, service.MarkSMSCodeLogSending(smsLog, now), ErrPasswordResetDeliveryNotPending)
+	require.NoError(t, service.MarkSMSCodeLogFailed(smsLog, errors.New("must not downgrade")))
+	var stored models.SMSLog
+	require.NoError(t, db.First(&stored, "log_id = ?", smsLog.LogID).Error)
+	require.Equal(t, models.SMSStatusSuccess, stored.Status)
 }
 
 func TestPasswordResetSupportServiceVerifyCodeMarksUsed(t *testing.T) {
