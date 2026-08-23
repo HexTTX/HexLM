@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/announcement_service_test.go
  *  Description: Unit tests for announcement_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -239,6 +239,20 @@ func TestAnnouncementServiceTaskTransitionsRejectStaleWrites(t *testing.T) {
 	require.ErrorIs(t, service.PauseAnnouncementTask(task), ErrAnnouncementTaskStateConflict)
 	require.ErrorIs(t, service.RetryAnnouncementTask(task), ErrAnnouncementTaskStateConflict)
 	require.ErrorIs(t, service.FailAnnouncementTask(task, "stale"), ErrAnnouncementTaskStateConflict)
+}
+
+func TestAnnouncementServiceReconcileTaskDoesNotReturnToPending(t *testing.T) {
+	db := setupAnnouncementServiceTestDB(t)
+	service := NewAnnouncementService(db)
+	task := &models.AnnouncementTask{TaskID: "task-reconcile", UserID: "owner", AppID: "app-1", Status: models.AnnouncementTaskStatusSending}
+	require.NoError(t, db.Create(task).Error)
+	require.NoError(t, service.ReconcileAnnouncementTask(task, "completion failed"))
+
+	var stored models.AnnouncementTask
+	require.NoError(t, db.First(&stored, "task_id = ?", task.TaskID).Error)
+	require.Equal(t, models.AnnouncementTaskStatusReconciling, stored.Status)
+	require.Equal(t, "completion failed", stored.FailReason)
+	require.ErrorIs(t, service.RetryAnnouncementTask(&stored), ErrAnnouncementTaskStateConflict)
 }
 
 func TestAnnouncementServiceExecuteTaskCountsTargetsAndCreatesAnnouncement(t *testing.T) {

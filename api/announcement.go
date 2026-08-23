@@ -602,6 +602,7 @@ func SendAnnouncementTask(c *gin.Context) {
 
 	// 更新为完成
 	if err := announcementService.CompleteAnnouncementTask(task, targetCount, now); err != nil {
+		_ = announcementService.ReconcileAnnouncementTask(task, err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发送完成状态更新失败"})
 		return
 	}

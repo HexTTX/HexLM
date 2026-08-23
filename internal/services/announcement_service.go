@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/announcement_service.go
  *  Description: Business service for announcement / service, providing ClientAnnouncementAudience and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -333,6 +333,17 @@ func (s *AnnouncementService) CompleteAnnouncementTask(task *models.Announcement
 
 func (s *AnnouncementService) FailAnnouncementTask(task *models.AnnouncementTask, reason string) error {
 	updates := map[string]interface{}{"status": models.AnnouncementTaskStatusFailed}
+	if reason != "" {
+		updates["fail_reason"] = reason
+	}
+	return updateAnnouncementTask(s.db, task, []string{models.AnnouncementTaskStatusSending}, updates)
+}
+
+// ReconcileAnnouncementTask marks a task whose publish succeeded but whose
+// completion bookkeeping failed. It deliberately does not return to pending,
+// preventing a retry from publishing a duplicate announcement.
+func (s *AnnouncementService) ReconcileAnnouncementTask(task *models.AnnouncementTask, reason string) error {
+	updates := map[string]interface{}{"status": models.AnnouncementTaskStatusReconciling}
 	if reason != "" {
 		updates["fail_reason"] = reason
 	}

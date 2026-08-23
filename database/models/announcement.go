@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/announcement.go
  *  Description: Data models for announcement, providing Announcement and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -174,10 +174,11 @@ func (AnnouncementTask) TableName() string {
 
 // AnnouncementTask 状态枚举
 const (
-	AnnouncementTaskStatusPending   = "pending"
-	AnnouncementTaskStatusSending   = "sending"
-	AnnouncementTaskStatusCompleted = "completed"
-	AnnouncementTaskStatusFailed    = "failed"
-	AnnouncementTaskStatusPaused    = "paused"
-	AnnouncementTaskStatusCancelled = "cancelled"
+	AnnouncementTaskStatusPending     = "pending"
+	AnnouncementTaskStatusSending     = "sending"
+	AnnouncementTaskStatusCompleted   = "completed"
+	AnnouncementTaskStatusFailed      = "failed"
+	AnnouncementTaskStatusPaused      = "paused"
+	AnnouncementTaskStatusCancelled   = "cancelled"
+	AnnouncementTaskStatusReconciling = "reconciling"
 )
