@@ -38,7 +38,7 @@ type reportScriptErrorRequest struct {
 	Level         string `json:"level"`
 	Module        string `json:"module"`
 	ErrorCode     string `json:"error_code"`
-	Message       string `json:"message" binding:"required"`
+	Message       string `json:"message"`
 	Stack         string `json:"stack"`
 	FileName      string `json:"file_name"`
 	LineNo        int    `json:"line_no"`
@@ -68,6 +68,11 @@ func ClientReportScriptError(c *gin.Context) {
 		kit.ParamError(c)
 		return
 	}
+	req.Message = strings.TrimSpace(req.Message)
+	if req.Message == "" {
+		kit.ParamError(c)
+		return
+	}
 
 	level := normalizeScriptErrorLevel(req.Level)
 	module := strings.TrimSpace(req.Module)
@@ -87,7 +92,7 @@ func ClientReportScriptError(c *gin.Context) {
 		Level:         level,
 		Module:        module,
 		ErrorCode:     strings.TrimSpace(req.ErrorCode),
-		Message:       strings.TrimSpace(req.Message),
+		Message:       req.Message,
 		Stack:         strings.TrimSpace(req.Stack),
 		FileName:      strings.TrimSpace(req.FileName),
 		LineNo:        req.LineNo,
