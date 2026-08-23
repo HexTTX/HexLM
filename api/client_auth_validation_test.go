@@ -37,6 +37,13 @@ func TestValidateClientVersionRejectsNilApp(t *testing.T) {
 	require.EqualError(t, ValidateClientVersion(nil, "1.0.0"), "应用配置不能为空")
 }
 
+func TestValidateClientVersionComparesNumericComponents(t *testing.T) {
+	app := &models.App{ForceUpdate: true, MinVersion: "1.2.0"}
+	require.NoError(t, ValidateClientVersion(app, "1.10.0"))
+	require.EqualError(t, ValidateClientVersion(app, "1.1.99"), "客户端版本过低，最低要求：1.2.0")
+	require.NoError(t, ValidateClientVersion(&models.App{ForceUpdate: true, MinVersion: "1.2"}, "1.2.0"))
+}
+
 func TestValidateLoginDataRequiresMatchingConfiguration(t *testing.T) {
 	app := &models.App{AppID: "client-app", LoginMode: "password", EncryptionMode: "aes"}
 	valid := map[string]interface{}{"app_id": "client-app", "login_mode": "password", "encryption_mode": "aes"}

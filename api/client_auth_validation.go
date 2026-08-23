@@ -28,8 +28,7 @@ func ValidateClientVersion(app *models.App, clientVersion string) error {
 		return fmt.Errorf("应用配置不能为空")
 	}
 	if app.ForceUpdate && app.MinVersion != "" {
-		// 简单版本比较（实际可能需要更复杂的版本比较逻辑）
-		if clientVersion < app.MinVersion {
+		if compareVersion(clientVersion, app.MinVersion) < 0 {
 			return fmt.Errorf("客户端版本过低，最低要求：%s", app.MinVersion)
 		}
 	}
