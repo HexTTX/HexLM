@@ -17,6 +17,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -545,14 +546,22 @@ func RechargeAgent(c *gin.Context) {
 		return
 	}
 
-	// 验证充值金额必须为正数
+	// 验证充值金额必须为正数且符合账本精度
 	if req.Amount <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额必须大于0"})
+		return
+	}
+	if !services.IsValidAdminAgentRechargeAmount(req.Amount) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额必须为最多两位小数且不超过上限"})
 		return
 	}
 
 	rechargeResult, err := agentService.RechargeAgent(agent, userID, req.Amount, req.Remark)
 	if err != nil {
+		if errors.Is(err, services.ErrAdminAgentRechargeAmountInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "充值金额超出余额精度或上限"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "充值失败"})
 		return
 	}

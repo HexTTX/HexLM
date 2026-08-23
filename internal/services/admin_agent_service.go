@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/admin_agent_service.go
  *  Description: Business service for admin / agent / service, providing AdminAgentListParams and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -29,8 +29,10 @@ import (
 
 var (
 	errAdminAgentBalanceChanged        = errors.New("agent balance changed concurrently")
-	ErrAdminAgentRechargeAmountInvalid = errors.New("agent recharge amount must be finite and non-negative")
+	ErrAdminAgentRechargeAmountInvalid = errors.New("agent recharge amount must use valid cent precision and fit the balance range")
 )
+
+const maxAgentMoney = 99999999.99
 
 const (
 	adminAgentIDFilter         = "agent_id = ?"
@@ -222,7 +224,7 @@ func (s *AdminAgentService) UpdateAgentStatus(agent *models.Agent, status string
 
 // RechargeAgent 给代理商充值并写入余额日志。
 func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
-	if !isFiniteNonNegativeMoney(amount) {
+	if !IsValidAdminAgentRechargeAmount(amount) {
 		return AdminAgentRechargeResult{}, ErrAdminAgentRechargeAmountInvalid
 	}
 	for attempt := 0; attempt < 3; attempt++ {
@@ -239,6 +241,15 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 	}
 
 	return AdminAgentRechargeResult{}, errAdminAgentBalanceChanged
+}
+
+// IsValidAdminAgentRechargeAmount validates the decimal precision and storage range used by agent balances.
+func IsValidAdminAgentRechargeAmount(amount float64) bool {
+	if !isFiniteNonNegativeMoney(amount) || amount > maxAgentMoney {
+		return false
+	}
+	cents := amount * 100
+	return math.Abs(cents-math.Round(cents)) < 1e-9
 }
 
 // rechargeAgentOnce 在单个事务内执行一次余额预充，余额被并发修改时返回 errAdminAgentBalanceChanged。

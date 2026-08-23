@@ -157,3 +157,23 @@ func TestUpdateAgentRejectsInvalidEnums(t *testing.T) {
 	require.Equal(t, models.AgentLevelSilver, agent.Level)
 	require.Equal(t, models.AgentStatusActive, agent.Status)
 }
+
+func TestRechargeAgentRejectsSubCentAmounts(t *testing.T) {
+	env := setupAuthTestEnv(t)
+	require.NoError(t, env.db.Create(&models.Agent{
+		AgentID: "agent-sub-cent", UserID: env.admin.UserID, Name: "Sub Cent",
+		Username: "sub_cent_agent", PasswordHash: "hash", Status: models.AgentStatusActive,
+		Balance: 10, AuthorizedApps: models.StringArray{env.app1.AppID},
+	}).Error)
+
+	w := invokeAdminAgentHandler(t, env, http.MethodPost, "/agents/:id/recharge", "/agents/agent-sub-cent/recharge", map[string]any{
+		"amount": 1.005,
+	}, RechargeAgent)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), "最多两位小数")
+
+	var agent models.Agent
+	require.NoError(t, env.db.Where("agent_id = ?", "agent-sub-cent").First(&agent).Error)
+	require.Equal(t, 10.0, agent.Balance)
+}
