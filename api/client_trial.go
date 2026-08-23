@@ -58,15 +58,13 @@ func ClientTrialLogin(c *gin.Context) {
 
 	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)
 	if !allowed {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMsg)
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMsg})
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 
 	if err := validateForcedTrialClientVersion(app, req.ClientVersion); err != nil {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", err.Error())
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: err.Error()})
 		kit.BusinessError(c, kit.CodeParamError, err.Error())
 		return
 	}
@@ -74,14 +72,12 @@ func ClientTrialLogin(c *gin.Context) {
 	if req.DeviceID != "" {
 		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
 		if err != nil {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备检查失败")
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "设备检查失败"})
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "设备已被封禁")
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "设备已被封禁"})
 			kit.DeviceBanned(c)
 			return
 		}
@@ -94,8 +90,7 @@ func ClientTrialLogin(c *gin.Context) {
 			if err != nil && strings.TrimSpace(err.Error()) != "" {
 				errMessage = err.Error()
 			}
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
 			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
 			return
 		}
@@ -120,20 +115,17 @@ func ClientTrialLogin(c *gin.Context) {
 			}
 		}
 		errMessage := trialLoginErrorMessage(err)
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, userID, username, req.DeviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", errMessage)
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, UserID: userID, Username: username, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
 		kit.SystemError(c)
 		return
 	}
 	user, ok := resolveTrialLoginUser(c, result)
 	if !ok {
-		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "用户信息获取失败")
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "用户信息获取失败"})
 		return
 	}
 
-	CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, req.DeviceID, c.ClientIP(),
-		c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "success", "")
+	CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, UserID: user.UserID, Username: user.Username, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "success"})
 
 	c.JSON(http.StatusOK, gin.H{
 		"code":    100,

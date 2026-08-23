@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/sqlite_write_admission.go
  *  Description: Shared utilities for sqlite write admission, providing SQLiteWriteAdmissionOperationStats and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-15
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -19,12 +19,14 @@ package kit
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hexlm/config"
 )
 
 var sqliteWriteAdmission = make(chan struct{}, 1)
+var sqliteWriteAdmissionHolders atomic.Int32
 
 const (
 	SQLiteWriteAdmissionOperationUnspecified              = "unspecified"
@@ -70,12 +72,14 @@ func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquir
 
 	select {
 	case sqliteWriteAdmission <- struct{}{}:
+		sqliteWriteAdmissionHolders.Add(1)
 		recordSQLiteWriteAdmissionAcquire(operation)
 		acquiredAt := time.Now()
 		var releaseOnce sync.Once
 		return func() {
 			releaseOnce.Do(func() {
 				<-sqliteWriteAdmission
+				sqliteWriteAdmissionHolders.Add(-1)
 				recordSQLiteWriteAdmissionHold(operation, time.Since(acquiredAt))
 			})
 		}, true
@@ -83,6 +87,15 @@ func TryAcquireSQLiteWriteAdmissionFor(operation string) (release func(), acquir
 		recordSQLiteWriteAdmissionReject(operation)
 		return func() {}, false
 	}
+}
+
+// SQLiteWriteAdmissionHeld reports whether the process-wide SQLite write
+// permit is currently held. Non-SQLite deployments do not require admission.
+func SQLiteWriteAdmissionHeld() bool {
+	if !strings.EqualFold(config.GetDatabaseType(), "sqlite") {
+		return true
+	}
+	return sqliteWriteAdmissionHolders.Load() > 0
 }
 
 // RecordSQLiteWriteAdmissionTransaction records a bounded aggregate for a

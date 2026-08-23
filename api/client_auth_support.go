@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_auth_support.go
  *  Description: HTTP API handlers for client / authentication, providing ClientDeviceSwitchRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -81,10 +81,32 @@ func CreateLoginLogWithService(authService *services.ClientAuthService, input se
 	}
 }
 
+// CreateLoginLog writes a login audit entry through the normal admission-aware
+// service path. Callers that do not own a mutation permit must use this entry.
+func CreateLoginLog(input services.LoginLogInput) {
+	CreateLoginLogWithService(serviceProvider().ClientAuth(), input)
+}
+
+// CreateLoginLogWithAdmission provides synchronous audit persistence for
+// callers that do not already own the SQLite permit.
+func CreateLoginLogWithAdmission(input services.LoginLogInput) {
+	if !kit.SQLiteWriteAdmissionHeld() {
+		release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientLoginAudit)
+		if !acquired {
+			kit.Logger.Warn("failed to acquire SQLite admission for client login audit")
+			return
+		}
+		defer release()
+	}
+	if err := CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), input); err != nil {
+		kit.Logger.Warn("failed to persist client login audit log", zap.Error(err))
+	}
+}
+
 // CreateLoginLogWithSQLiteWriteAdmissionHeld records a login audit entry in a
 // caller-owned SQLite mutation permit.
-func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) {
-	CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), services.LoginLogInput{
+func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) error {
+	return CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), services.LoginLogInput{
 		AppID:         appID,
 		UserID:        userID,
 		Username:      username,
@@ -100,10 +122,8 @@ func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceI
 	})
 }
 
-func CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService *services.ClientAuthService, input services.LoginLogInput) {
-	if err := authService.CreateLoginLogWithSQLiteWriteAdmissionHeld(input); err != nil {
-		kit.Logger.Warn("failed to persist client login audit log", zap.Error(err))
-	}
+func CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService *services.ClientAuthService, input services.LoginLogInput) error {
+	return authService.CreateLoginLogWithSQLiteWriteAdmissionHeld(input)
 }
 
 // CheckDeviceBlacklist 检查设备是否在黑名单中

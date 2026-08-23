@@ -84,6 +84,9 @@ var (
 	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
 	// from an SQLite engine busy or locked error.
 	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
+	// ErrSQLiteWriteAdmissionNotHeld indicates that a held write helper was
+	// called without the caller-owned SQLite admission permit.
+	ErrSQLiteWriteAdmissionNotHeld = errors.New("SQLite write admission not held")
 	// ErrAccountLoginFinalizeUserBanned indicates a user was disabled after password verification.
 	ErrAccountLoginFinalizeUserBanned = errors.New("account login finalization user banned")
 	// ErrAccountLoginFinalizeUserLocked indicates a user was locked after password verification.
@@ -2386,6 +2389,9 @@ func (s *ClientAuthService) CreateLoginLog(input LoginLogInput) error {
 // CreateLoginLogWithSQLiteWriteAdmissionHeld writes a login audit entry while
 // the caller owns the shared SQLite permit for the enclosing mutation.
 func (s *ClientAuthService) CreateLoginLogWithSQLiteWriteAdmissionHeld(input LoginLogInput) error {
+	if !kit.SQLiteWriteAdmissionHeld() {
+		return ErrSQLiteWriteAdmissionNotHeld
+	}
 	return s.persistLoginLog(input)
 }
 

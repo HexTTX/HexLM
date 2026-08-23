@@ -2902,6 +2902,22 @@ func TestClientAuthServiceCreateLoginLogWritesWhenCallerOwnsSQLiteAdmission(t *t
 	require.EqualValues(t, 1, count)
 }
 
+func TestClientAuthServiceHeldLoginLogRejectsMissingSQLiteAdmission(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	input := LoginLogInput{AppID: "app-login-log-without-admission", UserID: "user-login-log-without-admission", Status: "failed"}
+	require.ErrorIs(t, service.CreateLoginLogWithSQLiteWriteAdmissionHeld(input), ErrSQLiteWriteAdmissionNotHeld)
+
+	var count int64
+	require.NoError(t, db.Model(&models.LoginLog{}).Where("app_id = ?", input.AppID).Count(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestClientAuthServiceCreateAuthQueryLog(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
