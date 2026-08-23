@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_webhook.go
  *  Description: HTTP API handlers for system / webhook, providing SystemWebhookChannelListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-01
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -101,7 +101,11 @@ func GetSystemWebhookChannels(c *gin.Context) {
 func GetSystemWebhookChannel(c *gin.Context) {
 	channel, err := serviceProvider().SystemWebhook().GetChannel(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "网络钩子不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取网络钩子失败"})
 		return
 	}
 	c.JSON(http.StatusOK, *channel)

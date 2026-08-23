@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_webhook_test.go
  *  Description: Unit tests for system_webhook module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-01
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -177,6 +177,17 @@ func TestSystemWebhookAPICreateListUpdateAndDeleteChannel(t *testing.T) {
 
 	getResp := invokeJSONHandler(t, GetSystemWebhookChannel, http.MethodGet, "/api/v1/system/webhooks/"+channelID, nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: channelID}))
 	require.Equal(t, http.StatusNotFound, getResp.Code)
+}
+
+func TestSystemWebhookAPIReportsLookupFailureAsInternalError(t *testing.T) {
+	db := setupSystemWebhookAPITestEnv(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	require.NoError(t, sqlDB.Close())
+
+	resp := invokeJSONHandler(t, GetSystemWebhookChannel, http.MethodGet, "/api/v1/system/webhooks/unavailable", nil, withSystemWebhookAPIUser("admin-webhook", gin.Param{Key: "id", Value: "unavailable"}))
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Contains(t, resp.Body.String(), "读取网络钩子失败")
 }
 
 func TestSystemWebhookAPISortsChannels(t *testing.T) {
