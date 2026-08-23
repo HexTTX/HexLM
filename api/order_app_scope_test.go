@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/order_app_scope_test.go
  *  Description: Unit tests for order_app_scope module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -346,6 +346,81 @@ func TestFUL005CreateOrderPreservesOptionalReferenceBehavior(t *testing.T) {
 		assert.Equal(t, "create", successfulLogs[0].Action)
 		assert.Equal(t, env.appA.AppID, successfulLogs[0].AppID)
 	})
+}
+
+func TestCreateOrderRejectsUnsafeOrForgedAmounts(t *testing.T) {
+	tests := []struct {
+		name    string
+		request func(*ful005OrderAppScopeTestEnv) map[string]any
+	}{
+		{
+			name: "negative quantity",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "quantity": -1}
+			},
+		},
+		{
+			name: "fractional quantity",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "quantity": 1.5}
+			},
+		},
+		{
+			name: "negative unit price",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "unit_price": -1}
+			},
+		},
+		{
+			name: "forged product price",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "unit_price": 99}
+			},
+		},
+		{
+			name: "mismatched total",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "total_amount": 9}
+			},
+		},
+		{
+			name: "explicit zero total",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "total_amount": 0}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := setupFUL005OrderAppScopeTestEnv(t)
+			resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", tt.request(env), func(c *gin.Context, _ *http.Request) {
+				c.Set("user_id", env.ownerID)
+			})
+			require.Equal(t, http.StatusBadRequest, resp.Code)
+			assertFUL005CreateOrderRejectedWithoutSideEffects(t, env)
+		})
+	}
+}
+
+func TestCreateOrderPersistsCanonicalServerCalculatedAmount(t *testing.T) {
+	env := setupFUL005OrderAppScopeTestEnv(t)
+	resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+		"app_id":     env.appA.AppID,
+		"product_id": env.productA.ProductID,
+		"quantity":   2,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var order models.Order
+	require.NoError(t, env.db.Where("app_id = ?", env.appA.AppID).First(&order).Error)
+	assert.Equal(t, 2.0, order.Quantity)
+	assert.Equal(t, 10.0, order.UnitPrice)
+	assert.Equal(t, 20.0, order.TotalAmount)
+	assert.Equal(t, int64(2000), order.TotalAmountMinor)
+	assert.Equal(t, "CNY", order.Currency)
 }
 
 func TestFUL005CreateOrderNormalizesPermanentEntitlements(t *testing.T) {

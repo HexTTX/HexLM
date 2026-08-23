@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/order.go
  *  Description: HTTP API handlers for order, providing OrderListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -33,6 +34,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/payment"
 )
 
 // OrderListResponse 订单列表响应
@@ -209,25 +211,25 @@ func GetOrder(c *gin.Context) {
 
 // CreateOrderRequest 创建订单请求（管理员手动创建）
 type CreateOrderRequest struct {
-	AppID             string  `json:"app_id" binding:"required"`
-	UserID            string  `json:"user_id"`
-	Username          string  `json:"username"`
-	ProductID         string  `json:"product_id"`
-	ProductName       string  `json:"product_name"`
-	ProductType       string  `json:"product_type"`
-	TimeValue         int     `json:"time_value"`
-	PointsValue       int     `json:"points_value"`
-	IsPermanent       bool    `json:"is_permanent"`
-	IsUnlimitedPoints bool    `json:"is_unlimited_points"`
-	CardUsageType     string  `json:"card_usage_type"`
-	UnbindQuota       int     `json:"unbind_quota"`
-	Quantity          float64 `json:"quantity"`
-	UnitPrice         float64 `json:"unit_price"`
-	TotalAmount       float64 `json:"total_amount"`
-	PaymentMethod     string  `json:"payment_method"`
-	Status            string  `json:"status"`
-	Source            string  `json:"source"`
-	Remark            string  `json:"remark"`
+	AppID             string   `json:"app_id" binding:"required"`
+	UserID            string   `json:"user_id"`
+	Username          string   `json:"username"`
+	ProductID         string   `json:"product_id"`
+	ProductName       string   `json:"product_name"`
+	ProductType       string   `json:"product_type"`
+	TimeValue         int      `json:"time_value"`
+	PointsValue       int      `json:"points_value"`
+	IsPermanent       bool     `json:"is_permanent"`
+	IsUnlimitedPoints bool     `json:"is_unlimited_points"`
+	CardUsageType     string   `json:"card_usage_type"`
+	UnbindQuota       int      `json:"unbind_quota"`
+	Quantity          *float64 `json:"quantity"`
+	UnitPrice         *float64 `json:"unit_price"`
+	TotalAmount       *float64 `json:"total_amount"`
+	PaymentMethod     string   `json:"payment_method"`
+	Status            string   `json:"status"`
+	Source            string   `json:"source"`
+	Remark            string   `json:"remark"`
 }
 
 // CreateOrder 创建订单（管理员手动）
@@ -251,10 +253,11 @@ func CreateOrder(c *gin.Context) {
 	}
 
 	orderService := serviceProvider().Order()
+	var product *models.Product
 
 	// 如果指定了商品 ID，获取商品信息
 	if req.ProductID != "" {
-		product, err := orderService.FindProductForApp(req.AppID, req.ProductID)
+		product, err = orderService.FindProductForApp(req.AppID, req.ProductID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在"})
@@ -280,9 +283,12 @@ func CreateOrder(c *gin.Context) {
 		req.IsUnlimitedPoints = product.IsUnlimitedPoints
 		req.CardUsageType = product.CardUsageType
 		req.UnbindQuota = product.UnbindQuota
-		if req.UnitPrice == 0 {
-			req.UnitPrice = product.Price
-		}
+	}
+
+	quantity, unitPrice, totalAmount, totalAmountMinor, err := validateManualOrderAmounts(&req, product)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	contractOrder := &models.Order{
@@ -326,15 +332,6 @@ func CreateOrder(c *gin.Context) {
 		}
 	}
 
-	// 默认值
-	quantity := req.Quantity
-	if quantity == 0 {
-		quantity = 1
-	}
-	totalAmount := req.TotalAmount
-	if totalAmount == 0 {
-		totalAmount = req.UnitPrice * quantity
-	}
 	status = req.Status
 	source := req.Source
 	if source == "" {
@@ -355,8 +352,10 @@ func CreateOrder(c *gin.Context) {
 		CardUsageType:     req.CardUsageType,
 		UnbindQuota:       req.UnbindQuota,
 		Quantity:          quantity,
-		UnitPrice:         req.UnitPrice,
+		UnitPrice:         unitPrice,
 		TotalAmount:       totalAmount,
+		TotalAmountMinor:  totalAmountMinor,
+		Currency:          "CNY",
 		PaymentMethod:     req.PaymentMethod,
 		Status:            status,
 		Source:            source,
@@ -393,6 +392,58 @@ func CreateOrder(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, order)
+}
+
+const maxManualOrderQuantity = 1000
+
+func validateManualOrderAmounts(req *CreateOrderRequest, product *models.Product) (float64, float64, float64, int64, error) {
+	quantity := 1.0
+	if req.Quantity != nil {
+		quantity = *req.Quantity
+	}
+	if math.IsNaN(quantity) || math.IsInf(quantity, 0) || quantity < 1 || quantity > maxManualOrderQuantity || quantity != math.Trunc(quantity) {
+		return 0, 0, 0, 0, errors.New("订单数量必须为 1 到 1000 的整数")
+	}
+
+	unitPrice := 0.0
+	if req.UnitPrice != nil {
+		unitPrice = *req.UnitPrice
+	}
+	if product != nil {
+		serverCurrency, serverUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: product.Price, Currency: "CNY"})
+		if err != nil || serverCurrency != "CNY" {
+			return 0, 0, 0, 0, errors.New("商品价格无效")
+		}
+		if req.UnitPrice != nil {
+			_, clientUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
+			if err != nil || clientUnitMinor != serverUnitMinor {
+				return 0, 0, 0, 0, errors.New("订单单价与商品报价不一致，请刷新后重试")
+			}
+		}
+		unitPrice = float64(serverUnitMinor) / 100
+	} else {
+		_, unitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
+		if err != nil {
+			return 0, 0, 0, 0, errors.New("订单单价必须为非负且最多两位小数的有效金额")
+		}
+		unitPrice = float64(unitMinor) / 100
+	}
+
+	_, unitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
+	if err != nil || unitMinor > math.MaxInt64/int64(quantity) {
+		return 0, 0, 0, 0, errors.New("订单金额超出允许范围")
+	}
+	totalMinor := unitMinor * int64(quantity)
+	if req.TotalAmount != nil {
+		_, clientTotalMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: *req.TotalAmount, Currency: "CNY"})
+		if err != nil {
+			return 0, 0, 0, 0, errors.New("订单总额必须为非负且最多两位小数的有效金额")
+		}
+		if clientTotalMinor != totalMinor {
+			return 0, 0, 0, 0, errors.New("订单总额与服务端报价不一致，请刷新后重试")
+		}
+	}
+	return quantity, unitPrice, float64(totalMinor) / 100, totalMinor, nil
 }
 
 // UpdateOrderStatus 更新订单状态
