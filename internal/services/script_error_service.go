@@ -242,7 +242,7 @@ func (s *ScriptErrorService) applyFilters(query *gorm.DB, filters ScriptErrorLog
 		query = query.Where("created_at >= ?", *filters.StartDate)
 	}
 	if filters.EndDate != nil {
-		query = query.Where("created_at <= ?", *filters.EndDate)
+		query = query.Where("created_at < ?", *filters.EndDate)
 	}
 	return query
 }

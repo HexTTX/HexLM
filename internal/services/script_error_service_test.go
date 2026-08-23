@@ -154,6 +154,7 @@ func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
 	}
 	start := now.Add(-2 * time.Hour)
 	end := now.Add(30 * time.Minute)
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-1", UserID: "owner-1", Level: "error", Module: "cloud", Message: "next day midnight", FileName: "midnight.js", Username: "alice", CreatedAt: end})
 
 	result, err := service.ListLogs("owner-1", ScriptErrorLogFilters{
 		AppID:     "app-1",
@@ -167,6 +168,19 @@ func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {
 	require.Equal(t, int64(2), result.Total)
 	require.Len(t, result.Items, 1)
 	require.Equal(t, "new boom", result.Items[0].Message)
+}
+
+func TestScriptErrorServiceEndDateIsExclusive(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+	end := time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC)
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-1", UserID: "owner-1", Message: "at end", CreatedAt: end})
+	createScriptErrorLog(t, db, models.ScriptErrorLog{AppID: "app-1", UserID: "owner-1", Message: "before end", CreatedAt: end.Add(-time.Nanosecond)})
+
+	result, err := service.ListLogs("owner-1", ScriptErrorLogFilters{AppID: "app-1", EndDate: &end}, 1, 20)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Total)
+	require.Equal(t, "before end", result.Items[0].Message)
 }
 
 func TestScriptErrorServiceKeywordFilterKeepsOwnerAndAppScope(t *testing.T) {
