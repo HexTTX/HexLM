@@ -40,7 +40,7 @@ func GetAgentProducts(c *gin.Context) {
 		return
 	}
 
-	products, err := serviceProvider().AgentPortalOrder().ListProducts(appID, keyword)
+	products, err := serviceProvider().AgentPortalOrder().ListProducts(agent, appID, keyword)
 	if err != nil {
 		kit.Logger.Error("获取代理商品列表失败",
 			zap.String("agent_id", agent.AgentID),
@@ -74,7 +74,15 @@ func GetAgentProductStats(c *gin.Context) {
 		return
 	}
 
-	if _, ok := getAuthorizedAgentApp(agent, appID); !ok {
+	app, ok, authErr := serviceProvider().AgentPortal().GetAuthorizedAppWithError(agent, appID)
+	if authErr != nil {
+		kit.Logger.Error("获取代理授权应用失败",
+			zap.String("agent_id", agent.AgentID),
+			zap.Error(authErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品统计失败"})
+		return
+	}
+	if !ok || app == nil {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
 		return
 	}
