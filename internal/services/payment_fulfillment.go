@@ -148,38 +148,7 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 	}
 
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		if err := s.rechargeUserFromOrder(tx, &order); err != nil {
-			return err
-		}
-		deliveredAt := time.Now().UTC()
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).
-			Updates(map[string]interface{}{"status": models.OrderStatusDelivered, "delivered_at": deliveredAt})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrPaymentFulfillmentClaimLost
-		}
-		result = tx.Model(&models.OrderFulfillment{}).
-			Where("fulfillment_id = ? AND status = ? AND claim_token = ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, token).
-			Updates(map[string]interface{}{
-				"status":           models.OrderFulfillmentStatusDelivered,
-				"delivered_at":     deliveredAt,
-				"next_attempt_at":  nil,
-				"claim_token":      "",
-				"claimed_at":       nil,
-				"claim_expires_at": nil,
-				"last_error":       "",
-				"updated_at":       deliveredAt,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrPaymentFulfillmentClaimLost
-		}
-		return s.persistRetryAuditLog(tx, &order, deliveredAt)
+		return s.deliverRetriedPaymentOrder(tx, &order, task, token)
 	})
 	if err == nil {
 		return nil
@@ -188,6 +157,42 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 		logPaymentCallbackError("payment fulfillment failure state update failed: %v", markErr)
 	}
 	return err
+}
+
+// deliverRetriedPaymentOrder 在重试事务内完成充值、置为已发货并释放履约任务。
+func (s *PaymentCallbackService) deliverRetriedPaymentOrder(tx *gorm.DB, order *models.Order, task models.OrderFulfillment, token string) error {
+	if err := s.rechargeUserFromOrder(tx, order); err != nil {
+		return err
+	}
+	deliveredAt := time.Now().UTC()
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPaid).
+		Updates(map[string]interface{}{"status": models.OrderStatusDelivered, "delivered_at": deliveredAt})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPaymentFulfillmentClaimLost
+	}
+	result = tx.Model(&models.OrderFulfillment{}).
+		Where("fulfillment_id = ? AND status = ? AND claim_token = ?", task.FulfillmentID, models.OrderFulfillmentStatusProcessing, token).
+		Updates(map[string]interface{}{
+			"status":           models.OrderFulfillmentStatusDelivered,
+			"delivered_at":     deliveredAt,
+			"next_attempt_at":  nil,
+			"claim_token":      "",
+			"claimed_at":       nil,
+			"claim_expires_at": nil,
+			"last_error":       "",
+			"updated_at":       deliveredAt,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPaymentFulfillmentClaimLost
+	}
+	return s.persistRetryAuditLog(tx, order, deliveredAt)
 }
 
 // loadRetryablePaymentFulfillmentTask 加载订单对应的履约任务。

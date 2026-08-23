@@ -70,20 +70,29 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 		return nil, err
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if input.ActorUserID != "" {
-			var app models.App
-			if err := tx.Where("app_id = ? AND user_id = ?", input.AppID, input.ActorUserID).First(&app).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrAdminCardBatchUnauthorized
-				}
-				return err
-			}
+		if err := authorizeAdminCardBatchActor(tx, input); err != nil {
+			return err
 		}
 		return createAdminCards(tx, cards)
 	}); err != nil {
 		return nil, err
 	}
 	return &AdminCardBatchResult{BatchNo: batchNo, Cards: cards}, nil
+}
+
+// authorizeAdminCardBatchActor 校验操作者为该应用所属管理员。
+func authorizeAdminCardBatchActor(tx *gorm.DB, input AdminCardBatchInput) error {
+	if input.ActorUserID == "" {
+		return nil
+	}
+	var app models.App
+	if err := tx.Where("app_id = ? AND user_id = ?", input.AppID, input.ActorUserID).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAdminCardBatchUnauthorized
+		}
+		return err
+	}
+	return nil
 }
 
 // prepareAdminCardBatch 校验输入并归一化权益，产出契约、到期时间与批次号。
