@@ -145,13 +145,15 @@ func issueShopPromotionQuoteCredential(ctx context.Context, appID, productID str
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
 	}
 	expiresAt := quote.ExpiresAt.UTC()
 	maxExpiresAt := now.Add(shopPromotionQuoteCredentialTTL)
 	if expiresAt.IsZero() || expiresAt.After(maxExpiresAt) {
 		expiresAt = maxExpiresAt
 	}
-	ttl := time.Until(expiresAt)
+	ttl := expiresAt.Sub(now)
 	if ttl <= 0 {
 		return "", time.Time{}, errShopPromotionQuoteProtectionDown
 	}
@@ -190,15 +192,11 @@ func readShopPromotionQuoteCredential(ctx context.Context, token, appID, product
 		return shopPromotionQuoteCredential{}, errShopPromotionQuoteProtectionDown
 	}
 	key := "shop-promotion-quote:token:" + token
-	exists, err := cache.Exists(ctx, key)
-	if err != nil {
-		return shopPromotionQuoteCredential{}, errShopPromotionQuoteProtectionDown
-	}
-	if !exists {
-		return shopPromotionQuoteCredential{}, errShopPromotionQuoteReconfirmation
-	}
 	var credential shopPromotionQuoteCredential
 	if err := cache.Get(ctx, key, &credential); err != nil {
+		if kit.IsCacheMiss(err) {
+			return shopPromotionQuoteCredential{}, errShopPromotionQuoteReconfirmation
+		}
 		return shopPromotionQuoteCredential{}, errShopPromotionQuoteProtectionDown
 	}
 	if now.IsZero() {

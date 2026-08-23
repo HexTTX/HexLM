@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/cache.go
  *  Description: Shared utilities for cache, providing Cache and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -48,6 +48,15 @@ type Cache interface {
 	Clear(ctx context.Context) error
 	// Close 关闭缓存连接
 	Close() error
+}
+
+// ErrCacheMiss identifies an expired or missing cache entry.
+var ErrCacheMiss = errors.New("cache miss")
+
+// IsCacheMiss reports whether an error means that a cache entry is absent.
+// Redis uses redis.Nil while the in-memory implementation wraps ErrCacheMiss.
+func IsCacheMiss(err error) bool {
+	return errors.Is(err, ErrCacheMiss) || errors.Is(err, redis.Nil)
 }
 
 // MemoryCacheMaxItems 内存缓存最大条目数
@@ -161,13 +170,13 @@ func (m *MemoryCache) Get(ctx context.Context, key string, dest interface{}) err
 
 	item, ok := m.data[key]
 	if !ok {
-		return errors.New("key not found")
+		return fmt.Errorf("%w: key not found", ErrCacheMiss)
 	}
 
 	// 检查是否过期
 	if item.expiration > 0 && time.Now().UnixNano() > item.expiration {
 		delete(m.data, key)
-		return errors.New("key expired")
+		return fmt.Errorf("%w: key expired", ErrCacheMiss)
 	}
 
 	// 更新访问时间（用于LRU淘汰）
@@ -466,6 +475,9 @@ func (cm *CacheManager) Get(ctx context.Context, key string, dest interface{}) e
 		// Redis 明确返回 key 不存在时，不读取本机二级缓存，避免其他实例
 		// 已删除主缓存后，本实例仍从内存二级缓存返回陈旧值。
 		if errors.Is(err, redis.Nil) {
+			return err
+		}
+		if cm.secondary == nil {
 			return err
 		}
 	}

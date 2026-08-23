@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/cache_test.go
  *  Description: Unit tests for cache module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -18,6 +18,7 @@ package kit
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,6 +26,16 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCacheMissClassificationIsConsistentAcrossBackends(t *testing.T) {
+	cache := NewMemoryCache()
+	t.Cleanup(func() { _ = cache.Close() })
+
+	err := cache.Get(context.Background(), "missing", new(string))
+	require.True(t, IsCacheMiss(err))
+	require.True(t, IsCacheMiss(redis.Nil))
+	require.False(t, IsCacheMiss(errors.New("cache backend unavailable")))
+}
 
 func TestMemoryCacheSetNXAtomic(t *testing.T) {
 	cache := NewMemoryCache()

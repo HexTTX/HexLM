@@ -24,6 +24,7 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -126,6 +127,48 @@ func TestShopPromotionQuoteRateLimitsRollbackEarlierDimensions(t *testing.T) {
 	require.NoError(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
 		context.Background(), "198.51.100.201", "rollback-candidate-app", "rollback-other-product", policies,
 	))
+}
+
+func TestIssueShopPromotionQuoteCredentialUsesProvidedClockForTTL(t *testing.T) {
+	setupShopPromotionQuoteTestEnv(t)
+	now := time.Now().UTC().Add(-2 * time.Hour)
+	quote := services.ShopGuestQuote{
+		PromotionID: "quote-promotion", AmountMinor: 8000, Currency: "CNY", ExpiresAt: now.Add(5 * time.Minute),
+	}
+
+	token, expiresAt, err := issueShopPromotionQuoteCredential(context.Background(), "quote-app", "quote-product", 1, quote, now)
+	require.NoError(t, err)
+	require.Equal(t, quote.ExpiresAt, expiresAt)
+
+	credential, err := readShopPromotionQuoteCredential(context.Background(), token, "quote-app", "quote-product", 1, now)
+	require.NoError(t, err)
+	require.Equal(t, quote.PromotionID, credential.PromotionID)
+}
+
+type quoteCacheGetMiss struct {
+	kit.Cache
+}
+
+func (quoteCacheGetMiss) Exists(context.Context, string) (bool, error) {
+	return true, nil
+}
+
+func (quoteCacheGetMiss) Get(context.Context, string, interface{}) error {
+	return kit.ErrCacheMiss
+}
+
+func TestReadShopPromotionQuoteCredentialClassifiesConcurrentCacheMiss(t *testing.T) {
+	setupShopPromotionQuoteTestEnv(t)
+	oldCache := kit.GlobalCache
+	replacement := quoteCacheGetMiss{Cache: kit.NewMemoryCache()}
+	kit.GlobalCache = kit.NewCacheManager(replacement, nil)
+	t.Cleanup(func() {
+		_ = kit.GlobalCache.Close()
+		kit.GlobalCache = oldCache
+	})
+
+	_, err := readShopPromotionQuoteCredential(context.Background(), "racy-token", "quote-app", "quote-product", 1, time.Now().UTC())
+	require.ErrorIs(t, err, errShopPromotionQuoteReconfirmation)
 }
 
 func TestShopPromotionQuoteIssuesBoundCredentialForChannels(t *testing.T) {
