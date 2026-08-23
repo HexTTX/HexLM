@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_session_test.go
  *  Description: Unit tests for client_session module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -27,6 +27,7 @@ import (
 
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -228,6 +229,18 @@ func TestClientUnbindDeviceUsesSessionServiceAndKeepsResponseShape(t *testing.T)
 	var storedSession models.Session
 	require.NoError(t, db.Where("session_id = ?", session.SessionID).First(&storedSession).Error)
 	require.Equal(t, models.SessionStatusOffline, storedSession.Status)
+}
+
+func TestResetDailyUnbindCountUsesBusinessMidnight(t *testing.T) {
+	location := biztime.GetBizLocation()
+	now := time.Date(2026, 8, 24, 0, 30, 0, 0, location)
+	user := &models.LicenseUser{UnbindCountToday: 2}
+	lastUnbind := time.Date(2026, 8, 23, 23, 30, 0, 0, location)
+	user.LastUnbindAt = &lastUnbind
+
+	resetDailyUnbindCountAt(user, now)
+
+	require.Equal(t, 0, user.UnbindCountToday)
 }
 
 func TestClientDeviceSwitchCheckUsesSessionServiceAndKeepsResponseShape(t *testing.T) {

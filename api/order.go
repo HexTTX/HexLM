@@ -32,6 +32,7 @@ import (
 	"gorm.io/gorm"
 	"hexlm/database/core"
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/payment"
@@ -158,7 +159,7 @@ func GetOrderStats(c *gin.Context) {
 		return
 	}
 
-	today := time.Now().Truncate(24 * time.Hour)
+	today := orderStatsDayStart(time.Now())
 	statsResult, err := orderService.GetOrderStats(appIDs, today)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取订单统计失败，请稍后再试"})
@@ -183,6 +184,10 @@ func GetOrderStats(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, stats)
+}
+
+func orderStatsDayStart(now time.Time) time.Time {
+	return biztime.GetBizDayStart(now).UTC()
 }
 
 // GetOrder 获取单个订单

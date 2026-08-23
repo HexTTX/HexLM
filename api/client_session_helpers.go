@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_session_helpers.go
  *  Description: HTTP API handlers for client / session, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"hexlm/database/models"
+	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
 
 	"go.uber.org/zap"
@@ -85,7 +86,11 @@ func accountExpired(app *models.App, user *models.LicenseUser) bool {
 }
 
 func resetDailyUnbindCount(user *models.LicenseUser) {
-	today := time.Now().Truncate(24 * time.Hour)
+	resetDailyUnbindCountAt(user, time.Now())
+}
+
+func resetDailyUnbindCountAt(user *models.LicenseUser, now time.Time) {
+	today := biztime.GetBizDayStart(now)
 	if user.LastUnbindAt == nil || !user.LastUnbindAt.After(today) {
 		user.UnbindCountToday = 0
 	}
