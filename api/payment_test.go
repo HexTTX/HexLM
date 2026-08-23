@@ -608,3 +608,47 @@ func TestGetPaymentChannelCertStatusReportsWxpayCertificateValidity(t *testing.T
 	require.Len(t, certs, 1)
 	require.Equal(t, "serial-1", certs[0].(map[string]any)["serial_no"])
 }
+
+func TestRefreshPaymentChannelCertExecutesRefreshBeforeSuccessAudit(t *testing.T) {
+	t.Run("records success only after refresh completes", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+		require.NoError(t, db.Create(&models.PaymentChannel{
+			ID: "channel-refresh-success", UserID: "owner-payment", Name: "Refresh Success", Code: "wxpay", Type: "online", Status: models.PaymentChannelStatusActive,
+		}).Error)
+		previousRefresh := refreshPaymentChannelCert
+		called := ""
+		refreshPaymentChannelCert = func(channelID string) error {
+			called = channelID
+			return nil
+		}
+		t.Cleanup(func() { refreshPaymentChannelCert = previousRefresh })
+
+		response := invokeJSONHandler(t, RefreshPaymentChannelCert, http.MethodPost, "/api/v1/payment/channels/channel-refresh-success/certs/refresh", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-refresh-success"}))
+		require.Equal(t, http.StatusOK, response.Code)
+		require.Equal(t, "channel-refresh-success", called)
+		require.Equal(t, "证书刷新成功", decodeJSONBody(t, response)["message"])
+		var audits []models.OperationLog
+		require.NoError(t, db.Where("module = ? AND action = ?", "payment_channel", "refresh_cert").Find(&audits).Error)
+		require.Len(t, audits, 1)
+		require.True(t, audits[0].Success)
+	})
+
+	t.Run("returns failure without success audit", func(t *testing.T) {
+		db := setupPaymentAPITestEnv(t)
+		require.NoError(t, db.Create(&models.PaymentChannel{
+			ID: "channel-refresh-failure", UserID: "owner-payment", Name: "Refresh Failure", Code: "wxpay", Type: "online", Status: models.PaymentChannelStatusActive,
+		}).Error)
+		previousRefresh := refreshPaymentChannelCert
+		refreshPaymentChannelCert = func(string) error { return errors.New("download failed") }
+		t.Cleanup(func() { refreshPaymentChannelCert = previousRefresh })
+
+		response := invokeJSONHandler(t, RefreshPaymentChannelCert, http.MethodPost, "/api/v1/payment/channels/channel-refresh-failure/certs/refresh", nil, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: "channel-refresh-failure"}))
+		require.Equal(t, http.StatusInternalServerError, response.Code)
+		require.Equal(t, "证书刷新失败", decodeJSONBody(t, response)["error"])
+		var successCount, failureCount int64
+		require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND success = ?", "payment_channel", "refresh_cert", true).Count(&successCount).Error)
+		require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND success = ?", "payment_channel", "refresh_cert", false).Count(&failureCount).Error)
+		require.Zero(t, successCount)
+		require.EqualValues(t, 1, failureCount)
+	})
+}

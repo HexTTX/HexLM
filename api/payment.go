@@ -27,9 +27,14 @@ import (
 
 	"hexlm/database/models"
 	"hexlm/internal/services"
+	"hexlm/payment/wxpay"
 
 	"github.com/gin-gonic/gin"
 )
+
+var refreshPaymentChannelCert = func(channelID string) error {
+	return wxpay.NewPlatformCertService(serviceProvider().DB()).RefreshChannelCert(channelID)
+}
 
 // ========== 支付渠道 ==========
 
@@ -963,8 +968,18 @@ func RefreshPaymentChannelCert(c *gin.Context) {
 		return
 	}
 
-	// 调用证书刷新服务
-	// 这里简化处理，实际需要实现完整的刷新逻辑
+	if err := refreshPaymentChannelCert(channel.ID); err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{
+			Module:   "payment_channel",
+			Action:   "refresh_cert",
+			TargetID: channel.ID,
+			Detail:   "刷新支付渠道证书: " + channel.Name,
+			Success:  false,
+			Error:    "证书刷新失败",
+		})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "证书刷新失败"})
+		return
+	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{
 		Module:   "payment_channel",
 		Action:   "refresh_cert",
@@ -972,6 +987,6 @@ func RefreshPaymentChannelCert(c *gin.Context) {
 		Detail:   "刷新支付渠道证书: " + channel.Name,
 	})
 	c.JSON(http.StatusOK, gin.H{
-		"message": "证书刷新已提交，请稍后查看状态",
+		"message": "证书刷新成功",
 	})
 }

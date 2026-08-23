@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: payment/wxpay/cert_service.go
  *  Description: wxpay module for service, providing PlatformCertService and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -455,7 +455,7 @@ func (s *PlatformCertService) RefreshChannelCert(channelID string) error {
 		return err
 	}
 
-	if channel.Code != "wxpay" {
+	if channel.Code != "wxpay" && channel.Code != "wechat" {
 		return fmt.Errorf("only wxpay channels support cert refresh")
 	}
 

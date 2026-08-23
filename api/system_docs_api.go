@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_docs_api.go
  *  Description: HTTP API handlers for system / API, providing endpointWorkflowLink and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -2976,7 +2976,7 @@ func BuildApiDocs() gin.H {
 				}), `{"message":"对账成功"}`),
 				endpoint("POST", "/api/v1/payment/channels/:id/test", "测试支付渠道", "校验渠道配置并尝试探测连通性", true, mergeParams(adminAuthHeader, idPathParam), `{"success":true,"channel_name":"微信支付","channel_type":"online","channel_code":"wxpay","latency_ms":320,"message":"微信支付网关连接正常","tested_at":"2026-04-21T10:12:00Z"}`),
 				endpoint("GET", "/api/v1/payment/channels/:id/certs", "获取渠道证书状态", "查看支付渠道的平台证书状态；非微信渠道直接视为有效", true, mergeParams(adminAuthHeader, idPathParam), `{"channel_id":"chan_001","channel_name":"微信支付","certs":[{"serial_no":"6F1A2B3C","effective_at":"2026-04-01 00:00:00","expire_at":"2026-07-01 00:00:00","is_expired":false,"days_until_expiry":71,"downloaded_at":"2026-04-21 10:00:00"}],"has_valid_cert":true}`),
-				endpoint("POST", "/api/v1/payment/channels/:id/certs/refresh", "刷新渠道证书", "提交微信支付平台证书刷新任务", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"证书刷新已提交，请稍后查看状态"}`),
+				endpoint("POST", "/api/v1/payment/channels/:id/certs/refresh", "刷新渠道证书", "同步刷新并持久化微信支付平台证书", true, mergeParams(adminAuthHeader, idPathParam), `{"message":"证书刷新成功"}`),
 				endpoint("GET", "/api/v1/payment/channels/:id/health", "检查渠道健康状态", "执行单个渠道的健康检查并返回结果", true, mergeParams(adminAuthHeader, idPathParam), `{"channel_id":"chan_001","channel_name":"微信支付","channel_code":"wxpay","status":"healthy","message":"连接正常","latency_ms":320,"checked_at":"2026-04-21T10:12:00Z"}`),
 				endpoint("DELETE", "/api/v1/payment/channels/:id", "删除支付渠道", "删除指定支付渠道", true, mergeParams(adminAuthHeader, idPathParam), apiDocsDeleteSuccessResponse),
 			},
