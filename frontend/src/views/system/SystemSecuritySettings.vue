@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/SystemSecuritySettings.vue
+ *  Description: Vue component SystemSecuritySettings for SystemSecuritySettings, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-04
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { Button } from '@/components/ui/button';

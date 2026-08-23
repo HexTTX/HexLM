@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/CompactDesktopRefreshButton.vue
+ *  Description: Vue component CompactDesktopRefreshButton for CompactDesktopRefreshButton, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-24
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed, useAttrs, useSlots } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'

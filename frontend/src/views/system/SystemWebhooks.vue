@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/SystemWebhooks.vue
+ *  Description: Vue component SystemWebhooks for SystemWebhooks, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import type { Component } from "vue";

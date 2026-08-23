@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/IPLocationText.vue
+ *  Description: Vue component IPLocationText for IPLocationText, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed } from 'vue';
 import { cn } from '@/lib/utils';

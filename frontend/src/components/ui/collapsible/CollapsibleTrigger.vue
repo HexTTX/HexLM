@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/collapsible/CollapsibleTrigger.vue
+ *  Description: Vue component CollapsibleTrigger for CollapsibleTrigger, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import type { CollapsibleTriggerProps } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'

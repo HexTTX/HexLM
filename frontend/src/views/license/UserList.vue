@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/license/UserList.vue
+ *  Description: Vue component UserList for UserList, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 ﻿<script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Component } from 'vue';
 import { useDebounceFn } from '@vueuse/core';

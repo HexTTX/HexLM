@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/dashboard/components/DashboardEChart.vue
+ *  Description: Vue component DashboardEChart for DashboardEChart, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { use } from 'echarts/core';
 import { LineChart, MapChart } from 'echarts/charts';

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/ShopCheckoutCard.vue
+ *  Description: Vue component ShopCheckoutCard for ShopCheckoutCard, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-16
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Minus, Plus, ShoppingCart, Tag } from 'lucide-vue-next'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/DecryptedText.vue
+ *  Description: Vue component DecryptedText for DecryptedText, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <template>
     <span class="decrypted-text">{{ displayText }}</span>
 </template>

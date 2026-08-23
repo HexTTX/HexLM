@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/FilterTabs.vue
+ *  Description: Vue component FilterTabs for FilterTabs, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-02
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed, type HTMLAttributes } from 'vue';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/WebhookGenericAdvancedDialog.vue
+ *  Description: Vue component WebhookGenericAdvancedDialog for WebhookGenericAdvancedDialog, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-04
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { toRef } from "vue";
 import {

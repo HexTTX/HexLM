@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/WebhookBarkAdvancedDialog.vue
+ *  Description: Vue component WebhookBarkAdvancedDialog for WebhookBarkAdvancedDialog, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-03
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { ref, toRef } from "vue";
 import { cn } from "@/lib/utils";

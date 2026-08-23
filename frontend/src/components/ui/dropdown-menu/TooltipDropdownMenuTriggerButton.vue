@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/dropdown-menu/TooltipDropdownMenuTriggerButton.vue
+ *  Description: Vue component TooltipDropdownMenuTriggerButton for TooltipDropdownMenuTriggerButton, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-07
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import type { CSSProperties, HTMLAttributes } from 'vue';
 import { ref } from 'vue';

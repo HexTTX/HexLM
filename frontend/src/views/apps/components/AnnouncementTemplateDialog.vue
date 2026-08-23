@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/apps/components/AnnouncementTemplateDialog.vue
+ *  Description: Vue component AnnouncementTemplateDialog for AnnouncementTemplateDialog, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';

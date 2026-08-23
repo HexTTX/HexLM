@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/dropdown-menu/DropdownMenuSubTrigger.vue
+ *  Description: Vue component DropdownMenuSubTrigger for DropdownMenuSubTrigger, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import type { DropdownMenuSubTriggerProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"

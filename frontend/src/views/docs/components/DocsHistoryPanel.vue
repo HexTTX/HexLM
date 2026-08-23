@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/docs/components/DocsHistoryPanel.vue
+ *  Description: Vue component DocsHistoryPanel for DocsHistoryPanel, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { CheckCircle, History, Trash2, XCircle } from 'lucide-vue-next';
 import { Badge } from '@/components/ui/badge';

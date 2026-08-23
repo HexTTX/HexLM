@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/dropdown-menu/DropdownMenuContent.vue
+ *  Description: Vue component DropdownMenuContent for DropdownMenuContent, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import type { DropdownMenuContentEmits, DropdownMenuContentProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"

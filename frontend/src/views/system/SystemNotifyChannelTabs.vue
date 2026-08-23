@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/SystemNotifyChannelTabs.vue
+ *  Description: Vue component SystemNotifyChannelTabs for SystemNotifyChannelTabs, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-02
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Mail, MessageSquare } from 'lucide-vue-next';

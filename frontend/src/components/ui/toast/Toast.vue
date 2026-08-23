@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/toast/Toast.vue
+ *  Description: Vue component Toast for Toast, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { useToast } from '@/composables/useToast'
 import { Info, CheckCircle, AlertTriangle, XCircle, Ban, PauseCircle, Trash2, Clock, MinusCircle } from 'lucide-vue-next'

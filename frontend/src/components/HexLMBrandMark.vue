@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/HexLMBrandMark.vue
+ *  Description: Vue component HexLMBrandMark for HexLMBrandMark, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-10
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { HEXLM_BRAND_MARK_PATHS } from '@/lib/theme-brand-mark'
 

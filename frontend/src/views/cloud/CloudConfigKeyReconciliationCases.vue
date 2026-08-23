@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/cloud/CloudConfigKeyReconciliationCases.vue
+ *  Description: Vue component CloudConfigKeyReconciliationCases for CloudConfigKeyReconciliationCases, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { Check, TriangleAlert } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'

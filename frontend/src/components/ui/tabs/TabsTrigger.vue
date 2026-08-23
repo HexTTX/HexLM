@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/tabs/TabsTrigger.vue
+ *  Description: Vue component TabsTrigger for TabsTrigger, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import type { TabsTriggerProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"

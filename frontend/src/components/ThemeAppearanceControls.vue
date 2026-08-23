@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ThemeAppearanceControls.vue
+ *  Description: Vue component ThemeAppearanceControls for ThemeAppearanceControls, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ImagePlus, Link2, Trash2 } from 'lucide-vue-next'

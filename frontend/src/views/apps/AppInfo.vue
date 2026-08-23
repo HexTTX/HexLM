@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/apps/AppInfo.vue
+ *  Description: Vue component AppInfo for AppInfo, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, reactive, computed, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';

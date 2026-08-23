@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ListLoadingState.vue
+ *  Description: Vue component ListLoadingState for ListLoadingState, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { Loader2 } from 'lucide-vue-next';
 

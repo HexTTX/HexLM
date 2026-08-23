@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/apps/components/AnnouncementHistoryPanel.vue
+ *  Description: Vue component AnnouncementHistoryPanel for AnnouncementHistoryPanel, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import ListEmptyState from '@/components/ListEmptyState.vue';
 import ListErrorState from '@/components/ListErrorState.vue';

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/audit/OperationLog.vue
+ *  Description: Vue component OperationLog for OperationLog, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <template>
   <div data-testid="operation-log-page" class="flex flex-1 min-h-0 flex-col gap-3 overflow-hidden p-3 md:gap-4 md:p-4 animate-in fade-in duration-300">
     <Teleport to="#page-header-actions" defer>

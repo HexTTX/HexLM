@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/agent/AgentLedger.vue
+ *  Description: Vue component AgentLedger for AgentLedger, with script setup and template
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 <script setup lang="ts">
 import { useTeleportTargetAvailability } from '@/composables/useTeleportTargetAvailability';
 import { nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue';
