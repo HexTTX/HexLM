@@ -1887,3 +1887,36 @@ func TestShopServiceQuoteRejectsOverlongPromotionCode(t *testing.T) {
 	_, err := service.QuoteGuestCheckoutWithCode(product, strings.Repeat("x", 65), now)
 	require.ErrorIs(t, err, ErrShopPromotionCodeInvalid)
 }
+
+func TestShopServiceCouponFullDiscountYieldsZeroAmountCheckout(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	start, end := now.Add(-time.Hour), now.Add(time.Hour)
+	product := &models.Product{ProductID: "free-product", AppID: "free-app", Name: "Free", Type: models.ProductTypeTime, TimeValue: 30, Price: 100, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(product).Error)
+	require.NoError(t, db.Create(&models.Promotion{
+		ChannelID: "free-promotion", AppID: "free-app", UserID: "admin", Name: "Free100", Code: "FULLFREE",
+		Type: models.PromotionTypeCoupon, DiscountType: "percent", DiscountValue: 100, ApplyToProducts: "all",
+		Status: models.PromotionStatusActive, StartAt: &start, EndAt: &end,
+	}).Error)
+
+	quote, err := service.QuoteGuestCheckoutWithCode(product, "fullfree", now)
+	require.NoError(t, err)
+	require.False(t, quote.CheckoutAvailable)
+	require.Equal(t, "zero_amount_checkout", quote.UnavailableCode)
+	require.EqualValues(t, 0, quote.AmountMinor)
+}
+
+func TestShopServiceQuoteRejectsUnknownCardUsageType(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	product := &models.Product{ProductID: "bad-usage-product", AppID: "bad-usage-app", Name: "Bad", Type: models.ProductTypeTime, TimeValue: 30, Price: 100, CardUsageType: "bogus", Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(product).Error)
+
+	quote, err := service.QuoteGuestCheckout(product, now)
+	require.NoError(t, err)
+	require.False(t, quote.CheckoutAvailable)
+	require.Equal(t, "invalid_product_contract", quote.UnavailableCode)
+}
