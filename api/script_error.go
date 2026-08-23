@@ -17,6 +17,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,6 +101,10 @@ func ClientReportScriptError(c *gin.Context) {
 		ExtraData:     strings.TrimSpace(req.ExtraData),
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrScriptErrorInvalidCoordinates) {
+			kit.ParamError(c)
+			return
+		}
 		kit.SystemError(c)
 		return
 	}

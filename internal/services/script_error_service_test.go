@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/script_error_service_test.go
  *  Description: Unit tests for script_error_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -106,6 +106,34 @@ func TestScriptErrorServiceCreateLogIgnoresInvalidSessionToken(t *testing.T) {
 	require.Empty(t, log.LicenseUserID)
 	require.Equal(t, "request-device", log.DeviceID)
 	require.Equal(t, "request-device-info", log.DeviceInfo)
+}
+
+func TestScriptErrorServiceCreateLogValidatesSourceCoordinates(t *testing.T) {
+	db := setupScriptErrorServiceTestDB(t)
+	service := NewScriptErrorService(db)
+
+	for _, coordinates := range []struct {
+		line, column int
+	}{
+		{line: -1, column: 1},
+		{line: 1, column: -1},
+		{line: maxScriptErrorSourceCoordinate + 1, column: 1},
+		{line: 1, column: maxScriptErrorSourceCoordinate + 1},
+	} {
+		_, err := service.CreateLog(ScriptErrorLogInput{
+			AppID: "app-1", UserID: "owner-1", Message: "invalid coordinates",
+			LineNo: coordinates.line, ColumnNo: coordinates.column,
+		})
+		require.ErrorIs(t, err, ErrScriptErrorInvalidCoordinates)
+	}
+
+	log, err := service.CreateLog(ScriptErrorLogInput{
+		AppID: "app-1", UserID: "owner-1", Message: "valid coordinates",
+		LineNo: maxScriptErrorSourceCoordinate, ColumnNo: maxScriptErrorSourceCoordinate,
+	})
+	require.NoError(t, err)
+	require.Equal(t, maxScriptErrorSourceCoordinate, log.LineNo)
+	require.Equal(t, maxScriptErrorSourceCoordinate, log.ColumnNo)
 }
 
 func TestScriptErrorServiceListLogsFiltersAndPaginates(t *testing.T) {

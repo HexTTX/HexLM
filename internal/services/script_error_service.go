@@ -1,22 +1,23 @@
 /******************************************************************************
  *  File: internal/services/script_error_service.go
  *  Description: Business service for service, providing ScriptErrorLogInput and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package services
 
 import (
+	"errors"
 	"time"
 
 	"hexlm/database/models"
@@ -26,6 +27,10 @@ import (
 
 	"gorm.io/gorm"
 )
+
+var ErrScriptErrorInvalidCoordinates = errors.New("invalid script error source coordinates")
+
+const maxScriptErrorSourceCoordinate = 1_000_000
 
 // ScriptErrorLogInput 是客户端脚本错误日志创建参数。
 type ScriptErrorLogInput struct {
@@ -93,6 +98,11 @@ func NewScriptErrorService(db ...*gorm.DB) *ScriptErrorService {
 
 // CreateLog 创建脚本错误日志，并尽量根据 session token 补齐会话、设备和终端用户信息。
 func (s *ScriptErrorService) CreateLog(input ScriptErrorLogInput) (*models.ScriptErrorLog, error) {
+	if input.LineNo < 0 || input.LineNo > maxScriptErrorSourceCoordinate ||
+		input.ColumnNo < 0 || input.ColumnNo > maxScriptErrorSourceCoordinate {
+		return nil, ErrScriptErrorInvalidCoordinates
+	}
+
 	log := models.ScriptErrorLog{
 		AppID:         input.AppID,
 		UserID:        input.UserID,
