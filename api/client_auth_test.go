@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_auth_test.go
  *  Description: Unit tests for client_auth module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -32,6 +32,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -610,6 +611,28 @@ func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T
 	var loginLog models.LoginLog
 	require.NoError(t, db.Where("app_id = ? AND login_method = ? AND status = ?", app.AppID, "trial", "success").First(&loginLog).Error)
 	require.Equal(t, "device-trial-admission", loginLog.DeviceID)
+}
+
+func TestResolveTrialLoginUserRejectsMalformedResults(t *testing.T) {
+	tests := []struct {
+		name   string
+		result *services.CreateTrialLoginSessionResult
+	}{
+		{name: "nil result"},
+		{name: "missing user", result: &services.CreateTrialLoginSessionResult{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(response)
+
+			user, ok := resolveTrialLoginUser(c, tt.result)
+			require.False(t, ok)
+			require.Nil(t, user)
+			assertBusinessError(t, response, kit.CodeSystemError, kit.GetErrorMessage(kit.CodeSystemError))
+		})
+	}
 }
 
 func TestClientRegisterUserCreationDoesNotDirectlyUseCoreDB(t *testing.T) {

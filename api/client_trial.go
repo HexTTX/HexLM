@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_trial.go
  *  Description: HTTP API handlers for client, providing ClientTrialLoginRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
 	"hexlm/internal/services"
@@ -126,7 +127,12 @@ func ClientTrialLogin(c *gin.Context) {
 		kit.SystemError(c)
 		return
 	}
-	user := result.User
+	user, ok := resolveTrialLoginUser(c, result)
+	if !ok {
+		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", "用户信息获取失败")
+		return
+	}
 
 	CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, user.UserID, user.Username, req.DeviceID, c.ClientIP(),
 		c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "success", "")
@@ -148,6 +154,15 @@ func ClientTrialLogin(c *gin.Context) {
 			"trial_user":          true,
 		},
 	})
+}
+
+// resolveTrialLoginUser rejects successful service results that cannot produce a valid session response.
+func resolveTrialLoginUser(c *gin.Context, result *services.CreateTrialLoginSessionResult) (*models.LicenseUser, bool) {
+	if result == nil || result.User == nil {
+		kit.SystemError(c)
+		return nil, false
+	}
+	return result.User, true
 }
 
 func trialLoginErrorMessage(err error) string {
