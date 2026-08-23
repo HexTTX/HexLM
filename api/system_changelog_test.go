@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_changelog_test.go
  *  Description: Unit tests for system_changelog module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-28
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -58,6 +58,15 @@ func TestSummarizeChangelogItems(t *testing.T) {
 
 	require.Equal(t, changelogStatistics{Total: 2, Feature: 3, Fix: 2, Improve: 1}, summarizeChangelogItems(items))
 	require.Equal(t, changelogStatistics{}, summarizeChangelogItems(nil))
+}
+
+func TestNormalizeChangelogPaginationMatchesResponseValues(t *testing.T) {
+	page, pageSize := normalizeChangelogPagination(0, 0)
+	require.Equal(t, 1, page)
+	require.Equal(t, 10, pageSize)
+	page, pageSize = normalizeChangelogPagination(-2, -5)
+	require.Equal(t, 1, page)
+	require.Equal(t, 10, pageSize)
 }
 
 func setupChangelogFileTestEnv(t *testing.T) {

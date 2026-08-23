@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_changelog.go
  *  Description: HTTP API handlers for system, providing changelogFileItem and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -203,12 +203,7 @@ func normalizeChangelogLatestTag(items []changelogFileItem) {
 }
 
 func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []changelogFileItem {
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 {
-		pageSize = 10
-	}
+	page, pageSize = normalizeChangelogPagination(page, pageSize)
 
 	start := (page - 1) * pageSize
 	if start >= len(items) {
@@ -221,6 +216,16 @@ func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []cha
 	}
 
 	return items[start:end]
+}
+
+func normalizeChangelogPagination(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 10
+	}
+	return page, pageSize
 }
 
 func summarizeChangelogItems(items []changelogFileItem) changelogStatistics {
@@ -252,6 +257,7 @@ func GetSystemChangelog(c *gin.Context) {
 
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
+	page, pageSize = normalizeChangelogPagination(page, pageSize)
 	pagedItems := paginateChangelogItems(items, page, pageSize)
 	stats := summarizeChangelogItems(items)
 
