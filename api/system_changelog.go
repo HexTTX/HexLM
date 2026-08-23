@@ -50,6 +50,7 @@ type changelogStatistics struct {
 var (
 	changelogFileMu           sync.Mutex
 	errChangelogVersionExists = errors.New("changelog version already exists")
+	errChangelogNotFound      = errors.New("changelog not found")
 )
 
 // GetChangelogFilePath 返回更新日志文件路径
@@ -346,10 +347,17 @@ func DeleteChangelog(c *gin.Context) {
 				deletedVersion = item.Version
 			}
 		}
+		if deletedVersion == "" {
+			return nil, errChangelogNotFound
+		}
 
 		return filtered, nil
 	})
 	if err != nil {
+		if errors.Is(err, errChangelogNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "更新日志不存在"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败: 读写更新日志文件失败"})
 		return
 	}
