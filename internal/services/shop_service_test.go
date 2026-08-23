@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1869,4 +1870,20 @@ func TestShopServiceQuoteWithEmptyCodeDelegatesToPlainQuote(t *testing.T) {
 	enabled, err := promotionEnabledForApp(nil, "")
 	require.NoError(t, err)
 	require.True(t, enabled)
+}
+
+func TestShopServiceQuoteRejectsOverlongPromotionCode(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "long-code-app", UserID: "long-code-owner", Name: "Long Code App", Status: "active", MarketEnabled: true, PromotionEnabled: true}
+	product := &models.Product{
+		ProductID: "long-code-product", AppID: app.AppID, Name: "Long Code Product",
+		Type: models.ProductTypeTime, TimeValue: 30, CardUsageType: models.CardUsageLogin, Price: 100, Status: models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(product).Error)
+
+	_, err := service.QuoteGuestCheckoutWithCode(product, strings.Repeat("x", 65), now)
+	require.ErrorIs(t, err, ErrShopPromotionCodeInvalid)
 }
