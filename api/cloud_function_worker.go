@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_function_worker.go
  *  Description: HTTP API handlers for cloud / worker, providing cloudFunctionWorkerRequest and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -69,16 +69,17 @@ func RunCloudFunctionWorker(input io.Reader, output io.Writer) int {
 		return writeCloudFunctionWorkerResponse(output, cloudFunctionWorkerResponse{Error: "云函数运行器请求无效"})
 	}
 
-	workerContext := context.Background()
+	workerContext, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
 	if request.TimeoutMilliseconds > 0 {
 		timeoutMilliseconds := request.TimeoutMilliseconds
 		maxTimeoutMilliseconds := int64(maxCloudFunctionTimeoutSeconds) * 1000
 		if timeoutMilliseconds > maxTimeoutMilliseconds {
 			timeoutMilliseconds = maxTimeoutMilliseconds
 		}
-		var cancel context.CancelFunc
-		workerContext, cancel = context.WithTimeout(workerContext, time.Duration(timeoutMilliseconds)*time.Millisecond)
-		defer cancel()
+		var cancelTimeout context.CancelFunc
+		workerContext, cancelTimeout = context.WithTimeout(workerContext, time.Duration(timeoutMilliseconds)*time.Millisecond)
+		defer cancelTimeout()
 	}
 	result, err := executeJavaScriptInProcess(workerContext, request.Code, request.Params)
 	if err != nil {
