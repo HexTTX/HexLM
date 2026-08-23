@@ -277,6 +277,10 @@ func ClientLicenseStatus(c *gin.Context) {
 
 // ========== 登出 ==========
 
+var clientLogoutWithSettlement = func(app *models.App, session *models.Session, user *models.LicenseUser, now time.Time) (*services.UsageSettlementResult, error) {
+	return serviceProvider().Session().LogoutSessionWithSettlement(app, session, user, now)
+}
+
 // ClientLogout 客户端登出
 func ClientLogout(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -287,7 +291,7 @@ func ClientLogout(c *gin.Context) {
 		return
 	}
 
-	if _, err := serviceProvider().Session().LogoutSessionWithSettlement(app, session, user, time.Now()); err != nil {
+	if _, err := clientLogoutWithSettlement(app, session, user, time.Now()); err != nil {
 		fields := append(kit.LogRequestFields(c, session.SessionID),
 			kit.LogErrorCode(kit.CodeSystemError),
 		)
@@ -300,6 +304,8 @@ func ClientLogout(c *gin.Context) {
 		if kit.Logger != nil {
 			kit.Logger.Error("client logout session update failed", fields...)
 		}
+		kit.Error(c, http.StatusServiceUnavailable, "结算失败，请稍后重试")
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{

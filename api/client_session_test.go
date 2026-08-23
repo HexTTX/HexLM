@@ -473,6 +473,26 @@ func TestClientLogoutWithoutSessionKeepsCompatibility(t *testing.T) {
 	require.Equal(t, "已登出", body["message"])
 }
 
+func TestClientLogoutSurfacesSettlementFailure(t *testing.T) {
+	_, app, user, session := setupClientSessionTestEnv(t)
+	previous := clientLogoutWithSettlement
+	clientLogoutWithSettlement = func(*models.App, *models.Session, *models.LicenseUser, time.Time) (*services.UsageSettlementResult, error) {
+		return nil, errors.New("settlement failed")
+	}
+	t.Cleanup(func() { clientLogoutWithSettlement = previous })
+
+	resp := invokeJSONHandler(t, ClientLogout, http.MethodPost, "/client/logout", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("app", &app)
+		c.Set("user", &user)
+		c.Set("session", &session)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusServiceUnavailable, resp.Code)
+	require.Equal(t, float64(http.StatusServiceUnavailable), body["code"])
+	require.Equal(t, "结算失败，请稍后重试", body["message"])
+}
+
 func TestMigratedClientSessionHandlersDoNotDirectlyUseCoreDB(t *testing.T) {
 	assertHandlerUsesService(t, "ClientHeartbeat", "ProcessHeartbeat")
 	assertHandlerUsesService(t, "ClientDeductPoints", "DeductPoints")

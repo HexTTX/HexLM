@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/observability_logging_test.go
  *  Description: Unit tests for observability_logging module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-31
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -69,7 +69,7 @@ func TestClientLogoutLogsCorrelationFieldsWhenSessionUpdateFails(t *testing.T) {
 		c.Set("session", &session)
 	})
 
-	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, http.StatusServiceUnavailable, resp.Code)
 	entry := requireObservedAPILog(t, logs, "client logout session update failed")
 	require.Equal(t, "req-client-logout", observedAPILogString(entry, "request_id"))
 	require.Equal(t, session.SessionID, observedAPILogString(entry, "operation_id"))
