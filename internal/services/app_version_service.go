@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/app_version_service.go
  *  Description: Business service for application / version / service, providing AppVersionListParams and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -18,6 +18,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"hexlm/database/models"
@@ -127,8 +128,23 @@ func (s *AppVersionService) CreateVersion(version *models.AppVersion) error {
 		if existing > 0 {
 			return ErrAppVersionAlreadyExists
 		}
-		return tx.Create(version).Error
+		if err := tx.Create(version).Error; err != nil {
+			if isAppVersionDuplicateError(err) {
+				return ErrAppVersionAlreadyExists
+			}
+			return err
+		}
+		return nil
 	})
+}
+
+func isAppVersionDuplicateError(err error) bool {
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	return (strings.Contains(message, "unique constraint") || strings.Contains(message, "duplicate key")) &&
+		(strings.Contains(message, "app_versions") || strings.Contains(message, "idx_app_versions_app_version"))
 }
 
 // UpdateVersion 更新版本记录。

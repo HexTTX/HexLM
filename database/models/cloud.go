@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/cloud.go
  *  Description: Data models for cloud, providing CloudConfig and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -301,16 +301,16 @@ type AppVersion struct {
 	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 
 	// 归属应用
-	AppID string `gorm:"index;not null;type:varchar(36)" json:"app_id"`
+	AppID string `gorm:"index;uniqueIndex:idx_app_versions_app_version;not null;type:varchar(36)" json:"app_id"`
 
 	// 版本信息
-	Version     string `gorm:"size:50;not null" json:"version"` // 版本号 如 1.2.3
-	VersionCode int    `gorm:"not null" json:"version_code"`    // 版本代码 如 123
-	Title       string `gorm:"size:200" json:"title"`           // 更新标题
-	Description string `gorm:"type:text" json:"description"`    // 更新说明
-	DownloadURL string `gorm:"size:500" json:"download_url"`    // 下载地址
-	FileSize    int64  `gorm:"default:0" json:"file_size"`      // 文件大小
-	FileHash    string `gorm:"size:64" json:"file_hash"`        // 文件哈希
+	Version     string `gorm:"size:50;uniqueIndex:idx_app_versions_app_version;not null" json:"version"` // 版本号 如 1.2.3
+	VersionCode int    `gorm:"not null" json:"version_code"`                                             // 版本代码 如 123
+	Title       string `gorm:"size:200" json:"title"`                                                    // 更新标题
+	Description string `gorm:"type:text" json:"description"`                                             // 更新说明
+	DownloadURL string `gorm:"size:500" json:"download_url"`                                             // 下载地址
+	FileSize    int64  `gorm:"default:0" json:"file_size"`                                               // 文件大小
+	FileHash    string `gorm:"size:64" json:"file_hash"`                                                 // 文件哈希
 
 	// 版本密钥（双重用途）
 	// 1. 客户端版本身份标识（验证客户端版本）

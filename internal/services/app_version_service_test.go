@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/app_version_service_test.go
  *  Description: Unit tests for app_version_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -129,6 +129,27 @@ func TestAppVersionServiceCreateUpdateDelete(t *testing.T) {
 
 	_, err = service.GetVersionForUser("version-create", "admin-create")
 	require.Error(t, err)
+}
+
+func TestAppVersionServiceCreateRejectsDuplicateVersions(t *testing.T) {
+	db := setupAppVersionServiceTestDB(t)
+	service := NewAppVersionService(db)
+
+	first := &models.AppVersion{
+		ID: "version-duplicate-first", AppID: "app-duplicate", UserID: "admin-duplicate",
+		Version: "1.0.0", VersionKey: "key-duplicate-first", Status: models.AppVersionStatusActive,
+	}
+	second := &models.AppVersion{
+		ID: "version-duplicate-second", AppID: "app-duplicate", UserID: "admin-duplicate",
+		Version: "1.0.0", VersionKey: "key-duplicate-second", Status: models.AppVersionStatusActive,
+	}
+
+	require.NoError(t, service.CreateVersion(first))
+	require.ErrorIs(t, service.CreateVersion(second), ErrAppVersionAlreadyExists)
+
+	var count int64
+	require.NoError(t, db.Model(&models.AppVersion{}).Where("app_id = ? AND version = ?", "app-duplicate", "1.0.0").Count(&count).Error)
+	require.Equal(t, int64(1), count)
 }
 
 func TestAppVersionServiceSortValidationAndUpdate(t *testing.T) {

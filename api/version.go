@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/version.go
  *  Description: HTTP API handlers for version, providing VersionListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -111,6 +111,10 @@ func isSafeVersionUploadVersion(version string) bool {
 func isAllowedVersionUploadPlatform(platform string) bool {
 	_, allowed := allowedVersionUploadPlatforms[platform]
 	return allowed
+}
+
+func isAllowedVersionStatus(status string) bool {
+	return status == models.AppVersionStatusActive || status == models.AppVersionStatusInactive
 }
 
 func isPathWithinDirectory(directory, path string) bool {
@@ -249,6 +253,10 @@ func CreateVersion(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号不能为空"})
 		return
 	}
+	if !isSafeVersionUploadVersion(req.Version) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "版本号格式无效"})
+		return
+	}
 
 	// 检查版本号是否已存在
 	versionService := serviceProvider().AppVersion()
@@ -273,6 +281,10 @@ func CreateVersion(c *gin.Context) {
 	platform := req.Platform
 	if platform == "" {
 		platform = "all"
+	}
+	if !isAllowedVersionUploadPlatform(platform) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+		return
 	}
 
 	// 生成版本密钥
@@ -305,6 +317,10 @@ func CreateVersion(c *gin.Context) {
 	}
 
 	if err := versionService.CreateVersion(&version); err != nil {
+		if errors.Is(err, services.ErrAppVersionAlreadyExists) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+			return
+		}
 		kit.Logger.Error("创建版本失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建失败"})
 		return
@@ -618,6 +634,10 @@ func UpdateVersion(c *gin.Context) {
 		updates["description"] = *req.Description
 	}
 	if req.Platform != nil {
+		if !isAllowedVersionUploadPlatform(*req.Platform) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+			return
+		}
 		updates["platform"] = *req.Platform
 	}
 	if req.ForceUpdate != nil {
@@ -636,6 +656,10 @@ func UpdateVersion(c *gin.Context) {
 		updates["file_hash"] = *req.FileHash
 	}
 	if req.Status != nil {
+		if !isAllowedVersionStatus(*req.Status) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "状态参数无效"})
+			return
+		}
 		updates["status"] = *req.Status
 	}
 	if req.VersionKey != nil {
@@ -723,23 +747,23 @@ func DeleteVersion(c *gin.Context) {
 		return
 	}
 
-	// 如果是本地文件，删除文件
-	if strings.HasPrefix(version.DownloadURL, "/api/admin/versions/download/") {
-		parts := strings.Split(version.DownloadURL, "/")
-		if len(parts) >= 6 {
-			filename := parts[5]
-			filePath := filepath.Join(getVersionUploadDir(), version.AppID, filename)
-			if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
-				kit.Logger.Warn("删除版本后的文件清理失败", zap.Error(removeErr))
-			}
-		}
-	}
-
 	// 软删除
 	if err := versionService.DeleteVersion(version); err != nil {
 		kit.Logger.Error("删除版本失败", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
+	}
+
+	// 数据库删除成功后再清理本地文件，避免数据库失败时留下不可下载的活动版本。
+	if strings.HasPrefix(version.DownloadURL, "/api/admin/versions/download/") {
+		relativePath := strings.TrimPrefix(version.DownloadURL, "/api/admin/versions/download/")
+		parts := strings.Split(relativePath, "/")
+		if len(parts) == 2 && parts[0] == version.AppID {
+			filePath := filepath.Join(getVersionUploadDir(), version.AppID, parts[1])
+			if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
+				kit.Logger.Warn("删除版本后的文件清理失败", zap.Error(removeErr))
+			}
+		}
 	}
 
 	if version.VersionKey != "" {

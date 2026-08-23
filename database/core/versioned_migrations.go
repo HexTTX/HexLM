@@ -396,6 +396,13 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.HasPrefix(normalized, "alter table verification_codes add column delivery_error"):
 			return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error")
 		}
+	case 39:
+		if strings.Contains(normalized, "delete from app_versions") {
+			return !db.Migrator().HasTable(&models.AppVersion{})
+		}
+		if strings.Contains(normalized, "create unique index idx_app_versions_app_version") {
+			return !db.Migrator().HasTable(&models.AppVersion{}) || db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version")
+		}
 	case 36:
 		if strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") {
 			return !db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at")

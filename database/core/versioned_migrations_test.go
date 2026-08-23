@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 38
+const expectedMigrationCount = 39
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -1809,6 +1809,31 @@ func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *tes
 	err = db.Create(&models.CloudStorage{ID: "storage-later-duplicate", UserID: "owner-1", AppID: "app-1", Name: "later.txt", Path: "apps/app-1/report.txt", Category: "document"}).Error
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "UNIQUE")
+}
+
+func TestAppVersionUniqueIndexMigrationDeduplicatesAndConstrainsVersions(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.AppVersion{}))
+	require.NoError(t, db.Migrator().DropIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
+
+	now := time.Now()
+	require.NoError(t, db.Create([]models.AppVersion{
+		{ID: "version-legacy-old", AppID: "app-version", UserID: "admin-version", Version: "1.0.0", VersionKey: "version-key-old", CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)},
+		{ID: "version-legacy-new", AppID: "app-version", UserID: "admin-version", Version: "1.0.0", VersionKey: "version-key-new", CreatedAt: now, UpdatedAt: now},
+	}).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migrations[38]}, "sqlite"))
+
+	var versions []models.AppVersion
+	require.NoError(t, db.Where("app_id = ? AND version = ?", "app-version", "1.0.0").Find(&versions).Error)
+	require.Len(t, versions, 1)
+	require.Equal(t, "version-legacy-new", versions[0].ID)
+	require.True(t, db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
+
+	err = db.Create(&models.AppVersion{ID: "version-duplicate", AppID: "app-version", UserID: "admin-version", Version: "1.0.0", VersionKey: "version-key-duplicate"}).Error
+	require.Error(t, err)
 }
 
 func TestCloudStorageUniqueIndexMigrationResourcesDeduplicateSoftDeletedRows(t *testing.T) {
