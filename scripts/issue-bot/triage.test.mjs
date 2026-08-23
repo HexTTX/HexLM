@@ -2,6 +2,9 @@ import assert from "node:assert";
 import test from "node:test";
 import { triageIssue } from "./triage.mjs";
 
+// Offline tests use a mock fetch; satisfy the base-url requirement locally.
+process.env.OPENAI_BASE_URL = "https://cpa.example.test/v1/";
+
 // Mocking global fetch for offline unit tests
 const originalFetch = global.fetch;
 
@@ -197,7 +200,7 @@ test("returns fallback results for triage API failures", async () => {
 	console.error = () => {};
 	try {
 		const issue = { title: "Checkout error", body: "Request failed", user: "tester", repo: "HexTTX/HexLM", platform: "forgejo" };
-		const baseDependencies = { apiKey: "test-key", getRecentCommits: () => "abc123 fix: checkout" };
+		const baseDependencies = { apiKey: "test-key", baseUrl: "https://cpa.example.test/v1/", getRecentCommits: () => "abc123 fix: checkout" };
 		const cases = [
 			{
 				name: "non-success response",

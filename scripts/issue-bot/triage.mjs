@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const DEFAULT_BASE_URL = "https://cpa.3l.hk:360/v1";
 const DEFAULT_MODEL = "gemini-3.5-flash-extra-low"; // or gpt-4o-mini
 
 function resolveGitExecutable() {
@@ -66,7 +65,7 @@ export async function triageIssue(
 	dependencies = {},
 ) {
 	const apiKey = dependencies.apiKey ?? process.env.CPA_API_KEY ?? process.env.OPENAI_API_KEY;
-	const baseUrl = dependencies.baseUrl ?? process.env.CPA_BASE_URL ?? process.env.OPENAI_BASE_URL ?? DEFAULT_BASE_URL;
+	const baseUrl = dependencies.baseUrl ?? process.env.CPA_BASE_URL ?? process.env.OPENAI_BASE_URL;
 	const model = dependencies.model ?? process.env.CPA_MODEL ?? process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
 	const fetchFn = dependencies.fetch ?? fetch;
 	const recentCommits = dependencies.getRecentCommits ?? getRecentCommits;
@@ -74,6 +73,12 @@ export async function triageIssue(
 	if (!apiKey) {
 		throw new Error(
 			"Missing API Key. Please set CPA_API_KEY or OPENAI_API_KEY environment variable.",
+		);
+	}
+
+	if (!baseUrl) {
+		throw new Error(
+			"Missing CPA base URL. Please set CPA_BASE_URL or OPENAI_BASE_URL environment variable.",
 		);
 	}
 

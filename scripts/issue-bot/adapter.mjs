@@ -8,7 +8,7 @@
  * @param {string} params.repo - Repo path (e.g. HexTTX/HexLM)
  * @param {number} params.issueNumber - Issue number
  * @param {string} params.token - Auth token
- * @param {string} [params.forgejoUrl] - Forgejo base URL (e.g. https://forgejo.3l.hk:360)
+ * @param {string} [params.forgejoUrl] - Forgejo base URL (e.g. https://forgejo.example.com, or FORGEJO_URL env)
  * @returns {Object} Helper methods to comment, label, and close
  */
 export function createGitClient({

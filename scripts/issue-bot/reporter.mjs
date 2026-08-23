@@ -97,11 +97,17 @@ export async function sendImNotification({
 export async function generateDigestReport(
 	issues,
 	cpaApiKey,
-	cpaBaseUrl = "https://cpa.3l.hk:360/v1",
+	cpaBaseUrl = process.env.CPA_BASE_URL ?? "",
 	cpaModel = "gemini-3.5-flash-extra-low",
 ) {
 	if (!issues || issues.length === 0) {
 		return "### 📋 HexLM Daily Issue Digest\n\nNo new issues reported in this period. Great job! 🚀";
+	}
+
+	if (!cpaBaseUrl) {
+		throw new Error(
+			"Missing CPA base URL. Please set CPA_BASE_URL environment variable or pass cpaBaseUrl.",
+		);
 	}
 
 	const issuesListText = issues

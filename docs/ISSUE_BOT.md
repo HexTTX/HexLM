@@ -34,9 +34,9 @@
 | :--- | :--- | :--- | :--- |
 | `CPA_API_KEY` | 是 | - | 大模型 API 密钥（可填写 OpenAI Key 或 CPA 代理 Key） |
 | `GIT_TOKEN` | 是 | - | 具备 Issue 写入/修改权限的 GitHub Token 或 Forgejo Token |
-| `FORGEJO_URL` | 是 (仅自建端) | - | 自建 Forgejo 的访问基址（例如 `https://forgejo.3l.hk:360`） |
+| `FORGEJO_URL` | 是 (仅自建端) | - | 自建 Forgejo 的访问基址（例如 `https://forgejo.example.com`） |
 | `BOT_PORT` | 否 | `3000` | Bot Webserver 监听的端口 |
-| `CPA_BASE_URL` | 否 | `https://cpa.3l.hk:360/v1` | 大模型 API 接口基址 |
+| `CPA_BASE_URL` | 是 | - | 大模型 API 接口基址（无默认值；缺失时请求直接报错。兼容 `OPENAI_BASE_URL` 兜底） |
 | `CPA_MODEL` | 否 | `gemini-3.5-flash-extra-low` | 大模型 ID |
 | `IM_WEBHOOK_URL` | 否 | - | 即时通讯软件机器人的 Webhook 地址（配置后才能触发紧急告警与发版广播） |
 | `IM_TYPE` | 否 | `raw` | IM 机器人类型：`wecom`（企业微信）、`feishu`（飞书）、`dingtalk`（钉钉）或 `raw` |

@@ -146,13 +146,13 @@ function runGitClientTests() {
 		repo: "HexTTX/HexLM",
 		issueNumber: 7,
 		token: "fj-secret-token",
-		forgejoUrl: "https://forgejo.3l.hk:360",
+		forgejoUrl: "https://forgejo.example.com",
 	});
 
 	forgejoClient.postComment("Hello Forgejo!");
 	assert.strictEqual(
 		lastRequestUrl,
-		"https://forgejo.3l.hk:360/api/v1/repos/HexTTX/HexLM/issues/7/comments",
+		"https://forgejo.example.com/api/v1/repos/HexTTX/HexLM/issues/7/comments",
 	);
 	assert.deepStrictEqual(lastRequestBody, { body: "Hello Forgejo!" });
 	assert.strictEqual(

@@ -2,6 +2,9 @@ import assert from "node:assert";
 import test from "node:test";
 import { sendImNotification, generateDigestReport } from "./reporter.mjs";
 
+// Digest tests call generateDigestReport without an explicit base URL; set a test value.
+process.env.CPA_BASE_URL = "https://cpa.example.test/v1/";
+
 const originalFetch = global.fetch;
 
 async function testImNotification() {
