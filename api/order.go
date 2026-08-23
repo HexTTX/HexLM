@@ -394,7 +394,10 @@ func CreateOrder(c *gin.Context) {
 	c.JSON(http.StatusOK, order)
 }
 
-const maxManualOrderQuantity = 1000
+const (
+	maxManualOrderQuantity    = 1000
+	maxManualOrderAmountMinor = int64(9_999_999_999) // decimal(10,2)
+)
 
 func validateManualOrderAmounts(req *CreateOrderRequest, product *models.Product) (float64, float64, float64, int64, error) {
 	quantity := 1.0
@@ -430,10 +433,13 @@ func validateManualOrderAmounts(req *CreateOrderRequest, product *models.Product
 	}
 
 	_, unitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
-	if err != nil || unitMinor > math.MaxInt64/int64(quantity) {
+	if err != nil || unitMinor > maxManualOrderAmountMinor || unitMinor > math.MaxInt64/int64(quantity) {
 		return 0, 0, 0, 0, errors.New("订单金额超出允许范围")
 	}
 	totalMinor := unitMinor * int64(quantity)
+	if totalMinor > maxManualOrderAmountMinor {
+		return 0, 0, 0, 0, errors.New("订单金额超出允许范围")
+	}
 	if req.TotalAmount != nil {
 		_, clientTotalMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: *req.TotalAmount, Currency: "CNY"})
 		if err != nil {

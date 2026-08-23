@@ -18,6 +18,7 @@ package api
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -389,6 +390,12 @@ func TestCreateOrderRejectsUnsafeOrForgedAmounts(t *testing.T) {
 				return map[string]any{"app_id": env.appA.AppID, "product_id": env.productA.ProductID, "total_amount": 0}
 			},
 		},
+		{
+			name: "amount outside portable storage range",
+			request: func(env *ful005OrderAppScopeTestEnv) map[string]any {
+				return map[string]any{"app_id": env.appA.AppID, "product_name": "Manual Product", "product_type": models.ProductTypeTime, "unit_price": 100000000}
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -421,6 +428,22 @@ func TestCreateOrderPersistsCanonicalServerCalculatedAmount(t *testing.T) {
 	assert.Equal(t, 20.0, order.TotalAmount)
 	assert.Equal(t, int64(2000), order.TotalAmountMinor)
 	assert.Equal(t, "CNY", order.Currency)
+}
+
+func TestValidateManualOrderAmountsRejectsNonFiniteInputs(t *testing.T) {
+	for _, req := range []CreateOrderRequest{
+		{Quantity: float64Pointer(math.NaN())},
+		{Quantity: float64Pointer(math.Inf(1))},
+		{UnitPrice: float64Pointer(math.Inf(1))},
+		{TotalAmount: float64Pointer(math.NaN())},
+	} {
+		_, _, _, _, err := validateManualOrderAmounts(&req, nil)
+		require.Error(t, err)
+	}
+}
+
+func float64Pointer(value float64) *float64 {
+	return &value
 }
 
 func TestFUL005CreateOrderNormalizesPermanentEntitlements(t *testing.T) {
