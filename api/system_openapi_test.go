@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_openapi_test.go
  *  Description: Unit tests for system_openapi module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -74,20 +74,21 @@ func TestBuildOpenAPIDocumentMapsRequestAndResponseSchemas(t *testing.T) {
 	requestBody := requireGinH(t, loginPost["requestBody"])
 	require.Equal(t, true, requestBody["required"])
 	requestContent := requireGinH(t, requestBody["content"])
-	requestJSON := requireGinH(t, requestContent["application/json"])
-	requestSchema := requireGinH(t, requestJSON["schema"])
-	requestProperties := requireGinH(t, requestSchema["properties"])
-	require.Contains(t, requestProperties, "authCode")
+	requestBinary := requireGinH(t, requestContent["application/octet-stream"])
+	requestSchema := requireGinH(t, requestBinary["schema"])
+	require.Equal(t, "string", requestSchema["type"])
+	require.Equal(t, "byte", requestSchema["format"])
+	require.Equal(t, "encrypted", loginPost["x-hexlm-request-payload-mode"])
 
 	responses := requireGinH(t, loginPost["responses"])
 	okResponse := requireGinH(t, responses["200"])
 	responseContent := requireGinH(t, okResponse["content"])
-	responseJSON := requireGinH(t, responseContent["application/json"])
-	responseSchema := requireGinH(t, responseJSON["schema"])
-	responseProperties := requireGinH(t, responseSchema["properties"])
-	require.Contains(t, responseProperties, "code")
-	require.Contains(t, responseProperties, "data")
-	require.Contains(t, responseJSON, "example")
+	responseBinary := requireGinH(t, responseContent["application/octet-stream"])
+	responseSchema := requireGinH(t, responseBinary["schema"])
+	require.Equal(t, "string", responseSchema["type"])
+	require.Equal(t, "byte", responseSchema["format"])
+	require.Equal(t, "encrypted", loginPost["x-hexlm-response-payload-mode"])
+	require.Contains(t, requireGinH(t, okResponse["headers"]), "X-Encrypted")
 }
 
 func TestGetOpenAPIYAMLReturnsYAMLDocument(t *testing.T) {
