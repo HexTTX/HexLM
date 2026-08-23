@@ -266,3 +266,46 @@ func TestClientQueryCardRefreshesMutableState(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.Code)
 	require.Equal(t, float64(kit.CodeCardExpired), decodeJSONBody(t, resp)["code"])
 }
+
+func TestClientQueryRateLimitAuditDoesNotUseIPAsClientVersion(t *testing.T) {
+	db, app, user, card := setupClientQueryTestEnv(t)
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
+	kit.SetGlobalRateLimiter(kit.NewRateLimitManager(kit.RateLimitConfig{
+		Enabled:   true,
+		Algorithm: "token_bucket",
+		Capacity:  1,
+		Rate:      0.001,
+	}))
+
+	request := func(handler gin.HandlerFunc, path string, body any, ip string) {
+		for i := 0; i < 20; i++ {
+			resp := invokeJSONHandler(t, handler, http.MethodPost, path, body, func(c *gin.Context, req *http.Request) {
+				req.RemoteAddr = ip + ":12345"
+				req.Header.Set("User-Agent", "query-rate-limit-test")
+				c.Set("app", &app)
+			})
+			require.NotEqual(t, http.StatusTooManyRequests, resp.Code)
+		}
+		resp := invokeJSONHandler(t, handler, http.MethodPost, path, body, func(c *gin.Context, req *http.Request) {
+			req.RemoteAddr = ip + ":12345"
+			req.Header.Set("User-Agent", "query-rate-limit-test")
+			c.Set("app", &app)
+		})
+		require.Equal(t, http.StatusOK, resp.Code)
+		require.Equal(t, float64(kit.CodeRateLimited), decodeJSONBody(t, resp)["code"])
+	}
+
+	// Exhaust the shared custom limiter once, then verify each endpoint's audit row.
+	request(ClientQueryAccount, "/client/query/account", map[string]any{"username": user.Username}, "127.0.0.91")
+	var accountLog models.AuthQueryLog
+	require.NoError(t, db.Where("app_id = ? AND query_type = ? AND status = ? AND error_msg = ?", app.AppID, "account", "failed", "请求过于频繁，请稍后再试").First(&accountLog).Error)
+	require.Equal(t, "127.0.0.91", accountLog.IP)
+	require.Empty(t, accountLog.ClientVersion)
+
+	request(ClientQueryCard, "/client/query/card", map[string]any{"card_code": card.Code}, "127.0.0.92")
+	var cardLog models.AuthQueryLog
+	require.NoError(t, db.Where("app_id = ? AND query_type = ? AND status = ? AND error_msg = ?", app.AppID, "card", "failed", "请求过于频繁，请稍后再试").First(&cardLog).Error)
+	require.Equal(t, "127.0.0.92", cardLog.IP)
+	require.Empty(t, cardLog.ClientVersion)
+}

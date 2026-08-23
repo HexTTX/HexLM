@@ -187,7 +187,7 @@ func ClientQueryAccount(c *gin.Context) {
 	if !allowed {
 		// 记录查询日志
 		CreateAuthQueryLog(app.AppID, "account", "", "", c.ClientIP(),
-			c.GetHeader("User-Agent"), "", c.ClientIP(), "failed", errMsg, "", "", 0, 0)
+			c.GetHeader("User-Agent"), "", "", "failed", errMsg, "", "", 0, 0)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
@@ -390,7 +390,7 @@ func ClientQueryCard(c *gin.Context) {
 	if !allowed {
 		// 记录查询日志
 		CreateAuthQueryLog(app.AppID, "card", "", "", c.ClientIP(),
-			c.GetHeader("User-Agent"), "", c.ClientIP(), "failed", errMsg, "", "", 0, 0)
+			c.GetHeader("User-Agent"), "", "", "failed", errMsg, "", "", 0, 0)
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
