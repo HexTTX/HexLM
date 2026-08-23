@@ -54,3 +54,33 @@ func TestClientCheckVersionDoesNotForceCodeOnlyClientAgainstStringMinimum(t *tes
 	require.Contains(t, response.Body.String(), `"has_update":true`)
 	require.Contains(t, response.Body.String(), `"force_update":false`)
 }
+
+func TestValidateForcedTrialClientVersionRequiresVersionWhenForced(t *testing.T) {
+	tests := []struct {
+		name        string
+		app         *models.App
+		client      string
+		wantMessage string
+	}{
+		{name: "missing version", app: &models.App{ForceUpdate: true, MinVersion: "2.0.0"}, wantMessage: "客户端版本不能为空"},
+		{name: "below minimum", app: &models.App{ForceUpdate: true, MinVersion: "2.0.0"}, client: "1.9.0", wantMessage: "客户端版本过低"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateForcedTrialClientVersion(tt.app, tt.client)
+			require.EqualError(t, err, tt.wantMessage+func() string {
+				if tt.name == "below minimum" {
+					return "，最低要求：2.0.0"
+				}
+				return ""
+			}())
+		})
+	}
+}
+
+func TestValidateForcedTrialClientVersionAllowsConfiguredValidCases(t *testing.T) {
+	require.NoError(t, validateForcedTrialClientVersion(&models.App{ForceUpdate: true, MinVersion: "2.0.0"}, "2.0.0"))
+	require.NoError(t, validateForcedTrialClientVersion(&models.App{ForceUpdate: false, MinVersion: "2.0.0"}, ""))
+	require.NoError(t, validateForcedTrialClientVersion(&models.App{ForceUpdate: true}, ""))
+}

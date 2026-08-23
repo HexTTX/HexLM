@@ -64,13 +64,11 @@ func ClientTrialLogin(c *gin.Context) {
 		return
 	}
 
-	if app.ForceUpdate && req.ClientVersion != "" {
-		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
-				c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", err.Error())
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
+	if err := validateForcedTrialClientVersion(app, req.ClientVersion); err != nil {
+		CreateLoginLogWithSQLiteWriteAdmissionHeld(app.AppID, "", "", req.DeviceID, c.ClientIP(),
+			c.GetHeader("User-Agent"), req.DeviceInfo, c.ClientIP(), req.ClientVersion, "trial", "failed", err.Error())
+		kit.BusinessError(c, kit.CodeParamError, err.Error())
+		return
 	}
 
 	if req.DeviceID != "" {
@@ -154,6 +152,19 @@ func ClientTrialLogin(c *gin.Context) {
 			"trial_user":          true,
 		},
 	})
+}
+
+func validateForcedTrialClientVersion(app *models.App, clientVersion string) error {
+	if app == nil {
+		return errors.New("应用配置不能为空")
+	}
+	if !app.ForceUpdate || strings.TrimSpace(app.MinVersion) == "" {
+		return nil
+	}
+	if strings.TrimSpace(clientVersion) == "" {
+		return errors.New("客户端版本不能为空")
+	}
+	return ValidateClientVersion(app, clientVersion)
 }
 
 // resolveTrialLoginUser rejects successful service results that cannot produce a valid session response.
