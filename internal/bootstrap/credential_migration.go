@@ -20,6 +20,12 @@ const credentialMigrationPageSize = 100
 
 // migrateSensitiveCredentialStorage removes replayable values from historical
 // one-time credential and card-audit records after the versioned schema change.
+type credentialMigrationStep struct {
+	model   any
+	columns []string
+	run     func(now time.Time) error
+}
+
 func migrateSensitiveCredentialStorage(now time.Time) error {
 	if core.DB == nil {
 		return errors.New("database is required for credential migration")
@@ -28,36 +34,25 @@ func migrateSensitiveCredentialStorage(now time.Time) error {
 		now = time.Now()
 	}
 
-	if hasCredentialMigrationColumns(&models.VerificationCode{}, "code", "code_salt", "code_version") {
-		if err := migrateLegacyVerificationCodes(now); err != nil {
-			return err
-		}
+	steps := []credentialMigrationStep{
+		{model: &models.VerificationCode{}, columns: []string{"code", "code_salt", "code_version"}, run: migrateLegacyVerificationCodes},
+		{model: &models.LicenseUser{}, columns: []string{"pending_verify_code", "pending_verify_expires"}, run: migrateLegacyPendingCredentials},
+		{model: &models.AuthQueryLog{}, columns: []string{"query_type", "target"}, run: func(time.Time) error { return migrateLegacyAuthQueryLogs() }},
+		{model: &models.RechargeLog{}, columns: []string{"card_code"}, run: func(time.Time) error { return migrateLegacyRechargeLogs() }},
+		{model: &models.TransferLog{}, columns: []string{"transfer_type", "source", "target", "card_code"}, run: func(time.Time) error { return migrateLegacyTransferLogs() }},
+		{model: &models.SystemConfig{}, columns: []string{"id", "key", "value", "category", "encrypted"}, run: func(time.Time) error {
+			if err := systemCredentialMigrationKeyReady(); err != nil {
+				return err
+			}
+			return migrateLegacySystemConfigCredentials()
+		}},
 	}
-	if hasCredentialMigrationColumns(&models.LicenseUser{}, "pending_verify_code", "pending_verify_expires") {
-		if err := migrateLegacyPendingCredentials(now); err != nil {
-			return err
+
+	for _, step := range steps {
+		if !hasCredentialMigrationColumns(step.model, step.columns...) {
+			continue
 		}
-	}
-	if hasCredentialMigrationColumns(&models.AuthQueryLog{}, "query_type", "target") {
-		if err := migrateLegacyAuthQueryLogs(); err != nil {
-			return err
-		}
-	}
-	if hasCredentialMigrationColumns(&models.RechargeLog{}, "card_code") {
-		if err := migrateLegacyRechargeLogs(); err != nil {
-			return err
-		}
-	}
-	if hasCredentialMigrationColumns(&models.TransferLog{}, "transfer_type", "source", "target", "card_code") {
-		if err := migrateLegacyTransferLogs(); err != nil {
-			return err
-		}
-	}
-	if hasCredentialMigrationColumns(&models.SystemConfig{}, "id", "key", "value", "category", "encrypted") {
-		if err := systemCredentialMigrationKeyReady(); err != nil {
-			return err
-		}
-		if err := migrateLegacySystemConfigCredentials(); err != nil {
+		if err := step.run(now); err != nil {
 			return err
 		}
 	}
@@ -154,7 +149,6 @@ func migrateLegacyVerificationCodes(now time.Time) error {
 			lastID = record.ID
 		}
 	}
-	return nil
 }
 
 // migrateLegacyVerificationCodeRecord 将单条明文验证码转换为凭证校验器存储。
@@ -198,32 +192,42 @@ func migrateLegacyPendingCredentials(now time.Time) error {
 				continue
 			}
 
-			updates := map[string]any{"pending_verify_code": "", "pending_verify_expires": nil}
-			kind, credential, ok := strings.Cut(user.PendingVerifyCode, ":")
-			if ok && (kind == "MANUAL" || kind == "RESET") && credential != "" && !strings.Contains(credential, ":") && user.PendingVerifyExpires != nil && user.PendingVerifyExpires.After(now) {
-				encoded, err := kit.EncodeCredentialVerifier(kind, credential)
-				if err == nil {
-					updates["pending_verify_code"] = encoded
-					updates["pending_verify_expires"] = user.PendingVerifyExpires
-				} else {
-					return fmt.Errorf("encode pending credential %s: %w", user.UserID, err)
-				}
-			}
-			err := core.DB.Transaction(func(tx *gorm.DB) error {
-				var current models.LicenseUser
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Unscoped().Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
-					return err
-				}
-				if current.PendingVerifyCode != user.PendingVerifyCode || !sameTime(current.PendingVerifyExpires, user.PendingVerifyExpires) {
-					return nil
-				}
-				return tx.Unscoped().Model(&models.LicenseUser{}).Where("user_id = ? AND pending_verify_code = ?", user.UserID, user.PendingVerifyCode).Updates(updates).Error
-			})
-			if err != nil {
-				return fmt.Errorf("update migrated pending credential %s: %w", user.UserID, err)
+			updates := pendingCredentialUpdates(user, now)
+			if err := updateMigratedPendingCredential(user, updates); err != nil {
+				return err
 			}
 			lastUserID = user.UserID
 		}
+	}
+}
+
+// pendingCredentialUpdates 将未过期的明文待验证码编码为凭证校验器形式，否则清空。
+func pendingCredentialUpdates(user models.LicenseUser, now time.Time) map[string]any {
+	updates := map[string]any{"pending_verify_code": "", "pending_verify_expires": nil}
+	kind, credential, ok := strings.Cut(user.PendingVerifyCode, ":")
+	if ok && (kind == "MANUAL" || kind == "RESET") && credential != "" && !strings.Contains(credential, ":") && user.PendingVerifyExpires != nil && user.PendingVerifyExpires.After(now) {
+		if encoded, err := kit.EncodeCredentialVerifier(kind, credential); err == nil {
+			updates["pending_verify_code"] = encoded
+			updates["pending_verify_expires"] = user.PendingVerifyExpires
+		}
+	}
+	return updates
+}
+
+// updateMigratedPendingCredential 行锁校验后写入迁移结果，避免覆盖并发修改。
+func updateMigratedPendingCredential(user models.LicenseUser, updates map[string]any) error {
+	err := core.DB.Transaction(func(tx *gorm.DB) error {
+		var current models.LicenseUser
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Unscoped().Where("user_id = ?", user.UserID).First(&current).Error; err != nil {
+			return err
+		}
+		if current.PendingVerifyCode != user.PendingVerifyCode || !sameTime(current.PendingVerifyExpires, user.PendingVerifyExpires) {
+			return nil
+		}
+		return tx.Unscoped().Model(&models.LicenseUser{}).Where("user_id = ? AND pending_verify_code = ?", user.UserID, user.PendingVerifyCode).Updates(updates).Error
+	})
+	if err != nil {
+		return fmt.Errorf("update migrated pending credential %s: %w", user.UserID, err)
 	}
 	return nil
 }
@@ -253,7 +257,6 @@ func migrateLegacyAuthQueryLogs() error {
 			lastLogID = log.LogID
 		}
 	}
-	return nil
 }
 
 func migrateLegacyRechargeLogs() error {
@@ -281,7 +284,6 @@ func migrateLegacyRechargeLogs() error {
 			lastLogID = log.LogID
 		}
 	}
-	return nil
 }
 
 func migrateLegacyTransferLogs() error {
@@ -316,7 +318,6 @@ func migrateLegacyTransferLogs() error {
 			lastLogID = log.LogID
 		}
 	}
-	return nil
 }
 
 func sameTime(a, b *time.Time) bool {

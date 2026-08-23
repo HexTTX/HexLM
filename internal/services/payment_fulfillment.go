@@ -134,51 +134,20 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 	if err := s.db.Where("order_no = ?", strings.TrimSpace(orderNo)).First(&order).Error; err != nil {
 		return err
 	}
-	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
-		return nil
-	}
-	if order.Status != models.OrderStatusPaid {
-		return fmt.Errorf("payment order status %q cannot be retried", order.Status)
-	}
-	var task models.OrderFulfillment
-	if err := s.db.Where("order_id = ?", order.OrderID).First(&task).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrPaymentFulfillmentNotFound
-		}
+	task, err := s.loadRetryablePaymentFulfillmentTask(order)
+	if err != nil {
 		return err
 	}
-	if task.Status == models.OrderFulfillmentStatusDelivered {
-		return nil
-	}
-	if task.Status == models.OrderFulfillmentStatusManualReview {
-		return ErrPaymentFulfillmentManualReview
+	if err := validatePaymentOrderFulfillmentRetry(order, task); err != nil {
+		return err
 	}
 
-	now := time.Now().UTC()
-	if task.NextAttemptAt != nil && task.NextAttemptAt.After(now) {
-		return ErrPaymentFulfillmentNotDue
-	}
-	token := uuid.NewString()
-	expiresAt := now.Add(paymentFulfillmentClaimTTL)
-	claim := s.db.Model(&models.OrderFulfillment{}).
-		Where("fulfillment_id = ? AND status IN ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)",
-			task.FulfillmentID, []string{models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed}, now).
-		Updates(map[string]interface{}{
-			"status":           models.OrderFulfillmentStatusProcessing,
-			"claim_token":      token,
-			"claimed_at":       now,
-			"claim_expires_at": expiresAt,
-			"attempt_count":    gorm.Expr("attempt_count + ?", 1),
-			"updated_at":       now,
-		})
-	if claim.Error != nil {
-		return claim.Error
-	}
-	if claim.RowsAffected != 1 {
-		return ErrPaymentFulfillmentClaimLost
+	token, err := s.claimPaymentOrderFulfillment(task)
+	if err != nil {
+		return err
 	}
 
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.rechargeUserFromOrder(tx, &order); err != nil {
 			return err
 		}
@@ -210,20 +179,7 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 		if result.RowsAffected != 1 {
 			return ErrPaymentFulfillmentClaimLost
 		}
-		return tx.Create(&models.OrderAuditLog{
-			OrderID:      order.OrderID,
-			OrderNo:      order.OrderNo,
-			Action:       models.OrderAuditDelivered,
-			Detail:       fmt.Sprintf("支付履约重试成功：时长 +%d 天，点数 +%d", order.TimeValue, order.PointsValue),
-			BeforeStatus: models.OrderStatusPaid,
-			AfterStatus:  models.OrderStatusDelivered,
-			OperatorID:   "system",
-			OperatorName: "支付履约重试",
-			OperatorType: "system",
-			Source:       "payment_fulfillment_retry",
-			IP:           paymentCallbackLoopbackHost,
-			AppID:        order.AppID,
-		}).Error
+		return s.persistRetryAuditLog(tx, &order, deliveredAt)
 	})
 	if err == nil {
 		return nil
@@ -232,6 +188,82 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 		logPaymentCallbackError("payment fulfillment failure state update failed: %v", markErr)
 	}
 	return err
+}
+
+// loadRetryablePaymentFulfillmentTask 加载订单对应的履约任务。
+func (s *PaymentCallbackService) loadRetryablePaymentFulfillmentTask(order models.Order) (models.OrderFulfillment, error) {
+	var task models.OrderFulfillment
+	if err := s.db.Where("order_id = ?", order.OrderID).First(&task).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return task, ErrPaymentFulfillmentNotFound
+		}
+		return task, err
+	}
+	return task, nil
+}
+
+// validatePaymentOrderFulfillmentRetry 校验订单与任务当前能否重试。
+func validatePaymentOrderFulfillmentRetry(order models.Order, task models.OrderFulfillment) error {
+	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted {
+		return nil
+	}
+	if order.Status != models.OrderStatusPaid {
+		return fmt.Errorf("payment order status %q cannot be retried", order.Status)
+	}
+	if task.Status == models.OrderFulfillmentStatusDelivered {
+		return nil
+	}
+	if task.Status == models.OrderFulfillmentStatusManualReview {
+		return ErrPaymentFulfillmentManualReview
+	}
+	now := time.Now().UTC()
+	if task.NextAttemptAt != nil && task.NextAttemptAt.After(now) {
+		return ErrPaymentFulfillmentNotDue
+	}
+	return nil
+}
+
+// claimPaymentOrderFulfillment 抢占履约任务的执行权并返回新 claim token。
+func (s *PaymentCallbackService) claimPaymentOrderFulfillment(task models.OrderFulfillment) (string, error) {
+	now := time.Now().UTC()
+	token := uuid.NewString()
+	expiresAt := now.Add(paymentFulfillmentClaimTTL)
+	claim := s.db.Model(&models.OrderFulfillment{}).
+		Where("fulfillment_id = ? AND status IN ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?)",
+			task.FulfillmentID, []string{models.OrderFulfillmentStatusPending, models.OrderFulfillmentStatusFailed}, now).
+		Updates(map[string]interface{}{
+			"status":           models.OrderFulfillmentStatusProcessing,
+			"claim_token":      token,
+			"claimed_at":       now,
+			"claim_expires_at": expiresAt,
+			"attempt_count":    gorm.Expr("attempt_count + ?", 1),
+			"updated_at":       now,
+		})
+	if claim.Error != nil {
+		return "", claim.Error
+	}
+	if claim.RowsAffected != 1 {
+		return "", ErrPaymentFulfillmentClaimLost
+	}
+	return token, nil
+}
+
+// persistRetryAuditLog 写入订单发货审计日志。
+func (s *PaymentCallbackService) persistRetryAuditLog(tx *gorm.DB, order *models.Order, deliveredAt time.Time) error {
+	return tx.Create(&models.OrderAuditLog{
+		OrderID:      order.OrderID,
+		OrderNo:      order.OrderNo,
+		Action:       models.OrderAuditDelivered,
+		Detail:       fmt.Sprintf("支付履约重试成功：时长 +%d 天，点数 +%d", order.TimeValue, order.PointsValue),
+		BeforeStatus: models.OrderStatusPaid,
+		AfterStatus:  models.OrderStatusDelivered,
+		OperatorID:   "system",
+		OperatorName: "支付履约重试",
+		OperatorType: "system",
+		Source:       "payment_fulfillment_retry",
+		IP:           paymentCallbackLoopbackHost,
+		AppID:        order.AppID,
+	}).Error
 }
 
 // RetryPaymentFulfillment is kept as a concise alias for callers that use the

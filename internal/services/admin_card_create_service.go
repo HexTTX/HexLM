@@ -116,39 +116,11 @@ func (s *AdminCardService) CreateAdminCardForOwner(ctx context.Context, ownerID 
 	// driver callback is still unwinding; all mutation points re-check ctx.
 	txDB := s.db.Session(&gorm.Session{NewDB: true}).WithContext(context.Background())
 	err := txDB.Transaction(func(tx *gorm.DB) error {
-		var app models.App
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("app_id").Where("app_id = ? AND user_id = ?", input.AppID, ownerID).First(&app).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAdminCardCreateForbidden
-			}
+		if err := s.assertAdminCardCreateAuthorized(tx, input, ownerID); err != nil {
 			return err
 		}
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-		var exists int64
-		if err := tx.Model(&models.Card{}).Where("code = ?", input.Code).Count(&exists).Error; err != nil {
-			return err
-		}
-		if exists > 0 {
-			return ErrAdminCardCreateCodeExists
-		}
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-		prepared, err := prepareAdminCard(input)
+		prepared, err := s.createUniqueAdminCard(tx, ctx, input)
 		if err != nil {
-			return err
-		}
-		if err := tx.Create(prepared).Error; err != nil {
-			if isAdminCardCodeConflict(err) {
-				return ErrAdminCardCreateCodeExists
-			}
 			return err
 		}
 		card = prepared
@@ -158,6 +130,51 @@ func (s *AdminCardService) CreateAdminCardForOwner(ctx context.Context, ownerID 
 		return nil, err
 	}
 	return card, nil
+}
+
+// assertAdminCardCreateAuthorized 校验卡归属应用属于 owner。
+func (s *AdminCardService) assertAdminCardCreateAuthorized(tx *gorm.DB, input AdminCardCreateInput, ownerID string) error {
+	var app models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("app_id").Where("app_id = ? AND user_id = ?", input.AppID, ownerID).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAdminCardCreateForbidden
+		}
+		return err
+	}
+	return nil
+}
+
+// createUniqueAdminCard 检查卡号唯一性后创建卡片，卡号冲突映射为存在错误。
+func (s *AdminCardService) createUniqueAdminCard(tx *gorm.DB, ctx context.Context, input AdminCardCreateInput) (*models.Card, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	var exists int64
+	if err := tx.Model(&models.Card{}).Where("code = ?", input.Code).Count(&exists).Error; err != nil {
+		return nil, err
+	}
+	if exists > 0 {
+		return nil, ErrAdminCardCreateCodeExists
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	prepared, err := prepareAdminCard(input)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Create(prepared).Error; err != nil {
+		if isAdminCardCodeConflict(err) {
+			return nil, ErrAdminCardCreateCodeExists
+		}
+		return nil, err
+	}
+	return prepared, nil
 }
 
 func prepareAdminCard(input AdminCardCreateInput) (*models.Card, error) {

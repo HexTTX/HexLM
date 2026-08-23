@@ -150,12 +150,8 @@ func ApplyMappingWithContext(ctx context.Context, appID string, body []byte) []b
 	generation := mappingGeneration(appID)
 
 	// 先检查缓存中是否有"空映射"标记
-	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
-	if kit.GlobalCache != nil {
-		var isEmpty bool
-		if err := kit.GlobalCache.Get(ctx, emptyKey, &isEmpty); err == nil && isEmpty {
-			return body
-		}
+	if errorCodeMappingsMarkedEmpty(ctx, appID, generation) {
+		return body
 	}
 
 	mappings, err := getErrorCodeMappingsWithContext(ctx, appID)
@@ -175,23 +171,42 @@ func ApplyMappingWithContext(ctx context.Context, appID string, body []byte) []b
 	}
 
 	// 转换状态码
-	if code, ok := response["code"]; ok {
-		switch v := code.(type) {
-		case float64:
-			originalCode := int(v)
-			if mappedCode, exists := mappings[originalCode]; exists {
-				response["code"] = mappedCode
-			}
-		case int:
-			if mappedCode, exists := mappings[v]; exists {
-				response["code"] = mappedCode
-			}
-		}
-	}
+	applyErrorCodeMapping(response, mappings)
 
 	newBody, err := json.Marshal(response)
 	if err != nil {
 		return body
 	}
 	return newBody
+}
+
+// errorCodeMappingsMarkedEmpty 检查缓存中的"空映射"标记。
+func errorCodeMappingsMarkedEmpty(ctx context.Context, appID string, generation uint64) bool {
+	if kit.GlobalCache == nil {
+		return false
+	}
+	emptyKey := versionedMappingKey(errorCodeMappingEmptyKey, appID, generation)
+	var isEmpty bool
+	if err := kit.GlobalCache.Get(ctx, emptyKey, &isEmpty); err != nil {
+		return false
+	}
+	return isEmpty
+}
+
+// applyErrorCodeMapping 按映射表就地转换响应中的状态码字段。
+func applyErrorCodeMapping(response map[string]interface{}, mappings map[int]int) {
+	code, ok := response["code"]
+	if !ok {
+		return
+	}
+	switch v := code.(type) {
+	case float64:
+		if mappedCode, exists := mappings[int(v)]; exists {
+			response["code"] = mappedCode
+		}
+	case int:
+		if mappedCode, exists := mappings[v]; exists {
+			response["code"] = mappedCode
+		}
+	}
 }

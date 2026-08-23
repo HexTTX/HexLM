@@ -390,23 +390,8 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 		}
 
 		result = &ResetAppSecretResult{AppID: app.AppID, Type: request.Type}
-		switch request.Type {
-		case "lightweight":
-			var err error
-			result.SecretKey, err = kit.GenerateSecretKey()
-			if err != nil {
-				return fmt.Errorf("generate lightweight secret: %w", err)
-			}
-			app.SecretKey = result.SecretKey
-		case "static", "dynamic", "x25519":
-			var err error
-			result.X25519PublicKey, app.X25519PrivateKey, err = kit.GenerateX25519Keys()
-			if err != nil {
-				return fmt.Errorf("generate x25519 secret: %w", err)
-			}
-			app.X25519PublicKey = result.X25519PublicKey
-		default:
-			return ErrInvalidAppSecretType
+		if err := applySecretRegeneration(&app, request.Type, result); err != nil {
+			return err
 		}
 
 		if err := tx.Save(&app).Error; err != nil {
@@ -438,6 +423,30 @@ func (s *AdminAppService) ResetAppSecret(request ResetAppSecretRequest) (*ResetA
 	core.InvalidateAppConfig(request.AppID)
 	core.InvalidateClientConfig(request.AppID)
 	return result, nil
+}
+
+// applySecretRegeneration 按类型生成新密钥并写入结果与模型。
+func applySecretRegeneration(app *models.App, secretType string, result *ResetAppSecretResult) error {
+	switch secretType {
+	case "lightweight":
+		secretKey, err := kit.GenerateSecretKey()
+		if err != nil {
+			return fmt.Errorf("generate lightweight secret: %w", err)
+		}
+		app.SecretKey = secretKey
+		result.SecretKey = secretKey
+	case "static", "dynamic", "x25519":
+		publicKey, privateKey, err := kit.GenerateX25519Keys()
+		if err != nil {
+			return fmt.Errorf("generate x25519 secret: %w", err)
+		}
+		app.X25519PrivateKey = privateKey
+		app.X25519PublicKey = publicKey
+		result.X25519PublicKey = publicKey
+	default:
+		return ErrInvalidAppSecretType
+	}
+	return nil
 }
 
 // UpdateAppStatus 更新应用状态，返回影响行数。

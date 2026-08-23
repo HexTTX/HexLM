@@ -63,41 +63,11 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 	var card *models.Card
 
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
+		deleted, err := s.deleteOwnedCardTx(tx, agentID, cardID, audit)
 		if err != nil {
 			return err
 		}
-		if isAgentPortalCardImmutable(lockedCard.Status) {
-			return ErrAgentPortalCardImmutable
-		}
-		result := tx.Where(agentPortalCardIDCondition+" AND app_id = ? AND status NOT IN ?", cardID, lockedCard.AppID, []string{models.CardStatusBound, models.CardStatusRecharged}).Delete(&models.Card{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrAgentPortalCardImmutable
-		}
-		card = lockedCard
-		if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
-			return err
-		}
-		if audit != nil {
-			if err := tx.Create(&models.OperationLog{
-				LogID:     uuid.New().String(),
-				CreatedAt: time.Now(),
-				AppID:     card.AppID,
-				UserID:    audit.UserID,
-				Module:    "card",
-				Action:    "delete",
-				TargetID:  card.CardID,
-				Detail:    fmt.Sprintf("删除代理商卡密，原因：%s", audit.Reason),
-				IP:        audit.IP,
-				UserAgent: audit.UserAgent,
-				Success:   true,
-			}).Error; err != nil {
-				return err
-			}
-		}
+		card = deleted
 		return nil
 	}); err != nil {
 		return nil, err
@@ -105,6 +75,45 @@ func (s *AgentPortalCardService) deleteCard(ctx context.Context, agentID, cardID
 
 	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return card, nil
+}
+
+// deleteOwnedCardTx 在事务内删除行锁保护下的代理卡及其审计记录，并可附加操作日志。
+func (s *AgentPortalCardService) deleteOwnedCardTx(tx *gorm.DB, agentID, cardID string, audit *AgentPortalCardDeleteAudit) (*models.Card, error) {
+	lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
+	if err != nil {
+		return nil, err
+	}
+	if isAgentPortalCardImmutable(lockedCard.Status) {
+		return nil, ErrAgentPortalCardImmutable
+	}
+	result := tx.Where(agentPortalCardIDCondition+" AND app_id = ? AND status NOT IN ?", cardID, lockedCard.AppID, []string{models.CardStatusBound, models.CardStatusRecharged}).Delete(&models.Card{})
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return nil, ErrAgentPortalCardImmutable
+	}
+	if err := tx.Where(agentPortalCardIDCondition, cardID).Delete(&models.AgentAuditRecord{}).Error; err != nil {
+		return nil, err
+	}
+	if audit != nil {
+		if err := tx.Create(&models.OperationLog{
+			LogID:     uuid.New().String(),
+			CreatedAt: time.Now(),
+			AppID:     lockedCard.AppID,
+			UserID:    audit.UserID,
+			Module:    "card",
+			Action:    "delete",
+			TargetID:  lockedCard.CardID,
+			Detail:    fmt.Sprintf("删除代理商卡密，原因：%s", audit.Reason),
+			IP:        audit.IP,
+			UserAgent: audit.UserAgent,
+			Success:   true,
+		}).Error; err != nil {
+			return nil, err
+		}
+	}
+	return lockedCard, nil
 }
 
 // UpdateCardStatus 更新代理卡密状态。

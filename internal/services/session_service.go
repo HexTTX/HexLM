@@ -282,55 +282,79 @@ func (s *SessionService) controlConcurrentSessionsWithDB(db *gorm.DB, user *mode
 	onlineCutoff := sessionOnlineCutoff(app.HeartbeatInterval, time.Now())
 	// 1. 如果不允许多开，踢掉该设备的旧会话
 	if !app.AllowMultiInstance && deviceID != "" {
-		if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
-			app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff); err != nil {
-			return fmt.Errorf("mark same-device sessions offline: %w", err)
+		if err := s.kickSameDeviceSessions(db, app, user, deviceID, onlineCutoff); err != nil {
+			return err
 		}
 	}
-
 	// 2. 检查并限制实例数（允许多开时）
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
-		var currentOnlineCount int64
-		if err := db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
-			Count(&currentOnlineCount).Error; err != nil {
-			return fmt.Errorf("count online sessions: %w", err)
-		}
-
-		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
-		if sessionsToKick > 0 {
-			if err := s.kickOldestSessionsWithDB(db, app.AppID, user.UserID, sessionsToKick, onlineCutoff); err != nil {
-				return fmt.Errorf("kick oldest sessions: %w", err)
-			}
+		if err := s.enforceMaxInstances(db, app, user, onlineCutoff); err != nil {
+			return err
 		}
 	}
-
 	// 3. 检查并限制设备数（允许多机时）
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
-		var currentDeviceCount int64
-		if err := db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
-				app.AppID, user.UserID, models.SessionStatusOnline, deviceID, onlineCutoff).
-			Distinct("device_id").
-			Count(&currentDeviceCount).Error; err != nil {
-			return fmt.Errorf("count online devices: %w", err)
-		}
-
-		if int(currentDeviceCount) >= app.MaxDevices {
-			if err := s.kickOldestDeviceWithDB(db, app.AppID, user.UserID, deviceID, onlineCutoff); err != nil {
-				return fmt.Errorf("kick oldest device: %w", err)
-			}
+		if err := s.enforceMaxDevices(db, app, user, deviceID, onlineCutoff); err != nil {
+			return err
 		}
 	}
-
 	// 4. 都不允许多开/多机时，踢掉所有其他会话（单点登录）
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
-			app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff); err != nil {
-			return fmt.Errorf("mark other sessions offline: %w", err)
+		return s.enforceSingleSignOn(db, app, user, onlineCutoff)
+	}
+	return nil
+}
+
+// kickSameDeviceSessions 踢掉同一设备的旧会话（禁止多开）。
+func (s *SessionService) kickSameDeviceSessions(db *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string, onlineCutoff time.Time) error {
+	if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND device_id = ? AND status = ? AND last_heartbeat_at > ?",
+		app.AppID, user.UserID, deviceID, models.SessionStatusOnline, onlineCutoff); err != nil {
+		return fmt.Errorf("mark same-device sessions offline: %w", err)
+	}
+	return nil
+}
+
+// enforceMaxInstances 超出最大实例数时踢掉最旧会话。
+func (s *SessionService) enforceMaxInstances(db *gorm.DB, app *models.App, user *models.LicenseUser, onlineCutoff time.Time) error {
+	var currentOnlineCount int64
+	if err := db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?", app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff).
+		Count(&currentOnlineCount).Error; err != nil {
+		return fmt.Errorf("count online sessions: %w", err)
+	}
+	sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+	if sessionsToKick > 0 {
+		if err := s.kickOldestSessionsWithDB(db, app.AppID, user.UserID, sessionsToKick, onlineCutoff); err != nil {
+			return fmt.Errorf("kick oldest sessions: %w", err)
 		}
 	}
+	return nil
+}
 
+// enforceMaxDevices 超出最大设备数时踢掉最旧设备的会话。
+func (s *SessionService) enforceMaxDevices(db *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string, onlineCutoff time.Time) error {
+	var currentDeviceCount int64
+	if err := db.Model(&models.Session{}).
+		Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ? AND last_heartbeat_at > ?",
+			app.AppID, user.UserID, models.SessionStatusOnline, deviceID, onlineCutoff).
+		Distinct("device_id").
+		Count(&currentDeviceCount).Error; err != nil {
+		return fmt.Errorf("count online devices: %w", err)
+	}
+	if int(currentDeviceCount) >= app.MaxDevices {
+		if err := s.kickOldestDeviceWithDB(db, app.AppID, user.UserID, deviceID, onlineCutoff); err != nil {
+			return fmt.Errorf("kick oldest device: %w", err)
+		}
+	}
+	return nil
+}
+
+// enforceSingleSignOn 单点登录：踢掉所有其他会话。
+func (s *SessionService) enforceSingleSignOn(db *gorm.DB, app *models.App, user *models.LicenseUser, onlineCutoff time.Time) error {
+	if _, err := s.markSessionsOfflineWithDB(db, "app_id = ? AND user_id = ? AND status = ? AND last_heartbeat_at > ?",
+		app.AppID, user.UserID, models.SessionStatusOnline, onlineCutoff); err != nil {
+		return fmt.Errorf("mark other sessions offline: %w", err)
+	}
 	return nil
 }
 

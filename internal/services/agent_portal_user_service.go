@@ -282,44 +282,9 @@ func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID str
 	var oldUsername string
 	var sessionTokens []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var agent models.Agent
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAgentPortalUserForbidden
-			}
-			return err
-		}
-		var user models.LicenseUser
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAgentPortalUserNotFound
-			}
-			return err
-		}
-		var app models.App
-		if err := tx.Where("app_id = ? AND user_id = ? AND agent_enabled = ?", user.AppID, ownerID, true).First(&app).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrAgentPortalUserForbidden
-			}
-			return err
-		}
-		if !containsString(agent.AuthorizedApps, user.AppID) {
-			return ErrAgentPortalUserForbidden
-		}
-		oldUsername = user.Username
-		if len(updates) > 0 {
-			if err := tx.Model(&user).Updates(updates).Error; err != nil {
-				return err
-			}
-		}
-		if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
-			var err error
-			sessionTokens, err = revokeOnlineUserSessionsInTransaction(tx, []string{userID})
-			if err != nil {
-				return err
-			}
-		}
-		return tx.Where(userIDAndAgentIDPredicate, userID, agentID).First(&updated).Error
+		var err error
+		updated, oldUsername, sessionTokens, err = s.updateUserForAgentTx(tx, agentID, ownerID, userID, updates)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -331,6 +296,53 @@ func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID str
 	invalidateClientQueryAccountCache(updated.AppID, updated.Username)
 	deleteSessionTokenCaches(sessionTokens)
 	return &updated, nil
+}
+
+// updateUserForAgentTx 在事务内完成代理用户更新的授权、落库与会话吊销。
+func (s *AgentPortalUserService) updateUserForAgentTx(tx *gorm.DB, agentID, ownerID, userID string, updates map[string]interface{}) (models.LicenseUser, string, []string, error) {
+	var agent models.Agent
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ? AND user_id = ?", agentID, ownerID).First(&agent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
+		}
+		return models.LicenseUser{}, "", nil, err
+	}
+	var user models.LicenseUser
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(userIDAndAgentIDPredicate, userID, agentID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, "", nil, ErrAgentPortalUserNotFound
+		}
+		return models.LicenseUser{}, "", nil, err
+	}
+	var app models.App
+	if err := tx.Where("app_id = ? AND user_id = ? AND agent_enabled = ?", user.AppID, ownerID, true).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
+		}
+		return models.LicenseUser{}, "", nil, err
+	}
+	if !containsString(agent.AuthorizedApps, user.AppID) {
+		return models.LicenseUser{}, "", nil, ErrAgentPortalUserForbidden
+	}
+	oldUsername := user.Username
+	if len(updates) > 0 {
+		if err := tx.Model(&user).Updates(updates).Error; err != nil {
+			return models.LicenseUser{}, "", nil, err
+		}
+	}
+	var sessionTokens []string
+	if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
+		var err error
+		sessionTokens, err = revokeOnlineUserSessionsInTransaction(tx, []string{userID})
+		if err != nil {
+			return models.LicenseUser{}, "", nil, err
+		}
+	}
+	var updated models.LicenseUser
+	if err := tx.Where(userIDAndAgentIDPredicate, userID, agentID).First(&updated).Error; err != nil {
+		return models.LicenseUser{}, "", nil, err
+	}
+	return updated, oldUsername, sessionTokens, nil
 }
 
 // DeleteUser 删除代理终端用户及其会话 / 云存储。

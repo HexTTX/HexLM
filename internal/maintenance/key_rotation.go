@@ -126,13 +126,8 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	log.Println("=== 开始密钥轮换 ===")
 	log.Printf("配置: Confirm=%v, BackupPath=%s, KeepOld=%v, DryRun=%v\n",
 		rotationConfig.Confirm, rotationConfig.BackupPath, rotationConfig.KeepOld, rotationConfig.DryRun)
-	if !rotationConfig.DryRun && !rotationConfig.Confirm {
-		return fmt.Errorf("密钥轮换需要 Confirm=true")
-	}
-	if strings.EqualFold(config.GetAppEnvironment(), "production") {
-		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-			return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
-		}
+	if err := validateKeyRotationRequest(rotationConfig); err != nil {
+		return err
 	}
 
 	// 1. 安全检查
@@ -181,35 +176,15 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	}
 
 	// 4. 重新加密所有应用密钥
-	rotationState.State = "reencrypting"
-	if err := writeKeyRotationState(rotationState); err != nil {
-		return fmt.Errorf("记录重加密状态失败: %w", err)
-	}
-	if err := reEncryptAllAppKeys(core.DB, oldPrivateKey, newPrivateKey); err != nil {
-		return fmt.Errorf("重新加密应用密钥失败: %w", err)
-	}
-	log.Println("应用密钥重新加密成功")
-
-	rotationState.State = "db_committed"
-	if err := writeKeyRotationState(rotationState); err != nil {
-		return fmt.Errorf("记录数据库提交状态失败: %w", err)
+	afterEncryption, err := reencryptAppKeysDuringRotation(rotationState, oldPrivateKey, newPrivateKey)
+	if err != nil {
+		return err
 	}
 
-	// 5. 激活已验证的暂存密钥。状态文件使进程崩溃后的恢复不依赖文件猜测。
-	if err := activateStagedKeys(rotationState, newPrivateKey, newPublicKey); err != nil {
-		return fmt.Errorf("激活新密钥失败: %w", err)
+	// 5+6. 激活暂存密钥并验证
+	if err := activateAndVerifyNewKeys(afterEncryption, newPrivateKey, newPublicKey); err != nil {
+		return err
 	}
-	log.Println("新密钥已保存")
-
-	// 6. 验证新密钥
-	if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
-		return fmt.Errorf("验证新密钥失败: %w", err)
-	}
-	rotationState.State = "committed"
-	if err := clearKeyRotationState(rotationState); err != nil {
-		return fmt.Errorf("清理轮换状态失败: %w", err)
-	}
-	log.Println("新密钥验证成功")
 
 	// 7. 如果不保留旧密钥，删除备份
 	if !rotationConfig.KeepOld {
@@ -222,6 +197,55 @@ func RotateKeys(rotationConfig KeyRotationConfig) error {
 	}
 
 	log.Println("=== 密钥轮换完成 ===")
+	return nil
+}
+
+// validateKeyRotationRequest 校验轮换前提：确认标记与生产环境主盐。
+func validateKeyRotationRequest(rotationConfig KeyRotationConfig) error {
+	if !rotationConfig.DryRun && !rotationConfig.Confirm {
+		return fmt.Errorf("密钥轮换需要 Confirm=true")
+	}
+	if strings.EqualFold(config.GetAppEnvironment(), "production") {
+		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
+		return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
+		}
+	}
+	return nil
+}
+
+// reencryptAppKeysDuringRotation 记录重加密状态并迁移所有应用密钥。
+func reencryptAppKeysDuringRotation(rotationState keyRotationState, oldPrivateKey, newPrivateKey *rsa.PrivateKey) (keyRotationState, error) {
+	rotationState.State = "reencrypting"
+	if err := writeKeyRotationState(rotationState); err != nil {
+		return rotationState, fmt.Errorf("记录重加密状态失败: %w", err)
+	}
+	if err := reEncryptAllAppKeys(core.DB, oldPrivateKey, newPrivateKey); err != nil {
+		return rotationState, fmt.Errorf("重新加密应用密钥失败: %w", err)
+	}
+	log.Println("应用密钥重新加密成功")
+
+	rotationState.State = "db_committed"
+	if err := writeKeyRotationState(rotationState); err != nil {
+		return rotationState, fmt.Errorf("记录数据库提交状态失败: %w", err)
+	}
+	return rotationState, nil
+}
+
+// activateAndVerifyNewKeys 激活已验证的暂存密钥并在成功后清理状态文件。
+func activateAndVerifyNewKeys(rotationState keyRotationState, newPrivateKey *rsa.PrivateKey, newPublicKey *rsa.PublicKey) error {
+	if err := activateStagedKeys(rotationState, newPrivateKey, newPublicKey); err != nil {
+		return fmt.Errorf("激活新密钥失败: %w", err)
+	}
+	log.Println("新密钥已保存")
+
+	if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
+		return fmt.Errorf("验证新密钥失败: %w", err)
+	}
+	rotationState.State = "committed"
+	if err := clearKeyRotationState(rotationState); err != nil {
+		return fmt.Errorf("清理轮换状态失败: %w", err)
+	}
+	log.Println("新密钥验证成功")
 	return nil
 }
 
@@ -445,17 +469,7 @@ func recoverPendingKeyRotation() error {
 		if newErr != nil {
 			return fmt.Errorf("读取已提交的暂存私钥失败: %w", newErr)
 		}
-		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
-		if err != nil {
-			return err
-		}
-		if err := activateStagedKeys(state, newPrivateKey, newPublicKey); err != nil {
-			return err
-		}
-		if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
-			return err
-		}
-		return clearKeyRotationState(state)
+		return commitStagedRotation(state, newPrivateKey)
 	}
 	if oldErr != nil || newErr != nil {
 		return fmt.Errorf("轮换恢复材料不完整")
@@ -466,22 +480,27 @@ func recoverPendingKeyRotation() error {
 	case oldOK && !newOK:
 		return clearKeyRotationState(state)
 	case newOK && !oldOK:
-		newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
-		if err != nil {
-			return err
-		}
-		if err := activateStagedKeys(state, newPrivateKey, newPublicKey); err != nil {
-			return err
-		}
-		if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
-			return err
-		}
-		return clearKeyRotationState(state)
+		return commitStagedRotation(state, newPrivateKey)
 	default:
 		state.State = "needs_recovery"
 		_ = writeKeyRotationState(state)
 		return fmt.Errorf("数据库密文无法唯一匹配旧版或暂存新版密钥")
 	}
+}
+
+// commitStagedRotation 加载暂存公钥后激活并验证新密钥，成功后清理状态文件。
+func commitStagedRotation(state keyRotationState, newPrivateKey *rsa.PrivateKey) error {
+	newPublicKey, err := loadPublicKeyFromFile(filepath.Join(state.StagedDir, backupPublicKeyFileName))
+	if err != nil {
+		return err
+	}
+	if err := activateStagedKeys(state, newPrivateKey, newPublicKey); err != nil {
+		return err
+	}
+	if err := verifyNewKeys(newPrivateKey, newPublicKey); err != nil {
+		return err
+	}
+	return clearKeyRotationState(state)
 }
 
 // generateNewKeyPair 生成新密钥对
@@ -509,58 +528,76 @@ func reEncryptAllAppKeys(db *gorm.DB, oldPrivateKey, newPrivateKey *rsa.PrivateK
 		for i := range apps {
 			app := &apps[i]
 			log.Printf("处理应用 [%d/%d]: %s\n", i+1, len(apps), app.AppID)
-			fields := []rotationField{
-				{"SecretKey", &app.SecretKeyEncrypted},
-				{"ObfuscationKey", &app.ObfuscationKeyEncrypted},
-				{"SignKey", &app.SignKeyEncrypted},
-				{"MLKEMPrivateKey", &app.MLKEMPrivateKeyEncrypted},
-				{"EdPrivateKey", &app.EdPrivateKeyEncrypted},
-				{"X25519PrivateKey", &app.X25519PrivateKeyEncrypted},
-			}
-			newSessionKey := ""
-			updates := map[string]any{}
-			for _, field := range fields {
-				if *field.value == "" {
-					continue
-				}
-				if app.EncryptedSessionKey == "" {
-					return fmt.Errorf("应用 %s 的 %s 缺少 session key", app.AppID, field.name)
-				}
-				decrypted, err := kit.DecryptAppKeyWithKey(app.EncryptedSessionKey, *field.value, oldPrivateKey)
-				if err != nil {
-					return fmt.Errorf("应用 %s 的 %s 解密失败: %w", app.AppID, field.name, err)
-				}
-				var encrypted string
-				if newSessionKey == "" {
-					newSessionKey, encrypted, err = kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
-				} else {
-					encrypted, err = kit.EncryptAppKeyWithSessionKeyAndKey(decrypted, newSessionKey, newPrivateKey)
-				}
-				if err != nil {
-					return fmt.Errorf("应用 %s 的 %s 加密失败: %w", app.AppID, field.name, err)
-				}
-				*field.value = encrypted
+			newSessionKey, err := reencryptAppKeyFields(app, oldPrivateKey, newPrivateKey)
+			if err != nil {
+				return err
 			}
 			if newSessionKey == "" {
 				continue
 			}
-			updates["encrypted_session_key"] = newSessionKey
-			updates["secret_key_encrypted"] = app.SecretKeyEncrypted
-			updates["obfuscation_key_encrypted"] = app.ObfuscationKeyEncrypted
-			updates["sign_key_encrypted"] = app.SignKeyEncrypted
-			updates["mlkem_private_key_encrypted"] = app.MLKEMPrivateKeyEncrypted
-			updates["ed_private_key_encrypted"] = app.EdPrivateKeyEncrypted
-			updates["x25519_private_key_encrypted"] = app.X25519PrivateKeyEncrypted
-			result := tx.Table("apps").Where("app_id = ?", app.AppID).Updates(updates)
-			if result.Error != nil {
-				return fmt.Errorf("应用 %s 保存失败: %w", app.AppID, result.Error)
-			}
-			if result.RowsAffected != 1 {
-				return fmt.Errorf("应用 %s 未更新", app.AppID)
+			if err := persistReencryptedAppKeys(tx, app, newSessionKey); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+}
+
+// reencryptAppKeyFields 用新私钥逐个重加密应用的密钥字段，返回会话密钥。
+func reencryptAppKeyFields(app *rotatableAppKeys, oldPrivateKey, newPrivateKey *rsa.PrivateKey) (string, error) {
+	fields := []rotationField{
+		{"SecretKey", &app.SecretKeyEncrypted},
+		{"ObfuscationKey", &app.ObfuscationKeyEncrypted},
+		{"SignKey", &app.SignKeyEncrypted},
+		{"MLKEMPrivateKey", &app.MLKEMPrivateKeyEncrypted},
+		{"EdPrivateKey", &app.EdPrivateKeyEncrypted},
+		{"X25519PrivateKey", &app.X25519PrivateKeyEncrypted},
+	}
+	newSessionKey := ""
+	for _, field := range fields {
+		if *field.value == "" {
+			continue
+		}
+		if app.EncryptedSessionKey == "" {
+			return "", fmt.Errorf("应用 %s 的 %s 缺少 session key", app.AppID, field.name)
+		}
+		decrypted, err := kit.DecryptAppKeyWithKey(app.EncryptedSessionKey, *field.value, oldPrivateKey)
+		if err != nil {
+			return "", fmt.Errorf("应用 %s 的 %s 解密失败: %w", app.AppID, field.name, err)
+		}
+		var encrypted string
+		if newSessionKey == "" {
+			newSessionKey, encrypted, err = kit.EncryptAppKeyWithKey(decrypted, newPrivateKey)
+		} else {
+			encrypted, err = kit.EncryptAppKeyWithSessionKeyAndKey(decrypted, newSessionKey, newPrivateKey)
+		}
+		if err != nil {
+			return "", fmt.Errorf("应用 %s 的 %s 加密失败: %w", app.AppID, field.name, err)
+		}
+		*field.value = encrypted
+	}
+	return newSessionKey, nil
+}
+
+// persistReencryptedAppKeys 将单应用的重加密结果写入数据库。
+func persistReencryptedAppKeys(tx *gorm.DB, app *rotatableAppKeys, newSessionKey string) error {
+	updates := map[string]any{
+		"encrypted_session_key":       newSessionKey,
+		"secret_key_encrypted":        app.SecretKeyEncrypted,
+		"obfuscation_key_encrypted":   app.ObfuscationKeyEncrypted,
+		"sign_key_encrypted":          app.SignKeyEncrypted,
+		"mlkem_private_key_encrypted": app.MLKEMPrivateKeyEncrypted,
+		"ed_private_key_encrypted":    app.EdPrivateKeyEncrypted,
+		"x25519_private_key_encrypted": app.X25519PrivateKeyEncrypted,
+	}
+	result := tx.Table("apps").Where("app_id = ?", app.AppID).Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("应用 %s 保存失败: %w", app.AppID, result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("应用 %s 未更新", app.AppID)
+	}
+	return nil
 }
 
 // saveNewKeys 保存新密钥

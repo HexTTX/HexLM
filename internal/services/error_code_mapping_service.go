@@ -166,54 +166,61 @@ func (s *ErrorCodeMappingService) GenerateRandomMappings(userID, appID string, n
 	}
 	var mappings map[int]int
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var app models.App
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrErrorCodeAppNotFound
-			}
-			return err
-		}
-		var existingMappings []models.ErrorCodeMapping
-		if err := tx.Where("app_id = ?", appID).Find(&existingMappings).Error; err != nil {
-			return err
-		}
-
-		mappedSet := make(map[int]bool)
-		existingByOriginal := make(map[int]int)
-		for _, mapping := range existingMappings {
-			mappedSet[mapping.MappedCode] = true
-			existingByOriginal[mapping.OriginalCode] = mapping.MappedCode
-		}
-
-		mappings = make(map[int]int)
-		for _, original := range models.GetDefaultMappings() {
-			if mapped, ok := existingByOriginal[original]; ok {
-				mappings[original] = mapped
-				continue
-			}
-
-			mapped := generateAvailableMappedCode(mappedSet)
-			mappedSet[mapped] = true
-			mappings[original] = mapped
-		}
-
-		for original, mapped := range mappings {
-			if _, ok := existingByOriginal[original]; ok {
-				continue
-			}
-			mapping := models.ErrorCodeMapping{
-				AppID:        appID,
-				OriginalCode: original,
-				MappedCode:   mapped,
-				CreatedAt:    now,
-			}
-			if err := tx.Create(&mapping).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		var err error
+		mappings, err = s.generateRandomMappingsTx(tx, userID, appID, now)
+		return err
 	})
 	return mappings, err
+}
+
+// generateRandomMappingsTx 在事务内为应用生成随机映射并持久化新条目。
+func (s *ErrorCodeMappingService) generateRandomMappingsTx(tx *gorm.DB, userID, appID string, now time.Time) (map[int]int, error) {
+	var app models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ? AND user_id = ?", appID, userID).First(&app).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrErrorCodeAppNotFound
+		}
+		return nil, err
+	}
+	var existingMappings []models.ErrorCodeMapping
+	if err := tx.Where("app_id = ?", appID).Find(&existingMappings).Error; err != nil {
+		return nil, err
+	}
+
+	mappedSet := make(map[int]bool)
+	existingByOriginal := make(map[int]int)
+	for _, mapping := range existingMappings {
+		mappedSet[mapping.MappedCode] = true
+		existingByOriginal[mapping.OriginalCode] = mapping.MappedCode
+	}
+
+	mappings := make(map[int]int)
+	for _, original := range models.GetDefaultMappings() {
+		if mapped, ok := existingByOriginal[original]; ok {
+			mappings[original] = mapped
+			continue
+		}
+
+		mapped := generateAvailableMappedCode(mappedSet)
+		mappedSet[mapped] = true
+		mappings[original] = mapped
+	}
+
+	for original, mapped := range mappings {
+		if _, ok := existingByOriginal[original]; ok {
+			continue
+		}
+		mapping := models.ErrorCodeMapping{
+			AppID:        appID,
+			OriginalCode: original,
+			MappedCode:   mapped,
+			CreatedAt:    now,
+		}
+		if err := tx.Create(&mapping).Error; err != nil {
+			return nil, err
+		}
+	}
+	return mappings, nil
 }
 
 // DeleteMapping 删除状态码映射。

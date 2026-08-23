@@ -39,17 +39,36 @@ func ResolveLocale(lang string) Locale {
 	}
 }
 
+type languagePreference struct {
+	language string
+	quality  float64
+	order    int
+}
+
 // ResolveLocaleFromHeader 从 HTTP Accept-Language 头解析语言
 func ResolveLocaleFromHeader(acceptLanguage string) Locale {
 	if acceptLanguage == "" {
 		return DefaultLocale
 	}
 
-	type languagePreference struct {
-		language string
-		quality  float64
-		order    int
+	preferences := parseLanguagePreferences(acceptLanguage)
+	sort.SliceStable(preferences, func(i, j int) bool {
+		if preferences[i].quality == preferences[j].quality {
+			return preferences[i].order < preferences[j].order
+		}
+		return preferences[i].quality > preferences[j].quality
+	})
+	for _, preference := range preferences {
+		if locale, ok := supportedLocale(preference.language); ok {
+			return locale
+		}
 	}
+
+	return DefaultLocale
+}
+
+// parseLanguagePreferences 解析 Accept-Language 的逗号分隔条目及其 q 值。
+func parseLanguagePreferences(acceptLanguage string) []languagePreference {
 	preferences := make([]languagePreference, 0)
 	for order, item := range strings.Split(acceptLanguage, ",") {
 		parts := strings.Split(item, ";")
@@ -73,19 +92,7 @@ func ResolveLocaleFromHeader(acceptLanguage string) Locale {
 			preferences = append(preferences, languagePreference{language: language, quality: quality, order: order})
 		}
 	}
-	sort.SliceStable(preferences, func(i, j int) bool {
-		if preferences[i].quality == preferences[j].quality {
-			return preferences[i].order < preferences[j].order
-		}
-		return preferences[i].quality > preferences[j].quality
-	})
-	for _, preference := range preferences {
-		if locale, ok := supportedLocale(preference.language); ok {
-			return locale
-		}
-	}
-
-	return DefaultLocale
+	return preferences
 }
 
 func supportedLocale(language string) (Locale, bool) {

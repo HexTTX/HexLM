@@ -56,37 +56,7 @@ type AdminCardBatchResult struct {
 // GenerateCardBatch creates a normalized, persistent card batch. It is the
 // single batch-generation implementation shared by administrative surfaces.
 func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminCardBatchResult, error) {
-	if !isValidAdminCardBatchInput(input) {
-		return nil, ErrAdminCardBatchInvalidInput
-	}
-	if input.Count < 1 || input.Count > MaxAdminCardBatchCount {
-		return nil, ErrAdminCardBatchInvalidCount
-	}
-
-	timeValue, pointsValue := defaultAdminCardBatchEntitlements(input)
-	timeValue, pointsValue, err := NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, timeValue, pointsValue)
-	if err != nil {
-		return nil, err
-	}
-
-	usageType, validUsage := normalizeAdminCardUsageType(input.UsageType)
-	if !validUsage {
-		return nil, ErrAdminCardBatchInvalidUsage
-	}
-	contract, err := PrepareCardEntitlementContract(CardUsageContract{
-		CardType:          input.Type,
-		UsageType:         usageType,
-		TimeValue:         timeValue,
-		PointsValue:       pointsValue,
-		IsPermanent:       input.IsPermanent,
-		IsUnlimitedPoints: input.IsUnlimitedPoints,
-		UnbindQuota:       input.UnbindQuota,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	expiresAt, err := parseAdminCardBatchExpiry(input.ExpiresAt)
+	contract, expiresAt, batchNo, err := prepareAdminCardBatch(input)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +65,6 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 	if codeGenerator == nil {
 		codeGenerator = NewCardService(s.db).GenerateCardCode
 	}
-	batchNo := newAdminCardBatchNo()
 	cards, err := generateAdminBatchCards(input, contract, expiresAt, batchNo, codeGenerator)
 	if err != nil {
 		return nil, err
@@ -115,6 +84,45 @@ func (s *AdminCardService) GenerateCardBatch(input AdminCardBatchInput) (*AdminC
 		return nil, err
 	}
 	return &AdminCardBatchResult{BatchNo: batchNo, Cards: cards}, nil
+}
+
+// prepareAdminCardBatch 校验输入并归一化权益，产出契约、到期时间与批次号。
+func prepareAdminCardBatch(input AdminCardBatchInput) (CardUsageContract, *time.Time, string, error) {
+	if !isValidAdminCardBatchInput(input) {
+		return CardUsageContract{}, nil, "", ErrAdminCardBatchInvalidInput
+	}
+	if input.Count < 1 || input.Count > MaxAdminCardBatchCount {
+		return CardUsageContract{}, nil, "", ErrAdminCardBatchInvalidCount
+	}
+
+	timeValue, pointsValue := defaultAdminCardBatchEntitlements(input)
+	timeValue, pointsValue, err := NormalizeProductEntitlements(input.Type, input.IsPermanent, input.IsUnlimitedPoints, timeValue, pointsValue)
+	if err != nil {
+		return CardUsageContract{}, nil, "", err
+	}
+
+	usageType, validUsage := normalizeAdminCardUsageType(input.UsageType)
+	if !validUsage {
+		return CardUsageContract{}, nil, "", ErrAdminCardBatchInvalidUsage
+	}
+	contract, err := PrepareCardEntitlementContract(CardUsageContract{
+		CardType:          input.Type,
+		UsageType:         usageType,
+		TimeValue:         timeValue,
+		PointsValue:       pointsValue,
+		IsPermanent:       input.IsPermanent,
+		IsUnlimitedPoints: input.IsUnlimitedPoints,
+		UnbindQuota:       input.UnbindQuota,
+	})
+	if err != nil {
+		return CardUsageContract{}, nil, "", err
+	}
+
+	expiresAt, err := parseAdminCardBatchExpiry(input.ExpiresAt)
+	if err != nil {
+		return CardUsageContract{}, nil, "", err
+	}
+	return contract, expiresAt, newAdminCardBatchNo(), nil
 }
 
 func isValidAdminCardBatchInput(input AdminCardBatchInput) bool {

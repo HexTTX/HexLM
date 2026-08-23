@@ -53,19 +53,8 @@ func runAsSchedulerLeaseOwner(db *gorm.DB, taskName string, fn func()) bool {
 }
 
 func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, fn func()) bool {
-	if ttl <= 0 {
-		if kit.SugaredLogger != nil {
-			kit.SugaredLogger.Warnf("scheduler lease %s has invalid ttl %s", taskName, ttl)
-		}
-		return false
-	}
-	if renewInterval <= 0 {
-		renewInterval = ttl / 3
-	}
-	if renewInterval <= 0 {
-		if kit.SugaredLogger != nil {
-			kit.SugaredLogger.Warnf("scheduler lease %s has invalid renewal interval", taskName)
-		}
+	renewInterval, ok := validateSchedulerLeaseSettings(client, taskName, ttl, renewInterval)
+	if !ok {
 		return false
 	}
 	acquired, err := client.Acquire(taskName, ownerID, now(), ttl)
@@ -78,34 +67,62 @@ func runAsSchedulerLeaseOwnerWith(client schedulerLeaseClient, taskName, ownerID
 	if !acquired {
 		return false
 	}
+
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})
 	var renewFailed atomic.Bool
-	go func() {
-		defer close(renewDone)
-		ticker := time.NewTicker(renewInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				if err := client.Renew(taskName, ownerID, now(), ttl); err != nil {
-					renewFailed.Store(true)
-					if kit.SugaredLogger != nil {
-						kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
-					}
-				}
-			case <-renewStop:
-				return
-			}
-		}
-	}()
-	defer func() {
-		close(renewStop)
-		<-renewDone
-		if err := client.Release(taskName, ownerID); err != nil && kit.SugaredLogger != nil {
-			kit.SugaredLogger.Warnf("scheduler lease %s release failed: %v", taskName, err)
-		}
-	}()
+	go runSchedulerLeaseRenewer(client, taskName, ownerID, ttl, renewInterval, now, renewStop, renewDone, &renewFailed)
+	defer releaseSchedulerLease(client, taskName, ownerID, renewStop, renewDone)
+
 	fn()
 	return !renewFailed.Load()
+}
+
+// validateSchedulerLeaseSettings 校验租约参数，返回归一化后的续租间隔。
+func validateSchedulerLeaseSettings(client schedulerLeaseClient, taskName string, ttl, renewInterval time.Duration) (time.Duration, bool) {
+	if ttl <= 0 {
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s has invalid ttl %s", taskName, ttl)
+		}
+		return renewInterval, false
+	}
+	if renewInterval <= 0 {
+		renewInterval = ttl / 3
+	}
+	if renewInterval <= 0 {
+		if kit.SugaredLogger != nil {
+			kit.SugaredLogger.Warnf("scheduler lease %s has invalid renewal interval", taskName)
+		}
+		return renewInterval, false
+	}
+	return renewInterval, true
+}
+
+// runSchedulerLeaseRenewer 在后台定期续租，直到收到停止信号。
+func runSchedulerLeaseRenewer(client schedulerLeaseClient, taskName, ownerID string, ttl, renewInterval time.Duration, now func() time.Time, renewStop <-chan struct{}, renewDone chan<- struct{}, renewFailed *atomic.Bool) {
+	defer close(renewDone)
+	ticker := time.NewTicker(renewInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if err := client.Renew(taskName, ownerID, now(), ttl); err != nil {
+				renewFailed.Store(true)
+				if kit.SugaredLogger != nil {
+					kit.SugaredLogger.Warnf("scheduler lease %s renewal failed: %v", taskName, err)
+				}
+			}
+		case <-renewStop:
+			return
+		}
+	}
+}
+
+// releaseSchedulerLease 停止续租并释放租约。
+func releaseSchedulerLease(client schedulerLeaseClient, taskName, ownerID string, renewStop chan struct{}, renewDone chan struct{}) {
+	close(renewStop)
+	<-renewDone
+	if err := client.Release(taskName, ownerID); err != nil && kit.SugaredLogger != nil {
+		kit.SugaredLogger.Warnf("scheduler lease %s release failed: %v", taskName, err)
+	}
 }

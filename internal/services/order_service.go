@@ -306,6 +306,26 @@ func (s *OrderService) DeliverOrderWithAdminRemark(order *models.Order, adminRem
 }
 
 func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRemark string) error {
+	if err := s.deliverOrderTransaction(order, adminRemark, rechargeRemark); err != nil {
+		kit.Logger.Error("订单发货失败",
+			zap.String("order_no", order.OrderID),
+			zap.String("app_id", order.AppID),
+			zap.Error(err))
+		return err
+	}
+
+	// 清除订单统计缓存
+	s.ClearOrderStatsCache(order.AppID)
+	if order.UserID != "" {
+		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
+	}
+	logOrderDeliverySuccess(order)
+
+	return nil
+}
+
+// deliverOrderTransaction 在单个事务内校验并发货订单，成功后同步交出已发货订单快照。
+func (s *OrderService) deliverOrderTransaction(order *models.Order, adminRemark, rechargeRemark string) error {
 	if isManagedShopOrder(order) {
 		return ErrShopOrderFulfillmentRequired
 	}
@@ -315,7 +335,7 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 
 	now := time.Now()
 	var deliveredOrder models.Order
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.OrderID).First(&deliveredOrder).Error; err != nil {
 			return err
 		}
@@ -353,26 +373,22 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 			return fmt.Errorf("订单状态已变化，无法发货")
 		}
 		return nil
-	}); err != nil {
-		kit.Logger.Error("订单发货失败",
-			zap.String("order_no", order.OrderID),
-			zap.String("app_id", order.AppID),
-			zap.Error(err))
+	})
+	if err != nil {
 		return err
 	}
 	*order = deliveredOrder
 
-	// 清除订单统计缓存
-	s.ClearOrderStatsCache(order.AppID)
-	if order.UserID != "" {
-		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
-	}
 	order.Status = models.OrderStatusDelivered
 	order.DeliveredAt = &now
 	if adminRemark != "" {
 		order.AdminRemark = adminRemark
 	}
+	return nil
+}
 
+// logOrderDeliverySuccess 记录发货成功的日志。
+func logOrderDeliverySuccess(order *models.Order) {
 	if order.UserID == "" {
 		kit.Logger.Info("匿名订单发货成功",
 			zap.String("order_no", order.OrderID),
@@ -386,8 +402,6 @@ func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRe
 			zap.Int("time_value", order.TimeValue),
 			zap.Int("points_value", order.PointsValue))
 	}
-
-	return nil
 }
 
 // RechargeUserFromOrder 为用户充值订单对应的余额并写入余额日志。

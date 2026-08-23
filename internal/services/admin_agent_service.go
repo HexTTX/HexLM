@@ -210,45 +210,7 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 		return AdminAgentRechargeResult{}, ErrAdminAgentRechargeAmountInvalid
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		var result AdminAgentRechargeResult
-		err := s.db.Transaction(func(tx *gorm.DB) error {
-			var current models.Agent
-			if err := tx.Where(adminAgentIDFilter, agent.AgentID).First(&current).Error; err != nil {
-				return err
-			}
-
-			newBalance := current.Balance + amount
-			if math.IsNaN(current.Balance) || math.IsInf(current.Balance, 0) || math.IsInf(newBalance, 0) {
-				return ErrAdminAgentRechargeAmountInvalid
-			}
-			result = AdminAgentRechargeResult{
-				OldBalance: current.Balance,
-				NewBalance: newBalance,
-			}
-			balanceUpdate := tx.Model(&models.Agent{}).
-				Where("agent_id = ? AND balance = ?", current.AgentID, current.Balance).
-				Update("balance", result.NewBalance)
-			if balanceUpdate.Error != nil {
-				return balanceUpdate.Error
-			}
-			if balanceUpdate.RowsAffected == 0 && amount != 0 {
-				return errAdminAgentBalanceChanged
-			}
-
-			return tx.Create(&models.BalanceLog{
-				UserID:        userID,
-				AppID:         "",
-				LicenseUserID: current.AgentID,
-				Username:      current.Name,
-				Type:          models.BalanceLogTypeRecharge,
-				TimeChange:    0,
-				PointsChange:  0,
-				MoneyChange:   amount,
-				BeforeMoney:   result.OldBalance,
-				AfterMoney:    result.NewBalance,
-				Remark:        remark,
-			}).Error
-		})
+		result, err := s.rechargeAgentOnce(agent.AgentID, userID, amount, remark)
 		if errors.Is(err, errAdminAgentBalanceChanged) {
 			continue
 		}
@@ -261,6 +223,50 @@ func (s *AdminAgentService) RechargeAgent(agent *models.Agent, userID string, am
 	}
 
 	return AdminAgentRechargeResult{}, errAdminAgentBalanceChanged
+}
+
+// rechargeAgentOnce 在单个事务内执行一次余额预充，余额被并发修改时返回 errAdminAgentBalanceChanged。
+func (s *AdminAgentService) rechargeAgentOnce(agentID, userID string, amount float64, remark string) (AdminAgentRechargeResult, error) {
+	var result AdminAgentRechargeResult
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.Agent
+		if err := tx.Where(adminAgentIDFilter, agentID).First(&current).Error; err != nil {
+			return err
+		}
+
+		newBalance := current.Balance + amount
+		if math.IsNaN(current.Balance) || math.IsInf(current.Balance, 0) || math.IsInf(newBalance, 0) {
+			return ErrAdminAgentRechargeAmountInvalid
+		}
+		result = AdminAgentRechargeResult{
+			OldBalance: current.Balance,
+			NewBalance: newBalance,
+		}
+		balanceUpdate := tx.Model(&models.Agent{}).
+			Where("agent_id = ? AND balance = ?", current.AgentID, current.Balance).
+			Update("balance", result.NewBalance)
+		if balanceUpdate.Error != nil {
+			return balanceUpdate.Error
+		}
+		if balanceUpdate.RowsAffected == 0 && amount != 0 {
+			return errAdminAgentBalanceChanged
+		}
+
+		return tx.Create(&models.BalanceLog{
+			UserID:        userID,
+			AppID:         "",
+			LicenseUserID: current.AgentID,
+			Username:      current.Name,
+			Type:          models.BalanceLogTypeRecharge,
+			TimeChange:    0,
+			PointsChange:  0,
+			MoneyChange:   amount,
+			BeforeMoney:   result.OldBalance,
+			AfterMoney:    result.NewBalance,
+			Remark:        remark,
+		}).Error
+	})
+	return result, err
 }
 
 // CreateOperationLog 写入操作日志。
