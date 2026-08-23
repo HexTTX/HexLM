@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/admin_supply_order_service_test.go
  *  Description: Unit tests for admin_supply_order_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -48,6 +48,7 @@ func TestAdminSupplyOrderServiceListAndStats(t *testing.T) {
 		{OrderNo: "SUP-ALPHA-2", UserID: "owner-1", AppID: "app-1", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Year", Status: models.SupplyOrderStatusPending, TotalPrice: 20, CreatedAt: now},
 		{OrderNo: "SUP-BETA-1", UserID: "owner-1", AppID: "app-1", AgentID: "agent-2", AgentName: "Beta Agent", ProductName: "Month", Status: models.SupplyOrderStatusCompleted, TotalPrice: 30, CreatedAt: now.Add(time.Hour)},
 		{OrderNo: "SUP-APP-2", UserID: "owner-1", AppID: "app-2", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Month", Status: models.SupplyOrderStatusFailed, TotalPrice: 40, CreatedAt: now.Add(2 * time.Hour)},
+		{OrderNo: "SUP-APP-2-COMPLETED", UserID: "owner-1", AppID: "app-2", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Year", Status: models.SupplyOrderStatusCompleted, TotalPrice: 50, CreatedAt: now.Add(3 * time.Hour)},
 		{OrderNo: "SUP-OTHER", UserID: "owner-2", AppID: "app-1", AgentID: "agent-1", AgentName: "Alpha Agent", ProductName: "Month", Status: models.SupplyOrderStatusProcessing, TotalPrice: 50, CreatedAt: now.Add(3 * time.Hour)},
 	}
 	for _, order := range orders {
@@ -71,7 +72,7 @@ func TestAdminSupplyOrderServiceListAndStats(t *testing.T) {
 	require.Equal(t, int64(2), stats.Pending)
 	require.Equal(t, int64(0), stats.Processing)
 	require.Equal(t, int64(1), stats.Completed)
-	require.Equal(t, int64(1), stats.Failed)
+	require.Equal(t, int64(0), stats.Failed)
 	require.Equal(t, 30.0, stats.TotalAmount)
 }
 

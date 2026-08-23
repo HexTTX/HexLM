@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/admin_supply_order_service.go
  *  Description: Business service for admin / order / service, providing AdminSupplyOrderFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -167,29 +167,31 @@ func (s *AdminSupplyOrderService) ListOwnerAppIDs(userID string) ([]string, erro
 // GetSupplyOrderStats 获取管理后台供货订单统计。
 func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (AdminSupplyOrderStats, error) {
 	var stats AdminSupplyOrderStats
-	baseQuery := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
-	if appID != "" {
-		baseQuery = baseQuery.Where("app_id = ?", appID)
+	scopedQuery := func() *gorm.DB {
+		query := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
+		if appID != "" {
+			query = query.Where("app_id = ?", appID)
+		}
+		return query
 	}
 
-	if err := baseQuery.Count(&stats.Total).Error; err != nil {
+	if err := scopedQuery().Count(&stats.Total).Error; err != nil {
 		return stats, err
 	}
-	statusQuery := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserPredicate, userID)
-	if err := statusQuery.Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
+	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
+	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
+	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
+	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
 		return stats, err
 	}
-	if err := s.db.Model(&models.SupplyOrder{}).
-		Where(supplyOrderUserStatusPredicate, userID, models.SupplyOrderStatusCompleted).
+	if err := scopedQuery().
+		Where("status = ?", models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(total_price), 0)").
 		Scan(&stats.TotalAmount).Error; err != nil {
 		return stats, err
