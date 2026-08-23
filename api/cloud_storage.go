@@ -119,8 +119,11 @@ func DeleteCloudStorageFile(c *gin.Context) {
 	cloudService := serviceProvider().CloudManagement().WithContext(c.Request.Context())
 	item, err := cloudService.GetCloudStorageFileForUser(id, userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
-		return
+		item, err = cloudService.GetCloudStorageFileForUserIncludingDeleted(id, userID)
+		if err != nil || !item.DeletedAt.Valid {
+			c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+			return
+		}
 	}
 	if item.AppID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "云存储记录缺少应用范围"})
@@ -131,22 +134,16 @@ func DeleteCloudStorageFile(c *gin.Context) {
 		return
 	}
 
-	if err := removeCloudStorageFileFromDisk(item); err != nil {
-		recordAdminOperation(c, adminOperationAuditInput{
-			AppID:    item.AppID,
-			Module:   "cloud_storage",
-			Action:   "delete",
-			TargetID: item.ID,
-			Detail:   "删除云存储失败: " + item.Name,
-			Error:    "file_remove_failed",
-		})
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件失败"})
-		return
+	cleanupService := serviceProvider().AppFileCleanup()
+	var task *models.AppFileCleanupTask
+	if item.DeletedAt.Valid {
+		task, err = cleanupService.FindCloudStorageFileTask(item.ID)
+	} else {
+		task, err = cloudService.DeleteCloudStorageFileAndQueueCleanup(item)
 	}
-
-	if err := cloudService.DeleteCloudStorageFile(item); err != nil {
+	if err != nil || task == nil {
 		if kit.Logger != nil {
-			kit.Logger.Error("删除云存储索引失败",
+			kit.Logger.Error("保存云存储删除意图失败",
 				zap.String("cloud_storage_id", item.ID),
 				zap.Error(err),
 			)
@@ -157,9 +154,26 @@ func DeleteCloudStorageFile(c *gin.Context) {
 			Action:   "delete",
 			TargetID: item.ID,
 			Detail:   "删除云存储失败: " + item.Name,
-			Error:    "index_delete_failed",
+			Error:    "delete_intent_failed",
 		})
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除记录失败"})
+		return
+	}
+	_, processErr := cleanupService.ProcessTask(task.ID)
+	if processErr != nil {
+		recordAdminOperation(c, adminOperationAuditInput{AppID: item.AppID, Module: "cloud_storage", Action: "delete", TargetID: item.ID, Detail: "删除云存储清理失败: " + item.Name, Error: "cleanup_process_failed"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件失败"})
+		return
+	}
+	var storedTask models.AppFileCleanupTask
+	if err := serviceProvider().DB().First(&storedTask, "id = ?", task.ID).Error; err != nil {
+		recordAdminOperation(c, adminOperationAuditInput{AppID: item.AppID, Module: "cloud_storage", Action: "delete", TargetID: item.ID, Detail: "删除云存储清理状态未知: " + item.Name, Error: "cleanup_status_unavailable"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除状态未知"})
+		return
+	}
+	if storedTask.Status != models.AppFileCleanupStatusCompleted {
+		recordSuccessfulAdminOperation(c, adminOperationAuditInput{AppID: item.AppID, Module: "cloud_storage", Action: "delete", TargetID: item.ID, Detail: "删除云存储已排队清理: " + item.Name})
+		c.JSON(http.StatusAccepted, gin.H{"message": "删除已受理，文件清理将在后台重试", "status": storedTask.Status})
 		return
 	}
 	recordSuccessfulAdminOperation(c, adminOperationAuditInput{

@@ -244,7 +244,8 @@ type CloudStorage struct {
 	Password string `gorm:"size:64" json:"-"` // 访问密码
 
 	// 统计
-	DownloadCount int `gorm:"default:0" json:"download_count"`
+	DownloadCount int  `gorm:"default:0" json:"download_count"`
+	DeletePending bool `gorm:"not null;default:false" json:"-"`
 
 	// 所属管理员
 	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`

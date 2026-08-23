@@ -78,6 +78,7 @@ func setupCloudStorageAPITestEnv(t *testing.T) *cloudStorageAPITestEnv {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{},
 		&models.CloudStorage{},
+		&models.AppFileCleanupTask{},
 		&models.OperationLog{},
 	))
 	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_cloud_storage_owner_app_path ON cloud_storage(user_id, app_id, path)").Error)
@@ -162,12 +163,15 @@ func TestDeleteCloudStorageFileDoesNotRemovePathOutsideStorageRoot(t *testing.T)
 		c.Params = gin.Params{{Key: "id", Value: item.ID}}
 	})
 
-	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, http.StatusAccepted, recorder.Code)
 	require.FileExists(t, outsidePath)
 
 	var count int64
 	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&count).Error)
 	require.Zero(t, count)
+	var task models.AppFileCleanupTask
+	require.NoError(t, env.db.Where("resource_key = ?", item.ID).First(&task).Error)
+	require.Equal(t, models.AppFileCleanupStatusTerminal, task.Status)
 }
 
 func TestDeleteCloudStorageFileDoesNotReportSuccessWhenPhysicalDeleteFails(t *testing.T) {
@@ -190,17 +194,20 @@ func TestDeleteCloudStorageFileDoesNotReportSuccessWhenPhysicalDeleteFails(t *te
 		c.Set("user_id", env.ownerID)
 		c.Params = gin.Params{{Key: "id", Value: item.ID}}
 	})
-	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.Equal(t, http.StatusAccepted, response.Code)
 	require.DirExists(t, storageDir)
 	require.FileExists(t, filepath.Join(storageDir, "child.txt"))
 
 	var remaining, successfulAudits, failedAudits int64
-	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Unscoped().Model(&models.CloudStorage{}).Where("id = ? AND deleted_at IS NULL", item.ID).Count(&remaining).Error)
 	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, true).Count(&successfulAudits).Error)
 	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, false).Count(&failedAudits).Error)
-	require.EqualValues(t, 1, remaining)
-	require.Zero(t, successfulAudits)
-	require.EqualValues(t, 1, failedAudits)
+	require.Zero(t, remaining)
+	require.EqualValues(t, 1, successfulAudits)
+	require.Zero(t, failedAudits)
+	var cleanupTask models.AppFileCleanupTask
+	require.NoError(t, env.db.Where("resource_key = ?", item.ID).First(&cleanupTask).Error)
+	require.Equal(t, models.AppFileCleanupStatusFailed, cleanupTask.Status)
 }
 
 func TestDeleteCloudStorageFileDoesNotReportSuccessWhenIndexDeleteFails(t *testing.T) {
@@ -231,10 +238,10 @@ func TestDeleteCloudStorageFileDoesNotReportSuccessWhenIndexDeleteFails(t *testi
 		c.Params = gin.Params{{Key: "id", Value: item.ID}}
 	})
 	require.Equal(t, http.StatusInternalServerError, response.Code)
-	require.NoFileExists(t, storagePath)
+	require.FileExists(t, storagePath)
 
 	var remaining, successfulAudits, failedAudits int64
-	require.NoError(t, env.db.Model(&models.CloudStorage{}).Where("id = ?", item.ID).Count(&remaining).Error)
+	require.NoError(t, env.db.Unscoped().Model(&models.CloudStorage{}).Where("id = ? AND deleted_at IS NULL", item.ID).Count(&remaining).Error)
 	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, true).Count(&successfulAudits).Error)
 	require.NoError(t, env.db.Model(&models.OperationLog{}).Where("module = ? AND action = ? AND target_id = ? AND success = ?", "cloud_storage", "delete", item.ID, false).Count(&failedAudits).Error)
 	require.EqualValues(t, 1, remaining)

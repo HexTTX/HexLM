@@ -387,6 +387,19 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 	}
 
 	switch migration.Version {
+	case 40:
+		switch {
+		case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_key"):
+			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_key")
+		case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_path"):
+			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_path")
+		case strings.HasPrefix(normalized, "alter table cloud_storage add column delete_pending"):
+			return !db.Migrator().HasTable(&models.CloudStorage{}) || db.Migrator().HasColumn(&models.CloudStorage{}, "delete_pending")
+		case strings.Contains(normalized, "drop index") && strings.Contains(normalized, "idx_app_file_cleanup_tasks_app_resource"):
+			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || !db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+		case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
+			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+		}
 	case 38:
 		switch {
 		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "verification_code_delivery_locks"):

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/app_file_cleanup_service_test.go
  *  Description: Unit tests for app_file_cleanup_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -68,6 +68,7 @@ func setupAppFileCleanupTestEnv(t *testing.T) *appFileCleanupTestEnv {
 		db,
 		func() time.Time { return env.now },
 		func(path string) error { return env.removeAll(path) },
+		os.Remove,
 		func() string { return env.versionRoot },
 		func() string { return env.storageRoot },
 	)

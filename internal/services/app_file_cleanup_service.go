@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/app_file_cleanup_service.go
  *  Description: Business service for application / service, providing AppFileCleanupProcessResult and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -62,6 +62,7 @@ type AppFileCleanupService struct {
 	db               *gorm.DB
 	now              func() time.Time
 	removeAll        func(string) error
+	removeFile       func(string) error
 	versionUploadDir func() string
 	cloudStorageRoot func() string
 }
@@ -72,6 +73,7 @@ func NewAppFileCleanupService(db ...*gorm.DB) *AppFileCleanupService {
 		selectServiceDB(db...),
 		time.Now,
 		os.RemoveAll,
+		os.Remove,
 		config.GetVersionUploadDir,
 		configuredCloudStorageRoot,
 	)
@@ -81,6 +83,7 @@ func newAppFileCleanupService(
 	db *gorm.DB,
 	now func() time.Time,
 	removeAll func(string) error,
+	removeFile func(string) error,
 	versionUploadDir func() string,
 	cloudStorageRoot func() string,
 ) *AppFileCleanupService {
@@ -88,9 +91,43 @@ func newAppFileCleanupService(
 		db:               db,
 		now:              now,
 		removeAll:        removeAll,
+		removeFile:       removeFile,
 		versionUploadDir: versionUploadDir,
 		cloudStorageRoot: cloudStorageRoot,
 	}
+}
+
+// CreateCloudStorageFileTask queues one file for post-commit physical cleanup.
+func (s *AppFileCleanupService) CreateCloudStorageFileTask(tx *gorm.DB, item *models.CloudStorage) (*models.AppFileCleanupTask, error) {
+	if tx == nil || item == nil || !isSafeAppFileCleanupAppID(item.AppID) || strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Path) == "" {
+		return nil, ErrAppFileCleanupInvalidTask
+	}
+	task := &models.AppFileCleanupTask{
+		AppID:         item.AppID,
+		ResourceType:  models.AppFileCleanupResourceCloudStorageFile,
+		ResourceKey:   item.ID,
+		ResourcePath:  item.Path,
+		Status:        models.AppFileCleanupStatusPending,
+		NextAttemptAt: s.now().UTC(),
+	}
+	if err := tx.Create(task).Error; err != nil {
+		return nil, err
+	}
+	return task, nil
+}
+
+// FindCloudStorageFileTask locates a task even after the source index was soft-deleted.
+func (s *AppFileCleanupService) FindCloudStorageFileTask(fileID string) (*models.AppFileCleanupTask, error) {
+	if strings.TrimSpace(fileID) == "" {
+		return nil, ErrAppFileCleanupInvalidTask
+	}
+	var task models.AppFileCleanupTask
+	err := s.db.Where("resource_type = ? AND resource_key = ?", models.AppFileCleanupResourceCloudStorageFile, fileID).
+		Order("created_at DESC").First(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &task, err
 }
 
 func configuredCloudStorageRoot() string {
@@ -254,9 +291,25 @@ func appFileCleanupClaimEligibility(now, staleBefore time.Time) (string, []inter
 }
 
 func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTask) (bool, error) {
-	directory, err := s.resolveTaskDirectory(task)
+	if task != nil && task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
+		needed, err := s.cloudStorageFileCleanupNeeded(task)
+		if err != nil {
+			if errors.Is(err, ErrAppFileCleanupInvalidTask) {
+				return false, s.terminalizeTask(task, err)
+			}
+			return false, s.failTask(task, err)
+		}
+		if !needed {
+			return true, s.completeTask(task)
+		}
+	}
+	directory, err := s.resolveTaskTarget(task)
 	if err == nil {
-		err = s.removeAllWithLease(task, directory)
+		if task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
+			err = s.removeFileWithLease(task, directory)
+		} else {
+			err = s.removeAllWithLease(task, directory)
+		}
 	}
 	if err == nil {
 		return true, s.completeTask(task)
@@ -273,15 +326,44 @@ func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTa
 	return false, nil
 }
 
+func (s *AppFileCleanupService) cloudStorageFileCleanupNeeded(task *models.AppFileCleanupTask) (bool, error) {
+	if task == nil || strings.TrimSpace(task.ResourceKey) == "" {
+		return false, ErrAppFileCleanupInvalidTask
+	}
+	var item models.CloudStorage
+	err := s.db.Unscoped().Where("id = ? AND app_id = ?", task.ResourceKey, task.AppID).First(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return item.DeletedAt.Valid && item.DeletePending && item.Path == task.ResourcePath, nil
+}
+
+func (s *AppFileCleanupService) removeFileWithLease(task *models.AppFileCleanupTask, path string) error {
+	return s.removeWithLease(task, path, func(target string) error {
+		err := s.removeFile(target)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	})
+}
+
 // removeAllWithLease bounds filesystem work and refreshes the durable claim
 // while a slow deletion is in progress. The injected deletion function runs in
 // a buffered goroutine so a deadline cannot strand the worker on its result.
 func (s *AppFileCleanupService) removeAllWithLease(task *models.AppFileCleanupTask, directory string) error {
+	return s.removeWithLease(task, directory, s.removeAll)
+}
+
+func (s *AppFileCleanupService) removeWithLease(task *models.AppFileCleanupTask, target string, remove func(string) error) error {
 	if task == nil {
 		return ErrAppFileCleanupInvalidTask
 	}
 	result := make(chan error, 1)
-	go func() { result <- s.removeAll(directory) }()
+	go func() { result <- remove(target) }()
 	timeout := appFileCleanupDeleteTimeout
 	if timeout <= 0 {
 		timeout = appFileCleanupProcessingLease
@@ -403,6 +485,31 @@ func (s *AppFileCleanupService) resolveTaskDirectory(task *models.AppFileCleanup
 		return "", fmt.Errorf("%w: unknown resource type", ErrAppFileCleanupInvalidTask)
 	}
 	return appFileCleanupChildDirectory(root, components...)
+}
+
+func (s *AppFileCleanupService) resolveTaskTarget(task *models.AppFileCleanupTask) (string, error) {
+	if task != nil && task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
+		return appFileCleanupCloudStorageFile(s.cloudStorageRoot(), task.AppID, task.ResourcePath)
+	}
+	return s.resolveTaskDirectory(task)
+}
+
+func appFileCleanupCloudStorageFile(root, appID, relativePath string) (string, error) {
+	if !isSafeAppFileCleanupAppID(appID) || strings.TrimSpace(relativePath) == "" || filepath.IsAbs(relativePath) {
+		return "", fmt.Errorf("%w: unsafe cloud storage file", ErrAppFileCleanupInvalidTask)
+	}
+	cleanPath := filepath.Clean(relativePath)
+	pathSlash := filepath.ToSlash(cleanPath)
+	prefix := "apps/" + appID + "/"
+	if cleanPath == "." || cleanPath == ".." || strings.HasPrefix(cleanPath, ".."+string(os.PathSeparator)) || !strings.HasPrefix(pathSlash, prefix) || pathSlash == prefix {
+		return "", fmt.Errorf("%w: unsafe cloud storage file", ErrAppFileCleanupInvalidTask)
+	}
+	components := strings.Split(filepath.FromSlash(pathSlash), string(os.PathSeparator))
+	parent, err := appFileCleanupChildDirectory(root, components[:len(components)-1]...)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, components[len(components)-1]), nil
 }
 
 func appFileCleanupChildDirectory(root string, components ...string) (string, error) {

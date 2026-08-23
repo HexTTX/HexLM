@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/cloud_management_service.go
  *  Description: Business service for cloud / service, providing CloudConfigFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -974,6 +974,51 @@ func (s *CloudManagementService) DeleteCloudStorageFile(item *models.CloudStorag
 	return nil
 }
 
+// DeleteCloudStorageFileAndQueueCleanup persists the tombstone and physical
+// cleanup intent together. A failed transaction leaves the file and index
+// untouched, while the durable task can be retried after a worker restart.
+func (s *CloudManagementService) DeleteCloudStorageFileAndQueueCleanup(item *models.CloudStorage) (*models.AppFileCleanupTask, error) {
+	if item == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var task *models.AppFileCleanupTask
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.CloudStorage{}).
+			Where(cloudItemOwnershipPredicate+" AND delete_pending = ?", item.ID, item.AppID, item.UserID, false).
+			UpdateColumn("delete_pending", true)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		result = tx.Where(cloudItemOwnershipPredicate, item.ID, item.AppID, item.UserID).Delete(&models.CloudStorage{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		created, err := NewAppFileCleanupService(tx).CreateCloudStorageFileTask(tx, item)
+		if err != nil {
+			return err
+		}
+		task = created
+		return nil
+	})
+	return task, err
+}
+
+// GetCloudStorageFileForUserIncludingDeleted reads an index retained for a
+// pending or failed physical cleanup retry.
+func (s *CloudManagementService) GetCloudStorageFileForUserIncludingDeleted(id, userID string) (*models.CloudStorage, error) {
+	var item models.CloudStorage
+	if err := s.db.Unscoped().Where("id = ? AND user_id = ?", id, userID).First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 // UpdateCloudStorageFile 更新云存储文件并重新读取。
 func (s *CloudManagementService) UpdateCloudStorageFile(item *models.CloudStorage, updates map[string]interface{}) (*models.CloudStorage, error) {
 	if len(updates) > 0 {
@@ -1030,7 +1075,7 @@ func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorag
 		"updated_at": time.Now(),
 	}
 	result = s.db.Unscoped().Model(&models.CloudStorage{}).
-		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL", item.UserID, item.AppID, item.Path).
+		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL AND delete_pending = ?", item.UserID, item.AppID, item.Path, false).
 		Updates(updates)
 	if result.Error != nil {
 		return false, result.Error
@@ -1051,7 +1096,7 @@ func (s *CloudManagementService) EnsureCloudStorageFile(item *models.CloudStorag
 
 	// A reconciliation may soft-delete the index between the two conditional updates.
 	result = s.db.Unscoped().Model(&models.CloudStorage{}).
-		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL", item.UserID, item.AppID, item.Path).
+		Where("user_id = ? AND app_id = ? AND path = ? AND deleted_at IS NOT NULL AND delete_pending = ?", item.UserID, item.AppID, item.Path, false).
 		Updates(updates)
 	if result.Error != nil {
 		return false, result.Error
