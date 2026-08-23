@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client.go
  *  Description: HTTP API handlers for client, exposing ClientGetAuthMethods, ClientGetAuthCapabilities, ClientCheckVersion
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -273,10 +273,13 @@ func ClientCheckVersion(c *gin.Context) {
 	// 获取客户端当前版本
 	currentVersion := c.Query("version")
 	currentVersionCode := 0
-	if v := c.Query("version_code"); v != "" {
-		if parsed, err := strconv.Atoi(v); err == nil {
-			currentVersionCode = parsed
+	if versionCode := c.Query("version_code"); versionCode != "" {
+		parsed, err := strconv.Atoi(versionCode)
+		if err != nil || parsed <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "version_code 必须为正整数"})
+			return
 		}
+		currentVersionCode = parsed
 	}
 	platform := c.DefaultQuery("platform", "all")
 
@@ -307,13 +310,13 @@ func ClientCheckVersion(c *gin.Context) {
 
 	// 判断是否强制更新
 	if hasUpdate && latestVersion.ForceUpdate {
-		if latestVersion.MinVersion != "" {
+		if latestVersion.MinVersion == "" {
+			forceUpdate = true
+		} else if currentVersion != "" {
 			// 如果当前版本低于最低兼容版本，则强制更新
 			if compareVersion(currentVersion, latestVersion.MinVersion) < 0 {
 				forceUpdate = true
 			}
-		} else {
-			forceUpdate = true
 		}
 	}
 
