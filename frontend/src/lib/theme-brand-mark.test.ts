@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-brand-mark.test.ts
+ *  Description: Frontend module for theme-brand-mark test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useModuleGate.ts
+ *  Description: Frontend module for useModuleGate, exporting ModuleGateAppConfig, useModuleGate
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '@/lib/axios';

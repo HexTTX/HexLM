@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/axios.ts
+ *  Description: Frontend module for axios, exporting ApiError, authApi, publicApi
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { useUserStore, type UserInfo } from '@/stores/user';
 import { API_PATHS, getApiBaseUrl, getApiBaseUrlWithVersion } from '@/config/api';

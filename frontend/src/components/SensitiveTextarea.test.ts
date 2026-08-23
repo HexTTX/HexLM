@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/SensitiveTextarea.test.ts
+ *  Description: Frontend module for SensitiveTextarea test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-26
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import SensitiveTextarea from './SensitiveTextarea.vue'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useAdminViewport.ts
+ *  Description: Frontend module for useAdminViewport, exporting COMPACT_DESKTOP_VIEWPORT_QUERY, WIDE_DESKTOP_VIEWPORT_QUERY, DESKTOP_PORTRAIT_VIEWPORT_QUERY
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-24
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { useMediaQuery } from '@vueuse/core'
 
 export const COMPACT_DESKTOP_VIEWPORT_QUERY = '(min-width: 640px) and (max-width: 1279px)'

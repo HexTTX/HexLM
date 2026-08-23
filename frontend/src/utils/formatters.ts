@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/formatters.ts
+ *  Description: Frontend module for formatters, exporting formatTime, formatMoney, formatMoneyShort
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 /**
  * 通用格式化工具函数
  */

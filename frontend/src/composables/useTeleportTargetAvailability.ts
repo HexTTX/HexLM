@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useTeleportTargetAvailability.ts
+ *  Description: Frontend module for useTeleportTargetAvailability, exporting useTeleportTargetAvailability
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-13
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { nextTick, onMounted, readonly, ref } from "vue";
 
 const targetSelectors = {

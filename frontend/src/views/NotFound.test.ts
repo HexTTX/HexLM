@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/NotFound.test.ts
+ *  Description: Frontend module for NotFound test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import NotFound from './NotFound.vue'

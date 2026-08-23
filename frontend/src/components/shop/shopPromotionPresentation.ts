@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/shop/shopPromotionPresentation.ts
+ *  Description: Frontend module for shopPromotionPresentation, exporting ShopPromotionPresentation, shopPromotionPresentation, shopPromotionDescription
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { Component } from 'vue'
 import { Gift, Package, Percent, Ticket, Timer } from 'lucide-vue-next'
 import type { ShopPromotion } from '@/types'

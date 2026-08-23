@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/types/order.ts
+ *  Description: Frontend module for order, exporting PaymentMethod, OrderStatus, OrderFulfillment
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 /**
  * 订单相关类型定义
  */

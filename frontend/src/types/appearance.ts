@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/types/appearance.ts
+ *  Description: Frontend module for appearance, exporting AppearanceSurface, AppearanceVisualStyle, BackgroundSource
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { ThemeSurface } from '@/composables/useThemePalette'
 
 export type AppearanceSurface = ThemeSurface

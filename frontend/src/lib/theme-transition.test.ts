@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-transition.test.ts
+ *  Description: Frontend module for theme-transition test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { THEME_TRANSITION_MS, runThemeTransition } from './theme-transition'
 

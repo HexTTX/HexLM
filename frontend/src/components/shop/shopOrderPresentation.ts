@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/shop/shopOrderPresentation.ts
+ *  Description: Frontend module for shopOrderPresentation, exporting ShopOrderPresentationSource, isSuccessfulShopOrder, isTerminalShopOrder
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-09
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export interface ShopOrderPresentationSource {
   status?: string
   fulfillment_status?: string

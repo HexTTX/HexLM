@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/webhookEventLabels.ts
+ *  Description: Frontend module for webhookEventLabels, exporting formatWebhookEventType
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-07
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 const webhookEventTypeLabels: Record<string, string> = {
     "auth.admin_login_failed": "管理员登录失败过多",
     "auth.agent_login_failed": "代理登录失败过多",

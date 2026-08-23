@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/helpers/visual-fixtures.ts
+ *  Description: Frontend module for visual-fixtures, exporting AppearanceStyle, VisualViewport, VISUAL_VIEWPORTS
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './auth'
 

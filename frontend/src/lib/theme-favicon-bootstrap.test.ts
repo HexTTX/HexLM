@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-favicon-bootstrap.test.ts
+ *  Description: Frontend module for theme-favicon-bootstrap test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { THEME_PALETTES } from '@/composables/useThemePalette'
 import { buildBrandMarkDataUrl, buildBrandMarkSvg, type ThemeBrandMarkVariant } from './theme-brand-mark'

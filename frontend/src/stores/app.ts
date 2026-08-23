@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/stores/app.ts
+ *  Description: Frontend module for application, exporting App, useAppStore
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import api, { publicApi } from '@/lib/axios';

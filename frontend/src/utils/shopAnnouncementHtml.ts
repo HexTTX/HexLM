@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/shopAnnouncementHtml.ts
+ *  Description: Frontend module for shopAnnouncementHtml, exporting sanitizeShopAnnouncementHTML, renderShopAnnouncementHTML, hasRenderableShopAnnouncementHTML
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import DOMPurify from 'dompurify'
 
 const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ul', 'ol', 'li', 'a']

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/env.d.ts
+ *  Description: Frontend module for env d, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-28
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 /// <reference types="vite/client" />
 
 declare module '*.vue' {

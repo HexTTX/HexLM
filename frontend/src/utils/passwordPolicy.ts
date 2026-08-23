@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/passwordPolicy.ts
+ *  Description: Frontend module for passwordPolicy, exporting accountPasswordPolicyHint, accountPasswordPolicyMessage, accountPasswordMaxLength
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export const accountPasswordPolicyHint = '8-16 位，需包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
 export const accountPasswordPolicyMessage = '密码需为 8-16 位，且同时包含 ASCII 大写字母、ASCII 小写字母和 ASCII 数字'
 export const accountPasswordMaxLength = 16

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/accessibility-baseline.spec.ts
+ *  Description: Frontend module for accessibility-baseline spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-26
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 

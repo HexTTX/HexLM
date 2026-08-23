@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/performance-baseline.spec.ts
+ *  Description: Frontend module for performance-baseline spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test } from '@playwright/test';
 import { createPerformanceReport, summarizePerformanceSamples } from '../src/lib/performance-baseline';
 import { createPerformanceProbe } from './helpers/performance-probe';

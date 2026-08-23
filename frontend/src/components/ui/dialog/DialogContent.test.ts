@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/ui/dialog/DialogContent.test.ts
+ *  Description: Frontend module for DialogContent test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'

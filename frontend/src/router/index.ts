@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/router/index.ts
+ *  Description: Frontend module for index, exporting getAdminRouteLoader
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { createRouter, createWebHistory, useRoute, type RouteRecordRaw } from 'vue-router';
 import { h, type Component } from 'vue';
 

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/agent-detail-dialog.tmp.spec.ts
+ *  Description: Frontend module for agent-detail-dialog tmp spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-12
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test } from '@playwright/test';
 import { mockAuthenticatedAdminSession } from './helpers/auth';
 

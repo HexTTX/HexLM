@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/formatters.test.ts
+ *  Description: Frontend module for formatters test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, it, expect } from 'vitest'
 import {
   formatTime,

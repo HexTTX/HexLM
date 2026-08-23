@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-palettes.ts
+ *  Description: Frontend module for theme-palettes, exporting ThemePaletteId, ThemeBrandMark, ThemeFont
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { ThemeBrandMarkVariant } from './theme-brand-mark'
 
 export type { ThemeBrandMarkVariant } from './theme-brand-mark'

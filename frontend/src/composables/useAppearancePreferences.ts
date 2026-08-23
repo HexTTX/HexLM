@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useAppearancePreferences.ts
+ *  Description: Frontend module for useAppearancePreferences, exporting normalizeAppearancePreferences, readAppearancePreferences, hasStoredAppearancePreferences
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { computed, getCurrentInstance, onUnmounted, readonly, ref, type MaybeRefOrGetter, toValue, type Ref } from 'vue'
 import type {
   AppearanceFontOption,

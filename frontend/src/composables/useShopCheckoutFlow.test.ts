@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useShopCheckoutFlow.test.ts
+ *  Description: Frontend module for useShopCheckoutFlow test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-19
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'

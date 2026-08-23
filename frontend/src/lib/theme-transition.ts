@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-transition.ts
+ *  Description: Frontend module for theme-transition, exporting THEME_TRANSITION_MS, runThemeTransition
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export const THEME_TRANSITION_MS = 300
 
 let cleanupTimer: ReturnType<typeof setTimeout> | undefined

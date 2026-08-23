@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/displayLabels.ts
+ *  Description: Frontend module for displayLabels, exporting getCardTypeLabel, getActivationSourceLabel, getOrderSourceLabel
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-10
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 const chineseTextPattern = /[\u4e00-\u9fff]/
 
 function labelFrom(value: string | null | undefined, labels: Record<string, string>, fallback: string): string {

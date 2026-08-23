@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/cloud/CloudPush.test.ts
+ *  Description: Frontend module for CloudPush test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
 import { defineComponent, h, inject, provide, ref } from 'vue'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/performance-baseline.test.ts
+ *  Description: Frontend module for performance-baseline test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PERFORMANCE_THRESHOLDS,

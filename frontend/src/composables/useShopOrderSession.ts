@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useShopOrderSession.ts
+ *  Description: Frontend module for useShopOrderSession, exporting ShopOrderTokenEntry, saveShopOrderToken, readShopOrderToken
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-09
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { ref } from 'vue'
 
 const tokenKey = (orderNo: string) => `hexlm-shop-order-token:${orderNo}`

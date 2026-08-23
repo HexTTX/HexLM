@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/shop/shopProductVisuals.ts
+ *  Description: Frontend module for shopProductVisuals, exporting ShopProductVisualSource, ProductVisualTheme, productVisualTheme
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-09
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { Component } from 'vue'
 import { Clock, Package, RefreshCw, Zap } from 'lucide-vue-next'
 

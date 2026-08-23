@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/IdenticonAvatar.test.ts
+ *  Description: Frontend module for IdenticonAvatar test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import IdenticonAvatar from './IdenticonAvatar.vue'

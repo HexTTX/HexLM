@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/clientCrypto.ts
+ *  Description: Frontend module for clientCrypto, exporting X25519EncryptResult, X25519KeyPair, bytesToBase64
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { blake3 } from '@noble/hashes/blake3.js';
 import { x25519 } from '@noble/curves/ed25519.js';
 

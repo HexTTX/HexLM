@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/SystemAccountManagement.test.ts
+ *  Description: Frontend module for SystemAccountManagement test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'

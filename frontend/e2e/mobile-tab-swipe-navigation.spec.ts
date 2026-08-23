@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/mobile-tab-swipe-navigation.spec.ts
+ *  Description: Frontend module for mobile-tab-swipe-navigation spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './helpers/auth'
 

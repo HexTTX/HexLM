@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/test/listViewport.ts
+ *  Description: Frontend module for listViewport, exporting setListViewport
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-24
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export function setListViewport(isDesktop: boolean, breakpoint = 640, viewportWidth?: number, viewportHeight?: number) {
   const desktopQuery = `(min-width: ${breakpoint}px)`
   const mobileQuery = `(max-width: ${breakpoint - 1}px)`

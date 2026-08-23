@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/usePublicEntryTheme.ts
+ *  Description: Frontend module for usePublicEntryTheme, exporting usePublicEntryTheme
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { computed, ref } from 'vue'
 import { runThemeTransition } from '@/lib/theme-transition'
 import { useAppearancePreferences } from './useAppearancePreferences'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useTeleportTargetAvailability.test.ts
+ *  Description: Frontend module for useTeleportTargetAvailability test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-13
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, nextTick, onMounted } from "vue";
 import { mount } from "@vue/test-utils";

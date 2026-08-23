@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/cloud/CloudStorage.test.ts
+ *  Description: Frontend module for CloudStorage test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setListViewport } from '@/test/listViewport'
 import { nextTick, ref } from 'vue'

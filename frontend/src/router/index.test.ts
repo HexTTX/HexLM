@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/router/index.test.ts
+ *  Description: Frontend module for index test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-29
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockPublicGet = vi.fn()

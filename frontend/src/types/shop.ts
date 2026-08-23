@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/types/shop.ts
+ *  Description: Frontend module for shop, exporting ShopProduct, ShopProductsResponse, ShopPrecheckResponse
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-16
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export interface ShopProduct {
   id: string
   name: string

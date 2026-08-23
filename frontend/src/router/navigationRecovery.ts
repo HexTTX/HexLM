@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/router/navigationRecovery.ts
+ *  Description: Frontend module for navigationRecovery, exporting dynamicImportRecoveryKey, isDynamicImportError, markDynamicImportRecovery
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-17
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export const dynamicImportRecoveryKey = 'hexlm:dynamic-import-recovery';
 
 const dynamicImportErrorPattern = /(?:failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|chunkloaderror|loading chunk .* failed|dynamically imported module)/i;

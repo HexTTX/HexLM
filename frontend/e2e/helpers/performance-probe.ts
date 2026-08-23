@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/helpers/performance-probe.ts
+ *  Description: Frontend module for performance-probe, exporting PerformanceProbe
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { Page } from '@playwright/test';
 import type {
   PagePerformanceMetrics,

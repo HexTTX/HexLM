@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/pagedCsvExport.ts
+ *  Description: Frontend module for pagedCsvExport, exporting CsvCell, EXPORT_PAGE_SIZE, collectPagedCsvRows
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-07
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export type CsvCell = string | number | boolean | null | undefined;
 
 export const EXPORT_PAGE_SIZE = 100;

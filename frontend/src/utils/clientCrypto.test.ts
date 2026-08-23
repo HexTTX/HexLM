@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/clientCrypto.test.ts
+ *  Description: Frontend module for clientCrypto test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as clientCrypto from './clientCrypto'
 import { blake3 } from '@noble/hashes/blake3.js'

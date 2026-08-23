@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/helpers/auth.ts
+ *  Description: Frontend module for authentication, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-15
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { Page } from '@playwright/test';
 
 // 浏览器无法读取 HttpOnly Refresh Cookie；由路由 mock 模拟其对应的服务端会话恢复结果。

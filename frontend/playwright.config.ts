@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/playwright.config.ts
+ *  Description: Frontend module for playwright config, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-11
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({

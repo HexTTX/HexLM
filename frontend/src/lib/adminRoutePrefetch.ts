@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/adminRoutePrefetch.ts
+ *  Description: Frontend module for adminRoutePrefetch, exporting AdminRoutePrefetchPriority, AdminRoutePrefetch, preloadAdminRouteComponents
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-23
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import api from '@/lib/axios';
 import { getAdminRouteLoader } from '@/router';
 

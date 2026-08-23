@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/views/system/SystemSecuritySettings.test.ts
+ *  Description: Frontend module for SystemSecuritySettings test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-04
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import SystemSecuritySettings from './SystemSecuritySettings.vue'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-favicon-bootstrap.ts
+ *  Description: Frontend module for theme-favicon-bootstrap, exporting ThemeFaviconBootstrapVariant, ThemeFaviconBootstrapPayload, createThemeFaviconBootstrapPlugin
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import type { Plugin } from 'vite'
 import { THEME_PALETTES } from './theme-palettes'
 import { buildBrandMarkDataUrl } from './theme-brand-mark'

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/theme-brand-mark.ts
+ *  Description: Frontend module for theme-brand-mark, exporting ThemeBrandMarkVariant, HEXLM_BRAND_MARK_PATHS, buildBrandMarkSvg
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export type ThemeBrandMarkVariant = {
   accent: string
   outline: string

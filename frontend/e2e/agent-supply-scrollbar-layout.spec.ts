@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/agent-supply-scrollbar-layout.spec.ts
+ *  Description: Frontend module for agent-supply-scrollbar-layout spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { test } from '@playwright/test'
 import {
   expectScrollbarContentAlignment,

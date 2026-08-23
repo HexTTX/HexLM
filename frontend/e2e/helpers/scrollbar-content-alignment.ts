@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/helpers/scrollbar-content-alignment.ts
+ *  Description: Frontend module for scrollbar-content-alignment, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, type Page } from '@playwright/test'
 import { mockAuthenticatedAdminSession } from './auth'
 

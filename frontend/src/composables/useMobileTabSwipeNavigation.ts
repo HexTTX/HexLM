@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useMobileTabSwipeNavigation.ts
+ *  Description: Frontend module for useMobileTabSwipeNavigation, exporting AdjacentMobileTabPathOptions, MobileTabSwipeNavigationOptions, getAdjacentMobileTabPath
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 const minimumSwipeDistance = 72
 
 const protectedOriginSelector = [

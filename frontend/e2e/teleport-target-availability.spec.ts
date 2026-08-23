@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/teleport-target-availability.spec.ts
+ *  Description: Frontend module for teleport-target-availability spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-13
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test } from "@playwright/test";
 import { mockAuthenticatedAdminSession } from "./helpers/auth";
 

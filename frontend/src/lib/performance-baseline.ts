@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/performance-baseline.ts
+ *  Description: Frontend module for performance-baseline, exporting PerformanceMetric, PerformanceSample, DurationSummary
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-06
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export interface PerformanceMetric {
   supported: boolean;
   value: number | null;

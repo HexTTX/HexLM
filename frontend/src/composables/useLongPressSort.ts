@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useLongPressSort.ts
+ *  Description: Frontend module for useLongPressSort, exporting UseLongPressSortOptions, useLongPressSort
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { onUnmounted } from 'vue';
 
 export interface UseLongPressSortOptions {

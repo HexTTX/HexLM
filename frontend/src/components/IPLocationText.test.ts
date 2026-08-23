@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/IPLocationText.test.ts
+ *  Description: Frontend module for IPLocationText test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-08
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import IPLocationText from './IPLocationText.vue'

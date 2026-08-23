@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useMobileTabSwipeNavigation.test.ts
+ *  Description: Frontend module for useMobileTabSwipeNavigation test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-30
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it } from 'vitest'
 import {
   getAdjacentMobileTabPath,

@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useToast.test.ts
+ *  Description: Frontend module for useToast test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useToast, type ToastType } from './useToast'
 

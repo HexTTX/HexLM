@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/shop-checkout-challenge.spec.ts
+ *  Description: Frontend module for shop-checkout-challenge spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-13
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 const product = {

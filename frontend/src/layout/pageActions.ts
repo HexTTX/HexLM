@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/layout/pageActions.ts
+ *  Description: Frontend module for pageActions, exporting pageHeaderControlsClass, pageHeaderActionsClass, pageTabsTriggerClass
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export const pageHeaderControlsClass = 'flex w-full flex-wrap items-center justify-start gap-2 min-w-0 xl:w-auto xl:justify-end';
 export const pageHeaderActionsClass = 'flex w-full flex-wrap items-center justify-start gap-2 min-w-0 max-sm:[&>*]:flex-1 sm:w-auto xl:w-auto xl:justify-end';
 

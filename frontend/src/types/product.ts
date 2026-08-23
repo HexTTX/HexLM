@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/types/product.ts
+ *  Description: Frontend module for product, exporting ProductType, ProductCardUsageType, ProductStatus
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 /**
  * 商品相关类型定义
  */

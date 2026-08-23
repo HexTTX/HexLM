@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/system-account-mcp-token-layout.spec.ts
+ *  Description: Frontend module for system-account-mcp-token-layout spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-20
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test, type Page } from '@playwright/test'
 
 const accountFixture = {

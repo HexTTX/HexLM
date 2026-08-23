@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/utils/passwordPolicy.test.ts
+ *  Description: Frontend module for passwordPolicy test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-07-26
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateAccountPassword } from './passwordPolicy'
 

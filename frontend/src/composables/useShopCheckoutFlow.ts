@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useShopCheckoutFlow.ts
+ *  Description: Frontend module for useShopCheckoutFlow, exporting shopPathFromParams, useShopCheckoutFlow
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-16
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { publicApi } from '@/lib/axios'

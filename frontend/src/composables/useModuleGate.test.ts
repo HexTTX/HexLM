@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useModuleGate.test.ts
+ *  Description: Frontend module for useModuleGate test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useModuleGate } from './useModuleGate'

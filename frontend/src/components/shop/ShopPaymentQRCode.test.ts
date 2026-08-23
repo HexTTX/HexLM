@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/components/shop/ShopPaymentQRCode.test.ts
+ *  Description: Frontend module for ShopPaymentQRCode test, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-09
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { toDataURL } from 'qrcode'

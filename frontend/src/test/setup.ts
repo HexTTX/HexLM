@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/test/setup.ts
+ *  Description: Frontend module for setup, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-06-29
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 const createMemoryStorage = (): Storage => {
   const items = new Map<string, string>()
 

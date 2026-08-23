@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/lib/appearance-background-storage.ts
+ *  Description: Frontend module for appearance-background-storage, exporting BackgroundAsset
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-01
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 export interface BackgroundAsset {
   assetId: string
   name: string

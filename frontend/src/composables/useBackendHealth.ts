@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/composables/useBackendHealth.ts
+ *  Description: Frontend module for useBackendHealth, exporting useBackendHealth
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-09
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { onMounted, onUnmounted } from 'vue';
 
 import {

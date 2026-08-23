@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/src/types/common.ts
+ *  Description: Frontend module for common, exporting StatusConfigItem, PaginationParams, PaginatedResponse
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-05-27
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 /**
  * 通用类型定义
  */

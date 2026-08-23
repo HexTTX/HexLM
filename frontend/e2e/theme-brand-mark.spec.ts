@@ -1,3 +1,19 @@
+/******************************************************************************
+ *  File: frontend/e2e/theme-brand-mark.spec.ts
+ *  Description: Frontend module for theme-brand-mark spec, with helpers and types
+ *  
+ *  Author: Devin Bell
+ *  Email: DevinTTX@Gmail.com
+ *  Created: 2026-08-05
+ *  
+ *  Dependencies: none
+ *  
+ *  Notes:
+ *    - (see code for details)
+ *  
+ *  (c) 2026 Devin Bell. All rights reserved.
+ ******************************************************************************/
+
 import { expect, test } from '@playwright/test'
 
 async function mockAdminSession(page: import('@playwright/test').Page) {
