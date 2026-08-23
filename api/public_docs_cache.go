@@ -34,7 +34,7 @@ func (snapshot *apiDocsSnapshot) get(build func() gin.H) ([]byte, error) {
 	defer snapshot.mu.Unlock()
 
 	if snapshot.ready {
-		return snapshot.body, nil
+		return append([]byte(nil), snapshot.body...), nil
 	}
 
 	body, err := ginjson.API.Marshal(build())
@@ -44,7 +44,7 @@ func (snapshot *apiDocsSnapshot) get(build func() gin.H) ([]byte, error) {
 
 	snapshot.body = body
 	snapshot.ready = true
-	return snapshot.body, nil
+	return append([]byte(nil), snapshot.body...), nil
 }
 
 var publicAPIDocsSnapshot = &apiDocsSnapshot{}

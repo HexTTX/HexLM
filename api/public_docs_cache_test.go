@@ -18,6 +18,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -44,6 +45,77 @@ func TestAPI005SnapshotSequentialReadsBuildOnce(t *testing.T) {
 
 	require.Equal(t, int32(1), builds.Load())
 	require.JSONEq(t, string(first), string(second))
+}
+
+func TestAPI005SnapshotReturnsDefensiveCopies(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	builder := func() gin.H {
+		return gin.H{"groups": []gin.H{{"id": "public"}}}
+	}
+
+	first, err := snapshot.get(builder)
+	require.NoError(t, err)
+	require.NotEmpty(t, first)
+	first[1] = '!'
+
+	second, err := snapshot.get(builder)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(second))
+	require.NotEqual(t, first[1], second[1])
+}
+
+func TestAPI005SnapshotConcurrentReadsDoNotShareMutableCacheBytes(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	builder := func() gin.H {
+		return gin.H{"groups": []gin.H{{"id": "public"}}}
+	}
+
+	_, err := snapshot.get(builder)
+	require.NoError(t, err)
+
+	const callers = 8
+	const iterations = 100
+	start := make(chan struct{})
+	errs := make(chan error, callers*2)
+	var wg sync.WaitGroup
+	for range callers {
+		wg.Go(func() {
+			<-start
+			for range iterations {
+				body, err := snapshot.get(builder)
+				if err != nil {
+					errs <- err
+					return
+				}
+				body[1] = '!'
+			}
+		})
+		wg.Go(func() {
+			<-start
+			for range iterations {
+				body, err := snapshot.get(builder)
+				if err != nil {
+					errs <- err
+					return
+				}
+				if !json.Valid(body) {
+					errs <- fmt.Errorf("snapshot body is not valid JSON")
+					return
+				}
+			}
+		})
+	}
+
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+
+	body, err := snapshot.get(builder)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(body))
 }
 
 func TestAPI005SnapshotConcurrentColdCacheBuildsOnce(t *testing.T) {
