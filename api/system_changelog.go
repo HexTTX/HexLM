@@ -206,12 +206,15 @@ func normalizeChangelogLatestTag(items []changelogFileItem) {
 func paginateChangelogItems(items []changelogFileItem, page, pageSize int) []changelogFileItem {
 	page, pageSize = normalizeChangelogPagination(page, pageSize)
 
-	start := (page - 1) * pageSize
-	if start >= len(items) {
+	if len(items) == 0 || page > (len(items)-1)/pageSize+1 {
 		return []changelogFileItem{}
 	}
 
-	end := start + pageSize
+	start := (page - 1) * pageSize
+	end := len(items)
+	if pageSize <= len(items)-start {
+		end = start + pageSize
+	}
 	if end > len(items) {
 		end = len(items)
 	}

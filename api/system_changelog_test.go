@@ -69,6 +69,13 @@ func TestNormalizeChangelogPaginationMatchesResponseValues(t *testing.T) {
 	require.Equal(t, 10, pageSize)
 }
 
+func TestPaginateChangelogItemsAvoidsPaginationIntegerOverflow(t *testing.T) {
+	items := []changelogFileItem{{Version: "1.0.0"}, {Version: "1.0.1"}}
+
+	require.Empty(t, paginateChangelogItems(items, int(^uint(0)>>1), 2))
+	require.Equal(t, items, paginateChangelogItems(items, 1, int(^uint(0)>>1)))
+}
+
 func setupChangelogFileTestEnv(t *testing.T) {
 	t.Helper()
 
