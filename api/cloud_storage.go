@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_storage.go
  *  Description: HTTP API handlers for cloud, providing CloudStorageListResponse
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -406,7 +406,10 @@ func SyncCloudStorage(c *gin.Context) {
 		}
 		foundPaths = append(foundPaths, relativePath)
 
-		hash := calculateFileHash(path)
+		hash, err := calculateFileHash(path)
+		if err != nil {
+			return fmt.Errorf("calculate file hash: %w", err)
+		}
 		if err := requestContext.Err(); err != nil {
 			return err
 		}
@@ -468,18 +471,18 @@ func SyncCloudStorage(c *gin.Context) {
 }
 
 // calculateFileHash calculates a SHA-256 content digest.
-func calculateFileHash(path string) string {
+func calculateFileHash(path string) (string, error) {
 	file, err := os.Open(path) // #nosec G304 -- callers resolve cloud storage paths beneath the configured storage root
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("open file: %w", err)
 	}
 	defer func() { _ = file.Close() }()
 
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil {
-		return ""
+		return "", fmt.Errorf("read file: %w", err)
 	}
-	return hex.EncodeToString(hash.Sum(nil))
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // getFileType 根据文件名获取 MIME 类型
