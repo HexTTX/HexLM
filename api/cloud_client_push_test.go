@@ -1,28 +1,45 @@
 /******************************************************************************
  *  File: api/cloud_client_push_test.go
  *  Description: Unit tests for cloud_client_push module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package api
 
 import (
+	"net/http"
 	"testing"
 
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestClientGetCloudPushesRejectsPageAboveServiceLimit(t *testing.T) {
+	app := models.App{AppID: "app-cloud-push-page", UserID: "owner"}
+	user := models.LicenseUser{UserID: "user-cloud-push-page", AppID: app.AppID}
+
+	response := invokeJSONHandler(t, ClientGetCloudPushes, http.MethodGet, "/client/cloud-pushes?page=1000001", nil, func(c *gin.Context, _ *http.Request) {
+		c.Set("app", &app)
+		c.Set("user", &user)
+	})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, float64(kit.CodeParamError), decodeJSONBody(t, response)["code"])
+}
 
 func TestContainsTargetValue(t *testing.T) {
 	t.Parallel()

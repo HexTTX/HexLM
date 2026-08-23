@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_client_push.go
  *  Description: HTTP API handlers for cloud / client, providing ClientCloudPushItem and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -48,6 +48,8 @@ type ClientCloudPushListResponse struct {
 	Items []ClientCloudPushItem `json:"items"`
 }
 
+const maxClientCloudPushPage = 1_000_000
+
 // ClientGetCloudPushes 客户端获取云推送列表
 func ClientGetCloudPushes(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -65,6 +67,10 @@ func ClientGetCloudPushes(c *gin.Context) {
 
 	if page < 1 {
 		page = 1
+	}
+	if page > maxClientCloudPushPage {
+		kit.ParamError(c)
+		return
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
