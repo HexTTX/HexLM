@@ -142,20 +142,12 @@ func ClientRegister(c *gin.Context) {
 		Email:    req.Email,
 		Phone:    req.Phone,
 		DeviceID: req.DeviceID,
+		TrialIP:  c.ClientIP(),
 	}
 	authService := serviceProvider().ClientAuth()
 	if err := authService.CheckRegisterIdentityAvailable(registerInput); err != nil {
 		writeClientRegisterServiceError(c, err)
 		return
-	}
-
-	// 检查试用限制（如果启用试用功能）
-	if app.AllowTrial && app.TrialLimitEnabled {
-		allowed, err := CheckTrialLimit(app, req.DeviceID, c.ClientIP())
-		if err != nil || !allowed {
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
 	}
 
 	if err := verifyAppChallengeForScene(app, "register", req.Email, req.Phone, req.VerificationCode, req.VerificationMethod); err != nil {
@@ -165,6 +157,10 @@ func ClientRegister(c *gin.Context) {
 
 	registerResult, err := authService.RegisterLicenseUser(registerInput)
 	if err != nil {
+		if errors.Is(err, services.ErrTrialLimitReached) {
+			kit.BusinessError(c, kit.CodeTrialLimitReached, "试用次数已达上限")
+			return
+		}
 		writeClientRegisterServiceError(c, err)
 		return
 	}
@@ -172,17 +168,6 @@ func ClientRegister(c *gin.Context) {
 	if user == nil {
 		kit.SystemError(c)
 		return
-	}
-
-	// 创建试用记录（如果启用了试用功能）
-	if app.AllowTrial && app.TrialLimitEnabled {
-		if err := CreateTrialRecord(app.AppID, req.DeviceID, c.ClientIP(), req.Username, req.Email, req.Phone); err != nil {
-			kit.Logger.Warn("创建试用记录失败",
-				zap.String("app_id", app.AppID),
-				zap.String("user_id", user.UserID),
-				zap.Error(err),
-			)
-		}
 	}
 
 	// Keep successful registration evidence for per-IP/device risk analysis and audit.

@@ -81,6 +81,8 @@ var (
 	ErrTrialLoginMetadataUpdate = errors.New("trial login metadata update failed")
 	// ErrTrialRecordCreate 表示创建试用记录失败。
 	ErrTrialRecordCreate = errors.New("trial record create failed")
+	// ErrTrialLimitReached indicates that a trial request lost the quota race.
+	ErrTrialLimitReached = errors.New("trial limit reached")
 	// ErrSQLiteWriteAdmissionBusy distinguishes application admission saturation
 	// from an SQLite engine busy or locked error.
 	ErrSQLiteWriteAdmissionBusy = errors.New("SQLite write admission busy")
@@ -202,6 +204,7 @@ type RegisterLicenseUserInput struct {
 	Email    string
 	Phone    string
 	DeviceID string
+	TrialIP  string
 }
 
 // RegisterLicenseUserResult 客户端注册用户创建结果。
@@ -1798,10 +1801,40 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		user.BalancePoints = input.App.TrialPoints
 	}
 
-	if err := s.db.Create(&user).Error; err != nil {
-		if isRegisterDuplicateError(err) {
-			return nil, s.registerDuplicateIdentityError(input)
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != "" {
+			var quotaApp models.App
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", input.App.AppID).First(&quotaApp).Error; err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				quotaApp = *input.App
+			}
+			allowed, limitErr := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.TrialIP)
+			if !allowed {
+				if limitErr != nil {
+					return fmt.Errorf("%w: %v", ErrTrialLimitReached, limitErr)
+				}
+				return ErrTrialLimitReached
+			}
+			if limitErr != nil {
+				return limitErr
+			}
 		}
+
+		if err := tx.Create(&user).Error; err != nil {
+			if isRegisterDuplicateError(err) {
+				return s.registerDuplicateIdentityError(input)
+			}
+			return err
+		}
+		if input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != "" {
+			if err := tx.Create(&models.TrialRecord{AppID: input.App.AppID, DeviceID: input.DeviceID, IP: input.TrialIP, Username: user.Username, Email: input.Email, Phone: input.Phone}).Error; err != nil {
+				return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
@@ -2178,6 +2211,10 @@ func (s *ClientAuthService) CheckDeviceBlacklist(appID, deviceID string) (bool, 
 
 // CheckTrialLimit 检查试用限制
 func (s *ClientAuthService) CheckTrialLimit(app *models.App, deviceID, ip string) (bool, error) {
+	return checkTrialLimitWithDB(s.db, app, deviceID, ip)
+}
+
+func checkTrialLimitWithDB(db *gorm.DB, app *models.App, deviceID, ip string) (bool, error) {
 	if app == nil {
 		return false, gorm.ErrInvalidData
 	}
@@ -2187,7 +2224,7 @@ func (s *ClientAuthService) CheckTrialLimit(app *models.App, deviceID, ip string
 
 	if deviceID != "" {
 		var deviceCount int64
-		if err := s.db.Model(&models.TrialRecord{}).
+		if err := db.Model(&models.TrialRecord{}).
 			Where("app_id = ? AND device_id = ?", app.AppID, deviceID).
 			Count(&deviceCount).Error; err != nil {
 			return false, err
@@ -2199,7 +2236,7 @@ func (s *ClientAuthService) CheckTrialLimit(app *models.App, deviceID, ip string
 
 	if ip != "" {
 		var ipCount int64
-		if err := s.db.Model(&models.TrialRecord{}).
+		if err := db.Model(&models.TrialRecord{}).
 			Where("app_id = ? AND ip = ?", app.AppID, ip).
 			Count(&ipCount).Error; err != nil {
 			return false, err
@@ -2270,6 +2307,25 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 	}
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if input.App.TrialLimitEnabled {
+			var quotaApp models.App
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("app_id = ?", input.App.AppID).
+				First(&quotaApp).Error; err != nil {
+				return fmt.Errorf("lock trial quota app: %w", err)
+			}
+			allowed, err := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.IP)
+			if !allowed {
+				if err != nil {
+					return fmt.Errorf("%w: %v", ErrTrialLimitReached, err)
+				}
+				return ErrTrialLimitReached
+			}
+			if err != nil {
+				return err
+			}
+		}
+
 		if err := tx.Create(user).Error; err != nil {
 			return fmt.Errorf("%w: %v", ErrTrialUserCreate, err)
 		}

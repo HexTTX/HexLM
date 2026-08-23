@@ -83,19 +83,6 @@ func ClientTrialLogin(c *gin.Context) {
 		}
 	}
 
-	if app.TrialLimitEnabled {
-		trialAllowed, err := CheckTrialLimit(app, req.DeviceID, c.ClientIP())
-		if err != nil || !trialAllowed {
-			errMessage := "试用次数已达上限"
-			if err != nil && strings.TrimSpace(err.Error()) != "" {
-				errMessage = err.Error()
-			}
-			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
-			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
-			return
-		}
-	}
-
 	result, err := serviceProvider().ClientAuth().CreateTrialLoginSession(services.CreateTrialLoginSessionInput{
 		App:        app,
 		DeviceID:   req.DeviceID,
@@ -105,6 +92,12 @@ func ClientTrialLogin(c *gin.Context) {
 		Now:        time.Now(),
 	})
 	if err != nil {
+		if errors.Is(err, services.ErrTrialLimitReached) {
+			errMessage := "试用次数已达上限"
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
+			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
+			return
+		}
 		username := ""
 		userID := ""
 		if result != nil {

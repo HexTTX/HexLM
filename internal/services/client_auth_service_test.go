@@ -69,7 +69,7 @@ func setupClientAuthServiceTestDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.LicenseUser{}, &models.Session{}, &models.Card{}, &models.ChangePasswordLog{}, &models.ForgetPasswordLog{}, &models.EmailLog{}, &models.SMSLog{}, &models.VerificationCode{}, &models.VerificationCodeDeliveryLock{}, &models.TrialRecord{}, &models.RegisterLog{}, &models.LoginLog{}, &models.AuthQueryLog{}, &models.DeviceBlacklist{}, &models.UnbindLog{}, &models.BalanceLog{}))
 	return db
 }
 
@@ -2742,6 +2742,39 @@ func TestClientAuthServiceCreateTrialLoginSessionCreatesUserSessionAndRecord(t *
 	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, result.User.Username).First(&trialRecord).Error)
 	require.Equal(t, "device-trial-login", trialRecord.DeviceID)
 	require.Equal(t, "127.0.0.20", trialRecord.IP)
+}
+
+func TestClientAuthServiceCreateTrialLoginSessionReservesQuotaAtomically(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:             "app-trial-quota-atomic",
+		UserID:            "owner-trial-quota-atomic",
+		Name:              "Trial quota",
+		TrialLimitEnabled: true,
+		TrialLimit:        1,
+	}
+	require.NoError(t, db.Create(app).Error)
+
+	first, err := service.CreateTrialLoginSession(CreateTrialLoginSessionInput{
+		App: app, DeviceID: "device-trial-quota", IP: "127.0.0.42", Now: time.Now(),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, first)
+
+	second, err := service.CreateTrialLoginSession(CreateTrialLoginSessionInput{
+		App: app, DeviceID: "device-trial-quota", IP: "127.0.0.43", Now: time.Now(),
+	})
+	require.ErrorIs(t, err, ErrTrialLimitReached)
+	require.NotNil(t, second)
+
+	var users, sessions, records int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ?", app.AppID).Count(&users).Error)
+	require.NoError(t, db.Model(&models.Session{}).Where("app_id = ?", app.AppID).Count(&sessions).Error)
+	require.NoError(t, db.Model(&models.TrialRecord{}).Where("app_id = ?", app.AppID).Count(&records).Error)
+	require.EqualValues(t, 1, users)
+	require.EqualValues(t, 1, sessions)
+	require.EqualValues(t, 1, records)
 }
 
 func TestClientAuthServiceCreateRegisterAndLoginLog(t *testing.T) {
