@@ -17,8 +17,8 @@ func TestDiscardDeferredHeartbeatPersistenceCancelsDequeuedWrite(t *testing.T) {
 	buffer.pending = map[string]pendingHeartbeatWrite{
 		session.SessionID: {db: db, sessionID: session.SessionID, token: session.SessionToken, at: time.Now().UTC()},
 	}
-	write, ok := buffer.next()
 	buffer.mu.Unlock()
+	write, ok := buffer.next()
 	require.True(t, ok)
 	discardDeferredHeartbeatPersistence(session.SessionToken)
 	require.Equal(t, heartbeatWriteBackResultCancelled, buffer.flush(write))

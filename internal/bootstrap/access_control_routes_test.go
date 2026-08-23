@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"github.com/zeebo/blake3"
 	"gorm.io/gorm"
 )
 
@@ -135,6 +137,7 @@ func TestClientSessionRoutesRequireSessionAfterClientAppAuth(t *testing.T) {
 		Name:           "Client Boundary",
 		Status:         "active",
 		EncryptionMode: "plain",
+		SignKey:        "client-boundary-sign-key",
 	}).Error)
 	core.DB = db
 
@@ -159,10 +162,18 @@ func TestClientSessionRoutesRequireSessionAfterClientAppAuth(t *testing.T) {
 		{name: "access decision", method: http.MethodPost, path: "/client/access/decision", body: `{"action":"run"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+			nonce := "client-session-boundary-" + strings.ReplaceAll(tc.name, " ", "-")
+			signData := []byte(tc.path + tc.body + timestamp + nonce + "client-boundary-sign-key")
+			hasher := blake3.New()
+			_, _ = hasher.Write(signData)
+			sign := hex.EncodeToString(hasher.Sum(nil))
+
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("X-App-ID", "app-client-boundary")
-			req.Header.Set("X-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
-			req.Header.Set("X-Nonce", "client-session-boundary-"+strings.ReplaceAll(tc.name, " ", "-"))
+			req.Header.Set("X-Timestamp", timestamp)
+			req.Header.Set("X-Nonce", nonce)
+			req.Header.Set("X-Sign", sign)
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 

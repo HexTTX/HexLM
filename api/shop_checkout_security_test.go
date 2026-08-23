@@ -45,6 +45,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 		&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Order{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{}, &models.Promotion{}, &models.PromotionUsage{},
 		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.OrderFulfillment{}, &models.Card{}, &models.ShopNotificationDelivery{},
+		&models.ShopOrderPasswordFailure{},
 	))
 	core.DB = db
 	t.Cleanup(func() {

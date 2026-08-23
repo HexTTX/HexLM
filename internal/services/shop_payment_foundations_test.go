@@ -122,7 +122,7 @@ func TestShopNotificationDeliveryEnsureAndExpiredRecoveryPreserveMessageID(t *te
 	now := time.Now().UTC()
 	require.NoError(t, db.Create(&models.App{AppID: "shop-notification-app", UserID: "owner", LifecycleState: "active"}).Error)
 	service := NewShopNotificationDeliveryService(db)
-	input := ShopNotificationDeliveryInput{AppID: "shop-notification-app", OrderID: "order-1", EventType: "fulfilled", GenerationID: "generation-1", TemplateID: "shop-delivered", LifecycleFence: 0}
+	input := ShopNotificationDeliveryInput{AppID: "shop-notification-app", OrderID: "order-1", EventType: ShopDeliveryNotificationEvent, GenerationID: "generation-1", TemplateID: ShopDeliveryNotificationTemplate, LifecycleFence: 0}
 	first, err := service.Ensure(context.Background(), input)
 	require.NoError(t, err)
 	second, err := service.Ensure(context.Background(), input)

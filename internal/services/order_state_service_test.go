@@ -29,7 +29,7 @@ func TestDeriveOrderStateByStatus(t *testing.T) {
 		{name: "recharging", order: models.Order{Status: models.OrderStatusRecharging, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusRecharging, paymentSuccess: true},
 		{name: "delivered", order: models.Order{Status: models.OrderStatusDelivered, PaidAt: orderStateTimePtr(now), DeliveredAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusSuccess, paymentSuccess: true, rechargeSuccess: true, final: true},
 		{name: "completed", order: models.Order{Status: models.OrderStatusCompleted, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusSuccess, paymentSuccess: true, rechargeSuccess: true, final: true},
-		{name: "refunding", order: models.Order{Status: models.OrderStatusRefunding, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusFailed, paymentSuccess: true, final: true},
+		{name: "refunding", order: models.Order{Status: models.OrderStatusRefunding, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusFailed, paymentSuccess: true, final: false},
 		{name: "refunded", order: models.Order{Status: models.OrderStatusRefunded, PaidAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusFailed, paymentSuccess: true, final: true},
 		{name: "cancelled", order: models.Order{Status: models.OrderStatusCancelled}, rechargeStatus: RechargeStatusClosed, final: true},
 		{name: "refund failed after delivery", order: models.Order{Status: models.OrderStatusRefundFailed, PaidAt: orderStateTimePtr(now), DeliveredAt: orderStateTimePtr(now)}, rechargeStatus: RechargeStatusSuccess, paymentSuccess: true, rechargeSuccess: true},

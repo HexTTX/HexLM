@@ -711,7 +711,7 @@ func TestClientEmailResetCodeSendFailureCreatesFailedLog(t *testing.T) {
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
-	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败: smtp unavailable")
+	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败")
 
 	var emailLog models.EmailLog
 	require.NoError(t, env.db.Where("to_user_id = ? AND to_email = ?", env.user.UserID, env.user.Email).First(&emailLog).Error)
@@ -741,7 +741,7 @@ func TestClientEmailResetCodeMissingSMTPConfigCreatesFailedLog(t *testing.T) {
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
-	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败: 邮件配置不完整")
+	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败")
 
 	var emailLog models.EmailLog
 	require.NoError(t, env.db.Where("to_user_id = ? AND to_email = ?", env.user.UserID, env.user.Email).First(&emailLog).Error)
@@ -832,7 +832,7 @@ func TestClientSMSResetCodeSendFailureCreatesFailedLog(t *testing.T) {
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
-	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败: aliyun unavailable")
+	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败")
 
 	var smsLog models.SMSLog
 	require.NoError(t, env.db.Where("to_user_id = ? AND to_phone = ?", env.user.UserID, env.user.Phone).First(&smsLog).Error)
@@ -862,7 +862,7 @@ func TestClientSMSResetCodeMissingAliyunConfigCreatesFailedLog(t *testing.T) {
 	}, func(c *gin.Context, req *http.Request) {
 		c.Set("app", &env.app)
 	})
-	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败: 短信配置不完整")
+	assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败")
 
 	var smsLog models.SMSLog
 	require.NoError(t, env.db.Where("to_user_id = ? AND to_phone = ?", env.user.UserID, env.user.Phone).First(&smsLog).Error)
@@ -936,7 +936,7 @@ func TestClientSMSResetTencentAndJuheFailuresCreateFailedLog(t *testing.T) {
 			}, func(c *gin.Context, req *http.Request) {
 				c.Set("app", &env.app)
 			})
-			assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败: "+tt.errText)
+			assertBusinessError(t, sendResp, kit.CodeSendFailed, "发送失败")
 
 			var smsLog models.SMSLog
 			require.NoError(t, env.db.Where("to_user_id = ? AND to_phone = ?", env.user.UserID, env.user.Phone).First(&smsLog).Error)
