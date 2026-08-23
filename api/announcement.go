@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/announcement.go
  *  Description: HTTP API handlers for announcement, providing AnnouncementListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -150,19 +150,12 @@ func CreateAnnouncement(c *gin.Context) {
 	}
 
 	if req.ExpiresAt != "" {
-		// 尝试多种时间格式
-		var t time.Time
-		var err error
-
-		// 尝试 datetime-local 格式 (2026-03-21T23:30)
-		t, err = time.Parse(time.RFC3339, req.ExpiresAt)
+		expiresAt, err := parseAnnouncementExpiration(req.ExpiresAt)
 		if err != nil {
-			// 尝试标准格式 (2026-03-21 23:30:00)
-			t, err = time.Parse("2006-01-02 15:04:05", req.ExpiresAt)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "expires_at 日期格式错误"})
+			return
 		}
-		if err == nil {
-			item.ExpiresAt = &t
-		}
+		item.ExpiresAt = expiresAt
 	}
 
 	if err := serviceProvider().Announcement().CreateAnnouncement(&item); err != nil {
@@ -181,6 +174,15 @@ func CreateAnnouncement(c *gin.Context) {
 	invalidateAnnouncementClientConfig(item.AppID)
 
 	c.JSON(http.StatusOK, item)
+}
+
+func parseAnnouncementExpiration(value string) (*time.Time, error) {
+	for _, layout := range []string{"2006-01-02T15:04", time.RFC3339, "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return &parsed, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid announcement expiration")
 }
 
 // UpdateAnnouncement 更新公告
