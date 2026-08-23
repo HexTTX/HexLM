@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_cgroup_test.go
  *  Description: Unit tests for system_cgroup module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -76,6 +76,42 @@ func TestReadLinuxMemInfoFromPathsFallsBackWhenCgroupIsUnlimited(t *testing.T) {
 	require.Equal(t, uint64(536870912), info.MemUsed)
 	require.Equal(t, uint64(1610612736), info.MemAvailable)
 	require.Equal(t, 25.0, info.UsedPercent)
+}
+
+func TestReadLinuxMemInfoFromPathsRejectsMalformedCounters(t *testing.T) {
+	root := t.TempDir()
+	meminfoPath := filepath.Join(root, "meminfo")
+	cgroupRoot := filepath.Join(root, "cgroup")
+	require.NoError(t, os.MkdirAll(cgroupRoot, 0o755))
+	require.NoError(t, os.WriteFile(meminfoPath, []byte("MemTotal: malformed kB\nMemAvailable: 1 kB\n"), 0o644))
+
+	_, err := readLinuxMemInfoFromPaths(meminfoPath, cgroupRoot)
+	require.Error(t, err)
+}
+
+func TestReadLinuxMemInfoFromPathsClampsAvailableMemory(t *testing.T) {
+	root := t.TempDir()
+	meminfoPath := filepath.Join(root, "meminfo")
+	cgroupRoot := filepath.Join(root, "cgroup")
+	require.NoError(t, os.MkdirAll(cgroupRoot, 0o755))
+	require.NoError(t, os.WriteFile(meminfoPath, []byte("MemTotal: 1 kB\nMemAvailable: 2 kB\n"), 0o644))
+
+	info, err := readLinuxMemInfoFromPaths(meminfoPath, cgroupRoot)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1024), info.MemTotal)
+	require.Equal(t, uint64(0), info.MemUsed)
+	require.Equal(t, uint64(1024), info.MemAvailable)
+}
+
+func TestReadLinuxMemInfoFromPathsRejectsByteConversionOverflow(t *testing.T) {
+	root := t.TempDir()
+	meminfoPath := filepath.Join(root, "meminfo")
+	cgroupRoot := filepath.Join(root, "cgroup")
+	require.NoError(t, os.MkdirAll(cgroupRoot, 0o755))
+	require.NoError(t, os.WriteFile(meminfoPath, []byte("MemTotal: 18446744073709551615 kB\nMemAvailable: 1 kB\n"), 0o644))
+
+	_, err := readLinuxMemInfoFromPaths(meminfoPath, cgroupRoot)
+	require.Error(t, err)
 }
 
 func TestLinuxMemoryMetricUsesCgroupSnapshot(t *testing.T) {

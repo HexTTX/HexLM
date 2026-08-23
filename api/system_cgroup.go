@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/system_cgroup.go
  *  Description: HTTP API handlers for system, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -18,6 +18,7 @@ package api
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,6 +51,7 @@ func readProcMemInfo(path string) (*LinuxMemInfo, error) {
 	}
 
 	info := &LinuxMemInfo{}
+	var haveTotal, haveAvailable bool
 	lines := strings.Split(string(data), "\n")
 
 	for _, line := range lines {
@@ -58,20 +60,44 @@ func readProcMemInfo(path string) (*LinuxMemInfo, error) {
 			continue
 		}
 
-		value, _ := strconv.ParseUint(fields[1], 10, 64)
-		valueBytes := value * 1024
-
 		switch fields[0] {
 		case "MemTotal:":
+			valueBytes, err := memInfoValueBytes(fields[1])
+			if err != nil {
+				return nil, fmt.Errorf("parse MemTotal: %w", err)
+			}
 			info.MemTotal = valueBytes
+			haveTotal = true
 		case "MemAvailable:":
+			valueBytes, err := memInfoValueBytes(fields[1])
+			if err != nil {
+				return nil, fmt.Errorf("parse MemAvailable: %w", err)
+			}
 			info.MemAvailable = valueBytes
+			haveAvailable = true
 		}
 	}
 
+	if !haveTotal || !haveAvailable {
+		return nil, fmt.Errorf("missing required memory counters")
+	}
+	if info.MemAvailable > info.MemTotal {
+		info.MemAvailable = info.MemTotal
+	}
 	info.MemUsed = info.MemTotal - info.MemAvailable
 	info.UsedPercent = calculateMemoryUsedPercent(info.MemUsed, info.MemTotal)
 	return info, nil
+}
+
+func memInfoValueBytes(raw string) (uint64, error) {
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if value > math.MaxUint64/1024 {
+		return 0, fmt.Errorf("value overflows byte conversion")
+	}
+	return value * 1024, nil
 }
 
 func readCgroupMemoryLimit(root string, hostTotal uint64) (uint64, uint64, bool) {
