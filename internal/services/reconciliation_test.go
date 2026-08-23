@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -1461,4 +1462,38 @@ func TestReconciliationServiceResolvesLegacyChannelByCode(t *testing.T) {
 	legacyOrder.PaymentMethod = "unknown-code"
 	_, err = service.resolveReconciliationPaymentChannel(legacyOrder)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+func TestReconciliationServiceResolvesChannelFromSnapshot(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	owner := "snapshot-resolve-owner"
+	require.NoError(t, db.Create(&models.App{AppID: "snapshot-resolve-app", UserID: owner}).Error)
+
+	snapshot := shopPaymentChannelSnapshot{
+		ID: "snapshot-channel", Code: "alipay", Name: "Snapshot Channel",
+		Type: "online", Config: `{"key":"val"}`,
+	}
+	raw, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	encrypted, err := kit.EncryptShopSecret(string(raw), shopPaymentSnapshotDomain)
+	require.NoError(t, err)
+	channelID := snapshot.ID
+	order := &models.Order{
+		OrderID: "snapshot-resolve-order", OrderNo: "ORD-SNAPSHOT-RESOLVE", AppID: "snapshot-resolve-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10,
+		PaymentMethod: "alipay", PaymentProvider: "alipay", PaymentChannelID: &channelID,
+		ShopContractVersion: 2, PaymentChannelSnapshotEncrypted: encrypted,
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	got, err := service.resolveReconciliationPaymentChannel(order)
+	require.NoError(t, err)
+	require.Equal(t, snapshot.ID, got.ID)
+	require.Equal(t, snapshot.Code, got.Code)
+
+	// A snapshot whose channel id disagrees with the order is rejected as evidence corruption.
+	order.PaymentChannelID = nil
+	_, err = service.resolveReconciliationPaymentChannel(order)
+	require.ErrorIs(t, err, ErrShopPaymentEvidenceInvalid)
 }
