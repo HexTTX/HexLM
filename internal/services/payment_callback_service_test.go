@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -1054,4 +1055,36 @@ func TestPaymentCallbackServiceBalanceLogFailurePersistsFulfillmentFailure(t *te
 	var fulfillment models.OrderFulfillment
 	require.NoError(t, db.First(&fulfillment, "order_id = ?", "balance-log-failure-order").Error)
 	require.Equal(t, models.OrderFulfillmentStatusFailed, fulfillment.Status)
+}
+
+func TestPaymentCallbackServiceProcessDueFulfillmentsDrainsOneTask(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "due-user", AppID: "due-app", Username: "due", BalanceTime: 2, BalancePoints: 3}).Error)
+	require.NoError(t, db.Create(&models.Order{OrderID: "due-order", OrderNo: "ORD-DUE", AppID: "due-app", UserID: "due-user", Status: models.OrderStatusPaid, TimeValue: 30, PointsValue: 40}).Error)
+	require.NoError(t, db.Create(&models.OrderFulfillment{AppID: "due-app", OrderID: "due-order", OrderNo: "ORD-DUE", Status: models.OrderFulfillmentStatusFailed, AttemptCount: 1, NextAttemptAt: &now, LastError: "missing user"}).Error)
+
+	processed, err := service.ProcessDuePaymentFulfillments(context.Background(), now, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, processed)
+
+	var fulfillment models.OrderFulfillment
+	require.NoError(t, db.First(&fulfillment, "order_id = ?", "due-order").Error)
+	require.Equal(t, models.OrderFulfillmentStatusDelivered, fulfillment.Status)
+}
+
+func TestPaymentCallbackServiceProcessDueFulfillmentsReturnsZeroWhenEmpty(t *testing.T) {
+	db := setupPaymentCallbackServiceTestDB(t)
+	service := NewPaymentCallbackService(db)
+	now := time.Now().UTC()
+
+	processed, err := service.ProcessDuePaymentFulfillments(context.Background(), now, 5)
+	require.NoError(t, err)
+	require.Zero(t, processed)
+
+	// 零时间戳回退到当前时刻，不影响空结果。
+	processed, err = service.ProcessDuePaymentFulfillments(context.Background(), time.Time{}, 0)
+	require.NoError(t, err)
+	require.Zero(t, processed)
 }
