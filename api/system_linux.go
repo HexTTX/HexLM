@@ -1,20 +1,20 @@
 //go:build linux
+
 /******************************************************************************
  *  File: api/system_linux.go
  *  Description: HTTP API handlers for system, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
-
 
 package api
 
@@ -32,7 +32,10 @@ func readLinuxCPUTimes() (*LinuxCPUTimes, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseLinuxCPUTimes(data)
+}
 
+func parseLinuxCPUTimes(data []byte) (*LinuxCPUTimes, error) {
 	lines := strings.Split(string(data), "\n")
 	for _, line := range lines {
 		if strings.HasPrefix(line, "cpu ") {
@@ -42,13 +45,15 @@ func readLinuxCPUTimes() (*LinuxCPUTimes, error) {
 			}
 
 			times := &LinuxCPUTimes{}
-			times.User, _ = strconv.ParseUint(fields[1], 10, 64)
-			times.Nice, _ = strconv.ParseUint(fields[2], 10, 64)
-			times.System, _ = strconv.ParseUint(fields[3], 10, 64)
-			times.Idle, _ = strconv.ParseUint(fields[4], 10, 64)
-			times.IOWait, _ = strconv.ParseUint(fields[5], 10, 64)
-			times.IRQ, _ = strconv.ParseUint(fields[6], 10, 64)
-			times.SoftIRQ, _ = strconv.ParseUint(fields[7], 10, 64)
+			values := []*uint64{&times.User, &times.Nice, &times.System, &times.Idle, &times.IOWait, &times.IRQ, &times.SoftIRQ}
+			labels := []string{"user", "nice", "system", "idle", "iowait", "irq", "softirq"}
+			for i, target := range values {
+				value, err := strconv.ParseUint(fields[i+1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("parse /proc/stat %s counter: %w", labels[i], err)
+				}
+				*target = value
+			}
 			times.Total = times.User + times.Nice + times.System + times.Idle + times.IOWait + times.IRQ + times.SoftIRQ
 
 			return times, nil
@@ -77,6 +82,14 @@ func getLinuxCPUUsage() (float64, error) {
 	}
 
 	// 计算差值
+	return calculateLinuxCPUUsage(t1, t2)
+}
+
+func calculateLinuxCPUUsage(t1, t2 *LinuxCPUTimes) (float64, error) {
+	if t2.Total < t1.Total || t2.Idle < t1.Idle {
+		return 0, fmt.Errorf("/proc/stat counters regressed")
+	}
+
 	totalDelta := float64(t2.Total - t1.Total)
 	idleDelta := float64(t2.Idle - t1.Idle)
 
