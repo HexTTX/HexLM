@@ -181,9 +181,14 @@ func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *t
 	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
 	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
 
+	// kit 的自定义限流器桶按 (interval_ms, burst) 进程级共享且 refill 极慢（1/3600 per s），
+	// 跨 -count/跨测试复用会让"满桶首请求"假设失效（首请求被拒返 200）。
+	// 用每进程唯一的间隔构造新桶，保证首请求确为满桶。
+	interval := time.Hour + time.Duration(time.Now().UnixNano()%int64(time.Hour))
+
 	router := gin.New()
 	router.Use(GlobalRateLimitMiddlewareWithKeyResolver(func(*gin.Context) (time.Duration, int) {
-		return time.Hour, 1
+		return interval, 1
 	}, func(c *gin.Context) string {
 		return "agent:" + c.GetHeader("X-Agent-ID")
 	}))
@@ -229,9 +234,14 @@ func TestMultiLevelRateLimiterAlertsAtThresholdAndResetsAfterSuccess(t *testing.
 	limiter.mu.Unlock()
 	require.True(t, limiter.Allow("agent-a", true))
 
+	// 重建限流器而非 SetLimit(0)：x/time/rate 从 rate.Inf 切换到有限 limit 时
+	// 会在时钟粒度边缘遗留/丢弃 token（elapsed*Inf 的浮点边界未定义），
+	// 高分辨率时钟(如 CI Linux)下 SetLimit(0) 后首次 Allow 偶发返回 true。
+	// NewLimiter 初始 token 即满（burst=1），先消费掉首个 token 使后续全拒。
 	limiter.mu.Lock()
-	limiter.userLimiters["agent-a"].Limiter.SetLimit(0)
+	limiter.userLimiters["agent-a"].Limiter = rate.NewLimiter(rate.Limit(0), 1)
 	limiter.mu.Unlock()
+	require.True(t, limiter.Allow("agent-a", true))
 	require.False(t, limiter.Allow("agent-a", true))
 	require.False(t, limiter.Allow("agent-a", true))
 	require.False(t, limiter.Allow("agent-a", true))
