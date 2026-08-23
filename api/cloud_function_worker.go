@@ -187,18 +187,17 @@ func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunction
 		return nil, fmt.Errorf("启动受限云函数运行器: %w", err)
 	}
 	defer cleanup()
-	if _, err := stdinWriter.Write(payload); err != nil {
+	if err := writeCloudFunctionWorkerPayload(ctx, stdinWriter, payload); err != nil {
 		stopCloudFunctionWorker(command)
+		if ctx.Err() != nil {
+			return nil, cloudFunctionWorkerContextError(ctx)
+		}
 		return nil, fmt.Errorf("发送云函数运行器请求: %w", err)
-	}
-	if err := stdinWriter.Close(); err != nil {
-		stopCloudFunctionWorker(command)
-		return nil, fmt.Errorf("结束云函数运行器请求: %w", err)
 	}
 
 	err = command.Wait()
-	if cloudFunctionWorkerTimedOut(ctx) {
-		return nil, fmt.Errorf("执行错误: 执行超时")
+	if ctx.Err() != nil {
+		return nil, cloudFunctionWorkerContextError(ctx)
 	}
 	if err != nil || stdout.exceeded {
 		return nil, newCloudFunctionResourceError("CLOUD_FUNCTION_MEMORY_EXCEEDED", "云函数内存超限")
@@ -206,17 +205,49 @@ func runCloudFunctionWorker(ctx context.Context, payload []byte) (*cloudFunction
 	return stdout, nil
 }
 
+// writeCloudFunctionWorkerPayload writes through the pipe without allowing a
+// blocked worker stdin to outlive the request context. Closing the writer on
+// cancellation also unblocks the producer goroutine when the worker stopped
+// reading before consuming the complete payload.
+func writeCloudFunctionWorkerPayload(ctx context.Context, writer *io.PipeWriter, payload []byte) error {
+	if writer == nil {
+		return errors.New("云函数运行器输入管道无效")
+	}
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := writer.Write(payload)
+		if err == nil {
+			err = writer.Close()
+		} else {
+			_ = writer.CloseWithError(err)
+		}
+		writeDone <- err
+	}()
+
+	select {
+	case err := <-writeDone:
+		return err
+	case <-ctx.Done():
+		_ = writer.CloseWithError(ctx.Err())
+		// io.Pipe guarantees that CloseWithError unblocks an in-flight Write.
+		<-writeDone
+		return ctx.Err()
+	}
+}
+
+func cloudFunctionWorkerContextError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("执行错误: 执行超时")
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return fmt.Errorf("执行错误: 请求已取消")
+	}
+	return fmt.Errorf("执行错误: 请求已取消")
+}
+
 func stopCloudFunctionWorker(command *exec.Cmd) {
 	_ = command.Process.Kill()
 	_ = command.Wait()
-}
-
-func cloudFunctionWorkerTimedOut(ctx context.Context) bool {
-	if ctx.Err() != nil {
-		return true
-	}
-	deadline, ok := ctx.Deadline()
-	return ok && !time.Now().Before(deadline)
 }
 
 func decodeCloudFunctionWorkerResponse(stdout *cloudFunctionLimitedBuffer) (interface{}, error) {

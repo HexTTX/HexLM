@@ -19,6 +19,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -26,6 +27,43 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestWriteCloudFunctionWorkerPayloadHonorsCancellation(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- writeCloudFunctionWorkerPayload(ctx, writer, []byte("payload"))
+	}()
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("canceled worker payload write did not return")
+	}
+}
+
+func TestWriteCloudFunctionWorkerPayloadUnblocksWhenWorkerClosesInput(t *testing.T) {
+	reader, writer := io.Pipe()
+	require.NoError(t, reader.Close())
+
+	done := make(chan error, 1)
+	go func() {
+		done <- writeCloudFunctionWorkerPayload(context.Background(), writer, []byte("payload"))
+	}()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("worker payload write remained blocked after reader exit")
+	}
+}
 
 func TestCloudFunctionWorkerProcess(t *testing.T) {
 	if os.Getenv(cloudFunctionWorkerTestEnv) != "1" {
