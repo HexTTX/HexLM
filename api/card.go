@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/card.go
  *  Description: HTTP API handlers for card, providing CardListResponse and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -1141,14 +1141,6 @@ func GetAgentCards(c *gin.Context) {
 		return
 	}
 
-	// 卡密码脱敏函数
-	maskCode := func(code string) string {
-		if len(code) <= 8 {
-			return code[:2] + "****"
-		}
-		return code[:4] + "****" + code[len(code)-4:]
-	}
-
 	// 批量查询用户信息（修复 N+1 查询问题）
 	usersMap, err := cardService.GetCardUsernames(result.Items)
 	if err != nil {
@@ -1162,7 +1154,7 @@ func GetAgentCards(c *gin.Context) {
 		cardItems[i] = gin.H{
 			"id":                  card.CardID,
 			"app_id":              card.AppID,
-			"code":                maskCode(card.Code), // 返回脱敏后的卡密码
+			"code":                maskCardListCode(card.Code), // 返回脱敏后的卡密码
 			"type":                card.Type,
 			"usage_type":          card.UsageType,
 			"time_value":          card.TimeValue,
@@ -1236,4 +1228,14 @@ func GetAgentCardStats(c *gin.Context) {
 		"disabled":  stats.Disabled,
 		"by_app":    stats.ByApp,
 	})
+}
+
+func maskCardListCode(code string) string {
+	if len(code) < 2 {
+		return "****"
+	}
+	if len(code) <= 8 {
+		return code[:2] + "****"
+	}
+	return code[:4] + "****" + code[len(code)-4:]
 }

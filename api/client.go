@@ -349,6 +349,9 @@ func getUsedBy(usedBy *string) string {
 
 // maskCardCode 隐藏卡密的部分信息
 func maskCardCode(code string) string {
+	if len(code) < 4 {
+		return "****"
+	}
 	if len(code) <= 8 {
 		return code[:4] + "****"
 	}
