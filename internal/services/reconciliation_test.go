@@ -1425,3 +1425,40 @@ func TestReconciliationServiceNowUTCHonorsInjectedClock(t *testing.T) {
 	svc.now = func() time.Time { return fixed }
 	require.Equal(t, fixed.UTC(), svc.nowUTC())
 }
+
+func TestReconciliationServiceResolvesLegacyChannelByCode(t *testing.T) {
+	db := setupReconciliationTestDB(t)
+	service := NewReconciliationService(db)
+	owner := "legacy-resolve-owner"
+	require.NoError(t, db.Create(&models.App{AppID: "legacy-resolve-app", UserID: owner}).Error)
+
+	// Order without PaymentChannelID and with no snapshot resolves the legacy channel by code.
+	legacyOrder := &models.Order{
+		OrderID: "legacy-resolve-order", OrderNo: "ORD-LEGACY-RESOLVE", AppID: "legacy-resolve-app",
+		Source: "shop", Status: models.OrderStatusPending, TotalAmount: 10,
+		PaymentMethod: "alipay", PaymentProvider: "alipay",
+	}
+	require.NoError(t, db.Create(legacyOrder).Error)
+	channel := models.PaymentChannel{
+		ID: "legacy-resolve-channel", Code: "alipay", Name: "Legacy Resolve Channel",
+		Type: "online", Status: models.PaymentChannelStatusActive, UserID: owner,
+	}
+	require.NoError(t, db.Create(&channel).Error)
+
+	got, err := service.resolveReconciliationPaymentChannel(legacyOrder)
+	require.NoError(t, err)
+	require.Equal(t, channel.ID, got.ID)
+
+	// A second active channel with the same code is ambiguous and rejected.
+	dup := channel
+	dup.ID = "legacy-resolve-channel-2"
+	dup.Code = "alipay"
+	require.NoError(t, db.Create(&dup).Error)
+	_, err = service.resolveReconciliationPaymentChannel(legacyOrder)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	// Unknown code yields no channel.
+	legacyOrder.PaymentMethod = "unknown-code"
+	_, err = service.resolveReconciliationPaymentChannel(legacyOrder)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}

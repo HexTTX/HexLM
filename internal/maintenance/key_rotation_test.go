@@ -174,3 +174,44 @@ func TestRotateKeysRequiresConfirmationBeforePreflight(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Confirm=true")
 }
+
+func TestKeyRotationStateFileRoundTripAndAbsentFile(t *testing.T) {
+	previousConfig := config.ConfigData
+	previousPath := config.ConfigPath
+	previousDB := core.DB
+	tempDir := t.TempDir()
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = filepath.Join(tempDir, "config.yaml")
+	config.ConfigData.Database.Path = filepath.Join(tempDir, "data", "test.db")
+	require.NoError(t, os.MkdirAll(config.GetDataDir(), 0700))
+	t.Cleanup(func() {
+		config.ConfigData = previousConfig
+		config.ConfigPath = previousPath
+		core.DB = previousDB
+	})
+
+	// No state file yet: read yields an empty state without error.
+	state, err := readKeyRotationState()
+	require.NoError(t, err)
+	require.Empty(t, state)
+
+	// Write then read back round-trips the whole struct.
+	want := keyRotationState{
+		Version:   "v1",
+		State:     "prepared",
+		BackupDir: filepath.Join(tempDir, "backup"),
+		StagedDir: filepath.Join(tempDir, "staged"),
+		StartedAt: "2026-08-23T10:00:00Z",
+	}
+	require.NoError(t, writeKeyRotationState(want))
+	got, err := readKeyRotationState()
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+
+	// A non-IsNotExist read error (state path is a directory) surfaces the error.
+	require.NoError(t, os.Remove(rotationStatePath()))
+	require.NoError(t, os.MkdirAll(rotationStatePath(), 0700))
+	_, err = readKeyRotationState()
+	require.Error(t, err)
+	require.NoError(t, os.RemoveAll(rotationStatePath()))
+}

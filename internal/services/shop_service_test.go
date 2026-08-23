@@ -1846,3 +1846,27 @@ func TestShopServiceCancelPendingOrderUsesStoredReservationFacts(t *testing.T) {
 	require.NoError(t, db.Where("order_id = ?", storedOrder.OrderID).First(&cancelled).Error)
 	require.Equal(t, models.OrderStatusCancelled, cancelled.Status)
 }
+
+func TestShopServiceQuoteWithEmptyCodeDelegatesToPlainQuote(t *testing.T) {
+	db := setupShopServiceTestDB(t)
+	service := NewShopService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "empty-code-app", UserID: "empty-code-owner", Name: "Empty Code App", Status: "active", MarketEnabled: true, PromotionEnabled: true}
+	product := &models.Product{
+		ProductID: "empty-code-product", AppID: app.AppID, Name: "Empty Code Product",
+		Type: models.ProductTypeTime, TimeValue: 30, CardUsageType: models.CardUsageLogin, Price: 100, Status: models.ProductStatusActive,
+	}
+	require.NoError(t, db.Create(app).Error)
+	require.NoError(t, db.Create(product).Error)
+
+	// Empty (or whitespace-only) code falls through to the plain guest quote.
+	quote, err := service.QuoteGuestCheckoutWithCode(product, "   ", now)
+	require.NoError(t, err)
+	require.Equal(t, product.Price, quote.Amount)
+	require.Empty(t, quote.PromotionCode)
+
+	// promotionEnabledForApp tolerates a nil DB / empty app id.
+	enabled, err := promotionEnabledForApp(nil, "")
+	require.NoError(t, err)
+	require.True(t, enabled)
+}
