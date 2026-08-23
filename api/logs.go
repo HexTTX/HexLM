@@ -551,6 +551,10 @@ func RejectCompensation(c *gin.Context) {
 
 	now := time.Now()
 	if err := logService.RejectCompensation(record, userID, adminName, now); err != nil {
+		if strings.Contains(err.Error(), "no longer pending") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "该申请已处理"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新补偿状态失败"})
 		return
 	}

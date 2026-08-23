@@ -508,6 +508,18 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.True(t, errors.Is(err, ErrLogManagementLicenseUserNotFound))
 }
 
+func TestLogManagementServiceRejectCompensationRequiresPendingState(t *testing.T) {
+	db := setupLogManagementServiceTestDB(t)
+	service := NewLogManagementService(db)
+	record := &models.CompensationRecord{RecordID: "comp-reject-race", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Type: "time", TimeValue: 10, Status: models.CompensationStatusApproved}
+	require.NoError(t, db.Create(record).Error)
+	require.Error(t, service.RejectCompensation(record, "owner", "Admin", time.Now()))
+
+	var stored models.CompensationRecord
+	require.NoError(t, db.First(&stored, "record_id = ?", record.RecordID).Error)
+	require.Equal(t, models.CompensationStatusApproved, stored.Status)
+}
+
 func TestLogManagementServiceSalesRecordsListAndStats(t *testing.T) {
 	db := setupLogManagementServiceTestDB(t)
 	service := NewLogManagementService(db)

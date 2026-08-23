@@ -796,12 +796,24 @@ func validateCompensationBalanceUpdate(beforeTime, beforePoints int, record *mod
 }
 
 func (s *LogManagementService) RejectCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
-	return s.db.Model(record).Updates(map[string]interface{}{
-		"status":        models.CompensationStatusRejected,
-		"processed_at":  now,
-		"operator_id":   operatorID,
-		"operator_name": operatorName,
-	}).Error
+	if record == nil {
+		return ErrLogManagementCompensationInvalid
+	}
+	result := s.db.Model(&models.CompensationRecord{}).
+		Where("record_id = ? AND status = ?", record.RecordID, models.CompensationStatusPending).
+		Updates(map[string]interface{}{
+			"status":        models.CompensationStatusRejected,
+			"processed_at":  now,
+			"operator_id":   operatorID,
+			"operator_name": operatorName,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("compensation record is no longer pending")
+	}
+	return nil
 }
 
 func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {
