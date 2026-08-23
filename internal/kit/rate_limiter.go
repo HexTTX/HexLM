@@ -913,8 +913,7 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 // AllowAll reserves independent custom windows as one decision. If a later
 // reservation is denied, earlier reservations are released before returning.
 // The operation is serialized per manager so in-process callers cannot race a
-// release with another batch. Daily-window reservations remain the caller's
-// responsibility and can use AllowWithLimit separately.
+// release with another batch.
 func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWindow) (bool, error) {
 	if len(windows) == 0 {
 		return false, fmt.Errorf("rate limit batch must not be empty")

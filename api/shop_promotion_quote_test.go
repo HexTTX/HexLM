@@ -129,6 +129,31 @@ func TestShopPromotionQuoteRateLimitsRollbackEarlierDimensions(t *testing.T) {
 	))
 }
 
+func TestShopPromotionQuoteRateLimitsRollbackShortWindowsWhenDailyWindowRejects(t *testing.T) {
+	setupShopPromotionQuoteTestEnv(t)
+	policies := []shopPromotionQuoteRatePolicy{
+		{Dimension: "ip", RateInterval: 23 * time.Hour, RateBurst: 2, DailyInterval: 24 * time.Hour, DailyBurst: 1000},
+		{Dimension: "app", RateInterval: 23 * time.Hour, RateBurst: 2, DailyInterval: 24 * time.Hour, DailyBurst: 1000},
+		{Dimension: "product", RateInterval: 23 * time.Hour, RateBurst: 2, DailyInterval: 24 * time.Hour, DailyBurst: 1},
+	}
+
+	// Consume the product's only daily token while leaving one short-window
+	// token available. The next request must roll back every earlier window
+	// after the product daily window rejects it.
+	require.NoError(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.210", "daily-seed-app", "daily-limited-product", policies[2:]),
+	)
+	require.ErrorIs(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.211", "daily-candidate-app", "daily-limited-product", policies,
+	), errShopPromotionQuoteRateLimited)
+
+	// If the failed attempt had consumed IP/app capacity, this independent
+	// product request would be rejected despite having fresh dimensions.
+	require.NoError(t, enforceShopPromotionQuoteRateLimitsWithPolicies(
+		context.Background(), "198.51.100.211", "daily-candidate-app", "daily-other-product", policies,
+	))
+}
+
 func TestIssueShopPromotionQuoteCredentialUsesProvidedClockForTTL(t *testing.T) {
 	setupShopPromotionQuoteTestEnv(t)
 	now := time.Now().UTC().Add(-2 * time.Hour)

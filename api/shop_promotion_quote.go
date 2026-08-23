@@ -87,56 +87,35 @@ func enforceShopPromotionQuoteRateLimitsWithPolicies(ctx context.Context, source
 		values[dimension] = digest
 	}
 
-	shortWindows := make([]kit.RateLimitWindow, 0, len(policies))
+	windows := make([]kit.RateLimitWindow, 0, len(policies)*2)
 	for _, policy := range policies {
 		value := values[policy.Dimension]
 		if !validShopPromotionQuoteRatePolicy(policy, value) {
 			return errShopPromotionQuoteProtectionDown
 		}
-		shortWindows = append(shortWindows, kit.RateLimitWindow{
+		windows = append(windows, kit.RateLimitWindow{
 			Key:      fmt.Sprintf("shop-promotion-quote:%s:rate:%s", policy.Dimension, value),
 			Interval: policy.RateInterval,
 			Burst:    policy.RateBurst,
 		})
+		windows = append(windows, kit.RateLimitWindow{
+			Key:      fmt.Sprintf("shop-promotion-quote:%s:day:%s", policy.Dimension, value),
+			Interval: policy.DailyInterval,
+			Burst:    policy.DailyBurst,
+		})
 	}
-	allowed, err := shopPromotionQuoteRateLimiter.AllowAll(ctx, shortWindows)
+	allowed, err := shopPromotionQuoteRateLimiter.AllowAll(ctx, windows)
 	if err != nil {
 		return errShopPromotionQuoteProtectionDown
 	}
 	if !allowed {
 		return errShopPromotionQuoteRateLimited
-	}
-
-	// The daily windows intentionally remain a separate policy until the
-	// approved rate-window atomicity change defines their durable reservation
-	// contract.
-	for _, policy := range policies {
-		value := values[policy.Dimension]
-		if err := allowShopPromotionQuoteDailyRatePolicy(ctx, policy, value); err != nil {
-			return err
-		}
 	}
 	return nil
 }
 
 func validShopPromotionQuoteRatePolicy(policy shopPromotionQuoteRatePolicy, value string) bool {
 	return value != "" && policy.RateInterval > 0 && policy.RateBurst > 0 && policy.DailyInterval > 0 && policy.DailyBurst > 0
-}
-
-func allowShopPromotionQuoteDailyRatePolicy(ctx context.Context, policy shopPromotionQuoteRatePolicy, value string) error {
-	allowed, err := shopPromotionQuoteRateLimiter.AllowWithLimit(
-		ctx,
-		fmt.Sprintf("shop-promotion-quote:%s:day:%s", policy.Dimension, value),
-		policy.DailyInterval,
-		policy.DailyBurst,
-	)
-	if err != nil {
-		return errShopPromotionQuoteProtectionDown
-	}
-	if !allowed {
-		return errShopPromotionQuoteRateLimited
-	}
-	return nil
 }
 
 func issueShopPromotionQuoteCredential(ctx context.Context, appID, productID string, quantity int, quote services.ShopGuestQuote, now time.Time) (string, time.Time, error) {
