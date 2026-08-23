@@ -195,6 +195,10 @@ func ClientSendResetCode(c *gin.Context) {
 		kit.UnsupportedVerification(c)
 		return
 	}
+	if codeGate.Failure == services.ResetCodeGateFailureUnsupportedMethod {
+		kit.UnsupportedVerification(c)
+		return
+	}
 	if codeGate.Failure == services.ResetCodeGateFailureNotFound {
 		kit.UserNotExist(c)
 		return

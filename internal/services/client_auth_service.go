@@ -930,7 +930,7 @@ func (s *ClientAuthService) ReserveResetCodeSend(input ReserveResetCodeInput) (*
 	if input.App == nil || input.Code == "" {
 		return nil, gorm.ErrInvalidData
 	}
-	if !resetVerificationMethodSupported(input.Method) {
+	if !resetCodeSendMethodSupported(input.Method) {
 		return &ReserveResetCodeResult{Failure: ResetCodeGateFailureUnsupportedMethod}, nil
 	}
 	if !resetVerificationMethodEnabled(input.App, input.Method) {
@@ -1100,8 +1100,16 @@ func resetVerificationMethodEnabled(app *models.App, method string) bool {
 	return false
 }
 
-func resetVerificationMethodSupported(method string) bool {
+// resetCodeSendMethodSupported 判定方法是否可发送验证码（仅 email/sms 有发送动作）。
+func resetCodeSendMethodSupported(method string) bool {
 	return method == "email" || method == "sms"
+}
+
+// resetVerificationMethodSupported 判定验证方法是否为系统支持的合法方法。
+// 与 ClientVerifyReset 的 switch 分支保持一致：email/sms 可发送验证码，
+// manual/card/security/device 为纯验证型方法。
+func resetVerificationMethodSupported(method string) bool {
+	return method == "email" || method == "sms" || method == "manual" || method == "card" || method == "security" || method == "device"
 }
 
 // ValidateResetVerifyCard 校验重置身份验证卡密是否属于当前用户。
@@ -1532,6 +1540,9 @@ func checkResetCodeDailyLimitWithDB(db *gorm.DB, userID, appID, method string, l
 	}
 	if err != nil {
 		return false, err
+	}
+	if limit <= 0 {
+		return true, nil
 	}
 	return count < int64(limit), nil
 }
