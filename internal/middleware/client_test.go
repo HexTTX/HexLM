@@ -297,3 +297,56 @@ func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
 	// 缺少 signKey 时拒绝
 	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, "", validSign, mode, nil))
 }
+
+func TestLightweightEncryptDecryptRoundTrip(t *testing.T) {
+	versionKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	plaintext := []byte(`{"code":200,"data":{"order_no":"ORD-1"}}`)
+
+	ciphertext, err := LightweightEncrypt(plaintext, versionKey, "app-1", "1799999999")
+	require.NoError(t, err)
+	require.True(t, len(ciphertext) > 16)
+
+	decrypted, err := LightweightDecrypt(ciphertext, versionKey, "app-1", "1799999999")
+	require.NoError(t, err)
+	require.Equal(t, plaintext, decrypted)
+}
+
+func TestLightweightEncryptRejectsInvalidOrShortKey(t *testing.T) {
+	_, err := LightweightEncrypt([]byte("x"), "not-base64!!", "app-1", "1")
+	require.Error(t, err)
+
+	shortKey := base64.StdEncoding.EncodeToString([]byte("abc"))
+	_, err = LightweightEncrypt([]byte("x"), shortKey, "app-1", "1")
+	require.Error(t, err)
+}
+
+func TestLightweightDecryptRejectsShortDataAndBadKey(t *testing.T) {
+	_, err := LightweightDecrypt([]byte("short"), base64.StdEncoding.EncodeToString(make([]byte, 32)), "app-1", "1")
+	require.ErrorIs(t, err, ErrDataTooShort)
+
+	versionKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	ct, err := LightweightEncrypt([]byte("payload"), versionKey, "app-1", "1")
+	require.NoError(t, err)
+	_, err = LightweightDecrypt(ct, "not-base64!!", "app-1", "1")
+	require.Error(t, err)
+	_, err = LightweightDecrypt(ct, base64.StdEncoding.EncodeToString([]byte("abc")), "app-1", "1")
+	require.Error(t, err)
+}
+
+func TestStaticEncryptDecryptRoundTrip(t *testing.T) {
+	privateKey, publicKey := testX25519KeyPair(t)
+	plaintext := []byte(`{"code":200,"data":{"session_key":"sk"}}`)
+
+	encrypted, err := StaticEncrypt(plaintext, publicKey, "app-1", "1799999999")
+	require.NoError(t, err)
+	require.True(t, len(encrypted) > 44)
+
+	decrypted, err := StaticDecrypt(encrypted, privateKey, "app-1", "1799999999")
+	require.NoError(t, err)
+	require.Equal(t, plaintext, decrypted)
+}
+
+func TestStaticDecryptRejectsShortData(t *testing.T) {
+	_, err := StaticDecrypt(make([]byte, 10), "key", "app-1", "1")
+	require.ErrorIs(t, err, ErrDataTooShort)
+}

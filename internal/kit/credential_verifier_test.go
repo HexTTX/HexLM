@@ -56,3 +56,25 @@ func TestMaskCardCredentialPreservesStableNonReplayableIdentifier(t *testing.T) 
 	require.Equal(t, "CARD****1234", MaskCardCredential("CARD****1234"))
 	require.NotEqual(t, "CARD****SECRET", MaskCardCredential("CARD****SECRET"))
 }
+
+func TestVerifyCredentialVerifierTriesCurrentThenLegacy(t *testing.T) {
+	salt := "0123456789abcdef0123456789abcdef"
+	v2 := credentialVerifier("token-123", salt)
+	v1 := legacyCredentialVerifier("token-123", salt)
+
+	// v2 verifier matches via the current version.
+	require.True(t, VerifyCredentialVerifier("token-123", salt, v2))
+	// v1 verifier matches via the legacy fallback.
+	require.True(t, VerifyCredentialVerifier("token-123", salt, v1))
+	// A wrong credential matches neither.
+	require.False(t, VerifyCredentialVerifier("token-456", salt, v2))
+	// Empty credential is rejected in both attempts.
+	require.False(t, VerifyCredentialVerifier("", salt, v2))
+}
+
+func TestVerifyCredentialVerifierVersionedRejectsUnknownVersion(t *testing.T) {
+	salt := "0123456789abcdef0123456789abcdef"
+	v2 := credentialVerifier("token-123", salt)
+	// An unknown version string is rejected even when the verifier matches.
+	require.False(t, VerifyCredentialVerifierVersioned("token-123", salt, v2, "v9"))
+}

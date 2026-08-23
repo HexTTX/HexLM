@@ -4,7 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"hexlm/internal/kit"
+
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"hexlm/database/models"
 )
@@ -241,5 +244,45 @@ func TestRunAsSchedulerLeaseOwnerSkipsOnAcquireError(t *testing.T) {
 	case <-client.released:
 		t.Fatal("scheduler lease was released despite an acquire failure")
 	default:
+	}
+}
+
+type releasingFailingSchedulerLeaseClient struct {
+	renewed  chan struct{}
+	released chan struct{}
+}
+
+func (c *releasingFailingSchedulerLeaseClient) Acquire(string, string, time.Time, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (c *releasingFailingSchedulerLeaseClient) Renew(string, string, time.Time, time.Duration) error {
+	select {
+	case c.renewed <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (c *releasingFailingSchedulerLeaseClient) Release(string, string) error {
+	close(c.released)
+	return gorm.ErrRecordNotFound
+}
+
+func TestRunAsSchedulerLeaseOwnerToleratesReleaseFailure(t *testing.T) {
+	previousLogger := kit.SugaredLogger
+	kit.SugaredLogger = zap.NewNop().Sugar()
+	t.Cleanup(func() { kit.SugaredLogger = previousLogger })
+
+	client := &releasingFailingSchedulerLeaseClient{
+		renewed:  make(chan struct{}, 1),
+		released: make(chan struct{}),
+	}
+
+	require.True(t, runAsSchedulerLeaseOwnerWith(client, "channel_health", "instance-a", time.Minute, time.Second, time.Now, func() {}))
+	select {
+	case <-client.released:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler lease was not released")
 	}
 }

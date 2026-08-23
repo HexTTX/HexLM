@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -1406,4 +1407,21 @@ func TestReconciliationServiceMarkOrderPaidSkipsNonPending(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Model(&models.OrderAuditLog{}).Where("order_id = ?", order.OrderID).Count(&count).Error)
 	require.EqualValues(t, 0, count)
+}
+
+func TestReconciliationServiceWithContextNilReturnsSelf(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	svc := NewReconciliationService(db)
+	require.Same(t, svc, svc.WithContext(nil))
+	require.NotSame(t, svc, svc.WithContext(context.Background()))
+}
+
+func TestReconciliationServiceNowUTCHonorsInjectedClock(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	fixed := time.Date(2026, 8, 23, 15, 59, 59, 0, time.FixedZone("CST", 8*3600))
+	svc := NewReconciliationService(db)
+	svc.now = func() time.Time { return fixed }
+	require.Equal(t, fixed.UTC(), svc.nowUTC())
 }

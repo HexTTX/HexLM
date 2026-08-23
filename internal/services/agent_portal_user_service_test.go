@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -342,4 +343,10 @@ func TestAgentPortalUserServicePasswordAndManualResetCode(t *testing.T) {
 	require.Equal(t, expiresAt, *user.PendingVerifyExpires)
 	require.Equal(t, 0, user.ResetFailCount)
 	require.Nil(t, user.ResetLockedUntil)
+}
+
+func TestAgentPortalUserServiceWithContextNilReturnsSelf(t *testing.T) {
+	svc := NewAgentPortalUserService(setupAgentPortalUserServiceTestDB(t))
+	require.Same(t, svc, svc.WithContext(nil))
+	require.NotSame(t, svc, svc.WithContext(context.Background()))
 }
