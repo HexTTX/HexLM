@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_password_reset.go
  *  Description: HTTP API handlers for client / password / reset, providing ResetRequestRequest and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -298,6 +298,36 @@ type VerifyResetRequest struct {
 	CardCode string `json:"card_code"` // 卡密
 }
 
+// resolveResetVerifyGate maps service gate outcomes to stable API responses
+// before the handler uses the returned user.
+func resolveResetVerifyGate(c *gin.Context, gateResult *services.ResetVerifyGateResult) (*models.LicenseUser, bool) {
+	if gateResult == nil {
+		kit.SystemError(c)
+		return nil, false
+	}
+
+	switch gateResult.Failure {
+	case services.ResetVerifyGateFailureMethodDisabled, services.ResetVerifyGateFailureUnsupportedMethod:
+		kit.UnsupportedVerification(c)
+		return nil, false
+	case services.ResetVerifyGateFailureNotFound:
+		kit.UserNotExist(c)
+		return nil, false
+	case services.ResetVerifyGateFailureBanned:
+		kit.AccountDisabled(c)
+		return nil, false
+	case services.ResetVerifyGateFailureLocked:
+		kit.TooFrequent(c)
+		return nil, false
+	}
+
+	if gateResult.Failure != services.ResetVerifyGateFailureNone || gateResult.User == nil {
+		kit.UnsupportedVerification(c)
+		return nil, false
+	}
+	return gateResult.User, true
+}
+
 // ClientVerifyReset 验证身份
 func ClientVerifyReset(c *gin.Context) {
 	app := middleware.GetAppFromContext(c)
@@ -329,21 +359,11 @@ func ClientVerifyReset(c *gin.Context) {
 		kit.SystemError(c)
 		return
 	}
-	switch gateResult.Failure {
-	case services.ResetVerifyGateFailureMethodDisabled:
-		kit.UnsupportedVerification(c)
-		return
-	case services.ResetVerifyGateFailureNotFound:
-		kit.UserNotExist(c)
-		return
-	case services.ResetVerifyGateFailureBanned:
-		kit.AccountDisabled(c)
-		return
-	case services.ResetVerifyGateFailureLocked:
-		kit.TooFrequent(c)
+	userRecord, ok := resolveResetVerifyGate(c, gateResult)
+	if !ok {
 		return
 	}
-	user := *gateResult.User
+	user := *userRecord
 
 	// 验证身份
 	verified := false

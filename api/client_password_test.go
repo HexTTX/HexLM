@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_password_test.go
  *  Description: Unit tests for client_password module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,6 +30,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -692,6 +693,31 @@ func TestClientVerifyResetDoesNotDirectlyUseCoreDBForServiceWork(t *testing.T) {
 	require.NotContains(t, body, `"pending_verify_code":`)
 	require.NotContains(t, body, "models.UserStatusBanned")
 	require.NotContains(t, body, "models.Card")
+}
+
+func TestResolveResetVerifyGateRejectsMalformedResults(t *testing.T) {
+	tests := []struct {
+		name   string
+		result *services.ResetVerifyGateResult
+		code   kit.ErrorCode
+	}{
+		{name: "nil result", result: nil, code: kit.CodeSystemError},
+		{name: "unsupported failure", result: &services.ResetVerifyGateResult{Failure: services.ResetVerifyGateFailureUnsupportedMethod}, code: kit.CodeUnsupportedVerification},
+		{name: "unknown failure", result: &services.ResetVerifyGateResult{Failure: services.ResetVerifyGateFailure("future_failure")}, code: kit.CodeUnsupportedVerification},
+		{name: "missing user", result: &services.ResetVerifyGateResult{Failure: services.ResetVerifyGateFailureNone}, code: kit.CodeUnsupportedVerification},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(response)
+
+			user, ok := resolveResetVerifyGate(c, tt.result)
+			require.False(t, ok)
+			require.Nil(t, user)
+			assertBusinessError(t, response, tt.code, kit.GetErrorMessage(tt.code))
+		})
+	}
 }
 
 func TestClientResetPasswordUsesServiceAndKeepsResponseShape(t *testing.T) {
