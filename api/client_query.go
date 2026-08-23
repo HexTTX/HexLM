@@ -107,7 +107,7 @@ func ClientAccountCheck(c *gin.Context) {
 	deviceMatched := !app.BindDevice || user.DeviceID == "" || req.DeviceID == "" || user.DeviceID == req.DeviceID
 	needsDeviceSwitch := app.BindDevice && user.DeviceID != "" && req.DeviceID != "" && user.DeviceID != req.DeviceID
 	verificationRequired := appChallengeSceneEnabled(app, "login")
-	verificationTarget := pickChallengeTarget(user.Email, user.Phone)
+	verificationAvailable := challengeTargetAvailable(user.Email, user.Phone)
 
 	reason := ""
 	message := ""
@@ -161,7 +161,7 @@ func ClientAccountCheck(c *gin.Context) {
 			"locked":                 locked,
 			"locked_seconds":         lockedSeconds,
 			"verification_required":  verificationRequired,
-			"verification_available": verificationTarget != "",
+			"verification_available": verificationAvailable,
 			"device": gin.H{
 				"bind_enabled":     app.BindDevice,
 				"bound":            user.DeviceID != "",

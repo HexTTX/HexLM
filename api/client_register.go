@@ -36,14 +36,15 @@ import (
 
 // ClientRegisterRequest 客户端注册请求
 type ClientRegisterRequest struct {
-	Username         string `json:"username" binding:"required"`
-	Password         string `json:"password" binding:"required"`
-	Email            string `json:"email"`
-	Phone            string `json:"phone"`
-	VerificationCode string `json:"verification_code"`
-	DeviceID         string `json:"device_id"`
-	DeviceInfo       string `json:"device_info"`
-	ClientVersion    string `json:"client_version"`
+	Username           string `json:"username" binding:"required"`
+	Password           string `json:"password" binding:"required"`
+	Email              string `json:"email"`
+	Phone              string `json:"phone"`
+	VerificationMethod string `json:"verification_method"`
+	VerificationCode   string `json:"verification_code"`
+	DeviceID           string `json:"device_id"`
+	DeviceInfo         string `json:"device_info"`
+	ClientVersion      string `json:"client_version"`
 }
 
 const (
@@ -157,7 +158,7 @@ func ClientRegister(c *gin.Context) {
 		}
 	}
 
-	if err := verifyAppChallengeForScene(app, "register", req.Email, req.Phone, req.VerificationCode); err != nil {
+	if err := verifyAppChallengeForScene(app, "register", req.Email, req.Phone, req.VerificationCode, req.VerificationMethod); err != nil {
 		kit.BusinessError(c, kit.CodeParamError, err.Error())
 		return
 	}

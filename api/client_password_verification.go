@@ -51,6 +51,7 @@ func SendVerificationCode(c *gin.Context) {
 	var req struct {
 		Type   string `json:"type" binding:"required"`   // register, reset_pwd, login, recharge
 		Target string `json:"target" binding:"required"` // 邮箱或手机号
+		Method string `json:"method"`                    // email 或 sms
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -63,7 +64,24 @@ func SendVerificationCode(c *gin.Context) {
 		return
 	}
 
+	req.Target = strings.TrimSpace(req.Target)
 	isEmail := strings.Contains(req.Target, "@")
+	method := strings.ToLower(strings.TrimSpace(req.Method))
+	if method == "" {
+		if isEmail {
+			method = "email"
+		} else {
+			method = "sms"
+		}
+	}
+	if (method == "email") != isEmail {
+		kit.ParamErrorWithMessage(c, "验证方式与目标类型不匹配")
+		return
+	}
+	if method != "email" && method != "sms" {
+		kit.ParamErrorWithMessage(c, "验证方式必须为 email 或 sms")
+		return
+	}
 	if isEmail {
 		regex := regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 		if !regex.MatchString(req.Target) {

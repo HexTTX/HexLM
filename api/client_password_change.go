@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_password_change.go
  *  Description: HTTP API handlers for client / password, providing ChangePasswordRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -33,14 +33,15 @@ import (
 
 // ChangePasswordRequest 账号改密请求
 type ChangePasswordRequest struct {
-	Username         string `json:"username" binding:"required"`
-	EmailOrPhone     string `json:"email_or_phone"`
-	OldPassword      string `json:"old_password" binding:"required"`
-	NewPassword      string `json:"new_password" binding:"required"`
-	VerificationCode string `json:"verification_code"`
-	DeviceID         string `json:"device_id"`
-	DeviceInfo       string `json:"device_info"`
-	ClientVersion    string `json:"client_version"`
+	Username           string `json:"username" binding:"required"`
+	EmailOrPhone       string `json:"email_or_phone"`
+	VerificationMethod string `json:"verification_method"`
+	OldPassword        string `json:"old_password" binding:"required"`
+	NewPassword        string `json:"new_password" binding:"required"`
+	VerificationCode   string `json:"verification_code"`
+	DeviceID           string `json:"device_id"`
+	DeviceInfo         string `json:"device_info"`
+	ClientVersion      string `json:"client_version"`
 }
 
 // ClientChangePassword 账号改密
@@ -133,7 +134,7 @@ func ClientChangePassword(c *gin.Context) {
 	}
 	user := *checkResult.User
 
-	if err := verifyAppChallengeForScene(app, "reset_pwd", ternaryEmail(req.EmailOrPhone), ternaryPhone(req.EmailOrPhone), req.VerificationCode); err != nil {
+	if err := verifyAppChallengeForScene(app, "reset_pwd", ternaryEmail(req.EmailOrPhone), ternaryPhone(req.EmailOrPhone), req.VerificationCode, req.VerificationMethod); err != nil {
 		CreateChangePasswordLog(app.AppID, req.Username, req.EmailOrPhone, req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, false, err.Error())
 		kit.VerifyFailed(c)
@@ -141,7 +142,7 @@ func ClientChangePassword(c *gin.Context) {
 	}
 
 	// 传输后端：邮箱手机是否存在
-	if req.EmailOrPhone != "" && user.Email != req.EmailOrPhone {
+	if req.EmailOrPhone != "" && user.Email != req.EmailOrPhone && user.Phone != req.EmailOrPhone {
 		// 记录改密日志
 		CreateChangePasswordLog(app.AppID, req.Username, req.EmailOrPhone, req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, false, "邮箱/手机不存在")

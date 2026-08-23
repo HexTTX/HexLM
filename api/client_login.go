@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_login.go
  *  Description: HTTP API handlers for client / login, providing ClientLoginRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -37,14 +37,15 @@ import (
 
 // ClientLoginRequest 客户端登录请求
 type ClientLoginRequest struct {
-	AuthCode         string `json:"authCode" binding:"required"` // 账号模式下为用户名，卡号模式下为卡号
-	Password         string `json:"password"`                    // 账号模式必填，卡号模式为空
-	DeviceID         string `json:"device_id"`
-	DeviceInfo       string `json:"device_info"`
-	ClientVersion    string `json:"client_version"`
-	VerificationCode string `json:"verification_code"` // 登录验证码
-	CaptchaID        string `json:"captcha_id"`        // 图形验证码 ID
-	Captcha          string `json:"captcha"`           // 图形验证码答案
+	AuthCode           string `json:"authCode" binding:"required"` // 账号模式下为用户名，卡号模式下为卡号
+	Password           string `json:"password"`                    // 账号模式必填，卡号模式为空
+	DeviceID           string `json:"device_id"`
+	DeviceInfo         string `json:"device_info"`
+	ClientVersion      string `json:"client_version"`
+	VerificationCode   string `json:"verification_code"`   // 登录验证码
+	VerificationMethod string `json:"verification_method"` // email 或 sms
+	CaptchaID          string `json:"captcha_id"`          // 图形验证码 ID
+	Captcha            string `json:"captcha"`             // 图形验证码答案
 }
 
 const (
@@ -82,7 +83,7 @@ func ClientLogin(c *gin.Context) {
 		clientCardLoginWithSQLiteWriteAdmission(c, app, req.AuthCode, req.DeviceID, req.DeviceInfo, req.ClientVersion)
 	} else {
 		// ========== 账密登录模式 ==========
-		clientAccountLogin(c, app, req.AuthCode, req.Password, req.DeviceID, req.DeviceInfo, req.ClientVersion, req.VerificationCode, req.CaptchaID, req.Captcha)
+		clientAccountLogin(c, app, req.AuthCode, req.Password, req.DeviceID, req.DeviceInfo, req.ClientVersion, req.VerificationCode, req.VerificationMethod, req.CaptchaID, req.Captcha)
 	}
 }
 
@@ -98,7 +99,7 @@ func clientCardLoginWithSQLiteWriteAdmission(c *gin.Context, app *models.App, ca
 }
 
 // clientAccountLogin 账密登录逻辑
-func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, captchaID, captcha string) {
+func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, verificationMethod, captchaID, captcha string) {
 	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
 	loginAudit := clientLoginAuditRecorder{
 		authService:   authService,
@@ -247,7 +248,7 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 	}
 	user := *accountCheck.User
 
-	challengeCode, err := prepareAppChallengeForScene(app, "login", user.Email, user.Phone, verificationCode)
+	challengeCode, err := prepareAppChallengeForScene(app, "login", user.Email, user.Phone, verificationCode, verificationMethod)
 	if err != nil {
 		loginAudit.record(user.UserID, username, deviceID, "failed", err.Error())
 		kit.BusinessError(c, kit.CodeParamError, err.Error())

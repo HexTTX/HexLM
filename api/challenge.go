@@ -22,6 +22,11 @@ import (
 	"strings"
 )
 
+type challengeTarget struct {
+	Method string
+	Target string
+}
+
 func getChallengeScenes() []string {
 	raw := GetConfigValue(models.ConfigChallengeScenes)
 	if raw == "" {
@@ -58,16 +63,56 @@ func hasChallengeChannel() bool {
 }
 
 func pickChallengeTarget(email, phone string) string {
-	if email != "" && GetConfigValue(models.ConfigEmailEnabled) == "true" {
-		return email
+	target, err := resolveChallengeTarget("", email, phone)
+	if err != nil {
+		return ""
 	}
-	if phone != "" && GetConfigValue(models.ConfigSMSEnabled) == "true" {
-		return phone
+	return target.Target
+}
+
+func challengeTargetAvailable(email, phone string) bool {
+	if _, err := resolveChallengeTarget("email", email, phone); err == nil {
+		return true
 	}
-	return ""
+	if _, err := resolveChallengeTarget("sms", email, phone); err == nil {
+		return true
+	}
+	return false
+}
+
+func resolveChallengeTarget(method, email, phone string) (challengeTarget, error) {
+	method = strings.ToLower(strings.TrimSpace(method))
+	email = strings.TrimSpace(email)
+	phone = strings.TrimSpace(phone)
+	if method == "" {
+		switch {
+		case email != "" && phone == "":
+			method = "email"
+		case phone != "" && email == "":
+			method = "sms"
+		default:
+			return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "同时配置邮箱和手机号时必须明确验证方式"}
+		}
+	}
+
+	switch method {
+	case "email":
+		if email == "" || GetConfigValue(models.ConfigEmailEnabled) != "true" {
+			return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "邮箱验证不可用"}
+		}
+		return challengeTarget{Method: method, Target: email}, nil
+	case "sms":
+		if phone == "" || GetConfigValue(models.ConfigSMSEnabled) != "true" {
+			return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "短信验证不可用"}
+		}
+		return challengeTarget{Method: method, Target: phone}, nil
+	default:
+		return challengeTarget{}, &ValidationError{Field: "verification_method", Message: "验证方式必须为 email 或 sms"}
+	}
 }
 
 func ternaryEmail(value string) string {
+	value = strings.TrimSpace(value)
 	if strings.Contains(value, "@") {
 		return value
 	}
@@ -75,21 +120,22 @@ func ternaryEmail(value string) string {
 }
 
 func ternaryPhone(value string) string {
+	value = strings.TrimSpace(value)
 	if value != "" && !strings.Contains(value, "@") {
 		return value
 	}
 	return ""
 }
 
-func verifyAppChallengeForScene(app *models.App, scene, email, phone, code string) error {
+func verifyAppChallengeForScene(app *models.App, scene, email, phone, code string, methods ...string) error {
 	if !appChallengeSceneEnabled(app, scene) {
 		return nil
 	}
-	return verifyChallengeCode(app.AppID, scene, email, phone, code)
+	return verifyChallengeCode(app.AppID, scene, email, phone, code, methods...)
 }
 
-func verifyChallengeCode(appID, scene, email, phone, code string) error {
-	input, err := prepareChallengeCodeConsumption(appID, scene, email, phone, code)
+func verifyChallengeCode(appID, scene, email, phone, code string, methods ...string) error {
+	input, err := prepareChallengeCodeConsumption(appID, scene, email, phone, code, methods...)
 	if err != nil {
 		return err
 	}
@@ -103,21 +149,25 @@ func verifyChallengeCode(appID, scene, email, phone, code string) error {
 	return nil
 }
 
-func prepareAppChallengeForScene(app *models.App, scene, email, phone, code string) (*services.ConsumeVerificationCodeInput, error) {
+func prepareAppChallengeForScene(app *models.App, scene, email, phone, code string, methods ...string) (*services.ConsumeVerificationCodeInput, error) {
 	if !appChallengeSceneEnabled(app, scene) {
 		return nil, nil
 	}
-	return prepareChallengeCodeConsumption(app.AppID, scene, email, phone, code)
+	return prepareChallengeCodeConsumption(app.AppID, scene, email, phone, code, methods...)
 }
 
-func prepareChallengeCodeConsumption(appID, scene, email, phone, code string) (*services.ConsumeVerificationCodeInput, error) {
+func prepareChallengeCodeConsumption(appID, scene, email, phone, code string, methods ...string) (*services.ConsumeVerificationCodeInput, error) {
 	if code == "" {
 		return nil, &ValidationError{Field: "verification_code", Message: "当前场景需要验证码"}
 	}
 
-	target := pickChallengeTarget(email, phone)
-	if target == "" {
-		return nil, &ValidationError{Field: "verification_code", Message: "当前场景已启用验证码，但未配置可用的邮箱或短信验证"}
+	method := ""
+	if len(methods) > 0 {
+		method = methods[0]
 	}
-	return &services.ConsumeVerificationCodeInput{AppID: appID, CodeType: scene, Target: target, Code: code}, nil
+	target, err := resolveChallengeTarget(method, email, phone)
+	if err != nil {
+		return nil, err
+	}
+	return &services.ConsumeVerificationCodeInput{AppID: appID, CodeType: scene, Target: target.Target, Code: code}, nil
 }

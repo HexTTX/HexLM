@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_password_forget.go
  *  Description: HTTP API handlers for client / password, providing ForgetPasswordRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -30,13 +30,14 @@ import (
 )
 
 type ForgetPasswordRequest struct {
-	Username         string `json:"username" binding:"required"`
-	EmailOrPhone     string `json:"email_or_phone" binding:"required"`
-	NewPassword      string `json:"new_password" binding:"required"`
-	VerificationCode string `json:"verification_code"`
-	DeviceID         string `json:"device_id"`
-	DeviceInfo       string `json:"device_info"`
-	ClientVersion    string `json:"client_version"`
+	Username           string `json:"username" binding:"required"`
+	EmailOrPhone       string `json:"email_or_phone" binding:"required"`
+	VerificationMethod string `json:"verification_method"`
+	NewPassword        string `json:"new_password" binding:"required"`
+	VerificationCode   string `json:"verification_code"`
+	DeviceID           string `json:"device_id"`
+	DeviceInfo         string `json:"device_info"`
+	ClientVersion      string `json:"client_version"`
 }
 
 // ClientForgetPassword 账号忘密
@@ -121,7 +122,7 @@ func ClientForgetPassword(c *gin.Context) {
 	}
 	user := *checkResult.User
 
-	if err := verifyAppChallengeForScene(app, "reset_pwd", ternaryEmail(req.EmailOrPhone), ternaryPhone(req.EmailOrPhone), req.VerificationCode); err != nil {
+	if err := verifyAppChallengeForScene(app, "reset_pwd", ternaryEmail(req.EmailOrPhone), ternaryPhone(req.EmailOrPhone), req.VerificationCode, req.VerificationMethod); err != nil {
 		CreateForgetPasswordLog(app.AppID, req.Username, req.EmailOrPhone, req.DeviceID, c.ClientIP(),
 			c.GetHeader("User-Agent"), req.DeviceInfo, req.ClientVersion, false, err.Error())
 		kit.VerifyFailed(c)
