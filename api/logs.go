@@ -485,7 +485,9 @@ func ApproveCompensation(c *gin.Context) {
 
 	now := time.Now()
 	if err := logService.ApproveCompensation(record, userID, adminName, now); err != nil {
-		if errors.Is(err, services.ErrLogManagementLicenseUserNotFound) {
+		if errors.Is(err, services.ErrLogManagementCompensationInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "补偿类型或数值无效"})
+		} else if errors.Is(err, services.ErrLogManagementLicenseUserNotFound) {
 			kit.Logger.Error("补偿批准失败：用户不存在或不属于该应用",
 				zap.String("record_id", record.RecordID),
 				zap.String("license_user_id", record.LicenseUserID),
@@ -631,7 +633,11 @@ func CreateCompensation(c *gin.Context) {
 		OperatorName:  adminName,
 	}
 	if err := logService.CreateCompensationRecord(&record); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建补偿记录失败"})
+		if errors.Is(err, services.ErrLogManagementCompensationInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "补偿类型或数值无效"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "创建补偿记录失败"})
+		}
 		return
 	}
 

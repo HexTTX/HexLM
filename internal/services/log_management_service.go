@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/log_management_service.go
  *  Description: Business service for logging / service, providing LogDateFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -33,6 +33,7 @@ import (
 var (
 	ErrLogManagementLicenseUserNotFound = errors.New("license user not found")
 	ErrLogManagementUnbindStateConflict = errors.New("unbind log state conflict")
+	ErrLogManagementCompensationInvalid = errors.New("invalid compensation type or value")
 )
 
 type LogDateFilters struct {
@@ -691,10 +692,17 @@ func (s *LogManagementService) FindLicenseUserForApp(userID, appID string) (*mod
 }
 
 func (s *LogManagementService) CreateCompensationRecord(record *models.CompensationRecord) error {
+	if err := validateCompensationValues(record); err != nil {
+		return err
+	}
 	return s.db.Create(record).Error
 }
 
 func (s *LogManagementService) ApproveCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {
+	if err := validateCompensationValues(record); err != nil {
+		return err
+	}
+
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var licenseUser models.LicenseUser
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -707,6 +715,9 @@ func (s *LogManagementService) ApproveCompensation(record *models.CompensationRe
 
 		beforeTime := licenseUser.BalanceTime
 		beforePoints := licenseUser.BalancePoints
+		if err := validateCompensationBalanceUpdate(beforeTime, beforePoints, record); err != nil {
+			return err
+		}
 		afterTime := beforeTime + record.TimeValue
 		afterPoints := beforePoints + record.PointsValue
 
@@ -751,6 +762,37 @@ func (s *LogManagementService) ApproveCompensation(record *models.CompensationRe
 
 		return tx.Create(&balanceLog).Error
 	})
+}
+
+func validateCompensationValues(record *models.CompensationRecord) error {
+	if record == nil {
+		return ErrLogManagementCompensationInvalid
+	}
+
+	switch record.Type {
+	case "time":
+		if record.TimeValue <= 0 || record.PointsValue != 0 {
+			return ErrLogManagementCompensationInvalid
+		}
+	case "points":
+		if record.PointsValue <= 0 || record.TimeValue != 0 {
+			return ErrLogManagementCompensationInvalid
+		}
+	default:
+		return ErrLogManagementCompensationInvalid
+	}
+	return nil
+}
+
+func validateCompensationBalanceUpdate(beforeTime, beforePoints int, record *models.CompensationRecord) error {
+	maxInt := int(^uint(0) >> 1)
+	if record.TimeValue > 0 && beforeTime > maxInt-record.TimeValue {
+		return ErrLogManagementCompensationInvalid
+	}
+	if record.PointsValue > 0 && beforePoints > maxInt-record.PointsValue {
+		return ErrLogManagementCompensationInvalid
+	}
+	return nil
 }
 
 func (s *LogManagementService) RejectCompensation(record *models.CompensationRecord, operatorID, operatorName string, now time.Time) error {

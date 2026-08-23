@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/log_management_service_test.go
  *  Description: Unit tests for log_management_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -451,8 +451,8 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.NoError(t, db.Create(&models.User{UserID: "owner", Username: "Admin", PasswordHash: "hash"}).Error)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "license-1", AppID: "app-1", Username: "alice", PasswordHash: "hash", BalanceTime: 100, BalancePoints: 10}).Error)
 	records := []models.CompensationRecord{
-		{RecordID: "comp-pending", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 30, PointsValue: 3, Reason: "outage", Status: models.CompensationStatusPending, CreatedAt: now},
-		{RecordID: "comp-approved", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 10, PointsValue: 1, Reason: "old", Status: models.CompensationStatusApproved, CreatedAt: now.Add(-24 * time.Hour)},
+		{RecordID: "comp-pending", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", TimeValue: 30, PointsValue: 0, Reason: "outage", Status: models.CompensationStatusPending, CreatedAt: now},
+		{RecordID: "comp-approved", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "points", TimeValue: 0, PointsValue: 1, Reason: "old", Status: models.CompensationStatusApproved, CreatedAt: now.Add(-24 * time.Hour)},
 		{RecordID: "comp-rejected", UserID: "owner", AppID: "app-1", LicenseUserID: "license-1", Username: "alice", Type: "time", Reason: "bad", Status: models.CompensationStatusRejected, CreatedAt: now},
 	}
 	require.NoError(t, db.Create(&records).Error)
@@ -468,7 +468,7 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.Equal(t, int64(1), stats.Pending)
 	require.Equal(t, int64(1), stats.Approved)
 	require.Equal(t, int64(1), stats.Rejected)
-	require.Equal(t, int64(10), stats.TotalTime)
+	require.Equal(t, int64(0), stats.TotalTime)
 	require.Equal(t, int64(1), stats.TotalPoints)
 	require.Equal(t, int64(2), stats.TodayCount)
 	require.Equal(t, int64(1), stats.UserCount)
@@ -488,7 +488,7 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.NoError(t, service.ApproveCompensation(pending, "owner", adminName, now))
 	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
 	require.Equal(t, 130, licenseUser.BalanceTime)
-	require.Equal(t, 13, licenseUser.BalancePoints)
+	require.Equal(t, 10, licenseUser.BalancePoints)
 	var balanceLog models.BalanceLog
 	require.NoError(t, db.Where("related_id = ?", "comp-pending").First(&balanceLog).Error)
 	require.Equal(t, models.BalanceLogTypeCompensate, balanceLog.Type)
@@ -498,7 +498,7 @@ func TestLogManagementServiceCompensationListStatsCreateApproveAndReject(t *test
 	require.Error(t, err, "已审批补偿不能再次发放")
 	require.NoError(t, db.Where("user_id = ?", "license-1").First(licenseUser).Error)
 	require.Equal(t, 130, licenseUser.BalanceTime)
-	require.Equal(t, 13, licenseUser.BalancePoints)
+	require.Equal(t, 10, licenseUser.BalancePoints)
 
 	require.NoError(t, service.RejectCompensation(stored, "owner", adminName, now))
 	require.NoError(t, db.Where("record_id = ?", "comp-created").First(stored).Error)

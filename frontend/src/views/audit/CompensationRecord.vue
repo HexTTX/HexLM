@@ -97,7 +97,7 @@ const isDesktopEmptyState = computed(() => (
 const compensationDesktopGridContainerRef = ref<HTMLElement | null>(null);
 const compensationDesktopGridStyle = ref<Record<string, string>>({});
 
-type CompType = 'time' | 'points' | 'card' | 'refund';
+type CompType = 'time' | 'points';
 type StatusType = 'pending' | 'approved' | 'rejected' | 'processed';
 type StatusFilter = StatusType | 'all';
 
@@ -111,8 +111,6 @@ const statusOptions: Array<{ value: StatusFilter; label: string }> = [
 const typeConfig: Record<CompType, { label: string; unit: string; color: string; bg: string }> = {
     time: { label: '时长补偿', unit: '天', color: 'text-blue-500', bg: 'bg-blue-500/10' },
     points: { label: '点数补偿', unit: '点', color: 'text-green-500', bg: 'bg-green-500/10' },
-    card: { label: '卡密补发', unit: '张', color: 'text-purple-500', bg: 'bg-purple-500/10' },
-    refund: { label: '退款', unit: '元', color: 'text-amber-500', bg: 'bg-amber-500/10' }
 };
 
 const statusConfig: Record<StatusType, { label: string; icon: Component; color: string; bg: string }> = {
@@ -200,10 +198,6 @@ const compensationAmountLabel = computed(() => {
             return '补偿时长（分钟）';
         case 'points':
             return '补偿点数';
-        case 'card':
-            return '补发卡密数量';
-        case 'refund':
-            return '退款金额';
         default:
             return '补偿数量';
     }
@@ -215,10 +209,6 @@ const compensationAmountPlaceholder = computed(() => {
             return '例如：1440 表示 1 天';
         case 'points':
             return '请输入补偿点数';
-        case 'card':
-            return '请输入补发数量';
-        case 'refund':
-            return '请输入退款金额';
         default:
             return '请输入补偿数量';
     }
@@ -365,7 +355,7 @@ const showHelp = () => {
         open: true,
         title: '补偿记录说明',
         content: [
-            '【补偿类型】\n• 时长补偿：为用户增加使用时长\n• 点数补偿：为用户增加功能点数\n• 卡密补发：重新发放卡密\n• 退款：退还用户款项',
+            '【补偿类型】\n• 时长补偿：为用户增加使用时长\n• 点数补偿：为用户增加功能点数',
             '【审核流程】新建的补偿申请需要管理员审核，审核通过后会自动为用户充值或处理退款。',
             '【统计数据】顶部卡片展示补偿总数、待审核数量、已通过数量及累计补偿时长等关键指标。',
             '【导出功能】可将补偿记录导出为 CSV 格式，包含完整的申请和审批信息。',
@@ -764,8 +754,6 @@ onUnmounted(() => {
                                     <SelectContent>
                                         <SelectItem value="time">时长补偿</SelectItem>
                                         <SelectItem value="points">点数补偿</SelectItem>
-                                        <SelectItem value="card">卡密补发</SelectItem>
-                                        <SelectItem value="refund">退款</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>

@@ -265,6 +265,37 @@ func TestCreateCompensationKeepsBalancePending(t *testing.T) {
 	assert.Zero(t, balanceLogCount)
 }
 
+func TestCreateCompensationRejectsInvalidTypeAndValues(t *testing.T) {
+	tests := []gin.H{
+		{"type": "card", "time_value": 1, "points_value": 0},
+		{"type": "time", "time_value": 0, "points_value": 0},
+		{"type": "time", "time_value": -1, "points_value": 0},
+		{"type": "time", "time_value": 1, "points_value": 1},
+		{"type": "points", "time_value": 1, "points_value": 1},
+	}
+	for i, values := range tests {
+		t.Run(fmt.Sprintf("invalid-%d", i), func(t *testing.T) {
+			env := setupCompensationAnnouncementTestEnv(t)
+			body := gin.H{
+				"app_id":          env.app.AppID,
+				"license_user_id": env.user.UserID,
+				"type":            values["type"],
+				"time_value":      values["time_value"],
+				"points_value":    values["points_value"],
+				"reason":          "无效补偿",
+			}
+			recorder := invokeHandler(t, CreateCompensation, http.MethodPost, "/compensations", body, func(c *gin.Context) {
+				c.Set("user_id", env.admin.UserID)
+			})
+			require.Equal(t, http.StatusBadRequest, recorder.Code)
+
+			var count int64
+			require.NoError(t, env.db.Model(&models.CompensationRecord{}).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+}
+
 func TestApproveCompensationUsesRecordIDAndAppliesBalanceOnce(t *testing.T) {
 	env := setupCompensationAnnouncementTestEnv(t)
 
@@ -275,7 +306,7 @@ func TestApproveCompensationUsesRecordIDAndAppliesBalanceOnce(t *testing.T) {
 		Username:      env.user.Username,
 		Type:          "time",
 		TimeValue:     30,
-		PointsValue:   2,
+		PointsValue:   0,
 		Reason:        "服务补偿",
 		Status:        models.CompensationStatusPending,
 		UserID:        env.admin.UserID,
@@ -299,13 +330,46 @@ func TestApproveCompensationUsesRecordIDAndAppliesBalanceOnce(t *testing.T) {
 	var updatedUser models.LicenseUser
 	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&updatedUser).Error)
 	assert.Equal(t, 40, updatedUser.BalanceTime)
-	assert.Equal(t, 7, updatedUser.BalancePoints)
+	assert.Equal(t, 5, updatedUser.BalancePoints)
 
 	var balanceLogs []models.BalanceLog
 	require.NoError(t, env.db.Where("related_id = ?", record.RecordID).Find(&balanceLogs).Error)
 	require.Len(t, balanceLogs, 1)
 	assert.Equal(t, 10, balanceLogs[0].BeforeTime)
 	assert.Equal(t, 40, balanceLogs[0].AfterTime)
+}
+
+func TestApproveCompensationRejectsInvalidStoredValues(t *testing.T) {
+	env := setupCompensationAnnouncementTestEnv(t)
+	record := models.CompensationRecord{
+		RecordID:      "comp-invalid-stored",
+		AppID:         env.app.AppID,
+		LicenseUserID: env.user.UserID,
+		Username:      env.user.Username,
+		Type:          "time",
+		TimeValue:     30,
+		PointsValue:   2,
+		Reason:        "历史异常",
+		Status:        models.CompensationStatusPending,
+		UserID:        env.admin.UserID,
+		OperatorID:    env.admin.UserID,
+		OperatorName:  env.admin.Username,
+	}
+	require.NoError(t, env.db.Create(&record).Error)
+
+	recorder := invokeHandler(t, ApproveCompensation, http.MethodPut, "/compensations/comp-invalid-stored/approve", nil, func(c *gin.Context) {
+		c.Set("user_id", env.admin.UserID)
+		c.Params = gin.Params{{Key: "id", Value: record.RecordID}}
+	})
+
+	require.Equal(t, http.StatusBadRequest, recorder.Code)
+	var current models.CompensationRecord
+	require.NoError(t, env.db.Where("record_id = ?", record.RecordID).First(&current).Error)
+	assert.Equal(t, models.CompensationStatusPending, current.Status)
+	var updatedUser models.LicenseUser
+	require.NoError(t, env.db.Where("user_id = ?", env.user.UserID).First(&updatedUser).Error)
+	assert.Equal(t, 10, updatedUser.BalanceTime)
+	assert.Equal(t, 5, updatedUser.BalancePoints)
 }
 
 func TestApproveCompensationRejectsMissingOperatorIdentity(t *testing.T) {
