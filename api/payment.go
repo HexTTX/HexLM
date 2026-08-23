@@ -717,6 +717,10 @@ func CreatePromotion(c *gin.Context) {
 	}
 
 	if err := serviceProvider().AdminPayment().CreatePromotion(&item); err != nil {
+		if errors.Is(err, services.ErrInvalidPromotion) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "促销活动参数错误"})
+			return
+		}
 		if errors.Is(err, services.ErrShopPromotionCodeConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": "商城优惠代码已存在"})
 			return
@@ -765,7 +769,7 @@ func UpdatePromotion(c *gin.Context) {
 
 	item, err = paymentService.UpdatePromotion(item, updates)
 	if err != nil {
-		if errors.Is(err, services.ErrUnsupportedUpdateField) {
+		if errors.Is(err, services.ErrUnsupportedUpdateField) || errors.Is(err, services.ErrInvalidPromotion) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
 			return
 		}

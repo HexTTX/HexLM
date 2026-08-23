@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/payment_test.go
  *  Description: Unit tests for payment module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -431,6 +431,37 @@ func TestPromotionAPICreateUpdateStatusAndDelete(t *testing.T) {
 	var remaining int64
 	require.NoError(t, db.Model(&models.Promotion{}).Where("user_id = ?", "owner-payment").Count(&remaining).Error)
 	require.Equal(t, int64(0), remaining)
+}
+
+func TestPromotionAPIRejectsInvalidInvariants(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body map[string]any
+	}{
+		{name: "unsupported status", body: map[string]any{"name": "Invalid", "type": models.PromotionTypeDiscount, "status": "active-nowhere"}},
+		{name: "unsupported type", body: map[string]any{"name": "Invalid", "type": "unsupported"}},
+		{name: "percent over one hundred", body: map[string]any{"name": "Invalid", "type": models.PromotionTypeDiscount, "discount_type": "percent", "discount_value": 101}},
+		{name: "negative usage limit", body: map[string]any{"name": "Invalid", "type": models.PromotionTypeDiscount, "max_usage_user": -1}},
+		{name: "end before start", body: map[string]any{"name": "Invalid", "type": models.PromotionTypeDiscount, "start_at": "2026-08-02", "end_at": "2026-08-01"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := setupPaymentAPITestEnv(t)
+			response := invokeJSONHandler(t, CreatePromotion, http.MethodPost, "/api/v1/promotions", test.body, withPaymentAPIUser("owner-payment"))
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			var count int64
+			require.NoError(t, db.Model(&models.Promotion{}).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+
+	db := setupPaymentAPITestEnv(t)
+	promotion := models.Promotion{ChannelID: "promotion-invalid-update", UserID: "owner-payment", Name: "Valid", Type: models.PromotionTypeDiscount, Status: models.PromotionStatusDraft}
+	require.NoError(t, db.Create(&promotion).Error)
+	response := invokeJSONHandler(t, UpdatePromotion, http.MethodPut, "/api/v1/promotions/"+promotion.ChannelID, map[string]any{"status": "active-nowhere"}, withPaymentAPIUser("owner-payment", gin.Param{Key: "id", Value: promotion.ChannelID}))
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	var stored models.Promotion
+	require.NoError(t, db.First(&stored, "channel_id = ?", promotion.ChannelID).Error)
+	require.Equal(t, models.PromotionStatusDraft, stored.Status)
 }
 
 func TestFUL008CreatePromotionEnforcesApplicationOwnership(t *testing.T) {

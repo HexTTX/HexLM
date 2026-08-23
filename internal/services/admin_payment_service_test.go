@@ -1,22 +1,23 @@
 /******************************************************************************
  *  File: internal/services/admin_payment_service_test.go
  *  Description: Unit tests for admin_payment_service module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
 package services
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -408,4 +409,41 @@ func TestAdminPaymentServiceMapsPromotionCodeConstraintConflicts(t *testing.T) {
 		Status: models.PromotionStatusDraft,
 	})
 	require.ErrorIs(t, err, ErrShopPromotionCodeConflict)
+}
+
+func TestAdminPaymentServiceRejectsInvalidPromotionInvariants(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	base := models.Promotion{
+		ChannelID: "promo-invalid-base", UserID: "owner-invalid", AppID: "app-invalid",
+		Name: "Invalid Base", Type: models.PromotionTypeDiscount, DiscountType: "percent",
+		DiscountValue: 20, MaxUsageTotal: 10, MaxUsageUser: 2, Status: models.PromotionStatusDraft,
+	}
+	for _, test := range []struct {
+		name   string
+		mutate func(*models.Promotion)
+	}{
+		{name: "unsupported type", mutate: func(p *models.Promotion) { p.Type = "unsupported" }},
+		{name: "unsupported status", mutate: func(p *models.Promotion) { p.Status = "active-nowhere" }},
+		{name: "unsupported discount type", mutate: func(p *models.Promotion) { p.DiscountType = "bogus" }},
+		{name: "percent over one hundred", mutate: func(p *models.Promotion) { p.DiscountValue = 100.01 }},
+		{name: "negative usage limit", mutate: func(p *models.Promotion) { p.MaxUsageUser = -1 }},
+		{name: "invalid buyer scope", mutate: func(p *models.Promotion) { p.ApplyToUsers = "everyone" }},
+		{name: "end before start", mutate: func(p *models.Promotion) {
+			start := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
+			end := start.Add(-time.Hour)
+			p.StartAt, p.EndAt = &start, &end
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := base
+			candidate.ChannelID = "promo-invalid-" + strings.ReplaceAll(test.name, " ", "-")
+			test.mutate(&candidate)
+			require.ErrorIs(t, service.CreatePromotion(&candidate), ErrInvalidPromotion)
+		})
+	}
+
+	require.NoError(t, service.CreatePromotion(&base))
+	_, err := service.UpdatePromotion(&base, map[string]interface{}{"status": "active-nowhere"})
+	require.ErrorIs(t, err, ErrInvalidPromotion)
 }

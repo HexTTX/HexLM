@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/admin_payment_service.go
  *  Description: Business service for admin / payment / service, providing AdminPaymentChannelFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -19,6 +19,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 
 var ErrPaymentChannelReconciliationCaseNotFound = errors.New("payment channel reconciliation case not found")
 var ErrInvalidPromotionStatus = errors.New("invalid promotion status")
+var ErrInvalidPromotion = errors.New("invalid promotion")
 var ErrInvalidPaymentChannelConfig = errors.New("invalid payment channel config")
 
 // AdminPaymentChannelFilters 管理后台支付渠道筛选条件。
@@ -315,6 +317,9 @@ func (s *AdminPaymentService) GetPromotionForUser(id, userID string) (*models.Pr
 
 // CreatePromotion 创建促销活动。
 func (s *AdminPaymentService) CreatePromotion(promotion *models.Promotion) error {
+	if err := validatePromotion(promotion); err != nil {
+		return err
+	}
 	if promotion != nil && strings.TrimSpace(promotion.Code) != "" {
 		promotion.Code = strings.ToUpper(strings.TrimSpace(promotion.Code))
 		var count int64
@@ -341,6 +346,13 @@ func (s *AdminPaymentService) UpdatePromotion(promotion *models.Promotion, updat
 		"min_purchase", "max_usage_total", "max_usage_user", "apply_to_products", "apply_to_users", "start_at", "end_at", "status",
 	)
 	if err != nil {
+		return nil, err
+	}
+	candidate, err := promotionWithUpdates(promotion, updates)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePromotion(&candidate); err != nil {
 		return nil, err
 	}
 	if rawCode, ok := updates["code"].(string); ok {
@@ -422,6 +434,165 @@ func isValidPromotionStatus(status string) bool {
 	default:
 		return false
 	}
+}
+
+func isValidPromotionType(promotionType string) bool {
+	switch promotionType {
+	case models.PromotionTypeDiscount, models.PromotionTypeGift, models.PromotionTypeCoupon, models.PromotionTypeBundle:
+		return true
+	default:
+		return false
+	}
+}
+
+func validatePromotion(promotion *models.Promotion) error {
+	if promotion == nil || (promotion.Type != "" && !isValidPromotionType(promotion.Type)) || !isValidPromotionStatus(promotion.Status) {
+		return ErrInvalidPromotion
+	}
+	if promotion.DiscountType != "" && promotion.DiscountType != "percent" && promotion.DiscountType != "fixed" {
+		return ErrInvalidPromotion
+	}
+	if math.IsNaN(promotion.DiscountValue) || math.IsInf(promotion.DiscountValue, 0) || promotion.DiscountValue < 0 {
+		return ErrInvalidPromotion
+	}
+	if promotion.DiscountType == "percent" && promotion.DiscountValue > 100 {
+		return ErrInvalidPromotion
+	}
+	if math.IsNaN(promotion.MinPurchase) || math.IsInf(promotion.MinPurchase, 0) || promotion.MinPurchase < 0 ||
+		promotion.GiftTime < 0 || promotion.GiftPoints < 0 || promotion.MaxUsageTotal < 0 || promotion.MaxUsageUser < 0 {
+		return ErrInvalidPromotion
+	}
+	switch strings.TrimSpace(promotion.ApplyToUsers) {
+	case "", "all", "new", "vip":
+	default:
+		return ErrInvalidPromotion
+	}
+	if promotion.StartAt != nil && promotion.EndAt != nil && promotion.EndAt.Before(*promotion.StartAt) {
+		return ErrInvalidPromotion
+	}
+	return nil
+}
+
+func promotionWithUpdates(promotion *models.Promotion, updates map[string]interface{}) (models.Promotion, error) {
+	if promotion == nil {
+		return models.Promotion{}, ErrInvalidPromotion
+	}
+	candidate := *promotion
+	for field, raw := range updates {
+		switch field {
+		case "name":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Name = value
+		case "description":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Description = value
+		case "banner":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Banner = value
+		case "code":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Code = value
+		case "type":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Type = value
+		case "discount_type":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.DiscountType = value
+		case "discount_value":
+			value, ok := raw.(float64)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.DiscountValue = value
+		case "gift_time":
+			value, ok := raw.(int)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.GiftTime = value
+		case "gift_points":
+			value, ok := raw.(int)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.GiftPoints = value
+		case "min_purchase":
+			value, ok := raw.(float64)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.MinPurchase = value
+		case "max_usage_total":
+			value, ok := raw.(int)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.MaxUsageTotal = value
+		case "max_usage_user":
+			value, ok := raw.(int)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.MaxUsageUser = value
+		case "apply_to_products":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.ApplyToProducts = value
+		case "apply_to_users":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.ApplyToUsers = value
+		case "status":
+			value, ok := raw.(string)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.Status = value
+		case "start_at":
+			if raw == nil {
+				candidate.StartAt = nil
+				continue
+			}
+			value, ok := raw.(*time.Time)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.StartAt = value
+		case "end_at":
+			if raw == nil {
+				candidate.EndAt = nil
+				continue
+			}
+			value, ok := raw.(*time.Time)
+			if !ok {
+				return models.Promotion{}, ErrInvalidPromotion
+			}
+			candidate.EndAt = value
+		}
+	}
+	return candidate, nil
 }
 
 func isPromotionCodeConflictError(err error) bool {
