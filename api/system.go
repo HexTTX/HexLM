@@ -107,6 +107,7 @@ type LinuxCPUTimes struct {
 	IOWait  uint64
 	IRQ     uint64
 	SoftIRQ uint64
+	Steal   uint64
 	Total   uint64
 }
 

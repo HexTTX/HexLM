@@ -23,6 +23,14 @@ func TestParseLinuxCPUTimesReadsValidCounters(t *testing.T) {
 	times, err := parseLinuxCPUTimes(data)
 	require.NoError(t, err)
 	require.Equal(t, uint64(10), times.User)
+	require.Equal(t, uint64(80), times.Steal)
+	require.Equal(t, uint64(360), times.Total)
+}
+
+func TestParseLinuxCPUTimesSupportsLegacyCountersWithoutSteal(t *testing.T) {
+	times, err := parseLinuxCPUTimes([]byte("cpu 10 20 30 40 50 60 70\n"))
+	require.NoError(t, err)
+	require.Zero(t, times.Steal)
 	require.Equal(t, uint64(280), times.Total)
 }
 

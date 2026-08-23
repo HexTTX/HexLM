@@ -54,7 +54,14 @@ func parseLinuxCPUTimes(data []byte) (*LinuxCPUTimes, error) {
 				}
 				*target = value
 			}
-			times.Total = times.User + times.Nice + times.System + times.Idle + times.IOWait + times.IRQ + times.SoftIRQ
+			if len(fields) >= 9 {
+				steal, err := strconv.ParseUint(fields[8], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("parse /proc/stat steal counter: %w", err)
+				}
+				times.Steal = steal
+			}
+			times.Total = times.User + times.Nice + times.System + times.Idle + times.IOWait + times.IRQ + times.SoftIRQ + times.Steal
 
 			return times, nil
 		}
