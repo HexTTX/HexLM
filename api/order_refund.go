@@ -55,15 +55,18 @@ func RequestOrderRefund(c *gin.Context) {
 	applicantID, _ := getUserID(c)
 	var refund *models.Refund
 	if order.Source == "shop" || order.ShopContractVersion > 0 {
-		amountMinor, amountMinorSet := int64(0), req.AmountMinor != nil
-		if amountMinorSet {
-			amountMinor = *req.AmountMinor
+		amountInput := services.RefundRequestAmountInput{
+			Currency:       req.Currency,
+			AmountMinorSet: req.AmountMinor != nil,
+			AmountSet:      req.Amount != nil,
 		}
-		amount, amountSet := float64(0), req.Amount != nil
-		if amountSet {
-			amount = *req.Amount
+		if req.AmountMinor != nil {
+			amountInput.AmountMinor = *req.AmountMinor
 		}
-		refund, err = serviceProvider().RefundRetry().RequestRefundCanonicalWithAmount(orderID, req.Currency, amountMinor, amountMinorSet, amount, amountSet, req.Reason, applicantID)
+		if req.Amount != nil {
+			amountInput.Amount = *req.Amount
+		}
+		refund, err = serviceProvider().RefundRetry().RequestRefundCanonicalWithAmount(orderID, amountInput, req.Reason, applicantID)
 	} else {
 		amount := float64(0)
 		if req.Amount != nil {

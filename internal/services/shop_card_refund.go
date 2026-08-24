@@ -48,26 +48,29 @@ type ShopCardRefundService struct {
 	db *gorm.DB
 }
 
+type shopRefundRequestInput struct {
+	orderID     string
+	amount      RefundRequestAmountInput
+	reason      string
+	applicantID string
+}
+
 func NewShopCardRefundService(db ...*gorm.DB) *ShopCardRefundService {
 	return &ShopCardRefundService{db: selectServiceDB(db...)}
 }
 
-func (s *ShopCardRefundService) request(orderID, currency string, amountMinor int64, amount float64, reason, applicantID string) (*models.Refund, error) {
-	return s.requestWithPresence(orderID, currency, amountMinor, amountMinor != 0, amount, amount != 0, reason, applicantID)
-}
-
-func (s *ShopCardRefundService) requestWithPresence(orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
+func (s *ShopCardRefundService) request(input shopRefundRequestInput) (*models.Refund, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrShopRefundEvidence
 	}
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
+	input.reason = strings.TrimSpace(input.reason)
+	if input.reason == "" {
 		return nil, errors.New("refund reason is required")
 	}
 	var created *models.Refund
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		created, err = s.createShopRefundRequest(tx, orderID, currency, amountMinor, amountMinorSet, amount, amountSet, reason, applicantID)
+		created, err = s.createShopRefundRequest(tx, input)
 		return err
 	})
 	if err != nil {
@@ -79,8 +82,8 @@ func (s *ShopCardRefundService) requestWithPresence(orderID, currency string, am
 	return created, nil
 }
 
-func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
-	order, err := loadRefundRequestOrder(tx, orderID)
+func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, input shopRefundRequestInput) (*models.Refund, error) {
+	order, err := loadRefundRequestOrder(tx, input.orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,11 +98,11 @@ func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, cu
 	if err != nil {
 		return nil, err
 	}
-	currency, amountMinor, amount, err = canonicalShopRefundAmount(order, currency, amountMinor, amountMinorSet, amount, amountSet)
+	currency, amountMinor, amount, err := canonicalShopRefundAmount(order, input.amount)
 	if err != nil {
 		return nil, err
 	}
-	refund := newShopRefundRequest(order, currency, amountMinor, amount, reason, applicantID)
+	refund := newShopRefundRequest(order, currency, amountMinor, amount, input.reason, input.applicantID)
 	if err := tx.Create(refund).Error; err != nil {
 		return nil, err
 	}
@@ -107,8 +110,8 @@ func (s *ShopCardRefundService) createShopRefundRequest(tx *gorm.DB, orderID, cu
 		return nil, err
 	}
 	if err := models.CreateOrderAuditLogWithStatusChange(tx, order, models.OrderAuditRefundRequested,
-		fmt.Sprintf("申请商城全额退款，金额: %.2f，原因: %s", amount, reason), order.Status,
-		models.OrderStatusRefunding, applicantID, "", "admin", "api", ""); err != nil {
+		fmt.Sprintf("申请商城全额退款，金额: %.2f，原因: %s", amount, input.reason), order.Status,
+		models.OrderStatusRefunding, input.applicantID, "", "admin", "api", ""); err != nil {
 		return nil, err
 	}
 	if err := releaseShopAppLifecycle(tx, order.AppID, claimToken); err != nil {
@@ -152,7 +155,7 @@ func newShopRefundRequest(order *models.Order, currency string, amountMinor int6
 	}
 }
 
-func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool) (string, int64, float64, error) {
+func canonicalShopRefundAmount(order *models.Order, input RefundRequestAmountInput) (string, int64, float64, error) {
 	if order == nil {
 		return "", 0, 0, ErrShopRefundEvidence
 	}
@@ -160,7 +163,7 @@ func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor
 	if orderCurrency == "" {
 		orderCurrency = "CNY"
 	}
-	requestedCurrency := strings.ToUpper(strings.TrimSpace(currency))
+	requestedCurrency := strings.ToUpper(strings.TrimSpace(input.Currency))
 	if requestedCurrency == "" {
 		requestedCurrency = orderCurrency
 	}
@@ -171,18 +174,19 @@ func canonicalShopRefundAmount(order *models.Order, currency string, amountMinor
 	if err != nil {
 		return "", 0, 0, err
 	}
-	if amountMinorSet {
+	amountMinor := input.AmountMinor
+	if input.AmountMinorSet {
 		if amountMinor <= 0 {
 			return "", 0, 0, ErrRefundAmountInvalid
 		}
-		if amountSet {
-			_, canonicalMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: requestedCurrency})
+		if input.AmountSet {
+			_, canonicalMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: requestedCurrency})
 			if err != nil || canonicalMinor != amountMinor {
 				return "", 0, 0, ErrRefundAmountInvalid
 			}
 		}
-	} else if amountSet {
-		_, amountMinor, err = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: amount, Currency: requestedCurrency})
+	} else if input.AmountSet {
+		_, amountMinor, err = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: requestedCurrency})
 		if err != nil {
 			return "", 0, 0, ErrRefundAmountInvalid
 		}

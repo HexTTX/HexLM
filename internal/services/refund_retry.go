@@ -705,7 +705,12 @@ func decodePaymentChannelConfig(configJSON string, config payment.ChannelConfig)
 func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reason, applicantID string) (*models.Refund, error) {
 	var order models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(refundOrderIDPredicate, orderID).First(&order).Error; err == nil && isManagedShopOrder(&order) {
-		return NewShopCardRefundService(s.db).request(orderID, "", 0, amount, reason, applicantID)
+		return NewShopCardRefundService(s.db).request(shopRefundRequestInput{
+			orderID:     orderID,
+			amount:      RefundRequestAmountInput{Amount: amount, AmountSet: amount != 0},
+			reason:      reason,
+			applicantID: applicantID,
+		})
 	}
 	return s.requestRefundLegacy(orderID, amount, reason, applicantID)
 }
@@ -713,20 +718,39 @@ func (s *RefundRetryService) RequestRefund(orderID string, amount float64, reaso
 // RequestRefundCanonical is the explicit integer-minor-unit entry point used
 // by the public-shop refund API. Legacy callers remain float-compatible.
 func (s *RefundRetryService) RequestRefundCanonical(orderID, currency string, amountMinor int64, reason, applicantID string) (*models.Refund, error) {
-	return s.RequestRefundCanonicalWithAmount(orderID, currency, amountMinor, true, 0, false, reason, applicantID)
+	return s.RequestRefundCanonicalWithAmount(orderID, RefundRequestAmountInput{
+		Currency:       currency,
+		AmountMinor:    amountMinor,
+		AmountMinorSet: true,
+	}, reason, applicantID)
+}
+
+// RefundRequestAmountInput preserves whether each amount representation was
+// supplied so omitted values cannot be mistaken for an explicit zero.
+type RefundRequestAmountInput struct {
+	Currency       string
+	AmountMinor    int64
+	AmountMinorSet bool
+	Amount         float64
+	AmountSet      bool
 }
 
 // RequestRefundCanonicalWithAmount preserves whether each amount representation
 // was supplied so omitted values cannot be mistaken for an explicit zero.
-func (s *RefundRetryService) RequestRefundCanonicalWithAmount(orderID, currency string, amountMinor int64, amountMinorSet bool, amount float64, amountSet bool, reason, applicantID string) (*models.Refund, error) {
+func (s *RefundRetryService) RequestRefundCanonicalWithAmount(orderID string, amountInput RefundRequestAmountInput, reason, applicantID string) (*models.Refund, error) {
 	var order models.Order
 	if err := s.db.Select("order_id", "source", "shop_contract_version").Where(refundOrderIDPredicate, orderID).First(&order).Error; err == nil && isManagedShopOrder(&order) {
-		return NewShopCardRefundService(s.db).requestWithPresence(orderID, currency, amountMinor, amountMinorSet, amount, amountSet, reason, applicantID)
+		return NewShopCardRefundService(s.db).request(shopRefundRequestInput{
+			orderID:     orderID,
+			amount:      amountInput,
+			reason:      reason,
+			applicantID: applicantID,
+		})
 	}
-	if amountSet {
-		return s.RequestRefund(orderID, amount, reason, applicantID)
+	if amountInput.AmountSet {
+		return s.RequestRefund(orderID, amountInput.Amount, reason, applicantID)
 	}
-	return s.RequestRefund(orderID, float64(amountMinor)/100, reason, applicantID)
+	return s.RequestRefund(orderID, float64(amountInput.AmountMinor)/100, reason, applicantID)
 }
 
 func (s *RefundRetryService) requestRefundLegacy(orderID string, amount float64, reason, applicantID string) (*models.Refund, error) {

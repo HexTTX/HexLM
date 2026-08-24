@@ -164,7 +164,18 @@ func TestShopCardRefundRequestValidatesInputAndCanonicalAmount(t *testing.T) {
 			_, order := seedShopRefundLifecycleOrder(t, db, "refund-request-"+tt.name, "active")
 			require.NoError(t, db.Model(&models.Order{}).Where("order_id = ?", order.OrderID).Update("status", tt.status).Error)
 
-			refund, err := NewShopCardRefundService(db).request(order.OrderID, tt.currency, tt.amountMinor, tt.amount, tt.reason, "admin")
+			refund, err := NewShopCardRefundService(db).request(shopRefundRequestInput{
+				orderID: order.OrderID,
+				amount: RefundRequestAmountInput{
+					Currency:       tt.currency,
+					AmountMinor:    tt.amountMinor,
+					AmountMinorSet: tt.amountMinor != 0,
+					Amount:         tt.amount,
+					AmountSet:      tt.amount != 0,
+				},
+				reason:      tt.reason,
+				applicantID: "admin",
+			})
 			if tt.wantErr != nil {
 				if tt.wantErr.Error() == "refund reason is required" {
 					require.EqualError(t, err, tt.wantErr.Error())
@@ -195,21 +206,21 @@ func TestShopCardRefundRequestValidatesInputAndCanonicalAmount(t *testing.T) {
 func TestCanonicalShopRefundAmountPreservesMissingAndExplicitZero(t *testing.T) {
 	order := &models.Order{Currency: "CNY", TotalAmount: 10, TotalAmountMinor: 1000}
 
-	currency, amountMinor, amount, err := canonicalShopRefundAmount(order, "CNY", 0, false, 10, true)
+	currency, amountMinor, amount, err := canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", Amount: 10, AmountSet: true})
 	require.NoError(t, err)
 	require.Equal(t, "CNY", currency)
 	require.Equal(t, int64(1000), amountMinor)
 	require.Equal(t, 10.0, amount)
 
-	_, amountMinor, _, err = canonicalShopRefundAmount(order, "CNY", 1000, true, 0, false)
+	_, amountMinor, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", AmountMinor: 1000, AmountMinorSet: true})
 	require.NoError(t, err)
 	require.Equal(t, int64(1000), amountMinor)
 
-	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 0, false, 5, true)
+	_, _, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", Amount: 5, AmountSet: true})
 	require.ErrorIs(t, err, ErrRefundAmountInvalid)
-	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 0, true, 0, false)
+	_, _, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", AmountMinorSet: true})
 	require.ErrorIs(t, err, ErrRefundAmountInvalid)
-	_, _, _, err = canonicalShopRefundAmount(order, "CNY", 1000, true, 9.99, true)
+	_, _, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", AmountMinor: 1000, AmountMinorSet: true, Amount: 9.99, AmountSet: true})
 	require.ErrorIs(t, err, ErrRefundAmountInvalid)
 }
 
@@ -244,7 +255,12 @@ func TestShopCardRefundRequestRejectsActiveApplicationClaimWithoutMutation(t *te
 		"lifecycle_claim_token": "active-application-claim", "lifecycle_claim_expires_at": claimExpiresAt,
 	}).Error)
 
-	_, err := NewShopCardRefundService(db).request(order.OrderID, "", 0, 10, "customer request", "admin")
+	_, err := NewShopCardRefundService(db).request(shopRefundRequestInput{
+		orderID:     order.OrderID,
+		amount:      RefundRequestAmountInput{Amount: 10, AmountSet: true},
+		reason:      "customer request",
+		applicantID: "admin",
+	})
 	require.ErrorIs(t, err, ErrShopAppClaimBusy)
 
 	var storedOrder models.Order
@@ -265,7 +281,12 @@ func TestShopCardRefundRequestRejectsApplicationClaimWithoutExpiry(t *testing.T)
 		"lifecycle_claim_token": "claim-without-expiry", "lifecycle_claim_expires_at": nil,
 	}).Error)
 
-	_, err := NewShopCardRefundService(db).request(order.OrderID, "", 0, 10, "customer request", "admin")
+	_, err := NewShopCardRefundService(db).request(shopRefundRequestInput{
+		orderID:     order.OrderID,
+		amount:      RefundRequestAmountInput{Amount: 10, AmountSet: true},
+		reason:      "customer request",
+		applicantID: "admin",
+	})
 	require.ErrorIs(t, err, ErrShopAppClaimBusy)
 }
 
