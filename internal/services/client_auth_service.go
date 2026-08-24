@@ -1842,22 +1842,9 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 }
 
 func (s *ClientAuthService) registerDuplicateIdentityError(input RegisterLicenseUserInput) error {
-	var count int64
-	if err := s.db.Model(&models.LicenseUser{}).
-		Where("app_id = ? AND username = ?", input.App.AppID, input.Username).Count(&count).Error; err == nil && count > 0 {
-		return ErrRegisterUsernameExists
-	}
-	if input.Email != "" {
-		if err := s.db.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND email = ?", input.App.AppID, input.Email).Count(&count).Error; err == nil && count > 0 {
-			return ErrRegisterEmailExists
-		}
-	}
-	if input.Phone != "" {
-		if err := s.db.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND phone = ?", input.App.AppID, input.Phone).Count(&count).Error; err == nil && count > 0 {
-			return ErrRegisterPhoneExists
-		}
+	duplicate, _ := findRegisterDuplicateIdentity(s.db, input, true)
+	if duplicate != nil {
+		return duplicate
 	}
 	return ErrRegisterUsernameExists
 }
@@ -1882,42 +1869,64 @@ func (s *ClientAuthService) CheckRegisterIdentityAvailable(input RegisterLicense
 	if input.App == nil {
 		return gorm.ErrInvalidData
 	}
-
-	var count int64
-	if err := s.db.Model(&models.LicenseUser{}).
-		Where("app_id = ? AND username = ?", input.App.AppID, input.Username).
-		Count(&count).Error; err != nil {
+	duplicate, err := findRegisterDuplicateIdentity(s.db, input, false)
+	if err != nil {
 		return err
 	}
-	if count > 0 {
-		return ErrRegisterUsernameExists
-	}
+	return duplicate
+}
 
+const (
+	registerUsernameIdentityPredicate = "app_id = ? AND username = ?"
+	registerEmailIdentityPredicate    = "app_id = ? AND email = ?"
+	registerPhoneIdentityPredicate    = "app_id = ? AND phone = ?"
+)
+
+type registerIdentityField struct {
+	predicate      string
+	value          string
+	duplicateError error
+}
+
+func registerIdentityFields(input RegisterLicenseUserInput) []registerIdentityField {
+	fields := []registerIdentityField{{
+		predicate:      registerUsernameIdentityPredicate,
+		value:          input.Username,
+		duplicateError: ErrRegisterUsernameExists,
+	}}
 	if input.Email != "" {
-		var emailCount int64
-		if err := s.db.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND email = ?", input.App.AppID, input.Email).
-			Count(&emailCount).Error; err != nil {
-			return err
-		}
-		if emailCount > 0 {
-			return ErrRegisterEmailExists
-		}
+		fields = append(fields, registerIdentityField{
+			predicate:      registerEmailIdentityPredicate,
+			value:          input.Email,
+			duplicateError: ErrRegisterEmailExists,
+		})
 	}
-
 	if input.Phone != "" {
-		var phoneCount int64
-		if err := s.db.Model(&models.LicenseUser{}).
-			Where("app_id = ? AND phone = ?", input.App.AppID, input.Phone).
-			Count(&phoneCount).Error; err != nil {
-			return err
+		fields = append(fields, registerIdentityField{
+			predicate:      registerPhoneIdentityPredicate,
+			value:          input.Phone,
+			duplicateError: ErrRegisterPhoneExists,
+		})
+	}
+	return fields
+}
+
+func findRegisterDuplicateIdentity(db *gorm.DB, input RegisterLicenseUserInput, ignoreQueryErrors bool) (error, error) {
+	for _, field := range registerIdentityFields(input) {
+		var count int64
+		if err := db.Model(&models.LicenseUser{}).
+			Where(field.predicate, input.App.AppID, field.value).
+			Count(&count).Error; err != nil {
+			if ignoreQueryErrors {
+				continue
+			}
+			return nil, err
 		}
-		if phoneCount > 0 {
-			return ErrRegisterPhoneExists
+		if count > 0 {
+			return field.duplicateError, nil
 		}
 	}
-
-	return nil
+	return nil, nil
 }
 
 // PrepareCardLogin 解析卡密登录中的卡密和用户，不执行充值、绑定和登录元数据写入。
