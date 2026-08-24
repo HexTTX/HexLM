@@ -500,7 +500,58 @@ func TestMigratedClientSessionHandlersDoNotDirectlyUseCoreDB(t *testing.T) {
 	assertHandlerUsesService(t, "ClientDeviceSwitchCheck", "BuildDeviceSwitchState")
 	assertHandlerUsesService(t, "ClientDeviceSwitch", "SwitchUserDevice")
 	assertHandlerUsesService(t, "ClientLicenseStatus", "CountUserOnlineSessions")
-	assertHandlerUsesService(t, "ClientLogout", "LogoutSessionWithSettlement")
+	assertHandlerUsesService(t, "ClientLogout", "clientLogoutWithSettlement")
+}
+
+func TestClientLogoutSettlementAdapterUsesSessionService(t *testing.T) {
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "client_session.go", nil, 0)
+	require.NoError(t, err)
+
+	var adapter *ast.FuncLit
+	ast.Inspect(file, func(node ast.Node) bool {
+		valueSpec, ok := node.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		for index, name := range valueSpec.Names {
+			if name.Name != "clientLogoutWithSettlement" || index >= len(valueSpec.Values) {
+				continue
+			}
+			adapter, _ = valueSpec.Values[index].(*ast.FuncLit)
+			return false
+		}
+		return true
+	})
+	require.NotNil(t, adapter, "client logout adapter must be defined")
+
+	delegatesToSessionService := false
+	ast.Inspect(adapter.Body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || method.Sel.Name != "LogoutSessionWithSettlement" {
+			return true
+		}
+		sessionCall, ok := method.X.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sessionMethod, ok := sessionCall.Fun.(*ast.SelectorExpr)
+		if !ok || sessionMethod.Sel.Name != "Session" {
+			return true
+		}
+		providerCall, ok := sessionMethod.X.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		provider, ok := providerCall.Fun.(*ast.Ident)
+		delegatesToSessionService = ok && provider.Name == "serviceProvider"
+		return !delegatesToSessionService
+	})
+	require.True(t, delegatesToSessionService, "client logout adapter must delegate to the session service")
 }
 
 func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {
