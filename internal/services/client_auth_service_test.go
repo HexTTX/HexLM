@@ -2366,6 +2366,7 @@ func TestClientAuthServiceVerificationCodeDeliveryState(t *testing.T) {
 	require.NoError(t, db.First(&failed, pending.ID).Error)
 	require.Equal(t, models.VerificationCodeStatusFailed, failed.Status)
 	require.Equal(t, "provider unavailable", failed.DeliveryError)
+	require.ErrorIs(t, service.PublishVerificationCode(PublishVerificationCodeInput{ID: pending.ID, Now: now}), ErrVerificationCodeInvalid)
 	require.ErrorIs(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
 		AppID: pending.AppID, CodeType: pending.Type, Target: pending.Target, Code: "123456", Now: now,
 	}), ErrVerificationCodeInvalid)
@@ -2378,6 +2379,7 @@ func TestClientAuthServiceVerificationCodeDeliveryState(t *testing.T) {
 	success := successReservation.VerificationCode
 	require.NotNil(t, success)
 	require.NoError(t, service.PublishVerificationCode(PublishVerificationCodeInput{ID: success.ID, Now: now}))
+	require.ErrorIs(t, service.FailVerificationCode(FailVerificationCodeInput{ID: success.ID, Now: now}), ErrVerificationCodeInvalid)
 	require.NoError(t, service.ConsumeVerificationCode(ConsumeVerificationCodeInput{
 		AppID: success.AppID, CodeType: success.Type, Target: success.Target, Code: "654321", Now: now,
 	}))

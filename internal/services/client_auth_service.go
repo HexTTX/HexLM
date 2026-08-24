@@ -1555,6 +1555,8 @@ func createVerificationCodeWithDB(db *gorm.DB, input CreateVerificationCodeInput
 	return verificationCode, nil
 }
 
+const verificationCodePendingPredicate = "id = ? AND status = ?"
+
 // PublishVerificationCode makes a delivered code eligible for verification.
 func (s *ClientAuthService) PublishVerificationCode(input PublishVerificationCodeInput) error {
 	if input.ID == 0 {
@@ -1566,7 +1568,7 @@ func (s *ClientAuthService) PublishVerificationCode(input PublishVerificationCod
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		var verificationCode models.VerificationCode
-		if err := tx.Where("id = ? AND status = ?", input.ID, models.VerificationCodeStatusPending).First(&verificationCode).Error; err != nil {
+		if err := tx.Where(verificationCodePendingPredicate, input.ID, models.VerificationCodeStatusPending).First(&verificationCode).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrVerificationCodeInvalid
 			}
@@ -1582,7 +1584,7 @@ func (s *ClientAuthService) PublishVerificationCode(input PublishVerificationCod
 			return err
 		}
 		result := tx.Model(&models.VerificationCode{}).
-			Where("id = ? AND status = ?", input.ID, models.VerificationCodeStatusPending).
+			Where(verificationCodePendingPredicate, input.ID, models.VerificationCodeStatusPending).
 			Updates(map[string]interface{}{"status": models.VerificationCodeStatusSuccess, "delivery_error": "", "updated_at": now})
 		if result.Error != nil {
 			return result.Error
@@ -1611,7 +1613,7 @@ func (s *ClientAuthService) FailVerificationCode(input FailVerificationCodeInput
 		errorMessage = errorMessage[:512]
 	}
 	result := s.db.Model(&models.VerificationCode{}).
-		Where("id = ? AND status = ?", input.ID, models.VerificationCodeStatusPending).
+		Where(verificationCodePendingPredicate, input.ID, models.VerificationCodeStatusPending).
 		Updates(map[string]interface{}{"status": models.VerificationCodeStatusFailed, "delivery_error": errorMessage, "updated_at": now})
 	if result.Error != nil {
 		return result.Error
