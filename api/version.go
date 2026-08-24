@@ -625,47 +625,10 @@ func UpdateVersion(c *gin.Context) {
 		return
 	}
 
-	updates := map[string]interface{}{
-		"updated_at": time.Now(),
-	}
-
-	if req.Title != nil {
-		updates["title"] = *req.Title
-	}
-	if req.Description != nil {
-		updates["description"] = *req.Description
-	}
-	if req.Platform != nil {
-		if !isAllowedVersionUploadPlatform(*req.Platform) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": versionUploadPlatformInvalidMessage})
-			return
-		}
-		updates["platform"] = *req.Platform
-	}
-	if req.ForceUpdate != nil {
-		updates["force_update"] = *req.ForceUpdate
-	}
-	if req.MinVersion != nil {
-		updates["min_version"] = *req.MinVersion
-	}
-	if req.DownloadURL != nil {
-		updates["download_url"] = *req.DownloadURL
-	}
-	if req.FileSize != nil {
-		updates["file_size"] = *req.FileSize
-	}
-	if req.FileHash != nil {
-		updates["file_hash"] = *req.FileHash
-	}
-	if req.Status != nil {
-		if !isAllowedVersionStatus(*req.Status) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "状态参数无效"})
-			return
-		}
-		updates["status"] = *req.Status
-	}
-	if req.VersionKey != nil {
-		updates["version_key"] = *req.VersionKey
+	updates, validationMessage := buildVersionUpdates(req, time.Now())
+	if validationMessage != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": validationMessage})
+		return
 	}
 
 	if err := versionService.UpdateVersion(version, updates); err != nil {
@@ -691,6 +654,59 @@ func UpdateVersion(c *gin.Context) {
 		Detail:   "更新版本: " + version.Version,
 	})
 	c.JSON(http.StatusOK, version)
+}
+
+func buildVersionUpdates(req UpdateVersionRequest, now time.Time) (map[string]interface{}, string) {
+	if message := validateVersionUpdateEnums(req); message != "" {
+		return nil, message
+	}
+
+	updates := map[string]interface{}{"updated_at": now}
+	copyVersionUpdateFields(updates, req)
+	return updates, ""
+}
+
+func validateVersionUpdateEnums(req UpdateVersionRequest) string {
+	if req.Platform != nil && !isAllowedVersionUploadPlatform(*req.Platform) {
+		return versionUploadPlatformInvalidMessage
+	}
+	if req.Status != nil && !isAllowedVersionStatus(*req.Status) {
+		return "状态参数无效"
+	}
+	return ""
+}
+
+func copyVersionUpdateFields(updates map[string]interface{}, req UpdateVersionRequest) {
+	if req.Title != nil {
+		updates["title"] = *req.Title
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+	if req.Platform != nil {
+		updates["platform"] = *req.Platform
+	}
+	if req.ForceUpdate != nil {
+		updates["force_update"] = *req.ForceUpdate
+	}
+	if req.MinVersion != nil {
+		updates["min_version"] = *req.MinVersion
+	}
+	if req.DownloadURL != nil {
+		updates["download_url"] = *req.DownloadURL
+	}
+	if req.FileSize != nil {
+		updates["file_size"] = *req.FileSize
+	}
+	if req.FileHash != nil {
+		updates["file_hash"] = *req.FileHash
+	}
+	if req.Status != nil {
+		updates["status"] = *req.Status
+	}
+	if req.VersionKey != nil {
+		updates["version_key"] = *req.VersionKey
+	}
 }
 
 // ToggleVersionStatus 切换版本状态

@@ -36,38 +36,83 @@ func readLinuxCPUTimes() (*LinuxCPUTimes, error) {
 }
 
 func parseLinuxCPUTimes(data []byte) (*LinuxCPUTimes, error) {
+	fields, err := linuxCPUFields(data)
+	if err != nil {
+		return nil, err
+	}
+	return parseLinuxCPUFields(fields)
+}
+
+func linuxCPUFields(data []byte) ([]string, error) {
 	lines := strings.Split(string(data), "\n")
 	for _, line := range lines {
 		if strings.HasPrefix(line, "cpu ") {
-			fields := strings.Fields(line)
-			if len(fields) < 8 {
-				return nil, fmt.Errorf("invalid /proc/stat format")
-			}
-
-			times := &LinuxCPUTimes{}
-			values := []*uint64{&times.User, &times.Nice, &times.System, &times.Idle, &times.IOWait, &times.IRQ, &times.SoftIRQ}
-			labels := []string{"user", "nice", "system", "idle", "iowait", "irq", "softirq"}
-			for i, target := range values {
-				value, err := strconv.ParseUint(fields[i+1], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("parse /proc/stat %s counter: %w", labels[i], err)
-				}
-				*target = value
-			}
-			if len(fields) >= 9 {
-				steal, err := strconv.ParseUint(fields[8], 10, 64)
-				if err != nil {
-					return nil, fmt.Errorf("parse /proc/stat steal counter: %w", err)
-				}
-				times.Steal = steal
-			}
-			times.Total = times.User + times.Nice + times.System + times.Idle + times.IOWait + times.IRQ + times.SoftIRQ + times.Steal
-
-			return times, nil
+			return strings.Fields(line), nil
 		}
 	}
 
 	return nil, fmt.Errorf("cpu line not found in /proc/stat")
+}
+
+func parseLinuxCPUFields(fields []string) (*LinuxCPUTimes, error) {
+	if len(fields) < 8 {
+		return nil, fmt.Errorf("invalid /proc/stat format")
+	}
+
+	times := &LinuxCPUTimes{}
+	for index, counter := range linuxCPUCounterTargets(times) {
+		value, err := parseLinuxCPUCounter(fields[index+1], counter.label)
+		if err != nil {
+			return nil, err
+		}
+		*counter.target = value
+	}
+	if err := parseLinuxCPUSteal(fields, times); err != nil {
+		return nil, err
+	}
+	times.Total = totalLinuxCPUTimes(times)
+	return times, nil
+}
+
+type linuxCPUCounterTarget struct {
+	label  string
+	target *uint64
+}
+
+func linuxCPUCounterTargets(times *LinuxCPUTimes) []linuxCPUCounterTarget {
+	return []linuxCPUCounterTarget{
+		{label: "user", target: &times.User},
+		{label: "nice", target: &times.Nice},
+		{label: "system", target: &times.System},
+		{label: "idle", target: &times.Idle},
+		{label: "iowait", target: &times.IOWait},
+		{label: "irq", target: &times.IRQ},
+		{label: "softirq", target: &times.SoftIRQ},
+	}
+}
+
+func parseLinuxCPUCounter(raw, label string) (uint64, error) {
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse /proc/stat %s counter: %w", label, err)
+	}
+	return value, nil
+}
+
+func parseLinuxCPUSteal(fields []string, times *LinuxCPUTimes) error {
+	if len(fields) < 9 {
+		return nil
+	}
+	steal, err := strconv.ParseUint(fields[8], 10, 64)
+	if err != nil {
+		return fmt.Errorf("parse /proc/stat steal counter: %w", err)
+	}
+	times.Steal = steal
+	return nil
+}
+
+func totalLinuxCPUTimes(times *LinuxCPUTimes) uint64 {
+	return times.User + times.Nice + times.System + times.Idle + times.IOWait + times.IRQ + times.SoftIRQ + times.Steal
 }
 
 // getLinuxCPUUsage 计算 Linux CPU 使用率（1秒采样间隔）

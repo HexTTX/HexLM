@@ -19,6 +19,8 @@ package api
 import (
 	"os"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestCloudFunctionWorkerMemoryLimitMatchesExecutionTier(t *testing.T) {
@@ -61,4 +63,20 @@ func TestCloudFunctionWorkerMemoryExceededUsesRSSBudget(t *testing.T) {
 	if cloudFunctionWorkerMemoryExceeded(1, 0) {
 		t.Fatal("non-positive limits must not claim an enforceable budget")
 	}
+}
+
+func TestStartCloudFunctionWorkerMemoryMonitorRejectsInvalidInput(t *testing.T) {
+	stop, exceeded, monitorErr, err := startCloudFunctionWorkerMemoryMonitor(nil, 1)
+	require.Error(t, err)
+	require.Nil(t, stop)
+	require.Nil(t, exceeded)
+	require.Nil(t, monitorErr)
+
+	process, findErr := os.FindProcess(os.Getpid())
+	require.NoError(t, findErr)
+	stop, exceeded, monitorErr, err = startCloudFunctionWorkerMemoryMonitor(process, 0)
+	require.Error(t, err)
+	require.Nil(t, stop)
+	require.Nil(t, exceeded)
+	require.Nil(t, monitorErr)
 }
