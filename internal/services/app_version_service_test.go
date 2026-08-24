@@ -152,6 +152,45 @@ func TestAppVersionServiceCreateRejectsDuplicateVersions(t *testing.T) {
 	require.Equal(t, int64(1), count)
 }
 
+func TestAppVersionServiceCreateMapsWriteTimeDuplicateError(t *testing.T) {
+	db := setupAppVersionServiceTestDB(t)
+	service := NewAppVersionService(db)
+
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:app-version-duplicate", func(tx *gorm.DB) {
+		tx.AddError(gorm.ErrDuplicatedKey)
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, db.Callback().Create().Remove("test:app-version-duplicate"))
+	})
+
+	err := service.CreateVersion(&models.AppVersion{
+		ID: "version-write-time-duplicate", AppID: "app-write-time-duplicate", UserID: "admin-write-time-duplicate",
+		Version: "1.0.0", VersionKey: "key-write-time-duplicate", Status: models.AppVersionStatusActive,
+	})
+
+	require.ErrorIs(t, err, ErrAppVersionAlreadyExists)
+}
+
+func TestIsAppVersionDuplicateErrorRecognizesSupportedDatabaseErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "gorm duplicate key", err: gorm.ErrDuplicatedKey, want: true},
+		{name: "sqlite app version constraint", err: errors.New("UNIQUE constraint failed: app_versions.app_id, app_versions.version"), want: true},
+		{name: "postgres named constraint", err: errors.New("duplicate key value violates unique constraint \"idx_app_versions_app_version\""), want: true},
+		{name: "unrelated unique constraint", err: errors.New("UNIQUE constraint failed: users.username"), want: false},
+		{name: "unrelated database error", err: errors.New("database is locked"), want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.Equal(t, test.want, isAppVersionDuplicateError(test.err))
+		})
+	}
+}
+
 func TestAppVersionServiceSortValidationAndUpdate(t *testing.T) {
 	db := setupAppVersionServiceTestDB(t)
 	service := NewAppVersionService(db)
