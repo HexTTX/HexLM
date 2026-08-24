@@ -30,6 +30,8 @@ import (
 	"testing"
 
 	"hexlm/config"
+
+	"github.com/stretchr/testify/require"
 )
 
 const keyPairTestMasterSalt = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
@@ -182,4 +184,35 @@ func TestEncryptAppKeyWithKeyRejectsNilPrivateKey(t *testing.T) {
 	if _, _, err := EncryptAppKeyWithKey("application-secret", nil); err == nil {
 		t.Fatal("expected nil private key to be rejected")
 	}
+}
+
+func TestKeyPairHelperWrappersPreserveConfiguredKeyMaterial(t *testing.T) {
+	setupKeyPairStorageTest(t)
+	require.False(t, KeyPairExists())
+	require.NoError(t, InitKeyPair())
+	require.True(t, KeyPairExists())
+
+	privateKey, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+
+	sessionKey, encryptedPrimary, err := EncryptAppKeyWithKey("primary-secret", privateKey)
+	require.NoError(t, err)
+	primary, err := DecryptAppKeyWithKey(sessionKey, encryptedPrimary, privateKey)
+	require.NoError(t, err)
+	require.Equal(t, "primary-secret", primary)
+
+	encryptedSecondary, err := EncryptAppKeyWithSessionKeyAndKey("secondary-secret", sessionKey, privateKey)
+	require.NoError(t, err)
+	secondary, err := DecryptAppKeyWithKey(sessionKey, encryptedSecondary, privateKey)
+	require.NoError(t, err)
+	require.Equal(t, "secondary-secret", secondary)
+
+	configuredSessionKey, _, err := EncryptAppKey("configured-primary")
+	require.NoError(t, err)
+	require.NoError(t, ReloadKeyPair())
+	encryptedCached, err := EncryptAppKeyWithSessionKey("cached-secret", configuredSessionKey)
+	require.NoError(t, err)
+	cached, err := DecryptAppKey(configuredSessionKey, encryptedCached)
+	require.NoError(t, err)
+	require.Equal(t, "cached-secret", cached)
 }
