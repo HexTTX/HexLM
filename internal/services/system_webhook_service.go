@@ -441,42 +441,62 @@ func (s *SystemWebhookService) DeleteChannel(channelID string) error {
 }
 
 func (s *SystemWebhookService) SortChannels(orders []WebhookChannelSortOrder) error {
+	ids, err := collectWebhookChannelSortIDs(orders)
+	if err != nil {
+		return err
+	}
+
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := ensureWebhookChannelsExist(tx, ids); err != nil {
+			return err
+		}
+		return updateWebhookChannelSortOrders(tx, orders)
+	})
+}
+
+func collectWebhookChannelSortIDs(orders []WebhookChannelSortOrder) ([]string, error) {
 	ids := make([]string, 0, len(orders))
 	seen := make(map[string]struct{}, len(orders))
 	for _, order := range orders {
 		if strings.TrimSpace(order.ID) == "" || order.SortOrder < 0 {
-			return ErrInvalidWebhookChannelSort
+			return nil, ErrInvalidWebhookChannelSort
 		}
 		if _, exists := seen[order.ID]; exists {
-			return ErrInvalidWebhookChannelSort
+			return nil, ErrInvalidWebhookChannelSort
 		}
 		seen[order.ID] = struct{}{}
 		ids = append(ids, order.ID)
 	}
+	return ids, nil
+}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if len(ids) > 0 {
-			var channels []models.WebhookChannel
-			if err := tx.Where("channel_id IN ?", ids).Find(&channels).Error; err != nil {
-				return err
-			}
-			if len(channels) != len(ids) {
-				return gorm.ErrRecordNotFound
-			}
-		}
-		for _, order := range orders {
-			result := tx.Model(&models.WebhookChannel{}).
-				Where(webhookChannelIDCondition, order.ID).
-				Update("sort_order", order.SortOrder)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				return gorm.ErrRecordNotFound
-			}
-		}
+func ensureWebhookChannelsExist(tx *gorm.DB, ids []string) error {
+	if len(ids) == 0 {
 		return nil
-	})
+	}
+	var channels []models.WebhookChannel
+	if err := tx.Where("channel_id IN ?", ids).Find(&channels).Error; err != nil {
+		return err
+	}
+	if len(channels) != len(ids) {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func updateWebhookChannelSortOrders(tx *gorm.DB, orders []WebhookChannelSortOrder) error {
+	for _, order := range orders {
+		result := tx.Model(&models.WebhookChannel{}).
+			Where(webhookChannelIDCondition, order.ID).
+			Update("sort_order", order.SortOrder)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+	}
+	return nil
 }
 
 func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (SystemWebhookDispatchResult, error) {
