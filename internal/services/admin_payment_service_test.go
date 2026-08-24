@@ -411,6 +411,74 @@ func TestAdminPaymentServiceMapsPromotionCodeConstraintConflicts(t *testing.T) {
 	require.ErrorIs(t, err, ErrShopPromotionCodeConflict)
 }
 
+func TestAdminPaymentServiceUpdatePromotionNormalizesAndRejectsDuplicateCodes(t *testing.T) {
+	db := setupAdminPaymentServiceTestDB(t)
+	service := NewAdminPaymentService(db)
+	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_promotions_app_code ON promotions(app_id, code) WHERE code <> ''").Error)
+	require.NoError(t, db.Create(&models.Promotion{ChannelID: "promo-code-existing", UserID: "owner-code", AppID: "app-code", Code: "SAVE10", Status: models.PromotionStatusDraft}).Error)
+	promotion := &models.Promotion{ChannelID: "promo-code-update", UserID: "owner-code", AppID: "app-code", Code: "WELCOME", Status: models.PromotionStatusDraft}
+	require.NoError(t, db.Create(promotion).Error)
+
+	_, err := service.UpdatePromotion(promotion, map[string]interface{}{"code": " save10 "})
+	require.ErrorIs(t, err, ErrShopPromotionCodeConflict)
+	var stored models.Promotion
+	require.NoError(t, db.First(&stored, "channel_id = ?", "promo-code-update").Error)
+	require.Equal(t, "WELCOME", stored.Code)
+
+	updated, err := service.UpdatePromotion(promotion, map[string]interface{}{"code": " autumn "})
+	require.NoError(t, err)
+	require.Equal(t, "AUTUMN", updated.Code)
+}
+
+func TestPromotionWithUpdatesProjectsSupportedFields(t *testing.T) {
+	base := &models.Promotion{ChannelID: "promo-projection", Status: models.PromotionStatusDraft}
+	startAt := time.Date(2026, 8, 24, 10, 0, 0, 0, time.UTC)
+	updated, err := promotionWithUpdates(base, map[string]interface{}{
+		"name":              "Name",
+		"description":       "Description",
+		"banner":            "Banner",
+		"code":              "CODE",
+		"type":              models.PromotionTypeGift,
+		"discount_type":     "fixed",
+		"discount_value":    12.5,
+		"gift_time":         30,
+		"gift_points":       40,
+		"min_purchase":      5.5,
+		"max_usage_total":   50,
+		"max_usage_user":    2,
+		"apply_to_products": "all",
+		"apply_to_users":    "vip",
+		"status":            models.PromotionStatusActive,
+		"start_at":          &startAt,
+		"end_at":            nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Name", updated.Name)
+	require.Equal(t, "Description", updated.Description)
+	require.Equal(t, "Banner", updated.Banner)
+	require.Equal(t, "CODE", updated.Code)
+	require.Equal(t, models.PromotionTypeGift, updated.Type)
+	require.Equal(t, "fixed", updated.DiscountType)
+	require.Equal(t, 12.5, updated.DiscountValue)
+	require.Equal(t, 30, updated.GiftTime)
+	require.Equal(t, 40, updated.GiftPoints)
+	require.Equal(t, 5.5, updated.MinPurchase)
+	require.Equal(t, 50, updated.MaxUsageTotal)
+	require.Equal(t, 2, updated.MaxUsageUser)
+	require.Equal(t, "all", updated.ApplyToProducts)
+	require.Equal(t, "vip", updated.ApplyToUsers)
+	require.Equal(t, models.PromotionStatusActive, updated.Status)
+	require.Equal(t, &startAt, updated.StartAt)
+	require.Nil(t, updated.EndAt)
+
+	_, err = promotionWithUpdates(nil, nil)
+	require.ErrorIs(t, err, ErrInvalidPromotion)
+	_, err = promotionWithUpdates(base, map[string]interface{}{"gift_time": "30"})
+	require.ErrorIs(t, err, ErrInvalidPromotion)
+	_, err = promotionWithUpdates(base, map[string]interface{}{"end_at": startAt})
+	require.ErrorIs(t, err, ErrInvalidPromotion)
+}
+
 func TestAdminPaymentServiceRejectsInvalidPromotionInvariants(t *testing.T) {
 	db := setupAdminPaymentServiceTestDB(t)
 	service := NewAdminPaymentService(db)
