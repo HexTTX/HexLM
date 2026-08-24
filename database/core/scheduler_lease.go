@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/scheduler_lease.go
  *  Description: Core database for scheduler / lease, exposing SchedulerLeaseOwnerID, AcquireSchedulerLease, RenewSchedulerLease
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-26
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

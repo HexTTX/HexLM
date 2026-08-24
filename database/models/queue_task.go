@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/queue_task.go
  *  Description: Data models for queue / task, providing QueueTask
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-04
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

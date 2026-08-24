@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/order_paid_time_reconciliation_case.go
  *  Description: Data models for order / reconciliation, providing OrderPaidTimeReconciliationCase
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-31
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

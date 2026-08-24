@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/user_cache.go
  *  Description: Core database for user, exposing GetUserInfoBatch, GetSessionAuthUser, SetSessionAuthUserCache
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

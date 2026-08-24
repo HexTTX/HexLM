@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/payment_channel_reconciliation_case.go
  *  Description: Data models for payment / reconciliation, providing PaymentChannelReconciliationCase
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

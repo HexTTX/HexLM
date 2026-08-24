@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/shop_link.go
  *  Description: Data models for shop, providing ShopLink
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-29
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

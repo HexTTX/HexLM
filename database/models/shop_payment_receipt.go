@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/shop_payment_receipt.go
  *  Description: Data models for shop / payment / receipt, providing ShopPaymentReceipt
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

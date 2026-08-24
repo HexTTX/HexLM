@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/core/backup.go
  *  Description: Core database for backup, exposing BackupDatabaseBeforeMigration
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-15
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

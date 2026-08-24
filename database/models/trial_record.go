@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/trial_record.go
  *  Description: Data models for trial record, providing TrialRecord
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

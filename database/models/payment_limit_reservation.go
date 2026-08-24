@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: database/models/payment_limit_reservation.go
  *  Description: Data models for payment / rate limit, providing PaymentLimitBucket and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
