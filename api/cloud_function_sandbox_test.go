@@ -17,16 +17,28 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+const cloudFunctionWorkerProtocolChildEnv = "HEXML_CLOUD_FUNCTION_WORKER_PROTOCOL_CHILD"
+
+type cloudFunctionWorkerFailingWriter struct{}
+
+func (cloudFunctionWorkerFailingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("write failed")
+}
 
 func TestWriteCloudFunctionWorkerPayloadHonorsCancellation(t *testing.T) {
 	reader, writer := io.Pipe()
@@ -70,6 +82,134 @@ func TestCloudFunctionWorkerProcess(t *testing.T) {
 		return
 	}
 	os.Exit(RunCloudFunctionWorker(os.Stdin, os.Stdout))
+}
+
+func TestCloudFunctionWorkerProtocolProcess(t *testing.T) {
+	if os.Getenv(cloudFunctionWorkerProtocolChildEnv) != "1" {
+		return
+	}
+	os.Exit(RunCloudFunctionWorker(os.Stdin, os.Stdout))
+}
+
+func TestRunCloudFunctionWorkerReturnsProtocolResponses(t *testing.T) {
+	testCases := []struct {
+		name      string
+		input     []byte
+		wantError string
+		wantValue interface{}
+	}{
+		{
+			name:      "rejects invalid request",
+			input:     []byte(`{"code":`),
+			wantError: "云函数运行器请求无效",
+		},
+		{
+			name: "caps timeout while preserving successful response",
+			input: mustMarshalCloudFunctionWorkerRequest(t, cloudFunctionWorkerRequest{
+				Code:                `function main(params) { return { value: params.value }; }`,
+				Params:              map[string]interface{}{"value": "ok"},
+				TimeoutMilliseconds: int64(maxCloudFunctionTimeoutSeconds)*1000 + 1,
+			}),
+			wantValue: map[string]interface{}{"value": "ok"},
+		},
+		{
+			name: "returns runtime errors",
+			input: mustMarshalCloudFunctionWorkerRequest(t, cloudFunctionWorkerRequest{
+				Code: `function main() { throw new Error("boom"); }`,
+			}),
+			wantError: "执行错误",
+		},
+		{
+			name: "rejects oversized result",
+			input: mustMarshalCloudFunctionWorkerRequest(t, cloudFunctionWorkerRequest{
+				Code:   fmt.Sprintf(`function main() { return "x".repeat(%d); }`, maxCloudFunctionResultBytes),
+				Params: map[string]interface{}{},
+			}),
+			wantError: "云函数结果体积超限",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			response := runCloudFunctionWorkerProtocol(t, testCase.input)
+			if testCase.wantError != "" {
+				require.Contains(t, response.Error, testCase.wantError)
+				require.Empty(t, response.Result)
+				return
+			}
+
+			require.Empty(t, response.Error)
+			var value interface{}
+			require.NoError(t, json.Unmarshal(response.Result, &value))
+			require.Equal(t, testCase.wantValue, value)
+		})
+	}
+}
+
+func TestCloudFunctionWorkerResponseAndDecodeBoundaries(t *testing.T) {
+	var output bytes.Buffer
+	require.Equal(t, 0, writeCloudFunctionWorkerResponse(&output, cloudFunctionWorkerResponse{Result: json.RawMessage(`{"ok":true}`)}))
+	value, err := decodeCloudFunctionWorkerResponse(&cloudFunctionLimitedBuffer{Buffer: output})
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"ok": true}, value)
+
+	require.Equal(t, 1, writeCloudFunctionWorkerResponse(cloudFunctionWorkerFailingWriter{}, cloudFunctionWorkerResponse{Result: json.RawMessage(`true`)}))
+	require.Equal(t, 1, writeCloudFunctionWorkerResponse(io.Discard, cloudFunctionWorkerResponse{Result: json.RawMessage(`"` + strings.Repeat("x", maxCloudFunctionResultBytes+1024) + `"`)}))
+
+	for _, testCase := range []struct {
+		name     string
+		response cloudFunctionLimitedBuffer
+		want     string
+	}{
+		{name: "invalid JSON", response: cloudFunctionLimitedBuffer{Buffer: *bytes.NewBufferString(`{`)}, want: "未返回有效结果"},
+		{name: "worker error", response: cloudFunctionLimitedBuffer{Buffer: *bytes.NewBufferString(`{"error":"worker failed"}`)}, want: "worker failed"},
+		{name: "missing result", response: cloudFunctionLimitedBuffer{Buffer: *bytes.NewBufferString(`{}`)}, want: "未返回结果"},
+		{name: "malformed response", response: cloudFunctionLimitedBuffer{Buffer: *bytes.NewBufferString(`{"result":{}`)}, want: "未返回有效结果"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			value, err := decodeCloudFunctionWorkerResponse(&testCase.response)
+			require.Nil(t, value)
+			require.ErrorContains(t, err, testCase.want)
+		})
+	}
+}
+
+func TestCloudFunctionWorkerContextErrors(t *testing.T) {
+	timedOut, cancelTimeout := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelTimeout()
+	require.ErrorContains(t, cloudFunctionWorkerContextError(timedOut), "执行超时")
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorContains(t, cloudFunctionWorkerContextError(canceled), "请求已取消")
+	require.ErrorContains(t, cloudFunctionWorkerContextError(context.Background()), "请求已取消")
+}
+
+func mustMarshalCloudFunctionWorkerRequest(t *testing.T, request cloudFunctionWorkerRequest) []byte {
+	t.Helper()
+	payload, err := json.Marshal(request)
+	require.NoError(t, err)
+	return payload
+}
+
+func runCloudFunctionWorkerProtocol(t *testing.T, input []byte) cloudFunctionWorkerResponse {
+	t.Helper()
+	command := exec.Command(os.Args[0], "-test.run=^TestCloudFunctionWorkerProtocolProcess$")
+	command.Env = append(
+		os.Environ(),
+		cloudFunctionWorkerProtocolChildEnv+"=1",
+		cloudFunctionWorkerTestEnv+"=1",
+		cloudFunctionWorkerCoverageEnv+"=1",
+	)
+	command.Stdin = bytes.NewReader(input)
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = io.Discard
+	require.NoError(t, command.Run())
+
+	var response cloudFunctionWorkerResponse
+	require.NoError(t, json.Unmarshal(output.Bytes(), &response), "worker output: %s", output.String())
+	return response
 }
 
 // Worker processes share the CI job's memory budget, so these tests run serially.
