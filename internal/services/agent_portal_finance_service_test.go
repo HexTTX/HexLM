@@ -192,6 +192,50 @@ func TestAgentPortalFinanceServiceGetBalanceStatsForAppsScopesHistoricalAmounts(
 	require.Zero(t, empty.TotalExpense)
 }
 
+func TestAgentPortalFinanceServiceGetBalanceStatsForAuthorizedAppsUsesCurrentAppScope(t *testing.T) {
+	db := setupAgentPortalFinanceServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.App{}))
+	service := NewAgentPortalFinanceService(db)
+
+	const ownerID = "finance-scope-owner"
+	const agentID = "finance-scope-agent"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "finance-scope-enabled", UserID: ownerID, Name: "Enabled", AgentEnabled: true},
+		{AppID: "finance-scope-disabled", UserID: ownerID, Name: "Disabled", AgentEnabled: false},
+		{AppID: "finance-scope-foreign", UserID: "another-owner", Name: "Foreign", AgentEnabled: true},
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "finance-scope-disabled").Update("agent_enabled", false).Error)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        agentID,
+		UserID:         ownerID,
+		Username:       "finance-scope-agent",
+		Balance:        75.5,
+		AuthorizedApps: models.StringArray{"finance-scope-enabled", "finance-scope-disabled", "finance-scope-foreign"},
+	}).Error)
+
+	for _, order := range []models.SupplyOrder{
+		{OrderNo: "FINANCE-SCOPE-ENABLED", UserID: ownerID, AgentID: agentID, AppID: "finance-scope-enabled", Status: models.SupplyOrderStatusCompleted, TotalPrice: 80},
+		{OrderNo: "FINANCE-SCOPE-PENDING", UserID: ownerID, AgentID: agentID, AppID: "finance-scope-enabled", Status: models.SupplyOrderStatusPending, TotalPrice: 8},
+		{OrderNo: "FINANCE-SCOPE-DISABLED", UserID: ownerID, AgentID: agentID, AppID: "finance-scope-disabled", Status: models.SupplyOrderStatusCompleted, TotalPrice: 300},
+		{OrderNo: "FINANCE-SCOPE-FOREIGN", UserID: ownerID, AgentID: agentID, AppID: "finance-scope-foreign", Status: models.SupplyOrderStatusCompleted, TotalPrice: 900},
+	} {
+		createAgentPortalSupplyOrder(t, db, order)
+	}
+
+	stats, err := service.GetBalanceStatsForAuthorizedApps(ownerID, agentID)
+	require.NoError(t, err)
+	require.Equal(t, 75.5, stats.Balance)
+	require.Equal(t, 80.0, stats.TotalIncome)
+	require.Equal(t, 80.0, stats.TotalExpense)
+
+	require.NoError(t, db.Create(&models.Agent{AgentID: "finance-scope-empty", UserID: ownerID, Username: "finance-scope-empty", Balance: 999}).Error)
+	empty, err := service.GetBalanceStatsForAuthorizedApps(ownerID, "finance-scope-empty")
+	require.NoError(t, err)
+	require.Zero(t, empty.Balance)
+	require.Zero(t, empty.TotalIncome)
+	require.Zero(t, empty.TotalExpense)
+}
+
 func TestAgentPortalFinanceServiceListBalanceRecords(t *testing.T) {
 	db := setupAgentPortalFinanceServiceTestDB(t)
 	service := NewAgentPortalFinanceService(db)
