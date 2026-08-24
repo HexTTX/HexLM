@@ -159,6 +159,49 @@ func TestAgentPortalUserServiceCreateUsersBatchForAgentRechecksCurrentAuthorizat
 	require.Equal(t, int64(1), count)
 }
 
+func TestAgentPortalUserServiceUpdateUserForAgentRechecksCurrentAuthorization(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Agent{}))
+	service := NewAgentPortalUserService(db)
+
+	const ownerID = "agent-update-owner"
+	const agentID = "agent-update-agent"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "agent-update-enabled", UserID: ownerID, Name: "Enabled", AgentEnabled: true},
+		{AppID: "agent-update-disabled", UserID: ownerID, Name: "Disabled", AgentEnabled: false},
+		{AppID: "agent-update-foreign", UserID: "another-owner", Name: "Foreign", AgentEnabled: true},
+		{AppID: "agent-update-unassigned", UserID: ownerID, Name: "Unassigned", AgentEnabled: true},
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "agent-update-disabled").Update("agent_enabled", false).Error)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        agentID,
+		UserID:         ownerID,
+		Username:       "agent-update-agent",
+		AuthorizedApps: models.StringArray{"agent-update-enabled", "agent-update-disabled", "agent-update-foreign"},
+	}).Error)
+	for _, user := range []models.LicenseUser{
+		{UserID: "agent-update-enabled-user", AppID: "agent-update-enabled", AgentID: agentID, Username: "enabled-user", Email: "enabled@example.com", Status: models.UserStatusActive},
+		{UserID: "agent-update-disabled-user", AppID: "agent-update-disabled", AgentID: agentID, Username: "disabled-user", Email: "disabled@example.com", Status: models.UserStatusActive},
+		{UserID: "agent-update-foreign-user", AppID: "agent-update-foreign", AgentID: agentID, Username: "foreign-user", Email: "foreign@example.com", Status: models.UserStatusActive},
+		{UserID: "agent-update-unassigned-user", AppID: "agent-update-unassigned", AgentID: agentID, Username: "unassigned-user", Email: "unassigned@example.com", Status: models.UserStatusActive},
+	} {
+		require.NoError(t, db.Create(&user).Error)
+	}
+
+	updated, err := service.UpdateUserForAgent(agentID, ownerID, "agent-update-enabled-user", map[string]interface{}{"email": "updated@example.com"})
+	require.NoError(t, err)
+	require.Equal(t, "updated@example.com", updated.Email)
+
+	for _, userID := range []string{"agent-update-disabled-user", "agent-update-foreign-user", "agent-update-unassigned-user"} {
+		_, err := service.UpdateUserForAgent(agentID, ownerID, userID, map[string]interface{}{"email": "blocked@example.com"})
+		require.ErrorIs(t, err, ErrAgentPortalUserForbidden, userID)
+	}
+
+	var blocked models.LicenseUser
+	require.NoError(t, db.First(&blocked, "user_id = ?", "agent-update-disabled-user").Error)
+	require.Equal(t, "disabled@example.com", blocked.Email)
+}
+
 func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)
