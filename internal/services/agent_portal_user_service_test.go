@@ -202,6 +202,37 @@ func TestAgentPortalUserServiceUpdateUserForAgentRechecksCurrentAuthorization(t 
 	require.Equal(t, "disabled@example.com", blocked.Email)
 }
 
+func TestAgentPortalUserServiceNormalizesIntegerBalanceUpdates(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	service := NewAgentPortalUserService(db)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "balance-normalization-user", AppID: "balance-normalization-app", AgentID: "balance-normalization-agent",
+		Username: "balance-normalization-user", Status: models.UserStatusActive,
+	}).Error)
+
+	updated, err := service.UpdateUser("balance-normalization-agent", "balance-normalization-user", map[string]interface{}{
+		"balance_time": 71, "balance_points": int64(19),
+	})
+	require.NoError(t, err)
+	require.Equal(t, 71, updated.BalanceTime)
+	require.Equal(t, 19, updated.BalancePoints)
+
+	for _, updates := range []map[string]interface{}{
+		{"balance_time": -1},
+		{"balance_points": int64(-1)},
+		{"balance_time": int32(1)},
+		{"balance_points": float64(1)},
+	} {
+		_, err := service.UpdateUser("balance-normalization-agent", "balance-normalization-user", updates)
+		require.ErrorIs(t, err, ErrAgentPortalUserInvalidUpdate)
+	}
+
+	var stored models.LicenseUser
+	require.NoError(t, db.First(&stored, "user_id = ?", "balance-normalization-user").Error)
+	require.Equal(t, 71, stored.BalanceTime)
+	require.Equal(t, 19, stored.BalancePoints)
+}
+
 func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)
