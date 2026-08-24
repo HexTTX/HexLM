@@ -386,6 +386,54 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		return skipMigration8Statement(db, migration, normalized)
 	}
 
+	return skipMigrationStatementByVersion(db, migration, normalized)
+}
+
+type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, normalized string) bool
+
+var migrationStatementSkippers = map[int64]migrationStatementSkipper{
+	40: skipRecentMigrationStatement,
+	38: skipRecentMigrationStatement,
+	39: skipRecentMigrationStatement,
+	36: skipRecentMigrationStatement,
+	35: skipRecentMigrationStatement,
+	34: skipRecentMigrationStatement,
+	33: skipRecentMigrationStatement,
+	32: skipRecentMigrationStatement,
+	31: skipRecentMigrationStatement,
+	30: skipCommerceMigrationStatement,
+	25: skipCommerceMigrationStatement,
+	24: skipCommerceMigrationStatement,
+	26: skipCommerceMigrationStatement,
+	27: skipCommerceMigrationStatement,
+	28: skipCommerceMigrationStatement,
+	29: skipCommerceMigrationStatement,
+	22: skipCommerceMigrationStatement,
+	21: skipCommerceMigrationStatement,
+	20: skipCommerceMigrationStatement,
+	19: skipIndexesMigrationStatement,
+	18: skipIndexesMigrationStatement,
+	16: skipIndexesMigrationStatement,
+	15: skipIndexesMigrationStatement,
+	14: skipIndexesMigrationStatement,
+	13: skipIndexesMigrationStatement,
+	12: skipIndexesMigrationStatement,
+	11: skipIndexesMigrationStatement,
+	10: skipIndexesMigrationStatement,
+	9:  skipIndexesMigrationStatement,
+	2:  skipFoundationalMigrationStatement,
+	3:  skipFoundationalMigrationStatement,
+	4:  skipFoundationalMigrationStatement,
+	5:  skipFoundationalMigrationStatement,
+	7:  skipFoundationalMigrationStatement,
+}
+
+func skipMigrationStatementByVersion(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	skipper, ok := migrationStatementSkippers[migration.Version]
+	return ok && skipper(db, migration, normalized)
+}
+
+func skipRecentMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
 	switch migration.Version {
 	case 40:
 		switch {
@@ -479,6 +527,12 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
 			return migration31IndexAlreadyExists(db, normalized)
 		}
+	}
+	return false
+}
+
+func skipCommerceMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	switch migration.Version {
 	case 30:
 		switch {
 		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddCardUsageType):
@@ -599,6 +653,12 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "create unique index idx_cloud_configs_app_visible_key"):
 			return db.Migrator().HasIndex(&models.CloudConfig{}, "idx_cloud_configs_app_visible_key")
 		}
+	}
+	return false
+}
+
+func skipIndexesMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	switch migration.Version {
 	case 19:
 		if strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") {
 			return db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")
@@ -679,6 +739,12 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 		case strings.Contains(normalized, "idx_promotion_usages_app_id"):
 			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_app_id")
 		}
+	}
+	return false
+}
+
+func skipFoundationalMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
+	switch migration.Version {
 	case 2:
 		if normalizeMigrationDriver(migration.Driver) != "mysql" {
 			return false
