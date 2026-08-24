@@ -288,6 +288,45 @@ func TestClientAuthServiceRegisterLicenseUserCreatesUser(t *testing.T) {
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(storedUser.PasswordHash), []byte("Secret123")))
 }
 
+func TestClientAuthServiceRegisterLicenseUserReservesTrialQuota(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	app := &models.App{
+		AppID:             "app-register-trial-quota",
+		TrialLimitEnabled: true,
+		TrialLimit:        1,
+		AllowTrial:        true,
+		TrialTime:         60,
+	}
+	require.NoError(t, db.Create(app).Error)
+
+	first, err := service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App: app, Username: "first_trial_user", Password: "Secret123",
+		DeviceID: "device-register-trial", TrialIP: "127.0.0.51",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, first.User)
+	require.True(t, first.User.TrialUsed)
+	require.Equal(t, 60, first.User.BalanceTime)
+
+	_, err = service.RegisterLicenseUser(RegisterLicenseUserInput{
+		App: app, Username: "second_trial_user", Password: "Secret123",
+		DeviceID: "device-register-trial", TrialIP: "127.0.0.52",
+	})
+	require.ErrorIs(t, err, ErrTrialLimitReached)
+
+	var users, records int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("app_id = ?", app.AppID).Count(&users).Error)
+	require.NoError(t, db.Model(&models.TrialRecord{}).Where("app_id = ?", app.AppID).Count(&records).Error)
+	require.EqualValues(t, 1, users)
+	require.EqualValues(t, 1, records)
+
+	var record models.TrialRecord
+	require.NoError(t, db.Where("app_id = ? AND username = ?", app.AppID, first.User.Username).First(&record).Error)
+	require.Equal(t, "device-register-trial", record.DeviceID)
+	require.Equal(t, "127.0.0.51", record.IP)
+}
+
 func TestClientAuthServiceControlLoginSessionsDeletesKickedSessionCaches(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	oldCache := core.Cache

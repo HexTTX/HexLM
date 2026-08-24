@@ -1768,11 +1768,7 @@ func checkResetCodeDailyLimitWithDB(db *gorm.DB, userID, appID, method string, l
 
 // RegisterLicenseUser 完成客户端注册中的用户查重、密码 hash 和 LicenseUser 创建。
 func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) (*RegisterLicenseUserResult, error) {
-	if input.App == nil {
-		return nil, gorm.ErrInvalidData
-	}
-
-	if err := s.CheckRegisterIdentityAvailable(input); err != nil {
+	if err := s.validateRegisterLicenseUser(input); err != nil {
 		return nil, err
 	}
 
@@ -1781,58 +1777,9 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		return nil, err
 	}
 
-	user := models.LicenseUser{
-		AppID:        input.App.AppID,
-		Username:     input.Username,
-		PasswordHash: string(hashedPassword),
-		Email:        input.Email,
-		Phone:        input.Phone,
-		Status:       models.UserStatusActive,
-	}
-
-	if input.App.BindDevice && input.DeviceID != "" {
-		user.DeviceID = input.DeviceID
-		user.UnbindQuota = input.App.DefaultUnbindQuota
-	}
-
-	if input.App.AllowTrial && input.App.TrialTime > 0 {
-		user.BalanceTime = input.App.TrialTime
-		user.TrialUsed = true
-	}
-	if input.App.AllowTrial && input.App.TrialPoints > 0 {
-		user.BalancePoints = input.App.TrialPoints
-	}
-
+	user := newRegisteredLicenseUser(input, string(hashedPassword))
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != "" {
-			var quotaApp models.App
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", input.App.AppID).First(&quotaApp).Error; err != nil {
-				if !errors.Is(err, gorm.ErrRecordNotFound) {
-					return err
-				}
-				quotaApp = *input.App
-			}
-			allowed, limitErr := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.TrialIP)
-			if !allowed {
-				if limitErr != nil {
-					return fmt.Errorf("%w: %v", ErrTrialLimitReached, limitErr)
-				}
-				return ErrTrialLimitReached
-			}
-			if limitErr != nil {
-				return limitErr
-			}
-		}
-
-		if err := tx.Create(&user).Error; err != nil {
-			return err
-		}
-		if input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != "" {
-			if err := tx.Create(&models.TrialRecord{AppID: input.App.AppID, DeviceID: input.DeviceID, IP: input.TrialIP, Username: user.Username, Email: input.Email, Phone: input.Phone}).Error; err != nil {
-				return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
-			}
-		}
-		return nil
+		return registerLicenseUserInTransaction(tx, input, &user)
 	}); err != nil {
 		if isRegisterDuplicateError(err) {
 			return nil, s.registerDuplicateIdentityError(input)
@@ -1841,6 +1788,92 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 	}
 
 	return &RegisterLicenseUserResult{User: &user}, nil
+}
+
+func (s *ClientAuthService) validateRegisterLicenseUser(input RegisterLicenseUserInput) error {
+	if input.App == nil {
+		return gorm.ErrInvalidData
+	}
+	return s.CheckRegisterIdentityAvailable(input)
+}
+
+func newRegisteredLicenseUser(input RegisterLicenseUserInput, passwordHash string) models.LicenseUser {
+	user := models.LicenseUser{
+		AppID:        input.App.AppID,
+		Username:     input.Username,
+		PasswordHash: passwordHash,
+		Email:        input.Email,
+		Phone:        input.Phone,
+		Status:       models.UserStatusActive,
+	}
+	if input.App.BindDevice && input.DeviceID != "" {
+		user.DeviceID = input.DeviceID
+		user.UnbindQuota = input.App.DefaultUnbindQuota
+	}
+	if input.App.AllowTrial && input.App.TrialTime > 0 {
+		user.BalanceTime = input.App.TrialTime
+		user.TrialUsed = true
+	}
+	if input.App.AllowTrial && input.App.TrialPoints > 0 {
+		user.BalancePoints = input.App.TrialPoints
+	}
+	return user
+}
+
+func registerLicenseUserInTransaction(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
+	if err := enforceRegistrationTrialLimit(tx, input); err != nil {
+		return err
+	}
+	if err := tx.Create(user).Error; err != nil {
+		return err
+	}
+	return createRegistrationTrialRecord(tx, input, user)
+}
+
+func registrationRequiresTrialRecord(input RegisterLicenseUserInput) bool {
+	return input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != ""
+}
+
+func enforceRegistrationTrialLimit(tx *gorm.DB, input RegisterLicenseUserInput) error {
+	if !registrationRequiresTrialRecord(input) {
+		return nil
+	}
+	quotaApp, err := lockRegistrationTrialQuotaApp(tx, input.App)
+	if err != nil {
+		return err
+	}
+	allowed, limitErr := checkTrialLimitWithDB(tx, quotaApp, input.DeviceID, input.TrialIP)
+	if !allowed {
+		if limitErr != nil {
+			return fmt.Errorf("%w: %v", ErrTrialLimitReached, limitErr)
+		}
+		return ErrTrialLimitReached
+	}
+	return limitErr
+}
+
+func lockRegistrationTrialQuotaApp(tx *gorm.DB, app *models.App) (*models.App, error) {
+	quotaApp := &models.App{}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", app.AppID).First(quotaApp).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		return app, nil
+	}
+	return quotaApp, nil
+}
+
+func createRegistrationTrialRecord(tx *gorm.DB, input RegisterLicenseUserInput, user *models.LicenseUser) error {
+	if !registrationRequiresTrialRecord(input) {
+		return nil
+	}
+	if err := tx.Create(&models.TrialRecord{
+		AppID: input.App.AppID, DeviceID: input.DeviceID, IP: input.TrialIP,
+		Username: user.Username, Email: input.Email, Phone: input.Phone,
+	}).Error; err != nil {
+		return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
+	}
+	return nil
 }
 
 func (s *ClientAuthService) registerDuplicateIdentityError(input RegisterLicenseUserInput) error {
