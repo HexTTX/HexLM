@@ -181,17 +181,17 @@ func (s *AdminSupplyOrderService) GetSupplyOrderStats(userID, appID string) (Adm
 	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusPending).Count(&stats.Pending).Error; err != nil {
 		return stats, err
 	}
-	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
+	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusProcessing).Count(&stats.Processing).Error; err != nil {
 		return stats, err
 	}
-	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
+	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusCompleted).Count(&stats.Completed).Error; err != nil {
 		return stats, err
 	}
-	if err := scopedQuery().Where("status = ?", models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
+	if err := scopedQuery().Where(supplyOrderStatusPredicate, models.SupplyOrderStatusFailed).Count(&stats.Failed).Error; err != nil {
 		return stats, err
 	}
 	if err := scopedQuery().
-		Where("status = ?", models.SupplyOrderStatusCompleted).
+		Where(supplyOrderStatusPredicate, models.SupplyOrderStatusCompleted).
 		Select("COALESCE(SUM(total_price), 0)").
 		Scan(&stats.TotalAmount).Error; err != nil {
 		return stats, err

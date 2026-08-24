@@ -32,7 +32,10 @@ var ErrClientCloudPushNotFound = errors.New("client cloud push not found")
 var ErrClientCloudPushInvalidPagination = errors.New("client cloud push pagination is invalid")
 
 // readCountIncrementSQL 是云推送已读计数的自增 SQL 表达式。
-const readCountIncrementSQL = "read_count + ?"
+const (
+	readCountIncrementSQL             = "read_count + ?"
+	cloudPushReceiptIdentityPredicate = "app_id = ? AND push_id = ? AND license_user_id = ?"
+)
 
 const (
 	clientCloudPushMaxPage     = 1_000_000
@@ -205,7 +208,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var receipt models.CloudPushReceipt
-		err := tx.Unscoped().Where("app_id = ? AND push_id = ? AND license_user_id = ?", input.AppID, push.ID, input.UserID).First(&receipt).Error
+		err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, push.ID, input.UserID).First(&receipt).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			receipt = models.CloudPushReceipt{
@@ -264,7 +267,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 		return nil, err
 	}
 	var persistedReceipt models.CloudPushReceipt
-	if err := s.db.Unscoped().Where("app_id = ? AND push_id = ? AND license_user_id = ?", input.AppID, push.ID, input.UserID).First(&persistedReceipt).Error; err != nil {
+	if err := s.db.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, push.ID, input.UserID).First(&persistedReceipt).Error; err != nil {
 		return nil, err
 	}
 	if persistedReceipt.ReadAt == nil {
@@ -279,7 +282,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 
 func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInput, pushID string, now time.Time) error {
 	var receipt models.CloudPushReceipt
-	if err := tx.Unscoped().Where("app_id = ? AND push_id = ? AND license_user_id = ?", input.AppID, pushID, input.UserID).First(&receipt).Error; err != nil {
+	if err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, pushID, input.UserID).First(&receipt).Error; err != nil {
 		return err
 	}
 	if receipt.DeletedAt.Valid {
