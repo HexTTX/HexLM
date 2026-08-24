@@ -258,36 +258,9 @@ func CreateOrder(c *gin.Context) {
 	}
 
 	orderService := serviceProvider().Order()
-	var product *models.Product
-
-	// 如果指定了商品 ID，获取商品信息
-	if req.ProductID != "" {
-		product, err = orderService.FindProductForApp(req.AppID, req.ProductID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在"})
-				return
-			}
-			kit.Logger.Error("查询订单商品失败",
-				zap.String("app_id", req.AppID),
-				zap.String("product_id", req.ProductID),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品失败，请稍后再试"})
-			return
-		}
-		if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效"})
-			return
-		}
-		// 指定商品后，制卡相关字段全部使用当前商品快照，拒绝客户端混入权益。
-		req.ProductName = product.Name
-		req.ProductType = product.Type
-		req.TimeValue = product.TimeValue
-		req.PointsValue = product.PointsValue
-		req.IsPermanent = product.IsPermanent
-		req.IsUnlimitedPoints = product.IsUnlimitedPoints
-		req.CardUsageType = product.CardUsageType
-		req.UnbindQuota = product.UnbindQuota
+	product, ok := resolveManualOrderProduct(c, orderService, &req)
+	if !ok {
+		return
 	}
 
 	quantity, unitPrice, totalAmount, totalAmountMinor, err := validateManualOrderAmounts(&req, product)
@@ -296,45 +269,12 @@ func CreateOrder(c *gin.Context) {
 		return
 	}
 
-	contractOrder := &models.Order{
-		ProductType:       req.ProductType,
-		TimeValue:         req.TimeValue,
-		PointsValue:       req.PointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
-		CardUsageType:     req.CardUsageType,
-		UnbindQuota:       req.UnbindQuota,
-	}
-	if err := services.PrepareOrderCardContract(contractOrder); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !normalizeManualOrderContract(c, &req) {
 		return
 	}
-	req.ProductType = contractOrder.ProductType
-	req.TimeValue = contractOrder.TimeValue
-	req.PointsValue = contractOrder.PointsValue
-	req.IsPermanent = contractOrder.IsPermanent
-	req.IsUnlimitedPoints = contractOrder.IsUnlimitedPoints
-	req.CardUsageType = contractOrder.CardUsageType
-	req.UnbindQuota = contractOrder.UnbindQuota
 
-	// 如果指定了用户 ID，获取用户名
-	if req.UserID != "" {
-		user, err := orderService.FindLicenseUserForApp(req.AppID, req.UserID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "用户不存在"})
-				return
-			}
-			kit.Logger.Error("查询订单用户失败",
-				zap.String("app_id", req.AppID),
-				zap.String("user_id", req.UserID),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询用户失败，请稍后再试"})
-			return
-		}
-		if req.Username == "" {
-			req.Username = user.Username
-		}
+	if !resolveManualOrderUsername(c, orderService, &req) {
+		return
 	}
 
 	status = req.Status
@@ -343,30 +283,7 @@ func CreateOrder(c *gin.Context) {
 		source = "admin"
 	}
 
-	order := models.Order{
-		AppID:             req.AppID,
-		UserID:            req.UserID,
-		Username:          req.Username,
-		ProductID:         req.ProductID,
-		ProductName:       req.ProductName,
-		ProductType:       req.ProductType,
-		TimeValue:         req.TimeValue,
-		PointsValue:       req.PointsValue,
-		IsPermanent:       req.IsPermanent,
-		IsUnlimitedPoints: req.IsUnlimitedPoints,
-		CardUsageType:     req.CardUsageType,
-		UnbindQuota:       req.UnbindQuota,
-		Quantity:          quantity,
-		UnitPrice:         unitPrice,
-		TotalAmount:       totalAmount,
-		TotalAmountMinor:  totalAmountMinor,
-		Currency:          "CNY",
-		PaymentMethod:     req.PaymentMethod,
-		Status:            status,
-		Source:            source,
-		Remark:            req.Remark,
-		IP:                c.ClientIP(),
-	}
+	order := newManualOrder(req, quantity, unitPrice, totalAmount, totalAmountMinor, status, source, c.ClientIP())
 
 	if err := orderService.CreateOrder(&order); err != nil {
 		kit.Logger.Error("创建订单失败",
@@ -397,6 +314,124 @@ func CreateOrder(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, order)
+}
+
+func resolveManualOrderProduct(c *gin.Context, service *services.OrderService, req *CreateOrderRequest) (*models.Product, bool) {
+	if req.ProductID == "" {
+		return nil, true
+	}
+	product, err := service.FindProductForApp(req.AppID, req.ProductID)
+	if err != nil {
+		writeManualOrderProductLookupError(c, req, err)
+		return nil, false
+	}
+	if err := services.ValidateProductCardContract(services.ProductCardContractFromProduct(product)); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品的制卡配置无效"})
+		return nil, false
+	}
+	applyManualOrderProductSnapshot(req, product)
+	return product, true
+}
+
+func writeManualOrderProductLookupError(c *gin.Context, req *CreateOrderRequest, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品不存在"})
+		return
+	}
+	kit.Logger.Error("查询订单商品失败",
+		zap.String("app_id", req.AppID),
+		zap.String("product_id", req.ProductID),
+		zap.Error(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "查询商品失败，请稍后再试"})
+}
+
+func applyManualOrderProductSnapshot(req *CreateOrderRequest, product *models.Product) {
+	req.ProductName = product.Name
+	req.ProductType = product.Type
+	req.TimeValue = product.TimeValue
+	req.PointsValue = product.PointsValue
+	req.IsPermanent = product.IsPermanent
+	req.IsUnlimitedPoints = product.IsUnlimitedPoints
+	req.CardUsageType = product.CardUsageType
+	req.UnbindQuota = product.UnbindQuota
+}
+
+func normalizeManualOrderContract(c *gin.Context, req *CreateOrderRequest) bool {
+	contractOrder := &models.Order{
+		ProductType:       req.ProductType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		CardUsageType:     req.CardUsageType,
+		UnbindQuota:       req.UnbindQuota,
+	}
+	if err := services.PrepareOrderCardContract(contractOrder); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return false
+	}
+	req.ProductType = contractOrder.ProductType
+	req.TimeValue = contractOrder.TimeValue
+	req.PointsValue = contractOrder.PointsValue
+	req.IsPermanent = contractOrder.IsPermanent
+	req.IsUnlimitedPoints = contractOrder.IsUnlimitedPoints
+	req.CardUsageType = contractOrder.CardUsageType
+	req.UnbindQuota = contractOrder.UnbindQuota
+	return true
+}
+
+func resolveManualOrderUsername(c *gin.Context, service *services.OrderService, req *CreateOrderRequest) bool {
+	if req.UserID == "" {
+		return true
+	}
+	user, err := service.FindLicenseUserForApp(req.AppID, req.UserID)
+	if err != nil {
+		writeManualOrderUserLookupError(c, req, err)
+		return false
+	}
+	if req.Username == "" {
+		req.Username = user.Username
+	}
+	return true
+}
+
+func writeManualOrderUserLookupError(c *gin.Context, req *CreateOrderRequest, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "用户不存在"})
+		return
+	}
+	kit.Logger.Error("查询订单用户失败",
+		zap.String("app_id", req.AppID),
+		zap.String("user_id", req.UserID),
+		zap.Error(err))
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "查询用户失败，请稍后再试"})
+}
+
+func newManualOrder(req CreateOrderRequest, quantity, unitPrice, totalAmount float64, totalAmountMinor int64, status, source, clientIP string) models.Order {
+	return models.Order{
+		AppID:             req.AppID,
+		UserID:            req.UserID,
+		Username:          req.Username,
+		ProductID:         req.ProductID,
+		ProductName:       req.ProductName,
+		ProductType:       req.ProductType,
+		TimeValue:         req.TimeValue,
+		PointsValue:       req.PointsValue,
+		IsPermanent:       req.IsPermanent,
+		IsUnlimitedPoints: req.IsUnlimitedPoints,
+		CardUsageType:     req.CardUsageType,
+		UnbindQuota:       req.UnbindQuota,
+		Quantity:          quantity,
+		UnitPrice:         unitPrice,
+		TotalAmount:       totalAmount,
+		TotalAmountMinor:  totalAmountMinor,
+		Currency:          "CNY",
+		PaymentMethod:     req.PaymentMethod,
+		Status:            status,
+		Source:            source,
+		Remark:            req.Remark,
+		IP:                clientIP,
+	}
 }
 
 const (

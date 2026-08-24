@@ -103,6 +103,38 @@ func TestUpdateLicenseUserRejectsInvalidEmail(t *testing.T) {
 	require.Equal(t, env.user.Email, user.Email)
 }
 
+func TestBuildLicenseUserUpdatesPreservesRequestedFields(t *testing.T) {
+	username := "updated_license_user"
+	email := "updated@example.test"
+	password := " Strong123 "
+	status := models.UserStatusFrozen
+	vipLevel := 3
+	balanceTime := 120
+	balancePoints := 45
+	unbindQuota := 2
+
+	updates, err := buildLicenseUserUpdates(UpdateLicenseUserRequest{
+		Username:      &username,
+		Email:         &email,
+		Password:      &password,
+		Status:        &status,
+		VipLevel:      &vipLevel,
+		BalanceTime:   &balanceTime,
+		BalancePoints: &balancePoints,
+		UnbindQuota:   &unbindQuota,
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, username, updates["username"])
+	require.Equal(t, email, updates["email"])
+	require.Equal(t, status, updates["status"])
+	require.Equal(t, vipLevel, updates["vip_level"])
+	require.Equal(t, balanceTime, updates["balance_time"])
+	require.Equal(t, balancePoints, updates["balance_points"])
+	require.Equal(t, unbindQuota, updates["unbind_quota"])
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(updates["password_hash"].(string)), []byte("Strong123")))
+}
+
 func TestAdminResetPasswordRejectsWeakLicenseUserPassword(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 

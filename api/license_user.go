@@ -364,46 +364,10 @@ func UpdateLicenseUser(c *gin.Context) {
 		return
 	}
 
-	// 更新字段（有条件更新，避免清零）
-	updates := make(map[string]interface{})
-	if req.Username != nil {
-		updates["username"] = *req.Username
-	}
-	if req.Email != nil {
-		if err := services.ValidateLicenseUserEmail(*req.Email); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		updates["email"] = *req.Email
-	}
-	if req.Password != nil {
-		password := strings.TrimSpace(*req.Password)
-		if err := kit.ValidateAccountPassword(password); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		hashedPassword, err := hashLicenseUserPassword(password)
-		if err != nil {
-			kit.Logger.Error("更新授权用户密码加密失败", zap.String("user_id", id), zap.Error(err))
-			c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserPasswordLengthMessage})
-			return
-		}
-		updates["password_hash"] = hashedPassword
-	}
-	if req.Status != nil {
-		updates["status"] = *req.Status
-	}
-	if req.VipLevel != nil {
-		updates["vip_level"] = *req.VipLevel
-	}
-	if req.BalanceTime != nil {
-		updates["balance_time"] = *req.BalanceTime
-	}
-	if req.BalancePoints != nil {
-		updates["balance_points"] = *req.BalancePoints
-	}
-	if req.UnbindQuota != nil {
-		updates["unbind_quota"] = *req.UnbindQuota
+	updates, err := buildLicenseUserUpdates(req)
+	if err != nil {
+		writeLicenseUserUpdateInputError(c, id, err)
+		return
 	}
 
 	updatedUser, err := service.UpdateLicenseUser(user, updates)
@@ -431,6 +395,89 @@ func UpdateLicenseUser(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, licenseUserToDTO(*updatedUser))
+}
+
+type licenseUserPasswordHashError struct {
+	err error
+}
+
+func (e *licenseUserPasswordHashError) Error() string {
+	return e.err.Error()
+}
+
+func (e *licenseUserPasswordHashError) Unwrap() error {
+	return e.err
+}
+
+func buildLicenseUserUpdates(req UpdateLicenseUserRequest) (map[string]interface{}, error) {
+	updates := licenseUserScalarUpdates(req)
+	if err := applyLicenseUserEmailUpdate(updates, req.Email); err != nil {
+		return nil, err
+	}
+	if err := applyLicenseUserPasswordUpdate(updates, req.Password); err != nil {
+		return nil, err
+	}
+	return updates, nil
+}
+
+func licenseUserScalarUpdates(req UpdateLicenseUserRequest) map[string]interface{} {
+	updates := make(map[string]interface{})
+	if req.Username != nil {
+		updates["username"] = *req.Username
+	}
+	if req.Status != nil {
+		updates["status"] = *req.Status
+	}
+	if req.VipLevel != nil {
+		updates["vip_level"] = *req.VipLevel
+	}
+	if req.BalanceTime != nil {
+		updates["balance_time"] = *req.BalanceTime
+	}
+	if req.BalancePoints != nil {
+		updates["balance_points"] = *req.BalancePoints
+	}
+	if req.UnbindQuota != nil {
+		updates["unbind_quota"] = *req.UnbindQuota
+	}
+	return updates
+}
+
+func applyLicenseUserEmailUpdate(updates map[string]interface{}, email *string) error {
+	if email == nil {
+		return nil
+	}
+	if err := services.ValidateLicenseUserEmail(*email); err != nil {
+		return err
+	}
+	updates["email"] = *email
+	return nil
+}
+
+func applyLicenseUserPasswordUpdate(updates map[string]interface{}, rawPassword *string) error {
+	if rawPassword == nil {
+		return nil
+	}
+	password := strings.TrimSpace(*rawPassword)
+	if err := kit.ValidateAccountPassword(password); err != nil {
+		return err
+	}
+	hashedPassword, err := hashLicenseUserPassword(password)
+	if err != nil {
+		return &licenseUserPasswordHashError{err: err}
+	}
+	updates["password_hash"] = hashedPassword
+	return nil
+}
+
+func writeLicenseUserUpdateInputError(c *gin.Context, userID string, err error) {
+	var passwordHashErr *licenseUserPasswordHashError
+	if errors.As(err, &passwordHashErr) {
+		kit.Logger.Error("更新授权用户密码加密失败", zap.String("user_id", userID), zap.Error(err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserPasswordLengthMessage})
+		return
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 }
 
 // DeleteLicenseUser 删除授权用户
