@@ -117,6 +117,48 @@ func TestAgentPortalUserServiceCreateUserMapsConcurrentDuplicate(t *testing.T) {
 	require.ErrorIs(t, err, ErrAgentPortalUserConflict)
 }
 
+func TestAgentPortalUserServiceCreateUsersBatchForAgentRechecksCurrentAuthorization(t *testing.T) {
+	db := setupAgentPortalUserServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Agent{}))
+	service := NewAgentPortalUserService(db)
+
+	const ownerID = "agent-batch-owner"
+	const agentID = "agent-batch-agent"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&[]models.App{
+		{AppID: "agent-batch-enabled", UserID: ownerID, Name: "Enabled", AgentEnabled: true, DefaultUnbindQuota: 7},
+		{AppID: "agent-batch-disabled", UserID: ownerID, Name: "Disabled", AgentEnabled: false},
+		{AppID: "agent-batch-foreign", UserID: "another-owner", Name: "Foreign", AgentEnabled: true},
+	}).Error)
+	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", "agent-batch-disabled").Update("agent_enabled", false).Error)
+	require.NoError(t, db.Create(&models.Agent{
+		AgentID:        agentID,
+		UserID:         ownerID,
+		Username:       "agent-batch-agent",
+		AuthorizedApps: models.StringArray{"agent-batch-enabled", "agent-batch-disabled", "agent-batch-foreign"},
+	}).Error)
+
+	created, err := service.CreateUsersBatchForAgent(agentID, ownerID, []models.LicenseUser{{
+		AppID: "agent-batch-enabled", Username: "authorized-user", Status: models.UserStatusActive,
+	}})
+	require.NoError(t, err)
+	require.Len(t, created, 1)
+	require.Equal(t, agentID, created[0].AgentID)
+	require.Equal(t, 7, created[0].UnbindQuota)
+
+	for _, input := range []models.LicenseUser{
+		{AppID: "agent-batch-disabled", Username: "disabled-user", Status: models.UserStatusActive},
+		{AppID: "agent-batch-foreign", Username: "foreign-user", Status: models.UserStatusActive},
+		{AppID: "agent-batch-unassigned", Username: "unassigned-user", Status: models.UserStatusActive},
+	} {
+		_, err := service.CreateUsersBatchForAgent(agentID, ownerID, []models.LicenseUser{input})
+		require.ErrorIs(t, err, ErrAgentPortalUserForbidden, input.AppID)
+	}
+
+	var count int64
+	require.NoError(t, db.Model(&models.LicenseUser{}).Where("agent_id = ?", agentID).Count(&count).Error)
+	require.Equal(t, int64(1), count)
+}
+
 func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	db := setupAgentPortalUserServiceTestDB(t)
 	service := NewAgentPortalUserService(db)
