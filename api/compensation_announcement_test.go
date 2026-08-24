@@ -388,6 +388,9 @@ func TestApproveCompensationRejectsMissingOperatorIdentity(t *testing.T) {
 	})
 
 	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	var response map[string]string
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+	require.Equal(t, "查询操作人失败", response["error"])
 	var current models.CompensationRecord
 	require.NoError(t, env.db.Where("record_id = ?", record.RecordID).First(&current).Error)
 	require.Equal(t, models.CompensationStatusPending, current.Status)

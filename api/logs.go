@@ -31,7 +31,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const unbindRequestProcessedMessage = "该申请已处理"
+const (
+	unbindRequestProcessedMessage = "该申请已处理"
+	adminLookupFailedMessage      = "查询操作人失败"
+)
 
 // ========== 操作日志 ==========
 
@@ -325,7 +328,7 @@ func ApproveUnbindLog(c *gin.Context) {
 
 	adminName, err := logService.FindAdminName(userID)
 	if err != nil || strings.TrimSpace(adminName) == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": adminLookupFailedMessage})
 		return
 	}
 
@@ -373,7 +376,7 @@ func RejectUnbindLog(c *gin.Context) {
 
 	adminName, err := logService.FindAdminName(userID)
 	if err != nil || strings.TrimSpace(adminName) == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": adminLookupFailedMessage})
 		return
 	}
 
@@ -481,7 +484,7 @@ func ApproveCompensation(c *gin.Context) {
 
 	adminName, err := logService.FindAdminName(userID)
 	if err != nil || strings.TrimSpace(adminName) == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": adminLookupFailedMessage})
 		return
 	}
 
@@ -547,7 +550,7 @@ func RejectCompensation(c *gin.Context) {
 
 	adminName, err := logService.FindAdminName(userID)
 	if err != nil || strings.TrimSpace(adminName) == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": adminLookupFailedMessage})
 		return
 	}
 
@@ -616,7 +619,7 @@ func CreateCompensation(c *gin.Context) {
 
 	adminName, err := logService.FindAdminName(userID)
 	if err != nil || strings.TrimSpace(adminName) == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询操作人失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": adminLookupFailedMessage})
 		return
 	}
 
