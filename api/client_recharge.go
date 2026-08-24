@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_recharge.go
  *  Description: HTTP API handlers for client / recharge, providing RechargeRequest
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

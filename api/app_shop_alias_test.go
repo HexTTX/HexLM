@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/app_shop_alias_test.go
  *  Description: Unit tests for app_shop_alias module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-29
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

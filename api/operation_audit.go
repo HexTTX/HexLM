@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/operation_audit.go
  *  Description: HTTP API handlers for audit, providing adminOperationAuditInput
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-07
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

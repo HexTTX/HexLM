@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/client_register_ratelimit_test.go
  *  Description: Unit tests for client_register_ratelimit module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-14
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

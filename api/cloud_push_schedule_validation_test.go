@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/cloud_push_schedule_validation_test.go
  *  Description: Unit tests for cloud_push_schedule_validation module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

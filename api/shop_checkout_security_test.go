@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/shop_checkout_security_test.go
  *  Description: Unit tests for shop_checkout_security module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-09
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/api006_cache_scope_test.go
  *  Description: Unit tests for api006_cache_scope module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
