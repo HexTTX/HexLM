@@ -283,7 +283,15 @@ func CreateOrder(c *gin.Context) {
 		source = "admin"
 	}
 
-	order := newManualOrder(req, quantity, unitPrice, totalAmount, totalAmountMinor, status, source, c.ClientIP())
+	order := newManualOrder(req, manualOrderInput{
+		Quantity:         quantity,
+		UnitPrice:        unitPrice,
+		TotalAmount:      totalAmount,
+		TotalAmountMinor: totalAmountMinor,
+		Status:           status,
+		Source:           source,
+		ClientIP:         c.ClientIP(),
+	})
 
 	if err := orderService.CreateOrder(&order); err != nil {
 		kit.Logger.Error("创建订单失败",
@@ -407,7 +415,17 @@ func writeManualOrderUserLookupError(c *gin.Context, req *CreateOrderRequest, er
 	c.JSON(http.StatusInternalServerError, gin.H{"error": "查询用户失败，请稍后再试"})
 }
 
-func newManualOrder(req CreateOrderRequest, quantity, unitPrice, totalAmount float64, totalAmountMinor int64, status, source, clientIP string) models.Order {
+type manualOrderInput struct {
+	Quantity         float64
+	UnitPrice        float64
+	TotalAmount      float64
+	TotalAmountMinor int64
+	Status           string
+	Source           string
+	ClientIP         string
+}
+
+func newManualOrder(req CreateOrderRequest, input manualOrderInput) models.Order {
 	return models.Order{
 		AppID:             req.AppID,
 		UserID:            req.UserID,
@@ -421,16 +439,16 @@ func newManualOrder(req CreateOrderRequest, quantity, unitPrice, totalAmount flo
 		IsUnlimitedPoints: req.IsUnlimitedPoints,
 		CardUsageType:     req.CardUsageType,
 		UnbindQuota:       req.UnbindQuota,
-		Quantity:          quantity,
-		UnitPrice:         unitPrice,
-		TotalAmount:       totalAmount,
-		TotalAmountMinor:  totalAmountMinor,
+		Quantity:          input.Quantity,
+		UnitPrice:         input.UnitPrice,
+		TotalAmount:       input.TotalAmount,
+		TotalAmountMinor:  input.TotalAmountMinor,
 		Currency:          "CNY",
 		PaymentMethod:     req.PaymentMethod,
-		Status:            status,
-		Source:            source,
+		Status:            input.Status,
+		Source:            input.Source,
 		Remark:            req.Remark,
-		IP:                clientIP,
+		IP:                input.ClientIP,
 	}
 }
 
@@ -440,56 +458,77 @@ const (
 )
 
 func validateManualOrderAmounts(req *CreateOrderRequest, product *models.Product) (float64, float64, float64, int64, error) {
+	quantity, err := manualOrderQuantity(req)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	unitPrice, err := manualOrderUnitPrice(req, product)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	totalAmount, totalAmountMinor, err := manualOrderTotalAmount(req, quantity, unitPrice)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	return quantity, unitPrice, totalAmount, totalAmountMinor, nil
+}
+
+func manualOrderQuantity(req *CreateOrderRequest) (float64, error) {
 	quantity := 1.0
 	if req.Quantity != nil {
 		quantity = *req.Quantity
 	}
 	if math.IsNaN(quantity) || math.IsInf(quantity, 0) || quantity < 1 || quantity > maxManualOrderQuantity || quantity != math.Trunc(quantity) {
-		return 0, 0, 0, 0, errors.New("订单数量必须为 1 到 1000 的整数")
+		return 0, errors.New("订单数量必须为 1 到 1000 的整数")
 	}
+	return quantity, nil
+}
 
+func manualOrderUnitPrice(req *CreateOrderRequest, product *models.Product) (float64, error) {
 	unitPrice := 0.0
 	if req.UnitPrice != nil {
 		unitPrice = *req.UnitPrice
 	}
-	if product != nil {
-		serverCurrency, serverUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: product.Price, Currency: "CNY"})
-		if err != nil || serverCurrency != "CNY" {
-			return 0, 0, 0, 0, errors.New("商品价格无效")
-		}
-		if req.UnitPrice != nil {
-			_, clientUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
-			if err != nil || clientUnitMinor != serverUnitMinor {
-				return 0, 0, 0, 0, errors.New("订单单价与商品报价不一致，请刷新后重试")
-			}
-		}
-		unitPrice = float64(serverUnitMinor) / 100
-	} else {
+	if product == nil {
 		_, unitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
 		if err != nil {
-			return 0, 0, 0, 0, errors.New("订单单价必须为非负且最多两位小数的有效金额")
+			return 0, errors.New("订单单价必须为非负且最多两位小数的有效金额")
 		}
-		unitPrice = float64(unitMinor) / 100
+		return float64(unitMinor) / 100, nil
 	}
 
+	serverCurrency, serverUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: product.Price, Currency: "CNY"})
+	if err != nil || serverCurrency != "CNY" {
+		return 0, errors.New("商品价格无效")
+	}
+	if req.UnitPrice != nil {
+		_, clientUnitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
+		if err != nil || clientUnitMinor != serverUnitMinor {
+			return 0, errors.New("订单单价与商品报价不一致，请刷新后重试")
+		}
+	}
+	return float64(serverUnitMinor) / 100, nil
+}
+
+func manualOrderTotalAmount(req *CreateOrderRequest, quantity, unitPrice float64) (float64, int64, error) {
 	_, unitMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: unitPrice, Currency: "CNY"})
 	if err != nil || unitMinor > maxManualOrderAmountMinor || unitMinor > math.MaxInt64/int64(quantity) {
-		return 0, 0, 0, 0, errors.New("订单金额超出允许范围")
+		return 0, 0, errors.New("订单金额超出允许范围")
 	}
 	totalMinor := unitMinor * int64(quantity)
 	if totalMinor > maxManualOrderAmountMinor {
-		return 0, 0, 0, 0, errors.New("订单金额超出允许范围")
+		return 0, 0, errors.New("订单金额超出允许范围")
 	}
 	if req.TotalAmount != nil {
 		_, clientTotalMinor, err := payment.CanonicalCreateAmount(&payment.CreatePaymentRequest{Amount: *req.TotalAmount, Currency: "CNY"})
 		if err != nil {
-			return 0, 0, 0, 0, errors.New("订单总额必须为非负且最多两位小数的有效金额")
+			return 0, 0, errors.New("订单总额必须为非负且最多两位小数的有效金额")
 		}
 		if clientTotalMinor != totalMinor {
-			return 0, 0, 0, 0, errors.New("订单总额与服务端报价不一致，请刷新后重试")
+			return 0, 0, errors.New("订单总额与服务端报价不一致，请刷新后重试")
 		}
 	}
-	return quantity, unitPrice, float64(totalMinor) / 100, totalMinor, nil
+	return float64(totalMinor) / 100, totalMinor, nil
 }
 
 // UpdateOrderStatus 更新订单状态
