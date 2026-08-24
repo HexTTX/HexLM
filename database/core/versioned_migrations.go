@@ -434,311 +434,418 @@ func skipMigrationStatementByVersion(db *gorm.DB, migration VersionedMigration, 
 }
 
 func skipRecentMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
-	switch migration.Version {
-	case 40:
-		switch {
-		case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_key"):
-			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_key")
-		case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_path"):
-			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_path")
-		case strings.HasPrefix(normalized, "alter table cloud_storage add column delete_pending"):
-			return !db.Migrator().HasTable(&models.CloudStorage{}) || db.Migrator().HasColumn(&models.CloudStorage{}, "delete_pending")
-		case strings.Contains(normalized, "drop index") && strings.Contains(normalized, "idx_app_file_cleanup_tasks_app_resource"):
-			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || !db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
-		case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
-			return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
-		}
-	case 38:
-		switch {
-		case strings.Contains(normalized, "create table") && strings.Contains(normalized, "verification_code_delivery_locks"):
-			return db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{})
-		case strings.HasPrefix(normalized, "alter table verification_codes add column status"):
-			return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "status")
-		case strings.HasPrefix(normalized, "alter table verification_codes add column delivery_error"):
-			return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error")
-		}
-	case 39:
-		if strings.Contains(normalized, "delete from app_versions") {
-			return !db.Migrator().HasTable(&models.AppVersion{})
-		}
-		if strings.Contains(normalized, "create unique index idx_app_versions_app_version") {
-			return !db.Migrator().HasTable(&models.AppVersion{}) || db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version")
-		}
-	case 36:
-		if strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") {
-			return !db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at")
-		}
-	case 35:
-		switch {
-		case strings.HasPrefix(normalized, "alter table mcp_tokens add column owner_type"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasColumn(&models.MCPToken{}, "owner_type")
-		case strings.Contains(normalized, "idx_mcp_tokens_owner_type_created"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_type_created")
-		}
-	case 34:
-		switch {
-		case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "mcp_tokens"):
-			return db.Migrator().HasTable(&models.MCPToken{})
-		case strings.Contains(normalized, "idx_mcp_tokens_prefix"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_prefix")
-		case strings.Contains(normalized, "idx_mcp_tokens_token_hash"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_token_hash")
-		case strings.Contains(normalized, "idx_mcp_tokens_owner_created"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_created")
-		case strings.Contains(normalized, "idx_mcp_tokens_expiry"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_expiry")
-		case strings.Contains(normalized, "idx_mcp_tokens_revoked_at"):
-			return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_revoked_at")
-		}
-	case 33:
-		switch {
-		case strings.HasPrefix(normalized, "alter table promotions add column code"):
-			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
-		case strings.HasPrefix(normalized, "alter table promotions add column code_key"):
-			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn("promotions", "code_key")
-		case strings.Contains(normalized, "create unique index idx_promotions_app_code"):
-			return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasIndex(&models.Promotion{}, "idx_promotions_app_code")
-		}
-	case 32:
-		switch {
-		case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
-		case strings.HasPrefix(normalized, "update products set max_quantity_per_order"):
-			return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
-		case strings.HasPrefix(normalized, "alter table products drop column limit_per_user"):
-			return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
-		}
-	case 31:
-		// AutoMigrate runs before the versioned baseline on newly initialized
-		// databases. Treat every 000031 DDL statement as idempotent when that
-		// column/table/index is already present, while still allowing a legacy
-		// database with only the old schema to apply the missing pieces.
-		switch {
-		case strings.HasPrefix(normalized, "alter table orders"):
-			return !db.Migrator().HasTable(&models.Order{}) || hasMigration31OrderColumn(db, normalized)
-		case strings.HasPrefix(normalized, "alter table refunds"):
-			return !db.Migrator().HasTable(&models.Refund{}) || hasMigration31RefundColumn(db, normalized)
-		case strings.HasPrefix(normalized, "alter table apps"):
-			return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
-		case strings.HasPrefix(normalized, "alter table cards"):
-			return !db.Migrator().HasTable(&models.Card{}) || hasMigration31CardColumn(db, normalized)
-		case strings.Contains(normalized, migrationCreateTable):
-			return migration31TableAlreadyExists(db, normalized)
-		case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
-			return migration31IndexAlreadyExists(db, normalized)
-		}
+	skipper, ok := recentMigrationStatementSkippers[migration.Version]
+	return ok && skipper(db, normalized)
+}
+
+type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bool
+
+var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
+	40: skipMigration40Statement,
+	39: skipMigration39Statement,
+	38: skipMigration38Statement,
+	36: skipMigration36Statement,
+	35: skipMigration35Statement,
+	34: skipMigration34Statement,
+	33: skipMigration33Statement,
+	32: skipMigration32Statement,
+	31: skipMigration31Statement,
+}
+
+func skipMigration40Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_key"):
+		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_key")
+	case strings.HasPrefix(normalized, "alter table app_file_cleanup_tasks add column resource_path"):
+		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasColumn(&models.AppFileCleanupTask{}, "resource_path")
+	case strings.HasPrefix(normalized, "alter table cloud_storage add column delete_pending"):
+		return !db.Migrator().HasTable(&models.CloudStorage{}) || db.Migrator().HasColumn(&models.CloudStorage{}, "delete_pending")
+	case strings.Contains(normalized, "drop index") && strings.Contains(normalized, "idx_app_file_cleanup_tasks_app_resource"):
+		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || !db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+	case strings.Contains(normalized, "create unique index idx_app_file_cleanup_tasks_app_resource"):
+		return !db.Migrator().HasTable(&models.AppFileCleanupTask{}) || db.Migrator().HasIndex(&models.AppFileCleanupTask{}, "idx_app_file_cleanup_tasks_app_resource")
+	}
+	return false
+}
+
+func skipMigration38Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "create table") && strings.Contains(normalized, "verification_code_delivery_locks"):
+		return db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{})
+	case strings.HasPrefix(normalized, "alter table verification_codes add column status"):
+		return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "status")
+	case strings.HasPrefix(normalized, "alter table verification_codes add column delivery_error"):
+		return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "delivery_error")
+	}
+	return false
+}
+
+func skipMigration39Statement(db *gorm.DB, normalized string) bool {
+	if strings.Contains(normalized, "delete from app_versions") {
+		return !db.Migrator().HasTable(&models.AppVersion{})
+	}
+	if strings.Contains(normalized, "create unique index idx_app_versions_app_version") {
+		return !db.Migrator().HasTable(&models.AppVersion{}) || db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version")
+	}
+	return false
+}
+
+func skipMigration36Statement(db *gorm.DB, normalized string) bool {
+	return strings.HasPrefix(normalized, "alter table shop_order_accesses add column recovery_code_last_sent_at") &&
+		(!db.Migrator().HasTable(&models.ShopOrderAccess{}) || db.Migrator().HasColumn(&models.ShopOrderAccess{}, "recovery_code_last_sent_at"))
+}
+
+func skipMigration35Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.HasPrefix(normalized, "alter table mcp_tokens add column owner_type"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasColumn(&models.MCPToken{}, "owner_type")
+	case strings.Contains(normalized, "idx_mcp_tokens_owner_type_created"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_type_created")
+	}
+	return false
+}
+
+func skipMigration34Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "mcp_tokens"):
+		return db.Migrator().HasTable(&models.MCPToken{})
+	case strings.Contains(normalized, "idx_mcp_tokens_prefix"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_prefix")
+	case strings.Contains(normalized, "idx_mcp_tokens_token_hash"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_token_hash")
+	case strings.Contains(normalized, "idx_mcp_tokens_owner_created"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_owner_created")
+	case strings.Contains(normalized, "idx_mcp_tokens_expiry"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_expiry")
+	case strings.Contains(normalized, "idx_mcp_tokens_revoked_at"):
+		return !db.Migrator().HasTable(&models.MCPToken{}) || db.Migrator().HasIndex(&models.MCPToken{}, "idx_mcp_tokens_revoked_at")
+	}
+	return false
+}
+
+func skipMigration33Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.HasPrefix(normalized, "alter table promotions add column code"):
+		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
+	case strings.HasPrefix(normalized, "alter table promotions add column code_key"):
+		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn("promotions", "code_key")
+	case strings.Contains(normalized, "create unique index idx_promotions_app_code"):
+		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasIndex(&models.Promotion{}, "idx_promotions_app_code")
+	}
+	return false
+}
+
+func skipMigration32Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):
+		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+	case strings.HasPrefix(normalized, "update products set max_quantity_per_order"):
+		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
+	case strings.HasPrefix(normalized, "alter table products drop column limit_per_user"):
+		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+	}
+	return false
+}
+
+func skipMigration31Statement(db *gorm.DB, normalized string) bool {
+	// AutoMigrate runs before the versioned baseline on newly initialized
+	// databases. Treat every 000031 DDL statement as idempotent when that
+	// column/table/index is already present, while still allowing a legacy
+	// database with only the old schema to apply the missing pieces.
+	switch {
+	case strings.HasPrefix(normalized, "alter table orders"):
+		return !db.Migrator().HasTable(&models.Order{}) || hasMigration31OrderColumn(db, normalized)
+	case strings.HasPrefix(normalized, "alter table refunds"):
+		return !db.Migrator().HasTable(&models.Refund{}) || hasMigration31RefundColumn(db, normalized)
+	case strings.HasPrefix(normalized, "alter table apps"):
+		return !db.Migrator().HasTable(&models.App{}) || hasMigration31AppColumn(db, normalized)
+	case strings.HasPrefix(normalized, "alter table cards"):
+		return !db.Migrator().HasTable(&models.Card{}) || hasMigration31CardColumn(db, normalized)
+	case strings.Contains(normalized, migrationCreateTable):
+		return migration31TableAlreadyExists(db, normalized)
+	case strings.Contains(normalized, "create unique index") || strings.Contains(normalized, "create index"):
+		return migration31IndexAlreadyExists(db, normalized)
 	}
 	return false
 }
 
 func skipCommerceMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
-	switch migration.Version {
-	case 30:
-		switch {
-		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddCardUsageType):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnCardUsageType)
-		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnbindQuota):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnbindQuota)
-		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddCardUsageType):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnCardUsageType)
-		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnbindQuota)
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddCardUsageType):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnCardUsageType)
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnbindQuota)
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_status"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_source"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
-		case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "legacy_product_backfill"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
-		case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "manual_review"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{})
-		}
-	case 25:
-		if !db.Migrator().HasTable(&models.Order{}) ||
+	skipper, ok := commerceMigrationStatementSkippers[migration.Version]
+	return ok && skipper(db, normalized)
+}
+
+var commerceMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
+	30: skipMigration30Statement,
+	29: skipMigration29Statement,
+	28: skipMigration28Statement,
+	27: skipMigration27Statement,
+	26: skipMigration26Statement,
+	25: skipMigration25Statement,
+	24: skipMigration24Statement,
+	22: skipMigration22Statement,
+	21: skipMigration21Statement,
+	20: skipMigration20Statement,
+}
+
+func skipMigration30Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddCardUsageType):
+		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnCardUsageType)
+	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnbindQuota):
+		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnbindQuota)
+	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnCardUsageType)
+	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnbindQuota)
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnCardUsageType)
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnbindQuota)
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_status"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_source"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
+	case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "legacy_product_backfill"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
+	case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "manual_review"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{})
+	}
+	return false
+}
+
+func skipMigration25Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(&models.Order{}) ||
+		!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
+		!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
+		!db.Migrator().HasColumn(&models.Order{}, "payment_method") {
+		return true
+	}
+	switch {
+	case strings.Contains(normalized, "add column payment_channel_id"):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "payment_channel_id")
+	case strings.Contains(normalized, "idx_orders_payment_channel_created_status"):
+		return !db.Migrator().HasColumn(&models.Order{}, "created_at") ||
+			!db.Migrator().HasColumn(&models.Order{}, "status") ||
+			db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_channel_created_status")
+	case strings.HasPrefix(normalized, "update orders"):
+		return !db.Migrator().HasTable(&models.PaymentChannel{})
+	}
+	return false
+}
+
+func skipMigration24Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "add column refund_order_key"):
+		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasColumn(&models.Refund{}, "refund_order_key")
+	case strings.Contains(normalized, "idx_refunds_active_order"):
+		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order")
+	case strings.Contains(normalized, "idx_refund_reconciliation_order"):
+		return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_order")
+	case strings.Contains(normalized, "idx_refund_reconciliation_status"):
+		return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_status")
+	}
+	return false
+}
+
+func skipMigration26Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_fulfillment_reconciliation_cases") &&
+		(!db.Migrator().HasTable(&models.Order{}) || !db.Migrator().HasTable(&models.BalanceLog{}))
+}
+
+func skipMigration27Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "add column paid_at_unix_ms"):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms")
+	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
+		return db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+	case strings.Contains(normalized, "idx_order_paid_time_reconciliation_order"):
+		return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_order")
+	case strings.Contains(normalized, "idx_order_paid_time_reconciliation_status"):
+		return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_status")
+	case strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
+		return !db.Migrator().HasTable(&models.Order{}) ||
+			!db.Migrator().HasColumn(&models.Order{}, "order_id") ||
 			!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
 			!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
-			!db.Migrator().HasColumn(&models.Order{}, "payment_method") {
-			return true
-		}
-		switch {
-		case strings.Contains(normalized, "add column payment_channel_id"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "payment_channel_id")
-		case strings.Contains(normalized, "idx_orders_payment_channel_created_status"):
-			return !db.Migrator().HasColumn(&models.Order{}, "created_at") ||
-				!db.Migrator().HasColumn(&models.Order{}, "status") ||
-				db.Migrator().HasIndex(&models.Order{}, "idx_orders_payment_channel_created_status")
-		case strings.HasPrefix(normalized, "update orders"):
-			return !db.Migrator().HasTable(&models.PaymentChannel{})
-		}
-	case 24:
-		switch {
-		case strings.Contains(normalized, "add column refund_order_key"):
-			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasColumn(&models.Refund{}, "refund_order_key")
-		case strings.Contains(normalized, "idx_refunds_active_order"):
-			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order")
-		case strings.Contains(normalized, "idx_refund_reconciliation_order"):
-			return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_order")
-		case strings.Contains(normalized, "idx_refund_reconciliation_status"):
-			return !db.Migrator().HasTable(&models.RefundReconciliationCase{}) || db.Migrator().HasIndex(&models.RefundReconciliationCase{}, "idx_refund_reconciliation_status")
-		}
-	case 26:
-		if strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_fulfillment_reconciliation_cases") {
-			return !db.Migrator().HasTable(&models.Order{}) || !db.Migrator().HasTable(&models.BalanceLog{})
-		}
-	case 27:
-		switch {
-		case strings.Contains(normalized, "add column paid_at_unix_ms"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "paid_at_unix_ms")
-		case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
-			return db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
-		case strings.Contains(normalized, "idx_order_paid_time_reconciliation_order"):
-			return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_order")
-		case strings.Contains(normalized, "idx_order_paid_time_reconciliation_status"):
-			return !db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{}) || db.Migrator().HasIndex(&models.OrderPaidTimeReconciliationCase{}, "idx_order_paid_time_reconciliation_status")
-		case strings.Contains(normalized, "insert") && strings.Contains(normalized, "order_paid_time_reconciliation_cases"):
-			return !db.Migrator().HasTable(&models.Order{}) ||
-				!db.Migrator().HasColumn(&models.Order{}, "order_id") ||
-				!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
-				!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
-				!db.Migrator().HasColumn(&models.Order{}, "paid_at") ||
-				!db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
-		}
-	case 28:
-		switch {
-		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddPermanent):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnPermanent)
-		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddPermanent):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnPermanent)
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddPermanent):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnPermanent)
-		case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddPermanent):
-			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnPermanent)
-		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddPermanent):
-			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnPermanent)
-		}
-	case 29:
-		switch {
-		case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-			return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnlimitedPoints)
-		case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnlimitedPoints)
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column time_value"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value")
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column points_value"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value")
-		case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnlimitedPoints)
-		case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddUnlimitedPoints):
-			return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnUnlimitedPoints)
-		case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
-			return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnUnlimitedPoints)
-		}
-	case 22, 21:
-		if migration.Version == 22 {
-			return !db.Migrator().HasTable(&models.CloudFunction{})
-		}
-		if !db.Migrator().HasTable(&models.CloudPush{}) {
-			return true
-		}
-		if strings.Contains(normalized, "add column failure_reason") {
-			return db.Migrator().HasColumn(&models.CloudPush{}, "failure_reason")
-		}
-	case 20:
-		switch {
-		case strings.Contains(normalized, "add column client_visible_key"):
-			return db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
-		case strings.Contains(normalized, "create unique index idx_cloud_configs_app_visible_key"):
-			return db.Migrator().HasIndex(&models.CloudConfig{}, "idx_cloud_configs_app_visible_key")
-		}
+			!db.Migrator().HasColumn(&models.Order{}, "paid_at") ||
+			!db.Migrator().HasTable(&models.OrderPaidTimeReconciliationCase{})
+	}
+	return false
+}
+
+func skipMigration28Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddPermanent):
+		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnPermanent)
+	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddPermanent):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnPermanent)
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddPermanent):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnPermanent)
+	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddPermanent):
+		return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnPermanent)
+	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddPermanent):
+		return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnPermanent)
+	}
+	return false
+}
+
+func skipMigration29Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnlimitedPoints)
+	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnlimitedPoints)
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column time_value"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "time_value")
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column points_value"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "points_value")
+	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnlimitedPoints)
+	case strings.Contains(normalized, migrationAlterCards) && strings.Contains(normalized, migrationAddUnlimitedPoints):
+		return !db.Migrator().HasTable(&models.Card{}) || db.Migrator().HasColumn(&models.Card{}, migrationColumnUnlimitedPoints)
+	case strings.Contains(normalized, "alter table license_users") && strings.Contains(normalized, migrationAddUnlimitedPoints):
+		return !db.Migrator().HasTable(&models.LicenseUser{}) || db.Migrator().HasColumn(&models.LicenseUser{}, migrationColumnUnlimitedPoints)
+	}
+	return false
+}
+
+func skipMigration22Statement(db *gorm.DB, _ string) bool {
+	return !db.Migrator().HasTable(&models.CloudFunction{})
+}
+
+func skipMigration21Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(&models.CloudPush{}) {
+		return true
+	}
+	return strings.Contains(normalized, "add column failure_reason") && db.Migrator().HasColumn(&models.CloudPush{}, "failure_reason")
+}
+
+func skipMigration20Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "add column client_visible_key"):
+		return db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
+	case strings.Contains(normalized, "create unique index idx_cloud_configs_app_visible_key"):
+		return db.Migrator().HasIndex(&models.CloudConfig{}, "idx_cloud_configs_app_visible_key")
 	}
 	return false
 }
 
 func skipIndexesMigrationStatement(db *gorm.DB, migration VersionedMigration, normalized string) bool {
-	switch migration.Version {
-	case 19:
-		if strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") {
-			return db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")
-		}
-	case 18:
-		switch {
-		case strings.Contains(normalized, "idx_operation_logs_user_created"):
-			return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_created")
-		case strings.Contains(normalized, "idx_activation_logs_user_created"):
-			return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_created")
-		case strings.Contains(normalized, "idx_balance_logs_user_created"):
-			return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_created")
-		case strings.Contains(normalized, "idx_unbind_logs_user_created"):
-			return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_created")
-		case strings.Contains(normalized, "idx_compensation_records_user_created"):
-			return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_created")
-		case strings.Contains(normalized, "idx_sales_records_user_created"):
-			return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_created")
-		case strings.Contains(normalized, "idx_script_error_user_created"):
-			return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_created")
-		}
-	case 16:
-		switch {
-		case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
-			return !db.Migrator().HasTable(&models.WebhookDelivery{}) || !db.Migrator().HasColumn(&models.WebhookDelivery{}, "created_at") || db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
-		case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
-			return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
-		}
-	case 15:
-		if strings.Contains(normalized, "idx_sessions_status_heartbeat") {
-			return !db.Migrator().HasTable(&models.Session{}) || db.Migrator().HasIndex(&models.Session{}, "idx_sessions_status_heartbeat")
-		}
-	case 14:
-		switch {
-		case strings.Contains(normalized, "idx_orders_status_created_at"):
-			return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasIndex(&models.Order{}, "idx_orders_status_created_at")
-		case strings.Contains(normalized, "idx_cloud_pushes_status_scheduled_at"):
-			return !db.Migrator().HasTable(&models.CloudPush{}) || db.Migrator().HasIndex(&models.CloudPush{}, "idx_cloud_pushes_status_scheduled_at")
-		}
-	case 13:
-		if strings.Contains(normalized, "idx_agent_audit_records_user_status") {
-			return !db.Migrator().HasTable(&models.AgentAuditRecord{}) || db.Migrator().HasIndex(&models.AgentAuditRecord{}, "idx_agent_audit_records_user_status")
-		}
-	case 12:
-		switch {
-		case strings.Contains(normalized, "idx_supply_orders_user_agent_app_created"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_created")
-		case strings.Contains(normalized, "idx_supply_orders_user_agent_app_status"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_status")
-		case strings.Contains(normalized, "idx_supply_orders_user_agent_created"):
-			return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_created")
-		}
-	case 11:
-		if strings.Contains(normalized, "idx_script_error_user_app_created") {
-			return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_app_created")
-		}
-	case 10:
-		switch {
-		case strings.Contains(normalized, "idx_operation_logs_user_app_created"):
-			return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_app_created")
-		case strings.Contains(normalized, "idx_activation_logs_user_app_created"):
-			return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_app_created")
-		case strings.Contains(normalized, "idx_balance_logs_user_app_created"):
-			return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_app_created")
-		case strings.Contains(normalized, "idx_unbind_logs_user_app_created"):
-			return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_app_created")
-		case strings.Contains(normalized, "idx_compensation_records_user_app_created"):
-			return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_app_created")
-		case strings.Contains(normalized, "idx_sales_records_user_app_created"):
-			return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
-		}
-	case 9:
-		switch {
-		case strings.Contains(normalized, "idx_promotion_usages_order_id"):
-			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_order_id")
-		case strings.Contains(normalized, "idx_promotion_usages_promotion_buyer_status"):
-			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_promotion_buyer_status")
-		case strings.Contains(normalized, "idx_promotion_usages_app_id"):
-			return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_app_id")
-		}
+	skipper, ok := indexesMigrationStatementSkippers[migration.Version]
+	return ok && skipper(db, normalized)
+}
+
+var indexesMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
+	19: skipMigration19Statement,
+	18: skipMigration18Statement,
+	16: skipMigration16Statement,
+	15: skipMigration15Statement,
+	14: skipMigration14Statement,
+	13: skipMigration13Statement,
+	12: skipMigration12Statement,
+	11: skipMigration11Statement,
+	10: skipMigration10Statement,
+	9:  skipMigration9Statement,
+}
+
+func skipMigration19Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") &&
+		db.Migrator().HasIndex(&models.CloudStorage{}, "idx_cloud_storage_owner_app_path")
+}
+
+func skipMigration18Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_operation_logs_user_created"):
+		return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_created")
+	case strings.Contains(normalized, "idx_activation_logs_user_created"):
+		return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_created")
+	case strings.Contains(normalized, "idx_balance_logs_user_created"):
+		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_created")
+	case strings.Contains(normalized, "idx_unbind_logs_user_created"):
+		return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_created")
+	case strings.Contains(normalized, "idx_compensation_records_user_created"):
+		return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_created")
+	case strings.Contains(normalized, "idx_sales_records_user_created"):
+		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_created")
+	case strings.Contains(normalized, "idx_script_error_user_created"):
+		return !db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_created")
+	}
+	return false
+}
+
+func skipMigration16Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
+		return !db.Migrator().HasTable(&models.WebhookDelivery{}) || !db.Migrator().HasColumn(&models.WebhookDelivery{}, "created_at") || db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
+	case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
+		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
+	}
+	return false
+}
+
+func skipMigration15Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "idx_sessions_status_heartbeat") &&
+		(!db.Migrator().HasTable(&models.Session{}) || db.Migrator().HasIndex(&models.Session{}, "idx_sessions_status_heartbeat"))
+}
+
+func skipMigration14Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_orders_status_created_at"):
+		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasIndex(&models.Order{}, "idx_orders_status_created_at")
+	case strings.Contains(normalized, "idx_cloud_pushes_status_scheduled_at"):
+		return !db.Migrator().HasTable(&models.CloudPush{}) || db.Migrator().HasIndex(&models.CloudPush{}, "idx_cloud_pushes_status_scheduled_at")
+	}
+	return false
+}
+
+func skipMigration13Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "idx_agent_audit_records_user_status") &&
+		(!db.Migrator().HasTable(&models.AgentAuditRecord{}) || db.Migrator().HasIndex(&models.AgentAuditRecord{}, "idx_agent_audit_records_user_status"))
+}
+
+func skipMigration12Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_supply_orders_user_agent_app_created"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_created")
+	case strings.Contains(normalized, "idx_supply_orders_user_agent_app_status"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_app_status")
+	case strings.Contains(normalized, "idx_supply_orders_user_agent_created"):
+		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasIndex(&models.SupplyOrder{}, "idx_supply_orders_user_agent_created")
+	}
+	return false
+}
+
+func skipMigration11Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "idx_script_error_user_app_created") &&
+		(!db.Migrator().HasTable(&models.ScriptErrorLog{}) || db.Migrator().HasIndex(&models.ScriptErrorLog{}, "idx_script_error_user_app_created"))
+}
+
+func skipMigration10Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_operation_logs_user_app_created"):
+		return !db.Migrator().HasTable(&models.OperationLog{}) || db.Migrator().HasIndex(&models.OperationLog{}, "idx_operation_logs_user_app_created")
+	case strings.Contains(normalized, "idx_activation_logs_user_app_created"):
+		return !db.Migrator().HasTable(&models.ActivationLog{}) || db.Migrator().HasIndex(&models.ActivationLog{}, "idx_activation_logs_user_app_created")
+	case strings.Contains(normalized, "idx_balance_logs_user_app_created"):
+		return !db.Migrator().HasTable(&models.BalanceLog{}) || db.Migrator().HasIndex(&models.BalanceLog{}, "idx_balance_logs_user_app_created")
+	case strings.Contains(normalized, "idx_unbind_logs_user_app_created"):
+		return !db.Migrator().HasTable(&models.UnbindLog{}) || db.Migrator().HasIndex(&models.UnbindLog{}, "idx_unbind_logs_user_app_created")
+	case strings.Contains(normalized, "idx_compensation_records_user_app_created"):
+		return !db.Migrator().HasTable(&models.CompensationRecord{}) || db.Migrator().HasIndex(&models.CompensationRecord{}, "idx_compensation_records_user_app_created")
+	case strings.Contains(normalized, "idx_sales_records_user_app_created"):
+		return !db.Migrator().HasTable(&models.SalesRecord{}) || db.Migrator().HasIndex(&models.SalesRecord{}, "idx_sales_records_user_app_created")
+	}
+	return false
+}
+
+func skipMigration9Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "idx_promotion_usages_order_id"):
+		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_order_id")
+	case strings.Contains(normalized, "idx_promotion_usages_promotion_buyer_status"):
+		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_promotion_buyer_status")
+	case strings.Contains(normalized, "idx_promotion_usages_app_id"):
+		return db.Migrator().HasIndex(&models.PromotionUsage{}, "idx_promotion_usages_app_id")
 	}
 	return false
 }
