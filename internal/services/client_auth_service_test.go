@@ -1584,6 +1584,49 @@ func TestClientAuthServiceReserveResetCodeRejectsUndeliverableAndUnsupportedMeth
 	require.Equal(t, ResetCodeGateFailureUnsupportedMethod, result.Failure)
 }
 
+func TestClientAuthServiceReserveResetCodeAllowsDisabledDailyLimit(t *testing.T) {
+	db := setupClientAuthServiceTestDB(t)
+	service := NewClientAuthService(db)
+	now := time.Date(2026, 8, 25, 11, 0, 0, 0, time.UTC)
+	app := &models.App{
+		AppID:               "app-reset-unlimited-delivery",
+		AuthMethods:         "email",
+		ResetCodeDailyLimit: 0,
+	}
+	user := models.LicenseUser{
+		UserID:   "user-reset-unlimited-delivery",
+		AppID:    app.AppID,
+		Username: "unlimited_delivery_user",
+		Status:   models.UserStatusActive,
+		Email:    "unlimited@example.com",
+	}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, db.Create(&models.EmailLog{
+		AppID:      app.AppID,
+		ToUserID:   user.UserID,
+		ToUsername: user.Username,
+		ToEmail:    user.Email,
+		Subject:    "previous code",
+		Status:     models.EmailStatusSuccess,
+		CreatedAt:  now.Add(-time.Hour),
+	}).Error)
+
+	result, err := service.ReserveResetCodeSend(ReserveResetCodeInput{
+		App: app, Username: user.Username, Method: "email", Code: "123456",
+		Now: now, ExpiresAt: now.Add(10 * time.Minute),
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResetCodeGateFailureNone, result.Failure)
+	require.NotNil(t, result.EmailLog)
+	require.Equal(t, models.EmailStatusPending, result.EmailLog.Status)
+
+	var count int64
+	require.NoError(t, db.Model(&models.EmailLog{}).
+		Where("app_id = ? AND to_user_id = ?", app.AppID, user.UserID).
+		Count(&count).Error)
+	require.EqualValues(t, 2, count)
+}
+
 func TestClientAuthServiceCheckResetVerifyGateRejectsMissingBannedAndResetLocked(t *testing.T) {
 	db := setupClientAuthServiceTestDB(t)
 	service := NewClientAuthService(db)
