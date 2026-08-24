@@ -589,25 +589,57 @@ var commerceMigrationStatementSkippers = map[int64]normalizedMigrationStatementS
 
 func skipMigration30Statement(db *gorm.DB, normalized string) bool {
 	switch {
-	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddCardUsageType):
+	case strings.Contains(normalized, migrationAlterProducts):
+		return skipMigration30ProductStatement(db, normalized)
+	case strings.Contains(normalized, migrationAlterOrders):
+		return skipMigration30OrderStatement(db, normalized)
+	case strings.Contains(normalized, migrationAlterSupplyOrders):
+		return skipMigration30SupplyOrderStatement(db, normalized)
+	case strings.Contains(normalized, "update supply_orders"):
+		return skipMigration30SupplyOrderBackfill(db, normalized)
+	}
+	return false
+}
+
+func skipMigration30ProductStatement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAddCardUsageType):
 		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnCardUsageType)
-	case strings.Contains(normalized, migrationAlterProducts) && strings.Contains(normalized, migrationAddUnbindQuota):
+	case strings.Contains(normalized, migrationAddUnbindQuota):
 		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, migrationColumnUnbindQuota)
-	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+	}
+	return false
+}
+
+func skipMigration30OrderStatement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAddCardUsageType):
 		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnCardUsageType)
-	case strings.Contains(normalized, migrationAlterOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+	case strings.Contains(normalized, migrationAddUnbindQuota):
 		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, migrationColumnUnbindQuota)
-	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddCardUsageType):
+	}
+	return false
+}
+
+func skipMigration30SupplyOrderStatement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, migrationAddCardUsageType):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnCardUsageType)
-	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, migrationAddUnbindQuota):
+	case strings.Contains(normalized, migrationAddUnbindQuota):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, migrationColumnUnbindQuota)
-	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_status"):
+	case strings.Contains(normalized, "add column snapshot_status"):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_status")
-	case strings.Contains(normalized, migrationAlterSupplyOrders) && strings.Contains(normalized, "add column snapshot_source"):
+	case strings.Contains(normalized, "add column snapshot_source"):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source")
-	case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "legacy_product_backfill"):
+	}
+	return false
+}
+
+func skipMigration30SupplyOrderBackfill(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "legacy_product_backfill"):
 		return !db.Migrator().HasTable(&models.SupplyOrder{}) || !db.Migrator().HasTable(&models.Product{})
-	case strings.Contains(normalized, "update supply_orders") && strings.Contains(normalized, "manual_review"):
+	case strings.Contains(normalized, "manual_review"):
 		return !db.Migrator().HasTable(&models.SupplyOrder{})
 	}
 	return false
