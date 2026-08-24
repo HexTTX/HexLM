@@ -156,48 +156,65 @@ func newShopRefundRequest(order *models.Order, currency string, amountMinor int6
 }
 
 func canonicalShopRefundAmount(order *models.Order, input RefundRequestAmountInput) (string, int64, float64, error) {
+	currency, err := canonicalShopRefundCurrency(order, input.Currency)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	totalMinor, err := canonicalShopOrderTotalMinor(order, currency)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	amountMinor, err := canonicalShopRefundAmountMinor(input, currency, totalMinor)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	if amountMinor != totalMinor {
+		return "", 0, 0, ErrRefundAmountInvalid
+	}
+	return currency, amountMinor, float64(amountMinor) / 100, nil
+}
+
+func canonicalShopRefundCurrency(order *models.Order, requested string) (string, error) {
 	if order == nil {
-		return "", 0, 0, ErrShopRefundEvidence
+		return "", ErrShopRefundEvidence
 	}
 	orderCurrency := strings.ToUpper(strings.TrimSpace(order.Currency))
 	if orderCurrency == "" {
 		orderCurrency = "CNY"
 	}
-	requestedCurrency := strings.ToUpper(strings.TrimSpace(input.Currency))
+	requestedCurrency := strings.ToUpper(strings.TrimSpace(requested))
 	if requestedCurrency == "" {
-		requestedCurrency = orderCurrency
+		return orderCurrency, nil
 	}
 	if requestedCurrency != orderCurrency {
-		return "", 0, 0, ErrRefundAmountInvalid
+		return "", ErrRefundAmountInvalid
 	}
-	totalMinor, err := canonicalShopOrderTotalMinor(order, orderCurrency)
-	if err != nil {
-		return "", 0, 0, err
-	}
-	amountMinor := input.AmountMinor
-	if input.AmountMinorSet {
-		if amountMinor <= 0 {
-			return "", 0, 0, ErrRefundAmountInvalid
+	return requestedCurrency, nil
+}
+
+func canonicalShopRefundAmountMinor(input RefundRequestAmountInput, currency string, totalMinor int64) (int64, error) {
+	if !input.AmountMinorSet {
+		if !input.AmountSet {
+			// Legacy service callers omit both fields to request the full order total.
+			return totalMinor, nil
 		}
-		if input.AmountSet {
-			_, canonicalMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: requestedCurrency})
-			if err != nil || canonicalMinor != amountMinor {
-				return "", 0, 0, ErrRefundAmountInvalid
-			}
-		}
-	} else if input.AmountSet {
-		_, amountMinor, err = payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: requestedCurrency})
+		_, amountMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: currency})
 		if err != nil {
-			return "", 0, 0, ErrRefundAmountInvalid
+			return 0, ErrRefundAmountInvalid
 		}
-	} else {
-		// Legacy service callers omit both fields to request the full order total.
-		amountMinor = totalMinor
+		return amountMinor, nil
 	}
-	if amountMinor != totalMinor {
-		return "", 0, 0, ErrRefundAmountInvalid
+	if input.AmountMinor <= 0 {
+		return 0, ErrRefundAmountInvalid
 	}
-	return requestedCurrency, amountMinor, float64(amountMinor) / 100, nil
+	if !input.AmountSet {
+		return input.AmountMinor, nil
+	}
+	_, canonicalMinor, err := payment.CanonicalRefundAmount(&payment.RefundRequest{RefundAmount: input.Amount, Currency: currency})
+	if err != nil || canonicalMinor != input.AmountMinor {
+		return 0, ErrRefundAmountInvalid
+	}
+	return input.AmountMinor, nil
 }
 
 func canonicalShopOrderTotalMinor(order *models.Order, currency string) (int64, error) {

@@ -216,6 +216,15 @@ func TestCanonicalShopRefundAmountPreservesMissingAndExplicitZero(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, int64(1000), amountMinor)
 
+	currency, amountMinor, amount, err = canonicalShopRefundAmount(
+		&models.Order{Currency: " cny ", TotalAmount: 10, TotalAmountMinor: 1000},
+		RefundRequestAmountInput{Currency: " ", AmountMinor: 1000, AmountMinorSet: true},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "CNY", currency)
+	require.Equal(t, int64(1000), amountMinor)
+	require.Equal(t, 10.0, amount)
+
 	_, _, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", Amount: 5, AmountSet: true})
 	require.ErrorIs(t, err, ErrRefundAmountInvalid)
 	_, _, _, err = canonicalShopRefundAmount(order, RefundRequestAmountInput{Currency: "CNY", AmountMinorSet: true})
