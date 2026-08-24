@@ -648,6 +648,7 @@ func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/client/trial-login", strings.NewReader(`{"device_id":"device-trial-admission","device_info":"Windows 11","client_version":"1.0.0"}`))
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", "trial-admission-test")
 	request.RemoteAddr = "127.0.0.80:12345"
 	router.ServeHTTP(recorder, request)
 
@@ -658,6 +659,47 @@ func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T
 	var loginLog models.LoginLog
 	require.NoError(t, db.Where("app_id = ? AND login_method = ? AND status = ?", app.AppID, "trial", "success").First(&loginLog).Error)
 	require.Equal(t, "device-trial-admission", loginLog.DeviceID)
+	require.Equal(t, "trial-admission-test", loginLog.UserAgent)
+}
+
+func TestClientTrialLoginRateLimitPersistsFailureAudit(t *testing.T) {
+	db, app, _, _ := setupClientAuthTestEnv(t)
+	app.AllowTrial = true
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
+	kit.SetGlobalRateLimiter(kit.NewRateLimitManager(kit.RateLimitConfig{
+		Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 0.001,
+	}))
+
+	const remoteAddress = "127.0.0.81:12345"
+	for range 5 {
+		response := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(response)
+		request := httptest.NewRequest(http.MethodPost, "/client/trial-login", nil)
+		request.RemoteAddr = remoteAddress
+		c.Request = request
+		allowed, errMessage := checkRateLimit(c, 5*time.Second, 5)
+		require.True(t, allowed, errMessage)
+	}
+
+	response := invokeJSONHandler(t, ClientTrialLogin, http.MethodPost, "/client/trial-login", map[string]any{
+		"device_id":      "device-trial-rate-limit",
+		"device_info":    "Windows 11",
+		"client_version": "1.0.0",
+	}, func(c *gin.Context, request *http.Request) {
+		request.RemoteAddr = remoteAddress
+		request.Header.Set("User-Agent", "trial-rate-limit-test")
+		c.Set("app", &app)
+	})
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, float64(kit.CodeRateLimited), decodeJSONBody(t, response)["code"])
+
+	var loginLog models.LoginLog
+	require.NoError(t, db.Where("app_id = ? AND login_method = ? AND status = ?", app.AppID, "trial", trialLoginStatusFailed).First(&loginLog).Error)
+	require.Equal(t, "device-trial-rate-limit", loginLog.DeviceID)
+	require.Equal(t, "trial-rate-limit-test", loginLog.UserAgent)
+	require.Equal(t, "请求过于频繁，请稍后再试", loginLog.ErrorMsg)
 }
 
 func TestResolveTrialLoginUserRejectsMalformedResults(t *testing.T) {
