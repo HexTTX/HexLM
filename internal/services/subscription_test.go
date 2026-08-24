@@ -65,14 +65,13 @@ func TestComputeValidityDaysCalendarPrecision(t *testing.T) {
 }
 
 func TestSubscriptionStatusDerivation(t *testing.T) {
-	now := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
-
 	// GetSubscriptionStatus derives validity from the expiry date.
-	status := GetSubscriptionStatus(now.Add(30*24*time.Hour), "zh-CN")
+	status := GetSubscriptionStatus(time.Now().AddDate(0, 0, 30), "zh-CN")
 	require.True(t, status.IsValid)
 	require.False(t, status.IsExpired)
 	require.False(t, status.IsExpiringSoon)
-	require.Equal(t, 30, status.RemainingDays)
+	require.GreaterOrEqual(t, status.RemainingDays, 29)
+	require.LessOrEqual(t, status.RemainingDays, 30)
 
 	plan := &SubscriptionPlan{Validity: SubscriptionValidity{Value: 10, Unit: ValidityDay}}
 	require.Equal(t, 10, plan.GetValidityDays())
