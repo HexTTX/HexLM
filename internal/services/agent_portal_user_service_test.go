@@ -127,11 +127,13 @@ func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "u1", user.Username)
 
-	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42, "balance_points": 7})
+	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42, "balance_points": 7, "vip_level": 2, "unbind_quota": 3})
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", updated.Email)
 	require.Equal(t, 42, updated.BalanceTime)
 	require.Equal(t, 7, updated.BalancePoints)
+	require.Equal(t, 2, updated.VipLevel)
+	require.Equal(t, 3, updated.UnbindQuota)
 
 	_, err = service.GetUser("agent-1", "user-2")
 	require.ErrorIs(t, err, ErrAgentPortalUserNotFound)
@@ -203,6 +205,7 @@ func TestAgentPortalUserServiceRejectsInvalidDirectUpdates(t *testing.T) {
 	service := NewAgentPortalUserService(db)
 	require.NoError(t, db.Create(&models.LicenseUser{UserID: "user-invalid-update", AppID: "app-1", AgentID: "agent-1", Username: "invariant", BalanceTime: 10}).Error)
 	for _, updates := range []map[string]interface{}{
+		{"email": 1},
 		{"balance_time": int64(-1)},
 		{"balance_points": int64(-1)},
 		{"unbind_quota": -1},

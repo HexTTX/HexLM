@@ -141,33 +141,41 @@ func (s *AgentPortalCardService) UpdateCardStatus(ctx context.Context, agentID, 
 	db := s.db.WithContext(ctx)
 	var card models.Card
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
+		updatedCard, err := s.updateOwnedCardStatusTx(tx, agentID, cardID, status)
 		if err != nil {
 			return err
 		}
-		if isAgentPortalCardImmutable(lockedCard.Status) {
-			return ErrAgentPortalCardImmutable
-		}
-		if !isValidAgentPortalCardTransition(lockedCard.Status, status) {
-			return ErrAgentPortalCardInvalidTransition
-		}
-		result := tx.Model(&models.Card{}).
-			Where(agentPortalCardIDCondition+" AND app_id = ? AND status = ?", cardID, lockedCard.AppID, lockedCard.Status).
-			Update("status", status)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrAgentPortalCardImmutable
-		}
-		card = *lockedCard
-		card.Status = status
+		card = *updatedCard
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 	invalidateClientQueryCardCache(card.AppID, card.Code)
 	return &card, nil
+}
+
+func (s *AgentPortalCardService) updateOwnedCardStatusTx(tx *gorm.DB, agentID, cardID, status string) (*models.Card, error) {
+	lockedCard, err := s.getOwnedCard(tx.Clauses(clause.Locking{Strength: "UPDATE"}), agentID, cardID, "")
+	if err != nil {
+		return nil, err
+	}
+	if isAgentPortalCardImmutable(lockedCard.Status) {
+		return nil, ErrAgentPortalCardImmutable
+	}
+	if !isValidAgentPortalCardTransition(lockedCard.Status, status) {
+		return nil, ErrAgentPortalCardInvalidTransition
+	}
+	result := tx.Model(&models.Card{}).
+		Where(agentPortalCardIDCondition+" AND app_id = ? AND status = ?", cardID, lockedCard.AppID, lockedCard.Status).
+		Update("status", status)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return nil, ErrAgentPortalCardImmutable
+	}
+	lockedCard.Status = status
+	return lockedCard, nil
 }
 
 // GetCard reads an agent-owned card inside one already-authorized app scope.

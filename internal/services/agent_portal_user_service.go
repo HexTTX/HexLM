@@ -299,46 +299,65 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 func normalizeAgentPortalUserUpdates(updates map[string]interface{}) (map[string]interface{}, error) {
 	normalized := make(map[string]interface{}, len(updates))
 	for key, value := range updates {
-		switch key {
-		case "email":
-			if _, ok := value.(string); !ok {
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-			normalized[key] = value
-		case "vip_level":
-			v, ok := value.(int)
-			if !ok || v < 0 {
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-			normalized[key] = v
-		case "balance_time", "balance_points":
-			v, ok := agentPortalNonNegativeBalanceValue(value)
-			if !ok {
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-			normalized[key] = v
-		case "unbind_quota":
-			v, ok := value.(int)
-			if !ok || v < 0 {
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-			normalized[key] = v
-		case "status":
-			v, ok := value.(string)
-			if !ok {
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-			switch v {
-			case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden:
-				normalized[key] = v
-			default:
-				return nil, ErrAgentPortalUserInvalidUpdate
-			}
-		default:
+		normalizedValue, err := normalizeAgentPortalUserUpdateValue(key, value)
+		if err != nil {
 			return nil, ErrAgentPortalUserInvalidUpdate
 		}
+		normalized[key] = normalizedValue
 	}
 	return normalized, nil
+}
+
+func normalizeAgentPortalUserUpdateValue(key string, value interface{}) (interface{}, error) {
+	switch key {
+	case "email":
+		return normalizeAgentPortalUserString(value)
+	case "vip_level", "unbind_quota":
+		return normalizeAgentPortalUserNonNegativeInt(value)
+	case "balance_time", "balance_points":
+		return normalizeAgentPortalUserBalance(value)
+	case "status":
+		return normalizeAgentPortalUserStatus(value)
+	default:
+		return nil, ErrAgentPortalUserInvalidUpdate
+	}
+}
+
+func normalizeAgentPortalUserString(value interface{}) (string, error) {
+	v, ok := value.(string)
+	if !ok {
+		return "", ErrAgentPortalUserInvalidUpdate
+	}
+	return v, nil
+}
+
+func normalizeAgentPortalUserNonNegativeInt(value interface{}) (int, error) {
+	v, ok := value.(int)
+	if !ok || v < 0 {
+		return 0, ErrAgentPortalUserInvalidUpdate
+	}
+	return v, nil
+}
+
+func normalizeAgentPortalUserBalance(value interface{}) (int64, error) {
+	v, ok := agentPortalNonNegativeBalanceValue(value)
+	if !ok {
+		return 0, ErrAgentPortalUserInvalidUpdate
+	}
+	return v, nil
+}
+
+func normalizeAgentPortalUserStatus(value interface{}) (string, error) {
+	status, err := normalizeAgentPortalUserString(value)
+	if err != nil {
+		return "", err
+	}
+	switch status {
+	case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden:
+		return status, nil
+	default:
+		return "", ErrAgentPortalUserInvalidUpdate
+	}
 }
 
 func agentPortalNonNegativeBalanceValue(value interface{}) (int64, bool) {
