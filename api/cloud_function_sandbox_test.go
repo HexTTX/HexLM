@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -183,6 +184,104 @@ func TestCloudFunctionWorkerContextErrors(t *testing.T) {
 	cancel()
 	require.ErrorContains(t, cloudFunctionWorkerContextError(canceled), "请求已取消")
 	require.ErrorContains(t, cloudFunctionWorkerContextError(context.Background()), "请求已取消")
+}
+
+func TestCloudFunctionWorkerRequestAndDeadlineBoundaries(t *testing.T) {
+	timeoutMilliseconds, err := cloudFunctionWorkerTimeoutMilliseconds(context.Background())
+	require.NoError(t, err)
+	require.Zero(t, timeoutMilliseconds)
+
+	deadlineContext, cancelDeadline := context.WithTimeout(context.Background(), time.Second)
+	defer cancelDeadline()
+	timeoutMilliseconds, err = cloudFunctionWorkerTimeoutMilliseconds(deadlineContext)
+	require.NoError(t, err)
+	require.Positive(t, timeoutMilliseconds)
+	require.LessOrEqual(t, timeoutMilliseconds, int64(time.Second/time.Millisecond))
+
+	expiredContext, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	_, err = cloudFunctionWorkerTimeoutMilliseconds(expiredContext)
+	require.ErrorContains(t, err, "执行超时")
+
+	payload, err := marshalCloudFunctionWorkerRequest(deadlineContext, `function main() { return params.value; }`, map[string]interface{}{"value": "ok"})
+	require.NoError(t, err)
+	var request cloudFunctionWorkerRequest
+	require.NoError(t, json.Unmarshal(payload, &request))
+	require.Equal(t, `function main() { return params.value; }`, request.Code)
+	require.Equal(t, map[string]interface{}{"value": "ok"}, request.Params)
+	require.Positive(t, request.TimeoutMilliseconds)
+
+	_, err = marshalCloudFunctionWorkerRequest(context.Background(), `function main() { return null; }`, map[string]interface{}{"value": math.NaN()})
+	require.ErrorContains(t, err, "编码云函数运行器请求")
+}
+
+func TestWriteCloudFunctionWorkerPayloadCompletesForActiveWorker(t *testing.T) {
+	reader, writer := io.Pipe()
+	readDone := make(chan []byte, 1)
+	readErr := make(chan error, 1)
+	go func() {
+		payload, err := io.ReadAll(reader)
+		if err != nil {
+			readErr <- err
+			return
+		}
+		readDone <- payload
+	}()
+
+	require.NoError(t, writeCloudFunctionWorkerPayload(context.Background(), writer, []byte("payload")))
+	select {
+	case err := <-readErr:
+		require.NoError(t, err)
+	case payload := <-readDone:
+		require.Equal(t, []byte("payload"), payload)
+	case <-time.After(time.Second):
+		t.Fatal("worker did not receive payload")
+	}
+}
+
+func TestCloudFunctionLimitedBufferPreservesBoundary(t *testing.T) {
+	buffer := &cloudFunctionLimitedBuffer{limit: 4}
+	written, err := buffer.Write([]byte("test"))
+	require.NoError(t, err)
+	require.Equal(t, 4, written)
+	require.False(t, buffer.exceeded)
+
+	written, err = buffer.Write([]byte("!"))
+	require.Zero(t, written)
+	require.ErrorContains(t, err, "output limit exceeded")
+	require.True(t, buffer.exceeded)
+	require.Equal(t, "test", buffer.String())
+}
+
+func TestCloudFunctionWorkerInProcessExecutionBoundaries(t *testing.T) {
+	successContext, cancelSuccess := context.WithCancel(context.Background())
+	result, err := executeJavaScriptInProcess(successContext, `function main(params) { console.log(params.value); return { value: params.value }; }`, map[string]interface{}{"value": "ok"})
+	cancelSuccess()
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"value": "ok"}, result)
+
+	errorContext, cancelError := context.WithCancel(context.Background())
+	_, err = executeJavaScriptInProcess(errorContext, `function main() { throw new Error("boom"); }`, map[string]interface{}{})
+	cancelError()
+	require.ErrorContains(t, err, "执行错误")
+
+	timeoutContext, cancelTimeout := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancelTimeout()
+	startedAt := time.Now()
+	_, err = executeJavaScriptInProcess(timeoutContext, `function main() { while (true) {} }`, map[string]interface{}{})
+	require.ErrorContains(t, err, "执行错误")
+	require.Less(t, time.Since(startedAt), time.Second)
+}
+
+func TestCloudFunctionWorkerUsesCurrentTestExecutable(t *testing.T) {
+	release, err := acquireCloudFunctionTestWorker(context.Background())
+	require.NoError(t, err)
+	defer release()
+
+	command, err := newCloudFunctionWorkerCommand(context.Background())
+	require.NoError(t, err)
+	require.Contains(t, command.Args, "-test.run=^TestCloudFunctionWorkerProcess$")
+	require.Contains(t, command.Env, cloudFunctionWorkerTestEnv+"=1")
 }
 
 func mustMarshalCloudFunctionWorkerRequest(t *testing.T, request cloudFunctionWorkerRequest) []byte {
