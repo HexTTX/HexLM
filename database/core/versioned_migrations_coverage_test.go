@@ -58,6 +58,8 @@ func TestRecentMigrationSkippersHandleAutoMigratedAndMissingSchemas(t *testing.T
 		{name: "app version cleanup", migration: VersionedMigration{Version: 39}, statement: "DELETE FROM app_versions WHERE version_code = 0", wantSkip: true},
 		{name: "mcp token owner", migration: VersionedMigration{Version: 35}, statement: "ALTER TABLE mcp_tokens ADD COLUMN owner_type TEXT", wantSkip: true},
 		{name: "mcp token table", migration: VersionedMigration{Version: 34}, statement: "CREATE TABLE mcp_tokens (id TEXT)", wantSkip: true},
+		{name: "promotion code column", migration: VersionedMigration{Version: 33}, statement: "ALTER TABLE promotions ADD COLUMN code TEXT", wantSkip: true},
+		{name: "promotion code index", migration: VersionedMigration{Version: 33}, statement: "CREATE UNIQUE INDEX idx_promotions_app_code ON promotions(app_id, code)", wantSkip: true},
 		{name: "legacy product quantity", migration: VersionedMigration{Version: 32}, statement: "ALTER TABLE products ADD COLUMN max_quantity_per_order INTEGER", wantSkip: true},
 		{name: "unsupported statement", migration: VersionedMigration{Version: 40}, statement: "SELECT 1", wantSkip: false},
 	}
