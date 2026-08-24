@@ -157,3 +157,55 @@ func TestAppFileCleanupServiceCompletesStaleCloudStorageFileTaskWithoutDeletion(
 	require.NoError(t, env.db.First(&completed, "id = ?", task.ID).Error)
 	require.Equal(t, models.AppFileCleanupStatusCompleted, completed.Status)
 }
+
+func TestAppFileCleanupCloudStorageFileValidatesAppScopedRelativePath(t *testing.T) {
+	root := t.TempDir()
+	const appID = "app-file-cleanup-target"
+
+	target, err := appFileCleanupCloudStorageFile(root, appID, "apps/"+appID+"/releases/current.zip")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "apps", appID, "releases", "current.zip"), target)
+
+	for name, input := range map[string]struct {
+		appID string
+		path  string
+	}{
+		"unsafe application identifier": {appID: "../outside", path: "apps/app-file-cleanup-target/release.zip"},
+		"empty file path":               {appID: appID, path: " "},
+		"absolute file path":            {appID: appID, path: filepath.Join(root, "outside.zip")},
+		"current directory":             {appID: appID, path: "."},
+		"parent directory":              {appID: appID, path: ".."},
+		"parent path escape":            {appID: appID, path: filepath.Join("..", "outside.zip")},
+		"other application path":        {appID: appID, path: "apps/other-app/release.zip"},
+		"application directory path":    {appID: appID, path: "apps/" + appID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target, err := appFileCleanupCloudStorageFile(root, input.appID, input.path)
+			require.ErrorIs(t, err, ErrAppFileCleanupInvalidTask)
+			require.Empty(t, target)
+		})
+	}
+
+	_, err = appFileCleanupCloudStorageFile("", appID, "apps/"+appID+"/release.zip")
+	require.ErrorIs(t, err, ErrAppFileCleanupInvalidTask)
+}
+
+func TestAppFileCleanupServiceResolveTaskTargetKeepsFileAndDirectoryScopesSeparate(t *testing.T) {
+	env := setupAppFileCleanupTestEnv(t)
+	const appID = "app-file-cleanup-scope"
+
+	fileTarget, err := env.cleanupService.resolveTaskTarget(&models.AppFileCleanupTask{
+		AppID:        appID,
+		ResourceType: models.AppFileCleanupResourceCloudStorageFile,
+		ResourcePath: "apps/" + appID + "/nested/file.zip",
+	})
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(env.storageRoot, "apps", appID, "nested", "file.zip"), fileTarget)
+
+	directoryTarget, err := env.cleanupService.resolveTaskTarget(&models.AppFileCleanupTask{
+		AppID:        appID,
+		ResourceType: models.AppFileCleanupResourceCloudStorage,
+	})
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(env.storageRoot, "apps", appID), directoryTarget)
+}
