@@ -1814,7 +1814,7 @@ func TestCloudStorageUniqueIndexMigrationDeduplicatesAndConstrainsIndexes(t *tes
 func TestAppVersionUniqueIndexMigrationDeduplicatesAndConstrainsVersions(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
 	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.AppVersion{}))
-	require.NoError(t, db.Migrator().DropIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
+	require.False(t, db.Migrator().HasIndex(&models.AppVersion{}, "idx_app_versions_app_version"))
 
 	now := time.Now()
 	require.NoError(t, db.Create([]models.AppVersion{
