@@ -17,11 +17,22 @@
 package api
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"testing"
+	"time"
 
+	processpkg "github.com/shirou/gopsutil/v3/process"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCloudFunctionWorkerMemoryMonitorChildProcess(t *testing.T) {
+	if os.Getenv("HEXLM_MEMORY_MONITOR_CHILD") != "1" {
+		return
+	}
+	time.Sleep(10 * time.Second)
+}
 
 func TestCloudFunctionWorkerMemoryLimitMatchesExecutionTier(t *testing.T) {
 	for _, test := range []struct {
@@ -79,4 +90,72 @@ func TestStartCloudFunctionWorkerMemoryMonitorRejectsInvalidInput(t *testing.T) 
 	require.Nil(t, stop)
 	require.Nil(t, exceeded)
 	require.Nil(t, monitorErr)
+}
+
+func TestCloudFunctionWorkerMemoryMonitorReportsReadFailures(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=TestCloudFunctionWorkerMemoryMonitorChildProcess")
+	cmd.Env = append(os.Environ(), "HEXLM_MEMORY_MONITOR_CHILD=1")
+	require.NoError(t, cmd.Start())
+
+	worker, err := processpkg.NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		running, runningErr := worker.IsRunning()
+		return runningErr == nil && running
+	}, time.Second, 10*time.Millisecond)
+
+	monitor := &cloudFunctionWorkerMemoryMonitor{
+		process:    cmd.Process,
+		worker:     worker,
+		errorCh:    make(chan error, 1),
+		exceededCh: make(chan struct{}, 1),
+	}
+	require.False(t, monitor.handleMemoryReadError(errors.New("memory read failed")))
+	require.ErrorContains(t, <-monitor.errorCh, "读取云函数运行器内存: memory read failed")
+	_ = cmd.Wait()
+}
+
+func TestCloudFunctionWorkerMemoryMonitorNotifiesOnlyOnce(t *testing.T) {
+	monitor := &cloudFunctionWorkerMemoryMonitor{exceededCh: make(chan struct{}, 1)}
+	monitor.notifyExceeded()
+	monitor.notifyExceeded()
+
+	select {
+	case <-monitor.exceededCh:
+	default:
+		t.Fatal("memory limit notification was not delivered")
+	}
+	select {
+	case <-monitor.exceededCh:
+		t.Fatal("memory limit notification should be delivered only once")
+	default:
+	}
+}
+
+func TestCloudFunctionWorkerMemoryMonitorStopsWhenLimitIsExceeded(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=TestCloudFunctionWorkerMemoryMonitorChildProcess")
+	cmd.Env = append(os.Environ(), "HEXLM_MEMORY_MONITOR_CHILD=1")
+	require.NoError(t, cmd.Start())
+
+	worker, err := processpkg.NewProcess(int32(cmd.Process.Pid))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		running, runningErr := worker.IsRunning()
+		return runningErr == nil && running
+	}, time.Second, 10*time.Millisecond)
+
+	monitor := &cloudFunctionWorkerMemoryMonitor{
+		process:    cmd.Process,
+		worker:     worker,
+		limitBytes: 1,
+		exceededCh: make(chan struct{}, 1),
+		errorCh:    make(chan error, 1),
+	}
+	require.False(t, monitor.checkMemory())
+	select {
+	case <-monitor.exceededCh:
+	case <-time.After(time.Second):
+		t.Fatal("memory limit notification was not delivered")
+	}
+	_ = cmd.Wait()
 }
