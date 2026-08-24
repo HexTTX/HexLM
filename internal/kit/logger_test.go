@@ -18,6 +18,7 @@ package kit
 
 import (
 	"bytes"
+	"hexlm/config"
 	"strings"
 	"testing"
 
@@ -57,4 +58,41 @@ func TestSecurityLogCoreOnlyWritesSecurityEvents(t *testing.T) {
 	require.NotContains(t, content, "routine error")
 	require.NotContains(t, content, "ordinary info")
 	require.True(t, strings.Contains(content, `"event":"test"`))
+}
+
+func TestInitLoggerFallsBackToConsoleAndAppliesLevel(t *testing.T) {
+	previousLogger := Logger
+	previousSugaredLogger := SugaredLogger
+	previousConfig := config.ConfigData
+	config.ConfigData = nil
+	t.Cleanup(func() {
+		Logger = previousLogger
+		SugaredLogger = previousSugaredLogger
+		config.ConfigData = previousConfig
+	})
+
+	require.NoError(t, InitLogger("", "debug", false))
+	require.NotNil(t, Logger.Check(zap.DebugLevel, "debug event"))
+	require.NotNil(t, Logger.Check(zap.InfoLevel, "info event"))
+	require.NotNil(t, SugaredLogger)
+
+	require.NoError(t, InitLogger("", "unexpected", false))
+	require.Nil(t, Logger.Check(zap.DebugLevel, "debug event"))
+	require.NotNil(t, Logger.Check(zap.InfoLevel, "info event"))
+}
+
+func TestInitLoggerRejectsInvalidRotationConfiguration(t *testing.T) {
+	previousLogger := Logger
+	previousSugaredLogger := SugaredLogger
+	previousConfig := config.ConfigData
+	config.ConfigData = &config.Config{Logging: config.LoggingConfig{MaxSize: 0}}
+	t.Cleanup(func() {
+		Logger = previousLogger
+		SugaredLogger = previousSugaredLogger
+		config.ConfigData = previousConfig
+	})
+
+	require.Error(t, InitLogger(t.TempDir(), "info", false))
+	require.Same(t, previousLogger, Logger)
+	require.Same(t, previousSugaredLogger, SugaredLogger)
 }
