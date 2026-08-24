@@ -32,6 +32,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const agentPortalUsersLoadError = "加载用户列表失败，请稍后再试"
+
 func GetAgentLicenseUsers(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -56,7 +58,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 		kit.Logger.Error("获取代理授权应用失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalUsersLoadError})
 		return
 	}
 
@@ -68,7 +70,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 	if appID != "" {
 		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
 			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalUsersLoadError})
 			return
 		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
@@ -98,7 +100,7 @@ func GetAgentLicenseUsers(c *gin.Context) {
 		kit.Logger.Error("获取代理终端用户列表失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载用户列表失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalUsersLoadError})
 		return
 	}
 	if err := licenseUserService.ApplyEffectiveStatuses(result.Items); err != nil {

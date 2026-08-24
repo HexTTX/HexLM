@@ -30,6 +30,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const trialLoginStatusFailed = "failed"
+
 // ClientTrialLoginRequest 客户端试用登录请求
 type ClientTrialLoginRequest struct {
 	DeviceID      string `json:"device_id"`
@@ -58,13 +60,13 @@ func ClientTrialLogin(c *gin.Context) {
 
 	allowed, errMsg := checkRateLimit(c, 5*time.Second, 5)
 	if !allowed {
-		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMsg})
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: errMsg})
 		kit.RateLimitedWithMessage(c, errMsg)
 		return
 	}
 
 	if err := validateForcedTrialClientVersion(app, req.ClientVersion); err != nil {
-		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: err.Error()})
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: err.Error()})
 		kit.BusinessError(c, kit.CodeParamError, err.Error())
 		return
 	}
@@ -72,12 +74,12 @@ func ClientTrialLogin(c *gin.Context) {
 	if req.DeviceID != "" {
 		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
 		if err != nil {
-			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "设备检查失败"})
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: "设备检查失败"})
 			kit.DeviceCheckFailed(c)
 			return
 		}
 		if isBanned {
-			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "设备已被封禁"})
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: "设备已被封禁"})
 			kit.DeviceBanned(c)
 			return
 		}
@@ -94,7 +96,7 @@ func ClientTrialLogin(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, services.ErrTrialLimitReached) {
 			errMessage := "试用次数已达上限"
-			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
+			CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: errMessage})
 			kit.BusinessError(c, kit.CodeTrialLimitReached, errMessage)
 			return
 		}
@@ -108,13 +110,13 @@ func ClientTrialLogin(c *gin.Context) {
 			}
 		}
 		errMessage := trialLoginErrorMessage(err)
-		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, UserID: userID, Username: username, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: errMessage})
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, UserID: userID, Username: username, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: errMessage})
 		kit.SystemError(c)
 		return
 	}
 	user, ok := resolveTrialLoginUser(c, result)
 	if !ok {
-		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: "failed", ErrorMsg: "用户信息获取失败"})
+		CreateLoginLogWithAdmission(services.LoginLogInput{AppID: app.AppID, DeviceID: req.DeviceID, IP: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), DeviceInfo: req.DeviceInfo, ClientIP: c.ClientIP(), ClientVersion: req.ClientVersion, LoginMethod: "trial", Status: trialLoginStatusFailed, ErrorMsg: "用户信息获取失败"})
 		return
 	}
 

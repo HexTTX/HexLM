@@ -40,6 +40,8 @@ import (
 	"github.com/shirou/gopsutil/v3/process"
 )
 
+const runtimeProbeLoopbackHost = "127.0.0.1"
+
 // 系统启动时间
 var startTime = time.Now()
 
@@ -570,7 +572,7 @@ func runtimeProbeURL(port string) string {
 	if err != nil || parsedPort < 1 || parsedPort > 65535 {
 		parsedPort = defaultPort
 	}
-	return runtimeProbeURLForListener("127.0.0.1", parsedPort)
+	return runtimeProbeURLForListener(runtimeProbeLoopbackHost, parsedPort)
 }
 
 func runtimeProbeURLForListener(host string, port int) string {
@@ -579,10 +581,10 @@ func runtimeProbeURLForListener(host string, port int) string {
 	}
 	host = strings.TrimSpace(host)
 	if host == "" {
-		host = "127.0.0.1"
+		host = runtimeProbeLoopbackHost
 	}
 	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
+		host = runtimeProbeLoopbackHost
 	}
 	return fmt.Sprintf("http://%s/ping", net.JoinHostPort(host, strconv.Itoa(port)))
 }

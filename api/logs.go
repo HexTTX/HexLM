@@ -31,6 +31,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const unbindRequestProcessedMessage = "该申请已处理"
+
 // ========== 操作日志 ==========
 
 // OperationLogListResponse 操作日志列表响应
@@ -317,7 +319,7 @@ func ApproveUnbindLog(c *gin.Context) {
 	}
 
 	if item.Status != models.UnbindLogStatusPending {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该申请已处理"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": unbindRequestProcessedMessage})
 		return
 	}
 
@@ -365,7 +367,7 @@ func RejectUnbindLog(c *gin.Context) {
 	}
 
 	if item.Status != models.UnbindLogStatusPending {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该申请已处理"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": unbindRequestProcessedMessage})
 		return
 	}
 
@@ -473,7 +475,7 @@ func ApproveCompensation(c *gin.Context) {
 	}
 
 	if record.Status != models.CompensationStatusPending {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该申请已处理"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": unbindRequestProcessedMessage})
 		return
 	}
 
@@ -552,7 +554,7 @@ func RejectCompensation(c *gin.Context) {
 	now := time.Now()
 	if err := logService.RejectCompensation(record, userID, adminName, now); err != nil {
 		if strings.Contains(err.Error(), "no longer pending") {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "该申请已处理"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": unbindRequestProcessedMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新补偿状态失败"})

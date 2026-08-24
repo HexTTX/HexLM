@@ -28,6 +28,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const agentPortalSalesLoadError = "加载销售记录失败"
+
 func GetAgentSalesStats(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -107,7 +109,7 @@ func GetAgentSalesRecords(c *gin.Context) {
 
 	allowedApps, err := getAgentAuthorizedApps(agent)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载销售记录失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSalesLoadError})
 		return
 	}
 
@@ -119,7 +121,7 @@ func GetAgentSalesRecords(c *gin.Context) {
 	if appID != "" {
 		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
 			kit.Logger.Error("校验代理授权应用失败", zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载销售记录失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSalesLoadError})
 			return
 		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
@@ -146,7 +148,7 @@ func GetAgentSalesRecords(c *gin.Context) {
 		EndDate:   end,
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载销售记录失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSalesLoadError})
 		return
 	}
 

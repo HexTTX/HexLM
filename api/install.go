@@ -30,6 +30,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const installInitializationRetryMessage = "系统初始化失败，请重试"
+
 type InstallStatusResponse struct {
 	Installed    bool   `json:"installed"`
 	Reason       string `json:"reason"`
@@ -211,13 +213,13 @@ func SubmitInstall(c *gin.Context) {
 
 	if err := kit.ValidateSecretKeyValue(cfg.JWT.Secret); err != nil {
 		kit.Logger.Warn("jwt initialization failed during install", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
 		return
 	}
 
 	if err := core.CreateInstallPending(); err != nil {
 		kit.Logger.Error("failed to create install recovery marker", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
 		return
 	}
 
@@ -242,7 +244,7 @@ func SubmitInstall(c *gin.Context) {
 	// Both durable stages succeeded; publish runtime configuration at the commit point.
 	if err := config.PublishConfig(cfg, configPath); err != nil {
 		kit.Logger.Error("failed to publish installed configuration", zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统初始化失败，请重试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
 		return
 	}
 	kit.SecretKey = []byte(cfg.JWT.Secret)

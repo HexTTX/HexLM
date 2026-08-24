@@ -51,8 +51,10 @@ func ensureVersionUploadDir() error {
 
 // 文件上传安全配置
 const (
-	MaxVersionFileSize       = 500 * 1024 * 1024 // 500MB 最大文件大小
-	MaxVersionUploadBodySize = MaxVersionFileSize + 1<<20
+	MaxVersionFileSize                  = 500 * 1024 * 1024 // 500MB 最大文件大小
+	MaxVersionUploadBodySize            = MaxVersionFileSize + 1<<20
+	appVersionAlreadyExistsMessage      = "该版本号已存在"
+	versionUploadPlatformInvalidMessage = "平台参数无效"
 )
 
 // 允许的文件扩展名白名单
@@ -267,7 +269,7 @@ func CreateVersion(c *gin.Context) {
 		return
 	}
 	if exists {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": appVersionAlreadyExistsMessage})
 		return
 	}
 
@@ -283,7 +285,7 @@ func CreateVersion(c *gin.Context) {
 		platform = "all"
 	}
 	if !isAllowedVersionUploadPlatform(platform) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": versionUploadPlatformInvalidMessage})
 		return
 	}
 
@@ -318,7 +320,7 @@ func CreateVersion(c *gin.Context) {
 
 	if err := versionService.CreateVersion(&version); err != nil {
 		if errors.Is(err, services.ErrAppVersionAlreadyExists) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": appVersionAlreadyExistsMessage})
 			return
 		}
 		kit.Logger.Error("创建版本失败", zap.Error(err))
@@ -403,7 +405,7 @@ func UploadVersion(c *gin.Context) {
 		platform = "all"
 	}
 	if !isAllowedVersionUploadPlatform(platform) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": versionUploadPlatformInvalidMessage})
 		return
 	}
 
@@ -416,7 +418,7 @@ func UploadVersion(c *gin.Context) {
 		return
 	}
 	if exists {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该版本号已存在"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": appVersionAlreadyExistsMessage})
 		return
 	}
 
@@ -635,7 +637,7 @@ func UpdateVersion(c *gin.Context) {
 	}
 	if req.Platform != nil {
 		if !isAllowedVersionUploadPlatform(*req.Platform) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "平台参数无效"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": versionUploadPlatformInvalidMessage})
 			return
 		}
 		updates["platform"] = *req.Platform

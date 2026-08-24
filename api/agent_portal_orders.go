@@ -31,7 +31,10 @@ import (
 )
 
 // agentPortalAuthAppLoadError 是代理授权应用加载失败的统一日志文案。
-const agentPortalAuthAppLoadError = "获取代理授权应用失败"
+const (
+	agentPortalAuthAppLoadError      = "获取代理授权应用失败"
+	agentPortalSupplyOrdersLoadError = "加载供货订单失败，请稍后再试"
+)
 
 type AgentCreateSupplyOrderRequest struct {
 	AppID     string `json:"app_id" binding:"required"`
@@ -150,7 +153,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		kit.Logger.Error(agentPortalAuthAppLoadError,
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货订单失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSupplyOrdersLoadError})
 		return
 	}
 
@@ -162,7 +165,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 	if appID != "" {
 		if _, ok, authErr := getAuthorizedAgentApp(agent, appID); authErr != nil {
 			kit.Logger.Error(agentPortalAuthAppLoadError, zap.String("agent_id", agent.AgentID), zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货订单失败，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSupplyOrdersLoadError})
 			return
 		} else if !ok {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
@@ -184,7 +187,7 @@ func GetAgentSupplyOrders(c *gin.Context) {
 		kit.Logger.Error("获取代理供货订单失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载供货订单失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalSupplyOrdersLoadError})
 		return
 	}
 

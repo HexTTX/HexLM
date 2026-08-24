@@ -29,6 +29,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const agentPortalAuditLoadError = "加载审计记录失败，请稍后再试"
+
 func GetAgentAuditRecordsPortal(c *gin.Context) {
 	agent, ok := getCurrentAgent(c)
 	if !ok {
@@ -53,7 +55,7 @@ func GetAgentAuditRecordsPortal(c *gin.Context) {
 		kit.Logger.Error("获取代理授权应用失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalAuditLoadError})
 		return
 	}
 
@@ -68,7 +70,7 @@ func GetAgentAuditRecordsPortal(c *gin.Context) {
 			kit.Logger.Error("校验代理授权应用失败",
 				zap.String("agent_id", agent.AgentID),
 				zap.Error(authErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalAuditLoadError})
 			return
 		}
 		if !ok {
@@ -95,7 +97,7 @@ func GetAgentAuditRecordsPortal(c *gin.Context) {
 		kit.Logger.Error("获取代理审计记录失败",
 			zap.String("agent_id", agent.AgentID),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载审计记录失败，请稍后再试"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": agentPortalAuditLoadError})
 		return
 	}
 

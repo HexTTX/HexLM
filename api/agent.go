@@ -34,6 +34,8 @@ import (
 	"hexlm/internal/services"
 )
 
+const agentInvalidStatusMessage = "无效的状态值"
+
 // logAgentOperation 记录代理商操作日志
 func logAgentOperation(c *gin.Context, userID, agentID, action, detail string, success bool, errMsg string) {
 	log := models.OperationLog{
@@ -221,7 +223,7 @@ func CreateAgent(c *gin.Context) {
 		status = models.AgentStatusPending
 	}
 	if !isValidAgentStatus(status) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentInvalidStatusMessage})
 		return
 	}
 	discountRate := req.Discount
@@ -350,7 +352,7 @@ func UpdateAgent(c *gin.Context) {
 	}
 	if req.Status != nil {
 		if !isValidAgentStatus(*req.Status) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": agentInvalidStatusMessage})
 			return
 		}
 		updates["status"] = *req.Status
@@ -508,7 +510,7 @@ func UpdateAgentStatus(c *gin.Context) {
 
 	// 验证状态值
 	if !isValidAgentStatus(req.Status) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的状态值"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": agentInvalidStatusMessage})
 		return
 	}
 
