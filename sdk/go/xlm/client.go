@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: sdk/go/xlm/client.go
  *  Description: xlm module for client, providing HeartbeatCallback and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-28
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

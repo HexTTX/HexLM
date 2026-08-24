@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: deploy/capacity_profile_test.go
  *  Description: Unit tests for capacity_profile module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-26
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
