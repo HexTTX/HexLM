@@ -262,22 +262,23 @@ func (s *AgentPortalUserService) GetUser(agentID, userID string) (*models.Licens
 
 // UpdateUser 更新代理终端用户。
 func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[string]interface{}) (*models.LicenseUser, error) {
-	if err := validateAgentPortalUserUpdates(updates); err != nil {
+	normalizedUpdates, err := normalizeAgentPortalUserUpdates(updates)
+	if err != nil {
 		return nil, err
 	}
 	user, err := s.GetUser(agentID, userID)
 	if err != nil {
 		return nil, err
 	}
-	if len(updates) == 0 {
+	if len(normalizedUpdates) == 0 {
 		return user, nil
 	}
 	oldUsername := user.Username
 	var sessionTokens []string
-	if status, ok := updates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
-		sessionTokens, err = s.updateUsersStatusAndRevokeSessions(agentID, []string{userID}, updates)
+	if status, ok := normalizedUpdates["status"].(string); ok && agentPortalStatusShouldRevokeSessions(status) {
+		sessionTokens, err = s.updateUsersStatusAndRevokeSessions(agentID, []string{userID}, normalizedUpdates)
 	} else {
-		err = s.db.Model(user).Updates(updates).Error
+		err = s.db.Model(user).Updates(normalizedUpdates).Error
 	}
 	if err != nil {
 		return nil, err
@@ -286,7 +287,7 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	if err != nil {
 		return nil, err
 	}
-	if agentPortalUpdatesAffectRuntimeAuth(updates) {
+	if agentPortalUpdatesAffectRuntimeAuth(normalizedUpdates) {
 		invalidateSessionAuthUserCache(updatedUser.AppID, updatedUser.UserID)
 	}
 	invalidateClientQueryAccountCache(updatedUser.AppID, oldUsername)
@@ -295,63 +296,86 @@ func (s *AgentPortalUserService) UpdateUser(agentID, userID string, updates map[
 	return updatedUser, nil
 }
 
-func validateAgentPortalUserUpdates(updates map[string]interface{}) error {
+func normalizeAgentPortalUserUpdates(updates map[string]interface{}) (map[string]interface{}, error) {
+	normalized := make(map[string]interface{}, len(updates))
 	for key, value := range updates {
 		switch key {
 		case "email":
 			if _, ok := value.(string); !ok {
-				return ErrAgentPortalUserInvalidUpdate
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
+			normalized[key] = value
 		case "vip_level":
 			v, ok := value.(int)
 			if !ok || v < 0 {
-				return ErrAgentPortalUserInvalidUpdate
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
+			normalized[key] = v
 		case "balance_time", "balance_points":
-			v, ok := value.(int64)
-			if !ok || v < 0 {
-				return ErrAgentPortalUserInvalidUpdate
+			v, ok := agentPortalNonNegativeBalanceValue(value)
+			if !ok {
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
+			normalized[key] = v
 		case "unbind_quota":
 			v, ok := value.(int)
 			if !ok || v < 0 {
-				return ErrAgentPortalUserInvalidUpdate
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
+			normalized[key] = v
 		case "status":
 			v, ok := value.(string)
 			if !ok {
-				return ErrAgentPortalUserInvalidUpdate
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
 			switch v {
 			case models.UserStatusActive, models.UserStatusExpired, models.UserStatusBanned, models.UserStatusFrozen, models.UserStatusHidden:
+				normalized[key] = v
 			default:
-				return ErrAgentPortalUserInvalidUpdate
+				return nil, ErrAgentPortalUserInvalidUpdate
 			}
 		default:
-			return ErrAgentPortalUserInvalidUpdate
+			return nil, ErrAgentPortalUserInvalidUpdate
 		}
 	}
-	return nil
+	return normalized, nil
+}
+
+func agentPortalNonNegativeBalanceValue(value interface{}) (int64, bool) {
+	switch v := value.(type) {
+	case int:
+		if v < 0 {
+			return 0, false
+		}
+		return int64(v), true
+	case int64:
+		if v < 0 {
+			return 0, false
+		}
+		return v, true
+	default:
+		return 0, false
+	}
 }
 
 // UpdateUserForAgent binds current agent authorization, target ownership and
 // the update to one transaction for scoped integrations.
 func (s *AgentPortalUserService) UpdateUserForAgent(agentID, ownerID, userID string, updates map[string]interface{}) (*models.LicenseUser, error) {
-	if err := validateAgentPortalUserUpdates(updates); err != nil {
+	normalizedUpdates, err := normalizeAgentPortalUserUpdates(updates)
+	if err != nil {
 		return nil, err
 	}
 	var updated models.LicenseUser
 	var oldUsername string
 	var sessionTokens []string
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		updated, oldUsername, sessionTokens, err = s.updateUserForAgentTx(tx, agentID, ownerID, userID, updates)
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		updated, oldUsername, sessionTokens, err = s.updateUserForAgentTx(tx, agentID, ownerID, userID, normalizedUpdates)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	if agentPortalUpdatesAffectRuntimeAuth(updates) {
+	if agentPortalUpdatesAffectRuntimeAuth(normalizedUpdates) {
 		invalidateSessionAuthUserCache(updated.AppID, updated.UserID)
 	}
 	invalidateClientQueryAccountCache(updated.AppID, oldUsername)

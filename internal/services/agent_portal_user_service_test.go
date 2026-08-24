@@ -127,10 +127,11 @@ func TestAgentPortalUserServiceGetAndUpdateUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "u1", user.Username)
 
-	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42})
+	updated, err := service.UpdateUser("agent-1", "user-1", map[string]interface{}{"email": "new@example.com", "balance_time": 42, "balance_points": 7})
 	require.NoError(t, err)
 	require.Equal(t, "new@example.com", updated.Email)
 	require.Equal(t, 42, updated.BalanceTime)
+	require.Equal(t, 7, updated.BalancePoints)
 
 	_, err = service.GetUser("agent-1", "user-2")
 	require.ErrorIs(t, err, ErrAgentPortalUserNotFound)
