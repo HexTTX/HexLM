@@ -7,6 +7,7 @@ package services
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"hexlm/database/models"
@@ -82,4 +83,77 @@ func TestAppFileCleanupServiceCloudStorageFileDeletionTreatsMissingFileAsComplet
 	}
 
 	require.NoError(t, env.cleanupService.removeFileWithLease(task, task.ResourcePath))
+}
+
+func TestAppFileCleanupServiceProcessesMatchingDeletedCloudStorageFile(t *testing.T) {
+	env := setupAppFileCleanupTestEnv(t)
+	require.NoError(t, env.db.AutoMigrate(&models.CloudStorage{}))
+
+	const appID = "app-file-cleanup-process"
+	relativePath := "apps/" + appID + "/releases/current.zip"
+	target := filepath.Join(env.storageRoot, "apps", appID, "releases", "current.zip")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0750))
+	require.NoError(t, os.WriteFile(target, []byte("release"), 0600))
+
+	item := &models.CloudStorage{
+		ID:            "cloud-file-cleanup-process",
+		AppID:         appID,
+		Name:          "current.zip",
+		Path:          relativePath,
+		UserID:        "owner-file-cleanup-process",
+		DeletePending: true,
+		DeletedAt:     gorm.DeletedAt{Valid: true, Time: env.now},
+	}
+	require.NoError(t, env.db.Unscoped().Create(item).Error)
+	task, err := env.cleanupService.CreateCloudStorageFileTask(env.db, item)
+	require.NoError(t, err)
+
+	processed, err := env.cleanupService.ProcessTask(task.ID)
+	require.NoError(t, err)
+	require.True(t, processed)
+	require.NoFileExists(t, target)
+
+	var completed models.AppFileCleanupTask
+	require.NoError(t, env.db.First(&completed, "id = ?", task.ID).Error)
+	require.Equal(t, models.AppFileCleanupStatusCompleted, completed.Status)
+}
+
+func TestAppFileCleanupServiceCompletesStaleCloudStorageFileTaskWithoutDeletion(t *testing.T) {
+	env := setupAppFileCleanupTestEnv(t)
+	require.NoError(t, env.db.AutoMigrate(&models.CloudStorage{}))
+
+	const appID = "app-file-cleanup-stale"
+	item := &models.CloudStorage{
+		ID:            "cloud-file-cleanup-stale",
+		AppID:         appID,
+		Name:          "renamed.zip",
+		Path:          "apps/" + appID + "/releases/renamed.zip",
+		UserID:        "owner-file-cleanup-stale",
+		DeletePending: true,
+		DeletedAt:     gorm.DeletedAt{Valid: true, Time: env.now},
+	}
+	require.NoError(t, env.db.Unscoped().Create(item).Error)
+	task := &models.AppFileCleanupTask{
+		AppID:         appID,
+		ResourceType:  models.AppFileCleanupResourceCloudStorageFile,
+		ResourceKey:   item.ID,
+		ResourcePath:  "apps/" + appID + "/releases/previous.zip",
+		Status:        models.AppFileCleanupStatusPending,
+		NextAttemptAt: env.now,
+	}
+	require.NoError(t, env.db.Create(task).Error)
+
+	deleted := false
+	env.cleanupService.removeFile = func(string) error {
+		deleted = true
+		return nil
+	}
+	processed, err := env.cleanupService.ProcessTask(task.ID)
+	require.NoError(t, err)
+	require.True(t, processed)
+	require.False(t, deleted)
+
+	var completed models.AppFileCleanupTask
+	require.NoError(t, env.db.First(&completed, "id = ?", task.ID).Error)
+	require.Equal(t, models.AppFileCleanupStatusCompleted, completed.Status)
 }
