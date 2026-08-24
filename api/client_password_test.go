@@ -450,6 +450,35 @@ func TestSEC002DisabledResetMethodDoesNotSendCode(t *testing.T) {
 	require.Zero(t, emailLogCount)
 }
 
+func TestClientSendResetCodeRejectsEnabledNonSendableMethod(t *testing.T) {
+	env := setupManualResetTestEnv(t)
+	env.app.AuthMethods = "device"
+
+	resp := invokeJSONHandler(t, ClientSendResetCode, http.MethodPost, "/client/reset/send-code", map[string]any{
+		"username": env.user.Username,
+		"method":   "device",
+	}, func(c *gin.Context, req *http.Request) {
+		c.Set("app", &env.app)
+	})
+
+	body := decodeJSONBody(t, resp)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.Equal(t, float64(kit.CodeUnsupportedVerification), body["code"])
+	require.Equal(t, "不支持的验证方式", body["message"])
+
+	var emailLogCount int64
+	require.NoError(t, env.db.Model(&models.EmailLog{}).
+		Where("app_id = ? AND to_user_id = ?", env.app.AppID, env.user.UserID).
+		Count(&emailLogCount).Error)
+	require.Zero(t, emailLogCount)
+
+	var smsLogCount int64
+	require.NoError(t, env.db.Model(&models.SMSLog{}).
+		Where("app_id = ? AND to_user_id = ?", env.app.AppID, env.user.UserID).
+		Count(&smsLogCount).Error)
+	require.Zero(t, smsLogCount)
+}
+
 func TestSEC002EmptyResetMethodDoesNotSendCode(t *testing.T) {
 	env := setupManualResetTestEnv(t)
 
