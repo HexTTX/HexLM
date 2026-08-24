@@ -1823,9 +1823,6 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		}
 
 		if err := tx.Create(&user).Error; err != nil {
-			if isRegisterDuplicateError(err) {
-				return s.registerDuplicateIdentityError(input)
-			}
 			return err
 		}
 		if input.App.AllowTrial && input.App.TrialLimitEnabled && input.TrialIP != "" {
@@ -1835,6 +1832,9 @@ func (s *ClientAuthService) RegisterLicenseUser(input RegisterLicenseUserInput) 
 		}
 		return nil
 	}); err != nil {
+		if isRegisterDuplicateError(err) {
+			return nil, s.registerDuplicateIdentityError(input)
+		}
 		return nil, err
 	}
 
