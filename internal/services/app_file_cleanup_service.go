@@ -292,35 +292,48 @@ func appFileCleanupClaimEligibility(now, staleBefore time.Time) (string, []inter
 
 func (s *AppFileCleanupService) processClaimedTask(task *models.AppFileCleanupTask) (bool, error) {
 	if task != nil && task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
-		needed, err := s.cloudStorageFileCleanupNeeded(task)
-		if err != nil {
-			if errors.Is(err, ErrAppFileCleanupInvalidTask) {
-				return false, s.terminalizeTask(task, err)
-			}
-			return false, s.failTask(task, err)
-		}
-		if !needed {
-			return true, s.completeTask(task)
-		}
+		return s.processCloudStorageFileTask(task)
 	}
+	return s.processResolvedCleanupTask(task)
+}
+
+func (s *AppFileCleanupService) processCloudStorageFileTask(task *models.AppFileCleanupTask) (bool, error) {
+	needed, err := s.cloudStorageFileCleanupNeeded(task)
+	if err != nil {
+		return s.recordTaskProcessingFailure(task, err)
+	}
+	if !needed {
+		return true, s.completeTask(task)
+	}
+	return s.processResolvedCleanupTask(task)
+}
+
+func (s *AppFileCleanupService) processResolvedCleanupTask(task *models.AppFileCleanupTask) (bool, error) {
 	directory, err := s.resolveTaskTarget(task)
 	if err == nil {
-		if task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
-			err = s.removeFileWithLease(task, directory)
-		} else {
-			err = s.removeAllWithLease(task, directory)
-		}
+		err = s.removeTaskTarget(task, directory)
 	}
 	if err == nil {
 		return true, s.completeTask(task)
 	}
-	if errors.Is(err, ErrAppFileCleanupInvalidTask) {
-		if err := s.terminalizeTask(task, err); err != nil {
+	return s.recordTaskProcessingFailure(task, err)
+}
+
+func (s *AppFileCleanupService) removeTaskTarget(task *models.AppFileCleanupTask, directory string) error {
+	if task.ResourceType == models.AppFileCleanupResourceCloudStorageFile {
+		return s.removeFileWithLease(task, directory)
+	}
+	return s.removeAllWithLease(task, directory)
+}
+
+func (s *AppFileCleanupService) recordTaskProcessingFailure(task *models.AppFileCleanupTask, taskErr error) (bool, error) {
+	if errors.Is(taskErr, ErrAppFileCleanupInvalidTask) {
+		if err := s.terminalizeTask(task, taskErr); err != nil {
 			return false, err
 		}
 		return false, nil
 	}
-	if err := s.failTask(task, err); err != nil {
+	if err := s.failTask(task, taskErr); err != nil {
 		return false, err
 	}
 	return false, nil

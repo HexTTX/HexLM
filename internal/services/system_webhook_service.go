@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/system_webhook_service.go
  *  Description: Business service for system / webhook / service, providing SystemWebhookDeliveryScheduler and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-01
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -484,7 +484,38 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 	if err := s.db.Where(webhookChannelIDCondition, channelID).First(&channel).Error; err != nil {
 		return SystemWebhookDispatchResult{}, err
 	}
-	event := SystemWebhookEvent{
+	event := newSystemWebhookTestEvent(channel, now)
+	result, dispatchErr := dispatchWebhook(context.Background(), s.dispatcher, channel, event)
+	result.ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(result.ResponseBodyExcerpt)
+	payload, payloadErr := json.Marshal(event)
+	if payloadErr != nil {
+		return result, payloadErr
+	}
+	outcome := newWebhookTestDeliveryOutcome(now, dispatchErr, result)
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationWebhookTestPersistence)
+	if !acquired {
+		return result, ErrSQLiteWriteAdmissionBusy
+	}
+	defer release()
+
+	if err := s.persistWebhookTestDelivery(channel, event, payload, result, outcome, now); err != nil {
+		return result, err
+	}
+	if outcome.failed {
+		return result, newWebhookLocalizedError(dispatchErr, result.StatusCode)
+	}
+	return result, nil
+}
+
+type webhookTestDeliveryOutcome struct {
+	status       string
+	sentAt       *time.Time
+	errorMessage string
+	failed       bool
+}
+
+func newSystemWebhookTestEvent(channel models.WebhookChannel, now time.Time) SystemWebhookEvent {
+	return SystemWebhookEvent{
 		Type:      "system.webhook_test",
 		Level:     models.WebhookLevelInfo,
 		Title:     "HexLM Webhook Test",
@@ -495,59 +526,43 @@ func (s *SystemWebhookService) TestChannel(channelID string, now time.Time) (Sys
 			"provider": channel.Provider,
 		},
 	}
-	result, dispatchErr := dispatchWebhook(context.Background(), s.dispatcher, channel, event)
-	result.ResponseBodyExcerpt = sanitizeWebhookDiagnosticText(result.ResponseBodyExcerpt)
-	payload, payloadErr := json.Marshal(event)
-	if payloadErr != nil {
-		return result, payloadErr
-	}
-	deliveryStatus := models.WebhookDeliveryStatusSuccess
-	sentAt := &now
-	errorMessage := ""
-	if dispatchErr != nil || !result.Success {
-		deliveryStatus = models.WebhookDeliveryStatusFailed
-		sentAt = nil
-		errorMessage = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
-	}
-	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationWebhookTestPersistence)
-	if !acquired {
-		return result, ErrSQLiteWriteAdmissionBusy
-	}
-	defer release()
+}
 
+func newWebhookTestDeliveryOutcome(now time.Time, dispatchErr error, result SystemWebhookDispatchResult) webhookTestDeliveryOutcome {
+	outcome := webhookTestDeliveryOutcome{status: models.WebhookDeliveryStatusSuccess, sentAt: &now}
+	if dispatchErr == nil && result.Success {
+		return outcome
+	}
+	outcome.status = models.WebhookDeliveryStatusFailed
+	outcome.sentAt = nil
+	outcome.errorMessage = webhookDispatchErrorMessage(dispatchErr, result.StatusCode)
+	outcome.failed = true
+	return outcome
+}
+
+func (s *SystemWebhookService) persistWebhookTestDelivery(channel models.WebhookChannel, event SystemWebhookEvent, payload []byte, result SystemWebhookDispatchResult, outcome webhookTestDeliveryOutcome, now time.Time) error {
 	persistenceStartedAt := time.Now()
 	persistenceErr := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&models.WebhookDelivery{
 			ChannelID:           channel.ChannelID,
 			EventType:           event.Type,
 			Level:               event.Level,
-			Status:              deliveryStatus,
+			Status:              outcome.status,
 			PayloadJSON:         string(payload),
 			Attempts:            1,
-			SentAt:              sentAt,
+			SentAt:              outcome.sentAt,
 			RequestSummary:      result.RequestSummary,
 			ResponseStatus:      result.StatusCode,
 			ResponseBodyExcerpt: result.ResponseBodyExcerpt,
-			ErrorMessage:        errorMessage,
+			ErrorMessage:        outcome.errorMessage,
 		}).Error; err != nil {
 			return err
 		}
-		values := map[string]interface{}{"last_test_at": now}
-		if deliveryStatus == models.WebhookDeliveryStatusFailed {
-			values["last_error"] = errorMessage
-		} else {
-			values["last_error"] = ""
-		}
+		values := map[string]interface{}{"last_test_at": now, "last_error": outcome.errorMessage}
 		return tx.Model(&channel).Updates(values).Error
 	})
 	kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationWebhookTestPersistence, time.Since(persistenceStartedAt))
-	if persistenceErr != nil {
-		return result, persistenceErr
-	}
-	if dispatchErr != nil || !result.Success {
-		return result, newWebhookLocalizedError(dispatchErr, result.StatusCode)
-	}
-	return result, nil
+	return persistenceErr
 }
 
 func (s *SystemWebhookService) ListDeliveries(filters SystemWebhookDeliveryFilters, page, pageSize int) (*SystemWebhookDeliveryListResult, error) {
