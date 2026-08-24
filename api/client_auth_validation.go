@@ -22,6 +22,12 @@ import (
 	"hexlm/database/models"
 )
 
+type loginDataField struct {
+	key             string
+	expected        string
+	mismatchMessage string
+}
+
 // ValidateClientVersion 验证客户端版本
 func ValidateClientVersion(app *models.App, clientVersion string) error {
 	if app == nil {
@@ -40,38 +46,31 @@ func ValidateLoginData(app *models.App, clientData map[string]interface{}) error
 	if app == nil {
 		return fmt.Errorf("应用配置不能为空")
 	}
-	// 这里可以实现配置对比逻辑
-	// 例如：检查客户端发送的配置是否与服务端配置一致
-	// 如果不一致，记录日志并返回错误
-
-	// 示例：检查关键配置项
-	expectedKeys := []string{"app_id", "login_mode", "encryption_mode"}
-	for _, key := range expectedKeys {
-		clientValue, exists := clientData[key]
-		if !exists {
-			return fmt.Errorf("缺少必要参数：%s", key)
-		}
-		value, ok := clientValue.(string)
-		if !ok {
-			return fmt.Errorf("参数类型无效：%s", key)
-		}
-
-		// 可以根据需要添加更详细的校验逻辑
-		switch key {
-		case "app_id":
-			if value != app.AppID {
-				return fmt.Errorf("应用ID不匹配")
-			}
-		case "login_mode":
-			if value != app.LoginMode {
-				return fmt.Errorf("登录模式不匹配")
-			}
-		case "encryption_mode":
-			if value != app.EncryptionMode {
-				return fmt.Errorf("加密模式不匹配")
-			}
+	for _, field := range []loginDataField{
+		{key: "app_id", expected: app.AppID, mismatchMessage: "应用ID不匹配"},
+		{key: "login_mode", expected: app.LoginMode, mismatchMessage: "登录模式不匹配"},
+		{key: "encryption_mode", expected: app.EncryptionMode, mismatchMessage: "加密模式不匹配"},
+	} {
+		if err := validateLoginDataField(clientData, field); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+func validateLoginDataField(clientData map[string]interface{}, field loginDataField) error {
+	clientValue, exists := clientData[field.key]
+	if !exists {
+		return fmt.Errorf("缺少必要参数：%s", field.key)
+	}
+
+	value, ok := clientValue.(string)
+	if !ok {
+		return fmt.Errorf("参数类型无效：%s", field.key)
+	}
+	if value != field.expected {
+		return fmt.Errorf("%s", field.mismatchMessage)
+	}
 	return nil
 }

@@ -105,21 +105,8 @@ func CreateLoginLogWithAdmission(input services.LoginLogInput) {
 
 // CreateLoginLogWithSQLiteWriteAdmissionHeld records a login audit entry in a
 // caller-owned SQLite mutation permit.
-func CreateLoginLogWithSQLiteWriteAdmissionHeld(appID, userID, username, deviceID, ip, userAgent, deviceInfo, clientIP, clientVersion, loginMethod, status, errorMsg string) error {
-	return CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), services.LoginLogInput{
-		AppID:         appID,
-		UserID:        userID,
-		Username:      username,
-		DeviceID:      deviceID,
-		IP:            ip,
-		UserAgent:     userAgent,
-		DeviceInfo:    deviceInfo,
-		ClientIP:      clientIP,
-		ClientVersion: clientVersion,
-		LoginMethod:   loginMethod,
-		Status:        status,
-		ErrorMsg:      errorMsg,
-	})
+func CreateLoginLogWithSQLiteWriteAdmissionHeld(input services.LoginLogInput) error {
+	return CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(serviceProvider().ClientAuth(), input)
 }
 
 func CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(authService *services.ClientAuthService, input services.LoginLogInput) error {

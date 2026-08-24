@@ -83,7 +83,7 @@ func ClientLogin(c *gin.Context) {
 		clientCardLoginWithSQLiteWriteAdmission(c, app, req.AuthCode, req.DeviceID, req.DeviceInfo, req.ClientVersion)
 	} else {
 		// ========== 账密登录模式 ==========
-		clientAccountLogin(c, app, req.AuthCode, req.Password, req.DeviceID, req.DeviceInfo, req.ClientVersion, req.VerificationCode, req.VerificationMethod, req.CaptchaID, req.Captcha)
+		clientAccountLogin(c, app, req)
 	}
 }
 
@@ -99,246 +99,291 @@ func clientCardLoginWithSQLiteWriteAdmission(c *gin.Context, app *models.App, ca
 }
 
 // clientAccountLogin 账密登录逻辑
-func clientAccountLogin(c *gin.Context, app *models.App, username, password, deviceID, deviceInfo, clientVersion, verificationCode, verificationMethod, captchaID, captcha string) {
-	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
-	loginAudit := clientLoginAuditRecorder{
-		authService:   authService,
-		appID:         app.AppID,
-		ip:            c.ClientIP(),
-		userAgent:     c.GetHeader(clientLoginUserAgentHeader),
-		deviceInfo:    deviceInfo,
-		clientIP:      c.ClientIP(),
-		clientVersion: clientVersion,
-		loginMethod:   "password",
-	}
-
-	// 检查是否允许账密登录
-	if !strings.Contains(app.LoginMode, "account") {
-		kit.LoginDisabled(c)
+func clientAccountLogin(c *gin.Context, app *models.App, request ClientLoginRequest) {
+	flow := newClientAccountLoginFlow(c, app, request)
+	if !flow.allowAccountLogin() || !flow.allowRateLimits() || !flow.allowCaptcha() || !flow.allowClientVersion() || !flow.allowDevice() {
 		return
 	}
 
-	// 限流检查（每3秒1次，突发10次；压测环境使用显式覆盖）。
-	rate, burst := clientAccountLoginRateLimitFor(c.ClientIP())
-	allowed, errMsg := checkRateLimit(c, rate, burst)
-	if !allowed {
-		loginAudit.record("", username, deviceID, "failed", errMsg)
-		kit.RateLimitedWithMessage(c, errMsg)
-		return
-	}
-	allowed, errMsg = checkRateLimitWithKey(c, clientAccountLoginRateLimitKey(app.AppID, username), rate, burst)
-	if !allowed {
-		loginAudit.record("", username, deviceID, "failed", errMsg)
-		kit.RateLimitedWithMessage(c, errMsg)
-		return
-	}
-
-	lockResult := checkLoginCaptchaLock(username, c.ClientIP())
-	if lockResult.Locked {
-		loginAudit.record("", username, deviceID, "failed", "图形验证码失败次数过多")
-		data := clientLoginCaptchaChallengeData(true)
-		data["retry_after"] = lockResult.RetryAfter
-		kit.BusinessErrorWithData(c, kit.CodeRateLimited, kit.GetErrorMessage(kit.CodeRateLimited), data)
-		return
-	}
-
-	captchaRequired := isClientLoginCaptchaRequired(username, c.ClientIP())
-	if captchaRequired && !VerifyClientCaptcha(captchaID, captcha) {
-		loginAudit.record("", username, deviceID, "failed", "图形验证码错误或已过期")
-		kit.BusinessErrorWithData(c, kit.CodeVerificationCodeError, "图形验证码错误或已过期", clientLoginCaptchaChallengeData(true))
-		return
-	}
-
-	// 检查版本要求（如果配置了强制更新）
-	if app.ForceUpdate && clientVersion != "" {
-		if err := ValidateClientVersion(app, clientVersion); err != nil {
-			loginAudit.record("", username, deviceID, "failed", err.Error())
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
-	}
-
-	// 检查设备黑名单
-	if deviceID != "" {
-		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
-		if err != nil {
-			loginAudit.record("", username, deviceID, "failed", clientLoginDeviceCheckFailed)
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		if isBanned {
-			loginAudit.record("", username, deviceID, "failed", clientLoginDeviceBanned)
-			kit.DeviceBanned(c)
-			return
-		}
-	}
-
-	accountCheck, err := authService.CheckAccountLogin(services.AccountLoginCheckInput{
-		App:      app,
-		Username: username,
-		Password: password,
-		Now:      time.Now(),
-	})
-	if err != nil {
-		if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
-			kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
-			return
-		}
-		loginAudit.record("", username, deviceID, "failed", clientLoginInvalidCredentials)
-		kit.SystemError(c)
-		return
-	}
-	if accountCheck == nil {
-		loginAudit.record("", username, deviceID, "failed", clientLoginInvalidCredentials)
-		writeClientLoginInvalidCredentials(c, username)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureInvalidCredentials {
-		userID := ""
-		if accountCheck.User != nil {
-			userID = accountCheck.User.UserID
-		}
-		loginAudit.record(userID, username, deviceID, "failed", clientLoginInvalidCredentials)
-		writeClientLoginInvalidCredentials(c, username)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureLocked {
-		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", "账号已被锁定")
-		alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
-			"client_login_locked:"+accountCheck.User.UserID,
-			"客户端用户被锁定",
-			"客户端用户尝试登录被锁定的账号",
-			alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
-			alert.Field{Key: "app_id", Value: app.AppID},
-			alert.Field{Key: "username", Value: username},
-		)
-		kit.AccountLocked(c)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureLockedByFailures {
-		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", "登录失败次数过多，账号已被锁定")
-		alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
-			"client_login_locked_by_failures:"+accountCheck.User.UserID,
-			"客户端用户被锁定",
-			"客户端用户因登录失败次数过多被锁定",
-			alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
-			alert.Field{Key: "app_id", Value: app.AppID},
-			alert.Field{Key: "username", Value: username},
-		)
-		kit.AccountLocked(c)
-		return
-	}
-	if accountCheck.Failure == services.AccountLoginCheckFailureBanned {
-		loginAudit.record(accountCheck.User.UserID, username, deviceID, "failed", clientLoginAccountDisabled)
-		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
-			"client_disabled_account:"+accountCheck.User.UserID,
-			"停用账号尝试登录",
-			"客户端被禁用的账号尝试登录",
-			alert.Field{Key: "user_id", Value: accountCheck.User.UserID},
-			alert.Field{Key: "app_id", Value: app.AppID},
-			alert.Field{Key: "username", Value: username},
-		)
-		kit.AccountDisabled(c)
-		return
-	}
-	if accountCheck.User == nil {
-		loginAudit.record("", username, deviceID, "failed", clientLoginInvalidCredentials)
-		writeClientLoginInvalidCredentials(c, username)
+	accountCheck, ok := flow.checkAccountLogin()
+	if !ok {
 		return
 	}
 	user := *accountCheck.User
 
-	challengeCode, err := prepareAppChallengeForScene(app, "login", user.Email, user.Phone, verificationCode, verificationMethod)
+	challenge, ok := flow.prepareLoginChallenge(&user, accountCheck.IsExpired)
+	if !ok {
+		return
+	}
+	finalizeResult, ok := flow.finalizeAccountLogin(&user, challenge)
+	if !ok {
+		return
+	}
+
+	flow.recordLoginSuccess(&user)
+	flow.writeSuccessResponse(&user, finalizeResult)
+}
+
+type clientAccountLoginFlow struct {
+	c           *gin.Context
+	app         *models.App
+	request     ClientLoginRequest
+	authService *services.ClientAuthService
+	audit       clientLoginAuditRecorder
+	ip          string
+	userAgent   string
+}
+
+func newClientAccountLoginFlow(c *gin.Context, app *models.App, request ClientLoginRequest) *clientAccountLoginFlow {
+	ip := c.ClientIP()
+	userAgent := c.GetHeader(clientLoginUserAgentHeader)
+	authService := serviceProvider().ClientAuth().WithContext(c.Request.Context())
+	return &clientAccountLoginFlow{
+		c:           c,
+		app:         app,
+		request:     request,
+		authService: authService,
+		ip:          ip,
+		userAgent:   userAgent,
+		audit: clientLoginAuditRecorder{
+			authService:   authService,
+			appID:         app.AppID,
+			ip:            ip,
+			userAgent:     userAgent,
+			deviceInfo:    request.DeviceInfo,
+			clientIP:      ip,
+			clientVersion: request.ClientVersion,
+			loginMethod:   "password",
+		},
+	}
+}
+
+func (f *clientAccountLoginFlow) allowAccountLogin() bool {
+	if strings.Contains(f.app.LoginMode, "account") {
+		return true
+	}
+	kit.LoginDisabled(f.c)
+	return false
+}
+
+func (f *clientAccountLoginFlow) allowRateLimits() bool {
+	rate, burst := clientAccountLoginRateLimitFor(f.ip)
+	allowed, errMsg := checkRateLimit(f.c, rate, burst)
+	if allowed {
+		allowed, errMsg = checkRateLimitWithKey(f.c, clientAccountLoginRateLimitKey(f.app.AppID, f.request.AuthCode), rate, burst)
+	}
+	if allowed {
+		return true
+	}
+	f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", errMsg)
+	kit.RateLimitedWithMessage(f.c, errMsg)
+	return false
+}
+
+func (f *clientAccountLoginFlow) allowCaptcha() bool {
+	lockResult := checkLoginCaptchaLock(f.request.AuthCode, f.ip)
+	if lockResult.Locked {
+		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", "图形验证码失败次数过多")
+		data := clientLoginCaptchaChallengeData(true)
+		data["retry_after"] = lockResult.RetryAfter
+		kit.BusinessErrorWithData(f.c, kit.CodeRateLimited, kit.GetErrorMessage(kit.CodeRateLimited), data)
+		return false
+	}
+	if !isClientLoginCaptchaRequired(f.request.AuthCode, f.ip) || VerifyClientCaptcha(f.request.CaptchaID, f.request.Captcha) {
+		return true
+	}
+	f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", "图形验证码错误或已过期")
+	kit.BusinessErrorWithData(f.c, kit.CodeVerificationCodeError, "图形验证码错误或已过期", clientLoginCaptchaChallengeData(true))
+	return false
+}
+
+func (f *clientAccountLoginFlow) allowClientVersion() bool {
+	if !f.app.ForceUpdate || f.request.ClientVersion == "" {
+		return true
+	}
+	if err := ValidateClientVersion(f.app, f.request.ClientVersion); err != nil {
+		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", err.Error())
+		kit.BusinessError(f.c, kit.CodeParamError, err.Error())
+		return false
+	}
+	return true
+}
+
+func (f *clientAccountLoginFlow) allowDevice() bool {
+	if f.request.DeviceID == "" {
+		return true
+	}
+	isBanned, err := f.authService.CheckDeviceBlacklist(f.app.AppID, f.request.DeviceID)
 	if err != nil {
-		loginAudit.record(user.UserID, username, deviceID, "failed", err.Error())
-		kit.BusinessError(c, kit.CodeParamError, err.Error())
-		return
+		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", clientLoginDeviceCheckFailed)
+		kit.DeviceCheckFailed(f.c)
+		return false
 	}
-
-	if accountCheck.IsExpired && !app.AllowExpiredLogin {
-		loginAudit.record(user.UserID, username, deviceID, "failed", "账号已过期")
-		kit.AccountExpired(c)
-		return
+	if isBanned {
+		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", clientLoginDeviceBanned)
+		kit.DeviceBanned(f.c)
+		return false
 	}
+	return true
+}
 
-	// 设备绑定检查
-	if app.BindDevice && user.DeviceID != "" && deviceID != "" {
-		if user.DeviceID != deviceID {
-			allowed, err := CheckDeviceUnbindLimit(app, user.UserID)
-			if err != nil || !allowed {
-				loginAudit.record(user.UserID, username, deviceID, "failed", clientLoginDeviceRebindFailed)
-				kit.DeviceMismatch(c)
-				return
-			}
-		}
-	}
-
-	now := time.Now()
-	finalizeResult, err := authService.FinalizeAccountLogin(services.AccountLoginFinalizeInput{
-		App:        app,
-		User:       &user,
-		DeviceID:   deviceID,
-		DeviceInfo: deviceInfo,
-		IP:         c.ClientIP(),
-		UserAgent:  c.GetHeader(clientLoginUserAgentHeader),
-		Now:        now,
-		Challenge:  challengeCode,
+func (f *clientAccountLoginFlow) checkAccountLogin() (*services.AccountLoginCheckResult, bool) {
+	accountCheck, err := f.authService.CheckAccountLogin(services.AccountLoginCheckInput{
+		App:      f.app,
+		Username: f.request.AuthCode,
+		Password: f.request.Password,
+		Now:      time.Now(),
 	})
 	if err != nil {
 		if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
-			kit.Error(c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
-			return
+			kit.Error(f.c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+			return nil, false
 		}
-		if errors.Is(err, services.ErrAccountLoginFinalizeUserBanned) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", clientLoginAccountDisabled)
-			alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
-				"client_disabled_account:"+user.UserID,
-				"停用账号尝试登录",
-				"客户端被禁用的账号尝试登录",
-				alert.Field{Key: "user_id", Value: user.UserID},
-				alert.Field{Key: "app_id", Value: app.AppID},
-				alert.Field{Key: "username", Value: username},
-			)
-			kit.AccountDisabled(c)
-			return
-		}
-		if errors.Is(err, services.ErrAccountLoginFinalizeUserLocked) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", "账号已被锁定")
-			alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
-				"client_login_locked:"+user.UserID,
-				"客户端用户被锁定",
-				"客户端用户尝试登录被锁定的账号",
-				alert.Field{Key: "user_id", Value: user.UserID},
-				alert.Field{Key: "app_id", Value: app.AppID},
-				alert.Field{Key: "username", Value: username},
-			)
-			kit.AccountLocked(c)
-			return
-		}
-		if errors.Is(err, services.ErrAccountLoginFinalizeUserExpired) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", "账号已过期")
-			kit.AccountExpired(c)
-			return
-		}
-		if errors.Is(err, services.ErrAccountLoginFinalizeDeviceRebindLimit) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", clientLoginDeviceRebindFailed)
-			kit.DeviceMismatch(c)
-			return
-		}
-		if errors.Is(err, services.ErrVerificationCodeInvalid) || errors.Is(err, services.ErrVerificationCodeUsed) || errors.Is(err, services.ErrVerificationCodeExpired) {
-			loginAudit.record(user.UserID, username, deviceID, "failed", err.Error())
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
-		loginAudit.record(user.UserID, username, deviceID, "failed", "会话创建失败")
-		kit.SystemError(c)
-		return
+		f.audit.record("", f.request.AuthCode, f.request.DeviceID, "failed", clientLoginInvalidCredentials)
+		kit.SystemError(f.c)
+		return nil, false
+	}
+	if accountCheck == nil {
+		f.rejectInvalidCredentials("")
+		return nil, false
+	}
+	if f.rejectAccountCheckFailure(accountCheck) {
+		return nil, false
+	}
+	if accountCheck.User == nil {
+		f.rejectInvalidCredentials("")
+		return nil, false
+	}
+	return accountCheck, true
+}
+
+func (f *clientAccountLoginFlow) rejectAccountCheckFailure(accountCheck *services.AccountLoginCheckResult) bool {
+	userID := ""
+	if accountCheck.User != nil {
+		userID = accountCheck.User.UserID
 	}
 
-	loginAudit.record(user.UserID, username, deviceID, "success", "")
-	clearLoginCaptchaFailureState(username, c.ClientIP())
+	switch accountCheck.Failure {
+	case services.AccountLoginCheckFailureNone:
+		return false
+	case services.AccountLoginCheckFailureInvalidCredentials:
+		f.rejectInvalidCredentials(userID)
+	case services.AccountLoginCheckFailureLocked:
+		f.rejectLockedAccount(userID, "账号已被锁定", "client_login_locked:", "客户端用户尝试登录被锁定的账号")
+	case services.AccountLoginCheckFailureLockedByFailures:
+		f.rejectLockedAccount(userID, "登录失败次数过多，账号已被锁定", "client_login_locked_by_failures:", "客户端用户因登录失败次数过多被锁定")
+	case services.AccountLoginCheckFailureBanned:
+		f.rejectDisabledAccount(userID)
+	default:
+		return false
+	}
+	return true
+}
 
-	c.JSON(http.StatusOK, gin.H{
+func (f *clientAccountLoginFlow) rejectInvalidCredentials(userID string) {
+	f.audit.record(userID, f.request.AuthCode, f.request.DeviceID, "failed", clientLoginInvalidCredentials)
+	writeClientLoginInvalidCredentials(f.c, f.request.AuthCode)
+}
+
+func (f *clientAccountLoginFlow) rejectLockedAccount(userID, message, eventPrefix, detail string) {
+	f.audit.record(userID, f.request.AuthCode, f.request.DeviceID, "failed", message)
+	alert.SendEvent("auth.client_login_locked", alert.LevelWarning,
+		eventPrefix+userID,
+		"客户端用户被锁定",
+		detail,
+		alert.Field{Key: "user_id", Value: userID},
+		alert.Field{Key: "app_id", Value: f.app.AppID},
+		alert.Field{Key: "username", Value: f.request.AuthCode},
+	)
+	kit.AccountLocked(f.c)
+}
+
+func (f *clientAccountLoginFlow) rejectDisabledAccount(userID string) {
+	f.audit.record(userID, f.request.AuthCode, f.request.DeviceID, "failed", clientLoginAccountDisabled)
+	alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
+		"client_disabled_account:"+userID,
+		"停用账号尝试登录",
+		"客户端被禁用的账号尝试登录",
+		alert.Field{Key: "user_id", Value: userID},
+		alert.Field{Key: "app_id", Value: f.app.AppID},
+		alert.Field{Key: "username", Value: f.request.AuthCode},
+	)
+	kit.AccountDisabled(f.c)
+}
+
+func (f *clientAccountLoginFlow) prepareLoginChallenge(user *models.LicenseUser, isExpired bool) (*services.ConsumeVerificationCodeInput, bool) {
+	challenge, err := prepareAppChallengeForScene(f.app, "login", user.Email, user.Phone, f.request.VerificationCode, f.request.VerificationMethod)
+	if err != nil {
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", err.Error())
+		kit.BusinessError(f.c, kit.CodeParamError, err.Error())
+		return nil, false
+	}
+	if isExpired && !f.app.AllowExpiredLogin {
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", "账号已过期")
+		kit.AccountExpired(f.c)
+		return nil, false
+	}
+	if f.app.BindDevice && user.DeviceID != "" && f.request.DeviceID != "" && user.DeviceID != f.request.DeviceID {
+		allowed, err := CheckDeviceUnbindLimit(f.app, user.UserID)
+		if err != nil || !allowed {
+			f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", clientLoginDeviceRebindFailed)
+			kit.DeviceMismatch(f.c)
+			return nil, false
+		}
+	}
+	return challenge, true
+}
+
+func (f *clientAccountLoginFlow) finalizeAccountLogin(user *models.LicenseUser, challenge *services.ConsumeVerificationCodeInput) (*services.AccountLoginFinalizeResult, bool) {
+	result, err := f.authService.FinalizeAccountLogin(services.AccountLoginFinalizeInput{
+		App:        f.app,
+		User:       user,
+		DeviceID:   f.request.DeviceID,
+		DeviceInfo: f.request.DeviceInfo,
+		IP:         f.ip,
+		UserAgent:  f.userAgent,
+		Now:        time.Now(),
+		Challenge:  challenge,
+	})
+	if err == nil {
+		return result, true
+	}
+	if errors.Is(err, services.ErrSQLiteWriteAdmissionBusy) {
+		kit.Error(f.c, http.StatusServiceUnavailable, "SQLite 写入繁忙，请稍后重试")
+		return nil, false
+	}
+	f.rejectFinalizeError(user, err)
+	return nil, false
+}
+
+func (f *clientAccountLoginFlow) rejectFinalizeError(user *models.LicenseUser, err error) {
+	switch {
+	case errors.Is(err, services.ErrAccountLoginFinalizeUserBanned):
+		f.rejectDisabledAccount(user.UserID)
+	case errors.Is(err, services.ErrAccountLoginFinalizeUserLocked):
+		f.rejectLockedAccount(user.UserID, "账号已被锁定", "client_login_locked:", "客户端用户尝试登录被锁定的账号")
+	case errors.Is(err, services.ErrAccountLoginFinalizeUserExpired):
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", "账号已过期")
+		kit.AccountExpired(f.c)
+	case errors.Is(err, services.ErrAccountLoginFinalizeDeviceRebindLimit):
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", clientLoginDeviceRebindFailed)
+		kit.DeviceMismatch(f.c)
+	case errors.Is(err, services.ErrVerificationCodeInvalid), errors.Is(err, services.ErrVerificationCodeUsed), errors.Is(err, services.ErrVerificationCodeExpired):
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", err.Error())
+		kit.BusinessError(f.c, kit.CodeParamError, err.Error())
+	default:
+		f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "failed", "会话创建失败")
+		kit.SystemError(f.c)
+	}
+}
+
+func (f *clientAccountLoginFlow) recordLoginSuccess(user *models.LicenseUser) {
+	f.audit.record(user.UserID, f.request.AuthCode, f.request.DeviceID, "success", "")
+	clearLoginCaptchaFailureState(f.request.AuthCode, f.ip)
+}
+
+func (f *clientAccountLoginFlow) writeSuccessResponse(user *models.LicenseUser, finalizeResult *services.AccountLoginFinalizeResult) {
+	f.c.JSON(http.StatusOK, gin.H{
 		"code":    100,
 		"message": "登录成功",
 		"data": gin.H{
@@ -350,8 +395,8 @@ func clientAccountLogin(c *gin.Context, app *models.App, username, password, dev
 			"balance_points":      user.BalancePoints,
 			"is_permanent":        user.IsPermanent,
 			"is_unlimited_points": user.IsUnlimitedPoints,
-			"heartbeat_interval":  app.HeartbeatInterval,
-			"announcements":       getLoginAnnouncements(c.Request.Context(), app.AppID),
+			"heartbeat_interval":  f.app.HeartbeatInterval,
+			"announcements":       getLoginAnnouncements(f.c.Request.Context(), f.app.AppID),
 		},
 	})
 }

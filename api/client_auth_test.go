@@ -551,24 +551,71 @@ func TestClientCardLoginUsesServiceBeforeSessionAndKeepsResponseShape(t *testing
 }
 
 func TestClientAccountLoginSuccessFinalizationDoesNotDirectlyUseCoreDB(t *testing.T) {
-	body := clientAuthFunctionBody(t, "clientAccountLogin")
-	require.Contains(t, body, "CheckAccountLogin")
-	require.Contains(t, body, "FinalizeAccountLogin")
-	require.NotContains(t, body, `core.DB.Where("app_id = ? AND username = ?"`)
-	require.NotContains(t, body, `Update("login_fail_count"`)
-	require.NotContains(t, body, `"locked_until":`)
-	require.NotContains(t, body, "bcrypt.CompareHashAndPassword")
-	require.NotContains(t, body, "handleSessionControl(app, &user, deviceID)")
-	require.NotContains(t, body, "core.DB.Create(&session)")
-	require.NotContains(t, body, `"login_count":`)
-	require.NotContains(t, body, `Update("device_id", deviceID)`)
+	loginBody := clientAuthFunctionBody(t, "clientAccountLogin")
+	require.Contains(t, loginBody, "checkAccountLogin")
+	require.Contains(t, loginBody, "finalizeAccountLogin")
+
+	accountCheckBody := clientAuthFunctionBody(t, "checkAccountLogin")
+	require.Contains(t, accountCheckBody, "CheckAccountLogin")
+
+	finalizeBody := clientAuthFunctionBody(t, "finalizeAccountLogin")
+	require.Contains(t, finalizeBody, "FinalizeAccountLogin")
+	for _, body := range []string{loginBody, accountCheckBody, finalizeBody} {
+		require.NotContains(t, body, `core.DB.Where("app_id = ? AND username = ?"`)
+		require.NotContains(t, body, `Update("login_fail_count"`)
+		require.NotContains(t, body, `"locked_until":`)
+		require.NotContains(t, body, "bcrypt.CompareHashAndPassword")
+		require.NotContains(t, body, "handleSessionControl(app, &user, deviceID)")
+		require.NotContains(t, body, "core.DB.Create(&session)")
+		require.NotContains(t, body, `"login_count":`)
+		require.NotContains(t, body, `Update("device_id", deviceID)`)
+	}
 }
 
 func TestClientAccountLoginMapsFinalizationAuthorizationErrors(t *testing.T) {
-	body := clientAuthFunctionBody(t, "clientAccountLogin")
+	body := clientAuthFunctionBody(t, "rejectFinalizeError")
 	require.Contains(t, body, "ErrAccountLoginFinalizeUserBanned")
 	require.Contains(t, body, "ErrAccountLoginFinalizeUserLocked")
 	require.Contains(t, body, "ErrAccountLoginFinalizeUserExpired")
+}
+
+func TestCreateLoginLogWithSQLiteWriteAdmissionHeldUsesStructuredInput(t *testing.T) {
+	db, app, _, _ := setupClientAuthTestEnv(t)
+	oldConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.Database.Type = "sqlite"
+	t.Cleanup(func() { config.ConfigData = oldConfig })
+
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationClientLoginAudit)
+	require.True(t, acquired)
+	defer release()
+
+	input := services.LoginLogInput{
+		AppID:       app.AppID,
+		UserID:      "user-structured-login-log",
+		Username:    "structured_login_log",
+		DeviceID:    "device-structured-login-log",
+		LoginMethod: "password",
+		Status:      "success",
+	}
+	require.NoError(t, CreateLoginLogWithSQLiteWriteAdmissionHeld(input))
+
+	var loginLog models.LoginLog
+	require.NoError(t, db.Where("user_id = ?", input.UserID).First(&loginLog).Error)
+	require.Equal(t, input, services.LoginLogInput{
+		AppID:         loginLog.AppID,
+		UserID:        loginLog.UserID,
+		Username:      loginLog.Username,
+		DeviceID:      loginLog.DeviceID,
+		IP:            loginLog.IP,
+		UserAgent:     loginLog.UserAgent,
+		DeviceInfo:    loginLog.DeviceInfo,
+		ClientIP:      loginLog.ClientIP,
+		ClientVersion: loginLog.ClientVersion,
+		LoginMethod:   loginLog.LoginMethod,
+		Status:        loginLog.Status,
+		ErrorMsg:      loginLog.ErrorMsg,
+	})
 }
 
 func TestClientTrialLoginPersistsAuditWithGlobalSQLiteAdmissionHeld(t *testing.T) {
