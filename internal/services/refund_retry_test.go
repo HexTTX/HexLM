@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/refund_retry_test.go
  *  Description: Unit tests for refund_retry module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

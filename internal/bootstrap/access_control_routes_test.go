@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/bootstrap/access_control_routes_test.go
  *  Description: Unit tests for access_control_routes module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

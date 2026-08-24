@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/order_card_contract.go
  *  Description: Business service for order / card, exposing PrepareOrderCardContract
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

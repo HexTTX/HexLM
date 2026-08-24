@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/scheduler_lifecycle.go
  *  Description: Business service for scheduler, providing schedulerWaitEntry and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

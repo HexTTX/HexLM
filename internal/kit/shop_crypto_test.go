@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/shop_crypto_test.go
  *  Description: Unit tests for shop_crypto module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

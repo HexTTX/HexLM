@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/mcp_authentication_service.go
  *  Description: Business service for service, providing MCPAuthenticationService and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

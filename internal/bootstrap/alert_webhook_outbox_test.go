@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/bootstrap/alert_webhook_outbox_test.go
  *  Description: Unit tests for alert_webhook_outbox module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-01
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

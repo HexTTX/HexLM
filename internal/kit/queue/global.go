@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/queue/global.go
  *  Description: queue module for global, exposing RegisterHandler, IsInitialized, Init
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-04
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

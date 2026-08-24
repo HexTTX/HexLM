@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/system_webhook_dispatcher.go
  *  Description: Business service for system / webhook, providing SystemWebhookEvent and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-01
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

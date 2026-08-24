@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/payment_channel_config.go
  *  Description: Business service for payment / configuration, exposing MaskPaymentChannelConfig
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-19
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

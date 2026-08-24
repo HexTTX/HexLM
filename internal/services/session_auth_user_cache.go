@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/session_auth_user_cache.go
  *  Description: Business service for session / authentication / user, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

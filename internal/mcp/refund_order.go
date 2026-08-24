@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/refund_order.go
  *  Description: MCP tools for refund / order, providing refundOrderArguments and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-21
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

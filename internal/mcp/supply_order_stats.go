@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/supply_order_stats.go
  *  Description: MCP tools for order / statistics, providing supplyOrderStatsResult
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

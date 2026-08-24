@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/system_webhook_error.go
  *  Description: Business service for system / webhook, providing webhookDispatchErrorKind and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-17
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

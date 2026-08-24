@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/sqlite_capacity_guardrail.go
  *  Description: Business service for guardrail, providing SQLiteCapacityGuardrailScheduler and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

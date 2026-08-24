@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/principal.go
  *  Description: MCP tools for principal, providing principalContextKey and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

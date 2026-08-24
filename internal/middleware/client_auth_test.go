@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/middleware/client_auth_test.go
  *  Description: Unit tests for client_auth module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

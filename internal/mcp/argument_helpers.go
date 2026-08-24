@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/argument_helpers.go
  *  Description: MCP tools for argument helpers, with helper functions
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-21
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/create_card_batch.go
  *  Description: MCP tools for card, providing createCardBatchArguments and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

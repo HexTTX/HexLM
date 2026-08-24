@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/middleware/client_config_nonce_store_test.go
  *  Description: Unit tests for client_config_nonce_store module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-15
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

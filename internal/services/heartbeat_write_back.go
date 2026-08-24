@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/heartbeat_write_back.go
  *  Description: Business service for heartbeat write back, providing pendingHeartbeatWrite and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-16
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

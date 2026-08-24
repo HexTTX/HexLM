@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/bootstrap/router_medium_test.go
  *  Description: Unit tests for router_medium module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

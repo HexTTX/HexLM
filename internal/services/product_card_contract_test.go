@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/product_card_contract_test.go
  *  Description: Unit tests for product_card_contract module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/manual_fulfill_order_test.go
  *  Description: Unit tests for manual_fulfill_order module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-21
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

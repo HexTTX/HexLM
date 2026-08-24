@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/maintenance/market_purge.go
  *  Description: Maintenance task for market purge, providing MarketPurgeSummary
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-29
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

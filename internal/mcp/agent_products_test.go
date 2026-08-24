@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/mcp/agent_products_test.go
  *  Description: Unit tests for agent_products module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-20
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/middleware/request_body_limit.go
  *  Description: HTTP middleware for rate limit, exposing RequestBodyLimit, JSONRequestBodyLimit
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-19
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

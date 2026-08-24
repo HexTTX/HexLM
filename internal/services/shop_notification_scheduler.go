@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/shop_notification_scheduler.go
  *  Description: Business service for shop / notification / scheduler, providing shopNotificationScheduler and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-08
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

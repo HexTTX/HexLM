@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/bootstrap/migrations_test.go
  *  Description: Unit tests for migrations module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-06-30
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

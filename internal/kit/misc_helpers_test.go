@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/kit/misc_helpers_test.go
  *  Description: Unit tests for misc_helpers module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-08-23
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/system_health_service.go
  *  Description: Business service for system / health / service, providing SystemHealthServiceStatus and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

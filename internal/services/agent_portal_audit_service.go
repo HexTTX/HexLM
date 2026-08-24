@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/agent_portal_audit_service.go
  *  Description: Business service for agent / audit / service, providing AgentPortalAuditFilters and related types
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/client_public_query_service.go
  *  Description: Business service for client / query / service, providing ClientPublicQueryService
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-05-27
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 

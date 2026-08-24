@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: internal/services/app_file_cleanup_scheduler.go
  *  Description: Business service for application / scheduler, providing appFileCleanupScheduler
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-22
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
