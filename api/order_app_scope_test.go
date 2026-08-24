@@ -430,6 +430,28 @@ func TestCreateOrderPersistsCanonicalServerCalculatedAmount(t *testing.T) {
 	assert.Equal(t, "CNY", order.Currency)
 }
 
+func TestCreateOrderAcceptsCanonicalExplicitAmounts(t *testing.T) {
+	env := setupFUL005OrderAppScopeTestEnv(t)
+	resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+		"app_id":       env.appA.AppID,
+		"product_id":   env.productA.ProductID,
+		"quantity":     2,
+		"unit_price":   10.0,
+		"total_amount": 20.0,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var order models.Order
+	require.NoError(t, env.db.Where("app_id = ?", env.appA.AppID).First(&order).Error)
+	assert.Equal(t, 2.0, order.Quantity)
+	assert.Equal(t, 10.0, order.UnitPrice)
+	assert.Equal(t, 20.0, order.TotalAmount)
+	assert.Equal(t, int64(2000), order.TotalAmountMinor)
+	assert.Equal(t, "CNY", order.Currency)
+}
+
 func TestValidateManualOrderAmountsRejectsNonFiniteInputs(t *testing.T) {
 	for _, req := range []CreateOrderRequest{
 		{Quantity: float64Pointer(math.NaN())},
