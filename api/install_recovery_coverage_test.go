@@ -1,0 +1,89 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"hexlm/config"
+	"hexlm/database/core"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	dir := t.TempDir()
+	previousDB := core.DB
+	previousConfig := config.ConfigData
+	previousConfigPath := config.ConfigPath
+	previousConfigExists := config.ConfigFileExists
+	previousInstalled := core.IsRuntimeInstalled()
+	previousSecretKey := append([]byte(nil), kit.SecretKey...)
+	t.Cleanup(func() {
+		core.CloseDatabase()
+		core.DB = previousDB
+		config.ConfigData = previousConfig
+		config.ConfigPath = previousConfigPath
+		config.ConfigFileExists = previousConfigExists
+		core.SetRuntimeInstalled(previousInstalled)
+		kit.SecretKey = previousSecretKey
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = filepath.Join(dir, "config.yaml")
+	config.ConfigFileExists = false
+	core.SetRuntimeInstalled(false)
+
+	body, err := json.Marshal(map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    filepath.Join(dir, "install.db"),
+		"admin_username": "installer",
+		"admin_password": "SecurePass1!",
+		"admin_email":    "installer@example.com",
+		"server_port":    9090,
+		"redis_enabled":  true,
+		"redis_addr":     "127.0.0.1:6379",
+		"redis_db":       2,
+	})
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var response map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Equal(t, "安装完成", response["message"])
+	require.Equal(t, true, response["installed"])
+	require.True(t, core.IsRuntimeInstalled())
+	require.True(t, core.HasInstallLock())
+	require.False(t, core.HasInstallPending())
+	require.NotNil(t, core.DB)
+
+	require.NotNil(t, config.ConfigData)
+	require.Equal(t, "installer", config.ConfigData.Admin.Username)
+	require.Equal(t, "installer@example.com", config.ConfigData.Admin.Email)
+	require.Equal(t, filepath.Join(dir, "install.db"), config.ConfigData.Database.Path)
+	require.Equal(t, 9090, config.ConfigData.Server.Port)
+	require.True(t, config.ConfigData.Redis.Enabled)
+	require.Equal(t, "127.0.0.1:6379", config.ConfigData.Redis.Addr)
+	require.Equal(t, 2, config.ConfigData.Redis.DB)
+	require.NotEmpty(t, kit.SecretKey)
+
+	configBytes, err := os.ReadFile(config.ConfigPath)
+	require.NoError(t, err)
+	require.Contains(t, string(configBytes), "username: installer")
+	require.Contains(t, string(configBytes), "path: "+filepath.Join(dir, "install.db"))
+}
