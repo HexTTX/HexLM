@@ -1,16 +1,16 @@
 /******************************************************************************
  *  File: api/public_docs_cache_test.go
  *  Description: Unit tests for public_docs_cache module
- *  
+ *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
  *  Created: 2026-07-21
- *  
+ *
  *  Dependencies: none
- *  
+ *
  *  Notes:
  *    - (see code for details)
- *  
+ *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
@@ -78,33 +78,7 @@ func TestAPI005SnapshotConcurrentReadsDoNotShareMutableCacheBytes(t *testing.T) 
 	start := make(chan struct{})
 	errs := make(chan error, callers*2)
 	var wg sync.WaitGroup
-	for range callers {
-		wg.Go(func() {
-			<-start
-			for range iterations {
-				body, err := snapshot.get(builder)
-				if err != nil {
-					errs <- err
-					return
-				}
-				body[1] = '!'
-			}
-		})
-		wg.Go(func() {
-			<-start
-			for range iterations {
-				body, err := snapshot.get(builder)
-				if err != nil {
-					errs <- err
-					return
-				}
-				if !json.Valid(body) {
-					errs <- fmt.Errorf("snapshot body is not valid JSON")
-					return
-				}
-			}
-		})
-	}
+	startSnapshotCopyWorkers(&wg, snapshot, builder, start, errs, callers, iterations)
 
 	close(start)
 	wg.Wait()
@@ -116,6 +90,40 @@ func TestAPI005SnapshotConcurrentReadsDoNotShareMutableCacheBytes(t *testing.T) 
 	body, err := snapshot.get(builder)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(body))
+}
+
+func startSnapshotCopyWorkers(wg *sync.WaitGroup, snapshot *apiDocsSnapshot, builder func() gin.H, start <-chan struct{}, errs chan<- error, callers, iterations int) {
+	for range callers {
+		wg.Go(func() { mutateSnapshotCopies(snapshot, builder, start, errs, iterations) })
+		wg.Go(func() { validateSnapshotCopies(snapshot, builder, start, errs, iterations) })
+	}
+}
+
+func mutateSnapshotCopies(snapshot *apiDocsSnapshot, builder func() gin.H, start <-chan struct{}, errs chan<- error, iterations int) {
+	<-start
+	for range iterations {
+		body, err := snapshot.get(builder)
+		if err != nil {
+			errs <- err
+			return
+		}
+		body[1] = '!'
+	}
+}
+
+func validateSnapshotCopies(snapshot *apiDocsSnapshot, builder func() gin.H, start <-chan struct{}, errs chan<- error, iterations int) {
+	<-start
+	for range iterations {
+		body, err := snapshot.get(builder)
+		if err != nil {
+			errs <- err
+			return
+		}
+		if !json.Valid(body) {
+			errs <- fmt.Errorf("snapshot body is not valid JSON")
+			return
+		}
+	}
 }
 
 func TestAPI005SnapshotConcurrentColdCacheBuildsOnce(t *testing.T) {

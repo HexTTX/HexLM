@@ -91,50 +91,11 @@ func validateStrictJSONObject(body []byte, target any) (map[string]json.RawMessa
 }
 
 func rejectDuplicateJSONObjectKeys(body []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	var walk func() error
-	walk = func() error {
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		switch delimiter := token.(type) {
-		case json.Delim:
-			switch delimiter {
-			case '{':
-				seen := make(map[string]struct{})
-				for decoder.More() {
-					nameToken, err := decoder.Token()
-					if err != nil {
-						return err
-					}
-					name := nameToken.(string)
-					if _, exists := seen[name]; exists {
-						return fmt.Errorf("duplicate field %q", name)
-					}
-					seen[name] = struct{}{}
-					if err := walk(); err != nil {
-						return err
-					}
-				}
-				_, err = decoder.Token()
-				return err
-			case '[':
-				for decoder.More() {
-					if err := walk(); err != nil {
-						return err
-					}
-				}
-				_, err = decoder.Token()
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(); err != nil {
+	walker := strictJSONValueWalker{decoder: json.NewDecoder(bytes.NewReader(body))}
+	if err := walker.walk(); err != nil {
 		return err
 	}
-	if _, err := decoder.Token(); err != io.EOF {
+	if _, err := walker.decoder.Token(); err != io.EOF {
 		if err == nil {
 			return fmt.Errorf("request body must contain one JSON value")
 		}
@@ -143,51 +104,109 @@ func rejectDuplicateJSONObjectKeys(body []byte) error {
 	return nil
 }
 
-func strictJSONFieldNames(targetType reflect.Type) map[string]struct{} {
-	fields := make(map[string]struct{})
-	var visit func(reflect.Type)
-	visit = func(current reflect.Type) {
-		for index := 0; index < current.NumField(); index++ {
-			field := current.Field(index)
-			if field.PkgPath != "" { // unexported
-				continue
-			}
-			name, options := strictJSONFieldNameAndOptions(field)
-			if name == "" {
-				if field.Anonymous {
-					embedded := field.Type
-					if embedded.Kind() == reflect.Pointer {
-						embedded = embedded.Elem()
-					}
-					if embedded.Kind() == reflect.Struct {
-						visit(embedded)
-					}
-				}
-				continue
-			}
-			if options == "-" {
-				continue
-			}
-			fields[name] = struct{}{}
+type strictJSONValueWalker struct {
+	decoder *json.Decoder
+}
+
+func (w strictJSONValueWalker) walk() error {
+	token, err := w.decoder.Token()
+	if err != nil {
+		return err
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delimiter {
+	case '{':
+		return w.walkObject()
+	case '[':
+		return w.walkArray()
+	default:
+		return nil
+	}
+}
+
+func (w strictJSONValueWalker) walkObject() error {
+	seen := make(map[string]struct{})
+	for w.decoder.More() {
+		nameToken, err := w.decoder.Token()
+		if err != nil {
+			return err
+		}
+		name := nameToken.(string)
+		if _, exists := seen[name]; exists {
+			return fmt.Errorf("duplicate field %q", name)
+		}
+		seen[name] = struct{}{}
+		if err := w.walk(); err != nil {
+			return err
 		}
 	}
-	visit(targetType)
+	_, err := w.decoder.Token()
+	return err
+}
+
+func (w strictJSONValueWalker) walkArray() error {
+	for w.decoder.More() {
+		if err := w.walk(); err != nil {
+			return err
+		}
+	}
+	_, err := w.decoder.Token()
+	return err
+}
+
+func strictJSONFieldNames(targetType reflect.Type) map[string]struct{} {
+	fields := make(map[string]struct{})
+	collectStrictJSONFieldNames(fields, targetType)
 	return fields
 }
 
-func strictJSONFieldNameAndOptions(field reflect.StructField) (string, string) {
+func collectStrictJSONFieldNames(fields map[string]struct{}, current reflect.Type) {
+	for index := 0; index < current.NumField(); index++ {
+		field := current.Field(index)
+		if field.PkgPath != "" { // unexported
+			continue
+		}
+		name, ignored := strictJSONFieldNameAndOptions(field)
+		if ignored {
+			continue
+		}
+		if name != "" {
+			fields[name] = struct{}{}
+			continue
+		}
+		collectEmbeddedStrictJSONFieldNames(fields, field)
+	}
+}
+
+func collectEmbeddedStrictJSONFieldNames(fields map[string]struct{}, field reflect.StructField) {
+	if !field.Anonymous {
+		return
+	}
+	embedded := field.Type
+	if embedded.Kind() == reflect.Pointer {
+		embedded = embedded.Elem()
+	}
+	if embedded.Kind() == reflect.Struct {
+		collectStrictJSONFieldNames(fields, embedded)
+	}
+}
+
+func strictJSONFieldNameAndOptions(field reflect.StructField) (string, bool) {
 	tag := field.Tag.Get("json")
 	parts := strings.Split(tag, ",")
 	if len(parts) > 0 && parts[0] == "-" {
-		return "", "-"
+		return "", true
 	}
 	if len(parts) > 0 && parts[0] != "" {
-		return parts[0], ""
+		return parts[0], false
 	}
 	if field.Anonymous {
-		return "", ""
+		return "", false
 	}
-	return field.Name, ""
+	return field.Name, false
 }
 
 // rejectNullPointerFields keeps partial-update DTOs from treating an explicit

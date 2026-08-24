@@ -508,50 +508,61 @@ func TestClientLogoutSettlementAdapterUsesSessionService(t *testing.T) {
 	file, err := parser.ParseFile(fileSet, "client_session.go", nil, 0)
 	require.NoError(t, err)
 
-	var adapter *ast.FuncLit
+	adapter := functionLiteralAssignment(file, "clientLogoutWithSettlement")
+	require.NotNil(t, adapter, "client logout adapter must be defined")
+	require.True(t, functionLiteralCallsSessionLogout(adapter), "client logout adapter must delegate to the session service")
+}
+
+func functionLiteralAssignment(file *ast.File, variableName string) *ast.FuncLit {
+	var literal *ast.FuncLit
 	ast.Inspect(file, func(node ast.Node) bool {
 		valueSpec, ok := node.(*ast.ValueSpec)
 		if !ok {
 			return true
 		}
 		for index, name := range valueSpec.Names {
-			if name.Name != "clientLogoutWithSettlement" || index >= len(valueSpec.Values) {
-				continue
+			if name.Name == variableName && index < len(valueSpec.Values) {
+				literal, _ = valueSpec.Values[index].(*ast.FuncLit)
+				return false
 			}
-			adapter, _ = valueSpec.Values[index].(*ast.FuncLit)
+		}
+		return true
+	})
+	return literal
+}
+
+func functionLiteralCallsSessionLogout(literal *ast.FuncLit) bool {
+	delegates := false
+	ast.Inspect(literal.Body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if ok && isSessionLogoutCall(call) {
+			delegates = true
 			return false
 		}
 		return true
 	})
-	require.NotNil(t, adapter, "client logout adapter must be defined")
+	return delegates
+}
 
-	delegatesToSessionService := false
-	ast.Inspect(adapter.Body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		method, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || method.Sel.Name != "LogoutSessionWithSettlement" {
-			return true
-		}
-		sessionCall, ok := method.X.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sessionMethod, ok := sessionCall.Fun.(*ast.SelectorExpr)
-		if !ok || sessionMethod.Sel.Name != "Session" {
-			return true
-		}
-		providerCall, ok := sessionMethod.X.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		provider, ok := providerCall.Fun.(*ast.Ident)
-		delegatesToSessionService = ok && provider.Name == "serviceProvider"
-		return !delegatesToSessionService
-	})
-	require.True(t, delegatesToSessionService, "client logout adapter must delegate to the session service")
+func isSessionLogoutCall(call *ast.CallExpr) bool {
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || method.Sel.Name != "LogoutSessionWithSettlement" {
+		return false
+	}
+	sessionCall, ok := method.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sessionMethod, ok := sessionCall.Fun.(*ast.SelectorExpr)
+	if !ok || sessionMethod.Sel.Name != "Session" {
+		return false
+	}
+	providerCall, ok := sessionMethod.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	provider, ok := providerCall.Fun.(*ast.Ident)
+	return ok && provider.Name == "serviceProvider"
 }
 
 func assertHandlerUsesService(t *testing.T, handlerName, serviceCall string) {

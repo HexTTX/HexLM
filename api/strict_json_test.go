@@ -85,6 +85,18 @@ func TestBindStrictJSONRejectsDuplicateKeys(t *testing.T) {
 	require.ErrorContains(t, bindStrictJSON(context, &request), "duplicate field")
 }
 
+func TestBindStrictJSONRejectsNestedDuplicateKeys(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"name":"updated","metadata":{"code":"first","code":"second"}}`))
+	var request struct {
+		Name     *string `json:"name"`
+		Metadata any     `json:"metadata"`
+	}
+	require.ErrorContains(t, bindStrictJSON(context, &request), "duplicate field")
+}
+
 func TestBindStrictJSONUsesEncodingJSONFieldResolution(t *testing.T) {
 	type Embedded struct {
 		Name string `json:"name"`
