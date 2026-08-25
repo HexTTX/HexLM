@@ -22,6 +22,7 @@ import (
 	"hexlm/internal/kit"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +116,37 @@ func TestBackupDatabaseBeforeMigration_CreatesBackupForSQLiteFile(t *testing.T) 
 	info, err := os.Stat(dbPath)
 	require.NoError(t, err)
 	require.Greater(t, info.Size(), int64(0))
+}
+
+func TestBackupDatabaseBeforeMigration_ResolvesRelativeSQLitePathFromConfigDir(t *testing.T) {
+	dir := setupTestConfigDir(t)
+
+	previousWD, err := os.Getwd()
+	require.NoError(t, err)
+	isolationWD := t.TempDir()
+	require.NoError(t, os.Chdir(isolationWD))
+	t.Cleanup(func() {
+		require.NoError(t, os.Chdir(previousWD))
+	})
+
+	config.ConfigData.Database.Type = "sqlite"
+	config.ConfigData.Database.Path = filepath.Join("data", "config-dir.db")
+	sourceDB, dbPath := openSQLiteBackupSource(t, dir, "config-dir.db")
+	require.NoError(t, sourceDB.Exec(`CREATE TABLE path_resolution_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`).Error)
+	require.NoError(t, sourceDB.Exec(`INSERT INTO path_resolution_records (value) VALUES (?)`, "config-directory").Error)
+
+	dbCfg := config.GetDatabaseConfig()
+	require.Equal(t, dbPath, dbCfg.Path)
+	dsnPath, _, hasQuery := strings.Cut(sqliteDSN(dbCfg), "?")
+	require.True(t, hasQuery)
+	require.Equal(t, dbPath, dsnPath)
+	require.NoFileExists(t, filepath.Join(isolationWD, "data", "config-dir.db"))
+
+	BackupDatabaseBeforeMigration()
+
+	entries, err := os.ReadDir(filepath.Join(dir, "data", "backups"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "backup must use the database under the configuration directory")
 }
 
 func TestDAT001BackupDatabaseBeforeMigrationSnapshotsCommittedWALData(t *testing.T) {
