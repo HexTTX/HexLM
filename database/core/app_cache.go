@@ -19,18 +19,25 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"hexlm/database/models"
 )
 
 const (
-	AppCachePrefix = "app:config:"
-	AppCacheTTL    = 5 * time.Minute
+	AppCachePrefix           = "app:config:"
+	AppCacheGenerationPrefix = "app:config:generation:"
+	AppCacheTTL              = 5 * time.Minute
 )
+
+var appCacheGenerationMu sync.Mutex
 
 type appConfigCacheEntry struct {
 	models.App
+	AppID      string `json:"app_id"`
+	Generation string `json:"generation"`
 
 	// Secret material is carried only as the same ciphertext used by the
 	// database. Cache readers restore it through the model's decrypting hook.
@@ -46,13 +53,14 @@ type appConfigCacheEntry struct {
 // GetAppConfig 获取应用配置（带缓存）
 func GetAppConfig(appID string) (*models.App, error) {
 	cacheKey := AppCachePrefix + appID
+	generation := getAppCacheGeneration(appID)
 
 	// 1. 尝试从缓存获取
 	if Cache != nil {
 		cached, err := Cache.Get(cacheKey)
 		if err == nil && cached != "" {
-			if app, ok := decodeCachedAppConfig(cached); ok {
-				if appConfigCacheUsable(app) {
+			if app, cachedGeneration, ok := decodeCachedAppConfig(cached); ok {
+				if app.AppID == appID && cachedGeneration == generation && appConfigCacheUsable(app) {
 					return app, nil
 				}
 			}
@@ -70,15 +78,17 @@ func GetAppConfig(appID string) (*models.App, error) {
 
 	// 3. 写入缓存
 	if Cache != nil {
-		if data, err := encodeAppConfigCacheEntry(&app); err == nil {
-			cacheSetBestEffort(cacheKey, string(data), "app_config", AppCacheTTL)
+		if getAppCacheGeneration(appID) == generation {
+			if data, err := encodeAppConfigCacheEntry(&app, generation); err == nil {
+				cacheSetBestEffort(cacheKey, string(data), "app_config", AppCacheTTL)
+			}
 		}
 	}
 
 	return &app, nil
 }
 
-func encodeAppConfigCacheEntry(app *models.App) ([]byte, error) {
+func encodeAppConfigCacheEntry(app *models.App, generations ...string) ([]byte, error) {
 	if app == nil {
 		return nil, fmt.Errorf("cannot cache a nil app")
 	}
@@ -97,8 +107,14 @@ func encodeAppConfigCacheEntry(app *models.App) ([]byte, error) {
 	public.MLKEMPrivateKey = ""
 	public.EdPrivateKey = ""
 	public.X25519PrivateKey = ""
+	generation := ""
+	if len(generations) > 0 {
+		generation = generations[0]
+	}
 	return json.Marshal(appConfigCacheEntry{
 		App:                       public,
+		AppID:                     app.AppID,
+		Generation:                generation,
 		EncryptedSessionKey:       app.EncryptedSessionKey,
 		SecretKeyEncrypted:        app.SecretKeyEncrypted,
 		ObfuscationKeyEncrypted:   app.ObfuscationKeyEncrypted,
@@ -109,23 +125,29 @@ func encodeAppConfigCacheEntry(app *models.App) ([]byte, error) {
 	})
 }
 
-func decodeCachedAppConfig(cached string) (*models.App, bool) {
+func decodeCachedAppConfig(cached string) (*models.App, string, bool) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(cached), &raw); err != nil {
-		return nil, false
+		return nil, "", false
 	}
 	for _, key := range []string{"secret_key", "obfuscation_key", "sign_key", "mlkem_private_key", "ed_private_key", "x25519_private_key"} {
 		if _, exists := raw[key]; exists {
-			return nil, false
+			return nil, "", false
 		}
 	}
 	var entry appConfigCacheEntry
 	if err := json.Unmarshal([]byte(cached), &entry); err != nil {
-		return nil, false
+		return nil, "", false
 	}
+	if entry.AppID == "" || entry.Generation == "" {
+		return nil, "", false
+	}
+	// app_id is declared on both the embedded model and the envelope. The
+	// envelope field wins JSON decoding, so restore it explicitly on the model.
+	entry.App.AppID = entry.AppID
 	if entry.App.SecretKey != "" || entry.App.ObfuscationKey != "" || entry.App.SignKey != "" ||
 		entry.App.MLKEMPrivateKey != "" || entry.App.EdPrivateKey != "" || entry.App.X25519PrivateKey != "" {
-		return nil, false
+		return nil, "", false
 	}
 	entry.App.EncryptedSessionKey = entry.EncryptedSessionKey
 	entry.App.SecretKeyEncrypted = entry.SecretKeyEncrypted
@@ -135,9 +157,9 @@ func decodeCachedAppConfig(cached string) (*models.App, bool) {
 	entry.App.EdPrivateKeyEncrypted = entry.EdPrivateKeyEncrypted
 	entry.App.X25519PrivateKeyEncrypted = entry.X25519PrivateKeyEncrypted
 	if err := entry.App.AfterFind(nil); err != nil {
-		return nil, false
+		return nil, "", false
 	}
-	return &entry.App, true
+	return &entry.App, entry.Generation, true
 }
 
 func appConfigCacheUsable(app *models.App) bool {
@@ -153,6 +175,30 @@ func appConfigCacheUsable(app *models.App) bool {
 // InvalidateAppConfig 使应用配置缓存失效
 func InvalidateAppConfig(appID string) {
 	if Cache != nil {
+		setAppCacheGeneration(appID, uuid.NewString())
 		cacheDeleteBestEffort(AppCachePrefix+appID, "app_config")
 	}
+}
+
+func getAppCacheGeneration(appID string) string {
+	if Cache == nil {
+		return ""
+	}
+	if generation, err := Cache.Get(AppCacheGenerationPrefix + appID); err == nil && generation != "" {
+		return generation
+	}
+	appCacheGenerationMu.Lock()
+	defer appCacheGenerationMu.Unlock()
+	if generation, err := Cache.Get(AppCacheGenerationPrefix + appID); err == nil && generation != "" {
+		return generation
+	}
+	const initialGeneration = "0"
+	cacheSetBestEffort(AppCacheGenerationPrefix+appID, initialGeneration, "app_config_generation", AppCacheTTL)
+	return initialGeneration
+}
+
+func setAppCacheGeneration(appID, generation string) {
+	appCacheGenerationMu.Lock()
+	defer appCacheGenerationMu.Unlock()
+	cacheSetBestEffort(AppCacheGenerationPrefix+appID, generation, "app_config_generation", AppCacheTTL)
 }

@@ -138,7 +138,52 @@ func TestGetAppConfigRefreshesStaticCacheWithoutPrivateKey(t *testing.T) {
 }
 
 func TestDecodeCachedAppConfigRejectsLegacyPlaintextSecrets(t *testing.T) {
-	loaded, ok := decodeCachedAppConfig(`{"app_id":"legacy","x25519_private_key":"plaintext"}`)
+	loaded, _, ok := decodeCachedAppConfig(`{"app_id":"legacy","x25519_private_key":"plaintext"}`)
 	require.False(t, ok)
 	require.Nil(t, loaded)
+}
+
+func TestDecodeCachedAppConfigRequiresMatchingIdentityAndGeneration(t *testing.T) {
+	app := &models.App{AppID: "app-cache-owner", EncryptionMode: "plain", Status: "active"}
+	encoded, err := encodeAppConfigCacheEntry(app, "generation-a")
+	require.NoError(t, err)
+
+	decoded, generation, ok := decodeCachedAppConfig(string(encoded))
+	require.True(t, ok)
+	require.Equal(t, "app-cache-owner", decoded.AppID)
+	require.Equal(t, "generation-a", generation)
+	require.NotEqual(t, "generation-b", generation)
+
+	_, _, ok = decodeCachedAppConfig(`{"app_id":"app-cache-owner","generation":""}`)
+	require.False(t, ok)
+}
+
+func TestGetAppConfigRejectsMismatchedCachedIdentity(t *testing.T) {
+	cache := setupAppCacheTest(t)
+
+	app := models.App{AppID: "app-cache-requested", Status: "active", EncryptionMode: "plain"}
+	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
+	generation := getAppCacheGeneration(app.AppID)
+	foreign := &models.App{AppID: "app-cache-foreign", Status: "active", EncryptionMode: "plain"}
+	encoded, err := encodeAppConfigCacheEntry(foreign, generation)
+	require.NoError(t, err)
+	cache.values[AppCachePrefix+app.AppID] = string(encoded)
+
+	loaded, err := GetAppConfig(app.AppID)
+	require.NoError(t, err)
+	require.Equal(t, app.AppID, loaded.AppID)
+	require.Contains(t, cache.deleted, AppCachePrefix+app.AppID)
+}
+
+func TestInvalidateAppConfigChangesGenerationBeforeDeletingPayload(t *testing.T) {
+	cache := setupAppCacheTest(t)
+	appID := "app-cache-generation"
+	first := getAppCacheGeneration(appID)
+	cache.values[AppCachePrefix+appID] = `{"app_id":"` + appID + `","generation":"` + first + `"}`
+
+	InvalidateAppConfig(appID)
+
+	second := getAppCacheGeneration(appID)
+	require.NotEqual(t, first, second)
+	require.Contains(t, cache.deleted, AppCachePrefix+appID)
 }
