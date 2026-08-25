@@ -32,6 +32,11 @@ const sessionLivenessBatchSize = 100
 const sessionLivenessOnlineStatusCondition = "sessions.status = ?"
 const sessionLivenessNonAdminAppCondition = "sessions.app_id <> ?"
 
+type staleSessionSnapshot struct {
+	SessionID       string
+	LastHeartbeatAt time.Time
+}
+
 // CountLiveOnlineSessions counts sessions whose latest heartbeat remains within
 // twice their app's effective heartbeat interval.
 func CountLiveOnlineSessions(db *gorm.DB, databaseType string, now time.Time) (int64, error) {
@@ -60,19 +65,26 @@ func ExpireStaleOnlineSessions(db *gorm.DB, databaseType string, now time.Time) 
 		return 0, err
 	}
 
-	staleSessionIDs, err := staleOnlineSessionIDs(db, databaseType, now, coarseCutoff)
+	staleSessions, err := staleOnlineSessions(db, databaseType, now, coarseCutoff)
 	if err != nil {
 		return 0, err
 	}
-	if len(staleSessionIDs) == 0 {
+	if len(staleSessions) == 0 {
 		return 0, nil
 	}
 
-	staleQuery := db.Model(&models.Session{}).
-		Where("status = ?", models.SessionStatusOnline).
-		Where("session_id IN ?", staleSessionIDs)
-	result := staleQuery.Update("status", models.SessionStatusOffline)
-	return result.RowsAffected, result.Error
+	var expired int64
+	for _, stale := range staleSessions {
+		result := db.Model(&models.Session{}).
+			Where("session_id = ? AND status = ? AND last_heartbeat_at <= ?",
+				stale.SessionID, models.SessionStatusOnline, stale.LastHeartbeatAt).
+			Update("status", models.SessionStatusOffline)
+		if result.Error != nil {
+			return expired, result.Error
+		}
+		expired += result.RowsAffected
+	}
+	return expired, nil
 }
 
 func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*gorm.DB, error) {
@@ -97,26 +109,27 @@ func liveOnlineSessionQuery(db *gorm.DB, databaseType string, now time.Time) (*g
 	return query.Where(condition, args...), nil
 }
 
-func staleOnlineSessionIDs(db *gorm.DB, databaseType string, now, coarseCutoff time.Time) ([]string, error) {
+func staleOnlineSessions(db *gorm.DB, databaseType string, now, coarseCutoff time.Time) ([]staleSessionSnapshot, error) {
 	baseQuery := db.Model(&models.Session{}).
 		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
 		Where(sessionLivenessNonAdminAppCondition, models.AdminConsoleAppID)
 
-	staleSessionIDs := make([]string, 0, sessionLivenessBatchSize)
+	staleSessions := make([]staleSessionSnapshot, 0, sessionLivenessBatchSize)
 	if err := baseQuery.
 		Where("sessions.last_heartbeat_at <= ?", coarseCutoff).
 		Order("sessions.last_heartbeat_at ASC").
 		Limit(sessionLivenessBatchSize).
-		Pluck("sessions.session_id", &staleSessionIDs).Error; err != nil {
+		Select("sessions.session_id, sessions.last_heartbeat_at").
+		Find(&staleSessions).Error; err != nil {
 		return nil, err
 	}
-	if len(staleSessionIDs) == sessionLivenessBatchSize {
-		return staleSessionIDs, nil
+	if len(staleSessions) == sessionLivenessBatchSize {
+		return staleSessions, nil
 	}
 
 	condition, args := sessionLiveOnlineCondition(databaseType, now)
-	remaining := sessionLivenessBatchSize - len(staleSessionIDs)
-	var boundaryStaleSessionIDs []string
+	remaining := sessionLivenessBatchSize - len(staleSessions)
+	var boundaryStaleSessions []staleSessionSnapshot
 	if err := db.Model(&models.Session{}).
 		Joins("LEFT JOIN apps ON apps.app_id = sessions.app_id").
 		Where(sessionLivenessOnlineStatusCondition, models.SessionStatusOnline).
@@ -125,10 +138,11 @@ func staleOnlineSessionIDs(db *gorm.DB, databaseType string, now, coarseCutoff t
 		Where("NOT ("+condition+")", args...).
 		Order("sessions.last_heartbeat_at ASC").
 		Limit(remaining).
-		Pluck("sessions.session_id", &boundaryStaleSessionIDs).Error; err != nil {
+		Select("sessions.session_id, sessions.last_heartbeat_at").
+		Find(&boundaryStaleSessions).Error; err != nil {
 		return nil, err
 	}
-	return append(staleSessionIDs, boundaryStaleSessionIDs...), nil
+	return append(staleSessions, boundaryStaleSessions...), nil
 }
 
 func sessionLivenessCoarseCutoff(db *gorm.DB, now time.Time) (time.Time, error) {

@@ -31,18 +31,84 @@ const (
 
 const sessionRuntimeSelectColumns = "session_id, created_at, app_id, user_id, session_token, device_id, device_info, ip, last_heartbeat_at, last_settled_at, status"
 
+// sessionCachePayload keeps the token in the private cache representation even
+// though models.Session intentionally omits it from public JSON responses.
+type sessionCachePayload struct {
+	SessionID       string    `json:"session_id"`
+	CreatedAt       time.Time `json:"created_at"`
+	AppID           string    `json:"app_id"`
+	UserID          string    `json:"user_id"`
+	SessionToken    string    `json:"session_token"`
+	DeviceID        string    `json:"device_id"`
+	DeviceInfo      string    `json:"device_info"`
+	IP              string    `json:"ip"`
+	LastHeartbeatAt time.Time `json:"last_heartbeat_at"`
+	LastSettledAt   time.Time `json:"last_settled_at"`
+	Status          string    `json:"status"`
+}
+
+func newSessionCachePayload(session *models.Session) sessionCachePayload {
+	return sessionCachePayload{
+		SessionID:       session.SessionID,
+		CreatedAt:       session.CreatedAt,
+		AppID:           session.AppID,
+		UserID:          session.UserID,
+		SessionToken:    session.SessionToken,
+		DeviceID:        session.DeviceID,
+		DeviceInfo:      session.DeviceInfo,
+		IP:              session.IP,
+		LastHeartbeatAt: session.LastHeartbeatAt,
+		LastSettledAt:   session.LastSettledAt,
+		Status:          session.Status,
+	}
+}
+
+func (payload sessionCachePayload) session() models.Session {
+	return models.Session{
+		SessionID:       payload.SessionID,
+		CreatedAt:       payload.CreatedAt,
+		AppID:           payload.AppID,
+		UserID:          payload.UserID,
+		SessionToken:    payload.SessionToken,
+		DeviceID:        payload.DeviceID,
+		DeviceInfo:      payload.DeviceInfo,
+		IP:              payload.IP,
+		LastHeartbeatAt: payload.LastHeartbeatAt,
+		LastSettledAt:   payload.LastSettledAt,
+		Status:          payload.Status,
+	}
+}
+
 // GetSessionByToken 通过令牌获取会话（带缓存）
 func GetSessionByToken(token string) (*models.Session, error) {
+	if DB == nil {
+		return nil, errors.New("session database is required")
+	}
 	cacheKey := SessionCachePrefix + token
 
 	// 1. 尝试从缓存获取
 	if Cache != nil {
 		cached, err := Cache.Get(cacheKey)
 		if err == nil && cached != "" {
-			var session models.Session
-			if err := json.Unmarshal([]byte(cached), &session); err == nil {
-				return &session, nil
+			var payload sessionCachePayload
+			if err := json.Unmarshal([]byte(cached), &payload); err == nil && payload.SessionToken == token && payload.SessionID != "" {
+				var authoritative struct {
+					SessionID       string
+					SessionToken    string
+					LastHeartbeatAt time.Time
+					Status          string
+				}
+				if err := DB.Model(&models.Session{}).
+					Select("session_id, session_token, last_heartbeat_at, status").
+					Where("session_id = ? AND session_token = ?", payload.SessionID, token).
+					First(&authoritative).Error; err == nil && authoritative.Status == models.SessionStatusOnline {
+					session := payload.session()
+					session.LastHeartbeatAt = authoritative.LastHeartbeatAt
+					session.Status = authoritative.Status
+					return &session, nil
+				}
 			}
+			cacheDeleteBestEffort(cacheKey, "session")
 		}
 	}
 
@@ -56,8 +122,8 @@ func GetSessionByToken(token string) (*models.Session, error) {
 	}
 
 	// 3. 写入缓存
-	if Cache != nil {
-		if data, err := json.Marshal(session); err == nil {
+	if session.Status == models.SessionStatusOnline {
+		if data, err := json.Marshal(newSessionCachePayload(&session)); err == nil {
 			cacheSetBestEffort(cacheKey, string(data), "session", SessionCacheTTL)
 		}
 	}
@@ -73,8 +139,28 @@ func UpdateSessionCache(session *models.Session) error {
 	if Cache == nil {
 		return nil
 	}
+	if session.SessionID == "" || session.SessionToken == "" {
+		return errors.New("session identity is required")
+	}
+	if DB == nil {
+		return errors.New("session database is required")
+	}
+	var authoritative struct {
+		SessionID    string
+		SessionToken string
+		Status       string
+	}
+	if err := DB.Model(&models.Session{}).
+		Select("session_id, session_token, status").
+		Where("session_id = ? AND session_token = ?", session.SessionID, session.SessionToken).
+		First(&authoritative).Error; err != nil {
+		return err
+	}
+	if authoritative.Status != models.SessionStatusOnline {
+		return nil
+	}
 
-	data, err := json.Marshal(session)
+	data, err := json.Marshal(newSessionCachePayload(session))
 	if err != nil {
 		return err
 	}

@@ -87,6 +87,55 @@ func TestGetSessionByTokenLoadsOnlyRuntimeFields(t *testing.T) {
 
 	var cached models.Session
 	require.NoError(t, json.Unmarshal([]byte(cache.values[SessionCachePrefix+session.SessionToken]), &cached))
+	// SessionToken is intentionally omitted from public model JSON, but must be
+	// retained by the private cache payload for cache-hit identity validation.
+	var cachedPayload sessionCachePayload
+	require.NoError(t, json.Unmarshal([]byte(cache.values[SessionCachePrefix+session.SessionToken]), &cachedPayload))
+	require.Equal(t, session.SessionToken, cachedPayload.SessionToken)
 	require.Empty(t, cached.UserAgent)
 	require.True(t, cached.UpdatedAt.IsZero())
+}
+
+func TestGetSessionByTokenRejectsCachedRevokedSession(t *testing.T) {
+	cache := setupSessionCacheTest(t)
+	now := time.Date(2026, 5, 6, 10, 30, 0, 0, time.UTC)
+	session := models.Session{
+		SessionID:       "session-revoked-cache",
+		AppID:           "app-revoked-cache",
+		UserID:          "user-revoked-cache",
+		SessionToken:    "token-revoked-cache",
+		LastHeartbeatAt: now,
+		Status:          models.SessionStatusOffline,
+	}
+	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&session).Error)
+	payload := newSessionCachePayload(&session)
+	payload.Status = models.SessionStatusOnline
+	raw, err := json.Marshal(payload)
+	require.NoError(t, err)
+	cache.values[SessionCachePrefix+session.SessionToken] = string(raw)
+
+	result, err := GetSessionByToken(session.SessionToken)
+	require.NoError(t, err)
+	require.Equal(t, models.SessionStatusOffline, result.Status)
+	require.NotContains(t, cache.values, SessionCachePrefix+session.SessionToken)
+}
+
+func TestUpdateSessionCacheSkipsRevokedSessionAndPreservesToken(t *testing.T) {
+	cache := setupSessionCacheTest(t)
+	session := models.Session{
+		SessionID:    "session-update-cache",
+		AppID:        "app-update-cache",
+		UserID:       "user-update-cache",
+		SessionToken: "token-update-cache",
+		Status:       models.SessionStatusOffline,
+	}
+	require.NoError(t, DB.Session(&gorm.Session{SkipHooks: true}).Create(&session).Error)
+	require.NoError(t, UpdateSessionCache(&session))
+	require.Empty(t, cache.values)
+
+	require.NoError(t, DB.Model(&models.Session{}).Where("session_id = ?", session.SessionID).Update("status", models.SessionStatusOnline).Error)
+	require.NoError(t, UpdateSessionCache(&session))
+	var payload sessionCachePayload
+	require.NoError(t, json.Unmarshal([]byte(cache.values[SessionCachePrefix+session.SessionToken]), &payload))
+	require.Equal(t, session.SessionToken, payload.SessionToken)
 }
