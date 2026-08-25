@@ -31,15 +31,15 @@ JOIN payment_channels AS channel ON channel.user_id = app.user_id
 WHERE target.app_id = app.app_id
   AND target.payment_channel_id IS NULL
   AND channel.code = target.payment_method
-  AND channel.status = 'active'
-  AND channel.deleted_at IS NULL
+  AND channel.created_at <= COALESCE(target.paid_at, target.created_at)
+  AND (channel.deleted_at IS NULL OR channel.deleted_at > COALESCE(target.paid_at, target.created_at))
   AND (
       SELECT COUNT(*)
       FROM payment_channels AS candidate
       WHERE candidate.user_id = app.user_id
         AND candidate.code = target.payment_method
-        AND candidate.status = 'active'
-        AND candidate.deleted_at IS NULL
+        AND candidate.created_at <= COALESCE(target.paid_at, target.created_at)
+        AND (candidate.deleted_at IS NULL OR candidate.deleted_at > COALESCE(target.paid_at, target.created_at))
   ) = 1;
 
 INSERT INTO payment_channel_reconciliation_cases (

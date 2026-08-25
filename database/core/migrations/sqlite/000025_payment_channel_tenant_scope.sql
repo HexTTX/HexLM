@@ -31,15 +31,15 @@ SET payment_channel_id = (
     JOIN payment_channels AS channel ON channel.user_id = app.user_id
     WHERE app.app_id = orders.app_id
       AND channel.code = orders.payment_method
-      AND channel.status = 'active'
-      AND channel.deleted_at IS NULL
+      AND channel.created_at <= COALESCE(orders.paid_at, orders.created_at)
+      AND (channel.deleted_at IS NULL OR channel.deleted_at > COALESCE(orders.paid_at, orders.created_at))
       AND (
           SELECT COUNT(*)
           FROM payment_channels AS candidate
           WHERE candidate.user_id = app.user_id
             AND candidate.code = orders.payment_method
-            AND candidate.status = 'active'
-            AND candidate.deleted_at IS NULL
+            AND candidate.created_at <= COALESCE(orders.paid_at, orders.created_at)
+            AND (candidate.deleted_at IS NULL OR candidate.deleted_at > COALESCE(orders.paid_at, orders.created_at))
       ) = 1
 )
 WHERE payment_channel_id IS NULL;

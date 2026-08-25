@@ -60,41 +60,51 @@ type VersionedMigration struct {
 }
 
 const (
-	migrationLockTimeout                                    = 30 * time.Second
-	migrationLockRetryInterval                              = 100 * time.Millisecond
-	mysqlMigrationLockNamePrefix                            = "hexlm_migrations_"
-	migrationLockKey                                  int64 = 4_798_294_137_386_512_111
-	migrationAlterProducts                                  = "alter table products"
-	migrationAlterOrders                                    = "alter table orders"
-	migrationAlterSupplyOrders                              = "alter table supply_orders"
-	migrationAlterCards                                     = "alter table cards"
-	migrationAddColumnPrefix                                = "add column "
-	migrationAddCardUsageType                               = "add column card_usage_type"
-	migrationAddUnbindQuota                                 = "add column unbind_quota"
-	migrationAddPermanent                                   = "add column is_permanent"
-	migrationAddUnlimitedPoints                             = "add column is_unlimited_points"
-	migrationColumnCardUsageType                            = "card_usage_type"
-	migrationColumnUnbindQuota                              = "unbind_quota"
-	migrationColumnPermanent                                = "is_permanent"
-	migrationColumnUnlimitedPoints                          = "is_unlimited_points"
-	migrationCreateTable                                    = "create table"
-	cloudConfigReconciliationRecoveryMigrationVersion int64 = 42
-	productLegacyRestrictionRecoveryMigrationVersion  int64 = 43
-	shopProductMaximumQuantityMigrationVersion        int64 = 32
+	migrationLockTimeout                                          = 30 * time.Second
+	migrationLockRetryInterval                                    = 100 * time.Millisecond
+	mysqlMigrationLockNamePrefix                                  = "hexlm_migrations_"
+	migrationLockKey                                        int64 = 4_798_294_137_386_512_111
+	migrationAlterProducts                                        = "alter table products"
+	migrationAlterOrders                                          = "alter table orders"
+	migrationAlterSupplyOrders                                    = "alter table supply_orders"
+	migrationAlterCards                                           = "alter table cards"
+	migrationAddColumnPrefix                                      = "add column "
+	migrationAddCardUsageType                                     = "add column card_usage_type"
+	migrationAddUnbindQuota                                       = "add column unbind_quota"
+	migrationAddPermanent                                         = "add column is_permanent"
+	migrationAddUnlimitedPoints                                   = "add column is_unlimited_points"
+	migrationColumnCardUsageType                                  = "card_usage_type"
+	migrationColumnUnbindQuota                                    = "unbind_quota"
+	migrationColumnPermanent                                      = "is_permanent"
+	migrationColumnUnlimitedPoints                                = "is_unlimited_points"
+	migrationCreateTable                                          = "create table"
+	cloudConfigReconciliationRecoveryMigrationVersion       int64 = 42
+	productLegacyRestrictionRecoveryMigrationVersion        int64 = 43
+	paymentChannelHistoricalPinningRecoveryMigrationVersion int64 = 44
+	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
 var historicalMigrationChecksums = map[string]map[int64]map[string]struct{}{
 	"sqlite": {
+		25: {
+			"b6c0ac7f3b440b2d25535d58c61213b1d1bde0c97af6b07bb1df1ca22e22a876": {},
+		},
 		shopProductMaximumQuantityMigrationVersion: {
 			"390b6d3ec61b407cfe3cf2d8e80baa239da5f480593d4a2db016ae46c5132f6e": {},
 		},
 	},
 	"mysql": {
+		25: {
+			"08d8e6e01bccf1c86295a0c274c95c04fcd1e48be659bc1d232419ac3f362e34": {},
+		},
 		shopProductMaximumQuantityMigrationVersion: {
 			"ac970af5d2776f1c9cea23a3d6d7a236344b6362febaf882f5aad9f423772d38": {},
 		},
 	},
 	"postgres": {
+		25: {
+			"bb1562fa0bdeb78d2d5bbd4482593679f966ef28fe58094f863011c796ef52a5": {},
+		},
 		shopProductMaximumQuantityMigrationVersion: {
 			"390b6d3ec61b407cfe3cf2d8e80baa239da5f480593d4a2db016ae46c5132f6e": {},
 		},
@@ -433,8 +443,9 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, normalized string) bool
 
 var migrationStatementSkippers = map[int64]migrationStatementSkipper{
-	productLegacyRestrictionRecoveryMigrationVersion:  skipRecentMigrationStatement,
-	cloudConfigReconciliationRecoveryMigrationVersion: skipRecentMigrationStatement,
+	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipRecentMigrationStatement,
+	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
+	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
 	38: skipRecentMigrationStatement,
 	39: skipRecentMigrationStatement,
@@ -484,8 +495,9 @@ func skipRecentMigrationStatement(db *gorm.DB, migration VersionedMigration, nor
 type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bool
 
 var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
-	productLegacyRestrictionRecoveryMigrationVersion:  skipMigration43Statement,
-	cloudConfigReconciliationRecoveryMigrationVersion: skipMigration42Statement,
+	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipMigration44Statement,
+	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
+	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
 	39: skipMigration39Statement,
 	38: skipMigration38Statement,
@@ -495,6 +507,28 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	33: skipMigration33Statement,
 	32: skipMigration32Statement,
 	31: skipMigration31Statement,
+}
+
+func skipMigration44Statement(db *gorm.DB, normalized string) bool {
+	if !db.Migrator().HasTable(&models.Order{}) ||
+		!db.Migrator().HasTable(&models.PaymentChannel{}) ||
+		!db.Migrator().HasTable(&models.PaymentChannelReconciliationCase{}) {
+		return true
+	}
+	for _, column := range []string{"order_id", "app_id", "order_no", "payment_method", "payment_channel_id", "created_at", "paid_at"} {
+		if !db.Migrator().HasColumn(&models.Order{}, column) {
+			return true
+		}
+	}
+	for _, column := range []string{"id", "user_id", "code", "created_at", "deleted_at"} {
+		if !db.Migrator().HasColumn(&models.PaymentChannel{}, column) {
+			return true
+		}
+	}
+	if strings.Contains(normalized, "join apps") || strings.Contains(normalized, "from apps") {
+		return !db.Migrator().HasTable("apps")
+	}
+	return false
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {

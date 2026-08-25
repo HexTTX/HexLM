@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 43
+const expectedMigrationCount = 44
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -417,8 +417,37 @@ func TestCheckVersionedMigrationStatusAcceptsShopProductHistoricalChecksums(t *t
 	}
 }
 
+func TestCheckVersionedMigrationStatusAcceptsPaymentChannelHistoricalChecksums(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgresql"} {
+		t.Run(driver, func(t *testing.T) {
+			db := setupVersionedMigrationTestDB(t)
+			require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			for _, migration := range migrations {
+				checksum := migration.Checksum
+				if migration.Version == 25 {
+					checksum = historicalPaymentChannelMigrationChecksumForTest(driver)
+				}
+				require.NoError(t, db.Create(&SchemaMigration{
+					Version: migration.Version, Name: migration.Name, Checksum: checksum,
+				}).Error)
+			}
+			require.NoError(t, CheckVersionedMigrationStatus(db, driver))
+		})
+	}
+}
+
 func historicalMigrationChecksumForTest(driver string) string {
 	checksums := historicalMigrationChecksums[normalizeMigrationDriver(driver)][shopProductMaximumQuantityMigrationVersion]
+	for checksum := range checksums {
+		return checksum
+	}
+	return ""
+}
+
+func historicalPaymentChannelMigrationChecksumForTest(driver string) string {
+	checksums := historicalMigrationChecksums[normalizeMigrationDriver(driver)][25]
 	for checksum := range checksums {
 		return checksum
 	}
@@ -2510,6 +2539,151 @@ func TestPaymentChannelScopeMigrationBackfillsOnlyUniqueHistoricalChannels(t *te
 	require.Equal(t, "payment_channel_tenant_scope", migrations[24].Name)
 	require.Contains(t, migrations[24].SQL, "payment_channel_id")
 	require.Contains(t, migrations[24].SQL, "payment_channel_reconciliation_cases")
+}
+
+func TestPaymentChannelScopeMigrationPinsOrdersToHistoricalChannelInterval(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Order{}, &models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		created_at DATETIME NOT NULL
+	)`).Error)
+	require.NoError(t, db.Exec("INSERT INTO apps (app_id, user_id, created_at) VALUES (?, ?, ?)", "app-channel-rotation", "owner-channel-rotation", time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)).Error)
+
+	oldChannelCreatedAt := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
+	oldChannelRetiredAt := oldChannelCreatedAt.Add(48 * time.Hour)
+	newChannelCreatedAt := oldChannelRetiredAt
+	require.NoError(t, db.Create([]models.PaymentChannel{
+		{
+			ID: "channel-rotation-old", UserID: "owner-channel-rotation", Code: "alipay", Name: "Old channel", Type: "online",
+			CreatedAt: oldChannelCreatedAt, DeletedAt: gorm.DeletedAt{Time: oldChannelRetiredAt, Valid: true},
+		},
+		{
+			ID: "channel-rotation-new", UserID: "owner-channel-rotation", Code: "alipay", Name: "New channel", Type: "online",
+			CreatedAt: newChannelCreatedAt,
+		},
+	}).Error)
+
+	oldOrderTime := oldChannelCreatedAt.Add(24 * time.Hour)
+	newOrderTime := newChannelCreatedAt.Add(24 * time.Hour)
+	require.NoError(t, db.Create([]models.Order{
+		{
+			OrderID: "order-channel-rotation-old", OrderNo: "ORDER-CHANNEL-ROTATION-OLD", AppID: "app-channel-rotation",
+			PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime,
+		},
+		{
+			OrderID: "order-channel-rotation-new", OrderNo: "ORDER-CHANNEL-ROTATION-NEW", AppID: "app-channel-rotation",
+			PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: newOrderTime, PaidAt: &newOrderTime,
+		},
+	}).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[24]))
+
+	for orderID, expectedChannelID := range map[string]string{
+		"order-channel-rotation-old": "channel-rotation-old",
+		"order-channel-rotation-new": "channel-rotation-new",
+	} {
+		var paymentChannelID *string
+		require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", orderID).Scan(&paymentChannelID).Error)
+		require.NotNil(t, paymentChannelID)
+		require.Equal(t, expectedChannelID, *paymentChannelID)
+	}
+	var reconciliationCaseCount int64
+	require.NoError(t, db.Model(&models.PaymentChannelReconciliationCase{}).Count(&reconciliationCaseCount).Error)
+	require.Zero(t, reconciliationCaseCount)
+}
+
+func TestPaymentChannelHistoricalPinningRecoveryMigrationRepairsOnlyProvenRotation(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}, &models.Order{}, &models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{}))
+	require.NoError(t, db.Exec(`CREATE TABLE apps (
+		app_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		created_at DATETIME NOT NULL
+	)`).Error)
+	require.NoError(t, db.Exec("INSERT INTO apps (app_id, user_id, created_at) VALUES (?, ?, ?)", "app-channel-recovery", "owner-channel-recovery", time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)).Error)
+
+	base := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
+	oldOrderTime := base.Add(24 * time.Hour)
+	newChannelCreatedAt := base.Add(48 * time.Hour)
+	newOrderTime := newChannelCreatedAt.Add(24 * time.Hour)
+	oldDeletedAt := newChannelCreatedAt
+	require.NoError(t, db.Create([]models.PaymentChannel{
+		{ID: "channel-recovery-old", UserID: "owner-channel-recovery", Code: "alipay", Name: "Old channel", Type: "online", CreatedAt: base, DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
+		{ID: "channel-recovery-new", UserID: "owner-channel-recovery", Code: "alipay", Name: "New channel", Type: "online", CreatedAt: newChannelCreatedAt},
+		{ID: "channel-recovery-ambiguous-a", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous A", Type: "online", CreatedAt: base, DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
+		{ID: "channel-recovery-ambiguous-b", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous B", Type: "online", CreatedAt: base.Add(time.Hour), DeletedAt: gorm.DeletedAt{Time: oldDeletedAt, Valid: true}},
+		{ID: "channel-recovery-ambiguous-new", UserID: "owner-channel-recovery", Code: "card", Name: "Ambiguous new", Type: "online", CreatedAt: newChannelCreatedAt},
+		{ID: "channel-recovery-missing-new", UserID: "owner-channel-recovery", Code: "wechat", Name: "Missing new", Type: "online", CreatedAt: newChannelCreatedAt},
+	}).Error)
+
+	wrongChannelID := "channel-recovery-new"
+	ambiguousChannelID := "channel-recovery-ambiguous-new"
+	missingChannelID := "channel-recovery-missing-new"
+	require.NoError(t, db.Create([]models.Order{
+		{OrderID: "order-channel-recovery-wrong", OrderNo: "ORDER-CHANNEL-RECOVERY-WRONG", AppID: "app-channel-recovery", PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &wrongChannelID},
+		{OrderID: "order-channel-recovery-ambiguous", OrderNo: "ORDER-CHANNEL-RECOVERY-AMBIGUOUS", AppID: "app-channel-recovery", PaymentMethod: "card", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &ambiguousChannelID},
+		{OrderID: "order-channel-recovery-missing", OrderNo: "ORDER-CHANNEL-RECOVERY-MISSING", AppID: "app-channel-recovery", PaymentMethod: "wechat", Status: models.OrderStatusPaid, CreatedAt: oldOrderTime, PaidAt: &oldOrderTime, PaymentChannelID: &missingChannelID},
+		{OrderID: "order-channel-recovery-new", OrderNo: "ORDER-CHANNEL-RECOVERY-NEW", AppID: "app-channel-recovery", PaymentMethod: "alipay", Status: models.OrderStatusPaid, CreatedAt: newOrderTime, PaidAt: &newOrderTime, PaymentChannelID: &wrongChannelID},
+	}).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[43]
+	require.EqualValues(t, paymentChannelHistoricalPinningRecoveryMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	assertPaymentChannelID := func(orderID string, expected *string) {
+		var paymentChannelID *string
+		require.NoError(t, db.Raw("SELECT payment_channel_id FROM orders WHERE order_id = ?", orderID).Scan(&paymentChannelID).Error)
+		if expected == nil {
+			require.Nil(t, paymentChannelID)
+			return
+		}
+		require.NotNil(t, paymentChannelID)
+		require.Equal(t, *expected, *paymentChannelID)
+	}
+	oldChannelID := "channel-recovery-old"
+	assertPaymentChannelID("order-channel-recovery-wrong", &oldChannelID)
+	assertPaymentChannelID("order-channel-recovery-ambiguous", nil)
+	assertPaymentChannelID("order-channel-recovery-missing", nil)
+	assertPaymentChannelID("order-channel-recovery-new", &wrongChannelID)
+
+	var cases []models.PaymentChannelReconciliationCase
+	require.NoError(t, db.Order("order_id ASC").Find(&cases).Error)
+	require.Len(t, cases, 2)
+	require.Equal(t, "order-channel-recovery-ambiguous", cases[0].OrderID)
+	require.Equal(t, "order-channel-recovery-missing", cases[1].OrderID)
+	for _, reconciliationCase := range cases {
+		require.Equal(t, models.PaymentChannelReconciliationStatusPending, reconciliationCase.Status)
+		require.Contains(t, reconciliationCase.Reason, "identity cannot be proved")
+	}
+	assertMigrationVersionRecorded(t, db, migration.Version)
+
+	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	var reconciliationCaseCount int64
+	require.NoError(t, db.Model(&models.PaymentChannelReconciliationCase{}).Count(&reconciliationCaseCount).Error)
+	require.EqualValues(t, 2, reconciliationCaseCount)
+}
+
+func TestPaymentChannelHistoricalPinningRecoveryMigrationResourcesCoverEveryDriver(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgresql"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[43]
+			require.EqualValues(t, paymentChannelHistoricalPinningRecoveryMigrationVersion, migration.Version)
+			require.Equal(t, "payment_channel_historical_pinning_recovery", migration.Name)
+			require.Contains(t, migration.SQL, "COALESCE")
+			require.Contains(t, migration.SQL, "payment_channel_reconciliation_cases")
+			require.Contains(t, migration.SQL, "identity cannot be proved")
+		})
+	}
 }
 
 func TestManualOrderFulfillmentMigrationQuarantinesMissingLedgerFacts(t *testing.T) {
