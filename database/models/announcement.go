@@ -145,6 +145,13 @@ type AnnouncementTask struct {
 	UserID string `gorm:"index;not null;type:varchar(36)" json:"user_id"`
 }
 
+func (t *AnnouncementTask) BeforeCreate(tx *gorm.DB) error {
+	if t.TaskID == "" {
+		t.TaskID = uuid.NewString()
+	}
+	return nil
+}
+
 type AnnouncementReceipt struct {
 	ReceiptID      string     `gorm:"primaryKey;type:varchar(36);column:receipt_id" json:"id"`
 	CreatedAt      time.Time  `json:"created_at"`
