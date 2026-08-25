@@ -83,7 +83,7 @@ type VersionKeyInfo struct {
 	Version       string `json:"version"`
 	VersionCode   int    `json:"version_code"`
 	Status        string `json:"status"`
-	ConfigSignKey string `json:"config_sign_key"` // 用于签名配置，缓存需要序列化
+	ConfigSignKey string `json:"-"` // 签名密钥只保留在进程内存，不写入缓存 JSON
 }
 
 // GenerateConfigSignature 生成配置签名
@@ -184,9 +184,10 @@ func GetVersionKeyInfo(appID, versionKey string) (*VersionKeyInfo, error) {
 		cached, err := Cache.Get(cacheKey)
 		if err == nil && cached != "" {
 			var info VersionKeyInfo
-			if err := json.Unmarshal([]byte(cached), &info); err == nil {
+			if err := json.Unmarshal([]byte(cached), &info); err == nil && info.ConfigSignKey != "" {
 				return &info, nil
 			}
+			_ = Cache.Delete(cacheKey)
 		}
 	}
 
@@ -224,9 +225,10 @@ func GetVersionInfoByVersionID(appID, versionID string) (*VersionKeyInfo, error)
 		cached, err := Cache.Get(cacheKey)
 		if err == nil && cached != "" {
 			var info VersionKeyInfo
-			if err := json.Unmarshal([]byte(cached), &info); err == nil {
+			if err := json.Unmarshal([]byte(cached), &info); err == nil && info.ConfigSignKey != "" {
 				return &info, nil
 			}
+			_ = Cache.Delete(cacheKey)
 		}
 	}
 

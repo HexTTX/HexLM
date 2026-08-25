@@ -175,11 +175,13 @@ func TestVersionKeyAndVersionIDCacheRoundTripAndInvalidate(t *testing.T) {
 	require.Equal(t, "v1.2.3", byKey.Version)
 	require.Equal(t, "version-secret", byKey.ConfigSignKey)
 	require.NotEmpty(t, cache.values[VersionKeyCachePrefix+"app-version-cache:version-secret"])
+	require.NotContains(t, cache.values[VersionKeyCachePrefix+"app-version-cache:version-secret"], "version-secret")
 
 	byID, err := GetVersionInfoByVersionID("app-version-cache", "v1.2.3")
 	require.NoError(t, err)
 	require.Equal(t, 10203, byID.VersionCode)
 	require.NotEmpty(t, cache.values["version_id:app-version-cache:v1.2.3"])
+	require.NotContains(t, cache.values["version_id:app-version-cache:v1.2.3"], "version-secret")
 
 	InvalidateVersionKeyCache("app-version-cache", "version-secret")
 	InvalidateVersionIDCache("app-version-cache", "v1.2.3")

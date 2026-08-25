@@ -18,6 +18,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"hexlm/database/models"
@@ -31,10 +32,15 @@ const (
 type appConfigCacheEntry struct {
 	models.App
 
-	// models.App intentionally hides private keys from public JSON responses.
-	// This cache is internal to ClientAuth, so it must carry the decrypted
-	// private key required by static/dynamic request decryption.
-	X25519PrivateKey string `json:"x25519_private_key,omitempty"`
+	// Secret material is carried only as the same ciphertext used by the
+	// database. Cache readers restore it through the model's decrypting hook.
+	EncryptedSessionKey       string `json:"encrypted_session_key,omitempty"`
+	SecretKeyEncrypted        string `json:"secret_key_encrypted,omitempty"`
+	ObfuscationKeyEncrypted   string `json:"obfuscation_key_encrypted,omitempty"`
+	SignKeyEncrypted          string `json:"sign_key_encrypted,omitempty"`
+	MLKEMPrivateKeyEncrypted  string `json:"mlkem_private_key_encrypted,omitempty"`
+	EdPrivateKeyEncrypted     string `json:"ed_private_key_encrypted,omitempty"`
+	X25519PrivateKeyEncrypted string `json:"x25519_private_key_encrypted,omitempty"`
 }
 
 // GetAppConfig 获取应用配置（带缓存）
@@ -49,8 +55,10 @@ func GetAppConfig(appID string) (*models.App, error) {
 				if appConfigCacheUsable(app) {
 					return app, nil
 				}
-				_ = Cache.Delete(cacheKey)
 			}
+			// Delete malformed, legacy plaintext, and unusable entries so an
+			// unsafe cache value cannot be retried on every request.
+			_ = Cache.Delete(cacheKey)
 		}
 	}
 
@@ -71,18 +79,64 @@ func GetAppConfig(appID string) (*models.App, error) {
 }
 
 func encodeAppConfigCacheEntry(app *models.App) ([]byte, error) {
+	if app == nil {
+		return nil, fmt.Errorf("cannot cache a nil app")
+	}
+	if (app.SecretKey != "" && app.SecretKeyEncrypted == "") ||
+		(app.ObfuscationKey != "" && app.ObfuscationKeyEncrypted == "") ||
+		(app.SignKey != "" && app.SignKeyEncrypted == "") ||
+		(app.MLKEMPrivateKey != "" && app.MLKEMPrivateKeyEncrypted == "") ||
+		(app.EdPrivateKey != "" && app.EdPrivateKeyEncrypted == "") ||
+		(app.X25519PrivateKey != "" && app.X25519PrivateKeyEncrypted == "") {
+		return nil, fmt.Errorf("refusing to cache plaintext app secret material")
+	}
+	public := *app
+	public.SecretKey = ""
+	public.ObfuscationKey = ""
+	public.SignKey = ""
+	public.MLKEMPrivateKey = ""
+	public.EdPrivateKey = ""
+	public.X25519PrivateKey = ""
 	return json.Marshal(appConfigCacheEntry{
-		App:              *app,
-		X25519PrivateKey: app.X25519PrivateKey,
+		App:                       public,
+		EncryptedSessionKey:       app.EncryptedSessionKey,
+		SecretKeyEncrypted:        app.SecretKeyEncrypted,
+		ObfuscationKeyEncrypted:   app.ObfuscationKeyEncrypted,
+		SignKeyEncrypted:          app.SignKeyEncrypted,
+		MLKEMPrivateKeyEncrypted:  app.MLKEMPrivateKeyEncrypted,
+		EdPrivateKeyEncrypted:     app.EdPrivateKeyEncrypted,
+		X25519PrivateKeyEncrypted: app.X25519PrivateKeyEncrypted,
 	})
 }
 
 func decodeCachedAppConfig(cached string) (*models.App, bool) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(cached), &raw); err != nil {
+		return nil, false
+	}
+	for _, key := range []string{"secret_key", "obfuscation_key", "sign_key", "mlkem_private_key", "ed_private_key", "x25519_private_key"} {
+		if _, exists := raw[key]; exists {
+			return nil, false
+		}
+	}
 	var entry appConfigCacheEntry
 	if err := json.Unmarshal([]byte(cached), &entry); err != nil {
 		return nil, false
 	}
-	entry.App.X25519PrivateKey = entry.X25519PrivateKey
+	if entry.App.SecretKey != "" || entry.App.ObfuscationKey != "" || entry.App.SignKey != "" ||
+		entry.App.MLKEMPrivateKey != "" || entry.App.EdPrivateKey != "" || entry.App.X25519PrivateKey != "" {
+		return nil, false
+	}
+	entry.App.EncryptedSessionKey = entry.EncryptedSessionKey
+	entry.App.SecretKeyEncrypted = entry.SecretKeyEncrypted
+	entry.App.ObfuscationKeyEncrypted = entry.ObfuscationKeyEncrypted
+	entry.App.SignKeyEncrypted = entry.SignKeyEncrypted
+	entry.App.MLKEMPrivateKeyEncrypted = entry.MLKEMPrivateKeyEncrypted
+	entry.App.EdPrivateKeyEncrypted = entry.EdPrivateKeyEncrypted
+	entry.App.X25519PrivateKeyEncrypted = entry.X25519PrivateKeyEncrypted
+	if err := entry.App.AfterFind(nil); err != nil {
+		return nil, false
+	}
 	return &entry.App, true
 }
 

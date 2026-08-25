@@ -78,7 +78,7 @@ func setupAppCacheTest(t *testing.T) *testCache {
 	return cache
 }
 
-func TestGetAppConfigCachesX25519PrivateKey(t *testing.T) {
+func TestGetAppConfigDoesNotCachePlaintextSecrets(t *testing.T) {
 	cache := setupAppCacheTest(t)
 
 	app := models.App{
@@ -99,7 +99,11 @@ func TestGetAppConfigCachesX25519PrivateKey(t *testing.T) {
 	second, err := GetAppConfig(app.AppID)
 	require.NoError(t, err)
 	require.Equal(t, "private-key", second.X25519PrivateKey)
-	require.NotEmpty(t, cache.values[AppCachePrefix+app.AppID])
+	require.Empty(t, cache.values[AppCachePrefix+app.AppID])
+
+	encoded, err := encodeAppConfigCacheEntry(&app)
+	require.Error(t, err)
+	require.Nil(t, encoded)
 }
 
 func TestGetAppConfigRefreshesStaticCacheWithoutPrivateKey(t *testing.T) {
@@ -131,4 +135,10 @@ func TestGetAppConfigRefreshesStaticCacheWithoutPrivateKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "private-key", loaded.X25519PrivateKey)
 	require.Contains(t, cache.deleted, AppCachePrefix+app.AppID)
+}
+
+func TestDecodeCachedAppConfigRejectsLegacyPlaintextSecrets(t *testing.T) {
+	loaded, ok := decodeCachedAppConfig(`{"app_id":"legacy","x25519_private_key":"plaintext"}`)
+	require.False(t, ok)
+	require.Nil(t, loaded)
 }

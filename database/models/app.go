@@ -44,11 +44,11 @@ type App struct {
 	EncryptionMode string `gorm:"default:'dynamic';size:20;column:encryption_mode" json:"encryption_mode"`
 
 	// 对称密钥 (高效模式和混淆模式各自独立)
-	SecretKey      string `gorm:"size:64;column:secret_key" json:"secret_key"`
-	ObfuscationKey string `gorm:"size:64;column:obfuscation_key" json:"obfuscation_key"`
+	SecretKey      string `gorm:"size:64;column:secret_key" json:"-"`
+	ObfuscationKey string `gorm:"size:64;column:obfuscation_key" json:"-"`
 
 	// 签名密钥 (用于请求和响应签名验证，与加密密钥分开)
-	SignKey          string `gorm:"size:64;column:sign_key" json:"sign_key"`
+	SignKey          string `gorm:"size:64;column:sign_key" json:"-"`
 	SignKeyEncrypted string `gorm:"column:sign_key_encrypted;type:text" json:"-"`
 
 	// 加密存储的密钥（使用 RSA 加密）
