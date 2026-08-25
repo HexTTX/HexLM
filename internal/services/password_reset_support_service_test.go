@@ -18,6 +18,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,13 @@ func TestPasswordResetSupportServiceVerifySecurityAnswerAndLogsUse(t *testing.T)
 	ok, err := service.VerifySecurityAnswer("user-1", "app-1", map[int]string{1: "answer-1", 2: "answer-2"})
 	require.NoError(t, err)
 	require.True(t, ok)
+	var migrated []models.UserSecurityQuestion
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", "user-1", "app-1").Order("question_id").Find(&migrated).Error)
+	require.Len(t, migrated, 2)
+	for _, question := range migrated {
+		require.True(t, strings.HasPrefix(question.AnswerHash, models.SecurityAnswerHashPrefix))
+		require.Empty(t, question.Salt)
+	}
 
 	ok, err = service.VerifySecurityAnswer("user-1", "app-1", map[int]string{1: "answer-1"})
 	require.NoError(t, err)
@@ -73,6 +81,18 @@ func TestPasswordResetSupportServiceVerifySecurityAnswerAndLogsUse(t *testing.T)
 	require.Equal(t, models.SecurityQuestionActionVerify, log.Action)
 	require.True(t, log.Success)
 	require.Equal(t, "127.0.0.1", log.IP)
+}
+
+func TestPasswordResetSupportServiceRejectsUnknownSecurityAnswerVersion(t *testing.T) {
+	db := setupPasswordResetSupportServiceTestDB(t)
+	service := NewPasswordResetSupportService(db)
+	require.NoError(t, db.Create(&models.UserSecurityQuestion{
+		UserID: "user-version", AppID: "app-version", QuestionID: 1,
+		Question: "Q", AnswerHash: "argon2-v9$hash", Salt: "salt",
+	}).Error)
+	ok, err := service.VerifySecurityAnswer("user-version", "app-version", map[int]string{1: "answer"})
+	require.NoError(t, err)
+	require.False(t, ok)
 }
 
 func TestPasswordResetSupportServiceEmailCodeLogLifecycle(t *testing.T) {

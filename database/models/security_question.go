@@ -19,8 +19,12 @@ package models
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
+	"strings"
+
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"time"
 )
@@ -33,7 +37,7 @@ type UserSecurityQuestion struct {
 
 	QuestionID int    `gorm:"not null;column:question_id" json:"question_id"`
 	Question   string `gorm:"type:text;not null;column:question" json:"question"`
-	AnswerHash string `gorm:"size:64;not null;column:answer_hash" json:"-"`
+	AnswerHash string `gorm:"size:128;not null;column:answer_hash" json:"-"`
 	Salt       string `gorm:"size:32;not null;column:salt" json:"-"`
 
 	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
@@ -101,6 +105,31 @@ func HashAnswer(answer, salt string) string {
 // VerifyAnswer 验证答案
 func VerifyAnswer(answer, salt, hash string) bool {
 	return HashAnswer(answer, salt) == hash
+}
+
+const SecurityAnswerHashPrefix = "bcrypt-v1$"
+
+// HashSecurityAnswer creates a versioned, deliberately slow verifier for
+// low-entropy security answers. bcrypt carries its own random salt and cost.
+func HashSecurityAnswer(answer string) (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(answer), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return SecurityAnswerHashPrefix + string(hash), nil
+}
+
+// VerifySecurityAnswer accepts the current bcrypt format and legacy SHA-256
+// records. A legacy match is returned separately so callers can migrate it.
+func VerifySecurityAnswer(answer, salt, hash string) (valid bool, legacy bool) {
+	if strings.HasPrefix(hash, SecurityAnswerHashPrefix) {
+		return bcrypt.CompareHashAndPassword([]byte(strings.TrimPrefix(hash, SecurityAnswerHashPrefix)), []byte(answer)) == nil, false
+	}
+	if strings.Contains(hash, "$") || salt == "" || len(hash) != sha256.Size*2 {
+		return false, false
+	}
+	computed := HashAnswer(answer, salt)
+	return subtle.ConstantTimeCompare([]byte(computed), []byte(hash)) == 1, true
 }
 
 // =====================================================

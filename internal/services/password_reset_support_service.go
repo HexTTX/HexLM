@@ -70,8 +70,18 @@ func (s *PasswordResetSupportService) VerifySecurityAnswer(userID, appID string,
 		if !exists {
 			return false, nil
 		}
-		if !models.VerifyAnswer(answer, question.Salt, question.AnswerHash) {
+		valid, legacy := models.VerifySecurityAnswer(answer, question.Salt, question.AnswerHash)
+		if !valid {
 			return false, nil
+		}
+		if legacy {
+			if migrated, migrateErr := models.HashSecurityAnswer(answer); migrateErr == nil {
+				// Conditional replacement prevents a concurrent answer update from
+				// being overwritten by this best-effort legacy migration.
+				_ = s.db.Model(&models.UserSecurityQuestion{}).
+					Where("id = ? AND answer_hash = ? AND salt = ?", question.ID, question.AnswerHash, question.Salt).
+					Updates(map[string]interface{}{"answer_hash": migrated, "salt": ""}).Error
+			}
 		}
 	}
 
