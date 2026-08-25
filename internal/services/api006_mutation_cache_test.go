@@ -352,21 +352,30 @@ func TestAPI006AdminProductServiceZeroRowWritesPreserveListCache(t *testing.T) {
 		{
 			name: "missing update",
 			mutate: func() error {
-				_, err := service.UpdateProduct(&models.Product{ProductID: "api006-product-zero-row-missing-update", AppID: appID}, AdminProductUpdateInput{Name: &updatedName})
-				require.Error(t, err)
+				_, err := service.UpdateProduct(&models.Product{
+					ProductID: "api006-product-zero-row-missing-update",
+					AppID:     appID,
+					Type:      models.ProductTypeTime,
+					TimeValue: 43200,
+				}, AdminProductUpdateInput{Name: &updatedName})
+				require.ErrorIs(t, err, ErrProductMutationNotApplied)
 				return nil
 			},
 		},
 		{
 			name: "missing status update",
 			mutate: func() error {
-				return service.UpdateProductStatus(&models.Product{ProductID: "api006-product-zero-row-missing-status", AppID: appID}, models.ProductStatusInactive)
+				err := service.UpdateProductStatus(&models.Product{ProductID: "api006-product-zero-row-missing-status", AppID: appID}, models.ProductStatusInactive)
+				require.ErrorIs(t, err, ErrProductMutationNotApplied)
+				return nil
 			},
 		},
 		{
 			name: "missing delete",
 			mutate: func() error {
-				return service.DeleteProduct(&models.Product{ProductID: "api006-product-zero-row-missing-delete", AppID: appID})
+				err := service.DeleteProduct(&models.Product{ProductID: "api006-product-zero-row-missing-delete", AppID: appID})
+				require.ErrorIs(t, err, ErrProductMutationNotApplied)
+				return nil
 			},
 		},
 	}

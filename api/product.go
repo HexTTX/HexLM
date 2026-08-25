@@ -24,6 +24,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"hexlm/database/models"
 	"hexlm/internal/services"
+
+	"gorm.io/gorm"
 )
 
 // ProductListResponse 商品列表响应
@@ -38,14 +40,15 @@ func GetProducts(c *gin.Context) {
 	status := c.Query("status")
 	productType := c.Query("type")
 	keyword := c.Query("keyword")
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
-
-	if page < 1 {
-		page = 1
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil || page < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "page 必须是正整数"})
+		return
 	}
-	if pageSize < 1 || pageSize > 100 {
-		pageSize = 20
+	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if err != nil || pageSize < 1 || pageSize > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "page_size 必须在 1 到 100 之间"})
+		return
 	}
 
 	// 验证应用归属
@@ -104,7 +107,7 @@ func GetProduct(c *gin.Context) {
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.GetProductByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		respondProductLookupError(c, err)
 		return
 	}
 
@@ -184,7 +187,7 @@ func CreateProduct(c *gin.Context) {
 		MaxQuantityPerOrder: req.MaxQuantityPerOrder,
 	})
 	if err != nil {
-		if isProductCardContractError(err) {
+		if isProductValidationError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -228,7 +231,7 @@ func UpdateProduct(c *gin.Context) {
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.GetProductByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		respondProductLookupError(c, err)
 		return
 	}
 
@@ -273,8 +276,12 @@ func UpdateProduct(c *gin.Context) {
 		MaxQuantityPerOrder: req.MaxQuantityPerOrder,
 	})
 	if err != nil {
-		if isProductCardContractError(err) {
+		if isProductValidationError(err) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, services.ErrProductMutationNotApplied) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
@@ -332,6 +339,18 @@ func isProductCardContractError(err error) bool {
 		errors.Is(err, services.ErrInvalidProductCardContract)
 }
 
+func isProductValidationError(err error) bool {
+	return isProductCardContractError(err) || errors.Is(err, services.ErrInvalidProductStatus)
+}
+
+func respondProductLookupError(c *gin.Context, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "读取商品失败"})
+}
+
 // DeleteProduct 删除商品
 func DeleteProduct(c *gin.Context) {
 	id := c.Param("id")
@@ -339,7 +358,7 @@ func DeleteProduct(c *gin.Context) {
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.GetProductByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		respondProductLookupError(c, err)
 		return
 	}
 
@@ -349,6 +368,10 @@ func DeleteProduct(c *gin.Context) {
 	}
 
 	if err := productService.DeleteProduct(product); err != nil {
+		if errors.Is(err, services.ErrProductMutationNotApplied) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
 		return
 	}
@@ -370,7 +393,7 @@ func UpdateProductStatus(c *gin.Context) {
 	productService := serviceProvider().AdminProduct()
 	product, err := productService.GetProductByID(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "商品不存在"})
+		respondProductLookupError(c, err)
 		return
 	}
 
@@ -399,6 +422,10 @@ func UpdateProductStatus(c *gin.Context) {
 	}
 
 	if err := productService.UpdateProductStatus(product, req.Status); err != nil {
+		if errors.Is(err, services.ErrProductMutationNotApplied) {
+			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
 		return
 	}

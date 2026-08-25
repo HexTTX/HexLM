@@ -37,6 +37,7 @@ var (
 	ErrEntitlementKindsConflict                        = errors.New("永久权益和无限点数权益不能同时设置")
 	ErrInvalidProductCardContract                      = errors.New("商品卡密契约无效")
 	ErrInvalidProductStatus                            = errors.New("商品状态无效")
+	ErrProductMutationNotApplied                       = errors.New("商品写入未应用")
 )
 
 // ProductCardContract describes the complete card snapshot produced by a product.
@@ -344,15 +345,20 @@ func (s *AdminProductService) UpdateProduct(product *models.Product, input Admin
 	normalizeAdminProductUpdateInput(product, &input, requested, contract)
 
 	updates := buildAdminProductUpdates(input)
-	changed := false
 	if len(updates) > 0 {
 		result := s.db.Model(product).Updates(updates)
 		if result.Error != nil {
 			return nil, result.Error
 		}
-		changed = result.RowsAffected > 0
-	}
-	if changed {
+		if result.RowsAffected == 0 {
+			if err := s.db.Where("product_id = ?", product.ProductID).First(product).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, ErrProductMutationNotApplied
+				}
+				return nil, err
+			}
+			return product, nil
+		}
 		s.ClearProductListCache(product.AppID)
 	}
 	if err := s.db.Where("product_id = ?", product.ProductID).First(product).Error; err != nil {
@@ -412,9 +418,10 @@ func (s *AdminProductService) DeleteProduct(product *models.Product) error {
 	if result.Error != nil {
 		return result.Error
 	}
-	if result.RowsAffected > 0 {
-		s.ClearProductListCache(product.AppID)
+	if result.RowsAffected == 0 {
+		return ErrProductMutationNotApplied
 	}
+	s.ClearProductListCache(product.AppID)
 	return nil
 }
 
@@ -426,6 +433,15 @@ func (s *AdminProductService) UpdateProductStatus(product *models.Product, statu
 	result := s.db.Model(product).Update("status", status)
 	if result.Error != nil {
 		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		var current models.Product
+		if err := s.db.Where("product_id = ?", product.ProductID).First(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrProductMutationNotApplied
+			}
+			return err
+		}
 	}
 	product.Status = status
 	if result.RowsAffected > 0 {

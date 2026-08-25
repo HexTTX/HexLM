@@ -17,6 +17,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -179,4 +180,70 @@ func TestProductAPIRejectsCrossOwnerAppAndProductMutations(t *testing.T) {
 	var stored models.Product
 	require.NoError(t, db.Where("product_id = ?", "product-other-owner").First(&stored).Error)
 	require.Equal(t, "Other Product", stored.Name)
+}
+
+func TestGetProductsRejectsInvalidPagination(t *testing.T) {
+	setupProductAPITestEnv(t)
+
+	for _, rawQuery := range []string{"?page=0", "?page=invalid", "?page_size=0", "?page_size=101", "?page_size=invalid"} {
+		t.Run(rawQuery, func(t *testing.T) {
+			resp := invokeJSONHandler(t, GetProducts, http.MethodGet, "/api/v1/market/products"+rawQuery, nil, withProductAPIUser("owner-product"))
+			require.Equal(t, http.StatusBadRequest, resp.Code)
+		})
+	}
+}
+
+func TestGetProductReportsStorageFailureInsteadOfNotFound(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	storageErr := errors.New("forced product lookup failure")
+	const callbackName = "test:product-api-lookup-failure"
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		_ = tx.AddError(storageErr)
+	}))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
+
+	resp := invokeJSONHandler(t, GetProduct, http.MethodGet, "/api/v1/market/products/unavailable", nil, withProductAPIUser("owner-product", gin.Param{Key: "id", Value: "unavailable"}))
+	require.Equal(t, http.StatusInternalServerError, resp.Code)
+	require.Contains(t, resp.Body.String(), "读取商品失败")
+}
+
+func TestProductAPIRejectsInvalidStatusAsClientError(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-product-invalid-status", UserID: "owner-product", Name: "Owned App"}).Error)
+	product := models.Product{ProductID: "product-invalid-status", AppID: "app-product-invalid-status", Name: "Monthly", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(&product).Error)
+
+	createResp := invokeJSONHandler(t, CreateProduct, http.MethodPost, "/api/v1/market/products", map[string]any{
+		"app_id": "app-product-invalid-status", "name": "Invalid", "type": models.ProductTypeTime, "time_value": 43200, "price": 10, "status": "archived",
+	}, withProductAPIUser("owner-product"))
+	require.Equal(t, http.StatusBadRequest, createResp.Code)
+
+	updateResp := invokeJSONHandler(t, UpdateProduct, http.MethodPut, "/api/v1/market/products/"+product.ProductID, map[string]any{"status": "archived"}, withProductAPIUser("owner-product", gin.Param{Key: "id", Value: product.ProductID}))
+	require.Equal(t, http.StatusBadRequest, updateResp.Code)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action IN ?", "product", []string{"create", "update"}).Count(&auditCount).Error)
+	require.Zero(t, auditCount)
+}
+
+func TestUpdateProductDoesNotAuditMutationThatNoLongerApplies(t *testing.T) {
+	db := setupProductAPITestEnv(t)
+	require.NoError(t, db.Create(&models.App{AppID: "app-product-zero-row", UserID: "owner-product", Name: "Owned App"}).Error)
+	product := models.Product{ProductID: "product-zero-row", AppID: "app-product-zero-row", Name: "Monthly", Type: models.ProductTypeTime, TimeValue: 43200, Price: 10, Status: models.ProductStatusActive}
+	require.NoError(t, db.Create(&product).Error)
+
+	const callbackName = "test:product-api-zero-row-update"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement != nil && tx.Statement.Table == "products" {
+			_ = tx.Session(&gorm.Session{NewDB: true}).Where("product_id = ?", product.ProductID).Delete(&models.Product{}).Error
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(callbackName) })
+
+	resp := invokeJSONHandler(t, UpdateProduct, http.MethodPut, "/api/v1/market/products/"+product.ProductID, map[string]any{"name": "Changed"}, withProductAPIUser("owner-product", gin.Param{Key: "id", Value: product.ProductID}))
+	require.Equal(t, http.StatusConflict, resp.Code)
+
+	var auditCount int64
+	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND action = ?", "product", "update").Count(&auditCount).Error)
+	require.Zero(t, auditCount)
 }
