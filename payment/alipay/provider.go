@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"net/url"
@@ -141,10 +142,14 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 		"subject":      req.Subject,
 	}
 
+	bizContentJSON, err := toJSON(bizContent)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode precreate payload", err)
+	}
 	params := map[string]string{
 		"method":      "alipay.trade.precreate",
 		"notify_url":  p.config.NotifyURL,
-		"biz_content": toJSON(bizContent),
+		"biz_content": bizContentJSON,
 	}
 
 	resp, err := p.client.Execute(params, p.privateKey)
@@ -167,6 +172,9 @@ func (p *Provider) createPrecreate(req *payment.CreatePaymentRequest) (*payment.
 
 	qrCode := getString(precreateResp, "qr_code")
 	tradeNo := getString(precreateResp, "out_trade_no")
+	if tradeNo == "" || tradeNo != req.OrderNo || qrCode == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "incomplete precreate response")
+	}
 
 	expireAt := time.Now().Add(15 * time.Minute) // 默认15分钟过期
 
@@ -200,11 +208,15 @@ func (p *Provider) createRedirectPayment(req *payment.CreatePaymentRequest, meth
 		"product_code": productCode,
 	}
 
+	bizContentJSON, err := toJSON(bizContent)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode payment payload", err)
+	}
 	params := map[string]string{
 		"method":      method,
 		"notify_url":  p.config.NotifyURL,
 		"return_url":  p.config.ReturnURL,
-		"biz_content": toJSON(bizContent),
+		"biz_content": bizContentJSON,
 	}
 
 	// 生成支付URL
@@ -232,9 +244,13 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		bizContent["trade_no"] = req.TradeNo
 	}
 
+	bizContentJSON, err := toJSON(bizContent)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode query payload", err)
+	}
 	params := map[string]string{
 		"method":      "alipay.trade.query",
-		"biz_content": toJSON(bizContent),
+		"biz_content": bizContentJSON,
 	}
 
 	resp, err := p.client.Execute(params, p.privateKey)
@@ -251,6 +267,11 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 	if code != "10000" {
 		return nil, payment.NewPaymentError(payment.ErrCodeOrderNotFound, "order not found")
 	}
+	responseOrderNo := getString(queryResp, "out_trade_no")
+	responseTradeNo := getString(queryResp, "trade_no")
+	if responseOrderNo == "" || responseTradeNo == "" || req.OrderNo != "" && responseOrderNo != req.OrderNo || req.TradeNo != "" && responseTradeNo != req.TradeNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "query response does not match requested order")
+	}
 
 	status := parseTradeStatus(getString(queryResp, "trade_status"))
 	amountText := getString(queryResp, "total_amount")
@@ -259,8 +280,8 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "invalid query amount", err)
 	}
 	return &payment.QueryOrderResponse{
-		OrderNo:     getString(queryResp, "out_trade_no"),
-		TradeNo:     getString(queryResp, "trade_no"),
+		OrderNo:     responseOrderNo,
+		TradeNo:     responseTradeNo,
 		Amount:      float64(amountMinor) / 100,
 		Currency:    "CNY",
 		AmountMinor: amountMinor,
@@ -324,9 +345,13 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 		"out_request_no": req.RefundNo,
 	}
 
+	bizContentJSON, err := toJSON(bizContent)
+	if err != nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode refund payload", err)
+	}
 	params := map[string]string{
 		"method":      "alipay.trade.refund",
-		"biz_content": toJSON(bizContent),
+		"biz_content": bizContentJSON,
 	}
 
 	resp, err := p.client.Execute(params, p.privateKey)
@@ -343,6 +368,9 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 	if code != "10000" {
 		msg := getString(refundResp, "msg")
 		return nil, payment.NewPaymentError(payment.ErrCodeRefundFailed, msg)
+	}
+	if responseOrderNo := getString(refundResp, "out_trade_no"); responseOrderNo == "" || responseOrderNo != req.OrderNo {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "refund response does not match requested order")
 	}
 
 	return &payment.RefundResponse{
@@ -361,12 +389,16 @@ func (p *Provider) CloseOrder(orderNo string) error {
 		"out_trade_no": orderNo,
 	}
 
+	bizContentJSON, err := toJSON(bizContent)
+	if err != nil {
+		return payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to encode close payload", err)
+	}
 	params := map[string]string{
 		"method":      "alipay.trade.close",
-		"biz_content": toJSON(bizContent),
+		"biz_content": bizContentJSON,
 	}
 
-	_, err := p.client.Execute(params, p.privateKey)
+	_, err = p.client.Execute(params, p.privateKey)
 	return err
 }
 
@@ -491,33 +523,20 @@ func parseTime(s string) *time.Time {
 	return &t
 }
 
-// toJSON 简单JSON序列化（避免依赖）
-func toJSON(v interface{}) string {
-	switch val := v.(type) {
-	case map[string]interface{}:
-		var parts []string
-		for k, v := range val {
-			parts = append(parts, fmt.Sprintf(`"%s":%s`, k, jsonValue(v)))
-		}
-		return "{" + strings.Join(parts, ",") + "}"
-	default:
-		return fmt.Sprintf(`"%v"`, v)
+// toJSON encodes provider payloads with the standard JSON escaping rules.
+func toJSON(v interface{}) (string, error) {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		return "", err
 	}
-}
-
-func jsonValue(v interface{}) string {
-	switch val := v.(type) {
-	case string:
-		return fmt.Sprintf(`"%s"`, val)
-	case float64, float32, int, int64:
-		return fmt.Sprintf("%v", val)
-	default:
-		return fmt.Sprintf(`"%v"`, val)
-	}
+	return string(payload), nil
 }
 
 // Sign 对参数进行签名
 func (p *Provider) Sign(params map[string]string) string {
+	if p == nil || p.privateKey == nil {
+		return ""
+	}
 	// 排序
 	var keys []string
 	for k := range params {
@@ -536,7 +555,10 @@ func (p *Provider) Sign(params map[string]string) string {
 
 	// RSA-SHA256 签名
 	hashed := sha256.Sum256([]byte(signStr))
-	signature, _ := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
+	signature, err := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
+	if err != nil {
+		return ""
+	}
 
 	return base64.StdEncoding.EncodeToString(signature)
 }

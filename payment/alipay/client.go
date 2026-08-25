@@ -34,6 +34,8 @@ import (
 	"hexlm/payment"
 )
 
+const maxAlipayResponseBytes = 4 << 20
+
 // Client 支付宝客户端
 type Client struct {
 	appID             string
@@ -65,6 +67,9 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 	if err != nil {
 		return nil, err
 	}
+	if c.responsePublicKey == nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "Alipay response public key is not configured")
+	}
 
 	// 构建请求
 	formData := url.Values{}
@@ -78,23 +83,30 @@ func (c *Client) Execute(params map[string]string, privateKey interface{}) (*Res
 		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, fmt.Sprintf("Alipay gateway returned HTTP %d", resp.StatusCode))
+	}
 
 	// 读取响应
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAlipayResponseBytes+1))
 	if err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to read response", err)
 	}
+	if len(body) > maxAlipayResponseBytes {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "Alipay response is too large")
+	}
 
-	if c.responsePublicKey != nil {
-		if err := verifyResponseSignature(body, params["method"], c.responsePublicKey); err != nil {
-			return nil, err
-		}
+	if err := verifyResponseSignature(body, requestParams["method"], c.responsePublicKey); err != nil {
+		return nil, err
 	}
 
 	// 解析已验证的响应
 	var result map[string]interface{}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
+	}
+	if result == nil {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "Alipay response must be a JSON object")
 	}
 
 	return &Response{Data: result}, nil

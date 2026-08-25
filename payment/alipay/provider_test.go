@@ -144,6 +144,81 @@ func TestProviderRejectsUnsignedAlipayCreateResponse(t *testing.T) {
 	requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
 }
 
+func TestProviderCreatePaymentEscapesPayloadAndRequiresCorrelation(t *testing.T) {
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+
+	responseBody := []byte(`{"code":"10000","out_trade_no":"ORDER-1","qr_code":"https://pay.example/qr"}`)
+	response := signedAlipayResponse("alipay_trade_precreate_response", responseBody, signAlipayResponse(t, responseBody, privateKey), "RSA2")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		var payload map[string]interface{}
+		require.NoError(t, json.Unmarshal([]byte(r.PostForm.Get("biz_content")), &payload))
+		require.Equal(t, `Product "quoted"`, payload["subject"])
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	provider.(*Provider).client.gatewayURL = server.URL
+
+	result, err := provider.CreatePayment(&payment.CreatePaymentRequest{
+		OrderNo: "ORDER-1", AmountMinor: 1990, Currency: "CNY", Subject: `Product "quoted"`, PaymentType: payment.PaymentTypeNative,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ORDER-1", result.TradeNo)
+}
+
+func TestProviderRejectsIncompleteAlipayCreateResponse(t *testing.T) {
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+	responseBody := []byte(`{"code":"10000","out_trade_no":"OTHER-ORDER"}`)
+	response := signedAlipayResponse("alipay_trade_precreate_response", responseBody, signAlipayResponse(t, responseBody, privateKey), "RSA2")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	provider.(*Provider).client.gatewayURL = server.URL
+
+	_, err = provider.CreatePayment(&payment.CreatePaymentRequest{
+		OrderNo: "ORDER-1", AmountMinor: 1990, Currency: "CNY", Subject: "Product", PaymentType: payment.PaymentTypeNative,
+	})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+}
+
+func TestProviderRefundEscapesReasonAndRequiresOrderCorrelation(t *testing.T) {
+	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
+	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})
+	require.NoError(t, err)
+
+	responseBody := []byte(`{"code":"10000","out_trade_no":"ORDER-1","trade_no":"TRADE-1"}`)
+	response := signedAlipayResponse("alipay_trade_refund_response", responseBody, signAlipayResponse(t, responseBody, privateKey), "RSA2")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		var payload map[string]interface{}
+		require.NoError(t, json.Unmarshal([]byte(r.PostForm.Get("biz_content")), &payload))
+		require.Equal(t, `Refund for "quoted" product`, payload["refund_reason"])
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	provider.(*Provider).client.gatewayURL = server.URL
+
+	result, err := provider.Refund(&payment.RefundRequest{
+		OrderNo: "ORDER-1", RefundNo: "REFUND-1", AmountMinor: 1990, Currency: "CNY", Reason: `Refund for "quoted" product`,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "TRADE-1", result.RefundTradeNo)
+}
+
+func TestProviderSignRejectsMissingPrivateKey(t *testing.T) {
+	provider := &Provider{}
+	require.NotPanics(t, func() {
+		require.Empty(t, provider.Sign(map[string]string{"a": "one"}))
+	})
+}
+
 func TestVerifyNotificationParsesSignedTradeStatus(t *testing.T) {
 	privatePEM, publicPEM, privateKey, _ := generateAlipayTestKeys(t)
 	provider, err := New(&payment.AlipayConfig{AppID: "alipay-app", PrivateKey: privatePEM, PublicKey: publicPEM})

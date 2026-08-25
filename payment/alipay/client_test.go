@@ -22,7 +22,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -66,20 +65,18 @@ func TestClientBuildPayURLAddsCommonParameters(t *testing.T) {
 func TestFUL012ClientExecutePostsCommonParametersAndVerifiableSignature(t *testing.T) {
 	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
 	var received url.Values
+	responseBody := []byte(`{"code":"10000"}`)
+	responseSignature := signAlipayResponse(t, responseBody, privateKey)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.NoError(t, r.ParseForm())
 		received = r.PostForm
 		w.Header().Set("Content-Type", "application/json")
-		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
-			"alipay_trade_query_response": map[string]any{
-				"code": "10000",
-			},
-		}))
+		_, _ = w.Write([]byte(signedAlipayResponse("alipay_trade_query_response", responseBody, responseSignature, "RSA2")))
 	}))
 	defer server.Close()
 
-	client := NewClient("app-id", server.URL)
+	client := NewClient("app-id", server.URL, publicKey)
 	response, err := client.Execute(map[string]string{
 		"method":      "alipay.trade.query",
 		"biz_content": `{"out_trade_no":"ORDER-1"}`,
@@ -100,17 +97,58 @@ func TestFUL012ClientExecutePostsCommonParametersAndVerifiableSignature(t *testi
 }
 
 func TestClientExecuteRejectsInvalidJSONResponse(t *testing.T) {
-	_, _, privateKey, _ := generateAlipayTestKeys(t)
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{bad-json"))
 	}))
 	defer server.Close()
 
-	client := NewClient("app-id", server.URL)
+	client := NewClient("app-id", server.URL, publicKey)
 	_, err := client.Execute(map[string]string{"method": "alipay.trade.query"}, privateKey)
 
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "failed to parse response")
+	require.Contains(t, err.Error(), "failed to parse response for verification")
+}
+
+func TestClientExecuteRejectsUnauthenticatedAndNonSuccessResponses(t *testing.T) {
+	_, _, privateKey, publicKey := generateAlipayTestKeys(t)
+	for _, testCase := range []struct {
+		name       string
+		statusCode int
+		body       string
+		wantCode   payment.ErrorCode
+	}{
+		{name: "missing signature", statusCode: http.StatusOK, body: `{"alipay_trade_query_response":{"code":"10000"}}`, wantCode: payment.ErrCodeVerifyFailed},
+		{name: "gateway failure", statusCode: http.StatusBadGateway, body: `{"error":"temporarily unavailable"}`, wantCode: payment.ErrCodeRequestFailed},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(testCase.statusCode)
+				_, _ = w.Write([]byte(testCase.body))
+			}))
+			defer server.Close()
+
+			client := NewClient("app-id", server.URL, publicKey)
+			response, err := client.Execute(map[string]string{"method": "alipay.trade.query"}, privateKey)
+			require.Nil(t, response)
+			requirePaymentErrorCode(t, err, testCase.wantCode)
+		})
+	}
+}
+
+func TestClientExecuteRequiresVerificationKeyBeforeDispatch(t *testing.T) {
+	_, _, privateKey, _ := generateAlipayTestKeys(t)
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requestCount++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	response, err := NewClient("app-id", server.URL).Execute(map[string]string{"method": "alipay.trade.query"}, privateKey)
+	require.Nil(t, response)
+	requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
+	require.Zero(t, requestCount)
 }
 
 func TestClientExecuteVerifiesAlipayResponseSignatures(t *testing.T) {
