@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 42
+const expectedMigrationCount = 43
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -292,6 +292,137 @@ func TestShopProductMaximumQuantityMigrationReplacesLegacyLimit(t *testing.T) {
 	var quantity int
 	require.NoError(t, db.Table("products").Select("max_quantity_per_order").Where("product_id = ?", "legacy-product").Scan(&quantity).Error)
 	require.Equal(t, 1, quantity)
+	var reviewCase struct {
+		ProductID          string
+		LegacyLimitPerUser int
+		Status             string
+	}
+	require.NoError(t, db.Table("product_legacy_limit_review_cases").First(&reviewCase, "product_id = ?", "legacy-product").Error)
+	require.Equal(t, "legacy-product", reviewCase.ProductID)
+	require.Equal(t, 9, reviewCase.LegacyLimitPerUser)
+	require.Equal(t, "pending", reviewCase.Status)
+	var auditCount int64
+	require.NoError(t, db.Table("product_legacy_restriction_migration_audits").Where("migration_version = ?", 32).Count(&auditCount).Error)
+	require.EqualValues(t, 1, auditCount)
+}
+
+func TestProductLegacyRestrictionRecoveryMigrationQuarantinesUnrecoverableState(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE products (
+		product_id TEXT PRIMARY KEY,
+		created_at DATETIME NOT NULL,
+		max_quantity_per_order INTEGER NOT NULL DEFAULT 1
+	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE supply_orders (
+		supply_order_id INTEGER PRIMARY KEY,
+		status TEXT NOT NULL,
+		snapshot_status TEXT,
+		snapshot_source TEXT,
+		card_usage_type TEXT,
+		unbind_quota INTEGER,
+		product_type TEXT,
+		time_value INTEGER,
+		points_value INTEGER,
+		is_permanent BOOLEAN,
+		is_unlimited_points BOOLEAN
+	)`).Error)
+
+	appliedAt := time.Date(2026, 8, 24, 9, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&SchemaMigration{
+		Version: shopProductMaximumQuantityMigrationVersion, Name: "shop_product_max_quantity",
+		Checksum: historicalMigrationChecksumForTest("sqlite"), AppliedAt: appliedAt,
+	}).Error)
+	require.NoError(t, db.Exec("INSERT INTO products (product_id, created_at) VALUES (?, ?)", "legacy-product", appliedAt.Add(-time.Minute)).Error)
+	require.NoError(t, db.Exec(`INSERT INTO supply_orders (
+		supply_order_id, status, snapshot_status, snapshot_source, card_usage_type, unbind_quota,
+		product_type, time_value, points_value, is_permanent, is_unlimited_points
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		1, "pending", "ready", "self", nil, 0, nil, 0, 0, false, false).Error)
+	require.NoError(t, db.Exec(`INSERT INTO supply_orders (
+		supply_order_id, status, snapshot_status, snapshot_source, card_usage_type, unbind_quota,
+		product_type, time_value, points_value, is_permanent, is_unlimited_points
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		2, "failed", "ready", "self", "login", 0, "time", 1, 0, false, false).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	migration := migrations[42]
+	require.EqualValues(t, productLegacyRestrictionRecoveryMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var reviewCase struct {
+		ProductID          string
+		LegacyLimitPerUser *int
+		Status             string
+	}
+	require.NoError(t, db.Table("product_legacy_limit_review_cases").First(&reviewCase, "product_id = ?", "legacy-product").Error)
+	require.Equal(t, "legacy-product", reviewCase.ProductID)
+	require.Nil(t, reviewCase.LegacyLimitPerUser)
+	require.Equal(t, "pending", reviewCase.Status)
+
+	var snapshots []struct {
+		ID             int `gorm:"column:supply_order_id"`
+		SnapshotStatus string
+	}
+	require.NoError(t, db.Table("supply_orders").Select("supply_order_id, snapshot_status").Order("supply_order_id ASC").Find(&snapshots).Error)
+	require.Len(t, snapshots, 2)
+	require.Equal(t, "manual_review", snapshots[0].SnapshotStatus)
+	require.Equal(t, "ready", snapshots[1].SnapshotStatus)
+	assertMigrationVersionRecorded(t, db, migration.Version)
+
+	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	var reviewCaseCount int64
+	require.NoError(t, db.Table("product_legacy_limit_review_cases").Count(&reviewCaseCount).Error)
+	require.EqualValues(t, 1, reviewCaseCount)
+}
+
+func TestProductLegacyRestrictionRecoveryMigrationResourcesCoverEveryDriver(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgresql"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[42]
+			require.EqualValues(t, productLegacyRestrictionRecoveryMigrationVersion, migration.Version)
+			require.Equal(t, "product_legacy_restriction_recovery", migration.Name)
+			require.Contains(t, migration.SQL, "product_legacy_limit_review_cases")
+			require.Contains(t, migration.SQL, "product_legacy_restriction_migration_audits")
+			require.Contains(t, migration.SQL, "COALESCE")
+			require.Contains(t, migration.SQL, "manual_review")
+		})
+	}
+}
+
+func TestCheckVersionedMigrationStatusAcceptsShopProductHistoricalChecksums(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgresql"} {
+		t.Run(driver, func(t *testing.T) {
+			db := setupVersionedMigrationTestDB(t)
+			require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			for _, migration := range migrations {
+				checksum := migration.Checksum
+				if migration.Version == shopProductMaximumQuantityMigrationVersion {
+					checksum = historicalMigrationChecksumForTest(driver)
+				}
+				require.NoError(t, db.Create(&SchemaMigration{
+					Version: migration.Version, Name: migration.Name, Checksum: checksum,
+				}).Error)
+			}
+			require.NoError(t, CheckVersionedMigrationStatus(db, driver))
+		})
+	}
+}
+
+func historicalMigrationChecksumForTest(driver string) string {
+	checksums := historicalMigrationChecksums[normalizeMigrationDriver(driver)][shopProductMaximumQuantityMigrationVersion]
+	for checksum := range checksums {
+		return checksum
+	}
+	return ""
 }
 
 func TestPermanentTimeEntitlementMigrationAddsColumnsToLegacyTables(t *testing.T) {

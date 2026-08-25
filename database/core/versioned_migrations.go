@@ -79,7 +79,27 @@ const (
 	migrationColumnUnlimitedPoints                          = "is_unlimited_points"
 	migrationCreateTable                                    = "create table"
 	cloudConfigReconciliationRecoveryMigrationVersion int64 = 42
+	productLegacyRestrictionRecoveryMigrationVersion  int64 = 43
+	shopProductMaximumQuantityMigrationVersion        int64 = 32
 )
+
+var historicalMigrationChecksums = map[string]map[int64]map[string]struct{}{
+	"sqlite": {
+		shopProductMaximumQuantityMigrationVersion: {
+			"390b6d3ec61b407cfe3cf2d8e80baa239da5f480593d4a2db016ae46c5132f6e": {},
+		},
+	},
+	"mysql": {
+		shopProductMaximumQuantityMigrationVersion: {
+			"ac970af5d2776f1c9cea23a3d6d7a236344b6362febaf882f5aad9f423772d38": {},
+		},
+	},
+	"postgres": {
+		shopProductMaximumQuantityMigrationVersion: {
+			"390b6d3ec61b407cfe3cf2d8e80baa239da5f480593d4a2db016ae46c5132f6e": {},
+		},
+	},
+}
 
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
 func LoadVersionedMigrations(driver string) ([]VersionedMigration, error) {
@@ -146,7 +166,7 @@ func applyPendingVersionedMigrations(db *gorm.DB, migrations []VersionedMigratio
 			return err
 		}
 		if applied != nil {
-			if applied.Checksum != migration.Checksum {
+			if !migrationChecksumMatches(driver, migration.Version, applied.Checksum, migration.Checksum) {
 				return fmt.Errorf("migration %d checksum mismatch", migration.Version)
 			}
 			continue
@@ -312,7 +332,7 @@ func CheckVersionedMigrationStatus(db *gorm.DB, driver string) error {
 			pending = append(pending, fmt.Sprintf("%06d_%s", migration.Version, migration.Name))
 			continue
 		}
-		if appliedMigration.Checksum != migration.Checksum {
+		if !migrationChecksumMatches(driver, migration.Version, appliedMigration.Checksum, migration.Checksum) {
 			return fmt.Errorf("migration %d checksum mismatch", migration.Version)
 		}
 	}
@@ -320,6 +340,22 @@ func CheckVersionedMigrationStatus(db *gorm.DB, driver string) error {
 		return fmt.Errorf("pending database migrations: %s", strings.Join(pending, ", "))
 	}
 	return nil
+}
+
+func migrationChecksumMatches(driver string, version int64, appliedChecksum, currentChecksum string) bool {
+	if appliedChecksum == currentChecksum {
+		return true
+	}
+	allowedByVersion, ok := historicalMigrationChecksums[normalizeMigrationDriver(driver)]
+	if !ok {
+		return false
+	}
+	allowedChecksums, ok := allowedByVersion[version]
+	if !ok {
+		return false
+	}
+	_, ok = allowedChecksums[appliedChecksum]
+	return ok
 }
 
 // LogVersionedMigrationStatus writes a startup migration status log without applying migrations.
@@ -397,6 +433,7 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, normalized string) bool
 
 var migrationStatementSkippers = map[int64]migrationStatementSkipper{
+	productLegacyRestrictionRecoveryMigrationVersion:  skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion: skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
 	38: skipRecentMigrationStatement,
@@ -447,6 +484,7 @@ func skipRecentMigrationStatement(db *gorm.DB, migration VersionedMigration, nor
 type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bool
 
 var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
+	productLegacyRestrictionRecoveryMigrationVersion:  skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion: skipMigration42Statement,
 	40: skipMigration40Statement,
 	39: skipMigration39Statement,
@@ -462,6 +500,37 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {
 	return strings.Contains(normalized, "alter table cloud_configs add column client_visible_key") &&
 		db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
+}
+
+func skipMigration43Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "insert into product_legacy_limit_review_cases"):
+		if !db.Migrator().HasTable(&models.Product{}) {
+			return true
+		}
+		if strings.Contains(normalized, "from products as p join schema_migrations") {
+			return !db.Migrator().HasColumn(&models.Product{}, "created_at")
+		}
+		return !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
+	case strings.HasPrefix(normalized, "update supply_orders"):
+		return !hasMigration43SupplyOrderContract(db)
+	}
+	return false
+}
+
+func hasMigration43SupplyOrderContract(db *gorm.DB) bool {
+	if !db.Migrator().HasTable(&models.SupplyOrder{}) {
+		return false
+	}
+	for _, column := range []string{
+		"status", "snapshot_status", "snapshot_source", "card_usage_type", "unbind_quota",
+		"product_type", "time_value", "points_value", "is_permanent", "is_unlimited_points",
+	} {
+		if !db.Migrator().HasColumn(&models.SupplyOrder{}, column) {
+			return false
+		}
+	}
+	return true
 }
 
 func skipMigration40Statement(db *gorm.DB, normalized string) bool {
@@ -549,6 +618,8 @@ func skipMigration33Statement(db *gorm.DB, normalized string) bool {
 
 func skipMigration32Statement(db *gorm.DB, normalized string) bool {
 	switch {
+	case strings.Contains(normalized, "insert into product_legacy_limit_review_cases"):
+		return !db.Migrator().HasTable(&models.Product{}) || !db.Migrator().HasColumn(&models.Product{}, "limit_per_user")
 	case strings.HasPrefix(normalized, "alter table products add column max_quantity_per_order"):
 		return !db.Migrator().HasTable(&models.Product{}) || db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order")
 	case strings.HasPrefix(normalized, "update products set max_quantity_per_order"):
