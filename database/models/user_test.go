@@ -104,6 +104,11 @@ func TestEnsureAccountManagementMetadataPreservesExistingValues(t *testing.T) {
 	require.Equal(t, "10.0.0.1", user.LastFailedLoginIP)
 }
 
+func TestEmailStateAfterEmailChangeRequiresVerification(t *testing.T) {
+	require.Equal(t, AdminAccountEmailStatePending, EmailStateAfterEmailChange("new@example.test"))
+	require.Equal(t, AdminAccountEmailStateMissing, EmailStateAfterEmailChange("  "))
+}
+
 func TestAdminAccountRoleHelpers(t *testing.T) {
 	require.True(t, IsLoginCapableAdminRole(UserRoleAdmin))
 	require.True(t, IsLoginCapableAdminRole(UserRoleSuperAdmin))

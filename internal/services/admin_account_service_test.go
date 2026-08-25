@@ -221,10 +221,19 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 	require.NotEqual(t, "Secret123", stored.PasswordHash)
 	require.Equal(t, models.AdminAccountEmailStateVerified, stored.EmailState)
 
+	newEmail := "operator-new@example.test"
+	updated, err := service.UpdateAccount(created.ID, AdminAccountUpdateInput{Email: &newEmail}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.NoError(t, err)
+	require.Equal(t, models.AdminAccountEmailStatePending, updated.EmailState)
+
+	updated, err = service.UpdateAccount(created.ID, AdminAccountUpdateInput{Email: &newEmail}, AdminAccountOperationContext{UserID: "admin-root"})
+	require.NoError(t, err)
+	require.Equal(t, models.AdminAccountEmailStatePending, updated.EmailState)
+
 	displayName := "Operator Renamed"
 	status := models.AdminAccountStatusLocked
 	note := "updated note"
-	updated, err := service.UpdateAccount(created.ID, AdminAccountUpdateInput{
+	updated, err = service.UpdateAccount(created.ID, AdminAccountUpdateInput{
 		DisplayName: &displayName,
 		Status:      &status,
 		Note:        &note,
@@ -239,7 +248,7 @@ func TestAdminAccountServiceCreateUpdateDeleteWritesOperationLogs(t *testing.T) 
 
 	var logCount int64
 	require.NoError(t, db.Model(&models.OperationLog{}).Where("module = ? AND target_id = ?", "account", created.ID).Count(&logCount).Error)
-	require.Equal(t, int64(3), logCount)
+	require.Equal(t, int64(5), logCount)
 }
 
 func TestAdminAccountServiceRejectsNonSuperAdminWriteOperations(t *testing.T) {

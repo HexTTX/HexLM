@@ -512,6 +512,9 @@ func updateAdminProfile(c *gin.Context, claims *kit.Claims, req UpdateProfileReq
 		user.Username = req.Username
 	}
 	if req.Email != "" {
+		if req.Email != user.Email {
+			user.EmailState = models.EmailStateAfterEmailChange(req.Email)
+		}
 		user.Email = req.Email
 	}
 

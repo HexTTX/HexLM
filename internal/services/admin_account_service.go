@@ -273,8 +273,11 @@ func (s *AdminAccountService) UpdateAccount(id string, input AdminAccountUpdateI
 			user.DisplayName = strings.TrimSpace(*input.DisplayName)
 		}
 		if input.Email != nil {
-			user.Email = strings.TrimSpace(*input.Email)
-			user.EmailState = models.GenerateAdminAccountEmailState(user.Email)
+			updatedEmail := strings.TrimSpace(*input.Email)
+			if updatedEmail != user.Email {
+				user.EmailState = models.EmailStateAfterEmailChange(updatedEmail)
+			}
+			user.Email = updatedEmail
 		}
 		if input.Role != nil {
 			role := normalizeStoredAdminAccountRole(*input.Role)

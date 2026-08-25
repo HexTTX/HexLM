@@ -106,6 +106,16 @@ func GenerateAdminAccountEmailState(email string) string {
 	return AdminAccountEmailStateVerified
 }
 
+// EmailStateAfterEmailChange returns the state allowed for an address that has
+// not completed a verification challenge. Existing verified state must not be
+// inferred from the address value alone.
+func EmailStateAfterEmailChange(email string) string {
+	if strings.TrimSpace(email) == "" {
+		return AdminAccountEmailStateMissing
+	}
+	return AdminAccountEmailStatePending
+}
+
 // EnsureAvatarMetadata fills missing stable avatar metadata without overwriting existing values.
 func (u *User) EnsureAvatarMetadata() {
 	seed := strings.TrimSpace(u.AvatarSeed)
