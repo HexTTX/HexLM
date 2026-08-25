@@ -18,6 +18,10 @@ package wxpay
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -120,6 +124,19 @@ func TestPlatformCertServiceGetChannelCertStatusUsesInjectedDB(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, statuses, 1)
 	require.Equal(t, "CERT-INJECTED", statuses[0].SerialNo)
+}
+
+func TestPlatformCertServiceSignRequestUsesSHA256Identifier(t *testing.T) {
+	privatePEM, publicKey := generateWxpayTestKey(t)
+	service := NewPlatformCertService()
+	signatureText := service.signRequest(&payment.WxpayConfig{PrivateKey: privatePEM}, "GET", "/v3/certificates", "1700000000", "nonce", "")
+	signature, err := base64.StdEncoding.DecodeString(signatureText)
+	require.NoError(t, err)
+	message := "GET\n/v3/certificates\n1700000000\nnonce\n"
+	hashed := sha256.Sum256([]byte(message))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature))
+
+	require.Empty(t, service.signRequest(&payment.WxpayConfig{PrivateKey: "invalid"}, "GET", "/v3/certificates", "1700000000", "nonce", ""))
 }
 
 func TestPlatformCertServiceGetChannelCertStatusReturnsNilForNonWxpay(t *testing.T) {

@@ -326,12 +326,10 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 	nonce := headers["Wechatpay-Nonce"]
 	signature := headers["Wechatpay-Signature"]
 
-	// 首先尝试使用指定 serial 的证书验签
+	// The notification serial is part of the trust binding; never fall back to
+	// a different configured certificate after this lookup fails.
 	if !p.verifySignWithSerial(timestamp, nonce, string(rawBody), signature, serial) {
-		// 如果失败，尝试用所有证书验签（兼容处理）
-		if !p.verifySign(timestamp, nonce, string(rawBody), signature) {
-			return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "signature verification failed")
-		}
+		return nil, payment.NewPaymentError(payment.ErrCodeVerifyFailed, "signature verification failed")
 	}
 
 	// 4. 解密回调数据
@@ -463,11 +461,17 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	nonce := generateNonce()
 	bodyStr := ""
 	if body != nil {
-		b, _ := json.Marshal(body)
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to encode request", err)
+		}
 		bodyStr = string(b)
 	}
 
 	signature := p.signRequest(method, path, timestamp, nonce, bodyStr)
+	if signature == "" {
+		return nil, payment.NewPaymentError(payment.ErrCodeSignFailed, "failed to sign request")
+	}
 	authorization := fmt.Sprintf("WECHATPAY2-SHA256-RSA2048 mchid=\"%s\",nonce_str=\"%s\",timestamp=\"%s\",serial_no=\"%s\",signature=\"%s\"",
 		p.config.MchID, nonce, timestamp, p.config.SerialNo, signature)
 
@@ -477,7 +481,10 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	var err error
 
 	if body != nil {
-		b, _ := json.Marshal(body)
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to encode request", err)
+		}
 		req, err = http.NewRequest(method, url, strings.NewReader(string(b)))
 	} else {
 		req, err = http.NewRequest(method, url, nil)
@@ -554,49 +561,16 @@ func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) 
 
 // signRequest 对请求签名
 func (p *Provider) signRequest(method, path, timestamp, nonce, body string) string {
+	if p == nil || p.privateKey == nil {
+		return ""
+	}
 	message := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n", method, path, timestamp, nonce, body)
 	hashed := sha256.Sum256([]byte(message))
-	signature, _ := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
-	return base64.StdEncoding.EncodeToString(signature)
-}
-
-// verifySign 验证签名
-func (p *Provider) verifySign(timestamp, nonce, body, signature string) bool {
-	message := fmt.Sprintf("%s\n%s\n%s\n", timestamp, nonce, body)
-	hashed := sha256.Sum256([]byte(message))
-
-	sigBytes, err := base64.StdEncoding.DecodeString(signature)
+	signature, err := rsa.SignPKCS1v15(rand.Reader, p.privateKey, crypto.SHA256, hashed[:])
 	if err != nil {
-		return false
+		return ""
 	}
-
-	// 尝试用所有有效的平台证书验签
-	for _, cert := range p.config.PlatformCerts {
-		// 检查证书是否过期
-		if !cert.IsUsableAt(time.Now()) {
-			continue
-		}
-
-		// 解析证书获取公钥
-		_, pubKey, err := ParseCertificate(cert.Certificate)
-		if err != nil {
-			continue
-		}
-
-		// 尝试验签
-		err = rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, hashed[:], sigBytes)
-		if err == nil {
-			return true // 验签成功
-		}
-	}
-
-	// 如果配置了固定的公钥，也尝试用它验签（兼容旧配置）
-	if p.publicKey != nil {
-		err = rsa.VerifyPKCS1v15(p.publicKey, crypto.SHA256, hashed[:], sigBytes)
-		return err == nil
-	}
-
-	return false
+	return base64.StdEncoding.EncodeToString(signature)
 }
 
 // verifySignWithSerial 使用指定序列号的证书验签

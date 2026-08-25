@@ -18,8 +18,10 @@ package wxpay
 
 import (
 	"context"
+	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -70,6 +72,9 @@ func (s *PlatformCertService) DownloadCertificates(config *payment.WxpayConfig) 
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
 	nonce := generateNonce()
 	signature := s.signRequest(config, "GET", "/v3/certificates", timestamp, nonce, "")
+	if signature == "" {
+		return nil, fmt.Errorf("sign certificate request failed")
+	}
 	authorization := fmt.Sprintf("WECHATPAY2-SHA256-RSA2048 mchid=\"%s\",nonce_str=\"%s\",timestamp=\"%s\",serial_no=\"%s\",signature=\"%s\"",
 		config.MchID, nonce, timestamp, config.SerialNo, signature)
 
@@ -150,7 +155,7 @@ func (s *PlatformCertService) signRequest(config *payment.WxpayConfig, method, p
 	}
 
 	hashed := s.hashMessage(message)
-	signature, err := rsa.SignPKCS1v15(nil, privateKey, 0, hashed[:])
+	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, hashed[:])
 	if err != nil {
 		return ""
 	}

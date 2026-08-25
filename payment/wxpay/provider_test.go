@@ -18,11 +18,14 @@ package wxpay
 
 import (
 	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net/http"
@@ -123,6 +126,81 @@ func TestVerifyNotificationRejectsMissingAndExpiredTimestamp(t *testing.T) {
 	requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
 	require.Contains(t, err.Error(), "timestamp expired")
 }
+
+func TestVerifyNotificationBindsSignatureToDeclaredCertificateSerial(t *testing.T) {
+	merchantPEM, _ := generateWxpayTestKey(t)
+	certificateA, platformKeyA := generateWxpayPlatformCertificate(t)
+	certificateB, platformKeyB := generateWxpayPlatformCertificate(t)
+	provider, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012",
+		PrivateKey: merchantPEM,
+		PlatformCerts: []payment.PlatformCert{
+			{SerialNo: "serial-a", Certificate: certificateA, ExpireAt: timePtr(time.Now().Add(time.Hour))},
+			{SerialNo: "serial-b", Certificate: certificateB, ExpireAt: timePtr(time.Now().Add(time.Hour))},
+		},
+	})
+	require.NoError(t, err)
+
+	body := encryptedWechatNotification(t, "12345678901234567890123456789012")
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "notification-nonce"
+
+	_, err = provider.(*Provider).VerifyNotification(body, map[string]string{
+		"Wechatpay-Timestamp": timestamp,
+		"Wechatpay-Nonce":     nonce,
+		"Wechatpay-Serial":    "serial-a",
+		"Wechatpay-Signature": signWechatResponse(t, timestamp, nonce, body, platformKeyB, false),
+	})
+	requirePaymentErrorCode(t, err, payment.ErrCodeVerifyFailed)
+
+	notification, err := provider.(*Provider).VerifyNotification(body, map[string]string{
+		"Wechatpay-Timestamp": timestamp,
+		"Wechatpay-Nonce":     nonce,
+		"Wechatpay-Serial":    "serial-a",
+		"Wechatpay-Signature": signWechatResponse(t, timestamp, nonce, body, platformKeyA, false),
+	})
+	require.NoError(t, err)
+	require.Equal(t, "ORDER-1", notification.OrderNo)
+}
+
+func TestProviderSignRequestUsesSHA256AndRejectsMissingSigner(t *testing.T) {
+	privatePEM, publicKey := generateWxpayTestKey(t)
+	privateKey, err := parsePrivateKey(privatePEM)
+	require.NoError(t, err)
+	provider := &Provider{privateKey: privateKey}
+	signatureText := provider.signRequest("POST", "/v3/test", "1700000000", "nonce", `{"a":1}`)
+	signature, err := base64.StdEncoding.DecodeString(signatureText)
+	require.NoError(t, err)
+	message := "POST\n/v3/test\n1700000000\nnonce\n{\"a\":1}\n"
+	hashed := sha256.Sum256([]byte(message))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature))
+
+	require.Empty(t, (&Provider{}).signRequest("POST", "/v3/test", "1700000000", "nonce", ""))
+}
+
+func encryptedWechatNotification(t *testing.T, apiV3Key string) []byte {
+	t.Helper()
+	block, err := aes.NewCipher([]byte(apiV3Key))
+	require.NoError(t, err)
+	gcm, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	nonce := []byte("012345678901")
+	plaintext := []byte(`{"appid":"wx-app","mchid":"mch-id","out_trade_no":"ORDER-1","transaction_id":"TX-1","trade_state":"SUCCESS","amount":{"total":1990,"currency":"CNY"},"payer":{"openid":"buyer-1"}}`)
+	ciphertext := gcm.Seal(nil, nonce, plaintext, []byte("associated-data"))
+	body, err := json.Marshal(map[string]interface{}{
+		"id": "notification-1", "resource_type": "encrypt-resource",
+		"resource": map[string]string{
+			"algorithm":       "AEAD_AES_256_GCM",
+			"ciphertext":      base64.StdEncoding.EncodeToString(ciphertext),
+			"associated_data": "associated-data",
+			"nonce":           string(nonce),
+		},
+	})
+	require.NoError(t, err)
+	return body
+}
+
+func timePtr(value time.Time) *time.Time { return &value }
 
 func TestSignJSAPIPayloadReturnsTimestampAndBase64Signature(t *testing.T) {
 	privatePEM, _ := generateWxpayTestKey(t)
