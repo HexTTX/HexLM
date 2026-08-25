@@ -97,6 +97,54 @@ func TestCloudManagementServiceCloudConfigListStatsCRUDAndClientReads(t *testing
 	require.Error(t, err)
 }
 
+func TestCloudManagementServiceCloudConfigUpdatesKeepClientVisibilitySynchronized(t *testing.T) {
+	db := setupCloudManagementServiceTestDB(t)
+	service := NewCloudManagementService(db)
+
+	configItem := &models.CloudConfig{
+		ID: "config-visibility-sync", UserID: "owner-1", AppID: "app-1",
+		Key: "initial_key", Value: "initial", Status: models.CloudConfigStatusActive, Version: 1,
+	}
+	require.NoError(t, service.CreateCloudConfig(configItem))
+	require.NotNil(t, configItem.ClientVisibleKey)
+	require.Equal(t, "initial_key", *configItem.ClientVisibleKey)
+
+	updated, err := service.UpdateCloudConfig(configItem, map[string]interface{}{"status": models.CloudConfigStatusInactive})
+	require.NoError(t, err)
+	require.Nil(t, updated.ClientVisibleKey)
+	_, err = service.GetActiveClientCloudConfigByKey("app-1", "initial_key")
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	updated, err = service.UpdateCloudConfig(updated, map[string]interface{}{"status": models.CloudConfigStatusActive})
+	require.NoError(t, err)
+	require.NotNil(t, updated.ClientVisibleKey)
+	require.Equal(t, "initial_key", *updated.ClientVisibleKey)
+
+	updated, err = service.UpdateCloudConfig(updated, map[string]interface{}{"key": "rotated_key"})
+	require.NoError(t, err)
+	require.NotNil(t, updated.ClientVisibleKey)
+	require.Equal(t, "rotated_key", *updated.ClientVisibleKey)
+	_, err = service.GetActiveClientCloudConfigByKey("app-1", "initial_key")
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	visible, err := service.GetActiveClientCloudConfigByKey("app-1", "rotated_key")
+	require.NoError(t, err)
+	require.Equal(t, updated.ID, visible.ID)
+
+	conflicting := &models.CloudConfig{
+		ID: "config-visibility-conflict", UserID: "owner-1", AppID: "app-1",
+		Key: "occupied_key", Value: "occupied", Status: models.CloudConfigStatusActive, Version: 1,
+	}
+	require.NoError(t, service.CreateCloudConfig(conflicting))
+	_, err = service.UpdateCloudConfig(updated, map[string]interface{}{"key": "occupied_key"})
+	require.ErrorIs(t, err, ErrCloudConfigKeyConflict)
+
+	var stored models.CloudConfig
+	require.NoError(t, db.First(&stored, "id = ?", updated.ID).Error)
+	require.Equal(t, "rotated_key", stored.Key)
+	require.NotNil(t, stored.ClientVisibleKey)
+	require.Equal(t, "rotated_key", *stored.ClientVisibleKey)
+}
+
 func TestReviewCLD019ClientCloudConfigReadsReturnEntriesBeyondLegacyLimit(t *testing.T) {
 	db := setupCloudManagementServiceTestDB(t)
 	service := NewCloudManagementService(db)
