@@ -61,6 +61,7 @@ func TestRecordAutoMigratedSchemaVersionEstablishesMigrationBaseline(t *testing.
 
 	require.NoError(t, db.AutoMigrate(
 		&models.Order{},
+		&models.Refund{},
 		&models.WebhookDelivery{},
 		&models.App{},
 		&models.AnnouncementTask{},

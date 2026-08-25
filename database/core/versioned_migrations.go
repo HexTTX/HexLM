@@ -60,24 +60,25 @@ type VersionedMigration struct {
 }
 
 const (
-	migrationLockTimeout                 = 30 * time.Second
-	migrationLockRetryInterval           = 100 * time.Millisecond
-	mysqlMigrationLockNamePrefix         = "hexlm_migrations_"
-	migrationLockKey               int64 = 4_798_294_137_386_512_111
-	migrationAlterProducts               = "alter table products"
-	migrationAlterOrders                 = "alter table orders"
-	migrationAlterSupplyOrders           = "alter table supply_orders"
-	migrationAlterCards                  = "alter table cards"
-	migrationAddColumnPrefix             = "add column "
-	migrationAddCardUsageType            = "add column card_usage_type"
-	migrationAddUnbindQuota              = "add column unbind_quota"
-	migrationAddPermanent                = "add column is_permanent"
-	migrationAddUnlimitedPoints          = "add column is_unlimited_points"
-	migrationColumnCardUsageType         = "card_usage_type"
-	migrationColumnUnbindQuota           = "unbind_quota"
-	migrationColumnPermanent             = "is_permanent"
-	migrationColumnUnlimitedPoints       = "is_unlimited_points"
-	migrationCreateTable                 = "create table"
+	migrationLockTimeout                                    = 30 * time.Second
+	migrationLockRetryInterval                              = 100 * time.Millisecond
+	mysqlMigrationLockNamePrefix                            = "hexlm_migrations_"
+	migrationLockKey                                  int64 = 4_798_294_137_386_512_111
+	migrationAlterProducts                                  = "alter table products"
+	migrationAlterOrders                                    = "alter table orders"
+	migrationAlterSupplyOrders                              = "alter table supply_orders"
+	migrationAlterCards                                     = "alter table cards"
+	migrationAddColumnPrefix                                = "add column "
+	migrationAddCardUsageType                               = "add column card_usage_type"
+	migrationAddUnbindQuota                                 = "add column unbind_quota"
+	migrationAddPermanent                                   = "add column is_permanent"
+	migrationAddUnlimitedPoints                             = "add column is_unlimited_points"
+	migrationColumnCardUsageType                            = "card_usage_type"
+	migrationColumnUnbindQuota                              = "unbind_quota"
+	migrationColumnPermanent                                = "is_permanent"
+	migrationColumnUnlimitedPoints                          = "is_unlimited_points"
+	migrationCreateTable                                    = "create table"
+	cloudConfigReconciliationRecoveryMigrationVersion int64 = 42
 )
 
 // LoadVersionedMigrations loads embedded SQL migrations for the requested driver.
@@ -150,7 +151,8 @@ func applyPendingVersionedMigrations(db *gorm.DB, migrations []VersionedMigratio
 			}
 			continue
 		}
-		if normalizeMigrationDriver(driver) == "sqlite" {
+		if normalizeMigrationDriver(driver) == "sqlite" ||
+			(normalizeMigrationDriver(driver) == "mysql" && migration.Version == cloudConfigReconciliationRecoveryMigrationVersion) {
 			if err := applyVersionedMigrationStatements(db, migration); err != nil {
 				return err
 			}
@@ -363,6 +365,9 @@ func applyVersionedMigrationStatements(db *gorm.DB, migration VersionedMigration
 			}
 		}
 	}
+	if err := runVersionedMigrationPostApply(db, migration); err != nil {
+		return fmt.Errorf("complete migration %d %s: %w", migration.Version, migration.Name, err)
+	}
 	return db.Create(&SchemaMigration{
 		Version:   migration.Version,
 		Name:      migration.Name,
@@ -392,6 +397,7 @@ func skipAlreadyAppliedMigrationStatement(db *gorm.DB, migration VersionedMigrat
 type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, normalized string) bool
 
 var migrationStatementSkippers = map[int64]migrationStatementSkipper{
+	cloudConfigReconciliationRecoveryMigrationVersion: skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
 	38: skipRecentMigrationStatement,
 	39: skipRecentMigrationStatement,
@@ -441,6 +447,7 @@ func skipRecentMigrationStatement(db *gorm.DB, migration VersionedMigration, nor
 type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bool
 
 var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
+	cloudConfigReconciliationRecoveryMigrationVersion: skipMigration42Statement,
 	40: skipMigration40Statement,
 	39: skipMigration39Statement,
 	38: skipMigration38Statement,
@@ -450,6 +457,11 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	33: skipMigration33Statement,
 	32: skipMigration32Statement,
 	31: skipMigration31Statement,
+}
+
+func skipMigration42Statement(db *gorm.DB, normalized string) bool {
+	return strings.Contains(normalized, "alter table cloud_configs add column client_visible_key") &&
+		db.Migrator().HasColumn(&models.CloudConfig{}, "client_visible_key")
 }
 
 func skipMigration40Statement(db *gorm.DB, normalized string) bool {
@@ -646,12 +658,6 @@ func skipMigration30SupplyOrderBackfill(db *gorm.DB, normalized string) bool {
 }
 
 func skipMigration25Statement(db *gorm.DB, normalized string) bool {
-	if !db.Migrator().HasTable(&models.Order{}) ||
-		!db.Migrator().HasColumn(&models.Order{}, "order_no") ||
-		!db.Migrator().HasColumn(&models.Order{}, "app_id") ||
-		!db.Migrator().HasColumn(&models.Order{}, "payment_method") {
-		return true
-	}
 	switch {
 	case strings.Contains(normalized, "add column payment_channel_id"):
 		return !db.Migrator().HasTable(&models.Order{}) || db.Migrator().HasColumn(&models.Order{}, "payment_channel_id")
@@ -808,9 +814,9 @@ func skipMigration18Statement(db *gorm.DB, normalized string) bool {
 func skipMigration16Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "idx_webhook_deliveries_status_created_at"):
-		return !db.Migrator().HasTable(&models.WebhookDelivery{}) || !db.Migrator().HasColumn(&models.WebhookDelivery{}, "created_at") || db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
+		return db.Migrator().HasIndex(&models.WebhookDelivery{}, "idx_webhook_deliveries_status_created_at")
 	case strings.Contains(normalized, "idx_refunds_status_next_retry_at"):
-		return !db.Migrator().HasTable(&models.Refund{}) || db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
+		return db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_status_next_retry_at")
 	}
 	return false
 }

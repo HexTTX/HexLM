@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 41
+const expectedMigrationCount = 42
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -56,7 +56,8 @@ func createLegacyWebhookDeliveriesTable(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	require.NoError(t, db.Exec(`CREATE TABLE webhook_deliveries (
 		delivery_id TEXT PRIMARY KEY,
-		status TEXT NOT NULL DEFAULT 'pending'
+		status TEXT NOT NULL DEFAULT 'pending',
+		created_at DATETIME
 	)`).Error)
 }
 
@@ -67,7 +68,7 @@ func createLegacyVersionedMigrationTables(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.AutoMigrate(
 		&models.CloudStorage{}, &models.CloudConfig{}, &models.CloudConfigKeyReconciliationCase{}, &models.CloudPush{},
 		&models.PaymentChannel{}, &models.PaymentChannelReconciliationCase{},
-		&models.Product{}, &models.Order{}, &models.SupplyOrder{}, &models.Card{}, &models.LicenseUser{},
+		&models.Product{}, &models.Order{}, &models.Refund{}, &models.SupplyOrder{}, &models.Card{}, &models.LicenseUser{},
 	))
 	createLegacyWebhookDeliveriesTable(t, db)
 	require.NoError(t, db.Exec(`CREATE TABLE apps (
@@ -154,6 +155,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "cloud_push_target_contract", records[20].Name)
 	require.EqualValues(t, 41, records[40].Version)
 	require.Equal(t, "scheduler_lease_expiry_integrity", records[40].Name)
+	require.EqualValues(t, 42, records[41].Version)
+	require.Equal(t, "cloud_config_reconciliation_recovery", records[41].Name)
 	require.EqualValues(t, 28, records[27].Version)
 	require.Equal(t, "permanent_time_entitlements", records[27].Name)
 	require.EqualValues(t, 29, records[28].Version)
@@ -221,7 +224,7 @@ func TestSchedulerLeaseExpiryIntegrityMigrationBackfillsLegacyNullableRows(t *te
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
 	require.Len(t, migrations, expectedMigrationCount)
-	migration := migrations[len(migrations)-1]
+	migration := migrations[40]
 	require.EqualValues(t, 41, migration.Version)
 	require.Equal(t, "scheduler_lease_expiry_integrity", migration.Name)
 	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
@@ -242,7 +245,7 @@ func TestSchedulerLeaseExpiryIntegrityMigrationRestoresMissingLegacyTable(t *tes
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	migration := migrations[len(migrations)-1]
+	migration := migrations[40]
 	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
 
 	require.True(t, db.Migrator().HasTable("scheduler_leases"))
@@ -259,7 +262,7 @@ func TestSchedulerLeaseExpiryIntegrityMigrationIsDefinedForAllDrivers(t *testing
 			migrations, err := LoadVersionedMigrations(driver)
 			require.NoError(t, err)
 			require.Len(t, migrations, expectedMigrationCount)
-			migration := migrations[len(migrations)-1]
+			migration := migrations[40]
 			require.EqualValues(t, 41, migration.Version)
 			require.Equal(t, "scheduler_lease_expiry_integrity", migration.Name)
 			require.Contains(t, migration.SQL, "CREATE TABLE IF NOT EXISTS scheduler_leases")
@@ -1397,8 +1400,8 @@ func TestPaidAtTimeMigrationQuarantinesLegacyRowsAndIsIdempotent(t *testing.T) {
 		}).Error)
 	}
 
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[26]))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[26]))
 
 	var storedPaidAt string
 	require.NoError(t, db.Raw("SELECT paid_at FROM orders WHERE order_id = ?", "order-paid-time-legacy").Scan(&storedPaidAt).Error)
@@ -1439,7 +1442,7 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 		}).Error)
 	}
 
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[19]))
 
 	type cloudConfigState struct {
 		ID               string
@@ -1490,7 +1493,7 @@ func TestCloudConfigKeyIntegrityMigrationQuarantinesLegacyDuplicates(t *testing.
 		"second-inactive-history", "app-1", "welcome_text", models.CloudConfigStatusInactive,
 	).Error)
 
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[19]))
 	var caseCount int64
 	require.NoError(t, db.Table("cloud_config_key_reconciliation_cases").Count(&caseCount).Error)
 	require.EqualValues(t, 1, caseCount)
@@ -1512,6 +1515,222 @@ func TestCloudConfigKeyIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
 	}
 }
 
+func TestQueueClaimIndexesDoNotRecordVersionWhenRequiredTablesAreMissing(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[15]
+	require.EqualValues(t, 16, migration.Version)
+
+	require.Error(t, applySQLiteVersionedMigrationForTest(db, migration))
+	assertMigrationVersionMissing(t, db, migration.Version)
+
+	require.NoError(t, db.Exec(`CREATE TABLE webhook_deliveries (
+		delivery_id TEXT PRIMARY KEY,
+		status TEXT NOT NULL,
+		created_at DATETIME NOT NULL
+	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE refunds (
+		refund_id TEXT PRIMARY KEY,
+		status TEXT NOT NULL,
+		next_retry_at DATETIME
+	)`).Error)
+
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.True(t, db.Migrator().HasIndex("webhook_deliveries", "idx_webhook_deliveries_status_created_at"))
+	require.True(t, db.Migrator().HasIndex("refunds", "idx_refunds_status_next_retry_at"))
+	assertMigrationVersionRecorded(t, db, migration.Version)
+}
+
+func TestPaymentChannelMigrationDoesNotRecordVersionWhenRequiredOrderFieldsAreMissing(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE orders (
+		order_id TEXT PRIMARY KEY,
+		app_id TEXT NOT NULL,
+		payment_method TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		status TEXT NOT NULL
+	)`).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[24]
+	require.EqualValues(t, 25, migration.Version)
+
+	require.Error(t, applySQLiteVersionedMigrationForTest(db, migration))
+	assertMigrationVersionMissing(t, db, migration.Version)
+
+	require.NoError(t, db.Exec("ALTER TABLE orders ADD COLUMN order_no TEXT NOT NULL DEFAULT ''").Error)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	require.True(t, db.Migrator().HasColumn("orders", "payment_channel_id"))
+	require.True(t, db.Migrator().HasTable("payment_channel_reconciliation_cases"))
+	assertMigrationVersionRecorded(t, db, migration.Version)
+}
+
+func TestCloudConfigReconciliationRecoveryMigrationCompletesLongDuplicateGroupsAndRetries(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	createLegacyRecoverableCloudConfigsTable(t, db)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.NoError(t, recordPriorMigrationsForTest(db, migrations, 41))
+	migration := migrations[41]
+	require.EqualValues(t, 42, migration.Version)
+
+	now := time.Now().UTC()
+	configIDs := make([]string, 0, 40)
+	for range 40 {
+		configID := uuid.NewString()
+		configIDs = append(configIDs, configID)
+		require.NoError(t, db.Exec(
+			"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
+			configID, "recovery-app", "duplicate-key", models.CloudConfigStatusActive, now,
+		).Error)
+	}
+	require.Greater(t, len(configIDs), cloudConfigMigrationPageSize)
+	require.NoError(t, db.Exec(
+		"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
+		"visible-config", "recovery-app", "visible-key", models.CloudConfigStatusActive, now,
+	).Error)
+	require.NoError(t, db.Exec(
+		"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, NULL, ?, NULL, ?)",
+		"legacy-null-key", "recovery-app", models.CloudConfigStatusActive, now,
+	).Error)
+
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var reconciliationCase models.CloudConfigKeyReconciliationCase
+	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "recovery-app", "duplicate-key").First(&reconciliationCase).Error)
+	require.Equal(t, models.CloudConfigKeyReconciliationStatusPending, reconciliationCase.Status)
+	require.Greater(t, len(reconciliationCase.ConfigIDs), 1024)
+	require.ElementsMatch(t, configIDs, strings.Split(reconciliationCase.ConfigIDs, ","))
+
+	var inactiveCount int64
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "recovery-app", models.CloudConfigStatusInactive).Count(&inactiveCount).Error)
+	require.EqualValues(t, len(configIDs)+1, inactiveCount)
+	var visibleKey sql.NullString
+	require.NoError(t, db.Raw("SELECT client_visible_key FROM cloud_configs WHERE id = ?", "visible-config").Scan(&visibleKey).Error)
+	require.True(t, visibleKey.Valid)
+	require.Equal(t, "visible-key", visibleKey.String)
+	require.True(t, db.Migrator().HasIndex("cloud_configs", cloudConfigVisibleKeyIndex))
+	assertMigrationVersionRecorded(t, db, migration.Version)
+
+	require.NoError(t, db.Where("version = ?", migration.Version).Delete(&SchemaMigration{}).Error)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	assertMigrationVersionRecorded(t, db, migration.Version)
+	var retriedCase models.CloudConfigKeyReconciliationCase
+	require.NoError(t, db.Where("app_id = ? AND config_key = ?", "recovery-app", "duplicate-key").First(&retriedCase).Error)
+	require.Equal(t, reconciliationCase.ConfigIDs, retriedCase.ConfigIDs)
+}
+
+func TestCloudConfigReconciliationRecoveryMigrationCanRetryAfterCaseWriteFailure(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	createLegacyRecoverableCloudConfigsTable(t, db)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec("ALTER TABLE cloud_configs ADD COLUMN client_visible_key VARCHAR(100) NULL").Error)
+	require.NoError(t, db.Exec(`CREATE TABLE cloud_config_key_reconciliation_cases (
+		app_id VARCHAR(36) NOT NULL,
+		config_key VARCHAR(100) NOT NULL,
+		config_ids TEXT NOT NULL,
+		status VARCHAR(20) NOT NULL,
+		resolved_config_id VARCHAR(36) NULL,
+		resolved_by_user_id VARCHAR(36) NULL,
+		resolved_at DATETIME NULL,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL,
+		PRIMARY KEY (app_id, config_key)
+	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TRIGGER reject_reconciliation_case
+		BEFORE INSERT ON cloud_config_key_reconciliation_cases
+		BEGIN
+			SELECT RAISE(ABORT, 'injected reconciliation case failure');
+		END`).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.NoError(t, recordPriorMigrationsForTest(db, migrations, 41))
+	migration := migrations[41]
+	now := time.Now().UTC()
+	for _, configID := range []string{"case-failure-a", "case-failure-b"} {
+		require.NoError(t, db.Exec(
+			"INSERT INTO cloud_configs (id, app_id, key, status, deleted_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?)",
+			configID, "failure-app", "failure-key", models.CloudConfigStatusActive, now,
+		).Error)
+	}
+
+	err = applySQLiteVersionedMigrationForTest(db, migration)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "injected reconciliation case failure")
+	assertMigrationVersionMissing(t, db, migration.Version)
+	var activeCount int64
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", models.CloudConfigStatusActive).Count(&activeCount).Error)
+	require.EqualValues(t, 2, activeCount)
+
+	require.NoError(t, db.Exec("DROP TRIGGER reject_reconciliation_case").Error)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	assertMigrationVersionRecorded(t, db, migration.Version)
+	var inactiveCount int64
+	require.NoError(t, db.Table("cloud_configs").Where("app_id = ? AND status = ?", "failure-app", models.CloudConfigStatusInactive).Count(&inactiveCount).Error)
+	require.EqualValues(t, 2, inactiveCount)
+}
+
+func TestCloudConfigReconciliationRecoveryMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[41]
+			require.EqualValues(t, 42, migration.Version)
+			require.Equal(t, "cloud_config_reconciliation_recovery", migration.Name)
+			require.Contains(t, migration.SQL, "client_visible_key")
+			require.Contains(t, migration.SQL, "cloud_config_key_reconciliation_cases")
+			require.NotContains(t, migration.SQL, "GROUP_CONCAT")
+			if driver == "mysql" {
+				require.Contains(t, migration.SQL, "utf8mb4_bin")
+			}
+		})
+	}
+}
+
+func applySQLiteVersionedMigrationForTest(db *gorm.DB, migration VersionedMigration) error {
+	return withSQLiteVersionedMigrationLock(db, func(lockedDB *gorm.DB) error {
+		return applyPendingVersionedMigrations(lockedDB, []VersionedMigration{migration}, "sqlite")
+	})
+}
+
+func recordPriorMigrationsForTest(db *gorm.DB, migrations []VersionedMigration, throughVersion int64) error {
+	for _, migration := range migrations {
+		if migration.Version > throughVersion {
+			break
+		}
+		if err := db.Create(&SchemaMigration{
+			Version: migration.Version, Name: migration.Name, Checksum: migration.Checksum,
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func assertMigrationVersionMissing(t *testing.T, db *gorm.DB, version int64) {
+	t.Helper()
+	var count int64
+	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", version).Count(&count).Error)
+	require.Zero(t, count)
+}
+
+func assertMigrationVersionRecorded(t *testing.T, db *gorm.DB, version int64) {
+	t.Helper()
+	var count int64
+	require.NoError(t, db.Model(&SchemaMigration{}).Where("version = ?", version).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
 func TestMySQLCloudConfigKeyIntegrityMigrationPreservesKeyCase(t *testing.T) {
 	migrations, err := LoadVersionedMigrations("mysql")
 	require.NoError(t, err)
@@ -1528,6 +1747,18 @@ func createLegacyCloudConfigsTable(t *testing.T, db *gorm.DB) {
 		id TEXT PRIMARY KEY,
 		app_id TEXT NOT NULL,
 		key TEXT NOT NULL,
+		status TEXT NOT NULL,
+		deleted_at DATETIME,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+}
+
+func createLegacyRecoverableCloudConfigsTable(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Exec(`CREATE TABLE cloud_configs (
+		id TEXT PRIMARY KEY,
+		app_id TEXT NOT NULL,
+		key TEXT,
 		status TEXT NOT NULL,
 		deleted_at DATETIME,
 		updated_at DATETIME NOT NULL
@@ -1945,7 +2176,7 @@ func TestCloudFunctionTriggerMigrationQuarantinesLegacyConfigurations(t *testing
 		}).Error)
 	}
 
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[21]))
 
 	var rows []struct {
 		ID            string
@@ -1997,7 +2228,7 @@ func TestCloudFunctionTriggerMigrationQuarantinesLegacyConfigurations(t *testing
 	require.Equal(t, "manual", byID["fn-manual-config"].TriggerType)
 
 	require.NoError(t, db.Where("version = ?", 22).Delete(&SchemaMigration{}).Error)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[21]))
 	var caseCount int64
 	require.NoError(t, db.Model(&models.CloudFunctionTriggerReconciliationCase{}).Count(&caseCount).Error)
 	require.EqualValues(t, 3, caseCount)
@@ -2071,8 +2302,7 @@ func TestRefundReconciliationMigrationQuarantinesHistoricalStates(t *testing.T) 
 
 func TestRefundReconciliationMigrationAddsKeyToLegacyRefunds(t *testing.T) {
 	db := setupVersionedMigrationTestDB(t)
-	require.NoError(t, db.AutoMigrate(&models.Order{}))
-	createLegacyVersionedMigrationTables(t, db)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
 	require.NoError(t, db.Exec(`CREATE TABLE refunds (
 		refund_id TEXT PRIMARY KEY,
 		order_id TEXT NOT NULL,
@@ -2087,7 +2317,8 @@ func TestRefundReconciliationMigrationAddsKeyToLegacyRefunds(t *testing.T) {
 
 	migrations, err := LoadVersionedMigrations("sqlite")
 	require.NoError(t, err)
-	require.NoError(t, ApplyVersionedMigrations(db, "sqlite"))
+	require.NoError(t, recordPriorMigrationsForTest(db, migrations, 23))
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migrations[23]))
 	require.True(t, db.Migrator().HasColumn(&models.Refund{}, "refund_order_key"))
 	require.True(t, db.Migrator().HasIndex(&models.Refund{}, "idx_refunds_active_order"))
 
