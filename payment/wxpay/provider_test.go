@@ -32,6 +32,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,7 +142,7 @@ func TestVerifyNotificationBindsSignatureToDeclaredCertificateSerial(t *testing.
 	})
 	require.NoError(t, err)
 
-	body := encryptedWechatNotification(t, "12345678901234567890123456789012")
+	body := encryptedWechatNotification(t, "12345678901234567890123456789012", nil)
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	nonce := "notification-nonce"
 
@@ -163,6 +164,97 @@ func TestVerifyNotificationBindsSignatureToDeclaredCertificateSerial(t *testing.
 	require.Equal(t, "ORDER-1", notification.OrderNo)
 }
 
+func TestVerifyNotificationRejectsUnboundPaymentFacts(t *testing.T) {
+	provider, platformKey := newWxpayNotificationTestProvider(t)
+	const apiV3Key = "12345678901234567890123456789012"
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+
+	for _, testCase := range []struct {
+		name   string
+		mutate func(map[string]interface{})
+	}{
+		{
+			name: "different application",
+			mutate: func(facts map[string]interface{}) {
+				facts["appid"] = "wx-other-app"
+			},
+		},
+		{
+			name: "different merchant",
+			mutate: func(facts map[string]interface{}) {
+				facts["mchid"] = "other-merchant"
+			},
+		},
+		{
+			name: "missing merchant order",
+			mutate: func(facts map[string]interface{}) {
+				facts["out_trade_no"] = " "
+			},
+		},
+		{
+			name: "missing provider transaction",
+			mutate: func(facts map[string]interface{}) {
+				facts["transaction_id"] = ""
+			},
+		},
+		{
+			name: "unsupported currency",
+			mutate: func(facts map[string]interface{}) {
+				facts["amount"].(map[string]interface{})["currency"] = "USD"
+			},
+		},
+		{
+			name: "non-positive amount",
+			mutate: func(facts map[string]interface{}) {
+				facts["amount"].(map[string]interface{})["total"] = 0
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			facts := wechatNotificationPaymentFacts()
+			testCase.mutate(facts)
+			body := encryptedWechatNotification(t, apiV3Key, facts)
+			nonce := "notification-nonce-" + strings.ReplaceAll(testCase.name, " ", "-")
+
+			_, err := provider.VerifyNotification(body, map[string]string{
+				"Wechatpay-Timestamp": timestamp,
+				"Wechatpay-Nonce":     nonce,
+				"Wechatpay-Serial":    "notification-serial",
+				"Wechatpay-Signature": signWechatResponse(t, timestamp, nonce, body, platformKey, false),
+			})
+			requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+		})
+	}
+}
+
+func TestRefundRequiresAuthoritativeOriginalTotal(t *testing.T) {
+	provider, server, capturedRequests := newWxpayRefundRequestTestProvider(t)
+	defer server.Close()
+
+	_, err := provider.Refund(&payment.RefundRequest{OrderNo: "ORDER-MISSING-TOTAL", RefundNo: "REFUND-MISSING-TOTAL", AmountMinor: 600, Currency: "CNY"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+
+	_, err = provider.Refund(&payment.RefundRequest{OrderNo: "ORDER-OVER-REFUND", RefundNo: "REFUND-OVER-REFUND", AmountMinor: 1001, TotalAmountMinor: 1000, Currency: "CNY"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+
+	partial, err := provider.Refund(&payment.RefundRequest{OrderNo: "ORDER-PARTIAL", RefundNo: "REFUND-PARTIAL", AmountMinor: 600, TotalAmountMinor: 1000, Currency: "CNY"})
+	require.NoError(t, err)
+	require.Equal(t, int64(600), partial.AmountMinor)
+
+	full, err := provider.Refund(&payment.RefundRequest{OrderNo: "ORDER-FULL", RefundNo: "REFUND-FULL", AmountMinor: 1000, TotalAmountMinor: 1000, Currency: "CNY"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1000), full.AmountMinor)
+
+	requests := capturedRequests()
+	require.Len(t, requests, 2)
+	for index, want := range []struct{ refund, total float64 }{{600, 1000}, {1000, 1000}} {
+		amount := requests[index]["amount"].(map[string]interface{})
+		require.Equal(t, want.refund, amount["refund"])
+		require.Equal(t, want.total, amount["total"])
+		require.Equal(t, "CNY", amount["currency"])
+	}
+}
+
 func TestProviderSignRequestUsesSHA256AndRejectsMissingSigner(t *testing.T) {
 	privatePEM, publicKey := generateWxpayTestKey(t)
 	privateKey, err := parsePrivateKey(privatePEM)
@@ -178,14 +270,38 @@ func TestProviderSignRequestUsesSHA256AndRejectsMissingSigner(t *testing.T) {
 	require.Empty(t, (&Provider{}).signRequest("POST", "/v3/test", "1700000000", "nonce", ""))
 }
 
-func encryptedWechatNotification(t *testing.T, apiV3Key string) []byte {
+func newWxpayNotificationTestProvider(t *testing.T) (*Provider, *rsa.PrivateKey) {
+	t.Helper()
+	merchantPEM, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	provider, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012", PrivateKey: merchantPEM,
+		PlatformCerts: []payment.PlatformCert{{SerialNo: "notification-serial", Certificate: platformCert, ExpireAt: timePtr(time.Now().Add(time.Hour))}},
+	})
+	require.NoError(t, err)
+	return provider.(*Provider), platformKey
+}
+
+func wechatNotificationPaymentFacts() map[string]interface{} {
+	return map[string]interface{}{
+		"appid": "wx-app", "mchid": "mch-id", "out_trade_no": "ORDER-1", "transaction_id": "TX-1", "trade_state": "SUCCESS",
+		"amount": map[string]interface{}{"total": 1990, "currency": "CNY"},
+		"payer":  map[string]interface{}{"openid": "buyer-1"},
+	}
+}
+
+func encryptedWechatNotification(t *testing.T, apiV3Key string, paymentFacts map[string]interface{}) []byte {
 	t.Helper()
 	block, err := aes.NewCipher([]byte(apiV3Key))
 	require.NoError(t, err)
 	gcm, err := cipher.NewGCM(block)
 	require.NoError(t, err)
 	nonce := []byte("012345678901")
-	plaintext := []byte(`{"appid":"wx-app","mchid":"mch-id","out_trade_no":"ORDER-1","transaction_id":"TX-1","trade_state":"SUCCESS","amount":{"total":1990,"currency":"CNY"},"payer":{"openid":"buyer-1"}}`)
+	if paymentFacts == nil {
+		paymentFacts = wechatNotificationPaymentFacts()
+	}
+	plaintext, err := json.Marshal(paymentFacts)
+	require.NoError(t, err)
 	ciphertext := gcm.Seal(nil, nonce, plaintext, []byte("associated-data"))
 	body, err := json.Marshal(map[string]interface{}{
 		"id": "notification-1", "resource_type": "encrypt-resource",
@@ -198,6 +314,45 @@ func encryptedWechatNotification(t *testing.T, apiV3Key string) []byte {
 	})
 	require.NoError(t, err)
 	return body
+}
+
+func newWxpayRefundRequestTestProvider(t *testing.T) (*Provider, *httptest.Server, func() []map[string]interface{}) {
+	t.Helper()
+	merchantPEM, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	var (
+		mu       sync.Mutex
+		requests []map[string]interface{}
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var payload map[string]interface{}
+		require.NoError(t, json.NewDecoder(request.Body).Decode(&payload))
+		mu.Lock()
+		requests = append(requests, payload)
+		mu.Unlock()
+
+		body := []byte(`{"refund_id":"WX-REFUND-1","status":"SUCCESS"}`)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Wechatpay-Timestamp", "1760000000")
+		w.Header().Set("Wechatpay-Nonce", "refund-response-nonce")
+		w.Header().Set("Wechatpay-Serial", "refund-response-serial")
+		w.Header().Set("Wechatpay-Signature", signWechatResponse(t, "1760000000", "refund-response-nonce", body, platformKey, false))
+		_, _ = w.Write(body)
+	}))
+
+	expiresAt := time.Now().Add(time.Hour)
+	provider, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012", PrivateKey: merchantPEM, SerialNo: "merchant-serial",
+		PlatformCerts: []payment.PlatformCert{{SerialNo: "refund-response-serial", Certificate: platformCert, ExpireAt: &expiresAt}},
+	})
+	require.NoError(t, err)
+	wxProvider := provider.(*Provider)
+	wxProvider.gatewayURL = server.URL
+	return wxProvider, server, func() []map[string]interface{} {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]map[string]interface{}(nil), requests...)
+	}
 }
 
 func timePtr(value time.Time) *time.Time { return &value }

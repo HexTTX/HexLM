@@ -386,10 +386,14 @@ func (p *Provider) VerifyNotification(rawBody []byte, headers map[string]string)
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse payment result", err)
 	}
 
-	status := parseTradeStatus(paymentResult.TradeState)
-	if paymentResult.TransactionID == "" || paymentResult.Amount.Currency == "" || paymentResult.Amount.Total < 0 {
+	if paymentResult.AppID != p.config.AppID || paymentResult.MchID != p.config.MchID {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat notification merchant identity does not match configuration")
+	}
+	if strings.TrimSpace(paymentResult.OutTradeNo) == "" || strings.TrimSpace(paymentResult.TransactionID) == "" ||
+		paymentResult.Amount.Currency != "CNY" || paymentResult.Amount.Total <= 0 {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat notification payment facts are incomplete")
 	}
+	status := parseTradeStatus(paymentResult.TradeState)
 	return &payment.PaymentNotification{
 		OrderNo:     paymentResult.OutTradeNo,
 		TradeNo:     paymentResult.TransactionID,
@@ -413,8 +417,11 @@ func (p *Provider) Refund(req *payment.RefundRequest) (*payment.RefundResponse, 
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat refund only supports CNY")
 	}
 	totalMinor := req.TotalAmountMinor
-	if totalMinor == 0 {
-		totalMinor = amountMinor
+	if totalMinor <= 0 {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "original order total is required for wechat refund")
+	}
+	if amountMinor > totalMinor {
+		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "refund amount exceeds original order total")
 	}
 	path := "/v3/refund/domestic/refunds"
 	body := map[string]interface{}{
