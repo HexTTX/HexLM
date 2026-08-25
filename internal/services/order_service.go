@@ -97,7 +97,10 @@ var validOrderTransitions = map[string][]string{
 	models.OrderStatusCancelled:    {}, // 已取消不能变更
 }
 
-var ErrOrderStatusChanged = errors.New("order status changed")
+var (
+	ErrOrderStatusChanged         = errors.New("order status changed")
+	ErrOrderFulfillmentRecovering = errors.New("order fulfillment is awaiting recovery")
+)
 
 const orderServiceOrderIDScope = "order_id = ?"
 
@@ -319,6 +322,98 @@ func (s *OrderService) DeliverOrder(order *models.Order) error {
 // DeliverOrderWithAdminRemark 发货订单并在同一事务内保存管理员备注。
 func (s *OrderService) DeliverOrderWithAdminRemark(order *models.Order, adminRemark string) error {
 	return s.deliverOrder(order, adminRemark, "订单充值")
+}
+
+// AutoDeliverPendingOrder advances a pending direct-recharge order and its
+// durable fulfillment intent together. A failed recharge leaves a paid order
+// with a retryable task; no entitlement mutation escapes the nested attempt.
+func (s *OrderService) AutoDeliverPendingOrder(order *models.Order, adminRemark string) error {
+	if order == nil {
+		return errors.New("order is required")
+	}
+	if isManagedShopOrder(order) {
+		return ErrShopOrderFulfillmentRequired
+	}
+
+	var resultOrder models.Order
+	var deliveryErr error
+	now := models.NormalizePaymentTime(time.Now())
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderServiceOrderIDScope, order.OrderID).First(&current).Error; err != nil {
+			return err
+		}
+		if isManagedShopOrder(&current) {
+			return ErrShopOrderFulfillmentRequired
+		}
+
+		updates := models.PaymentTimeFields(now)
+		updates["status"] = models.OrderStatusPaid
+		if adminRemark != "" {
+			updates["admin_remark"] = adminRemark
+		}
+		result := tx.Model(&models.Order{}).
+			Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrOrderStatusChanged
+		}
+
+		current.Status = models.OrderStatusPaid
+		current.PaidAt = &now
+		paidAtUnixMS := now.UTC().UnixMilli()
+		current.PaidAtUnixMS = &paidAtUnixMS
+		if adminRemark != "" {
+			current.AdminRemark = adminRemark
+		}
+		resultOrder = current
+		if err := createDirectRechargeFulfillmentIntent(tx, &current); err != nil {
+			return err
+		}
+
+		var deliveredOrder models.Order
+		if err := tx.Transaction(func(deliveryTx *gorm.DB) error {
+			return s.updateOrderDeliveryState(deliveryTx, &current, &deliveredOrder, adminRemark, "订单自动充值", now)
+		}); err != nil {
+			deliveryErr = err
+			return recordDirectRechargeFulfillmentFailure(tx, &current, err, directRechargeFulfillmentFailureAudit{
+				OperatorName: "后台自动发货",
+				OperatorType: "system",
+				Source:       "admin_auto_deliver",
+			})
+		}
+		if err := markDirectRechargeFulfillmentDelivered(tx, &current, now); err != nil {
+			return err
+		}
+		deliveredOrder.Status = models.OrderStatusDelivered
+		deliveredOrder.DeliveredAt = &now
+		if adminRemark != "" {
+			deliveredOrder.AdminRemark = adminRemark
+		}
+		resultOrder = deliveredOrder
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	*order = resultOrder
+	s.ClearOrderStatsCache(order.AppID)
+	if deliveryErr != nil {
+		kit.Logger.Error("订单自动发货失败，已保留履约重试任务",
+			zap.String("order_no", order.OrderNo),
+			zap.String("app_id", order.AppID),
+			zap.Error(deliveryErr))
+		return fmt.Errorf("%w: %v", ErrOrderFulfillmentRecovering, deliveryErr)
+	}
+	if order.UserID != "" {
+		refreshSessionAuthUserCache(s.db, order.AppID, order.UserID)
+	}
+	logOrderDeliverySuccess(order)
+	return nil
 }
 
 func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRemark string) error {

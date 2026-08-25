@@ -17,6 +17,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -437,6 +438,56 @@ func TestOrderServiceDeliverOrderRejectsNonPaidOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.OrderStatusPending, stored.Status)
 	require.Nil(t, stored.DeliveredAt)
+}
+
+func TestOrderServiceAutoDeliverPendingOrderCancelledContextLeavesNoState(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.OrderFulfillment{}))
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "auto-cancel-user", AppID: "auto-cancel-app", Username: "cancelled"}).Error)
+	order := &models.Order{
+		OrderID: "auto-cancel-order", OrderNo: "ORD-AUTO-CANCEL", AppID: "auto-cancel-app", UserID: "auto-cancel-user",
+		Status: models.OrderStatusPending, TimeValue: 10, PointsValue: 3,
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := NewOrderService(db).WithContext(ctx).AutoDeliverPendingOrder(order, "")
+	require.ErrorIs(t, err, context.Canceled)
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Nil(t, stored.PaidAt)
+	require.Nil(t, stored.DeliveredAt)
+	var fulfillmentCount int64
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("order_id = ?", order.OrderID).Count(&fulfillmentCount).Error)
+	require.Zero(t, fulfillmentCount)
+}
+
+func TestOrderServiceAutoDeliverPendingOrderExpiredContextLeavesNoState(t *testing.T) {
+	db := setupOrderServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.OrderFulfillment{}))
+	require.NoError(t, db.Create(&models.LicenseUser{UserID: "auto-timeout-user", AppID: "auto-timeout-app", Username: "timedout"}).Error)
+	order := &models.Order{
+		OrderID: "auto-timeout-order", OrderNo: "ORD-AUTO-TIMEOUT", AppID: "auto-timeout-app", UserID: "auto-timeout-user",
+		Status: models.OrderStatusPending, TimeValue: 10, PointsValue: 3,
+	}
+	require.NoError(t, db.Create(order).Error)
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	err := NewOrderService(db).WithContext(ctx).AutoDeliverPendingOrder(order, "")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	var stored models.Order
+	require.NoError(t, db.Where("order_id = ?", order.OrderID).First(&stored).Error)
+	require.Equal(t, models.OrderStatusPending, stored.Status)
+	require.Nil(t, stored.PaidAt)
+	require.Nil(t, stored.DeliveredAt)
+	var fulfillmentCount int64
+	require.NoError(t, db.Model(&models.OrderFulfillment{}).Where("order_id = ?", order.OrderID).Count(&fulfillmentCount).Error)
+	require.Zero(t, fulfillmentCount)
 }
 
 func TestOrderServiceRechargeUserFromOrderManualRemark(t *testing.T) {

@@ -568,36 +568,33 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	now := time.Now()
-	updates := buildOrderStatusUpdates(order, req.Status, req.AdminRemark, now)
-	autoDeliver := shouldAutoDeliverOrder(orderService, order, req.Status)
-
-	// 自动交付：先推进到 paid，再由交付事务完成充值/发卡并标记 delivered。
-	// 交付失败时订单停留在 paid（便于重试交付），错误以 500 报告给调用方。
-	if autoDeliver {
-		updates["status"] = models.OrderStatusPaid
-		delete(updates, "delivered_at")
-	}
-
-	manualDelivery, err := applyOrderStatusUpdate(c.Request.Context(), orderService, order, req.Status, req.AdminRemark, updates)
+	autoDeliver, err := shouldAutoDeliverOrder(orderService, order, req.Status)
 	if err != nil {
-		handleOrderStatusUpdateError(c, order, req.Status, manualDelivery, err)
+		handleOrderStatusUpdateError(c, order, req.Status, false, err)
 		return
 	}
 
-	finalStatus := updates["status"]
+	var finalStatus string
 	if autoDeliver {
-		if err := orderService.DeliverOrderWithAdminRemark(order, req.AdminRemark); err != nil {
-			handleOrderStatusUpdateError(c, order, req.Status, false, err)
+		if err := orderService.WithContext(c.Request.Context()).AutoDeliverPendingOrder(order, req.AdminRemark); err != nil {
+			handleOrderStatusUpdateError(c, order, req.Status, true, err)
 			return
 		}
 		finalStatus = models.OrderStatusDelivered
+	} else {
+		updates := buildOrderStatusUpdates(order, req.Status, req.AdminRemark, time.Now())
+		manualDelivery, err := applyOrderStatusUpdate(c.Request.Context(), orderService, order, req.Status, req.AdminRemark, updates)
+		if err != nil {
+			handleOrderStatusUpdateError(c, order, req.Status, manualDelivery, err)
+			return
+		}
+		finalStatus = updates["status"].(string)
 	}
 
 	kit.Logger.Info("更新订单状态成功",
 		zap.String("order_no", order.OrderID),
 		zap.String("old_status", order.Status),
-		zap.String("new_status", finalStatus.(string)),
+		zap.String("new_status", finalStatus),
 		zap.String("admin_remark", req.AdminRemark),
 		zap.Bool("auto_deliver", autoDeliver))
 
@@ -606,7 +603,7 @@ func UpdateOrderStatus(c *gin.Context) {
 		Module:   "order",
 		Action:   "status_change",
 		TargetID: order.OrderID,
-		Detail:   fmt.Sprintf("更新订单状态: %s -> %s", order.OrderID, updates["status"].(string)),
+		Detail:   fmt.Sprintf("更新订单状态: %s -> %s", order.OrderID, finalStatus),
 	})
 
 	c.JSON(http.StatusOK, gin.H{"message": "状态更新成功"})
@@ -703,12 +700,15 @@ func buildOrderStatusUpdates(order *models.Order, status, adminRemark string, no
 	return updates
 }
 
-func shouldAutoDeliverOrder(orderService *services.OrderService, order *models.Order, targetStatus string) bool {
+func shouldAutoDeliverOrder(orderService *services.OrderService, order *models.Order, targetStatus string) (bool, error) {
 	if targetStatus != models.OrderStatusPaid {
-		return false
+		return false, nil
 	}
 	app, err := orderService.FindApp(order.AppID)
-	return err == nil && app.MarketAutoDeliver
+	if err != nil {
+		return false, err
+	}
+	return app.MarketAutoDeliver, nil
 }
 
 func orderStatsScopeCacheKey(userID string, appIDs []string) string {

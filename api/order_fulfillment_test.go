@@ -17,10 +17,12 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
 	"hexlm/database/models"
+	"hexlm/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -83,6 +85,110 @@ func TestFUL011OrderStatusEndpointDeliversPaidOrderWithEntitlement(t *testing.T)
 	require.Equal(t, models.BalanceLogTypeRecharge, balanceLog.Type)
 	require.Equal(t, 7, balanceLog.TimeChange)
 	require.Equal(t, 5, balanceLog.PointsChange)
+}
+
+func TestOrderStatusAutoDeliveryPreservesRecoverableFailure(t *testing.T) {
+	db := setupAPI006CacheScopeTestEnv(t)
+	const (
+		ownerID = "recoverable-owner"
+		appID   = "recoverable-app"
+		orderID = "recoverable-order"
+	)
+	require.NoError(t, db.AutoMigrate(&models.BalanceLog{}, &models.OrderAuditLog{}, &models.OrderFulfillment{}))
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: ownerID, Name: "Recoverable App", MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: orderID, OrderNo: "RECOVERABLE-ORDER", AppID: appID, UserID: "recoverable-user",
+		Status: models.OrderStatusPending, TimeValue: 7, PointsValue: 5,
+	}).Error)
+
+	response := invokeJSONHandler(t, UpdateOrderStatus, http.MethodPut, "/api/orders/"+orderID+"/status", map[string]any{
+		"status": models.OrderStatusPaid,
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusPaid, storedOrder.Status)
+	require.NotNil(t, storedOrder.PaidAt)
+	require.Nil(t, storedOrder.DeliveredAt)
+
+	var task models.OrderFulfillment
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&task).Error)
+	require.Equal(t, models.OrderFulfillmentStatusFailed, task.Status)
+	require.Equal(t, 1, task.AttemptCount)
+	require.NotNil(t, task.NextAttemptAt)
+
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: "recoverable-user", AppID: appID, Username: "recoverable", Status: models.UserStatusActive,
+	}).Error)
+	callbackService := services.NewPaymentCallbackService(db)
+	require.NoError(t, callbackService.RetryPaymentOrderFulfillment(storedOrder.OrderNo))
+	require.NoError(t, callbackService.RetryPaymentOrderFulfillment(storedOrder.OrderNo))
+
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&task).Error)
+	require.Equal(t, models.OrderFulfillmentStatusDelivered, task.Status)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", orderID).Count(&balanceLogCount).Error)
+	require.EqualValues(t, 1, balanceLogCount)
+}
+
+func TestOrderStatusAutoDeliveryDeliversOrderAndFulfillmentTogether(t *testing.T) {
+	db := setupAPI006CacheScopeTestEnv(t)
+	const (
+		ownerID = "auto-deliver-owner"
+		appID   = "auto-deliver-app"
+		userID  = "auto-deliver-user"
+		orderID = "auto-deliver-order"
+	)
+	require.NoError(t, db.AutoMigrate(&models.BalanceLog{}, &models.OrderFulfillment{}))
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: ownerID, Name: "Automatic Delivery App", MarketAutoDeliver: true,
+	}).Error)
+	require.NoError(t, db.Create(&models.LicenseUser{
+		UserID: userID, AppID: appID, Username: "automatic", Status: models.UserStatusActive,
+		BalanceTime: 3, BalancePoints: 2,
+	}).Error)
+	require.NoError(t, db.Create(&models.Order{
+		OrderID: orderID, OrderNo: "AUTO-DELIVER-ORDER", AppID: appID, UserID: userID,
+		Status: models.OrderStatusPending, TimeValue: 7, PointsValue: 5,
+	}).Error)
+
+	response := invokeJSONHandler(t, UpdateOrderStatus, http.MethodPut, "/api/orders/"+orderID+"/status", map[string]any{
+		"status": models.OrderStatusPaid,
+	}, withAPI006User(ownerID, gin.Param{Key: "id", Value: orderID}))
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var storedOrder models.Order
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&storedOrder).Error)
+	require.Equal(t, models.OrderStatusDelivered, storedOrder.Status)
+	require.NotNil(t, storedOrder.PaidAt)
+	require.NotNil(t, storedOrder.DeliveredAt)
+
+	var task models.OrderFulfillment
+	require.NoError(t, db.Where("order_id = ?", orderID).First(&task).Error)
+	require.Equal(t, models.OrderFulfillmentStatusDelivered, task.Status)
+	require.NotNil(t, task.DeliveredAt)
+
+	var storedUser models.LicenseUser
+	require.NoError(t, db.Where("user_id = ? AND app_id = ?", userID, appID).First(&storedUser).Error)
+	require.Equal(t, 10, storedUser.BalanceTime)
+	require.Equal(t, 7, storedUser.BalancePoints)
+	var balanceLogCount int64
+	require.NoError(t, db.Model(&models.BalanceLog{}).Where("related_id = ?", orderID).Count(&balanceLogCount).Error)
+	require.EqualValues(t, 1, balanceLogCount)
+}
+
+func TestShouldAutoDeliverOrderReturnsAppLookupError(t *testing.T) {
+	db := setupAPI006CacheScopeTestEnv(t)
+	order := &models.Order{OrderID: "missing-app-order", AppID: "missing-app", Status: models.OrderStatusPending}
+
+	autoDeliver, err := shouldAutoDeliverOrder(services.NewOrderService(db), order, models.OrderStatusPaid)
+	require.False(t, autoDeliver)
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
 }
 
 func TestFUL023PendingManualOrderStillUsesControlledFulfillmentPath(t *testing.T) {

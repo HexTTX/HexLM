@@ -45,11 +45,71 @@ var (
 
 var paymentFulfillmentSensitivePattern = regexp.MustCompile(`(?i)(password|secret|token|api[_-]?key|trade[_-]?no|mch[_-]?id|private[_-]?key)\s*[:=]\s*[^\s,;]+`)
 
+type directRechargeFulfillmentFailureAudit struct {
+	OperatorName string
+	OperatorType string
+	Source       string
+}
+
 // recordPaymentFulfillmentFailure persists a failed direct recharge while the
 // payment transaction is still open. Balance changes have already been rolled
 // back by the failed recharge transaction, so the paid fact and failure task
 // can commit together without claiming delivery.
 func (s *PaymentCallbackService) recordPaymentFulfillmentFailure(tx *gorm.DB, order *models.Order, cause error) error {
+	return recordDirectRechargeFulfillmentFailure(tx, order, cause, directRechargeFulfillmentFailureAudit{
+		OperatorName: "支付回调",
+		OperatorType: "callback",
+		Source:       "payment_callback",
+	})
+}
+
+// createDirectRechargeFulfillmentIntent records a durable delivery intent
+// before a direct-recharge attempt. A unique order ID makes duplicate
+// requests converge on the same task instead of issuing entitlement twice.
+func createDirectRechargeFulfillmentIntent(tx *gorm.DB, order *models.Order) error {
+	var task models.OrderFulfillment
+	err := tx.Where("order_id = ?", order.OrderID).First(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return tx.Create(&models.OrderFulfillment{
+			AppID:        order.AppID,
+			OrderID:      order.OrderID,
+			OrderNo:      order.OrderNo,
+			Status:       models.OrderFulfillmentStatusPending,
+			ReviewReason: "direct_recharge_auto_deliver",
+		}).Error
+	}
+	if err != nil {
+		return err
+	}
+	if task.Status == models.OrderFulfillmentStatusDelivered {
+		return ErrPaymentFulfillmentClaimLost
+	}
+	return nil
+}
+
+func markDirectRechargeFulfillmentDelivered(tx *gorm.DB, order *models.Order, deliveredAt time.Time) error {
+	result := tx.Model(&models.OrderFulfillment{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.OrderFulfillmentStatusPending).
+		Updates(map[string]interface{}{
+			"status":           models.OrderFulfillmentStatusDelivered,
+			"delivered_at":     deliveredAt,
+			"next_attempt_at":  nil,
+			"claim_token":      "",
+			"claimed_at":       nil,
+			"claim_expires_at": nil,
+			"last_error":       "",
+			"updated_at":       deliveredAt,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrPaymentFulfillmentClaimLost
+	}
+	return nil
+}
+
+func recordDirectRechargeFulfillmentFailure(tx *gorm.DB, order *models.Order, cause error, audit directRechargeFulfillmentFailureAudit) error {
 	now := time.Now().UTC()
 	lastError := sanitizePaymentFulfillmentError(cause)
 	var task models.OrderFulfillment
@@ -107,9 +167,9 @@ func (s *PaymentCallbackService) recordPaymentFulfillmentFailure(tx *gorm.DB, or
 			BeforeStatus: models.OrderStatusPaid,
 			AfterStatus:  models.OrderStatusPaid,
 			OperatorID:   "system",
-			OperatorName: "支付回调",
-			OperatorType: "callback",
-			Source:       "payment_callback",
+			OperatorName: audit.OperatorName,
+			OperatorType: audit.OperatorType,
+			Source:       audit.Source,
 			IP:           paymentCallbackLoopbackHost,
 			AppID:        order.AppID,
 		}).Error; err != nil {
@@ -156,6 +216,9 @@ func (s *PaymentCallbackService) RetryPaymentOrderFulfillment(orderNo string) er
 	}
 	if err := validatePaymentOrderFulfillmentRetry(order, task); err != nil {
 		return err
+	}
+	if order.Status == models.OrderStatusDelivered || order.Status == models.OrderStatusCompleted || task.Status == models.OrderFulfillmentStatusDelivered {
+		return nil
 	}
 
 	token, err := s.claimPaymentOrderFulfillment(task)
