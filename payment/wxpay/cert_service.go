@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hexlm/database/core"
@@ -238,6 +239,7 @@ type PlatformCertScheduler struct {
 	leaseTTL           time.Duration
 	leaseRenewInterval time.Duration
 	refreshWork        func()
+	leaseValid         atomic.Bool
 }
 
 const platformCertSchedulerLeaseTTL = 2 * time.Minute
@@ -304,6 +306,11 @@ func (s *PlatformCertScheduler) run() {
 		}
 		s.ticker.Stop()
 		close(s.done)
+		certSchedulerMu.Lock()
+		if globalCertScheduler == s {
+			globalCertScheduler = nil
+		}
+		certSchedulerMu.Unlock()
 	}()
 
 	// 启动时立即执行一次；集群中只有租约 owner 可以下载平台证书。
@@ -335,6 +342,7 @@ func (s *PlatformCertScheduler) refreshAllCertsIfLeaseOwner() bool {
 	if !acquired {
 		return false
 	}
+	s.leaseValid.Store(true)
 	renewStop := make(chan struct{})
 	renewDone := make(chan struct{})
 	go s.renewPlatformCertLease(ownerID, ttl, renewStop, renewDone)
@@ -348,9 +356,9 @@ func (s *PlatformCertScheduler) refreshAllCertsIfLeaseOwner() bool {
 	if s.refreshWork != nil {
 		s.refreshWork()
 	} else {
-		s.refreshAllCerts()
+		s.refreshAllCerts(ownerID)
 	}
-	return true
+	return s.leaseValid.Load()
 }
 
 func (s *PlatformCertScheduler) renewPlatformCertLease(ownerID string, ttl time.Duration, stop <-chan struct{}, done chan<- struct{}) {
@@ -363,6 +371,8 @@ func (s *PlatformCertScheduler) renewPlatformCertLease(ownerID string, ttl time.
 		case <-ticker.C:
 			if err := core.RenewSchedulerLease(s.db, "wxpay_platform_cert", ownerID, time.Now(), ttl); err != nil && kit.SugaredLogger != nil {
 				kit.SugaredLogger.Warnf("platform cert scheduler lease renewal failed: %v", err)
+				s.leaseValid.Store(false)
+				return
 			}
 		case <-stop:
 			return
@@ -398,7 +408,7 @@ func (s *PlatformCertScheduler) handlePanic(r interface{}) {
 }
 
 // refreshAllCerts 刷新所有微信支付渠道的证书
-func (s *PlatformCertScheduler) refreshAllCerts() {
+func (s *PlatformCertScheduler) refreshAllCerts(ownerID string) {
 	var channels []models.PaymentChannel
 	if err := s.db.Where("code = ? AND status = ?", "wxpay", models.PaymentChannelStatusActive).Find(&channels).Error; err != nil {
 		kit.SugaredLogger.Errorf("failed to find wxpay channels: %v", err)
@@ -439,8 +449,21 @@ func (s *PlatformCertScheduler) refreshAllCerts() {
 			continue
 		}
 
-		if err := s.db.Model(&channel).Update("config", string(configBytes)).Error; err != nil {
-			kit.SugaredLogger.Warnf("failed to update config for channel %s: %v", channel.ID, err)
+		if !s.leaseValid.Load() {
+			kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
+			continue
+		}
+		result := s.db.Model(&models.PaymentChannel{}).
+			Where("id = ?", channel.ID).
+			Where("EXISTS (SELECT 1 FROM scheduler_leases WHERE task_name = ? AND owner_id = ? AND expires_at > ?)",
+				"wxpay_platform_cert", ownerID, time.Now()).
+			Update("config", string(configBytes))
+		if result.Error != nil {
+			kit.SugaredLogger.Warnf("failed to update config for channel %s: %v", channel.ID, result.Error)
+			continue
+		}
+		if result.RowsAffected == 0 {
+			kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
 			continue
 		}
 

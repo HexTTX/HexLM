@@ -329,6 +329,14 @@ type AlipayConfig struct {
 	Sandbox    bool   `json:"sandbox"`     // 是否沙箱环境
 }
 
+// IsUsableAt reports whether a platform certificate is active at now.
+func (cert PlatformCert) IsUsableAt(now time.Time) bool {
+	if cert.EffectiveAt != nil && cert.EffectiveAt.After(now) {
+		return false
+	}
+	return cert.ExpireAt == nil || cert.ExpireAt.After(now)
+}
+
 // Validate 验证配置
 func (c *AlipayConfig) Validate() error {
 	if c.AppID == "" {
@@ -406,7 +414,7 @@ func (c *WxpayConfig) RemoveExpiredCerts() {
 	now := time.Now()
 	var validCerts []PlatformCert
 	for _, cert := range c.PlatformCerts {
-		if cert.ExpireAt == nil || cert.ExpireAt.After(now) {
+		if cert.IsUsableAt(now) {
 			validCerts = append(validCerts, cert)
 		}
 	}

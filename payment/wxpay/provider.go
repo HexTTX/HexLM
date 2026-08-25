@@ -533,7 +533,7 @@ func (p *Provider) verifyResponseSignature(headers http.Header, rawBody []byte) 
 	}
 
 	cert := p.config.GetCertBySerial(serial)
-	if cert == nil || cert.ExpireAt != nil && !cert.ExpireAt.After(time.Now()) {
+	if cert == nil || !cert.IsUsableAt(time.Now()) {
 		return payment.NewPaymentError(payment.ErrCodeVerifyFailed, "WeChat Pay response certificate is unavailable")
 	}
 	_, publicKey, err := ParseCertificate(cert.Certificate)
@@ -573,7 +573,7 @@ func (p *Provider) verifySign(timestamp, nonce, body, signature string) bool {
 	// 尝试用所有有效的平台证书验签
 	for _, cert := range p.config.PlatformCerts {
 		// 检查证书是否过期
-		if cert.ExpireAt != nil && cert.ExpireAt.Before(time.Now()) {
+		if !cert.IsUsableAt(time.Now()) {
 			continue
 		}
 
@@ -609,7 +609,7 @@ func (p *Provider) verifySignWithSerial(timestamp, nonce, body, signature, seria
 	}
 
 	// 检查证书是否过期
-	if cert.ExpireAt != nil && cert.ExpireAt.Before(time.Now()) {
+	if !cert.IsUsableAt(time.Now()) {
 		kit.SugaredLogger.Warnf("platform cert expired: %s", serial)
 		return false
 	}

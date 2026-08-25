@@ -17,6 +17,7 @@
 package wxpay
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -208,4 +209,23 @@ func TestPlatformCertSchedulerRenewsLeaseUntilRefreshCompletes(t *testing.T) {
 	claimedByOther, err = core.AcquireSchedulerLease(db, "wxpay_platform_cert", "other-instance", time.Now(), time.Minute)
 	require.NoError(t, err)
 	require.True(t, claimedByOther)
+}
+
+func TestPlatformCertSchedulerStopsAndCanRestart(t *testing.T) {
+	db := setupPlatformCertTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.SchedulerLease{}))
+
+	StartPlatformCertScheduler(db)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	StopPlatformCertScheduler()
+	require.NoError(t, WaitPlatformCertScheduler(ctx))
+
+	certSchedulerMu.Lock()
+	require.Nil(t, globalCertScheduler)
+	certSchedulerMu.Unlock()
+
+	StartPlatformCertScheduler(db)
+	StopPlatformCertScheduler()
+	require.NoError(t, WaitPlatformCertScheduler(ctx))
 }

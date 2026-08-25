@@ -119,6 +119,17 @@ func TestWxpayConfigGetCertStatusFormatsValidity(t *testing.T) {
 	require.NotEmpty(t, statuses[0].ExpireAt)
 }
 
+func TestPlatformCertIsUsableAtHonorsEffectiveAndExpiryTimes(t *testing.T) {
+	now := time.Date(2026, 5, 15, 8, 30, 0, 0, time.UTC)
+	expireAt := now.Add(2 * time.Hour)
+	future := now.Add(time.Hour)
+	past := now.Add(-time.Hour)
+
+	require.False(t, (PlatformCert{EffectiveAt: &future, ExpireAt: &expireAt}).IsUsableAt(now))
+	require.True(t, (PlatformCert{EffectiveAt: &past, ExpireAt: &expireAt}).IsUsableAt(now))
+	require.False(t, (PlatformCert{EffectiveAt: &past, ExpireAt: &now}).IsUsableAt(now))
+}
+
 func requirePaymentErrorCode(t *testing.T, err error, code ErrorCode) {
 	t.Helper()
 	require.Error(t, err)
