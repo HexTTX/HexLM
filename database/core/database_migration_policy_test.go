@@ -92,6 +92,17 @@ func TestInitializeDatabaseSchemaMakesEmptySQLiteReadyForProductionStartup(t *te
 	require.NoError(t, requireVersionedMigrationStatus(db, "sqlite"))
 }
 
+func TestInitializeDatabaseSchemaEnforcesSchedulerLeaseExpiry(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, InitializeDatabaseSchema(db, "sqlite"))
+
+	require.Error(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"invalid-task", "invalid-owner", time.Now().UTC(),
+	).Error)
+}
+
 func TestInitializeDatabaseSchemaAppliesAppVersionUniquenessAfterLegacyDeduplication(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

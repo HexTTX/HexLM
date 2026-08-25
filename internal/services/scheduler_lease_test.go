@@ -17,6 +17,7 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,89 @@ func TestSchedulerLeaseAllowsOnlyOneOwnerAndReclaimsExpiredLease(t *testing.T) {
 	releasedOwner, err := service.Acquire("channel_health", "instance-a", now.Add(time.Minute), time.Minute)
 	require.NoError(t, err)
 	require.True(t, releasedOwner)
+}
+
+func TestSchedulerLeaseReclaimsLegacyNullableExpiryExactlyOnce(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	require.NoError(t, db.Exec(`CREATE TABLE scheduler_leases (
+		task_name TEXT PRIMARY KEY,
+		owner_id TEXT NOT NULL,
+		expires_at DATETIME,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+
+	now := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"channel_health", "legacy-instance", now.Add(-time.Hour),
+	).Error)
+
+	service := NewSchedulerLeaseService(db)
+	claimed, err := service.Acquire("channel_health", "instance-a", now, time.Minute)
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	claimedByOther, err := service.Acquire("channel_health", "instance-b", now, time.Minute)
+	require.NoError(t, err)
+	require.False(t, claimedByOther)
+
+	var lease models.SchedulerLease
+	require.NoError(t, db.First(&lease, "task_name = ?", "channel_health").Error)
+	require.Equal(t, "instance-a", lease.OwnerID)
+	require.Equal(t, now.Add(time.Minute), lease.ExpiresAt)
+}
+
+func TestSchedulerLeaseConcurrentOwnersReclaimLegacyNullableExpiryOnlyOnce(t *testing.T) {
+	db := setupSystemWebhookServiceTestDB(t)
+	require.NoError(t, db.Exec(`CREATE TABLE scheduler_leases (
+		task_name TEXT PRIMARY KEY,
+		owner_id TEXT NOT NULL,
+		expires_at DATETIME,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+
+	now := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"reconciliation", "legacy-instance", now.Add(-time.Hour),
+	).Error)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+
+	owners := []string{"instance-a", "instance-b", "instance-c", "instance-d"}
+	start := make(chan struct{})
+	results := make(chan bool, len(owners))
+	errs := make(chan error, len(owners))
+	service := NewSchedulerLeaseService(db)
+	var workers sync.WaitGroup
+	for _, ownerID := range owners {
+		workers.Add(1)
+		go func(ownerID string) {
+			defer workers.Done()
+			<-start
+			acquired, err := service.Acquire("reconciliation", ownerID, now, time.Minute)
+			if err != nil {
+				errs <- err
+				return
+			}
+			results <- acquired
+		}(ownerID)
+	}
+
+	close(start)
+	workers.Wait()
+	close(results)
+	close(errs)
+	require.Empty(t, errs)
+
+	claims := 0
+	for acquired := range results {
+		if acquired {
+			claims++
+		}
+	}
+	require.Equal(t, 1, claims)
 }
 
 func TestSchedulerLeaseRenewKeepsActiveOwnerAfterOriginalTTL(t *testing.T) {

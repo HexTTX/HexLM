@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 40
+const expectedMigrationCount = 41
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -152,6 +152,8 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.Equal(t, "cloud_config_key_integrity", records[19].Name)
 	require.EqualValues(t, 21, records[20].Version)
 	require.Equal(t, "cloud_push_target_contract", records[20].Name)
+	require.EqualValues(t, 41, records[40].Version)
+	require.Equal(t, "scheduler_lease_expiry_integrity", records[40].Name)
 	require.EqualValues(t, 28, records[27].Version)
 	require.Equal(t, "permanent_time_entitlements", records[27].Name)
 	require.EqualValues(t, 29, records[28].Version)
@@ -200,6 +202,72 @@ func TestApplyVersionedMigrationsCreatesBaseline(t *testing.T) {
 	require.True(t, db.Migrator().HasColumn(&models.SupplyOrder{}, "snapshot_source"))
 	require.True(t, db.Migrator().HasColumn(&models.Product{}, "max_quantity_per_order"))
 	require.False(t, db.Migrator().HasColumn("products", "limit_per_user"))
+}
+
+func TestSchedulerLeaseExpiryIntegrityMigrationBackfillsLegacyNullableRows(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE scheduler_leases (
+		task_name TEXT PRIMARY KEY,
+		owner_id TEXT NOT NULL,
+		expires_at DATETIME,
+		updated_at DATETIME
+	)`).Error)
+	require.NoError(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"legacy-task", "legacy-owner", time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC),
+	).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	require.Len(t, migrations, expectedMigrationCount)
+	migration := migrations[len(migrations)-1]
+	require.EqualValues(t, 41, migration.Version)
+	require.Equal(t, "scheduler_lease_expiry_integrity", migration.Name)
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
+
+	var expiry time.Time
+	require.NoError(t, db.Raw("SELECT expires_at FROM scheduler_leases WHERE task_name = ?", "legacy-task").Scan(&expiry).Error)
+	require.Equal(t, time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), expiry.UTC())
+	require.Error(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"invalid-task", "invalid-owner", time.Now().UTC(),
+	).Error)
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
+}
+
+func TestSchedulerLeaseExpiryIntegrityMigrationRestoresMissingLegacyTable(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[len(migrations)-1]
+	require.NoError(t, applyPendingVersionedMigrations(db, []VersionedMigration{migration}, "sqlite"))
+
+	require.True(t, db.Migrator().HasTable("scheduler_leases"))
+	require.True(t, db.Migrator().HasIndex("scheduler_leases", "idx_scheduler_leases_expires_at"))
+	require.Error(t, db.Exec(
+		"INSERT INTO scheduler_leases (task_name, owner_id, expires_at, updated_at) VALUES (?, ?, NULL, ?)",
+		"invalid-task", "invalid-owner", time.Now().UTC(),
+	).Error)
+}
+
+func TestSchedulerLeaseExpiryIntegrityMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[len(migrations)-1]
+			require.EqualValues(t, 41, migration.Version)
+			require.Equal(t, "scheduler_lease_expiry_integrity", migration.Name)
+			require.Contains(t, migration.SQL, "CREATE TABLE IF NOT EXISTS scheduler_leases")
+			require.Contains(t, migration.SQL, "scheduler_leases")
+			require.Contains(t, migration.SQL, "expires_at")
+			require.Contains(t, migration.SQL, "NOT NULL")
+		})
+	}
 }
 
 func TestShopProductMaximumQuantityMigrationReplacesLegacyLimit(t *testing.T) {

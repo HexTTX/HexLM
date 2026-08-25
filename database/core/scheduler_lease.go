@@ -43,7 +43,7 @@ func AcquireSchedulerLease(db *gorm.DB, taskName, ownerID string, now time.Time,
 	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&lease).Error; err != nil {
 		return false, err
 	}
-	result := db.Model(&models.SchedulerLease{}).Where("task_name = ? AND (owner_id = ? OR expires_at <= ?)", taskName, ownerID, now).Updates(map[string]interface{}{"owner_id": ownerID, "expires_at": now.Add(ttl), "updated_at": now})
+	result := db.Model(&models.SchedulerLease{}).Where("task_name = ? AND (owner_id = ? OR expires_at IS NULL OR expires_at <= ?)", taskName, ownerID, now).Updates(map[string]interface{}{"owner_id": ownerID, "expires_at": now.Add(ttl), "updated_at": now})
 	if result.Error != nil {
 		return false, result.Error
 	}
