@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"hexlm/config"
 	"hexlm/internal/kit"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -31,6 +32,7 @@ var (
 	RedisClient  *redis.Client
 	RedisEnabled bool
 	Cache        CacheInterface // 统一缓存接口
+	cacheInitMu  sync.Mutex
 )
 
 // CacheInterface 缓存接口
@@ -109,13 +111,15 @@ func (m *MemoryCacheInterface) Delete(key string) error {
 // InitCache 初始化缓存（自动选择Redis或内存缓存）
 // 优先使用Redis，如果不可用则使用内存缓存
 func InitCache() {
+	cacheInitMu.Lock()
+	defer cacheInitMu.Unlock()
+
 	// 检查配置文件中是否启用Redis
 	if !config.IsRedisEnabled() {
 		if config.GetLoggingLevel() == "debug" {
 			kit.Logger.Info("redis disabled, using memory cache")
 		}
-		InitMemoryCache()
-		initGlobalCacheAdapter()
+		activateMemoryCache()
 		return
 	}
 
@@ -125,7 +129,7 @@ func InitCache() {
 	redisDB := config.GetRedisDB()
 
 	// 创建Redis客户端
-	RedisClient = redis.NewClient(&redis.Options{
+	client := redis.NewClient(&redis.Options{
 		Addr:     redisAddr,
 		Password: redisPassword,
 		DB:       redisDB,
@@ -135,22 +139,52 @@ func InitCache() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err := RedisClient.Ping(ctx).Result()
+	_, err := client.Ping(ctx).Result()
 	if err != nil {
 		kit.Logger.Warn("redis unavailable, using memory cache", zap.Error(err))
-		RedisEnabled = false
-		RedisClient = nil
-		// 初始化内存缓存
-		InitMemoryCache()
-		initGlobalCacheAdapter()
+		closeRedisClient(client)
+		activateMemoryCache()
 		return
 	}
 
 	// Redis连接成功
-	RedisEnabled = true
+	replaceCacheBackend(client, true)
 	initGlobalCacheAdapter()
 	if config.GetLoggingLevel() == "debug" {
 		kit.Logger.Info("redis connected", zap.String("addr", redisAddr))
+	}
+}
+
+func activateMemoryCache() {
+	replaceCacheBackend(nil, false)
+	InitMemoryCache()
+	initGlobalCacheAdapter()
+}
+
+func replaceCacheBackend(client *redis.Client, enabled bool) {
+	previousCache := kit.GlobalCache
+	previousClient := RedisClient
+	Cache = nil
+	kit.GlobalCache = nil
+	RedisClient = client
+	RedisEnabled = enabled
+
+	if previousCache != nil {
+		if err := previousCache.Close(); err != nil {
+			kit.Logger.Warn("failed to close previous cache backend", zap.Error(err))
+		}
+	}
+	if previousClient != nil && previousClient != client {
+		closeRedisClient(previousClient)
+	}
+}
+
+func closeRedisClient(client *redis.Client) {
+	if client == nil {
+		return
+	}
+	if err := client.Close(); err != nil {
+		kit.Logger.Warn("failed to close redis client", zap.Error(err))
 	}
 }
 

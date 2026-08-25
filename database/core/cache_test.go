@@ -25,6 +25,8 @@ import (
 	"hexlm/config"
 	"hexlm/internal/kit"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -143,4 +145,44 @@ func TestInitCacheRejectsMemoryFallbackWhenRedisRequired(t *testing.T) {
 	InitCache()
 	require.NotNil(t, Cache)
 	require.Error(t, Cache.Set("security:critical", "value", time.Minute))
+}
+
+func TestInitCacheResetsAndClosesRedisStateWhenDisabled(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	require.NoError(t, client.Ping(context.Background()).Err())
+
+	oldConfig := config.ConfigData
+	oldCache := Cache
+	oldRedisClient := RedisClient
+	oldRedisEnabled := RedisEnabled
+	oldGlobalCache := kit.GlobalCache
+	t.Cleanup(func() {
+		if kit.GlobalCache != nil {
+			_ = kit.GlobalCache.Close()
+		}
+		config.ConfigData = oldConfig
+		Cache = oldCache
+		RedisClient = oldRedisClient
+		RedisEnabled = oldRedisEnabled
+		kit.GlobalCache = oldGlobalCache
+		_ = client.Close()
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	RedisClient = client
+	RedisEnabled = true
+	require.NoError(t, kit.InitCacheWithRedisClient(client, true))
+	Cache = &globalCacheAdapter{cache: kit.GlobalCache}
+
+	InitCache()
+
+	require.False(t, RedisEnabled)
+	require.Nil(t, RedisClient)
+	require.Error(t, client.Ping(context.Background()).Err())
+	require.NotNil(t, Cache)
+	require.NoError(t, Cache.Set("cache:fallback", "value", time.Minute))
+	value, err := Cache.Get("cache:fallback")
+	require.NoError(t, err)
+	require.Equal(t, "value", value)
 }
