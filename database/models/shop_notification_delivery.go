@@ -36,13 +36,14 @@ const (
 type ShopNotificationDelivery struct {
 	DeliveryID string `gorm:"primaryKey;type:varchar(36);column:delivery_id" json:"id"`
 	AppID      string `gorm:"index:idx_shop_notification_deliveries_app;not null;type:varchar(36);column:app_id" json:"app_id"`
-	OrderID    string `gorm:"index:idx_shop_notification_deliveries_order;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:1;not null;type:varchar(36);column:order_id" json:"order_id"`
+	OrderID    string `gorm:"index:idx_shop_notification_deliveries_order;index:idx_shop_notification_deliveries_generation,priority:1;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:1;not null;type:varchar(36);column:order_id" json:"order_id"`
 
-	EventType        string `gorm:"size:64;not null;column:event_type;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:2" json:"event_type"`
-	GenerationID     string `gorm:"size:64;not null;column:generation_id;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:3" json:"generation_id"`
-	MessageID        string `gorm:"size:255;not null;column:message_id" json:"-"`
-	TemplateID       string `gorm:"size:64;not null;default:'';column:template_id" json:"template_id"`
-	RecipientPreview string `gorm:"size:255;not null;default:'';column:recipient_preview" json:"recipient_preview"`
+	EventType          string `gorm:"size:64;not null;column:event_type;index:idx_shop_notification_deliveries_generation,priority:2;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:2" json:"event_type"`
+	GenerationID       string `gorm:"size:64;not null;column:generation_id;uniqueIndex:idx_shop_notification_deliveries_event_generation,priority:3" json:"generation_id"`
+	GenerationSequence int64  `gorm:"not null;default:0;index:idx_shop_notification_deliveries_generation,priority:3;column:generation_sequence" json:"-"`
+	MessageID          string `gorm:"size:255;not null;column:message_id" json:"-"`
+	TemplateID         string `gorm:"size:64;not null;default:'';column:template_id" json:"template_id"`
+	RecipientPreview   string `gorm:"size:255;not null;default:'';column:recipient_preview" json:"recipient_preview"`
 
 	Status         string     `gorm:"size:20;not null;default:'pending';index:idx_shop_notification_deliveries_status;column:status" json:"status"`
 	AttemptCount   int        `gorm:"not null;default:0;column:attempt_count" json:"attempt_count"`
@@ -65,4 +66,16 @@ func (d *ShopNotificationDelivery) BeforeCreate(tx *gorm.DB) error {
 		d.DeliveryID = uuid.NewString()
 	}
 	return nil
+}
+
+// ShopNotificationDeliverySequence serializes generation allocation for one
+// order/event pair. NextSequence is the next value assigned to a delivery.
+type ShopNotificationDeliverySequence struct {
+	OrderID      string `gorm:"primaryKey;type:varchar(36);column:order_id"`
+	EventType    string `gorm:"primaryKey;size:64;column:event_type"`
+	NextSequence int64  `gorm:"not null;default:1;column:next_sequence"`
+}
+
+func (ShopNotificationDeliverySequence) TableName() string {
+	return "shop_notification_delivery_sequences"
 }

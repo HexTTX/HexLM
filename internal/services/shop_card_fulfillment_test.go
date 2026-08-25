@@ -37,7 +37,7 @@ func setupShopCardFulfillmentDB(t *testing.T) *gorm.DB {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Order{}, &models.Card{}, &models.OrderFulfillment{},
-		&models.ShopNotificationDelivery{}, &models.OrderAuditLog{},
+		&models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}, &models.OrderAuditLog{},
 		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
 	require.NoError(t, db.Exec("ALTER TABLE cards ADD COLUMN bound_at datetime").Error)

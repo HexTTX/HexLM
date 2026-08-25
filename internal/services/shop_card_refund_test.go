@@ -35,7 +35,7 @@ func setupShopCardRefundTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Order{}, &models.Refund{}, &models.OrderFulfillment{}, &models.Card{},
-		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.RefundReconciliationCase{}, &models.PaymentChannel{},
+		&models.OrderAuditLog{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}, &models.RefundReconciliationCase{}, &models.PaymentChannel{},
 		&models.WebhookChannel{}, &models.WebhookDelivery{},
 	))
 	sqlDB, err := db.DB()

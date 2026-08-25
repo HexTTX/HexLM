@@ -60,7 +60,7 @@ func setupShopCheckoutSecurityTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.AutoMigrate(
 		&models.App{}, &models.Product{}, &models.PaymentChannel{}, &models.Order{},
 		&models.PaymentLimitBucket{}, &models.PaymentLimitReservation{}, &models.Promotion{}, &models.PromotionUsage{},
-		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.OrderFulfillment{}, &models.Card{}, &models.ShopNotificationDelivery{},
+		&models.ShopOrderAccess{}, &models.ShopOrderSession{}, &models.OrderFulfillment{}, &models.Card{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{},
 		&models.ShopOrderPasswordFailure{},
 	))
 	core.DB = db

@@ -479,6 +479,7 @@ func databaseSchemaModels() []interface{} {
 		&models.ShopPaymentReceipt{},
 		&models.OrderFulfillment{},
 		&models.ShopNotificationDelivery{},
+		&models.ShopNotificationDeliverySequence{},
 		&models.OrderPaidTimeReconciliationCase{},
 		&models.Agent{},
 		&models.SupplyOrder{},

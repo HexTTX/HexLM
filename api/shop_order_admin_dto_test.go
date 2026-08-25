@@ -54,7 +54,7 @@ func TestBuildAdminShopOrderResponsesPreservesShopFacts(t *testing.T) {
 	require.Len(t, responses, 2)
 	require.True(t, responses[0].IsShopOrder)
 	require.NotNil(t, responses[0].Fulfillment)
-	require.Equal(t, deliveredAt.Format("2006-01-02 15:04:05"), *responses[0].Fulfillment.DeliveredAt)
+	require.Equal(t, deliveredAt.Format(time.RFC3339Nano), *responses[0].Fulfillment.DeliveredAt)
 	require.NotNil(t, responses[0].Receipt)
 	require.Equal(t, models.ShopPaymentReceiptStatusVerified, responses[0].Receipt.Status)
 	require.Equal(t, models.ShopNotificationDeliveryStatusSent, responses[0].Notifications["delivery"])
@@ -62,4 +62,29 @@ func TestBuildAdminShopOrderResponsesPreservesShopFacts(t *testing.T) {
 	require.Nil(t, responses[1].Fulfillment)
 	require.Nil(t, responses[1].Receipt)
 	require.Nil(t, responses[1].Notifications)
+}
+
+func TestBuildAdminShopOrderResponsesUsesGenerationSequenceAndPreservesTimestampPrecision(t *testing.T) {
+	db := setupShopCheckoutSecurityTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.ShopPaymentReceipt{}))
+
+	shopOrder := models.Order{OrderID: "admin-shop-order-sequence", OrderNo: "ORD-ADMIN-SHOP-SEQUENCE", AppID: "admin-shop-app-sequence", Source: "shop", ShopContractVersion: 1}
+	require.NoError(t, db.Create(&shopOrder).Error)
+	createdAt := time.Date(2026, time.August, 10, 6, 30, 0, 0, time.UTC)
+	require.NoError(t, db.Create([]models.ShopNotificationDelivery{
+		{DeliveryID: "z-delivery", AppID: shopOrder.AppID, OrderID: shopOrder.OrderID, EventType: "order.delivered", GenerationID: "generation-old", MessageID: "message-old", Status: models.ShopNotificationDeliveryStatusFailed, GenerationSequence: 1, CreatedAt: createdAt, UpdatedAt: createdAt},
+		{DeliveryID: "a-delivery", AppID: shopOrder.AppID, OrderID: shopOrder.OrderID, EventType: "order.delivered", GenerationID: "generation-new", MessageID: "message-new", Status: models.ShopNotificationDeliveryStatusSent, GenerationSequence: 2, CreatedAt: createdAt, UpdatedAt: createdAt},
+	}).Error)
+
+	deliveredAt := time.Date(2026, time.August, 10, 6, 30, 0, 123456789, time.FixedZone("CST", 8*60*60))
+	require.NoError(t, db.Create(&models.OrderFulfillment{
+		FulfillmentID: "admin-shop-fulfillment-sequence", OrderID: shopOrder.OrderID, AppID: shopOrder.AppID, OrderNo: shopOrder.OrderNo,
+		Status: models.OrderFulfillmentStatusDelivered, DeliveredAt: &deliveredAt,
+	}).Error)
+
+	responses, err := buildAdminShopOrderResponses(db, []models.Order{shopOrder})
+	require.NoError(t, err)
+	require.Len(t, responses, 1)
+	require.Equal(t, models.ShopNotificationDeliveryStatusSent, responses[0].Notifications["delivery"])
+	require.Equal(t, deliveredAt.UTC().Format(time.RFC3339Nano), *responses[0].Fulfillment.DeliveredAt)
 }

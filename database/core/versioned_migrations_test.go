@@ -35,7 +35,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const expectedMigrationCount = 44
+const expectedMigrationCount = 45
 
 func setupVersionedMigrationTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -2747,6 +2747,22 @@ func TestManualOrderFulfillmentMigrationIsDefinedForAllDrivers(t *testing.T) {
 	}
 }
 
+func TestShopNotificationDeliveryOrderingMigrationIsDefinedForAllDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			migrations, err := LoadVersionedMigrations(driver)
+			require.NoError(t, err)
+			require.Len(t, migrations, expectedMigrationCount)
+			migration := migrations[44]
+			require.EqualValues(t, shopNotificationDeliveryOrderingMigrationVersion, migration.Version)
+			require.Equal(t, "shop_notification_delivery_ordering", migration.Name)
+			require.Contains(t, migration.SQL, "generation_sequence")
+			require.Contains(t, migration.SQL, "shop_notification_delivery_sequences")
+			require.Contains(t, migration.SQL, "idx_shop_notification_deliveries_generation")
+		})
+	}
+}
+
 func createLegacyCloudFunctionsTable(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	require.NoError(t, db.Exec(`CREATE TABLE cloud_functions (
@@ -2784,4 +2800,46 @@ CREATE INDEX idx_example_id ON example(id);
 		"CREATE TABLE example (id INTEGER)",
 		"CREATE INDEX idx_example_id ON example(id)",
 	}, statements)
+}
+
+func TestShopNotificationDeliveryOrderingMigrationBackfillsAndInitializesAllocator(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&SchemaMigration{}))
+	require.NoError(t, db.Exec(`CREATE TABLE shop_notification_deliveries (
+		delivery_id TEXT PRIMARY KEY,
+		order_id TEXT NOT NULL,
+		event_type TEXT NOT NULL,
+		generation_id TEXT NOT NULL,
+		created_at DATETIME NOT NULL,
+		updated_at DATETIME NOT NULL
+	)`).Error)
+	createdAt := "2026-08-25 12:00:00"
+	require.NoError(t, db.Exec(`INSERT INTO shop_notification_deliveries (delivery_id, order_id, event_type, generation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
+		"z-delivery", "order-migration", "order.delivered", "generation-z", createdAt, createdAt,
+		"a-delivery", "order-migration", "order.delivered", "generation-a", createdAt, createdAt,
+	).Error)
+
+	migrations, err := LoadVersionedMigrations("sqlite")
+	require.NoError(t, err)
+	migration := migrations[44]
+	require.EqualValues(t, shopNotificationDeliveryOrderingMigrationVersion, migration.Version)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+
+	var deliveries []struct {
+		DeliveryID         string
+		GenerationSequence int64
+	}
+	require.NoError(t, db.Table("shop_notification_deliveries").Order("delivery_id ASC").Find(&deliveries).Error)
+	require.Equal(t, []struct {
+		DeliveryID         string
+		GenerationSequence int64
+	}{{"a-delivery", 1}, {"z-delivery", 2}}, deliveries)
+
+	var nextSequence int64
+	require.NoError(t, db.Table("shop_notification_delivery_sequences").Where("order_id = ? AND event_type = ?", "order-migration", "order.delivered").Pluck("next_sequence", &nextSequence).Error)
+	require.EqualValues(t, 3, nextSequence)
+	require.NoError(t, applySQLiteVersionedMigrationForTest(db, migration))
+	var deliveryCount int64
+	require.NoError(t, db.Table("shop_notification_deliveries").Count(&deliveryCount).Error)
+	require.EqualValues(t, 2, deliveryCount)
 }

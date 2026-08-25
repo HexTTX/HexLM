@@ -184,11 +184,15 @@ func ensureShopNotificationDelivery(tx *gorm.DB, input ShopNotificationDeliveryI
 	if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		return delivery, result.Error
 	}
+	sequence, err := allocateShopNotificationGenerationSequence(tx, input.OrderID, input.EventType)
+	if err != nil {
+		return delivery, err
+	}
 	delivery = models.ShopNotificationDelivery{
 		AppID: input.AppID, OrderID: input.OrderID, EventType: input.EventType,
 		GenerationID: input.GenerationID, MessageID: shopNotificationMessageID(input.OrderID, input.EventType, input.GenerationID),
 		TemplateID: input.TemplateID, RecipientPreview: input.RecipientPreview,
-		Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: input.LifecycleFence,
+		GenerationSequence: sequence, Status: models.ShopNotificationDeliveryStatusPending, LifecycleFence: input.LifecycleFence,
 	}
 	result = tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "order_id"}, {Name: "event_type"}, {Name: "generation_id"}},
@@ -206,6 +210,37 @@ func ensureShopNotificationDelivery(tx *gorm.DB, input ShopNotificationDeliveryI
 		}
 	}
 	return delivery, nil
+}
+
+func allocateShopNotificationGenerationSequence(tx *gorm.DB, orderID, eventType string) (int64, error) {
+	seed := models.ShopNotificationDeliverySequence{OrderID: orderID, EventType: eventType, NextSequence: 1}
+	if err := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "order_id"}, {Name: "event_type"}},
+		DoNothing: true,
+	}).Create(&seed).Error; err != nil {
+		return 0, err
+	}
+
+	var sequence models.ShopNotificationDeliverySequence
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("order_id = ? AND event_type = ?", orderID, eventType).
+		First(&sequence).Error; err != nil {
+		return 0, err
+	}
+	assigned := sequence.NextSequence
+	if assigned <= 0 {
+		assigned = 1
+	}
+	result := tx.Model(&models.ShopNotificationDeliverySequence{}).
+		Where("order_id = ? AND event_type = ? AND next_sequence = ?", orderID, eventType, sequence.NextSequence).
+		Update("next_sequence", assigned+1)
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return 0, gorm.ErrRecordNotFound
+	}
+	return assigned, nil
 }
 
 func (s *ShopNotificationDeliveryService) ClaimNext(ctx context.Context, now time.Time, ttl time.Duration) (*models.ShopNotificationDelivery, error) {

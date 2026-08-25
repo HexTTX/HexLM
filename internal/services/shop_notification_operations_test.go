@@ -37,7 +37,7 @@ func setupShopNotificationOperationsDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.ShopNotificationDelivery{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Order{}, &models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}))
 	return db
 }
 
@@ -58,6 +58,8 @@ func TestShopNotificationResendCreatesFreshGenerationAndRejectsRecovery(t *testi
 	require.NoError(t, err)
 	require.NotEqual(t, original.GenerationID, resent.GenerationID)
 	require.NotEqual(t, original.MessageID, resent.MessageID)
+	require.Equal(t, int64(1), original.GenerationSequence)
+	require.Equal(t, int64(2), resent.GenerationSequence)
 	require.Equal(t, models.ShopNotificationDeliveryStatusPending, resent.Status)
 
 	_, err = service.Resend(context.Background(), order.AppID, order.OrderID, ShopRecoveryNotificationEvent, now)

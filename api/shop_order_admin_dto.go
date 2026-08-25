@@ -17,6 +17,8 @@
 package api
 
 import (
+	"time"
+
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
@@ -98,7 +100,7 @@ func loadAdminShopOrderFacts(db *gorm.DB, orderIDs []string) (adminShopOrderFact
 		facts.receipts[receipt.OrderID] = receipt
 	}
 	var deliveryRows []models.ShopNotificationDelivery
-	if err := db.Where(adminShopOrderIDsCondition, orderIDs).Order("created_at ASC, delivery_id ASC").Find(&deliveryRows).Error; err != nil {
+	if err := db.Where(adminShopOrderIDsCondition, orderIDs).Order("generation_sequence ASC, created_at ASC, delivery_id ASC").Find(&deliveryRows).Error; err != nil {
 		return adminShopOrderFacts{}, err
 	}
 	for _, delivery := range deliveryRows {
@@ -134,7 +136,7 @@ func buildAdminShopOrderResponse(order models.Order, facts adminShopOrderFacts) 
 func buildAdminShopOrderFulfillmentDTO(fulfillment models.OrderFulfillment) *adminShopOrderFulfillmentDTO {
 	item := &adminShopOrderFulfillmentDTO{Status: fulfillment.Status, ReviewReason: fulfillment.ReviewReason, CardID: fulfillment.CardID}
 	if fulfillment.DeliveredAt != nil {
-		formatted := fulfillment.DeliveredAt.UTC().Format("2006-01-02 15:04:05")
+		formatted := fulfillment.DeliveredAt.UTC().Format(time.RFC3339Nano)
 		item.DeliveredAt = &formatted
 	}
 	return item

@@ -66,7 +66,7 @@ func TestReconcileShopOrderReceiptRejectsNonShopOrderAndInvalidReceipts(t *testi
 
 func TestResendShopOrderNotificationRejectsForbiddenOrInvalidState(t *testing.T) {
 	db := setupShopPaymentLimitTestEnv(t)
-	require.NoError(t, db.AutoMigrate(&models.ShopNotificationDelivery{}))
+	require.NoError(t, db.AutoMigrate(&models.ShopNotificationDelivery{}, &models.ShopNotificationDeliverySequence{}))
 	order := &models.Order{
 		OrderID: "operations-resend-order", OrderNo: "ORD-OPERATIONS-RESEND", AppID: "shop-limit-app",
 		Source: "shop", ShopContractVersion: 1, Status: models.OrderStatusPaid,

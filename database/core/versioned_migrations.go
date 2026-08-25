@@ -81,6 +81,7 @@ const (
 	cloudConfigReconciliationRecoveryMigrationVersion       int64 = 42
 	productLegacyRestrictionRecoveryMigrationVersion        int64 = 43
 	paymentChannelHistoricalPinningRecoveryMigrationVersion int64 = 44
+	shopNotificationDeliveryOrderingMigrationVersion        int64 = 45
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -444,6 +445,7 @@ type migrationStatementSkipper func(db *gorm.DB, migration VersionedMigration, n
 
 var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipRecentMigrationStatement,
+	shopNotificationDeliveryOrderingMigrationVersion:        skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -496,6 +498,7 @@ type normalizedMigrationStatementSkipper func(db *gorm.DB, normalized string) bo
 
 var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSkipper{
 	paymentChannelHistoricalPinningRecoveryMigrationVersion: skipMigration44Statement,
+	shopNotificationDeliveryOrderingMigrationVersion:        skipMigration45Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -529,6 +532,19 @@ func skipMigration44Statement(db *gorm.DB, normalized string) bool {
 		return !db.Migrator().HasTable("apps")
 	}
 	return false
+}
+
+func skipMigration45Statement(db *gorm.DB, normalized string) bool {
+	switch {
+	case strings.Contains(normalized, "alter table shop_notification_deliveries add column generation_sequence"):
+		return db.Migrator().HasColumn(&models.ShopNotificationDelivery{}, "generation_sequence")
+	case strings.Contains(normalized, "create table") && strings.Contains(normalized, "shop_notification_delivery_sequences"):
+		return db.Migrator().HasTable(&models.ShopNotificationDeliverySequence{})
+	case strings.Contains(normalized, "idx_shop_notification_deliveries_generation"):
+		return db.Migrator().HasIndex(&models.ShopNotificationDelivery{}, "idx_shop_notification_deliveries_generation")
+	default:
+		return false
+	}
 }
 
 func skipMigration42Statement(db *gorm.DB, normalized string) bool {
