@@ -22,11 +22,16 @@ import (
 	"hexlm/database/models"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
-var runtimeInstalled atomic.Bool
+var (
+	runtimeInstalled atomic.Bool
+	installMarkerMu  sync.Mutex
+)
 
 func getInstallLockPath() string {
 	return config.ResolvePath(filepath.Join("data", "install.lock"))
@@ -46,32 +51,80 @@ func IsRuntimeInstalled() bool {
 
 // CreateInstallLock 创建安装锁文件
 func CreateInstallLock() error {
-	// 确保 data 目录存在
-	installLockPath := getInstallLockPath()
-	dir := filepath.Dir(installLockPath)
-	if err := os.MkdirAll(dir, 0750); err != nil {
-		return fmt.Errorf("创建目录失败: %w", err)
-	}
-
-	// 写入安装时间戳
-	content := time.Now().Format(time.RFC3339)
-	if err := os.WriteFile(installLockPath, []byte(content), 0600); err != nil {
+	if err := createInstallMarker(getInstallLockPath()); err != nil {
 		return fmt.Errorf("创建锁文件失败: %w", err)
 	}
-
 	return nil
 }
 
 // CreateInstallPending marks an installation that has not reached its commit point.
 func CreateInstallPending() error {
-	path := getInstallPendingPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
-		return fmt.Errorf("创建安装恢复目录失败: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(time.Now().Format(time.RFC3339)), 0600); err != nil {
+	if err := createInstallMarker(getInstallPendingPath()); err != nil {
 		return fmt.Errorf("创建安装恢复标记失败: %w", err)
 	}
 	return nil
+}
+
+func createInstallMarker(path string) error {
+	installMarkerMu.Lock()
+	defer installMarkerMu.Unlock()
+
+	if _, err := os.Stat(path); err == nil {
+		if isValidInstallMarker(path) {
+			return nil
+		}
+		return fmt.Errorf("已有无效安装标记: %s", path)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(dir, ".install-marker-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.WriteString(time.Now().Format(time.RFC3339)); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		if isValidInstallMarker(path) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func isValidInstallMarker(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	_, err = time.Parse(time.RFC3339, strings.TrimSpace(string(contents)))
+	return err == nil
 }
 
 func ClearInstallPending() error {
@@ -88,22 +141,19 @@ func HasInstallPending() bool {
 
 // HasInstallLock 检查安装锁文件是否存在
 func HasInstallLock() bool {
-	_, err := os.Stat(getInstallLockPath())
-	return err == nil
+	return isValidInstallMarker(getInstallLockPath())
 }
 
 func DetectInstallStatus() (bool, string) {
-	// 性能优化：如果内存中已标记为已安装，直接返回
-	// 避免每次请求都重新检测数据库连接
-	if runtimeInstalled.Load() {
+	// The completed marker is durable proof that installation crossed its
+	// commit point. A stale pending marker is safe to ignore after this point.
+	if HasInstallLock() {
 		return true, "ok"
 	}
 	if HasInstallPending() {
 		return false, "安装未完成，请继续安装或恢复"
 	}
-
-	// 优先检查安装锁文件（快速路径）
-	if HasInstallLock() {
+	if runtimeInstalled.Load() {
 		return true, "ok"
 	}
 

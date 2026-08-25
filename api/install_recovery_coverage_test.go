@@ -71,6 +71,11 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 	require.True(t, core.HasInstallLock())
 	require.False(t, core.HasInstallPending())
 	require.NotNil(t, core.DB)
+	core.SetRuntimeInstalled(false)
+	installed, reason := core.DetectInstallStatus()
+	require.True(t, installed)
+	require.Equal(t, "ok", reason)
+	core.SetRuntimeInstalled(true)
 
 	require.NotNil(t, config.ConfigData)
 	require.Equal(t, "installer", config.ConfigData.Admin.Username)
@@ -86,4 +91,58 @@ func TestSubmitInstallPublishesCompletedSQLiteInstallation(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(configBytes), "username: installer")
 	require.Contains(t, string(configBytes), "path: "+filepath.Join(dir, "install.db"))
+}
+
+func TestSubmitInstallKeepsRecoveryStateWhenCompletionMarkerIsInvalid(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	dir := t.TempDir()
+	previousDB := core.DB
+	previousConfig := config.ConfigData
+	previousConfigPath := config.ConfigPath
+	previousConfigExists := config.ConfigFileExists
+	previousInstalled := core.IsRuntimeInstalled()
+	previousSecretKey := append([]byte(nil), kit.SecretKey...)
+	t.Cleanup(func() {
+		core.CloseDatabase()
+		core.DB = previousDB
+		config.ConfigData = previousConfig
+		config.ConfigPath = previousConfigPath
+		config.ConfigFileExists = previousConfigExists
+		core.SetRuntimeInstalled(previousInstalled)
+		kit.SecretKey = previousSecretKey
+	})
+
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigPath = filepath.Join(dir, "config.yaml")
+	config.ConfigFileExists = false
+	core.SetRuntimeInstalled(false)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "data"), 0750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "data", "install.lock"), nil, 0600))
+
+	body, err := json.Marshal(map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    filepath.Join(dir, "install.db"),
+		"admin_username": "installer",
+		"admin_password": "SecurePass1!",
+		"admin_email":    "installer@example.com",
+	})
+	require.NoError(t, err)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	var response map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.Equal(t, installInitializationRetryMessage, response["error"])
+	require.True(t, core.HasInstallPending())
+	require.False(t, core.HasInstallLock())
+	require.False(t, core.IsRuntimeInstalled())
+	require.Nil(t, core.DB)
+	require.NotEqual(t, "installer", config.ConfigData.Admin.Username)
 }

@@ -241,19 +241,23 @@ func SubmitInstall(c *gin.Context) {
 		return
 	}
 
-	// Both durable stages succeeded; publish runtime configuration at the commit point.
+	// The completion marker is the durable commit point. Leave pending in place
+	// and avoid publishing runtime state if it cannot be written.
+	if err := core.CreateInstallLock(); err != nil {
+		kit.Logger.Error("failed to create install completion marker", zap.Error(err))
+		core.CloseDatabase()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
+		return
+	}
+
+	// Both durable stages and the completion marker succeeded; publish runtime
+	// configuration only after the recovery boundary is durable.
 	if err := config.PublishConfig(cfg, configPath); err != nil {
 		kit.Logger.Error("failed to publish installed configuration", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": installInitializationRetryMessage})
 		return
 	}
 	kit.SecretKey = []byte(cfg.JWT.Secret)
-
-	// 创建安装锁文件（快速检测安装状态的标记）
-	if err := core.CreateInstallLock(); err != nil {
-		kit.Logger.Warn("failed to create install lock file", zap.Error(err))
-		// 锁文件创建失败不影响安装结果，只是下次启动检测会稍慢
-	}
 	if err := core.ClearInstallPending(); err != nil {
 		kit.Logger.Warn("failed to clear install recovery marker", zap.Error(err))
 	}
