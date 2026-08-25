@@ -53,7 +53,7 @@ func TestSeedAdminUserSkipsWeakDefaultWhenAdminConfigMissing(t *testing.T) {
 	kit.Logger = zap.NewNop()
 	kit.SugaredLogger = kit.Logger.Sugar()
 
-	seedAdminUser()
+	seedAdminUser(db)
 
 	var count int64
 	require.NoError(t, db.Model(&models.User{}).Count(&count).Error)

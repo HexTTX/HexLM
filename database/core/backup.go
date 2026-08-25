@@ -46,7 +46,11 @@ const (
 //   - SQLite 使用活动连接创建一致性快照；MySQL 记录提示，依赖外部备份策略（见 docs/RELEASE.md）。
 //   - 跳过内存数据库（测试场景）和空路径。
 func BackupDatabaseBeforeMigration() {
-	backupSQLiteDatabaseBeforeMigration(DB, snapshotSQLiteDatabase)
+	backupDatabaseBeforeMigration(DB)
+}
+
+func backupDatabaseBeforeMigration(db *gorm.DB) {
+	backupSQLiteDatabaseBeforeMigration(db, snapshotSQLiteDatabase)
 }
 
 // backupSQLiteDatabaseBeforeMigration 通过活动 SQLite 连接创建独立快照。

@@ -32,6 +32,7 @@ import (
 	"hexlm/internal/kit/alert"
 
 	"github.com/glebarez/sqlite"
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -444,6 +445,28 @@ func TestSQLiteDSNIncludesPerConnectionPragmas(t *testing.T) {
 	require.Contains(t, dsn, "_pragma=busy_timeout")
 	require.Contains(t, dsn, "_pragma=cache_size")
 	require.Contains(t, dsn, "_pragma=journal_mode")
+}
+
+func TestMySQLDSNPreservesSpecialConfigurationValues(t *testing.T) {
+	cfg := config.DatabaseConfig{
+		Type:     "mysql",
+		Host:     "2001:db8::1",
+		Port:     3306,
+		Username: "admin-user",
+		Password: "p@ss:/?word",
+		Name:     "tenant/database?archive",
+		Charset:  "utf8mb4",
+	}
+
+	parsed, err := mysqldriver.ParseDSN(mysqlDSN(cfg))
+	require.NoError(t, err)
+	require.Equal(t, cfg.Username, parsed.User)
+	require.Equal(t, cfg.Password, parsed.Passwd)
+	require.Equal(t, "[2001:db8::1]:3306", parsed.Addr)
+	require.Equal(t, cfg.Name, parsed.DBName)
+	require.Equal(t, cfg.Charset, parsed.Params["charset"])
+	require.True(t, parsed.ParseTime)
+	require.Equal(t, time.Local, parsed.Loc)
 }
 
 func TestHasAdminUserAndCreateAdminUser(t *testing.T) {

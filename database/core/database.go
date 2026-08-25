@@ -26,21 +26,26 @@ import (
 	"hexlm/internal/kit/alert"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/glebarez/sqlite"
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/driver/mysql"
+	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
-var DB *gorm.DB
+var (
+	DB                       *gorm.DB
+	initializeDatabaseSchema = InitializeDatabaseSchema
+)
 
 // InitDatabaseForInstall initializes the database from a staged configuration
 // while keeping the published runtime configuration unchanged.
@@ -50,12 +55,8 @@ func InitDatabaseForInstall(staged *config.Config) error {
 	}
 	previous := config.ConfigData
 	config.ConfigData = staged
-	err := InitDatabase()
-	config.ConfigData = previous
-	if err != nil {
-		CloseDatabase()
-	}
-	return err
+	defer func() { config.ConfigData = previous }()
+	return InitDatabase()
 }
 
 // CloseDatabase releases the active database connection after a failed staged install.
@@ -63,10 +64,17 @@ func CloseDatabase() {
 	if DB == nil {
 		return
 	}
-	if sqlDB, err := DB.DB(); err == nil {
+	closeDatabase(DB)
+	DB = nil
+}
+
+func closeDatabase(db *gorm.DB) {
+	if db == nil {
+		return
+	}
+	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
-	DB = nil
 }
 
 // SlowQueryMonitor 慢查询监控器
@@ -84,7 +92,11 @@ var slowQueryBeforeResetHook func()
 
 // InitSlowQueryMonitor 初始化慢查询监控器
 func InitSlowQueryMonitor(threshold int64, windowDuration time.Duration) {
-	slowQueryMonitor = &SlowQueryMonitor{
+	slowQueryMonitor = newSlowQueryMonitor(threshold, windowDuration)
+}
+
+func newSlowQueryMonitor(threshold int64, windowDuration time.Duration) *SlowQueryMonitor {
+	return &SlowQueryMonitor{
 		totalQueries:   0,
 		slowQueries:    0,
 		alertThreshold: threshold,
@@ -188,44 +200,57 @@ func InitDatabase() error {
 	if err != nil {
 		return fmt.Errorf("failed to resolve database configuration: %w", err)
 	}
-	DB, err = OpenDatabaseWithConfig(dbCfg)
+	stagedDB, err := OpenDatabaseWithConfig(dbCfg)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
-
-	if err := configureDatabaseRuntime(DB, dbCfg); err != nil {
+	if err := initializeStagedDatabase(stagedDB, dbCfg); err != nil {
+		closeDatabase(stagedDB)
 		return err
 	}
-	if err := configureDatabaseObservability(DB); err != nil {
+
+	DB = stagedDB
+	return nil
+}
+
+func initializeStagedDatabase(db *gorm.DB, dbCfg config.DatabaseConfig) error {
+	if err := configureDatabaseRuntime(db, dbCfg); err != nil {
+		return err
+	}
+	monitor, err := prepareDatabaseObservability(db)
+	if err != nil {
 		return err
 	}
 
 	// 自动迁移前先做一次升级前备份，保证 schema 变更失败可回滚到升级前状态
-	BackupDatabaseBeforeMigration()
+	backupDatabaseBeforeMigration(db)
 
 	// 自动迁移（可通过配置关闭，生产环境建议使用迁移工具）
 	if shouldAutoMigrate() {
-		if err := InitializeDatabaseSchema(DB, dbCfg.Type); err != nil {
+		if err := initializeDatabaseSchema(db, dbCfg.Type); err != nil {
 			return fmt.Errorf("failed to initialize database schema: %w", err)
 		}
-		ensureAppKeyColumns()
-		if err := backfillMissingShopKeys(); err != nil {
+		if err := ensureAppKeyColumns(db); err != nil {
+			return fmt.Errorf("failed to ensure application key columns: %w", err)
+		}
+		if err := backfillMissingShopKeys(db); err != nil {
 			return fmt.Errorf("failed to backfill shop keys: %w", err)
 		}
 	} else {
 		kit.Logger.Info("auto_migrate disabled, skipping schema migration")
-		if err := requireVersionedMigrationStatus(DB, config.GetDatabaseType()); err != nil {
+		if err := requireVersionedMigrationStatus(db, config.GetDatabaseType()); err != nil {
 			return err
 		}
 	}
-	LogVersionedMigrationStatus(DB, config.GetDatabaseType())
+	LogVersionedMigrationStatus(db, config.GetDatabaseType())
 
 	// 初始数据（可通过配置关闭，生产环境建议关闭）
 	if config.GetDatabaseAutoSeed() {
-		seedAdminUser()
+		seedAdminUser(db)
 	} else {
 		kit.Logger.Info("auto_seed disabled, skipping bootstrap data")
 	}
+	slowQueryMonitor = monitor
 	return nil
 }
 
@@ -260,6 +285,15 @@ func configureDatabaseRuntime(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 }
 
 func configureDatabaseObservability(db *gorm.DB) error {
+	monitor, err := prepareDatabaseObservability(db)
+	if err != nil {
+		return err
+	}
+	slowQueryMonitor = monitor
+	return nil
+}
+
+func prepareDatabaseObservability(db *gorm.DB) (*SlowQueryMonitor, error) {
 	configureGORMLogger(db)
 
 	// 添加慢查询监控回调
@@ -267,11 +301,10 @@ func configureDatabaseObservability(db *gorm.DB) error {
 	slowQueryAlert := config.GetDatabaseSlowQueryAlert()
 	slowQueryWindow := time.Duration(config.GetDatabaseSlowQueryWindow()) * time.Second
 
-	// 初始化慢查询监控器
-	InitSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
+	monitor := newSlowQueryMonitor(int64(slowQueryAlert), slowQueryWindow)
 
-	if err := registerSlowQueryCallbacks(db, slowQueryThreshold); err != nil {
-		return err
+	if err := registerSlowQueryCallbacksWithMonitor(db, slowQueryThreshold, monitor); err != nil {
+		return nil, err
 	}
 	if config.GetLoggingLevel() == "debug" {
 		kit.Logger.Info("slow query monitor enabled",
@@ -281,7 +314,7 @@ func configureDatabaseObservability(db *gorm.DB) error {
 		)
 	}
 
-	return nil
+	return monitor, nil
 }
 
 func configureGORMLogger(db *gorm.DB) {
@@ -293,13 +326,21 @@ func configureGORMLogger(db *gorm.DB) {
 }
 
 func registerSlowQueryCallbacks(db *gorm.DB, slowQueryThreshold time.Duration) error {
+	return registerSlowQueryCallbacksWithMonitor(db, slowQueryThreshold, nil)
+}
+
+func registerSlowQueryCallbacksWithMonitor(db *gorm.DB, slowQueryThreshold time.Duration, monitor *SlowQueryMonitor) error {
 	if err := db.Callback().Query().Before("gorm:query").Register("slow_query:start", func(db *gorm.DB) {
 		db.InstanceSet("query_start_time", time.Now())
 	}); err != nil {
 		return fmt.Errorf("failed to register slow query start callback: %w", err)
 	}
 	if err := db.Callback().Query().After("gorm:query").Register("slow_query:end", func(db *gorm.DB) {
-		recordSlowQuery(db, slowQueryThreshold)
+		if monitor == nil {
+			recordSlowQuery(db, slowQueryThreshold)
+			return
+		}
+		recordSlowQueryWithMonitor(db, slowQueryThreshold, monitor)
 	}); err != nil {
 		return fmt.Errorf("failed to register slow query end callback: %w", err)
 	}
@@ -307,6 +348,10 @@ func registerSlowQueryCallbacks(db *gorm.DB, slowQueryThreshold time.Duration) e
 }
 
 func recordSlowQuery(db *gorm.DB, slowQueryThreshold time.Duration) {
+	recordSlowQueryWithMonitor(db, slowQueryThreshold, slowQueryMonitor)
+}
+
+func recordSlowQueryWithMonitor(db *gorm.DB, slowQueryThreshold time.Duration, monitor *SlowQueryMonitor) {
 	startTime, ok := db.InstanceGet("query_start_time")
 	if !ok {
 		return
@@ -314,8 +359,8 @@ func recordSlowQuery(db *gorm.DB, slowQueryThreshold time.Duration) {
 	duration := time.Since(startTime.(time.Time))
 
 	// 记录所有查询
-	if slowQueryMonitor != nil {
-		slowQueryMonitor.RecordQuery()
+	if monitor != nil {
+		monitor.RecordQuery()
 	}
 
 	if duration <= slowQueryThreshold {
@@ -328,8 +373,8 @@ func recordSlowQuery(db *gorm.DB, slowQueryThreshold time.Duration) {
 		zap.Int64("rows", db.Statement.RowsAffected),
 	)
 
-	if slowQueryMonitor != nil {
-		slowQueryMonitor.RecordSlowQuery()
+	if monitor != nil {
+		monitor.RecordSlowQuery()
 	}
 }
 
@@ -501,9 +546,12 @@ func shouldAutoMigrate() bool {
 	return config.GetDatabaseAutoMigrate() || !IsRuntimeInstalled()
 }
 
-func backfillMissingShopKeys() error {
+func backfillMissingShopKeys(db *gorm.DB) error {
+	if db == nil {
+		return errors.New("database is required")
+	}
 	var apps []models.App
-	if err := DB.Where("shop_key = '' OR shop_key IS NULL OR (length(shop_key) = 32 AND legacy_shop_key IS NULL)").Find(&apps).Error; err != nil {
+	if err := db.Where("shop_key = '' OR shop_key IS NULL OR (length(shop_key) = 32 AND legacy_shop_key IS NULL)").Find(&apps).Error; err != nil {
 		return err
 	}
 	for i := range apps {
@@ -511,7 +559,7 @@ func backfillMissingShopKeys() error {
 		if apps[i].ShopKey != nil && len(*apps[i].ShopKey) == 32 && apps[i].LegacyShopKey == nil {
 			updates["legacy_shop_key"] = *apps[i].ShopKey
 		}
-		if err := DB.Model(&models.App{}).
+		if err := db.Model(&models.App{}).
 			Where("app_id = ?", apps[i].AppID).
 			Updates(updates).Error; err != nil {
 			return err
@@ -701,8 +749,7 @@ func openDatabaseByType(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 	dbCfg.Type = config.NormalizeDatabaseType(dbCfg.Type)
 	switch dbCfg.Type {
 	case "mysql":
-		dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local", dbCfg.Username, dbCfg.Password, dbCfg.Host, dbCfg.Port, dbCfg.Name, dbCfg.Charset)
-		return gorm.Open(mysql.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+		return gorm.Open(gormmysql.Open(mysqlDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "postgres":
 		return gorm.Open(postgres.Open(postgresDSN(dbCfg)), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
 	case "sqlite":
@@ -710,6 +757,23 @@ func openDatabaseByType(dbCfg config.DatabaseConfig) (*gorm.DB, error) {
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbCfg.Type)
 	}
+}
+
+func mysqlDSN(dbCfg config.DatabaseConfig) string {
+	params := make(map[string]string)
+	if charset := strings.TrimSpace(dbCfg.Charset); charset != "" {
+		params["charset"] = charset
+	}
+	return (&mysqldriver.Config{
+		User:      dbCfg.Username,
+		Passwd:    dbCfg.Password,
+		Net:       "tcp",
+		Addr:      net.JoinHostPort(dbCfg.Host, strconv.Itoa(dbCfg.Port)),
+		DBName:    dbCfg.Name,
+		Params:    params,
+		ParseTime: true,
+		Loc:       time.Local,
+	}).FormatDSN()
 }
 
 func sqliteDSN(dbCfg config.DatabaseConfig) string {
@@ -770,6 +834,13 @@ func TestDatabaseConnection(dbCfg config.DatabaseConfig) error {
 }
 
 func CreateAdminUser(username, password, email string) error {
+	return createAdminUser(DB, username, password, email)
+}
+
+func createAdminUser(db *gorm.DB, username, password, email string) error {
+	if db == nil {
+		return errors.New("database is required")
+	}
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err
@@ -781,7 +852,7 @@ func CreateAdminUser(username, password, email string) error {
 		Email:        email,
 		Role:         "super_admin",
 	}
-	return DB.Create(&admin).Error
+	return db.Create(&admin).Error
 }
 
 func HasAdminUser() (bool, error) {
@@ -796,7 +867,10 @@ func HasAdminUser() (bool, error) {
 }
 
 // ensureAppKeyColumns 确保 apps 表有后量子密钥列和注册验证字段
-func ensureAppKeyColumns() {
+func ensureAppKeyColumns(db *gorm.DB) error {
+	if db == nil {
+		return errors.New("database is required")
+	}
 	columns := []string{
 		"mlkem_public_key",
 		"mlkem_private_key",
@@ -805,23 +879,28 @@ func ensureAppKeyColumns() {
 		"obfuscation_key",
 	}
 	for _, col := range columns {
-		if !DB.Migrator().HasColumn(&models.App{}, col) {
-			if err := DB.Migrator().AddColumn(&models.App{}, col); err != nil {
-				kit.Logger.Warn("failed to add apps column",
-					zap.String("column", col),
-					zap.Error(err),
-				)
-			} else if config.GetLoggingLevel() == "debug" {
+		if !db.Migrator().HasColumn(&models.App{}, col) {
+			if err := db.Migrator().AddColumn(&models.App{}, col); err != nil {
+				return fmt.Errorf("add apps column %s: %w", col, err)
+			}
+			if config.GetLoggingLevel() == "debug" {
 				kit.Logger.Info("added missing apps column", zap.String("column", col))
 			}
 		}
 	}
+	return nil
 }
 
 // seedAdminUser 创建默认管理员账号
-func seedAdminUser() {
+func seedAdminUser(db *gorm.DB) {
+	if db == nil {
+		return
+	}
 	var count int64
-	DB.Model(&models.User{}).Count(&count)
+	if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
+		kit.Logger.Warn("failed to count admin users during bootstrap", zap.Error(err))
+		return
+	}
 
 	if count == 0 {
 		// 检查是否有预设的配置
@@ -831,10 +910,13 @@ func seedAdminUser() {
 
 		// 如果配置文件中有设置，使用配置的账号
 		if adminUser != "" && adminPwd != "" {
-			if err := CreateAdminUser(adminUser, adminPwd, adminEmail); err == nil {
+			if err := createAdminUser(db, adminUser, adminPwd, adminEmail); err == nil {
 				if config.GetLoggingLevel() == "debug" {
 					kit.Logger.Info("admin user created from config", zap.String("username", adminUser))
 				}
+				return
+			} else {
+				kit.Logger.Warn("failed to create admin user during bootstrap", zap.Error(err))
 				return
 			}
 		}
