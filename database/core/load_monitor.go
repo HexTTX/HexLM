@@ -101,6 +101,15 @@ type LoadMonitorConfig struct {
 	CheckInterval time.Duration
 }
 
+const defaultLoadMonitorCheckInterval = 5 * time.Second
+
+func normalizeLoadMonitorCheckInterval(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		return defaultLoadMonitorCheckInterval
+	}
+	return interval
+}
+
 // DefaultLoadMonitorConfig 默认配置
 func DefaultLoadMonitorConfig() LoadMonitorConfig {
 	return LoadMonitorConfig{
@@ -116,7 +125,7 @@ func DefaultLoadMonitorConfig() LoadMonitorConfig {
 		HighMemoryThreshold:     1024 * 1024 * 1024, // 1GB
 		CriticalMemoryThreshold: 2048 * 1024 * 1024, // 2GB
 
-		CheckInterval: 5 * time.Second,
+		CheckInterval: defaultLoadMonitorCheckInterval,
 	}
 }
 
@@ -134,6 +143,7 @@ func GetLoadMonitor() *LoadMonitor {
 
 // NewLoadMonitor 创建负载监控器
 func NewLoadMonitor(config LoadMonitorConfig) *LoadMonitor {
+	config.CheckInterval = normalizeLoadMonitorCheckInterval(config.CheckInterval)
 	m := &LoadMonitor{
 		config:       config,
 		historySize:  60, // 保留最近 60 秒的历史
@@ -496,7 +506,7 @@ func StartLoadMonitorTask() {
 
 	go func() {
 		defer close(task.done)
-		ticker := time.NewTicker(monitor.config.CheckInterval)
+		ticker := time.NewTicker(normalizeLoadMonitorCheckInterval(monitor.config.CheckInterval))
 		defer ticker.Stop()
 
 		for {

@@ -46,6 +46,15 @@ type MemoryCache struct {
 
 var memoryCache *MemoryCache
 
+const defaultMemoryCacheCleanupInterval = time.Minute
+
+func normalizeMemoryCacheCleanupInterval(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		return defaultMemoryCacheCleanupInterval
+	}
+	return interval
+}
+
 // MemoryCachePressureStats 描述内存缓存当前压力和指定前缀占用。
 type MemoryCachePressureStats struct {
 	Enabled      bool
@@ -238,6 +247,7 @@ func MemoryCacheExists(key string) (bool, error) {
 
 // cleanupExpiredItems 清理过期的缓存项（后台任务）
 func (mc *MemoryCache) cleanupExpiredItems(interval time.Duration, debugLogging bool) {
+	interval = normalizeMemoryCacheCleanupInterval(interval)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 

@@ -1053,7 +1053,10 @@ func GetMemoryCacheMaxSize() int {
 // GetMemoryCacheCleanupInterval 获取内存缓存清理间隔
 func GetMemoryCacheCleanupInterval() time.Duration {
 	if ConfigData != nil {
-		return time.Duration(ConfigData.MemoryCache.CleanupInterval) * time.Second
+		interval := time.Duration(ConfigData.MemoryCache.CleanupInterval) * time.Second
+		if interval > 0 {
+			return interval
+		}
 	}
 	return 1 * time.Minute // 默认 1 分钟
 }

@@ -17,6 +17,7 @@
 package core
 
 import (
+	"context"
 	"math"
 	"sync"
 	"testing"
@@ -29,6 +30,36 @@ func TestSaturatingUint64ToInt64(t *testing.T) {
 	require.Equal(t, int64(0), saturatingUint64ToInt64(0))
 	require.Equal(t, int64(math.MaxInt64), saturatingUint64ToInt64(math.MaxInt64))
 	require.Equal(t, int64(math.MaxInt64), saturatingUint64ToInt64(math.MaxInt64+1))
+}
+
+func TestNewLoadMonitorFallsBackForNonPositiveCheckInterval(t *testing.T) {
+	for _, configured := range []time.Duration{0, -time.Second} {
+		monitor := NewLoadMonitor(LoadMonitorConfig{CheckInterval: configured})
+		require.Equal(t, defaultLoadMonitorCheckInterval, monitor.config.CheckInterval)
+	}
+}
+
+func TestStartLoadMonitorTaskDoesNotPanicForInvalidCheckInterval(t *testing.T) {
+	loadMonitorTaskMu.Lock()
+	oldTask := loadMonitorTask
+	loadMonitorTaskMu.Unlock()
+	require.Nil(t, oldTask)
+
+	oldMonitor := globalLoadMonitor
+	globalLoadMonitor = NewLoadMonitor(DefaultLoadMonitorConfig())
+	globalLoadMonitor.config.CheckInterval = 0
+	t.Cleanup(func() {
+		loadMonitorTaskMu.Lock()
+		loadMonitorTask = oldTask
+		loadMonitorTaskMu.Unlock()
+		globalLoadMonitor = oldMonitor
+	})
+
+	StartLoadMonitorTask()
+	StopLoadMonitorTask()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, WaitLoadMonitorTask(ctx))
 }
 
 func TestLoadLevelStringValues(t *testing.T) {

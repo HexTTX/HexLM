@@ -50,6 +50,12 @@ func TestMemoryCacheDeleteByPatternSupportsWildcardSuffix(t *testing.T) {
 	require.True(t, exists)
 }
 
+func TestMemoryCacheCleanupIntervalFallsBackForNonPositiveValues(t *testing.T) {
+	for _, configured := range []time.Duration{0, -time.Second} {
+		require.Equal(t, defaultMemoryCacheCleanupInterval, normalizeMemoryCacheCleanupInterval(configured))
+	}
+}
+
 func TestMemoryCacheEvictsLeastRecentlyUsedItemWhenFull(t *testing.T) {
 	memoryCache = &MemoryCache{
 		items:   make(map[string]*list.Element),

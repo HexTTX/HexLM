@@ -197,6 +197,17 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
 }
 
+func TestMemoryCacheCleanupIntervalFallsBackForNonPositiveValues(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	for _, configured := range []int{0, -1} {
+		ConfigData = DefaultConfig()
+		ConfigData.MemoryCache.CleanupInterval = configured
+
+		require.Equal(t, time.Minute, GetMemoryCacheCleanupInterval())
+	}
+}
+
 func TestNormalizeDatabaseTypeAcceptsAliasesAndWhitespace(t *testing.T) {
 	tests := map[string]string{
 		" MYSQL ":    "mysql",
