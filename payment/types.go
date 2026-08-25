@@ -85,7 +85,7 @@ func ParseMinorAmount(raw string) (int64, error) {
 	}
 	negative, raw := splitMinorAmountSign(raw)
 	parts := strings.Split(raw, ".")
-	if len(parts) > 2 || raw == "" || (len(parts) == 2 && len(parts[1]) > 2) {
+	if len(parts) > 2 || raw == "" || (len(parts) == 2 && (parts[0] == "" || parts[1] == "" || len(parts[1]) > 2)) {
 		return 0, errors.New("amount must have at most two fractional digits")
 	}
 	major, err := parseMinorAmountWhole(parts[0])
@@ -115,7 +115,7 @@ func splitMinorAmountSign(raw string) (bool, string) {
 
 func parseMinorAmountWhole(raw string) (int64, error) {
 	if raw == "" {
-		raw = "0"
+		return 0, errors.New("amount contains invalid digits")
 	}
 	for _, r := range raw {
 		if r < '0' || r > '9' {
@@ -130,7 +130,7 @@ func parseMinorAmountWhole(raw string) (int64, error) {
 }
 
 func parseMinorAmountFraction(parts []string) (int64, error) {
-	if len(parts) != 2 || parts[1] == "" {
+	if len(parts) != 2 {
 		return 0, nil
 	}
 	text := parts[1]

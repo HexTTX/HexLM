@@ -35,10 +35,22 @@ func TestParseMinorAmountRejectsLossyDecimals(t *testing.T) {
 		require.NoError(t, err, tc.input)
 		require.Equal(t, tc.want, got, tc.input)
 	}
-	for _, input := range []string{"1.001", "0.1.0", "", "nan"} {
+	for _, input := range []string{"1.001", "0.1.0", ".1", "1.", ".", "", "nan"} {
 		_, err := ParseMinorAmount(input)
 		require.Error(t, err, input)
 	}
+}
+
+func TestRegistryRejectsInvalidAndDuplicateProviders(t *testing.T) {
+	var registry Registry
+	factory := func(ChannelConfig) (Provider, error) { return nil, nil }
+
+	require.NoError(t, registry.Register("demo", factory))
+	requirePaymentErrorCode(t, registry.Register("demo", factory), ErrCodeConfigInvalid)
+	requirePaymentErrorCode(t, registry.Register("", factory), ErrCodeConfigInvalid)
+	requirePaymentErrorCode(t, registry.Register("nil", nil), ErrCodeConfigInvalid)
+
+	require.NoError(t, registry.Register("other", factory))
 }
 
 func TestPaymentProviderCapabilitiesExposeSafeRetryFacts(t *testing.T) {

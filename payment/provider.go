@@ -17,6 +17,7 @@
 package payment
 
 import (
+	"strings"
 	"sync"
 )
 
@@ -66,9 +67,15 @@ var globalRegistry = &Registry{
 	providers: make(map[string]ProviderFactory),
 }
 
+// NewRegistry creates an isolated provider registry for tests and embedded
+// payment integrations. The zero value remains safe to use as well.
+func NewRegistry() *Registry {
+	return &Registry{providers: make(map[string]ProviderFactory)}
+}
+
 // Register 注册提供商工厂
-func Register(code string, factory ProviderFactory) {
-	globalRegistry.Register(code, factory)
+func Register(code string, factory ProviderFactory) error {
+	return globalRegistry.Register(code, factory)
 }
 
 // Get 获取提供商
@@ -77,14 +84,35 @@ func Get(code string, config ChannelConfig) (Provider, error) {
 }
 
 // Register 注册提供商工厂
-func (r *Registry) Register(code string, factory ProviderFactory) {
+func (r *Registry) Register(code string, factory ProviderFactory) error {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return NewPaymentError(ErrCodeConfigInvalid, "payment provider code is required")
+	}
+	if factory == nil {
+		return NewPaymentError(ErrCodeConfigInvalid, "payment provider factory is required")
+	}
+	if r == nil {
+		return NewPaymentError(ErrCodeConfigInvalid, "payment provider registry is nil")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.providers == nil {
+		r.providers = make(map[string]ProviderFactory)
+	}
+	if _, exists := r.providers[code]; exists {
+		return NewPaymentError(ErrCodeConfigInvalid, "payment provider already registered: "+code)
+	}
 	r.providers[code] = factory
+	return nil
 }
 
 // Get 获取提供商
 func (r *Registry) Get(code string, config ChannelConfig) (Provider, error) {
+	code = strings.TrimSpace(code)
+	if r == nil {
+		return nil, NewPaymentError(ErrCodeConfigInvalid, "payment provider registry is nil")
+	}
 	r.mu.RLock()
 	factory, ok := r.providers[code]
 	r.mu.RUnlock()
