@@ -397,9 +397,7 @@ func resolveManualOrderUsername(c *gin.Context, service *services.OrderService, 
 		writeManualOrderUserLookupError(c, req, err)
 		return false
 	}
-	if req.Username == "" {
-		req.Username = user.Username
-	}
+	req.Username = user.Username
 	return true
 }
 

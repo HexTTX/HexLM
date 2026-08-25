@@ -316,7 +316,7 @@ func TestFUL005CreateOrderPreservesOptionalReferenceBehavior(t *testing.T) {
 		assert.Equal(t, env.productA.TimeValue, order.TimeValue)
 	})
 
-	t.Run("same_app_references_with_explicit_username", func(t *testing.T) {
+	t.Run("user_id_controls_username", func(t *testing.T) {
 		env := setupFUL005OrderAppScopeTestEnv(t)
 		const explicitUsername = "ful005_explicit_username"
 		resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
@@ -338,7 +338,7 @@ func TestFUL005CreateOrderPreservesOptionalReferenceBehavior(t *testing.T) {
 		assert.Equal(t, env.appA.AppID, order.AppID)
 		assert.Equal(t, env.productA.ProductID, order.ProductID)
 		assert.Equal(t, env.userA.UserID, order.UserID)
-		assert.Equal(t, explicitUsername, order.Username)
+		assert.Equal(t, env.userA.Username, order.Username)
 
 		var successfulLogs []models.OperationLog
 		require.NoError(t, env.db.Where("success = ?", true).Find(&successfulLogs).Error)
@@ -450,6 +450,32 @@ func TestCreateOrderAcceptsCanonicalExplicitAmounts(t *testing.T) {
 	assert.Equal(t, 20.0, order.TotalAmount)
 	assert.Equal(t, int64(2000), order.TotalAmountMinor)
 	assert.Equal(t, "CNY", order.Currency)
+}
+
+func TestCreateOrderUsesUsernameFromAuthorizedUserID(t *testing.T) {
+	env := setupFUL005OrderAppScopeTestEnv(t)
+	secondUser := models.LicenseUser{
+		UserID:   "user-ful005-a-second",
+		AppID:    env.appA.AppID,
+		Username: "ful005_user_a_second",
+		Status:   models.UserStatusActive,
+	}
+	require.NoError(t, env.db.Create(&secondUser).Error)
+
+	resp := invokeJSONHandler(t, CreateOrder, http.MethodPost, "/api/v1/orders", map[string]any{
+		"app_id":     env.appA.AppID,
+		"product_id": env.productA.ProductID,
+		"user_id":    env.userA.UserID,
+		"username":   secondUser.Username,
+	}, func(c *gin.Context, _ *http.Request) {
+		c.Set("user_id", env.ownerID)
+	})
+	require.Equal(t, http.StatusOK, resp.Code)
+
+	var order models.Order
+	require.NoError(t, env.db.Where("app_id = ?", env.appA.AppID).First(&order).Error)
+	assert.Equal(t, env.userA.UserID, order.UserID)
+	assert.Equal(t, env.userA.Username, order.Username)
 }
 
 func TestValidateManualOrderAmountsRejectsNonFiniteInputs(t *testing.T) {
