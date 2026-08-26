@@ -55,37 +55,46 @@ func GetAppConfig(appID string) (*models.App, error) {
 	cacheKey := AppCachePrefix + appID
 	generation := getAppCacheGeneration(appID)
 
-	// 1. 尝试从缓存获取
-	if Cache != nil {
-		cached, err := Cache.Get(cacheKey)
-		if err == nil && cached != "" {
-			if app, cachedGeneration, ok := decodeCachedAppConfig(cached); ok {
-				if app.AppID == appID && cachedGeneration == generation && appConfigCacheUsable(app) {
-					return app, nil
-				}
-			}
-			// Delete malformed, legacy plaintext, and unusable entries so an
-			// unsafe cache value cannot be retried on every request.
-			_ = Cache.Delete(cacheKey)
-		}
+	if app, ok := getCachedAppConfig(cacheKey, appID, generation); ok {
+		return app, nil
 	}
 
-	// 2. 缓存未命中，从数据库查询
 	var app models.App
 	if err := DB.Where("app_id = ?", appID).First(&app).Error; err != nil {
 		return nil, err
 	}
 
-	// 3. 写入缓存
-	if Cache != nil {
-		if getAppCacheGeneration(appID) == generation {
-			if data, err := encodeAppConfigCacheEntry(&app, generation); err == nil {
-				cacheSetBestEffort(cacheKey, string(data), "app_config", AppCacheTTL)
-			}
-		}
-	}
+	cacheAppConfig(cacheKey, appID, generation, &app)
 
 	return &app, nil
+}
+
+func getCachedAppConfig(cacheKey, appID, generation string) (*models.App, bool) {
+	if Cache == nil {
+		return nil, false
+	}
+	cached, err := Cache.Get(cacheKey)
+	if err != nil || cached == "" {
+		return nil, false
+	}
+	app, cachedGeneration, ok := decodeCachedAppConfig(cached)
+	if ok && app.AppID == appID && cachedGeneration == generation && appConfigCacheUsable(app) {
+		return app, true
+	}
+	// Delete malformed, legacy plaintext, and unusable entries so an
+	// unsafe cache value cannot be retried on every request.
+	_ = Cache.Delete(cacheKey)
+	return nil, false
+}
+
+func cacheAppConfig(cacheKey, appID, generation string, app *models.App) {
+	if Cache == nil || getAppCacheGeneration(appID) != generation {
+		return
+	}
+	data, err := encodeAppConfigCacheEntry(app, generation)
+	if err == nil {
+		cacheSetBestEffort(cacheKey, string(data), "app_config", AppCacheTTL)
+	}
 }
 
 func encodeAppConfigCacheEntry(app *models.App, generations ...string) ([]byte, error) {
