@@ -34,6 +34,8 @@ type ProductListResponse struct {
 	Items []models.Product `json:"items"`
 }
 
+const productMutationConflictMessage = "商品已被其他操作修改，请刷新后重试"
+
 // GetProducts 获取商品列表
 func GetProducts(c *gin.Context) {
 	appID := c.Query("app_id")
@@ -281,7 +283,7 @@ func UpdateProduct(c *gin.Context) {
 			return
 		}
 		if errors.Is(err, services.ErrProductMutationNotApplied) {
-			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
+			c.JSON(http.StatusConflict, gin.H{"error": productMutationConflictMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新失败"})
@@ -369,7 +371,7 @@ func DeleteProduct(c *gin.Context) {
 
 	if err := productService.DeleteProduct(product); err != nil {
 		if errors.Is(err, services.ErrProductMutationNotApplied) {
-			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
+			c.JSON(http.StatusConflict, gin.H{"error": productMutationConflictMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除失败"})
@@ -423,7 +425,7 @@ func UpdateProductStatus(c *gin.Context) {
 
 	if err := productService.UpdateProductStatus(product, req.Status); err != nil {
 		if errors.Is(err, services.ErrProductMutationNotApplied) {
-			c.JSON(http.StatusConflict, gin.H{"error": "商品已被其他操作修改，请刷新后重试"})
+			c.JSON(http.StatusConflict, gin.H{"error": productMutationConflictMessage})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "状态更新失败"})
