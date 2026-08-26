@@ -40,6 +40,8 @@ var (
 	ErrProductMutationNotApplied                       = errors.New("商品写入未应用")
 )
 
+const adminProductProductIDScope = "product_id = ?"
+
 // ProductCardContract describes the complete card snapshot produced by a product.
 type ProductCardContract struct {
 	ProductType       string
@@ -270,7 +272,7 @@ func (s *AdminProductService) GetProductStats(userID, appID string) (AdminProduc
 // GetProductByID 按商品 ID 查询商品。
 func (s *AdminProductService) GetProductByID(productID string) (*models.Product, error) {
 	var product models.Product
-	if err := s.db.Where("product_id = ?", productID).First(&product).Error; err != nil {
+	if err := s.db.Where(adminProductProductIDScope, productID).First(&product).Error; err != nil {
 		return nil, err
 	}
 	return &product, nil
@@ -351,20 +353,29 @@ func (s *AdminProductService) UpdateProduct(product *models.Product, input Admin
 			return nil, result.Error
 		}
 		if result.RowsAffected == 0 {
-			if err := s.db.Where("product_id = ?", product.ProductID).First(product).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return nil, ErrProductMutationNotApplied
-				}
+			if err := s.reloadProductAfterNoRows(product); err != nil {
 				return nil, err
 			}
 			return product, nil
 		}
 		s.ClearProductListCache(product.AppID)
 	}
-	if err := s.db.Where("product_id = ?", product.ProductID).First(product).Error; err != nil {
+	if err := s.reloadProduct(product); err != nil {
 		return nil, err
 	}
 	return product, nil
+}
+
+func (s *AdminProductService) reloadProduct(product *models.Product) error {
+	return s.db.Where(adminProductProductIDScope, product.ProductID).First(product).Error
+}
+
+func (s *AdminProductService) reloadProductAfterNoRows(product *models.Product) error {
+	err := s.reloadProduct(product)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrProductMutationNotApplied
+	}
+	return err
 }
 
 func productCardContractForUpdate(product *models.Product, input AdminProductUpdateInput) ProductCardContract {
@@ -436,7 +447,7 @@ func (s *AdminProductService) UpdateProductStatus(product *models.Product, statu
 	}
 	if result.RowsAffected == 0 {
 		var current models.Product
-		if err := s.db.Where("product_id = ?", product.ProductID).First(&current).Error; err != nil {
+		if err := s.db.Where(adminProductProductIDScope, product.ProductID).First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrProductMutationNotApplied
 			}
