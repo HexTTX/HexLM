@@ -68,6 +68,13 @@ jobs:
           fi
           HEXLM_CLOUD_FUNCTION_WORKER_COVERAGE=1 \
             go test -p 1 -coverprofile=coverage.out ./...
+          (
+            cd sdk/go
+            go test -coverprofile=coverage-sdk.out ./...
+          )
+          tail -n +2 sdk/go/coverage-sdk.out \
+            | sed 's#github.com/hexlm/xlm-runtime/xlm/#sdk/go/xlm/#' \
+            >> coverage.out
           test -s coverage/node-scripts.lcov
           test -s coverage.out
 
