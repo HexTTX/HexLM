@@ -1,0 +1,123 @@
+package config
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
+	preserveConfigGlobals(t)
+	configDir := t.TempDir()
+	ConfigPath = filepath.Join(configDir, "config.yaml")
+	ConfigFileExists = true
+	ConfigData = DefaultConfig()
+	ConfigData.Server = ServerConfig{
+		Port: 19090, Host: "127.0.0.1", ProxyMode: " NGiNX ",
+		TrustedProxies: []string{" 10.0.0.1 ", "", "192.168.0.0/16"},
+		TLS:            TLSConfig{Enabled: true, MinVersion: "1.3", CertFile: "cert.pem", KeyFile: "key.pem", HTTPPort: 8081},
+	}
+	ConfigData.Database = DatabaseConfig{
+		Type: " SQLite ", Path: "data/app.db", Charset: "latin1", MaxIdleConns: 3, MaxOpenConns: 9,
+		ConnMaxLifetime: 120, ConnMaxIdleTime: 45, SlowQueryThreshold: 700, SlowQueryAlert: 4,
+		SlowQueryWindow: 90, AutoMigrate: false, AutoSeed: false,
+	}
+	ConfigData.Redis = RedisConfig{Enabled: true, Required: true, Addr: "redis:6380", Password: "pw", DB: 4}
+	ConfigData.MemoryCache = MemoryCacheConfig{MaxSize: 321, CleanupInterval: 17}
+	ConfigData.JWT = JWTConfig{Secret: "runtime-secret", Version: 8, AccessTokenExpire: 61, RefreshTokenExpire: 123}
+	ConfigData.RateLimit = RateLimitConfig{Enabled: false, Login: RateLimitItem{Requests: 7, Burst: 11}, MemoryMaxEntries: 222, MemoryEntryTTLSeconds: 333, MemoryShards: 5}
+	ConfigData.Session.MaxLifetime = 99
+	ConfigData.Logging = LoggingConfig{Enabled: false, Level: "debug", SlowRequestThreshold: 250, MaxSize: 12, MaxBackups: 4, MaxAge: 8, Compress: false, Dir: "runtime-logs"}
+	ConfigData.CORS = CORSConfig{Enabled: false, Origins: []string{"https://example.test"}}
+	ConfigData.CSRF = CSRFConfig{Enabled: true, SameSite: "Strict", CookieSecure: true}
+	ConfigData.Preflight = PreflightConfig{Bypass: true, BypassReason: "maintenance"}
+	ConfigData.Security.HSTS.MaxAge = 42
+	ConfigData.App = AppConfig{
+		Name: "Runtime", Version: "9.1.0", Environment: "staging", PublicBaseURL: " https://example.test/// ", IDPrefix: "Run",
+		Defaults: AppDefaults{EncryptionMode: "static", LoginMode: "card", BillingMode: "points", Version: "2.0.0", Status: "suspended", MarketEnabled: false, MarketAutoDeliver: false, MarketStockAlert: 3, MarketAllowRefund: true, PromotionEnabled: false, AgentEnabled: false, CloudEnabled: false},
+	}
+	ConfigData.Admin = AdminConfig{Username: "admin", Password: "secret", Email: "admin@example.test"}
+	ConfigData.Alert = AlertConfig{Enabled: true, WebhookURL: "https://hooks.example.test", Source: "ops", DedupWindow: 31, SendTimeout: 6}
+	ConfigData.Queue = QueueConfig{Driver: "sqlite", Workers: 2, Size: 7}
+
+	if got := GetServerPort(); got != 19090 {
+		t.Fatalf("GetServerPort() = %d", got)
+	}
+	if got := GetServerHost(); got != "127.0.0.1" {
+		t.Fatalf("GetServerHost() = %q", got)
+	}
+	if got := GetServerProxyMode(); got != "nginx" {
+		t.Fatalf("GetServerProxyMode() = %q", got)
+	}
+	if got := GetServerTrustedProxies(); len(got) != 2 || got[0] != "10.0.0.1" || got[1] != "192.168.0.0/16" {
+		t.Fatalf("GetServerTrustedProxies() = %#v", got)
+	}
+
+	db := GetDatabaseConfig()
+	if db.Type != "sqlite" || db.Path != filepath.Join(configDir, "data", "app.db") || db.Charset != "latin1" || db.MaxIdleConns != 3 || db.MaxOpenConns != 9 {
+		t.Fatalf("GetDatabaseConfig() = %#v", db)
+	}
+	if GetDatabaseType() != "sqlite" || GetDatabasePath() != filepath.Join(configDir, "data", "app.db") || GetDatabaseCharset() != "latin1" || GetDatabaseMaxIdleConns() != 3 || GetDatabaseMaxOpenConns() != 9 {
+		t.Fatal("database getters did not expose configured values")
+	}
+	if GetDatabaseConnMaxLifetime() != 120*time.Second || GetDatabaseConnMaxIdleTime() != 45*time.Second {
+		t.Fatal("database duration getters did not expose configured values")
+	}
+	if GetSessionMaxLifetime() != 99*time.Second || GetDatabaseSlowQueryThreshold() != 700 || GetDatabaseSlowQueryAlert() != 4 || GetDatabaseSlowQueryWindow() != 90 || GetDatabaseAutoMigrate() || GetDatabaseAutoSeed() {
+		t.Fatal("database policy getters did not expose configured values")
+	}
+
+	if !IsRedisEnabled() || !IsRedisRequired() || GetRedisAddr() != "redis:6380" || GetRedisPassword() != "pw" || GetRedisDB() != 4 || GetMemoryCacheMaxSize() != 321 || GetMemoryCacheCleanupInterval() != 17*time.Second {
+		t.Fatal("cache getters did not expose configured values")
+	}
+	if GetJWTSecret() != "runtime-secret" || GetJWTVersion() != 8 || GetJWTAccessTokenExpire() != 61*time.Second || GetJWTRefreshTokenExpire() != 123*time.Second {
+		t.Fatal("JWT getters did not expose configured values")
+	}
+	if IsRateLimitEnabled() || func() bool { r, b := GetLoginRateLimit(); return r != 7 || b != 11 }() {
+		t.Fatal("rate limit getters did not expose configured values")
+	}
+	if max, ttl, shards := GetRateLimitMemorySettings(); max != 222 || ttl != 333 || shards != 5 {
+		t.Fatalf("GetRateLimitMemorySettings() = %d, %d, %d", max, ttl, shards)
+	}
+
+	if IsLoggingEnabled() || GetLoggingLevel() != "debug" || GetSlowRequestThreshold() != 250*time.Millisecond || GetLogMaxSize() != 12 || GetLogMaxBackups() != 4 || GetLogMaxAge() != 8 || GetLogCompress() || GetLogDir() != filepath.Join(configDir, "runtime-logs") {
+		t.Fatal("logging getters did not expose configured values")
+	}
+	if GetDataDir() != filepath.Join(configDir, "data") || GetPublicKeyPath() != filepath.Join(configDir, "data", "hexlm_public.pem") || GetPrivateKeyPath() != filepath.Join(configDir, "data", "hexlm_private.pem") || GetKeyBackupDir() != filepath.Join(configDir, "data", "backups", "keys") || GetWebDir() != filepath.Join(configDir, "web") || GetVersionUploadDir() != filepath.Join(configDir, "uploads", "versions") {
+		t.Fatal("runtime path getters did not resolve relative paths")
+	}
+
+	if IsCORSEnabled() || len(GetCORSOrigins()) != 1 || GetCORSOrigins()[0] != "https://example.test" || !IsCSRFEnabled() || GetCSRFSameSite() != "strict" || !GetCSRFCookieSecure() {
+		t.Fatal("web security getters did not expose configured values")
+	}
+	if GetAppName() != "Runtime" || GetAppVersion() != "9.1.0" || GetAppEnvironment() != "staging" || GetAppPublicBaseURL() != "https://example.test" || GetAppIDPrefix() != "Run" {
+		t.Fatal("application getters did not expose configured values")
+	}
+	if GetAppDefaultEncryptionMode() != "static" || GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultVersion() != "2.0.0" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || GetAppDefaultMarketAutoDeliver() || GetAppDefaultMarketStockAlert() != 3 || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
+		t.Fatal("application defaults getters did not expose configured values")
+	}
+	if GetAdminUsername() != "admin" || GetAdminPassword() != "secret" || GetAdminEmail() != "admin@example.test" || !HasConfigFile() || GetConfigPath() != ConfigPath {
+		t.Fatal("admin and config metadata getters did not expose configured values")
+	}
+	if GetTLSMinVersion() != "1.3" || GetHTTPPort() != 8081 || !GetSecurityPreflightBypass() || GetSecurityPreflightBypassReason() != "maintenance" || GetAlertEnabled() != true || GetAlertWebhookURL() != "https://hooks.example.test" || GetAlertSource() != "ops" || GetAlertDedupWindow() != 31 || GetAlertSendTimeout() != 6 || GetQueueDriver() != "sqlite" || GetQueueWorkers() != 2 || GetQueueSize() != 7 {
+		t.Fatal("security, alert, and queue getters did not expose configured values")
+	}
+
+	certPath := filepath.Join(configDir, "cert.pem")
+	keyPath := filepath.Join(configDir, "key.pem")
+	if err := writeSecretConfigFile(certPath, []byte("cert")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSecretConfigFile(keyPath, []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	cert, key, enabled := GetTLSConfig()
+	if !enabled || cert != certPath || key != keyPath {
+		t.Fatalf("GetTLSConfig() = %q, %q, %v", cert, key, enabled)
+	}
+	ConfigData.Server.TLS.CertFile = "missing.pem"
+	ConfigData.Server.TLS.KeyFile = "missing.key"
+	if cert, key, enabled := GetTLSConfig(); enabled || cert != "" || key != "" {
+		t.Fatalf("GetTLSConfig() missing files = %q, %q, %v", cert, key, enabled)
+	}
+}
