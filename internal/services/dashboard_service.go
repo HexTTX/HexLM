@@ -105,6 +105,7 @@ func (s *DashboardService) WithContext(ctx context.Context) *DashboardService {
 
 // GetDashboardStats 获取基础仪表盘统计。
 func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (DashboardStats, error) {
+	now = now.UTC()
 	var stats DashboardStats
 	appIDs, err := s.appIDsForUser(userID)
 	if err != nil {
@@ -215,6 +216,7 @@ var periodConfigs = map[string]periodConfig{
 
 // GetTrends 获取请求趋势数据。
 func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Time) (TrendResponse, error) {
+	now = now.UTC()
 	cfg, ok := periodConfigs[period]
 	if !ok {
 		cfg = periodConfigs["24h"]
@@ -275,6 +277,7 @@ func (s *DashboardService) GetTrends(appIDs []string, period string, now time.Ti
 
 // GetRealtimeStats 获取实时应用在线统计。
 func (s *DashboardService) GetRealtimeStats(userID string, now time.Time) (RealtimeStats, error) {
+	now = now.UTC()
 	var apps []models.App
 	if err := s.db.Where("user_id = ? AND status = ?", userID, "active").Find(&apps).Error; err != nil {
 		return RealtimeStats{}, fmt.Errorf("query active applications: %w", err)
@@ -342,6 +345,7 @@ type RegionDistributionResponse struct {
 
 // GetRegionDistribution 获取地区分布数据。
 func (s *DashboardService) GetRegionDistribution(appIDs []string, period string, scope string, now time.Time) (RegionDistributionResponse, error) {
+	now = now.UTC()
 	if len(appIDs) == 0 {
 		return RegionDistributionResponse{Regions: []RegionItem{}}, nil
 	}
@@ -431,6 +435,7 @@ type UserStatsResponse struct {
 
 // GetUserStats 获取用户统计数据。
 func (s *DashboardService) GetUserStats(appIDs []string, period string, now time.Time) (UserStatsResponse, error) {
+	now = now.UTC()
 	if len(appIDs) == 0 {
 		return UserStatsResponse{}, nil
 	}
@@ -503,6 +508,7 @@ type FinanceTrendResponse struct {
 
 // GetFinanceTrends 获取财务趋势数据。
 func (s *DashboardService) GetFinanceTrends(appIDs []string, period string, now time.Time) (FinanceTrendResponse, error) {
+	now = now.UTC()
 	cfg, ok := periodConfigs[period]
 	if !ok {
 		cfg = periodConfigs["24h"]
@@ -574,6 +580,7 @@ func trendBucketExpression(db *gorm.DB, column string) string {
 
 // GetFinanceStats 获取财务统计数据。
 func (s *DashboardService) GetFinanceStats(appIDs []string, period string, now time.Time) (FinanceStatsResponse, error) {
+	now = now.UTC()
 	if len(appIDs) == 0 {
 		return FinanceStatsResponse{}, nil
 	}
