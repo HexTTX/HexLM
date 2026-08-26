@@ -46,7 +46,7 @@ func setupAnnouncementHandlerCoverageEnv(t *testing.T) *announcementHandlerCover
 	core.DB = nil
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Announcement{}, &models.AnnouncementTask{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Announcement{}, &models.AnnouncementTask{}, &models.AnnouncementReceipt{}, &models.LicenseUser{}, &models.OperationLog{}))
 	app := models.App{AppID: "announcement-app", UserID: "announcement-owner", Name: "Announcement App", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	core.DB = db
