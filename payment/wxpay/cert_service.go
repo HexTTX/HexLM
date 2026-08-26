@@ -427,53 +427,53 @@ func (s *PlatformCertScheduler) refreshAllCerts(ownerID string) {
 	service := NewPlatformCertService(s.db)
 
 	for _, channel := range channels {
-		// 解析配置
-		var config payment.WxpayConfig
-		if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
-			kit.SugaredLogger.Warnf("failed to parse config for channel %s: %v", channel.ID, err)
-			continue
-		}
-
-		// 下载新证书
-		certs, err := service.DownloadCertificates(&config)
-		if err != nil {
-			kit.SugaredLogger.Warnf("failed to download certs for channel %s: %v", channel.ID, err)
-			continue
-		}
-
-		// 更新配置
-		for _, cert := range certs {
-			config.AddOrUpdateCert(cert)
-		}
-		config.RemoveExpiredCerts()
-
-		// 保存配置
-		configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
-		if err != nil {
-			kit.SugaredLogger.Warnf("failed to marshal config for channel %s: %v", channel.ID, err)
-			continue
-		}
-
-		if !s.leaseValid.Load() {
-			kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
-			continue
-		}
-		result := s.db.Model(&models.PaymentChannel{}).
-			Where("id = ?", channel.ID).
-			Where("EXISTS (SELECT 1 FROM scheduler_leases WHERE task_name = ? AND owner_id = ? AND expires_at > ?)",
-				"wxpay_platform_cert", ownerID, time.Now()).
-			Update("config", string(configBytes))
-		if result.Error != nil {
-			kit.SugaredLogger.Warnf("failed to update config for channel %s: %v", channel.ID, result.Error)
-			continue
-		}
-		if result.RowsAffected == 0 {
-			kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
-			continue
-		}
-
-		kit.SugaredLogger.Infof("refreshed %d certs for channel %s", len(certs), channel.ID)
+		s.refreshChannelCert(ownerID, service, channel)
 	}
+}
+
+func (s *PlatformCertScheduler) refreshChannelCert(ownerID string, service *PlatformCertService, channel models.PaymentChannel) {
+	var config payment.WxpayConfig
+	if err := json.Unmarshal([]byte(channel.Config), &config); err != nil {
+		kit.SugaredLogger.Warnf("failed to parse config for channel %s: %v", channel.ID, err)
+		return
+	}
+
+	certs, err := service.DownloadCertificates(&config)
+	if err != nil {
+		kit.SugaredLogger.Warnf("failed to download certs for channel %s: %v", channel.ID, err)
+		return
+	}
+
+	for _, cert := range certs {
+		config.AddOrUpdateCert(cert)
+	}
+	config.RemoveExpiredCerts()
+
+	configBytes, err := json.Marshal(config) // #nosec G117 -- server-side payment channel configuration must retain APIKey for authenticated certificate refresh
+	if err != nil {
+		kit.SugaredLogger.Warnf("failed to marshal config for channel %s: %v", channel.ID, err)
+		return
+	}
+	if !s.leaseValid.Load() {
+		kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
+		return
+	}
+
+	result := s.db.Model(&models.PaymentChannel{}).
+		Where("id = ?", channel.ID).
+		Where("EXISTS (SELECT 1 FROM scheduler_leases WHERE task_name = ? AND owner_id = ? AND expires_at > ?)",
+			"wxpay_platform_cert", ownerID, time.Now()).
+		Update("config", string(configBytes))
+	if result.Error != nil {
+		kit.SugaredLogger.Warnf("failed to update config for channel %s: %v", channel.ID, result.Error)
+		return
+	}
+	if result.RowsAffected == 0 {
+		kit.SugaredLogger.Warnf("skipping certificate update for channel %s after lease loss", channel.ID)
+		return
+	}
+
+	kit.SugaredLogger.Infof("refreshed %d certs for channel %s", len(certs), channel.ID)
 }
 
 // RefreshChannelCert 手动刷新指定渠道的证书
