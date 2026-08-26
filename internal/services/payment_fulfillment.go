@@ -32,8 +32,9 @@ import (
 )
 
 const (
-	paymentFulfillmentMaxAttempts = 5
-	paymentFulfillmentClaimTTL    = 10 * time.Minute
+	paymentFulfillmentMaxAttempts  = 5
+	paymentFulfillmentClaimTTL     = 10 * time.Minute
+	paymentFulfillmentOrderIDScope = "order_id = ?"
 )
 
 var (
@@ -68,7 +69,7 @@ func (s *PaymentCallbackService) recordPaymentFulfillmentFailure(tx *gorm.DB, or
 // requests converge on the same task instead of issuing entitlement twice.
 func createDirectRechargeFulfillmentIntent(tx *gorm.DB, order *models.Order) error {
 	var task models.OrderFulfillment
-	err := tx.Where("order_id = ?", order.OrderID).First(&task).Error
+	err := tx.Where(paymentFulfillmentOrderIDScope, order.OrderID).First(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return tx.Create(&models.OrderFulfillment{
 			AppID:        order.AppID,
@@ -113,7 +114,7 @@ func recordDirectRechargeFulfillmentFailure(tx *gorm.DB, order *models.Order, ca
 	now := time.Now().UTC()
 	lastError := sanitizePaymentFulfillmentError(cause)
 	var task models.OrderFulfillment
-	err := tx.Where("order_id = ?", order.OrderID).First(&task).Error
+	err := tx.Where(paymentFulfillmentOrderIDScope, order.OrderID).First(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		task = models.OrderFulfillment{
 			AppID:         order.AppID,
@@ -277,7 +278,7 @@ func (s *PaymentCallbackService) deliverRetriedPaymentOrder(tx *gorm.DB, order *
 // loadRetryablePaymentFulfillmentTask 加载订单对应的履约任务。
 func (s *PaymentCallbackService) loadRetryablePaymentFulfillmentTask(order models.Order) (models.OrderFulfillment, error) {
 	var task models.OrderFulfillment
-	if err := s.db.Where("order_id = ?", order.OrderID).First(&task).Error; err != nil {
+	if err := s.db.Where(paymentFulfillmentOrderIDScope, order.OrderID).First(&task).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return task, ErrPaymentFulfillmentNotFound
 		}
