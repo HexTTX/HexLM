@@ -75,10 +75,10 @@ jobs:
           tail -n +2 sdk/go/coverage-sdk.out \
             | sed 's#github.com/hexlm/xlm-runtime/xlm/#sdk/go/xlm/#' \
             >> coverage.out
-          python -m pip install --disable-pip-version-check --no-input pytest coverage blake3 cryptography
-          python -m coverage run --branch --source=sdk/python/xlm_runtime \
+          python3 -m pip install --disable-pip-version-check --no-input pytest coverage blake3 cryptography
+          python3 -m coverage run --branch --source=sdk/python/xlm_runtime \
             -m pytest sdk/python/tests
-          python -m coverage xml -o sdk/python/coverage.xml
+          python3 -m coverage xml -o sdk/python/coverage.xml
           test -s coverage/node-scripts.lcov
           test -s coverage.out
           test -s sdk/python/coverage.xml
