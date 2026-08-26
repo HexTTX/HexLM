@@ -102,7 +102,7 @@ describe('SonarQube new-code regressions', () => {
     const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
 
     expect(workflow).toContain('-Dsonar.tests=.')
-    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.spec.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/python/tests/**/*.py'")
+    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/python/tests/**/*.py'")
     expect(workflow).toContain('-Dsonar.test.inclusions="$sonar_test_inclusions"')
     expect(workflow).not.toContain('sonar.coverage.exclusions')
   })
