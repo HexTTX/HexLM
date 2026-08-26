@@ -171,29 +171,30 @@ func applyVersionedMigrationsLocked(db *gorm.DB, migrations []VersionedMigration
 }
 
 func applyPendingVersionedMigrations(db *gorm.DB, migrations []VersionedMigration, driver string) error {
+	normalizedDriver := normalizeMigrationDriver(driver)
 	for _, migration := range migrations {
-		applied, err := getAppliedMigration(db, migration.Version)
-		if err != nil {
-			return err
-		}
-		if applied != nil {
-			if !migrationChecksumMatches(driver, migration.Version, applied.Checksum, migration.Checksum) {
-				return fmt.Errorf("migration %d checksum mismatch", migration.Version)
-			}
-			continue
-		}
-		if normalizeMigrationDriver(driver) == "sqlite" ||
-			(normalizeMigrationDriver(driver) == "mysql" && migration.Version == cloudConfigReconciliationRecoveryMigrationVersion) {
-			if err := applyVersionedMigrationStatements(db, migration); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := applyVersionedMigration(db, migration); err != nil {
+		if err := applyPendingVersionedMigration(db, migration, normalizedDriver); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func applyPendingVersionedMigration(db *gorm.DB, migration VersionedMigration, driver string) error {
+	applied, err := getAppliedMigration(db, migration.Version)
+	if err != nil {
+		return err
+	}
+	if applied != nil {
+		if !migrationChecksumMatches(driver, migration.Version, applied.Checksum, migration.Checksum) {
+			return fmt.Errorf("migration %d checksum mismatch", migration.Version)
+		}
+		return nil
+	}
+	if driver == "sqlite" || (driver == "mysql" && migration.Version == cloudConfigReconciliationRecoveryMigrationVersion) {
+		return applyVersionedMigrationStatements(db, migration)
+	}
+	return applyVersionedMigration(db, migration)
 }
 
 func withVersionedMigrationLock(db *gorm.DB, driver string, run func(*gorm.DB) error) error {
@@ -538,7 +539,7 @@ func skipMigration45Statement(db *gorm.DB, normalized string) bool {
 	switch {
 	case strings.Contains(normalized, "alter table shop_notification_deliveries add column generation_sequence"):
 		return db.Migrator().HasColumn(&models.ShopNotificationDelivery{}, "generation_sequence")
-	case strings.Contains(normalized, "create table") && strings.Contains(normalized, "shop_notification_delivery_sequences"):
+	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "shop_notification_delivery_sequences"):
 		return db.Migrator().HasTable(&models.ShopNotificationDeliverySequence{})
 	case strings.Contains(normalized, "idx_shop_notification_deliveries_generation"):
 		return db.Migrator().HasIndex(&models.ShopNotificationDelivery{}, "idx_shop_notification_deliveries_generation")
@@ -601,7 +602,7 @@ func skipMigration40Statement(db *gorm.DB, normalized string) bool {
 
 func skipMigration38Statement(db *gorm.DB, normalized string) bool {
 	switch {
-	case strings.Contains(normalized, "create table") && strings.Contains(normalized, "verification_code_delivery_locks"):
+	case strings.Contains(normalized, migrationCreateTable) && strings.Contains(normalized, "verification_code_delivery_locks"):
 		return db.Migrator().HasTable(&models.VerificationCodeDeliveryLock{})
 	case strings.HasPrefix(normalized, "alter table verification_codes add column status"):
 		return !db.Migrator().HasTable(&models.VerificationCode{}) || db.Migrator().HasColumn(&models.VerificationCode{}, "status")
