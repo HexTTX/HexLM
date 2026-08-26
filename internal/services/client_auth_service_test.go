@@ -3807,14 +3807,17 @@ func TestClientAuthServiceFinalizeAccountLoginReleasesAdmissionBeforeCacheUpdate
 	service := NewClientAuthService(db)
 	oldConfig := config.ConfigData
 	oldCache := core.Cache
+	oldDB := core.DB
 	config.ConfigData = config.DefaultConfig()
 	config.ConfigData.Database.Type = "sqlite"
 	cache := &blockingSetCache{started: make(chan struct{}), release: make(chan struct{})}
 	core.Cache = cache
+	core.DB = db
 	t.Cleanup(func() {
 		cache.releaseCacheSet()
 		config.ConfigData = oldConfig
 		core.Cache = oldCache
+		core.DB = oldDB
 	})
 
 	app := &models.App{AppID: "app-account-login-cache-release"}
