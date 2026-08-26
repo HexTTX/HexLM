@@ -86,33 +86,10 @@ func GetSessionByToken(token string) (*models.Session, error) {
 	}
 	cacheKey := SessionCachePrefix + token
 
-	// 1. 尝试从缓存获取
-	if Cache != nil {
-		cached, err := Cache.Get(cacheKey)
-		if err == nil && cached != "" {
-			var payload sessionCachePayload
-			if err := json.Unmarshal([]byte(cached), &payload); err == nil && payload.SessionToken == token && payload.SessionID != "" {
-				var authoritative struct {
-					SessionID       string
-					SessionToken    string
-					LastHeartbeatAt time.Time
-					Status          string
-				}
-				if err := DB.Model(&models.Session{}).
-					Select("session_id, session_token, last_heartbeat_at, status").
-					Where("session_id = ? AND session_token = ?", payload.SessionID, token).
-					First(&authoritative).Error; err == nil && authoritative.Status == models.SessionStatusOnline {
-					session := payload.session()
-					session.LastHeartbeatAt = authoritative.LastHeartbeatAt
-					session.Status = authoritative.Status
-					return &session, nil
-				}
-			}
-			cacheDeleteBestEffort(cacheKey, "session")
-		}
+	if session, ok := getCachedSession(cacheKey, token); ok {
+		return session, nil
 	}
 
-	// 2. 缓存未命中，从数据库查询
 	var session models.Session
 	if err := DB.
 		Select(sessionRuntimeSelectColumns).
@@ -121,14 +98,54 @@ func GetSessionByToken(token string) (*models.Session, error) {
 		return nil, err
 	}
 
-	// 3. 写入缓存
-	if session.Status == models.SessionStatusOnline {
-		if data, err := json.Marshal(newSessionCachePayload(&session)); err == nil {
-			cacheSetBestEffort(cacheKey, string(data), "session", SessionCacheTTL)
-		}
-	}
+	cacheSessionIfOnline(cacheKey, &session)
 
 	return &session, nil
+}
+
+func getCachedSession(cacheKey, token string) (*models.Session, bool) {
+	if Cache == nil {
+		return nil, false
+	}
+	cached, err := Cache.Get(cacheKey)
+	if err != nil || cached == "" {
+		return nil, false
+	}
+
+	var payload sessionCachePayload
+	if err := json.Unmarshal([]byte(cached), &payload); err != nil || payload.SessionToken != token || payload.SessionID == "" {
+		cacheDeleteBestEffort(cacheKey, "session")
+		return nil, false
+	}
+
+	var authoritative struct {
+		SessionID       string
+		SessionToken    string
+		LastHeartbeatAt time.Time
+		Status          string
+	}
+	if err := DB.Model(&models.Session{}).
+		Select("session_id, session_token, last_heartbeat_at, status").
+		Where("session_id = ? AND session_token = ?", payload.SessionID, token).
+		First(&authoritative).Error; err != nil || authoritative.Status != models.SessionStatusOnline {
+		cacheDeleteBestEffort(cacheKey, "session")
+		return nil, false
+	}
+
+	session := payload.session()
+	session.LastHeartbeatAt = authoritative.LastHeartbeatAt
+	session.Status = authoritative.Status
+	return &session, true
+}
+
+func cacheSessionIfOnline(cacheKey string, session *models.Session) {
+	if session.Status != models.SessionStatusOnline {
+		return
+	}
+	data, err := json.Marshal(newSessionCachePayload(session))
+	if err == nil {
+		cacheSetBestEffort(cacheKey, string(data), "session", SessionCacheTTL)
+	}
 }
 
 // UpdateSessionCache 更新会话缓存（心跳时调用）。
