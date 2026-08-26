@@ -75,6 +75,17 @@ jobs:
           tail -n +2 sdk/go/coverage-sdk.out \
             | sed 's#github.com/hexlm/xlm-runtime/xlm/#sdk/go/xlm/#' \
             >> coverage.out
+          if ! python3 -m pip --version >/dev/null 2>&1; then
+            python3 -m ensurepip --upgrade >/dev/null 2>&1 || {
+              if command -v apt-get >/dev/null 2>&1; then
+                apt-get update
+                DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pip
+              else
+                printf '%s\n' 'Python pip is unavailable on the runner' >&2
+                exit 1
+              fi
+            }
+          fi
           python3 -m pip install --disable-pip-version-check --no-input pytest coverage blake3 cryptography
           python3 -m coverage run --branch --source=sdk/python/xlm_runtime \
             -m pytest sdk/python/tests
