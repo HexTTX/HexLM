@@ -46,7 +46,7 @@ func setupAnnouncementHandlerCoverageEnv(t *testing.T) *announcementHandlerCover
 	core.DB = nil
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Announcement{}, &models.OperationLog{}))
+	require.NoError(t, db.AutoMigrate(&models.App{}, &models.Announcement{}, &models.AnnouncementTask{}, &models.OperationLog{}))
 	app := models.App{AppID: "announcement-app", UserID: "announcement-owner", Name: "Announcement App", Status: "active"}
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&app).Error)
 	core.DB = db
@@ -162,6 +162,73 @@ func TestAnnouncementClientHandlersRequireContextAndReportAvailability(t *testin
 	c.Set("app_db_id", env.app.AppID)
 	ClientGetAnnouncements(c)
 	require.Equal(t, http.StatusOK, response.Code)
+}
+
+func TestAnnouncementTaskHandlersCoverLifecycle(t *testing.T) {
+	env := setupAnnouncementHandlerCoverageEnv(t)
+	ownerID := env.app.UserID
+	base := time.Date(2026, 8, 27, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, env.db.Create([]models.AnnouncementTask{
+		{TaskID: "task-list-pending", AppID: env.app.AppID, UserID: ownerID, Title: "Pending", ScheduledAt: base, Status: models.AnnouncementTaskStatusPending},
+		{TaskID: "task-retry-failed", AppID: env.app.AppID, UserID: ownerID, Title: "Failed", ScheduledAt: base, Status: models.AnnouncementTaskStatusFailed},
+	}).Error)
+
+	response := invokeAnnouncementIDHandler(t, GetAppAnnouncementTasks, http.MethodGet,
+		"/apps/announcement-app/announcement-tasks", env.app.AppID, nil, ownerID)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Len(t, decodeJSONBody(t, response)["items"], 2)
+
+	response = invokeAnnouncementHandler(t, CreateAnnouncementTask, http.MethodPost, "/announcements/tasks", map[string]any{
+		"app_id": env.app.AppID, "title": "Scheduled", "content": "Body", "scheduled_at": "2026-08-27T13:00",
+	}, ownerID)
+	require.Equal(t, http.StatusOK, response.Code)
+	createdID := decodeJSONBody(t, response)["id"].(string)
+
+	response = invokeJSONHandler(t, UpdateAnnouncementTaskStatus, http.MethodPut,
+		"/announcements/tasks/"+createdID+"/pause", nil, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", ownerID)
+			c.Params = gin.Params{{Key: "id", Value: createdID}, {Key: "action", Value: "pause"}}
+		})
+	require.Equal(t, http.StatusOK, response.Code)
+	response = invokeJSONHandler(t, UpdateAnnouncementTaskStatus, http.MethodPut,
+		"/announcements/tasks/"+createdID+"/resume", nil, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", ownerID)
+			c.Params = gin.Params{{Key: "id", Value: createdID}, {Key: "action", Value: "resume"}}
+		})
+	require.Equal(t, http.StatusOK, response.Code)
+
+	response = invokeAnnouncementIDHandler(t, RetryAnnouncementTask, http.MethodPost,
+		"/announcements/tasks/task-retry-failed/retry", "task-retry-failed", nil, ownerID)
+	require.Equal(t, http.StatusOK, response.Code)
+	response = invokeAnnouncementIDHandler(t, DeleteAnnouncementTask, http.MethodDelete,
+		"/announcements/tasks/"+createdID, createdID, nil, ownerID)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	response = invokeAnnouncementHandler(t, CreateAnnouncementTask, http.MethodPost, "/announcements/tasks", map[string]any{
+		"app_id": env.app.AppID, "title": "Legacy format", "scheduled_at": "2026-08-27 14:00:00",
+	}, ownerID)
+	require.Equal(t, http.StatusOK, response.Code)
+}
+
+func TestAnnouncementTaskHandlersRejectInvalidTransitions(t *testing.T) {
+	env := setupAnnouncementHandlerCoverageEnv(t)
+	ownerID := env.app.UserID
+	require.NoError(t, env.db.Create(&models.AnnouncementTask{
+		TaskID: "task-completed-transition", AppID: env.app.AppID, UserID: ownerID, Title: "Complete",
+		ScheduledAt: time.Now(), Status: models.AnnouncementTaskStatusCompleted,
+	}).Error)
+	response := invokeAnnouncementIDHandler(t, RetryAnnouncementTask, http.MethodPost,
+		"/announcements/tasks/task-completed-transition/retry", "task-completed-transition", nil, ownerID)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	response = invokeJSONHandler(t, UpdateAnnouncementTaskStatus, http.MethodPut,
+		"/announcements/tasks/task-completed-transition/pause", nil, func(c *gin.Context, _ *http.Request) {
+			c.Set("user_id", ownerID)
+			c.Params = gin.Params{{Key: "id", Value: "task-completed-transition"}, {Key: "action", Value: "pause"}}
+		})
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	response = invokeAnnouncementIDHandler(t, DeleteAnnouncementTask, http.MethodDelete,
+		"/announcements/tasks/missing", "missing", nil, ownerID)
+	require.Equal(t, http.StatusNotFound, response.Code)
 }
 
 func jsonUnmarshal(response *httptest.ResponseRecorder, target any) error {
