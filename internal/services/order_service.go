@@ -338,64 +338,7 @@ func (s *OrderService) AutoDeliverPendingOrder(order *models.Order, adminRemark 
 	var resultOrder models.Order
 	var deliveryErr error
 	now := models.NormalizePaymentTime(time.Now())
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var current models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderServiceOrderIDScope, order.OrderID).First(&current).Error; err != nil {
-			return err
-		}
-		if isManagedShopOrder(&current) {
-			return ErrShopOrderFulfillmentRequired
-		}
-
-		updates := models.PaymentTimeFields(now)
-		updates["status"] = models.OrderStatusPaid
-		if adminRemark != "" {
-			updates["admin_remark"] = adminRemark
-		}
-		result := tx.Model(&models.Order{}).
-			Where("order_id = ? AND status = ?", current.OrderID, models.OrderStatusPending).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrOrderStatusChanged
-		}
-
-		current.Status = models.OrderStatusPaid
-		current.PaidAt = &now
-		paidAtUnixMS := now.UTC().UnixMilli()
-		current.PaidAtUnixMS = &paidAtUnixMS
-		if adminRemark != "" {
-			current.AdminRemark = adminRemark
-		}
-		resultOrder = current
-		if err := createDirectRechargeFulfillmentIntent(tx, &current); err != nil {
-			return err
-		}
-
-		var deliveredOrder models.Order
-		if err := tx.Transaction(func(deliveryTx *gorm.DB) error {
-			return s.updateOrderDeliveryState(deliveryTx, &current, &deliveredOrder, adminRemark, "订单自动充值", now)
-		}); err != nil {
-			deliveryErr = err
-			return recordDirectRechargeFulfillmentFailure(tx, &current, err, directRechargeFulfillmentFailureAudit{
-				OperatorName: "后台自动发货",
-				OperatorType: "system",
-				Source:       "admin_auto_deliver",
-			})
-		}
-		if err := markDirectRechargeFulfillmentDelivered(tx, &current, now); err != nil {
-			return err
-		}
-		deliveredOrder.Status = models.OrderStatusDelivered
-		deliveredOrder.DeliveredAt = &now
-		if adminRemark != "" {
-			deliveredOrder.AdminRemark = adminRemark
-		}
-		resultOrder = deliveredOrder
-		return nil
-	})
+	err := s.autoDeliverPendingOrderTransaction(order, adminRemark, now, &resultOrder, &deliveryErr)
 	if err != nil {
 		return err
 	}
@@ -414,6 +357,93 @@ func (s *OrderService) AutoDeliverPendingOrder(order *models.Order, adminRemark 
 	}
 	logOrderDeliverySuccess(order)
 	return nil
+}
+
+func (s *OrderService) autoDeliverPendingOrderTransaction(order *models.Order, adminRemark string, now time.Time, resultOrder *models.Order, deliveryErr *error) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		current, err := s.lockAutoDeliveryOrder(tx, order.OrderID)
+		if err != nil {
+			return err
+		}
+		if err := markAutoDeliveryOrderPaid(tx, current, adminRemark, now); err != nil {
+			return err
+		}
+		*resultOrder = *current
+		if err := createDirectRechargeFulfillmentIntent(tx, current); err != nil {
+			return err
+		}
+
+		deliveredOrder, err := s.deliverAutoDelivery(tx, current, adminRemark, now)
+		if err != nil {
+			*deliveryErr = err
+			return recordDirectRechargeFulfillmentFailure(tx, current, err, directRechargeFulfillmentFailureAudit{
+				OperatorName: "后台自动发货",
+				OperatorType: "system",
+				Source:       "admin_auto_deliver",
+			})
+		}
+		if err := markDirectRechargeFulfillmentDelivered(tx, current, now); err != nil {
+			return err
+		}
+		finalizeAutoDeliveredOrder(&deliveredOrder, adminRemark, now)
+		*resultOrder = deliveredOrder
+		return nil
+	})
+}
+
+func (s *OrderService) lockAutoDeliveryOrder(tx *gorm.DB, orderID string) (*models.Order, error) {
+	var current models.Order
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(orderServiceOrderIDScope, orderID).First(&current).Error; err != nil {
+		return nil, err
+	}
+	if isManagedShopOrder(&current) {
+		return nil, ErrShopOrderFulfillmentRequired
+	}
+	return &current, nil
+}
+
+func markAutoDeliveryOrderPaid(tx *gorm.DB, order *models.Order, adminRemark string, now time.Time) error {
+	updates := models.PaymentTimeFields(now)
+	updates["status"] = models.OrderStatusPaid
+	if adminRemark != "" {
+		updates["admin_remark"] = adminRemark
+	}
+	result := tx.Model(&models.Order{}).
+		Where("order_id = ? AND status = ?", order.OrderID, models.OrderStatusPending).
+		Updates(updates)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrOrderStatusChanged
+	}
+
+	order.Status = models.OrderStatusPaid
+	order.PaidAt = &now
+	paidAtUnixMS := now.UTC().UnixMilli()
+	order.PaidAtUnixMS = &paidAtUnixMS
+	if adminRemark != "" {
+		order.AdminRemark = adminRemark
+	}
+	return nil
+}
+
+func (s *OrderService) deliverAutoDelivery(tx *gorm.DB, order *models.Order, adminRemark string, now time.Time) (models.Order, error) {
+	var deliveredOrder models.Order
+	if err := tx.Transaction(func(deliveryTx *gorm.DB) error {
+		return s.updateOrderDeliveryState(deliveryTx, order, &deliveredOrder, adminRemark, "订单自动充值", now)
+	}); err != nil {
+		return models.Order{}, err
+	}
+	return deliveredOrder, nil
+}
+
+func finalizeAutoDeliveredOrder(order *models.Order, adminRemark string, now time.Time) {
+	order.Status = models.OrderStatusDelivered
+	order.DeliveredAt = &now
+	if adminRemark != "" {
+		order.AdminRemark = adminRemark
+	}
 }
 
 func (s *OrderService) deliverOrder(order *models.Order, adminRemark, rechargeRemark string) error {
