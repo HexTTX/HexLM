@@ -471,6 +471,54 @@ func TestPublicRequestPayloadsEncodeFieldsStructurally(t *testing.T) {
 	}
 }
 
+func TestCloudStorageEscapesKeysAndValidatesLists(t *testing.T) {
+	var escapedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		escapedPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/client/storage":
+			_, _ = w.Write([]byte(`{"code":100,"data":{"total":1,"items":[{"key":"key","size":1,"updated_at":2}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"code":100,"data":{"value":"value"}}`))
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app"})
+	client.sessionTok.Set("session")
+	if result, value := client.CloudRead("folder/a?b#c"); result != ResultOk || value != "value" {
+		t.Fatalf("cloud read failed: %d %q", result, value)
+	}
+	if escapedPath != "/client/storage/folder%2Fa%3Fb%23c" {
+		t.Fatalf("key was not encoded as one path segment: %q", escapedPath)
+	}
+	if result, entries := client.CloudList(); result != ResultOk || len(entries) != 1 || entries[0].UpdatedAt != 2 {
+		t.Fatalf("valid cloud list rejected: %d %#v", result, entries)
+	}
+}
+
+func TestCloudListRejectsInvalidCounts(t *testing.T) {
+	for _, body := range []string{
+		`{"code":100,"data":{"total":-1,"items":[]}}`,
+		`{"code":100,"data":{"total":10001,"items":[]}}`,
+		`{"code":100,"data":{"total":2,"items":[{"key":"only"}]}}`,
+		`not-json`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+			client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app"})
+			client.sessionTok.Set("session")
+			if result, entries := client.CloudList(); result != ResultErrorJson || entries != nil {
+				t.Fatalf("invalid list accepted: %d %#v", result, entries)
+			}
+		})
+	}
+}
+
 func TestGetConfigCoalescesConcurrentRequests(t *testing.T) {
 	var requestCount atomic.Int32
 	firstRequestStarted := make(chan struct{})

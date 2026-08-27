@@ -18,8 +18,10 @@ package xlm
 
 import (
 	cryptorand "crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +52,12 @@ type XlmClient struct {
 	configInFlight bool
 	configDone     chan struct{}
 	configResult   int
+}
+
+const maxCloudListEntries = 10000
+
+func cloudStoragePath(key string) string {
+	return "/client/storage/" + url.PathEscape(key)
 }
 
 func NewClient(cfg XlmConfig) *XlmClient {
@@ -630,7 +638,7 @@ func (c *XlmClient) CloudRead(key string) (int, string) {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument, ""
 	}
-	r2, resp := c.send("GET", "/client/storage/"+key, "{}", true)
+	r2, resp := c.send("GET", cloudStoragePath(key), "{}", true)
 	if r2 != ResultOk {
 		return r2, ""
 	}
@@ -642,16 +650,25 @@ func (c *XlmClient) CloudList() (int, []CloudEntry) {
 	if r2 != ResultOk {
 		return r2, nil
 	}
-	count := jsonGetInt(resp, "data.total", 0)
-	items := make([]CloudEntry, count)
-	for i := 0; i < count; i++ {
-		items[i] = CloudEntry{
-			Key:       jsonGetString(resp, fmt.Sprintf("data.items[%d].key", i)),
-			Size:      jsonGetInt64(resp, fmt.Sprintf("data.items[%d].size", i)),
-			UpdatedAt: jsonGetInt64(resp, fmt.Sprintf("data.items[%d].updated_at", i)),
-		}
+	var payload struct {
+		Code int `json:"code"`
+		Data struct {
+			Total int          `json:"total"`
+			Items []CloudEntry `json:"items"`
+		} `json:"data"`
 	}
-	return ResultOk, items
+	if err := json.Unmarshal([]byte(resp), &payload); err != nil {
+		c.setErr(ResultErrorJson, "json", "invalid cloud list response", 0, 0)
+		return ResultErrorJson, nil
+	}
+	if payload.Code != 100 {
+		return c.checkCode(resp), nil
+	}
+	if payload.Data.Total < 0 || payload.Data.Total > maxCloudListEntries || payload.Data.Total != len(payload.Data.Items) {
+		c.setErr(ResultErrorJson, "json", "invalid cloud list count", 0, 0)
+		return ResultErrorJson, nil
+	}
+	return ResultOk, payload.Data.Items
 }
 
 func (c *XlmClient) CloudDel(key string) int {
@@ -659,7 +676,7 @@ func (c *XlmClient) CloudDel(key string) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	r2, _ := c.send("DELETE", "/client/storage/"+key, "{}", true)
+	r2, _ := c.send("DELETE", cloudStoragePath(key), "{}", true)
 	return r2
 }
 

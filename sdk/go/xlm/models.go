@@ -128,7 +128,7 @@ type ErrorInfo struct {
 }
 
 type CloudEntry struct {
-	Key       string
-	Size      int64
-	UpdatedAt int64
+	Key       string `json:"key"`
+	Size      int64  `json:"size"`
+	UpdatedAt int64  `json:"updated_at"`
 }
