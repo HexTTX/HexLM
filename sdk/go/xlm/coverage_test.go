@@ -3,6 +3,8 @@ package xlm
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -204,6 +206,51 @@ func TestTransportDeleteAndInvalidURL(t *testing.T) {
 	}
 	if resp := getJson("://bad", "/path", nil, 100); resp.StatusCode != 0 {
 		t.Fatalf("invalid URL should return status 0: %+v", resp)
+	}
+}
+
+func TestTransportBoundsResponseBodiesAndTimeouts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/large":
+			_, _ = w.Write([]byte(strings.Repeat("x", maxHTTPResponseBodySize+1)))
+		case "/slow":
+			time.Sleep(50 * time.Millisecond)
+			_, _ = w.Write([]byte("late"))
+		default:
+			_, _ = w.Write([]byte("ok"))
+		}
+	}))
+	defer server.Close()
+
+	if resp := getJson(server.URL, "/large", nil, 1000); resp.StatusCode != 0 || !strings.Contains(resp.Body, "maximum size") {
+		t.Fatalf("oversized response was accepted: %+v", resp)
+	}
+	if resp := getJson(server.URL, "/", nil, 0); resp.StatusCode != http.StatusOK || resp.Body != "ok" {
+		t.Fatalf("zero timeout should use finite default: %+v", resp)
+	}
+	if resp := getJson(server.URL, "/slow", nil, 1); resp.StatusCode != 0 {
+		t.Fatalf("explicit timeout should fail slow response: %+v", resp)
+	}
+}
+
+type errorAfterReader struct {
+	data []byte
+	done bool
+}
+
+func (r *errorAfterReader) Read(p []byte) (int, error) {
+	if !r.done {
+		r.done = true
+		return copy(p, r.data), nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestReadBoundedResponseBodyPropagatesReadErrors(t *testing.T) {
+	_, err := readBoundedResponseBody(&errorAfterReader{data: []byte("partial")})
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected underlying read error, got %v", err)
 	}
 }
 

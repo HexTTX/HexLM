@@ -17,10 +17,16 @@
 package xlm
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+)
+
+const (
+	defaultHTTPTimeout      = 15 * time.Second
+	maxHTTPResponseBodySize = 4 << 20
 )
 
 type httpResponse struct {
@@ -42,13 +48,23 @@ func httpRequest(method, baseUrl, path, body string, headers map[string]string, 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	client := &http.Client{Timeout: time.Duration(timeoutMs) * time.Millisecond}
+	timeout := defaultHTTPTimeout
+	if timeoutMs > 0 {
+		timeout = time.Duration(timeoutMs) * time.Millisecond
+	}
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return httpResponse{StatusCode: 0, Body: err.Error()}
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readBoundedResponseBody(resp.Body)
+	if err != nil {
+		return httpResponse{StatusCode: 0, Body: fmt.Sprintf("response body read failed: %v", err)}
+	}
+	if len(respBody) > maxHTTPResponseBodySize {
+		return httpResponse{StatusCode: 0, Body: "response body exceeds maximum size"}
+	}
 	hdrs := map[string]string{}
 	for k := range resp.Header {
 		hdrs[k] = resp.Header.Get(k)
@@ -58,6 +74,17 @@ func httpRequest(method, baseUrl, path, body string, headers map[string]string, 
 		Body:       string(respBody),
 		Headers:    hdrs,
 	}
+}
+
+func readBoundedResponseBody(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, maxHTTPResponseBodySize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxHTTPResponseBodySize {
+		return nil, fmt.Errorf("response body exceeds maximum size")
+	}
+	return data, nil
 }
 
 func postJson(baseUrl, path, body string, headers map[string]string, timeoutMs int) httpResponse {
