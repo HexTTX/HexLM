@@ -38,7 +38,6 @@ type XlmClient struct {
 	resetTok    KeyStore
 	encMode     string
 	lastErr     ErrorInfo
-	lastPriv    []byte
 	nonceReader io.Reader
 
 	hbStop     chan struct{}
@@ -52,6 +51,7 @@ type XlmClient struct {
 	configInFlight bool
 	configDone     chan struct{}
 	configResult   int
+	stateMu        sync.RWMutex
 }
 
 const maxCloudListEntries = 10000
@@ -79,12 +79,33 @@ func NewClient(cfg XlmConfig) *XlmClient {
 }
 
 func (c *XlmClient) setErr(r int, cat, msg string, hs, ac int) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
 	c.lastErr = ErrorInfo{Result: r, Category: cat, Message: msg, HttpStatus: hs, ApiCode: ac}
 }
 
-func (c *XlmClient) LastError() string { return c.lastErr.Message }
-func (c *XlmClient) IsLoggedIn() bool  { return !c.sessionTok.Empty() }
-func (c *XlmClient) ts() string        { return fmt.Sprintf("%d", time.Now().Unix()) }
+func (c *XlmClient) LastError() string {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	return c.lastErr.Message
+}
+func (c *XlmClient) lastError() ErrorInfo {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	return c.lastErr
+}
+func (c *XlmClient) encryptionMode() string {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	return c.encMode
+}
+func (c *XlmClient) setEncryptionMode(mode string) {
+	c.stateMu.Lock()
+	c.encMode = mode
+	c.stateMu.Unlock()
+}
+func (c *XlmClient) IsLoggedIn() bool { return !c.sessionTok.Empty() }
+func (c *XlmClient) ts() string       { return fmt.Sprintf("%d", time.Now().Unix()) }
 func (c *XlmClient) nonce() (string, error) {
 	return uuid4(c.nonceReader)
 }
@@ -102,12 +123,13 @@ func responseHeader(headers map[string]string, name string) string {
 }
 
 func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey string) map[string]string {
+	encMode := c.encryptionMode()
 	h := map[string]string{
 		"Content-Type":      "application/json",
 		"X-App-ID":          c.cfg.AppId,
 		"X-Timestamp":       ts,
 		"X-Nonce":           nonce,
-		"X-Encryption-Mode": c.encMode,
+		"X-Encryption-Mode": encMode,
 		"X-Client-Protocol": clientProtocolV2,
 	}
 	if c.cfg.DeviceId != "" {
@@ -119,14 +141,14 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey s
 	if responsePubKey != "" {
 		h["X-Response-Pub-Key"] = responsePubKey
 	}
-	if modeRequiresSign(c.encMode) && !c.versionKey.Empty() {
+	if modeRequiresSign(encMode) && !c.versionKey.Empty() {
 		signBody := body
 		if responsePubKey != "" {
 			signBody = responsePubKey
 		}
 		h["X-Sign"] = calcSignV2(path, signBody, ts, nonce, c.versionKey.Get())
 	}
-	if c.encMode == "dynamic" {
+	if encMode == "dynamic" {
 		h["X-Key-Lifecycle"] = "request"
 	}
 	if ns && !c.sessionTok.Empty() {
@@ -146,11 +168,12 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
 		return ResultErrorHttp, ""
 	}
+	encMode := c.encryptionMode()
 	reqBody := body
-	c.lastPriv = nil
+	var responsePriv []byte
 
 	if body != "" {
-		switch c.encMode {
+		switch encMode {
 		case "lightweight":
 			if vk := c.versionKey.Get(); vk == "" {
 				c.setErr(ResultErrorInvalidArgument, "crypto", "vk required", 0, 0)
@@ -168,12 +191,12 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 				return ResultErrorInvalidArgument, ""
 			}
 			ctx := staticContext
-			if c.encMode == "dynamic" {
+			if encMode == "dynamic" {
 				ctx = dynamicContext
 			}
 			if ok, enc, pk, err := x25519EncryptV2(body, ck, c.cfg.AppId, ts, ctx); ok {
 				reqBody = enc
-				c.lastPriv = pk
+				responsePriv = pk
 			} else {
 				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
 				return ResultErrorInvalidArgument, ""
@@ -182,13 +205,13 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 	}
 
 	responsePubKey := ""
-	if (method == "GET" || method == "DELETE") && (c.encMode == "static" || c.encMode == "dynamic") {
+	if (method == "GET" || method == "DELETE") && (encMode == "static" || encMode == "dynamic") {
 		priv, pub, err := x25519KeyPair()
 		if err != "" {
 			c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
 			return ResultErrorInvalidArgument, ""
 		}
-		c.lastPriv = priv
+		responsePriv = priv
 		responsePubKey = pub
 	}
 
@@ -216,12 +239,12 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		responseTs = ts
 	}
 
-	if rbody != "" && (c.encMode == "lightweight" || c.lastPriv != nil) {
+	if rbody != "" && (encMode == "lightweight" || responsePriv != nil) {
 		ctx := staticContext
-		if c.encMode == "dynamic" {
+		if encMode == "dynamic" {
 			ctx = dynamicContext
 		}
-		if c.encMode == "lightweight" {
+		if encMode == "lightweight" {
 			if vk := c.versionKey.Get(); vk != "" {
 				if ok, dec, _ := lightweightDecryptV2(rbody, vk, c.cfg.AppId, responseTs); ok {
 					rbody = dec
@@ -230,8 +253,8 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 					return ResultErrorJson, ""
 				}
 			}
-		} else if c.encMode == "static" || c.encMode == "dynamic" {
-			if ok, dec, _ := x25519DecryptV2(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
+		} else if encMode == "static" || encMode == "dynamic" {
+			if ok, dec, _ := x25519DecryptV2(rbody, responsePriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
 				rbody = dec
 			} else {
 				c.setErr(ResultErrorJson, "crypto", "encrypted response decrypt failed", 0, 0)
@@ -307,7 +330,7 @@ func (c *XlmClient) fetchConfig() int {
 		return r
 	}
 	if e := jsonGetString(resp.Body, "data.encryption_mode"); e != "" {
-		c.encMode = e
+		c.setEncryptionMode(e)
 	}
 	if ck := jsonGetString(resp.Body, "data.consult_key"); ck != "" {
 		c.consultKey.Set(ck)
@@ -510,13 +533,15 @@ func (c *XlmClient) StartHeartbeat() int {
 		return ResultErrorState
 	}
 	c.hbStop = make(chan struct{})
+	stop := c.hbStop
 	c.hbFails = 0
-	c.hbThread = &sync.WaitGroup{}
-	c.hbThread.Add(1)
+	worker := &sync.WaitGroup{}
+	worker.Add(1)
+	c.hbThread = worker
 	c.hbMu.Unlock()
 
-	go func() {
-		defer c.hbThread.Done()
+	go func(wg *sync.WaitGroup, stop <-chan struct{}) {
+		defer wg.Done()
 		for {
 			r2, status := c.Heartbeat()
 			c.hbMu.Lock()
@@ -534,7 +559,8 @@ func (c *XlmClient) StartHeartbeat() int {
 				}
 				var ei *ErrorInfo
 				if r2 != ResultOk {
-					ei = &c.lastErr
+					lastErr := c.lastError()
+					ei = &lastErr
 				}
 				cb(r2, heartbeatStatus, ei)
 			}
@@ -552,11 +578,11 @@ func (c *XlmClient) StartHeartbeat() int {
 			c.hbMu.Unlock()
 			select {
 			case <-time.After(time.Duration(delay) * time.Second):
-			case <-c.hbStop:
+			case <-stop:
 				return
 			}
 		}
-	}()
+	}(worker, stop)
 	return ResultOk
 }
 
@@ -567,11 +593,12 @@ func (c *XlmClient) StopHeartbeat() {
 	default:
 		close(c.hbStop)
 	}
-	if c.hbThread != nil {
-		c.hbThread.Wait()
-		c.hbThread = nil
-	}
+	worker := c.hbThread
+	c.hbThread = nil
 	c.hbMu.Unlock()
+	if worker != nil {
+		worker.Wait()
+	}
 }
 
 func (c *XlmClient) IsHeartbeatRunning() bool {

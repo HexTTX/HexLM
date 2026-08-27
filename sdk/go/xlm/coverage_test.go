@@ -191,6 +191,34 @@ func TestClientSendAndPingErrors(t *testing.T) {
 	}
 }
 
+func TestClientConcurrentRequestsKeepIndependentState(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app"})
+	client.sessionTok.Set("session")
+	results := make(chan int, 32)
+	for i := 0; i < 32; i++ {
+		go func() {
+			result, _ := client.send("POST", "/client/heartbeat", "{}", true)
+			results <- result
+		}()
+	}
+	for i := 0; i < 32; i++ {
+		if result := <-results; result != ResultOk {
+			t.Fatalf("concurrent request failed: %d %s", result, client.LastError())
+		}
+	}
+	if got := requests.Load(); got != 32 {
+		t.Fatalf("expected 32 requests, got %d", got)
+	}
+}
+
 func TestTransportDeleteAndInvalidURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {

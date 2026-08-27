@@ -18,15 +18,23 @@ package xlm
 
 import (
 	"crypto/rand"
+	"sync"
 )
 
 type KeyStore struct {
+	mu   sync.RWMutex
 	data []byte
 	mask []byte
 }
 
 func (ks *KeyStore) Set(value string) {
-	ks.Clear()
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	ks.set(value)
+}
+
+func (ks *KeyStore) set(value string) {
+	ks.clear()
 	if value == "" {
 		return
 	}
@@ -40,6 +48,8 @@ func (ks *KeyStore) Set(value string) {
 }
 
 func (ks *KeyStore) Get() string {
+	ks.mu.RLock()
+	defer ks.mu.RUnlock()
 	if len(ks.data) == 0 {
 		return ""
 	}
@@ -51,10 +61,18 @@ func (ks *KeyStore) Get() string {
 }
 
 func (ks *KeyStore) Empty() bool {
+	ks.mu.RLock()
+	defer ks.mu.RUnlock()
 	return len(ks.data) == 0
 }
 
 func (ks *KeyStore) Clear() {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	ks.clear()
+}
+
+func (ks *KeyStore) clear() {
 	for i := range ks.data {
 		ks.data[i] = 0
 	}
