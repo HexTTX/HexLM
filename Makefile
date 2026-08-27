@@ -1,4 +1,4 @@
-.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all release-preflight perf-check perf-baseline-update run
+.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all lint-api-boundaries release-preflight perf-check perf-baseline-update run
 
 VERSION ?= $(shell powershell -NoProfile -Command "$$m = Select-String -Path 'api/system_about.go' -Pattern 'Version\s+=' | Select-Object -First 1; if ($$m) { ($$m.Line -split '\"')[1] }")
 BUILD_DATE := $(shell powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd")
@@ -42,6 +42,9 @@ test-release-facts:
 
 test: test-backend
 
+lint-api-boundaries:
+	golangci-lint run --enable-only depguard ./api/...
+
 test-coverage: frontend
 	go test -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
@@ -52,6 +55,7 @@ release-preflight:
 	$(MAKE) test-backend
 	$(MAKE) test-frontend
 	$(MAKE) test-release-facts
+	$(MAKE) lint-api-boundaries
 	$(MAKE) perf-check
 	git diff --check
 

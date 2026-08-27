@@ -32,6 +32,10 @@ jobs:
         shell: bash
         run: go build .
 
+      - name: Check API dependency boundaries
+        shell: bash
+        run: golangci-lint run --enable-only depguard ./api/...
+
   frontend:
     name: Frontend
     runs-on: security

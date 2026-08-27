@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        api-domain-boundaries:
+          list-mode: lax
+          files:
+            - "$all"
+          deny:
+            - pkg: hexlm/api/client
+              desc: API domains must not depend on the client domain
+            - pkg: hexlm/api/public
+              desc: API domains must not depend on the public domain
+            - pkg: hexlm/api/agent
+              desc: API domains must not depend on the agent domain
+            - pkg: hexlm/api/cloud
+              desc: API domains must not depend on the cloud domain
+            - pkg: hexlm/api/system
+              desc: API domains must not depend on the system domain
+            - pkg: hexlm/internal/bootstrap
+              desc: API domains must not depend on bootstrap
+
+issues:
+  fix: false
