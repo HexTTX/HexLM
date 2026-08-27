@@ -213,6 +213,38 @@ func TestReportListenerFailureIgnoresExpectedShutdown(t *testing.T) {
 	}
 }
 
+func TestResolveServerPort(t *testing.T) {
+	tests := []struct {
+		name       string
+		configPort int
+		flagPort   string
+		explicit   bool
+		want       int
+		wantErr    bool
+	}{
+		{name: "uses config when flag omitted", configPort: 19090, flagPort: "8080", want: 19090},
+		{name: "explicit default overrides config", configPort: 19090, flagPort: "8080", explicit: true, want: 8080},
+		{name: "accepts valid override", configPort: 8080, flagPort: "65535", explicit: true, want: 65535},
+		{name: "rejects non numeric", configPort: 8080, flagPort: "abc", explicit: true, wantErr: true},
+		{name: "rejects numeric prefix", configPort: 8080, flagPort: "8080x", explicit: true, wantErr: true},
+		{name: "rejects zero", configPort: 8080, flagPort: "0", explicit: true, wantErr: true},
+		{name: "rejects negative", configPort: 8080, flagPort: "-1", explicit: true, wantErr: true},
+		{name: "rejects above maximum", configPort: 8080, flagPort: "65536", explicit: true, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveServerPort(tt.configPort, tt.flagPort, tt.explicit)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
 type recordingLifecycle struct {
 	name  string
 	calls *[]string

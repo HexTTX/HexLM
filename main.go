@@ -151,6 +151,21 @@ func reportListenerFailure(failures chan<- error, listener string, err error) {
 	}
 }
 
+func resolveServerPort(configPort int, flagPort string, explicitlySet bool) (int, error) {
+	if !explicitlySet {
+		return configPort, nil
+	}
+
+	parsed, err := strconv.Atoi(flagPort)
+	if err != nil {
+		return 0, fmt.Errorf("port must be a number")
+	}
+	if parsed < 1 || parsed > 65535 {
+		return 0, fmt.Errorf("port must be between 1 and 65535")
+	}
+	return parsed, nil
+}
+
 type privatePressureListener interface {
 	Close() error
 	ServeErrors() <-chan error
@@ -347,11 +362,15 @@ func main() {
 	}
 
 	// 确定端口
-	serverPort := config.GetServerPort()
-	if *port != "8080" {
-		if parsed, err := strconv.Atoi(*port); err == nil {
-			serverPort = parsed
+	portExplicitlySet := false
+	flag.Visit(func(current *flag.Flag) {
+		if current.Name == "port" {
+			portExplicitlySet = true
 		}
+	})
+	serverPort, err := resolveServerPort(config.GetServerPort(), *port, portExplicitlySet)
+	if err != nil {
+		log.Fatalf("无效的 --port 参数: %v", err)
 	}
 
 	// 检查 TLS 配置
