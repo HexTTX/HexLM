@@ -1,63 +1,11 @@
 package bootstrap
 
 import (
-	"hexlm/api"
-	"hexlm/internal/middleware"
-	"time"
+	systemapi "hexlm/api/system"
 
 	"github.com/gin-gonic/gin"
 )
 
 func registerAdminSystemRoutes(adminAPI *gin.RouterGroup) {
-	system := adminAPI.Group("/system")
-	{
-		system.GET("/status", api.GetSystemStatus)
-		system.GET("/metrics", api.GetSystemMetrics)
-		system.GET("/services", api.GetSystemServices)
-		system.GET("/about", api.GetSystemAbout)
-		system.GET("/security", api.GetSecurityCenterStatus)
-		system.PUT("/security", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSecurityCenter)
-		system.POST("/security/jwt", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.ExecuteJWTAction)
-		system.POST("/security/app-keys/reencrypt", middleware.GlobalRateLimitMiddleware(30*time.Second, 2), api.ExecuteAppKeyReencryption)
-		system.GET("/changelog", api.GetSystemChangelog)
-		system.POST("/changelog", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateChangelog)
-		system.DELETE("/changelog/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteChangelog)
-		system.GET("/debug", api.GetSystemDebug)
-		system.GET("/debug-mode", api.GetDebugMode)
-		system.GET("/accounts", api.GetSystemAccounts)
-		system.POST("/accounts", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemAccount)
-		system.GET("/accounts/:id/audit", api.GetSystemAccountAuditLogs)
-		system.GET("/accounts/:id/mcp-tokens", api.GetSystemAccountMCPTokens)
-		system.POST("/accounts/:id/mcp-tokens", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.CreateSystemAccountMCPToken)
-		system.DELETE("/accounts/:id/mcp-tokens/:token_id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeSystemAccountMCPToken)
-		system.GET("/accounts/:id", api.GetSystemAccount)
-		system.PUT("/accounts/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSystemAccount)
-		system.DELETE("/accounts/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemAccount)
-		system.POST("/accounts/:id/reset-password", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.ResetSystemAccountPassword)
-		system.POST("/accounts/:id/force-password-change", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SetSystemAccountForcePasswordChange)
-		system.POST("/accounts/:id/unlock", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnlockSystemAccount)
-		system.POST("/accounts/:id/send-verification-email", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.SendSystemAccountVerificationEmail)
-		system.GET("/accounts/:id/sessions", api.GetSystemAccountSessions)
-		system.POST("/accounts/:id/sessions/revoke", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeSystemAccountSessions)
-		system.POST("/accounts/:id/sessions/:session_id/revoke", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeSystemAccountSession)
-		system.GET("/configs", api.GetSystemConfigs)
-		system.PUT("/configs/:category", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UpdateSystemConfigs)
-		system.POST("/configs/test-email", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.TestEmail)
-		system.POST("/configs/test-sms", middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.TestSMS)
-		system.GET("/webhooks", api.GetSystemWebhookChannels)
-		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
-		system.POST("/webhooks/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)
-		system.GET("/webhooks/:id", api.GetSystemWebhookChannel)
-		system.PUT("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
-		system.POST("/webhooks/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)
-		system.DELETE("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
-		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
-		system.POST("/webhook-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
-		system.DELETE("/webhook-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
-		system.GET("/error-code-mappings", api.GetErrorCodeMappings)
-		system.POST("/error-code-mappings", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveErrorCodeMapping)
-		system.POST("/error-code-mappings/batch", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.BatchSaveErrorCodeMappings)
-		system.POST("/error-code-mappings/generate", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.GenerateRandomMappings)
-		system.DELETE("/error-code-mappings", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteErrorCodeMapping)
-	}
+	systemapi.RegisterAdminRoutes(adminAPI)
 }
