@@ -23,9 +23,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -267,6 +267,7 @@ var (
 	ConfigPath         string
 	ConfigFileExists   bool
 	randomSecretReader io.Reader = rand.Reader
+	jwtPersistenceMu   sync.Mutex
 )
 
 func normalizeConfigPath(configPath string) string {
@@ -638,24 +639,111 @@ func GenerateInstallJWTSecret() string {
 
 // saveConfig 保存配置到文件（只更新 JWT secret 和 version 字段，保留注释）
 func saveConfig(configPath string) error {
-	configPath = normalizeConfigPath(configPath)
-	data, err := os.ReadFile(configPath) // #nosec G304 -- explicit configuration path is selected by the local operator
-	if err != nil {
-		return fmt.Errorf("读取配置文件失败: %w", err)
+	if ConfigData == nil {
+		return fmt.Errorf("配置未初始化")
 	}
-
-	content := string(data)
-	re := regexp.MustCompile(`(?m)^(\s*)secret:\s*(\S.*)?$`)
-	newContent := re.ReplaceAllString(content, fmt.Sprintf("${1}secret: %s", ConfigData.JWT.Secret))
-	re = regexp.MustCompile(`(?m)^(\s*)version:\s*(\S.*)?$`)
-	newContent = re.ReplaceAllString(newContent, fmt.Sprintf("${1}version: %d", ConfigData.JWT.Version))
-
-	if err := writeSecretConfigFile(configPath, []byte(newContent)); err != nil {
-		return fmt.Errorf("写入配置文件失败: %w", err)
+	if err := persistJWTConfig(configPath, ConfigData); err != nil {
+		return err
 	}
 
 	ConfigFileExists = true
 	return nil
+}
+
+func cloneConfig(cfg *Config) (*Config, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("配置未初始化")
+	}
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("序列化配置失败: %w", err)
+	}
+	var clone Config
+	if err := yaml.Unmarshal(data, &clone); err != nil {
+		return nil, fmt.Errorf("复制配置失败: %w", err)
+	}
+	return &clone, nil
+}
+
+func persistJWTConfig(configPath string, cfg *Config) error {
+	configPath = normalizeConfigPath(configPath)
+	if configPath == "" {
+		return fmt.Errorf("配置路径未设置")
+	}
+	data, err := os.ReadFile(configPath) // #nosec G304 -- explicit configuration path is selected by the local operator
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("读取配置文件失败: %w", err)
+		}
+		data, err = yaml.Marshal(cfg)
+		if err != nil {
+			return fmt.Errorf("序列化配置失败: %w", err)
+		}
+	} else {
+		var document yaml.Node
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return fmt.Errorf("解析配置文件失败: %w", err)
+		}
+		if err := updateJWTNode(&document, cfg.JWT); err != nil {
+			return err
+		}
+		data, err = yaml.Marshal(&document)
+		if err != nil {
+			return fmt.Errorf("序列化配置失败: %w", err)
+		}
+	}
+	if err := writeSecretConfigFile(configPath, data); err != nil {
+		return fmt.Errorf("写入配置文件失败: %w", err)
+	}
+	return nil
+}
+
+func updateJWTNode(document *yaml.Node, jwtCfg JWTConfig) error {
+	if document == nil || len(document.Content) == 0 {
+		return fmt.Errorf("配置文件为空")
+	}
+	root := document.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return fmt.Errorf("配置根节点必须是映射")
+	}
+	var jwtNode *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "jwt" {
+			jwtNode = root.Content[i+1]
+			break
+		}
+	}
+	if jwtNode == nil {
+		key := &yaml.Node{Kind: yaml.ScalarNode, Value: "jwt"}
+		jwtNode = &yaml.Node{Kind: yaml.MappingNode}
+		root.Content = append(root.Content, key, jwtNode)
+	}
+	if jwtNode.Kind != yaml.MappingNode {
+		return fmt.Errorf("jwt 配置必须是映射")
+	}
+	setYAMLMappingScalar(jwtNode, "secret", jwtCfg.Secret)
+	setYAMLMappingScalar(jwtNode, "version", strconv.Itoa(jwtCfg.Version))
+	return nil
+}
+
+func setYAMLMappingScalar(mapping *yaml.Node, name, value string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == name {
+			mapping.Content[i+1].Kind = yaml.ScalarNode
+			mapping.Content[i+1].Tag = "!!str"
+			if name == "version" {
+				mapping.Content[i+1].Tag = "!!int"
+			}
+			mapping.Content[i+1].Value = value
+			return
+		}
+	}
+	key := &yaml.Node{Kind: yaml.ScalarNode, Value: name}
+	val := &yaml.Node{Kind: yaml.ScalarNode, Value: value, Tag: "!!str"}
+	if name == "version" {
+		val.Tag = "!!int"
+	}
+	mapping.Content = append(mapping.Content, key, val)
 }
 
 // SaveFullConfig 完整写入配置文件
@@ -1079,27 +1167,45 @@ func GetJWTVersion() int {
 
 // RotateJWTSecret 轮换 JWT 密钥与版本
 func RotateJWTSecret() (string, int, error) {
-	if ConfigData == nil {
-		return "", 0, fmt.Errorf("配置未初始化")
-	}
-	ConfigData.JWT.Secret = generateRandomSecret()
-	ConfigData.JWT.Version = GetJWTVersion() + 1
-	if err := SaveFullConfig(ConfigPath); err != nil {
+	jwtPersistenceMu.Lock()
+	defer jwtPersistenceMu.Unlock()
+	staged, err := cloneConfig(ConfigData)
+	if err != nil {
 		return "", 0, err
 	}
-	return ConfigData.JWT.Secret, ConfigData.JWT.Version, nil
+	staged.JWT.Secret = generateRandomSecret()
+	staged.JWT.Version = staged.JWT.Version + 1
+	if staged.JWT.Version <= 1 {
+		staged.JWT.Version = 1
+	}
+	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+		return "", 0, err
+	}
+	if err := PublishConfig(staged, ConfigPath); err != nil {
+		return "", 0, err
+	}
+	return staged.JWT.Secret, staged.JWT.Version, nil
 }
 
 // InvalidateJWTs 仅提升版本号使现有令牌失效
 func InvalidateJWTs() (int, error) {
-	if ConfigData == nil {
-		return 0, fmt.Errorf("配置未初始化")
-	}
-	ConfigData.JWT.Version = GetJWTVersion() + 1
-	if err := SaveFullConfig(ConfigPath); err != nil {
+	jwtPersistenceMu.Lock()
+	defer jwtPersistenceMu.Unlock()
+	staged, err := cloneConfig(ConfigData)
+	if err != nil {
 		return 0, err
 	}
-	return ConfigData.JWT.Version, nil
+	staged.JWT.Version++
+	if staged.JWT.Version <= 1 {
+		staged.JWT.Version = 1
+	}
+	if err := persistJWTConfig(ConfigPath, staged); err != nil {
+		return 0, err
+	}
+	if err := PublishConfig(staged, ConfigPath); err != nil {
+		return 0, err
+	}
+	return staged.JWT.Version, nil
 }
 
 // GetJWTAccessTokenExpire 获取访问令牌过期时间

@@ -164,6 +164,55 @@ func TestRotateAndInvalidateJWTsPersistVersion(t *testing.T) {
 	require.Contains(t, string(content), "version: 9")
 }
 
+func TestJWTMutationFailureLeavesRuntimeAndDiskUnchanged(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	ConfigData = DefaultConfig()
+	ConfigData.JWT.Secret = "0123456789abcdef0123456789abcdef"
+	ConfigData.JWT.Version = 4
+	ConfigPath = configPath
+	require.NoError(t, SaveFullConfig(configPath))
+	original := *ConfigData
+	originalDisk, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+
+	// A directory cannot be replaced by the atomic config writer.
+	ConfigPath = dir
+	if _, _, err := RotateJWTSecret(); err == nil {
+		t.Fatal("expected rotation persistence failure")
+	}
+	require.Equal(t, original.JWT, ConfigData.JWT)
+	currentDisk, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	require.Equal(t, string(originalDisk), string(currentDisk))
+}
+
+func TestSaveConfigUpdatesOnlyRootJWTMapping(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	content := "jwt:\n  secret: old-secret # preserve this comment\n  version: 2\napp:\n  secret: unrelated\n  version: 99\n"
+	require.NoError(t, os.WriteFile(configPath, []byte(content), 0600))
+	ConfigData = DefaultConfig()
+	ConfigData.JWT.Secret = "new-secret"
+	ConfigData.JWT.Version = 3
+	require.NoError(t, saveConfig(configPath))
+	updated, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	text := string(updated)
+	require.Contains(t, text, "secret: new-secret")
+	require.Contains(t, text, "version: 3")
+	require.Contains(t, text, "secret: unrelated")
+	require.Contains(t, text, "version: 99")
+	var loaded Config
+	require.NoError(t, yaml.Unmarshal(updated, &loaded))
+	require.Equal(t, "new-secret", loaded.JWT.Secret)
+	require.Equal(t, 3, loaded.JWT.Version)
+}
+
 func TestGenerateInstallJWTSecretIsRandomBase64Sized(t *testing.T) {
 	first := GenerateInstallJWTSecret()
 	second := GenerateInstallJWTSecret()
