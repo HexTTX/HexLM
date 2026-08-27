@@ -1,0 +1,514 @@
+{
+  "error_codes": [
+    {
+      "codes": [
+        {
+          "code": 100,
+          "message": "成功"
+        },
+        {
+          "code": 101,
+          "message": "参数错误"
+        },
+        {
+          "code": 102,
+          "message": "系统错误"
+        },
+        {
+          "code": 103,
+          "message": "资源不存在"
+        },
+        {
+          "code": 104,
+          "message": "无权限访问"
+        },
+        {
+          "code": 105,
+          "message": "资源冲突"
+        },
+        {
+          "code": 106,
+          "message": "签名验证失败"
+        },
+        {
+          "code": 107,
+          "message": "应用不存在或已禁用"
+        },
+        {
+          "code": 108,
+          "message": "应用认证失败"
+        },
+        {
+          "code": 109,
+          "message": "请求过于频繁"
+        },
+        {
+          "code": 110,
+          "message": "版本不存在"
+        },
+        {
+          "code": 111,
+          "message": "版本已停用"
+        },
+        {
+          "code": 112,
+          "message": "请求已被使用"
+        },
+        {
+          "code": 113,
+          "message": "时间戳已过期"
+        },
+        {
+          "code": 114,
+          "message": "请求体过大"
+        }
+      ],
+      "group": "通用状态码",
+      "range": "100-199"
+    },
+    {
+      "codes": [
+        {
+          "code": 200,
+          "message": "用户未登录"
+        },
+        {
+          "code": 201,
+          "message": "用户名或密码错误"
+        },
+        {
+          "code": 202,
+          "message": "旧密码不正确"
+        },
+        {
+          "code": 203,
+          "message": "账号已被锁定"
+        },
+        {
+          "code": 204,
+          "message": "账号已被禁用"
+        },
+        {
+          "code": 205,
+          "message": "登录已过期"
+        },
+        {
+          "code": 206,
+          "message": "无效的登录凭证"
+        },
+        {
+          "code": 207,
+          "message": "会话无效或已过期"
+        },
+        {
+          "code": 208,
+          "message": "账号已过期"
+        },
+        {
+          "code": 209,
+          "message": "注册功能已关闭"
+        },
+        {
+          "code": 210,
+          "message": "登录方式未启用"
+        },
+        {
+          "code": 211,
+          "message": "今日重置次数已达上限"
+        },
+        {
+          "code": 212,
+          "message": "无可用的验证方式"
+        }
+      ],
+      "group": "认证相关",
+      "range": "200-299"
+    },
+    {
+      "codes": [
+        {
+          "code": 300,
+          "message": "设备已被封禁"
+        },
+        {
+          "code": 301,
+          "message": "设备检查失败"
+        },
+        {
+          "code": 302,
+          "message": "设备数量超限"
+        },
+        {
+          "code": 303,
+          "message": "设备已被绑定"
+        },
+        {
+          "code": 304,
+          "message": "设备不匹配"
+        },
+        {
+          "code": 305,
+          "message": "未绑定设备"
+        }
+      ],
+      "group": "设备相关",
+      "range": "300-399"
+    },
+    {
+      "codes": [
+        {
+          "code": 400,
+          "message": "账号不存在"
+        },
+        {
+          "code": 401,
+          "message": "账号已存在"
+        },
+        {
+          "code": 402,
+          "message": "邮箱已注册"
+        },
+        {
+          "code": 403,
+          "message": "手机号已注册"
+        },
+        {
+          "code": 404,
+          "message": "邮箱/手机不存在"
+        },
+        {
+          "code": 405,
+          "message": "不能转赠给自己"
+        },
+        {
+          "code": 406,
+          "message": "用户不存在"
+        },
+        {
+          "code": 407,
+          "message": "未绑定邮箱"
+        },
+        {
+          "code": 408,
+          "message": "未绑定手机号"
+        },
+        {
+          "code": 409,
+          "message": "转赠对象不存在"
+        },
+        {
+          "code": 410,
+          "message": "转赠对象已被封禁"
+        }
+      ],
+      "group": "账号相关",
+      "range": "400-499"
+    },
+    {
+      "codes": [
+        {
+          "code": 500,
+          "message": "卡密不存在"
+        },
+        {
+          "code": 501,
+          "message": "卡密已使用"
+        },
+        {
+          "code": 502,
+          "message": "卡密已过期"
+        },
+        {
+          "code": 503,
+          "message": "卡密类型不匹配"
+        },
+        {
+          "code": 504,
+          "message": "卡密无效"
+        },
+        {
+          "code": 505,
+          "message": "卡密不支持充值"
+        }
+      ],
+      "group": "卡密相关",
+      "range": "500-599"
+    },
+    {
+      "codes": [
+        {
+          "code": 600,
+          "message": "验证码错误"
+        },
+        {
+          "code": 601,
+          "message": "验证码已过期"
+        },
+        {
+          "code": 602,
+          "message": "验证码发送过于频繁"
+        },
+        {
+          "code": 603,
+          "message": "重置令牌无效"
+        },
+        {
+          "code": 604,
+          "message": "重置令牌已过期"
+        },
+        {
+          "code": 605,
+          "message": "今日验证码次数已达上限"
+        },
+        {
+          "code": 606,
+          "message": "密保答案错误"
+        },
+        {
+          "code": 607,
+          "message": "当前场景未启用验证码"
+        },
+        {
+          "code": 608,
+          "message": "邮箱格式不正确"
+        },
+        {
+          "code": 609,
+          "message": "手机号格式不正确"
+        },
+        {
+          "code": 610,
+          "message": "邮箱验证码未启用"
+        },
+        {
+          "code": 611,
+          "message": "短信验证码未启用"
+        }
+      ],
+      "group": "验证码相关",
+      "range": "600-699"
+    },
+    {
+      "codes": [
+        {
+          "code": 700,
+          "message": "订单不存在"
+        },
+        {
+          "code": 701,
+          "message": "订单已过期"
+        },
+        {
+          "code": 702,
+          "message": "订单已支付"
+        },
+        {
+          "code": 703,
+          "message": "订单已取消"
+        },
+        {
+          "code": 704,
+          "message": "支付失败"
+        },
+        {
+          "code": 705,
+          "message": "退款失败"
+        }
+      ],
+      "group": "订单相关",
+      "range": "700-749"
+    },
+    {
+      "codes": [
+        {
+          "code": 750,
+          "message": "支付金额低于最小限额"
+        },
+        {
+          "code": 751,
+          "message": "支付金额超过单笔限额"
+        },
+        {
+          "code": 752,
+          "message": "已超过每日支付限额"
+        },
+        {
+          "code": 753,
+          "message": "支付渠道已达每日限额"
+        }
+      ],
+      "group": "支付限额相关",
+      "range": "750-799"
+    },
+    {
+      "codes": [
+        {
+          "code": 800,
+          "message": "余额不足"
+        },
+        {
+          "code": 801,
+          "message": "试用次数已达上限"
+        },
+        {
+          "code": 802,
+          "message": "充值失败"
+        },
+        {
+          "code": 803,
+          "message": "发货失败"
+        },
+        {
+          "code": 804,
+          "message": "解绑次数已用完"
+        },
+        {
+          "code": 805,
+          "message": "存储配额已用完"
+        },
+        {
+          "code": 806,
+          "message": "数据不存在"
+        },
+        {
+          "code": 807,
+          "message": "转赠失败"
+        },
+        {
+          "code": 808,
+          "message": "扣费失败"
+        },
+        {
+          "code": 809,
+          "message": "解绑失败"
+        },
+        {
+          "code": 810,
+          "message": "操作过于频繁"
+        },
+        {
+          "code": 811,
+          "message": "验证失败"
+        },
+        {
+          "code": 812,
+          "message": "发送失败"
+        },
+        {
+          "code": 813,
+          "message": "数据超出大小限制"
+        },
+        {
+          "code": 814,
+          "message": "账号名称不存在"
+        },
+        {
+          "code": 815,
+          "message": "请提供密保答案"
+        },
+        {
+          "code": 816,
+          "message": "重置码错误或已过期"
+        },
+        {
+          "code": 817,
+          "message": "不支持的验证方式"
+        },
+        {
+          "code": 818,
+          "message": "邮箱/手机不存在"
+        }
+      ],
+      "group": "业务逻辑",
+      "range": "800-899"
+    },
+    {
+      "codes": [
+        {
+          "code": 900,
+          "message": "系统初始化失败"
+        },
+        {
+          "code": 901,
+          "message": "配置不一致"
+        },
+        {
+          "code": 902,
+          "message": "系统维护中"
+        },
+        {
+          "code": 903,
+          "message": "版本过低，需要更新"
+        },
+        {
+          "code": 904,
+          "message": "版本配置不一致"
+        },
+        {
+          "code": 905,
+          "message": "配置不存在"
+        }
+      ],
+      "group": "系统配置",
+      "range": "900-999"
+    }
+  ],
+  "headers": [
+    {
+      "desc": "管理后台接口使用 Bearer Token，例如 Authorization: Bearer \u003ctoken\u003e",
+      "name": "Authorization",
+      "required": false
+    },
+    {
+      "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供",
+      "name": "X-App-ID",
+      "required": true
+    },
+    {
+      "desc": "客户端协议版本；v2 使用认证 framing，未提供时按兼容 v1 处理",
+      "name": "X-Client-Protocol",
+      "required": false
+    },
+    {
+      "desc": "Unix 时间戳（秒），用于时效校验",
+      "name": "X-Timestamp",
+      "required": true
+    },
+    {
+      "desc": "随机数，用于防重放：配置接口使用数据库摘要实现跨实例保护；其他客户端认证接口使用共享缓存/Redis，未配置时仅提供单实例内存兜底",
+      "name": "X-Nonce",
+      "required": true
+    },
+    {
+      "desc": "请求签名；lightweight/static/dynamic 模式使用 active X-Version-ID 对应的 version_key 计算",
+      "name": "X-Sign",
+      "required": "conditional"
+    },
+    {
+      "desc": "预签名，部分加密模式下用于快速拒绝非法请求",
+      "name": "X-Pre-Sign",
+      "required": false
+    },
+    {
+      "desc": "会话令牌；需要登录态的接口必须提供",
+      "name": "X-Session-Token",
+      "required": false
+    },
+    {
+      "desc": "动态加密模式下可选，request 或 session",
+      "name": "X-Key-Lifecycle",
+      "required": false
+    }
+  ],
+  "sign_algorithm": {
+    "example": "v1: blake3_hex('/client/login' + request_body + timestamp + nonce + version_key); v2: hmac_sha256_hex(version_key, length_prefixed(protocol, path, body, timestamp, nonce))",
+    "name": "Blake3",
+    "steps": [
+      "1. 读取请求路径原文，如 /client/login",
+      "2. 取请求体原文（明文模式跳过签名）",
+      "3. v1 按 path + body + X-Timestamp + X-Nonce + VersionKey 顺序拼接；v2 使用带长度前缀的字段编码并绑定协议版本",
+      "4. v1 对拼接结果执行 Blake3 哈希；v2 对 canonical 字段编码执行 HMAC-SHA256",
+      "5. 将结果转为小写十六进制字符串，放入 X-Sign"
+    ]
+  }
+}

@@ -1,0 +1,395 @@
+{
+  "desc": "管理后台 `/api/v1/logs/unbind` 的真实接口，用于审批换机申请和查看解绑轨迹",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、关键字、方式和日期范围检索解绑记录",
+      "method": "GET",
+      "name": "获取解绑记录",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取解绑记录接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取解绑记录接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取解绑记录接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按方式过滤",
+          "help": "获取解绑记录接口中的请求字段：按方式过滤。",
+          "location": "query",
+          "name": "method",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取解绑记录接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取解绑记录接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取解绑记录接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取解绑记录接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/unbind",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"unbind_log_id\":\"unbind_001\",\"created_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"license_user_id\":\"user_001\",\"username\":\"alice\",\"old_device_id\":\"OLD-DEVICE\",\"old_device_type\":\"desktop\",\"new_device_id\":\"NEW-DEVICE\",\"new_device_type\":\"desktop\",\"method\":\"admin\",\"reason\":\"更换电脑\",\"status\":\"pending\",\"processed_at\":null,\"processed_by\":\"\",\"cost\":0,\"ip\":\"127.0.0.1\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "设备解绑记录",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取解绑记录接口中的所属应用标识。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "解绑成本",
+              "help": "本次解绑实际消耗的余额或卡密成本。",
+              "name": "cost",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取解绑记录接口中的创建时间。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取解绑记录接口中的IP 地址。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "授权用户标识",
+              "help": "获取解绑记录接口中的授权用户标识。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "license_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "解绑方式",
+              "help": "admin、user、card 或 balance 等解绑方式，决定成本和审批路径。",
+              "name": "method",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "申请绑定的新设备",
+              "help": "申请更换后希望绑定的新设备标识。",
+              "name": "new_device_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "新设备类型",
+              "help": "获取解绑记录接口中的新设备类型。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "new_device_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "原绑定设备",
+              "help": "申请前绑定的设备标识。",
+              "name": "old_device_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "原设备类型",
+              "help": "获取解绑记录接口中的原设备类型。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "old_device_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "处理时间",
+              "help": "审批或拒绝完成的服务端时间。",
+              "name": "processed_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "处理人",
+              "help": "实际处理该申请的管理人员标识或名称。",
+              "name": "processed_by",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "原因代码",
+              "help": "获取解绑记录接口中的原因代码。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "reason",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "pending 时可审批或拒绝；已处理记录不应再次审批。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "解绑记录标识",
+              "help": "获取解绑记录接口中的解绑记录标识。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "unbind_log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取解绑记录接口中的关联用户标识。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取解绑记录接口中的用户名。按应用、关键字、方式和日期范围检索解绑记录",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于审批与追溯换机行为；批准后会影响用户当前绑定设备。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的解绑记录总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回解绑总数、按方式统计和今日数量",
+      "method": "GET",
+      "name": "获取解绑记录统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取解绑记录统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取解绑记录统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/unbind/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":42,\"admin_count\":18,\"user_count\":20,\"system_count\":4,\"today_count\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "管理员数量",
+          "help": "获取解绑记录统计接口中的管理员数量。返回解绑总数、按方式统计和今日数量",
+          "name": "admin_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "系统数量",
+          "help": "获取解绑记录统计接口中的系统数量。返回解绑总数、按方式统计和今日数量",
+          "name": "system_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日数量",
+          "help": "获取解绑记录统计接口中的今日数量。返回解绑总数、按方式统计和今日数量",
+          "name": "today_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取解绑记录统计接口中的记录总数。返回解绑总数、按方式统计和今日数量",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "用户数量",
+          "help": "获取解绑记录统计接口中的用户数量。返回解绑总数、按方式统计和今日数量",
+          "name": "user_count",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批准待处理的换机申请并清除用户绑定设备",
+      "method": "PUT",
+      "name": "批准解绑申请",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "批准解绑申请接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "批准解绑申请接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/logs/unbind/:id/approve",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已批准\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "批准解绑申请接口中的处理结果说明。批准待处理的换机申请并清除用户绑定设备",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "拒绝待处理的换机申请",
+      "method": "PUT",
+      "name": "拒绝解绑申请",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "拒绝解绑申请接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "拒绝解绑申请接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/logs/unbind/:id/reject",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已拒绝\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "拒绝解绑申请接口中的处理结果说明。拒绝待处理的换机申请",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-unbind-logs",
+  "name": "管理端解绑记录",
+  "scope": "admin"
+}

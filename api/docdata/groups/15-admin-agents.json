@@ -1,0 +1,1472 @@
+{
+  "desc": "管理后台 `/api/v1/agents` 的真实接口，用于维护代理商资料、状态和余额",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按状态、等级和关键字检索代理商",
+      "method": "GET",
+      "name": "获取代理商列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取代理商列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取代理商列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按等级过滤",
+          "help": "获取代理商列表接口中的请求字段：按等级过滤。",
+          "location": "query",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取代理商列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取代理商列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取代理商列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/agents",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "代理商列表",
+          "fields": [
+            {
+              "desc": "已授权应用列表",
+              "help": "代理可经营的应用 ID 集合，供货操作必须在此范围内。",
+              "name": "authorized_apps",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "代理余额",
+              "help": "代理可用于供货等业务的当前金额余额。",
+              "name": "balance",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "佣金率",
+              "help": "以百分比表达的佣金结算比例。",
+              "name": "commission_rate",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "联系人",
+              "help": "获取代理商列表接口中的联系人。按状态、等级和关键字检索代理商",
+              "name": "contact",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取代理商列表接口中的创建时间。按状态、等级和关键字检索代理商",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "代理折扣率",
+              "help": "以百分比表达的代理进货折扣，例如 85 表示按标价的 85% 结算。",
+              "name": "discount_rate",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "邮箱地址",
+              "help": "获取代理商列表接口中的邮箱地址。按状态、等级和关键字检索代理商",
+              "name": "email",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取代理商列表接口中的记录唯一标识。按状态、等级和关键字检索代理商",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近活跃时间",
+              "help": "代理最近一次活跃的服务端时间。",
+              "name": "last_active_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "等级",
+              "help": "获取代理商列表接口中的等级。按状态、等级和关键字检索代理商",
+              "name": "level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取代理商列表接口中的名称。按状态、等级和关键字检索代理商",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "手机号",
+              "help": "获取代理商列表接口中的手机号。按状态、等级和关键字检索代理商",
+              "name": "phone",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "备注",
+              "help": "获取代理商列表接口中的备注。按状态、等级和关键字检索代理商",
+              "name": "remark",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取代理商列表接口中的当前状态。按状态、等级和关键字检索代理商",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "累计订单数",
+              "help": "代理累计订单数量。",
+              "name": "total_orders",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "累计销售额",
+              "help": "代理累计销售金额，用于经营统计。",
+              "name": "total_sales",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取代理商列表接口中的更新时间。按状态、等级和关键字检索代理商",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取代理商列表接口中的关联用户标识。按状态、等级和关键字检索代理商",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取代理商列表接口中的用户名。按状态、等级和关键字检索代理商",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于代理管理列表；余额和授权范围应以本次返回为准。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合状态、等级和关键字筛选的代理商总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回代理商总数、状态分布和累计销售额",
+      "method": "GET",
+      "name": "获取代理商统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取代理商统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/agents/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":8,\"active\":5,\"inactive\":1,\"pending\":2,\"total_sales\":36800}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "是否启用",
+          "help": "获取代理商统计接口中的是否启用。返回代理商总数、状态分布和累计销售额",
+          "name": "active",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未启用数量",
+          "help": "获取代理商统计接口中的未启用数量。返回代理商总数、状态分布和累计销售额",
+          "name": "inactive",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "待处理",
+          "help": "获取代理商统计接口中的待处理。返回代理商总数、状态分布和累计销售额",
+          "name": "pending",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取代理商统计接口中的记录总数。返回代理商总数、状态分布和累计销售额",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总销售",
+          "help": "获取代理商统计接口中的总销售。返回代理商总数、状态分布和累计销售额",
+          "name": "total_sales",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按应用、代理商、类型和关键字检索代理商余额金额流水",
+      "method": "GET",
+      "name": "获取代理流水",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取代理流水接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取代理流水接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按代理商 ID 过滤",
+          "help": "获取代理流水接口中的请求字段：按代理商 ID 过滤。",
+          "location": "query",
+          "name": "agent_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "流水类型，支持 recharge/consume/compensate/admin",
+          "help": "获取代理流水接口中的请求字段：流水类型，支持 recharge/consume/compensate/admin。",
+          "location": "query",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "搜索代理商、流水关联 ID 或备注",
+          "help": "获取代理流水接口中的请求字段：搜索代理商、流水关联 ID 或备注。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期 YYYY-MM-DD",
+          "help": "获取代理流水接口中的请求字段：开始日期 YYYY-MM-DD。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期 YYYY-MM-DD",
+          "help": "获取代理流水接口中的请求字段：结束日期 YYYY-MM-DD。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码",
+          "help": "获取代理流水接口中的请求字段：页码。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量",
+          "help": "获取代理流水接口中的请求字段：每页数量。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/agents/ledger",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"log_id\":\"ledger_001\",\"created_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"license_user_id\":\"agent_001\",\"username\":\"华东总代\",\"type\":\"consume\",\"time_change\":0,\"points_change\":0,\"money_change\":-255,\"before_time\":0,\"before_points\":0,\"before_money\":5200,\"after_time\":0,\"after_points\":0,\"after_money\":4945,\"related_type\":\"agent_supply_order\",\"related_id\":\"SUP202604211000000001\",\"remark\":\"代理自助创建供货订单\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "代理余额流水",
+          "fields": [
+            {
+              "desc": "变动后金额",
+              "help": "本次流水写入后的代理余额快照，应满足 before_money + money_change。",
+              "name": "after_money",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "变更后点数",
+              "help": "获取代理流水接口中的变更后点数。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "after_points",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "变更后时间",
+              "help": "获取代理流水接口中的变更后时间。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "after_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取代理流水接口中的所属应用标识。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "变动前金额",
+              "help": "本次流水写入前的代理余额快照。",
+              "name": "before_money",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "变更前点数",
+              "help": "获取代理流水接口中的变更前点数。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "before_points",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "变更前时间",
+              "help": "获取代理流水接口中的变更前时间。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "before_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取代理流水接口中的创建时间。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "授权用户标识",
+              "help": "获取代理流水接口中的授权用户标识。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "license_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "流水记录标识",
+              "help": "获取代理流水接口中的流水记录标识。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "本次金额变动",
+              "help": "正数表示入账，负数表示扣减；金额精度以服务端结算规则为准。",
+              "name": "money_change",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "点数变动",
+              "help": "获取代理流水接口中的点数变动。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "points_change",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "关联业务记录标识",
+              "help": "关联业务记录 ID，可用于跳转至对应详情。",
+              "name": "related_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联业务类型",
+              "help": "说明流水由供货订单、充值、补偿或管理调整等何种业务产生。",
+              "name": "related_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "备注",
+              "help": "创建流水时记录的业务备注，仅供内部核对。",
+              "name": "remark",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "时长变动",
+              "help": "获取代理流水接口中的时长变动。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "time_change",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "类型",
+              "help": "获取代理流水接口中的类型。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取代理流水接口中的关联用户标识。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取代理流水接口中的用户名。按应用、代理商、类型和关键字检索代理商余额金额流水",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "按时间返回的余额变更记录，用于对账而不是修改余额。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的代理流水总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据代理商 ID 获取详情",
+      "method": "GET",
+      "name": "获取单个代理商",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取单个代理商接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取单个代理商接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/agents/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":85,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已授权应用",
+          "help": "获取单个代理商接口中的已授权应用。根据代理商 ID 获取详情",
+          "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "余额",
+          "help": "获取单个代理商接口中的余额。根据代理商 ID 获取详情",
+          "name": "balance",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "佣金比例",
+          "help": "获取单个代理商接口中的佣金比例。根据代理商 ID 获取详情",
+          "name": "commission_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "联系人",
+          "help": "获取单个代理商接口中的联系人。根据代理商 ID 获取详情",
+          "name": "contact",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "获取单个代理商接口中的创建时间。根据代理商 ID 获取详情",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠折扣比例",
+          "help": "获取单个代理商接口中的优惠折扣比例。根据代理商 ID 获取详情",
+          "name": "discount_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "获取单个代理商接口中的邮箱地址。根据代理商 ID 获取详情",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "获取单个代理商接口中的记录唯一标识。根据代理商 ID 获取详情",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近活跃时间",
+          "help": "获取单个代理商接口中的最近活跃时间。根据代理商 ID 获取详情",
+          "name": "last_active_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "等级",
+          "help": "获取单个代理商接口中的等级。根据代理商 ID 获取详情",
+          "name": "level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "获取单个代理商接口中的名称。根据代理商 ID 获取详情",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "手机号",
+          "help": "获取单个代理商接口中的手机号。根据代理商 ID 获取详情",
+          "name": "phone",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "获取单个代理商接口中的备注。根据代理商 ID 获取详情",
+          "name": "remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取单个代理商接口中的当前状态。根据代理商 ID 获取详情",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "总订单",
+          "help": "获取单个代理商接口中的总订单。根据代理商 ID 获取详情",
+          "name": "total_orders",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总销售",
+          "help": "获取单个代理商接口中的总销售。根据代理商 ID 获取详情",
+          "name": "total_sales",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "更新时间",
+          "help": "获取单个代理商接口中的更新时间。根据代理商 ID 获取详情",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "获取单个代理商接口中的关联用户标识。根据代理商 ID 获取详情",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "用户名",
+          "help": "获取单个代理商接口中的用户名。根据代理商 ID 获取详情",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+      "method": "POST",
+      "name": "创建代理商",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建代理商接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "代理商名称",
+          "help": "创建代理商接口中的请求字段：代理商名称。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "联系人",
+          "help": "创建代理商接口中的请求字段：联系人。",
+          "location": "body",
+          "name": "contact",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "联系电话",
+          "help": "创建代理商接口中的请求字段：联系电话。",
+          "location": "body",
+          "name": "phone",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "邮箱",
+          "help": "创建代理商接口中的请求字段：邮箱。",
+          "location": "body",
+          "name": "email",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "等级，支持 gold/silver/bronze",
+          "help": "创建代理商接口中的请求字段：等级，支持 gold/silver/bronze。",
+          "location": "body",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "状态，支持 active/inactive/pending",
+          "help": "创建代理商接口中的请求字段：状态，支持 active/inactive/pending。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "折扣率 0-100",
+          "help": "创建代理商接口中的请求字段：折扣率 0-100。",
+          "location": "body",
+          "name": "discount",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "佣金率 0-100",
+          "help": "创建代理商接口中的请求字段：佣金率 0-100。",
+          "location": "body",
+          "name": "commission_rate",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "授权应用 ID 列表",
+          "help": "创建代理商接口中的请求字段：授权应用 ID 列表。",
+          "location": "body",
+          "name": "authorized_apps",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "代理登录账号",
+          "help": "创建代理商接口中的请求字段：代理登录账号。",
+          "location": "body",
+          "name": "username",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 8,
+            "maximum": 16,
+            "sensitive": true
+          },
+          "desc": "代理登录密码，需满足账户密码规则",
+          "help": "创建代理商接口中的请求字段：代理登录密码，需满足账户密码规则。",
+          "location": "body",
+          "name": "password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "创建代理商接口中的请求字段：备注。",
+          "location": "body",
+          "name": "remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/agents",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"张三\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"pending\",\"discount_rate\":85,\"balance\":0,\"total_sales\":0,\"total_orders\":0,\"commission_rate\":12,\"authorized_apps\":[\"app_001\"],\"last_active_at\":null,\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"主渠道代理\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已授权应用",
+          "help": "创建代理商接口中的已授权应用。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "余额",
+          "help": "创建代理商接口中的余额。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "balance",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "佣金比例",
+          "help": "创建代理商接口中的佣金比例。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "commission_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "联系人",
+          "help": "创建代理商接口中的联系人。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "contact",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建代理商接口中的创建时间。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠折扣比例",
+          "help": "创建代理商接口中的优惠折扣比例。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "discount_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "创建代理商接口中的邮箱地址。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建代理商接口中的记录唯一标识。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近活跃时间",
+          "help": "创建代理商接口中的最近活跃时间。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "last_active_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "等级",
+          "help": "创建代理商接口中的等级。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "创建代理商接口中的名称。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "手机号",
+          "help": "创建代理商接口中的手机号。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "phone",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "创建代理商接口中的备注。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建代理商接口中的当前状态。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "总订单",
+          "help": "创建代理商接口中的总订单。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "total_orders",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总销售",
+          "help": "创建代理商接口中的总销售。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "total_sales",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建代理商接口中的更新时间。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建代理商接口中的关联用户标识。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "用户名",
+          "help": "创建代理商接口中的用户名。创建代理商并初始化登录账号，未传 level 时默认 bronze，未传 status 时默认 pending",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "局部更新代理商资料、授权应用和登录信息",
+      "method": "PUT",
+      "name": "更新代理商",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新代理商接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新代理商接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "新的代理商名称",
+          "help": "更新代理商接口中的请求字段：新的代理商名称。",
+          "location": "body",
+          "name": "name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的联系人",
+          "help": "更新代理商接口中的请求字段：新的联系人。",
+          "location": "body",
+          "name": "contact",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的联系电话",
+          "help": "更新代理商接口中的请求字段：新的联系电话。",
+          "location": "body",
+          "name": "phone",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的邮箱",
+          "help": "更新代理商接口中的请求字段：新的邮箱。",
+          "location": "body",
+          "name": "email",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的等级",
+          "help": "更新代理商接口中的请求字段：新的等级。",
+          "location": "body",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的状态",
+          "help": "更新代理商接口中的请求字段：新的状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的折扣率 0-100",
+          "help": "更新代理商接口中的请求字段：新的折扣率 0-100。",
+          "location": "body",
+          "name": "discount",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的佣金率 0-100",
+          "help": "更新代理商接口中的请求字段：新的佣金率 0-100。",
+          "location": "body",
+          "name": "commission_rate",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的授权应用 ID 列表",
+          "help": "更新代理商接口中的请求字段：新的授权应用 ID 列表。",
+          "location": "body",
+          "name": "authorized_apps",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "新的登录账号",
+          "help": "更新代理商接口中的请求字段：新的登录账号。",
+          "location": "body",
+          "name": "username",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 8,
+            "maximum": 16,
+            "sensitive": true
+          },
+          "desc": "新的登录密码，需满足账户密码规则",
+          "help": "更新代理商接口中的请求字段：新的登录密码，需满足账户密码规则。",
+          "location": "body",
+          "name": "password",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的备注",
+          "help": "更新代理商接口中的请求字段：新的备注。",
+          "location": "body",
+          "name": "remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/agents/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"agent_001\",\"name\":\"华东总代\",\"contact\":\"李四\",\"phone\":\"13800000000\",\"email\":\"agent@example.com\",\"level\":\"gold\",\"status\":\"active\",\"discount_rate\":82,\"balance\":5200,\"total_sales\":18800,\"total_orders\":36,\"commission_rate\":12,\"authorized_apps\":[\"app_001\",\"app_002\"],\"last_active_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\",\"username\":\"east-agent\",\"remark\":\"核心代理\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:15:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已授权应用",
+          "help": "更新代理商接口中的已授权应用。局部更新代理商资料、授权应用和登录信息",
+          "name": "authorized_apps",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "余额",
+          "help": "更新代理商接口中的余额。局部更新代理商资料、授权应用和登录信息",
+          "name": "balance",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "佣金比例",
+          "help": "更新代理商接口中的佣金比例。局部更新代理商资料、授权应用和登录信息",
+          "name": "commission_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "联系人",
+          "help": "更新代理商接口中的联系人。局部更新代理商资料、授权应用和登录信息",
+          "name": "contact",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新代理商接口中的创建时间。局部更新代理商资料、授权应用和登录信息",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠折扣比例",
+          "help": "更新代理商接口中的优惠折扣比例。局部更新代理商资料、授权应用和登录信息",
+          "name": "discount_rate",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "更新代理商接口中的邮箱地址。局部更新代理商资料、授权应用和登录信息",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "更新代理商接口中的记录唯一标识。局部更新代理商资料、授权应用和登录信息",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近活跃时间",
+          "help": "更新代理商接口中的最近活跃时间。局部更新代理商资料、授权应用和登录信息",
+          "name": "last_active_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "等级",
+          "help": "更新代理商接口中的等级。局部更新代理商资料、授权应用和登录信息",
+          "name": "level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "更新代理商接口中的名称。局部更新代理商资料、授权应用和登录信息",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "手机号",
+          "help": "更新代理商接口中的手机号。局部更新代理商资料、授权应用和登录信息",
+          "name": "phone",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "更新代理商接口中的备注。局部更新代理商资料、授权应用和登录信息",
+          "name": "remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新代理商接口中的当前状态。局部更新代理商资料、授权应用和登录信息",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "总订单",
+          "help": "更新代理商接口中的总订单。局部更新代理商资料、授权应用和登录信息",
+          "name": "total_orders",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总销售",
+          "help": "更新代理商接口中的总销售。局部更新代理商资料、授权应用和登录信息",
+          "name": "total_sales",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新代理商接口中的更新时间。局部更新代理商资料、授权应用和登录信息",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "更新代理商接口中的关联用户标识。局部更新代理商资料、授权应用和登录信息",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "用户名",
+          "help": "更新代理商接口中的用户名。局部更新代理商资料、授权应用和登录信息",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅更新代理商状态",
+      "method": "PUT",
+      "name": "更新代理商状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新代理商状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新代理商状态接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "目标状态，支持 active/inactive/pending",
+          "help": "更新代理商状态接口中的请求字段：目标状态，支持 active/inactive/pending。",
+          "location": "body",
+          "name": "status",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/agents/:id/status",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"状态更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新代理商状态接口中的处理结果说明。仅更新代理商状态",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为代理商余额充值并记录余额变动",
+      "method": "POST",
+      "name": "代理商充值",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "代理商充值接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "填写要充值的代理商 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "充值金额，必须大于 0",
+          "help": "填写大于 0 的充值金额。",
+          "location": "body",
+          "name": "amount",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "充值备注",
+          "help": "可选内部充值备注，用于余额流水审计。",
+          "location": "body",
+          "name": "remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/agents/:id/recharge",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"充值成功\",\"old_balance\":5000,\"amount\":200,\"new_balance\":5200}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "金额",
+          "help": "本次成功入账金额。",
+          "name": "amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "代理商充值接口中的处理结果说明。为代理商余额充值并记录余额变动",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "新余额",
+          "help": "充值后的代理余额，应等于 old_balance 加 amount。",
+          "name": "new_balance",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "原余额",
+          "help": "充值写入前的代理余额。",
+          "name": "old_balance",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除代理商及其关联的供货订单、审计记录、卡密和部分日志数据",
+      "method": "DELETE",
+      "name": "删除代理商",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除代理商接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除代理商接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/agents/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除代理商接口中的处理结果说明。删除代理商及其关联的供货订单、审计记录、卡密和部分日志数据",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-agents",
+  "name": "管理端代理商",
+  "scope": "admin"
+}

@@ -1,0 +1,334 @@
+{
+  "desc": "管理后台 `/api/v1/sales` 的真实接口，用于查看销售流水和收入统计",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、订单类型、支付方式和日期范围检索销售流水",
+      "method": "GET",
+      "name": "获取销售流水",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取销售流水接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取销售流水接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按订单类型过滤，如 product/card/agent",
+          "help": "获取销售流水接口中的请求字段：按订单类型过滤，如 product/card/agent。",
+          "location": "query",
+          "name": "order_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按支付方式过滤，如 alipay/wechat/balance/card",
+          "help": "获取销售流水接口中的请求字段：按支付方式过滤，如 alipay/wechat/balance/card。",
+          "location": "query",
+          "name": "payment_method",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取销售流水接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取销售流水接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取销售流水接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取销售流水接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/sales",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"record_id\":\"sale_001\",\"created_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"order_id\":\"order_001\",\"order_no\":\"ORD202604211000000001\",\"order_type\":\"product\",\"amount\":30,\"cost\":12,\"profit\":18,\"commission_rate\":10,\"commission\":3,\"payment_method\":\"wechat\",\"payment_channel\":\"wxpay\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"buyer_type\":\"user\",\"buyer_id\":\"user_001\",\"buyer_name\":\"alice\",\"status\":\"completed\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "销售流水",
+          "fields": [
+            {
+              "desc": "销售金额",
+              "help": "本笔销售实际金额。",
+              "name": "amount",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取销售流水接口中的所属应用标识。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "购买方标识",
+              "help": "购买方内部标识，用于关联用户或代理资料。",
+              "name": "buyer_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "购买方名称",
+              "help": "购买方展示名称。",
+              "name": "buyer_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "购买方类型",
+              "help": "user、agent 或其他购买方类型。",
+              "name": "buyer_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "佣金金额",
+              "help": "本笔订单产生的佣金金额。",
+              "name": "commission",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "佣金率",
+              "help": "按百分比表达的佣金率。",
+              "name": "commission_rate",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "成本金额",
+              "help": "本笔销售关联的成本金额。",
+              "name": "cost",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取销售流水接口中的创建时间。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单标识",
+              "help": "获取销售流水接口中的订单标识。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "order_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单号",
+              "help": "获取销售流水接口中的订单号。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "order_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单类型",
+              "help": "product、card、agent 等类型，决定商品和购买方的解释方式。",
+              "name": "order_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付时间",
+              "help": "获取销售流水接口中的支付时间。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "paid_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付渠道",
+              "help": "实际使用的支付渠道代码。",
+              "name": "payment_channel",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付方式",
+              "help": "获取销售流水接口中的支付方式。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "payment_method",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "利润金额",
+              "help": "服务端计算的利润金额，通常为 amount 减 cost 及其他结算项。",
+              "name": "profit",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "记录标识",
+              "help": "获取销售流水接口中的记录标识。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "record_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "销售流水当前结算状态，完成状态才应计入正式收入统计。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取销售流水接口中的关联用户标识。按应用、订单类型、支付方式和日期范围检索销售流水",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于收入与佣金分析；金额均为订单完成时的历史快照。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的销售流水总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回销售总笔数、总金额、总利润、总佣金和今日数据",
+      "method": "GET",
+      "name": "获取销售统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取销售统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取销售统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/sales/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total_count\":320,\"total_amount\":188800,\"total_profit\":92200,\"total_commission\":16800,\"today_count\":12,\"today_amount\":1880}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "今日金额",
+          "help": "获取销售统计接口中的今日金额。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "today_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日数量",
+          "help": "获取销售统计接口中的今日数量。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "today_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总金额",
+          "help": "获取销售统计接口中的总金额。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "total_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总佣金",
+          "help": "获取销售统计接口中的总佣金。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "total_commission",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总数量",
+          "help": "获取销售统计接口中的总数量。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "total_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总利润",
+          "help": "获取销售统计接口中的总利润。返回销售总笔数、总金额、总利润、总佣金和今日数据",
+          "name": "total_profit",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    }
+  ],
+  "id": "admin-sales",
+  "name": "管理端销售流水",
+  "scope": "admin"
+}

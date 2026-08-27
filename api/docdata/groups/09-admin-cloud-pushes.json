@@ -1,0 +1,684 @@
+{
+  "desc": "管理后台 `/api/v1/cloud/pushes` 的真实接口，用于创建、发送和重试云推送",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用和状态检索云推送任务",
+      "method": "GET",
+      "name": "获取云推送列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云推送列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云推送列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取云推送列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取云推送列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取云推送列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"push_001\",\"app_id\":\"app_001\",\"title\":\"版本更新提醒\",\"content\":\"请升级到 3.2.0\",\"data\":\"{\\\"version\\\":\\\"3.2.0\\\"}\",\"type\":\"notification\",\"target_type\":\"all\",\"target_value\":\"\",\"status\":\"pending\",\"scheduled_at\":\"2026-04-21T12:00:00Z\",\"sent_at\":null,\"total_count\":0,\"success_count\":0,\"fail_count\":0,\"read_count\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "云推送任务列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取云推送列表接口中的所属应用标识。按应用和状态检索云推送任务",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "内容",
+              "help": "获取云推送列表接口中的内容。按应用和状态检索云推送任务",
+              "name": "content",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取云推送列表接口中的创建时间。按应用和状态检索云推送任务",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "推送附加业务数据",
+              "help": "通常为 JSON 字符串，客户端仅在对应推送类型需要时解析。",
+              "name": "data",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "投递失败数",
+              "help": "投递失败数，可作为重试决策参考。",
+              "name": "fail_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取云推送列表接口中的记录唯一标识。按应用和状态检索云推送任务",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "已读数",
+              "help": "客户端已读回执数，不等同于客户端接收确认。",
+              "name": "read_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "计划发送时间",
+              "help": "非空表示定时发送时间；为空的 pending 任务可立即发送。",
+              "name": "scheduled_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发送时间",
+              "help": "任务实际开始或完成发送的服务端时间。",
+              "name": "sent_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取云推送列表接口中的当前状态。按应用和状态检索云推送任务",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "可拉取数",
+              "help": "服务端已匹配、可供客户端拉取的目标数；不代表设备已收到。",
+              "name": "success_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "推送目标类型",
+              "help": "仅支持 all、user、device，决定 target_value 的解释方式。",
+              "name": "target_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "推送目标值",
+              "help": "多个目标通常使用逗号分隔；all 类型必须为空。",
+              "name": "target_value",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标题",
+              "help": "获取云推送列表接口中的标题。按应用和状态检索云推送任务",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "目标总数",
+              "help": "本次下发命中的目标数，用作成功率分母。",
+              "name": "total_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "类型",
+              "help": "获取云推送列表接口中的类型。按应用和状态检索云推送任务",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取云推送列表接口中的更新时间。按应用和状态检索云推送任务",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取云推送列表接口中的关联用户标识。按应用和状态检索云推送任务",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于后台任务列表；状态转换和投递统计以服务端记录为准。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的推送任务总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回推送总数、待发送数、已发送数和已取消数",
+      "method": "GET",
+      "name": "获取云推送统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云推送统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云推送统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":8,\"pending\":2,\"sent\":5,\"cancelled\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已取消",
+          "help": "获取云推送统计接口中的已取消。返回推送总数、待发送数、已发送数和已取消数",
+          "name": "cancelled",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "待处理",
+          "help": "获取云推送统计接口中的待处理。返回推送总数、待发送数、已发送数和已取消数",
+          "name": "pending",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已发送",
+          "help": "获取云推送统计接口中的已发送。返回推送总数、待发送数、已发送数和已取消数",
+          "name": "sent",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取云推送统计接口中的记录总数。返回推送总数、待发送数、已发送数和已取消数",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+      "method": "POST",
+      "name": "创建云推送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID",
+          "help": "创建云推送接口中的请求字段：归属应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "推送标题",
+          "help": "创建云推送接口中的请求字段：推送标题。",
+          "location": "body",
+          "name": "title",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "推送正文",
+          "help": "创建云推送接口中的请求字段：推送正文。",
+          "location": "body",
+          "name": "content",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "附加数据 JSON 字符串",
+          "help": "创建云推送接口中的请求字段：附加数据 JSON 字符串。",
+          "location": "body",
+          "name": "data",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "推送类型，支持 notification/message/command",
+          "help": "创建云推送接口中的请求字段：推送类型，支持 notification/message/command。",
+          "location": "body",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "目标类型，支持 all/user/device",
+          "help": "创建云推送接口中的请求字段：目标类型，支持 all/user/device。",
+          "location": "body",
+          "name": "target_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "目标值，多个值使用逗号分隔",
+          "help": "创建云推送接口中的请求字段：目标值，多个值使用逗号分隔。",
+          "location": "body",
+          "name": "target_value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "定时发送时间，格式 2006-01-02 15:04:05，按 Asia/Shanghai 业务时区解释",
+          "help": "创建云推送接口中的请求字段：定时发送时间，格式 2006-01-02 15:04:05，按 Asia/Shanghai 业务时区解释。",
+          "location": "body",
+          "name": "scheduled_at",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"push_001\",\"app_id\":\"app_001\",\"title\":\"版本更新提醒\",\"content\":\"请升级到 3.2.0\",\"data\":\"{\\\"version\\\":\\\"3.2.0\\\"}\",\"type\":\"notification\",\"target_type\":\"all\",\"target_value\":\"\",\"status\":\"pending\",\"scheduled_at\":\"2026-04-21T12:00:00Z\",\"sent_at\":null,\"total_count\":0,\"success_count\":0,\"fail_count\":0,\"read_count\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "创建云推送接口中的所属应用标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "内容",
+          "help": "创建云推送接口中的内容。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "content",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建云推送接口中的创建时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "接口业务数据",
+          "help": "创建云推送接口中的接口业务数据。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "data",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "失败次数",
+          "help": "创建云推送接口中的失败次数。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "fail_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建云推送接口中的记录唯一标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已读数量",
+          "help": "创建云推送接口中的已读数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "read_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "计划执行时间",
+          "help": "创建云推送接口中的计划执行时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "scheduled_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发送时间",
+          "help": "创建云推送接口中的发送时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "sent_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建云推送接口中的当前状态。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "成功数量",
+          "help": "创建云推送接口中的成功数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "success_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "目标类型",
+          "help": "创建云推送接口中的目标类型。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "target_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "目标值",
+          "help": "创建云推送接口中的目标值。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "target_value",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "标题",
+          "help": "创建云推送接口中的标题。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "title",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "总数量",
+          "help": "创建云推送接口中的总数量。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "total_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "类型",
+          "help": "创建云推送接口中的类型。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建云推送接口中的更新时间。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建云推送接口中的关联用户标识。创建新的云推送任务，支持立即发送前的待发送状态和定时发送",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "对待发送状态的推送执行实际下发",
+      "method": "POST",
+      "name": "立即发送云推送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "立即发送云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "填写待发送状态的云推送任务 ID；非待发送任务会被服务端拒绝。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/:id/send",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"推送成功\",\"target_count\":128}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "立即发送云推送接口中的处理结果说明。对待发送状态的推送执行实际下发",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "目标数量",
+          "help": "本次实际匹配的目标数量，不代表所有目标都已成功送达。",
+          "name": "target_count",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "将待发送推送标记为已取消",
+      "method": "POST",
+      "name": "取消云推送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "取消云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "取消云推送接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/:id/cancel",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已取消\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "取消云推送接口中的处理结果说明。将待发送推送标记为已取消",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "将失败或已取消的推送重新置为待发送",
+      "method": "POST",
+      "name": "重试云推送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重试云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "重试云推送接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/:id/retry",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已重新加入发送队列\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "重试云推送接口中的处理结果说明。将失败或已取消的推送重新置为待发送",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定推送任务",
+      "method": "DELETE",
+      "name": "删除云推送",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除云推送接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除云推送接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/pushes/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除云推送接口中的处理结果说明。删除指定推送任务",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-cloud-pushes",
+  "name": "管理端云推送",
+  "scope": "admin"
+}

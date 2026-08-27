@@ -1,0 +1,600 @@
+{
+  "desc": "云配置读取、客户端推送拉取和用户云存储接口",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "读取当前应用所有启用的云配置项",
+      "method": "GET",
+      "name": "获取全部云配置",
+      "params": [],
+      "path": "/client/configs",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"version\":\"1.0.5\",\"update_url\":\"https://example.com/update\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "当前应用启用的云配置键值集合",
+          "fields": [
+            {
+              "desc": "示例云配置值",
+              "help": "这是名为 version 的示例配置，并非接口固定字段。",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "示例云配置值",
+              "help": "这是名为 update_url 的示例配置，并非接口固定字段。",
+              "name": "update_url",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "对象的键由后台配置决定；服务端按 client_visible_key ASC 返回当前应用全部启用配置，不使用固定条数截断。客户端应按已知键读取，未知键可忽略以保持前后兼容。",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据 key 读取单个云配置项",
+      "method": "GET",
+      "name": "获取单个云配置",
+      "params": [
+        {
+          "desc": "配置键名",
+          "help": "填写后台已启用的云配置键名；键不存在或未启用时返回不存在。",
+          "location": "path",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/configs/:key",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"key\":\"version\",\"value\":\"1.0.5\",\"type\":\"string\",\"version\":3}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "实际读取到的配置键名",
+              "help": "与请求键一致，可用于确认本地缓存项。",
+              "name": "key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "按配置类型转换后的配置值",
+              "help": "number 和 boolean 会转换为对应 JSON 类型；json 类型保持 JSON 字符串由客户端自行解析。",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置值类型",
+              "help": "可能为 string、number、boolean 或 json，决定客户端如何消费 value。",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置修订版本",
+              "help": "配置每次更新会递增，可用于客户端缓存失效判断。",
+              "name": "version",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "展开后读取获取单个云配置接口的业务数据。根据 key 读取单个云配置项",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "拉取当前用户可见的通知、消息或远程命令",
+      "method": "GET",
+      "name": "获取云推送列表",
+      "params": [
+        {
+          "desc": "推送类型，支持 notification/message/command",
+          "help": "可选 notification、message 或 command，只返回该类型的当前用户可见推送。",
+          "location": "query",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "是否只返回未读推送",
+          "help": "传 true、1、yes 或 on 时仅返回未读推送。",
+          "location": "query",
+          "name": "unread_only",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "从 1 开始的页码；小于 1 时服务端会按 1 处理。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "单页数量，范围 1 到 100；超出范围时服务端按默认 20 处理。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/client/pushes",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"total\":1,\"items\":[{\"id\":\"PUSH001\",\"created_at\":\"2026-04-21T09:00:00Z\",\"sent_at\":\"2026-04-21T10:00:00Z\",\"title\":\"系统通知\",\"content\":\"欢迎使用\",\"data\":\"{\\\"level\\\":\\\"info\\\"}\",\"type\":\"notification\",\"read\":true,\"read_at\":\"2026-04-21T10:05:00Z\"}]}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "符合筛选条件的推送总数",
+              "help": "用于计算分页；不是当前页返回条数。",
+              "name": "total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前页可见推送列表",
+              "fields": [
+                {
+                  "desc": "记录唯一标识",
+                  "help": "标记已读时作为路径参数使用。",
+                  "name": "id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "创建时间",
+                  "help": "推送任务创建时间。",
+                  "name": "created_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "发送时间",
+                  "help": "推送实际下发时间，未发送时可能为空。",
+                  "name": "sent_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "标题",
+                  "help": "客户端展示的推送标题。",
+                  "name": "title",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "内容",
+                  "help": "客户端展示的推送正文。",
+                  "name": "content",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "推送附带业务数据",
+                  "help": "通常是 JSON 字符串；仅 command 或业务自定义场景需要解析。",
+                  "name": "data",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "类型",
+                  "help": "决定客户端按通知、消息还是命令处理该推送。",
+                  "name": "type",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "当前用户是否已读",
+                  "help": "为 false 时可展示未读状态。",
+                  "name": "read",
+                  "required": true,
+                  "type": "boolean"
+                },
+                {
+                  "desc": "当前用户阅读时间",
+                  "help": "成功标记已读后的服务端时间，未读时为空。",
+                  "name": "read_at",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "服务端已按应用、用户、设备和筛选条件过滤。",
+              "name": "items",
+              "required": true,
+              "type": "array"
+            }
+          ],
+          "help": "展开后读取获取云推送列表接口的业务数据。拉取当前用户可见的通知、消息或远程命令",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "记录当前用户对指定推送的已读回执",
+      "method": "POST",
+      "name": "标记云推送已读",
+      "params": [
+        {
+          "desc": "推送 ID",
+          "help": "填写 pushes 列表中的推送 ID；只能标记当前用户可见的推送。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/pushes/:id/read",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"message\":\"已标记为已读\",\"data\":{\"id\":\"PUSH001\",\"read_at\":\"2026-04-21T10:05:00Z\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "已标记的推送标识",
+              "help": "可用于更新本地列表中对应推送的已读状态。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "服务端记录的阅读时间",
+              "help": "采用服务端时间；客户端不需要自行生成阅读时间。",
+              "name": "read_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "展开后读取标记云推送已读接口的业务数据。记录当前用户对指定推送的已读回执",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "保存用户私有 KV 数据",
+      "method": "POST",
+      "name": "保存云存储数据",
+      "params": [
+        {
+          "desc": "存储键名",
+          "help": "填写当前用户私有存储键名，最长 100 个字符。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "存储值",
+          "help": "填写要保存的字符串值；容量限制以服务端配置为准。",
+          "location": "body",
+          "name": "value",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/client/storage",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"key\":\"settings\",\"size\":256,\"updated_at\":\"2026-04-21T10:00:00Z\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "已写入的存储键名",
+              "help": "用于更新客户端本地存储索引。",
+              "name": "key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前键值占用字节数",
+              "help": "单位为字节，可用于展示单项占用。",
+              "name": "size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "本次写入后的更新时间",
+              "help": "采用服务端时间，可用于本地同步冲突判断。",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "展开后读取保存云存储数据接口的业务数据。保存用户私有 KV 数据",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "列出当前用户所有存储键及容量信息；每个用户最多 1024 个键，超过边界的历史数据会显式返回错误",
+      "method": "GET",
+      "name": "列出云存储键",
+      "params": [],
+      "path": "/client/storage",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"items\":[{\"key\":\"settings\",\"size\":256,\"updated_at\":\"2026-04-21T10:00:00Z\"}],\"total\":1,\"total_size\":256,\"max_size\":1048576,\"max_items\":1024}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "当前用户的存储键列表",
+              "fields": [
+                {
+                  "desc": "密钥",
+                  "help": "可作为读取或删除接口的路径参数。",
+                  "name": "key",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "大小",
+                  "help": "该键当前值占用的字节数。",
+                  "name": "size",
+                  "required": true,
+                  "type": "number"
+                },
+                {
+                  "desc": "更新时间",
+                  "help": "该键最后写入时间。",
+                  "name": "updated_at",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "只返回键和元数据，不返回完整值；需要值时逐项读取。",
+              "name": "items",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "存储键总数",
+              "help": "当前用户已保存的键数量。",
+              "name": "total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已用总存储大小",
+              "help": "当前用户所有值占用的总字节数。",
+              "name": "total_size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "允许的最大总存储大小",
+              "help": "总容量上限，写入前可据此提前提示用户。",
+              "name": "max_size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "允许的最大存储键数量",
+              "help": "键数量上限为 1024；达到上限后只能覆盖或删除现有键。",
+              "name": "max_items",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "展开后读取列出云存储键接口的业务数据。列出当前用户所有存储键及容量信息；每个用户最多 1024 个键，超过边界的历史数据会显式返回错误",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据 key 读取存储值",
+      "method": "GET",
+      "name": "读取云存储数据",
+      "params": [
+        {
+          "desc": "存储键名",
+          "help": "填写当前用户已保存的私有存储键名。",
+          "location": "path",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/storage/:key",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"key\":\"settings\",\"value\":\"{\\\"theme\\\":\\\"dark\\\"}\",\"size\":16,\"updated_at\":\"2026-04-21T10:00:00Z\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "读取到的存储键名",
+              "help": "与请求键一致，可用于确认本地缓存项。",
+              "name": "key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "该键保存的原始字符串值",
+              "help": "服务端不会自动解析 JSON；如业务保存 JSON 字符串需由客户端自行解析。",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "该值占用字节数",
+              "help": "单位为字节，可用于展示或容量控制。",
+              "name": "size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "该键最后更新时间",
+              "help": "采用服务端时间，可用于决定是否覆盖本地缓存。",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "展开后读取读取云存储数据接口的业务数据。根据 key 读取存储值",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据 key 删除一条存储记录",
+      "method": "DELETE",
+      "name": "删除云存储数据",
+      "params": [
+        {
+          "desc": "存储键名",
+          "help": "填写当前用户已保存的私有存储键名。",
+          "location": "path",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/storage/:key",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"message\":\"删除成功\"}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "cloud",
+  "name": "云配置、推送与存储",
+  "scope": "client"
+}

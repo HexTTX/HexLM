@@ -1,0 +1,1785 @@
+{
+  "desc": "管理后台 `/api/v1/market/orders` 的真实接口，用于订单查询、非退款状态流转、退款申请、人工对账和手动发货",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、状态、支付方式、关键字和日期范围检索订单",
+      "method": "GET",
+      "name": "获取订单列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取订单列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取订单列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取订单列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按支付方式过滤，如 alipay/wechat/balance/card",
+          "help": "获取订单列表接口中的请求字段：按支付方式过滤，如 alipay/wechat/balance/card。",
+          "location": "query",
+          "name": "payment_method",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取订单列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取订单列表接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取订单列表接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取订单列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取订单列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/market/orders",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"card_id\":\"card_001\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "销售订单列表",
+          "fields": [
+            {
+              "desc": "管理员备注",
+              "help": "仅供管理人员内部备注，不会下发给购买用户。",
+              "name": "admin_remark",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "代理商标识",
+              "help": "获取订单列表接口中的代理商标识。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "agent_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取订单列表接口中的所属应用标识。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "取消时间",
+              "help": "订单取消的服务端时间。",
+              "name": "cancelled_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "完成时间",
+              "help": "订单完成闭环的服务端时间。",
+              "name": "completed_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取订单列表接口中的创建时间。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发货时间",
+              "help": "订单权益或商品已发放的服务端时间。",
+              "name": "delivered_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单优惠金额",
+              "help": "促销、优惠代码等带来的减免金额。",
+              "name": "discount_amount",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "商城卡密发货状态",
+              "fields": [
+                {
+                  "desc": "已发放的卡密记录 ID",
+                  "help": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。",
+                  "name": "card_id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "卡密发放完成时间",
+                  "help": "服务端确认卡密已发放的时间。",
+                  "name": "delivered_at",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "需要人工复核的原因",
+                  "help": "仅人工复核时返回，不包含卡密或购买凭据。",
+                  "name": "review_reason",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "发货任务状态",
+                  "help": "pending、processing、delivered、failed 或 manual_review。",
+                  "name": "status",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "仅商城订单提供；普通订单不返回此字段。",
+              "name": "fulfillment",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取订单列表接口中的记录唯一标识。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取订单列表接口中的IP 地址。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单权益快照是否为永久时长",
+              "help": "为 true 时为永久时长商品的下单快照，展示层应优先显示永久。",
+              "name": "is_permanent",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否为受控商城订单",
+              "help": "为 true 时可使用商城专用的收据、发货和通知运营操作。",
+              "name": "is_shop_order",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否拥有无限点数权益",
+              "help": "获取订单列表接口中的是否拥有无限点数权益。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "is_unlimited_points",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "商城订单通知投递状态",
+              "fields": [
+                {
+                  "desc": "发货通知投递状态",
+                  "help": "订单发货完成通知的投递状态。",
+                  "name": "delivery",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "以 delivery 和 refund 为键，值为最近一次通知投递状态。",
+              "name": "notifications",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "订单号",
+              "help": "获取订单列表接口中的订单号。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "order_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付时间",
+              "help": "获取订单列表接口中的支付时间。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "paid_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "支付方式",
+              "help": "获取订单列表接口中的支付方式。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "payment_method",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "三方支付流水号",
+              "help": "支付渠道返回的流水号，用于对账和问题排查。",
+              "name": "payment_no",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "点数值",
+              "help": "获取订单列表接口中的点数值。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "points_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "商品标识",
+              "help": "获取订单列表接口中的商品标识。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "product_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品名称",
+              "help": "获取订单列表接口中的商品名称。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "product_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "商品类型",
+              "help": "获取订单列表接口中的商品类型。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "product_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "数量",
+              "help": "获取订单列表接口中的数量。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "quantity",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "商城付款收据状态",
+              "fields": [
+                {
+                  "desc": "付款收据当前状态",
+                  "help": "pending、verified、rejected 或 manual_review。",
+                  "name": "status",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "仅商城订单提供，表示付款证据的本地处理状态。",
+              "name": "receipt",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "退款时间",
+              "help": "退款成功的服务端时间。",
+              "name": "refunded_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "备注",
+              "help": "获取订单列表接口中的备注。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "remark",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "订单来源",
+              "help": "标识订单来自公开商城、管理端或其他业务来源。",
+              "name": "source",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "订单状态机当前状态；退款相关状态只能由退款申请、渠道结算或人工对账流程写入。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "时间值",
+              "help": "获取订单列表接口中的时间值。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "time_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "订单实付金额",
+              "help": "订单最终应收或已收金额，不应由前端重新计算。",
+              "name": "total_amount",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "订单商品单价",
+              "help": "下单时采用的商品单价，后续商品调价不会回写历史订单。",
+              "name": "unit_price",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取订单列表接口中的更新时间。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取订单列表接口中的关联用户标识。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取订单列表接口中的用户名。按应用、状态、支付方式、关键字和日期范围检索订单",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于订单管理列表；金额、状态和时间均以服务端为准。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的订单总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回订单状态分布以及累计/今日金额统计",
+      "method": "GET",
+      "name": "获取订单统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取订单统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取订单统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/market/orders/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":32,\"pending\":4,\"paid\":6,\"completed\":18,\"refunded\":2,\"cancelled\":2,\"total_amount\":12880,\"today_amount\":880,\"today_count\":6}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已取消",
+          "help": "获取订单统计接口中的已取消。返回订单状态分布以及累计/今日金额统计",
+          "name": "cancelled",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已完成",
+          "help": "获取订单统计接口中的已完成。返回订单状态分布以及累计/今日金额统计",
+          "name": "completed",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已支付",
+          "help": "获取订单统计接口中的已支付。返回订单状态分布以及累计/今日金额统计",
+          "name": "paid",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "待处理",
+          "help": "获取订单统计接口中的待处理。返回订单状态分布以及累计/今日金额统计",
+          "name": "pending",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已退款数量",
+          "help": "获取订单统计接口中的已退款数量。返回订单状态分布以及累计/今日金额统计",
+          "name": "refunded",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日金额",
+          "help": "获取订单统计接口中的今日金额。返回订单状态分布以及累计/今日金额统计",
+          "name": "today_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日数量",
+          "help": "获取订单统计接口中的今日数量。返回订单状态分布以及累计/今日金额统计",
+          "name": "today_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取订单统计接口中的记录总数。返回订单状态分布以及累计/今日金额统计",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总金额",
+          "help": "获取订单统计接口中的总金额。返回订单状态分布以及累计/今日金额统计",
+          "name": "total_amount",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据订单 ID 获取订单详情",
+      "method": "GET",
+      "name": "获取单个订单",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取单个订单接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取单个订单接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"wx_001\",\"status\":\"delivered\",\"paid_at\":\"2026-04-21T10:05:00Z\",\"delivered_at\":\"2026-04-21T10:06:00Z\",\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"shop\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:06:00Z\",\"is_shop_order\":true,\"fulfillment\":{\"status\":\"delivered\",\"review_reason\":\"\",\"card_id\":\"card_001\",\"delivered_at\":\"2026-04-21T10:06:00Z\"},\"receipt\":{\"status\":\"verified\"},\"notifications\":{\"delivery\":\"sent\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "管理员备注",
+          "help": "获取单个订单接口中的管理员备注。根据订单 ID 获取订单详情",
+          "name": "admin_remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "代理商标识",
+          "help": "获取单个订单接口中的代理商标识。根据订单 ID 获取订单详情",
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "所属应用标识",
+          "help": "获取单个订单接口中的所属应用标识。根据订单 ID 获取订单详情",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "取消时间",
+          "help": "获取单个订单接口中的取消时间。根据订单 ID 获取订单详情",
+          "name": "cancelled_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "完成时间",
+          "help": "获取单个订单接口中的完成时间。根据订单 ID 获取订单详情",
+          "name": "completed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "获取单个订单接口中的创建时间。根据订单 ID 获取订单详情",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发货时间",
+          "help": "获取单个订单接口中的发货时间。根据订单 ID 获取订单详情",
+          "name": "delivered_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠金额",
+          "help": "获取单个订单接口中的优惠金额。根据订单 ID 获取订单详情",
+          "name": "discount_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "商城卡密发货状态",
+          "fields": [
+            {
+              "desc": "已发放的卡密记录 ID",
+              "help": "用于定位已发放卡密；卡密明文必须走受审计的查看接口。",
+              "name": "card_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "卡密发放完成时间",
+              "help": "服务端确认卡密已发放的时间。",
+              "name": "delivered_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "需要人工复核的原因",
+              "help": "仅人工复核时返回，不包含卡密或购买凭据。",
+              "name": "review_reason",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发货任务状态",
+              "help": "pending、processing、delivered、failed 或 manual_review。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "仅商城订单提供；普通订单不返回此字段。",
+          "name": "fulfillment",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "获取单个订单接口中的记录唯一标识。根据订单 ID 获取订单详情",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "IP 地址",
+          "help": "获取单个订单接口中的IP 地址。根据订单 ID 获取订单详情",
+          "name": "ip",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否拥有永久时长权益",
+          "help": "获取单个订单接口中的是否拥有永久时长权益。根据订单 ID 获取订单详情",
+          "name": "is_permanent",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否为受控商城订单",
+          "help": "为 true 时可使用商城专用的收据、发货和通知运营操作。",
+          "name": "is_shop_order",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否拥有无限点数权益",
+          "help": "获取单个订单接口中的是否拥有无限点数权益。根据订单 ID 获取订单详情",
+          "name": "is_unlimited_points",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "商城订单通知投递状态",
+          "fields": [
+            {
+              "desc": "发货通知投递状态",
+              "help": "订单发货完成通知的投递状态。",
+              "name": "delivery",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "以 delivery 和 refund 为键，值为最近一次通知投递状态。",
+          "name": "notifications",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "订单号",
+          "help": "获取单个订单接口中的订单号。根据订单 ID 获取订单详情",
+          "name": "order_no",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付时间",
+          "help": "获取单个订单接口中的支付时间。根据订单 ID 获取订单详情",
+          "name": "paid_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付方式",
+          "help": "获取单个订单接口中的支付方式。根据订单 ID 获取订单详情",
+          "name": "payment_method",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付流水号",
+          "help": "获取单个订单接口中的支付流水号。根据订单 ID 获取订单详情",
+          "name": "payment_no",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "点数值",
+          "help": "获取单个订单接口中的点数值。根据订单 ID 获取订单详情",
+          "name": "points_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "商品标识",
+          "help": "获取单个订单接口中的商品标识。根据订单 ID 获取订单详情",
+          "name": "product_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品名称",
+          "help": "获取单个订单接口中的商品名称。根据订单 ID 获取订单详情",
+          "name": "product_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品类型",
+          "help": "获取单个订单接口中的商品类型。根据订单 ID 获取订单详情",
+          "name": "product_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "数量",
+          "help": "获取单个订单接口中的数量。根据订单 ID 获取订单详情",
+          "name": "quantity",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "商城付款收据状态",
+          "fields": [
+            {
+              "desc": "付款收据当前状态",
+              "help": "pending、verified、rejected 或 manual_review。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "仅商城订单提供，表示付款证据的本地处理状态。",
+          "name": "receipt",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "退款时间",
+          "help": "获取单个订单接口中的退款时间。根据订单 ID 获取订单详情",
+          "name": "refunded_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "获取单个订单接口中的备注。根据订单 ID 获取订单详情",
+          "name": "remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "来源",
+          "help": "获取单个订单接口中的来源。根据订单 ID 获取订单详情",
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取单个订单接口中的当前状态。根据订单 ID 获取订单详情",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "时间值",
+          "help": "获取单个订单接口中的时间值。根据订单 ID 获取订单详情",
+          "name": "time_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总金额",
+          "help": "获取单个订单接口中的总金额。根据订单 ID 获取订单详情",
+          "name": "total_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "单价价格",
+          "help": "获取单个订单接口中的单价价格。根据订单 ID 获取订单详情",
+          "name": "unit_price",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "更新时间",
+          "help": "获取单个订单接口中的更新时间。根据订单 ID 获取订单详情",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "获取单个订单接口中的关联用户标识。根据订单 ID 获取订单详情",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "用户名",
+          "help": "获取单个订单接口中的用户名。根据订单 ID 获取订单详情",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+      "method": "POST",
+      "name": "创建订单",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建订单接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID",
+          "help": "创建订单接口中的请求字段：归属应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "关联用户 ID",
+          "help": "创建订单接口中的请求字段：关联用户 ID。",
+          "location": "body",
+          "name": "user_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "用户名；传 user_id 时可自动补全",
+          "help": "创建订单接口中的请求字段：用户名；传 user_id 时可自动补全。",
+          "location": "body",
+          "name": "username",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品 ID；传入时完整制卡快照以商品为准",
+          "help": "创建订单接口中的请求字段：商品 ID；传入时完整制卡快照以商品为准。",
+          "location": "body",
+          "name": "product_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品名称",
+          "help": "创建订单接口中的请求字段：商品名称。",
+          "location": "body",
+          "name": "product_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "商品类型",
+          "help": "创建订单接口中的请求字段：商品类型。",
+          "location": "body",
+          "name": "product_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "时长值",
+          "help": "创建订单接口中的请求字段：时长值。",
+          "location": "body",
+          "name": "time_value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "点数值",
+          "help": "创建订单接口中的请求字段：点数值。",
+          "location": "body",
+          "name": "points_value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "仅未关联商品的时长订单可为 true；关联商品时以商品快照为准",
+          "help": "创建订单接口中的请求字段：仅未关联商品的时长订单可为 true；关联商品时以商品快照为准。",
+          "location": "body",
+          "name": "is_permanent",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "仅未关联商品的点数订单可为 true；关联商品时以商品快照为准并将点数归零",
+          "help": "创建订单接口中的请求字段：仅未关联商品的点数订单可为 true；关联商品时以商品快照为准并将点数归零。",
+          "location": "body",
+          "name": "is_unlimited_points",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "生成卡用途；关联商品时以商品快照为准",
+          "help": "创建订单接口中的请求字段：生成卡用途；关联商品时以商品快照为准。",
+          "location": "body",
+          "name": "card_usage_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "换绑次数；关联商品时以商品快照为准",
+          "help": "创建订单接口中的请求字段：换绑次数；关联商品时以商品快照为准。",
+          "location": "body",
+          "name": "unbind_quota",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "购买数量，默认 1",
+          "help": "创建订单接口中的请求字段：购买数量，默认 1。",
+          "location": "body",
+          "name": "quantity",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "单价",
+          "help": "创建订单接口中的请求字段：单价。",
+          "location": "body",
+          "name": "unit_price",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "总价，默认按单价乘数量",
+          "help": "创建订单接口中的请求字段：总价，默认按单价乘数量。",
+          "location": "body",
+          "name": "total_amount",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "支付方式",
+          "help": "创建订单接口中的请求字段：支付方式。",
+          "location": "body",
+          "name": "payment_method",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "只能为 pending；省略时默认为 pending，不能在创建时写入付款、发货、完成或退款状态",
+          "help": "创建订单接口中的请求字段：只能为 pending；省略时默认为 pending，不能在创建时写入付款、发货、完成或退款状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "来源，默认 admin",
+          "help": "创建订单接口中的请求字段：来源，默认 admin。",
+          "location": "body",
+          "name": "source",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "订单备注",
+          "help": "创建订单接口中的请求字段：订单备注。",
+          "location": "body",
+          "name": "remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"order_001\",\"app_id\":\"app_001\",\"order_no\":\"ORD202604211000000001\",\"user_id\":\"user_001\",\"username\":\"alice\",\"product_id\":\"prod_001\",\"product_name\":\"月卡\",\"product_type\":\"time\",\"time_value\":30,\"points_value\":0,\"is_permanent\":false,\"is_unlimited_points\":false,\"quantity\":1,\"unit_price\":30,\"total_amount\":30,\"discount_amount\":0,\"payment_method\":\"wechat\",\"payment_no\":\"\",\"status\":\"pending\",\"paid_at\":null,\"delivered_at\":null,\"completed_at\":null,\"refunded_at\":null,\"cancelled_at\":null,\"source\":\"admin\",\"ip\":\"127.0.0.1\",\"remark\":\"\",\"admin_remark\":\"\",\"agent_id\":null,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "管理员备注",
+          "help": "创建订单接口中的管理员备注。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "admin_remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "代理商标识",
+          "help": "创建订单接口中的代理商标识。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "agent_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "所属应用标识",
+          "help": "创建订单接口中的所属应用标识。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "取消时间",
+          "help": "创建订单接口中的取消时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "cancelled_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "完成时间",
+          "help": "创建订单接口中的完成时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "completed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建订单接口中的创建时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "发货时间",
+          "help": "创建订单接口中的发货时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "delivered_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠金额",
+          "help": "创建订单接口中的优惠金额。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "discount_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建订单接口中的记录唯一标识。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "IP 地址",
+          "help": "创建订单接口中的IP 地址。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "ip",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否拥有永久时长权益",
+          "help": "创建订单接口中的是否拥有永久时长权益。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "is_permanent",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否拥有无限点数权益",
+          "help": "创建订单接口中的是否拥有无限点数权益。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "is_unlimited_points",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "订单号",
+          "help": "创建订单接口中的订单号。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "order_no",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付时间",
+          "help": "创建订单接口中的支付时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "paid_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付方式",
+          "help": "创建订单接口中的支付方式。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "payment_method",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "支付流水号",
+          "help": "创建订单接口中的支付流水号。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "payment_no",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "点数值",
+          "help": "创建订单接口中的点数值。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "points_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "商品标识",
+          "help": "创建订单接口中的商品标识。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "product_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品名称",
+          "help": "创建订单接口中的商品名称。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "product_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "商品类型",
+          "help": "创建订单接口中的商品类型。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "product_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "数量",
+          "help": "创建订单接口中的数量。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "quantity",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "退款时间",
+          "help": "创建订单接口中的退款时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "refunded_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "创建订单接口中的备注。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "remark",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "来源",
+          "help": "创建订单接口中的来源。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "source",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建订单接口中的当前状态。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "时间值",
+          "help": "创建订单接口中的时间值。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "time_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总金额",
+          "help": "创建订单接口中的总金额。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "total_amount",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "单价价格",
+          "help": "创建订单接口中的单价价格。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "unit_price",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建订单接口中的更新时间。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建订单接口中的关联用户标识。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "用户名",
+          "help": "创建订单接口中的用户名。管理员手动创建 pending 订单；若传 product_id 会自动补全商品信息，后续付款和履约必须使用受控状态流转",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按后端允许的非退款状态流转更新订单状态；退款相关状态必须使用退款工作流",
+      "method": "PUT",
+      "name": "更新订单状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新订单状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新订单状态接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "目标状态，如 paid/delivered/completed/cancelled；不支持 refunding/refunded/refund_failed",
+          "help": "更新订单状态接口中的请求字段：目标状态，如 paid/delivered/completed/cancelled；不支持 refunding/refunded/refund_failed。",
+          "location": "body",
+          "name": "status",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "管理员备注",
+          "help": "更新订单状态接口中的请求字段：管理员备注。",
+          "location": "body",
+          "name": "admin_remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/status",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"状态更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新订单状态接口中的处理结果说明。按后端允许的非退款状态流转更新订单状态；退款相关状态必须使用退款工作流",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "应用开启退款且订单可退款时创建唯一退款记录并进入 refunding；不会直接完成退款",
+      "method": "POST",
+      "name": "申请退款",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "申请退款接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "申请退款接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "退款金额，省略或为 0 时使用订单总额",
+          "help": "申请退款接口中的请求字段：退款金额，省略或为 0 时使用订单总额。",
+          "location": "body",
+          "name": "amount",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "规范三位币种；商城订单必须与订单快照一致",
+          "help": "申请退款接口中的请求字段：规范三位币种；商城订单必须与订单快照一致。",
+          "location": "body",
+          "name": "currency",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "规范整数最小单位；商城订单必须等于订单实付总额",
+          "help": "申请退款接口中的请求字段：规范整数最小单位；商城订单必须等于订单实付总额。",
+          "location": "body",
+          "name": "amount_minor",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "退款原因",
+          "help": "申请退款接口中的请求字段：退款原因。",
+          "location": "body",
+          "name": "reason",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/refund",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"退款申请已提交\",\"refund\":{\"status\":\"pending\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "退款申请结果",
+          "help": "表示退款申请已进入受控流程，不代表渠道已经完成退款。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "新建的退款记录",
+          "fields": [
+            {
+              "desc": "退款记录状态",
+              "help": "pending 表示等待渠道处理。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "与订单关联的唯一退款记录。",
+          "name": "refund",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "使用外部结算参考和原因完成退款；要求已有退款记录，不调用通用状态接口",
+      "method": "POST",
+      "name": "人工退款对账",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "人工退款对账接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "人工退款对账接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "退款记录 ID",
+          "help": "人工退款对账接口中的请求字段：退款记录 ID。",
+          "location": "body",
+          "name": "refund_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "脱敏外部结算参考",
+          "help": "人工退款对账接口中的请求字段：脱敏外部结算参考。",
+          "location": "body",
+          "name": "external_reference",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "人工对账原因",
+          "help": "人工退款对账接口中的请求字段：人工对账原因。",
+          "location": "body",
+          "name": "reason",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/refund/reconcile",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"退款对账已完成\",\"refund\":{\"status\":\"success\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "退款对账结果",
+          "help": "表示外部结算证据已被管理员记录并完成订单状态转换。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "完成对账的退款记录",
+          "fields": [
+            {
+              "desc": "退款记录状态",
+              "help": "success 表示人工对账已完成。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "已记录外部参考的退款记录。",
+          "name": "refund",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新订单的管理员备注字段",
+      "method": "PUT",
+      "name": "更新订单备注",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新订单备注接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新订单备注接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "备注内容",
+          "help": "更新订单备注接口中的请求字段：备注内容。",
+          "location": "body",
+          "name": "admin_remark",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/remark",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"备注更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新订单备注接口中的处理结果说明。更新订单的管理员备注字段",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅对待核对的商城付款收据向支付渠道重新获取证据；管理端不能直接提交 paid 或 rejected 结果",
+      "method": "POST",
+      "name": "核对商城付款收据",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "核对商城付款收据接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "核对商城付款收据接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/receipt/reconcile",
+      "request_payload_mode": "plain",
+      "response": "{\"result\":{\"order_no\":\"ORD202604211000000001\",\"local_status\":\"pending\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "支付渠道核对结果",
+          "fields": [
+            {
+              "desc": "核对前本地订单状态",
+              "help": "核对开始时本地保存的订单状态；最终结果以服务端后续状态变更为准。",
+              "name": "local_status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "核对的订单号",
+              "help": "用于确认本次核对的订单，不是付款凭据。",
+              "name": "order_no",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "由支付渠道查询结果驱动，不接受管理员提交的支付结论。",
+          "name": "result",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "对满足条件的订单执行发货",
+      "method": "POST",
+      "name": "订单发货",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "订单发货接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "订单发货接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/deliver",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"发货成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "订单发货接口中的处理结果说明。对满足条件的订单执行发货",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为已交付或退款终态订单创建新的邮件投递代；不支持重发找回验证码",
+      "method": "POST",
+      "name": "重发商城订单通知",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重发商城订单通知接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "重发商城订单通知接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "order.delivered、order.refunded 或 order.refund_failed",
+          "help": "重发商城订单通知接口中的请求字段：order.delivered、order.refunded 或 order.refund_failed。",
+          "location": "body",
+          "name": "event_type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id/notifications/resend",
+      "request_payload_mode": "plain",
+      "response": "{\"delivery\":{\"event_type\":\"order.delivered\",\"status\":\"pending\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "新建的商城订单通知投递任务",
+          "fields": [
+            {
+              "desc": "通知事件类型",
+              "help": "只允许发货、退款成功或退款失败通知。",
+              "name": "event_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "投递任务初始状态",
+              "help": "pending 表示等待通知调度器发送。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "每次重发创建独立的投递代和邮件标识，不会重用旧任务。",
+          "name": "delivery",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅允许删除待支付或已取消的订单",
+      "method": "DELETE",
+      "name": "删除订单",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除订单接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除订单接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/market/orders/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除订单接口中的处理结果说明。仅允许删除待支付或已取消的订单",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-orders",
+  "name": "管理端订单",
+  "scope": "admin"
+}

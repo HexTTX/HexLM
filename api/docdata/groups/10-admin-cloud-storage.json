@@ -1,0 +1,513 @@
+{
+  "desc": "管理后台 `/api/v1/cloud/storage` 的真实接口，用于同步和维护云文件索引",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按指定应用、分类和关键字检索云文件索引",
+      "method": "GET",
+      "name": "获取云文件列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云文件列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "已授权的应用 ID",
+          "help": "获取云文件列表接口中的请求字段：已授权的应用 ID。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按分类过滤，如 image/document/video/audio/other",
+          "help": "获取云文件列表接口中的请求字段：按分类过滤，如 image/document/video/audio/other。",
+          "location": "query",
+          "name": "category",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取云文件列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取云文件列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取云文件列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/storage",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"file_001\",\"app_id\":\"app_001\",\"name\":\"logo.png\",\"path\":\"apps/app_001/assets/logo.png\",\"url\":\"/storage/apps/app_001/assets/logo.png\",\"type\":\"image/png\",\"size\":18243,\"hash\":\"b1946ac92492d2347c6235b4d2611184\",\"category\":\"image\",\"is_public\":true,\"download_count\":6,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "云文件索引列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取云文件列表接口中的所属应用标识。按指定应用、分类和关键字检索云文件索引",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "文件分类",
+              "help": "image、document、video、audio 或 other，用于列表筛选和展示。",
+              "name": "category",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取云文件列表接口中的创建时间。按指定应用、分类和关键字检索云文件索引",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "累计下载次数",
+              "help": "累计下载统计，不保证实时精确。",
+              "name": "download_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "文件校验哈希",
+              "help": "用于校验文件完整性，不是访问凭据。",
+              "name": "hash",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取云文件列表接口中的记录唯一标识。按指定应用、分类和关键字检索云文件索引",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否允许公开访问",
+              "help": "为 true 时可直接公开访问；为 false 时必须走受控访问流程。",
+              "name": "is_public",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "名称",
+              "help": "获取云文件列表接口中的名称。按指定应用、分类和关键字检索云文件索引",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "存储相对路径",
+              "help": "内部存储路径，用于管理和同步，不应直接暴露为下载链接。",
+              "name": "path",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "文件大小",
+              "help": "单位为字节，用于容量统计和下载提示。",
+              "name": "size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "类型",
+              "help": "获取云文件列表接口中的类型。按指定应用、分类和关键字检索云文件索引",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取云文件列表接口中的更新时间。按指定应用、分类和关键字检索云文件索引",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "文件访问地址",
+              "help": "可供前端访问的文件地址；非公开文件仍应遵循访问控制。",
+              "name": "url",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取云文件列表接口中的关联用户标识。按指定应用、分类和关键字检索云文件索引",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "列表反映已同步的文件索引；实际文件异常时可运行同步接口修复。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合应用、分类和关键字筛选的文件总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回指定应用的云文件总数和总占用大小",
+      "method": "GET",
+      "name": "获取云文件统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云文件统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "已授权的应用 ID",
+          "help": "获取云文件统计接口中的请求字段：已授权的应用 ID。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/storage/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total_count\":42,\"total_size\":10485760}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "总数量",
+          "help": "获取云文件统计接口中的总数量。返回指定应用的云文件总数和总占用大小",
+          "name": "total_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总大小",
+          "help": "获取云文件统计接口中的总大小。返回指定应用的云文件总数和总占用大小",
+          "name": "total_size",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新云文件展示名称或分类",
+      "method": "PUT",
+      "name": "更新云文件信息",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新云文件信息接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新云文件信息接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "新的文件名称",
+          "help": "更新云文件信息接口中的请求字段：新的文件名称。",
+          "location": "body",
+          "name": "name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的分类",
+          "help": "更新云文件信息接口中的请求字段：新的分类。",
+          "location": "body",
+          "name": "category",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/storage/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"file_001\",\"app_id\":\"app_001\",\"name\":\"brand-logo.png\",\"path\":\"apps/app_001/assets/logo.png\",\"url\":\"/storage/apps/app_001/assets/logo.png\",\"type\":\"image/png\",\"size\":18243,\"hash\":\"b1946ac92492d2347c6235b4d2611184\",\"category\":\"image\",\"is_public\":true,\"download_count\":6,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "更新云文件信息接口中的所属应用标识。更新云文件展示名称或分类",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "分类",
+          "help": "更新云文件信息接口中的分类。更新云文件展示名称或分类",
+          "name": "category",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新云文件信息接口中的创建时间。更新云文件展示名称或分类",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "下载数量",
+          "help": "更新云文件信息接口中的下载数量。更新云文件展示名称或分类",
+          "name": "download_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "哈希",
+          "help": "更新云文件信息接口中的哈希。更新云文件展示名称或分类",
+          "name": "hash",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "更新云文件信息接口中的记录唯一标识。更新云文件展示名称或分类",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否公开",
+          "help": "更新云文件信息接口中的是否公开。更新云文件展示名称或分类",
+          "name": "is_public",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "名称",
+          "help": "更新云文件信息接口中的名称。更新云文件展示名称或分类",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "路径",
+          "help": "更新云文件信息接口中的路径。更新云文件展示名称或分类",
+          "name": "path",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "大小",
+          "help": "更新云文件信息接口中的大小。更新云文件展示名称或分类",
+          "name": "size",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "类型",
+          "help": "更新云文件信息接口中的类型。更新云文件展示名称或分类",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新云文件信息接口中的更新时间。更新云文件展示名称或分类",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "访问地址",
+          "help": "更新云文件信息接口中的访问地址。更新云文件展示名称或分类",
+          "name": "url",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "更新云文件信息接口中的关联用户标识。更新云文件展示名称或分类",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "扫描指定应用的存储目录并同步新增或缺失的文件记录",
+      "method": "POST",
+      "name": "同步云文件索引",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "同步云文件索引接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "已授权的应用 ID",
+          "help": "同步云文件索引接口中的请求字段：已授权的应用 ID。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/storage/sync",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true,\"message\":\"同步完成\",\"synced_at\":\"2026-04-21T10:20:00Z\",\"files_added\":3,\"files_removed\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "新增文件数",
+          "help": "扫描后新增的索引记录数。",
+          "name": "files_added",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "移除文件数",
+          "help": "扫描后移除的失效索引记录数。",
+          "name": "files_removed",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "同步云文件索引接口中的处理结果说明。扫描指定应用的存储目录并同步新增或缺失的文件记录",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "操作是否成功",
+          "help": "为 true 表示目录扫描及索引同步已完成。",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "同步时间",
+          "help": "本次同步完成的服务端时间。",
+          "name": "synced_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除云文件记录并尝试移除实际文件",
+      "method": "DELETE",
+      "name": "删除云文件",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除云文件接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除云文件接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/storage/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除云文件接口中的处理结果说明。删除云文件记录并尝试移除实际文件",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-cloud-storage",
+  "name": "管理端云文件",
+  "scope": "admin"
+}

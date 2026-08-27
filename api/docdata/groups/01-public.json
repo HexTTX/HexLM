@@ -1,0 +1,1075 @@
+{
+  "desc": "无需会话的应用配置、版本、公告与状态码映射接口",
+  "endpoints": [
+    {
+      "auth": false,
+      "auth_profile": "client_bootstrap",
+      "desc": "应用启动时获取加密、更新和运行配置",
+      "error_guidance": [
+        {
+          "code": 106,
+          "condition": "请求签名、路径、时间戳或随机值与服务端校验不一致",
+          "action": "重新按原始请求体和路径生成签名；不要复用 nonce。"
+        },
+        {
+          "code": 107,
+          "condition": "应用 ID 不存在或应用已停用",
+          "action": "核对 X-App-ID，并联系应用管理员确认应用状态。"
+        },
+        {
+          "code": 108,
+          "condition": "应用认证信息不匹配",
+          "action": "检查应用配置与当前环境是否一致，再重新获取配置。"
+        },
+        {
+          "code": 110,
+          "condition": "指定版本不存在",
+          "action": "更新 X-Version-ID 为应用已发布的版本标识。"
+        },
+        {
+          "code": 111,
+          "condition": "指定版本已停用",
+          "action": "升级或切换到应用当前启用的版本。"
+        },
+        {
+          "code": 112,
+          "condition": "同一 nonce 已被使用",
+          "action": "为每次请求生成新的随机 nonce 后重试。"
+        },
+        {
+          "code": 113,
+          "condition": "请求时间戳超出允许窗口",
+          "action": "校正本地时间后生成新的时间戳和签名。"
+        }
+      ],
+      "method": "GET",
+      "name": "获取客户端配置",
+      "params": [
+        {
+          "desc": "应用 ID",
+          "help": "填写后台创建的应用 ID；应用不存在或已禁用时，请求会失败。",
+          "location": "header",
+          "name": "X-App-ID",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "format": "unix-seconds",
+            "unit": "秒"
+          },
+          "desc": "Unix 时间戳（秒）",
+          "help": "使用 Unix 秒级时间戳；服务端仅接受前后 5 分钟内的值。",
+          "location": "header",
+          "name": "X-Timestamp",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "format": "unique-random"
+          },
+          "desc": "随机数，用于防重放",
+          "help": "每次请求生成新的随机值；配置接口使用数据库保存摘要，5 分钟内跨实例拒绝重放。",
+          "location": "header",
+          "name": "X-Nonce",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "设备唯一标识",
+          "help": "客户端生成的设备唯一标识，不能为空。",
+          "location": "header",
+          "name": "X-Device-ID",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "format": "semver"
+          },
+          "desc": "版本标识，如 v1.0.0",
+          "help": "必须是当前应用已启用的版本标识，否则请求会失败。",
+          "location": "header",
+          "name": "X-Version-ID",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/public/client/config",
+      "request_payload_mode": "plain",
+      "response": "{\"code\":100,\"message\":\"success\",\"data\":{\"encryption_mode\":\"lightweight\",\"consult_key\":\"\",\"config_signature\":\"abc123\",\"update_required\":true,\"force_update\":false,\"download_url\":\"https://example.com/client.zip\",\"update_message\":\"发现新版本，建议更新\",\"heartbeat_interval\":60,\"login_mode\":\"account\",\"billing_mode\":\"time\",\"system_announcements\":[{\"id\":\"ANN001\",\"title\":\"维护通知\",\"content\":\"今晚 23:00 维护\",\"type\":\"popup\"}]}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "应用启动配置",
+          "fields": [
+            {
+              "constraint": {
+                "enum": [
+                  "lightweight",
+                  "static",
+                  "dynamic"
+                ]
+              },
+              "desc": "后续客户端请求使用的加密模式",
+              "help": "后续客户端请求应按此模式处理。",
+              "name": "encryption_mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "static 或 dynamic 模式的公开协商公钥",
+              "help": "仅 static 或 dynamic 模式需要使用。",
+              "name": "consult_key",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "constraint": {
+                "sensitive": true
+              },
+              "desc": "v1 协商配置校验值",
+              "help": "v1 仅校验 encryption_mode、consult_key 和 billing_mode；SDK 仅在已预置 version key 时验证，不能将其视为全配置不可伪造签名。",
+              "name": "config_signature",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "是否建议客户端升级",
+              "help": "为 true 时应提示用户升级。",
+              "name": "update_required",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否必须升级后才能继续使用",
+              "help": "为 true 时客户端必须阻止继续使用旧版本。",
+              "name": "force_update",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "更新包下载地址",
+              "help": "有更新时提供更新包下载地址。",
+              "name": "download_url",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "升级提示文案",
+              "help": "有更新时向用户展示的提示内容。",
+              "name": "update_message",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "constraint": {
+                "unit": "秒"
+              },
+              "desc": "建议心跳间隔（秒）",
+              "help": "客户端可按该秒数安排心跳请求。",
+              "name": "heartbeat_interval",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前应用允许的登录方式",
+              "help": "客户端仅展示该模式支持的登录入口。",
+              "name": "login_mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前应用的计费模式",
+              "help": "用于展示与处理应用的计费单位。",
+              "name": "billing_mode",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "启动时需要展示的系统公告",
+              "fields": [
+                {
+                  "desc": "公告标识",
+                  "help": "公告的唯一标识。",
+                  "name": "id",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "公告标题",
+                  "help": "公告展示标题。",
+                  "name": "title",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "公告正文",
+                  "help": "公告展示正文。",
+                  "name": "content",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "公告展示类型",
+                  "help": "决定公告的客户端展示方式。",
+                  "name": "type",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "客户端启动时按公告类型展示这些内容。",
+              "name": "system_announcements",
+              "required": false,
+              "type": "array"
+            }
+          ],
+          "help": "展开后读取客户端启动所需的配置字段。",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "session_requirement": "none",
+      "workflow": {
+        "next": [
+          {
+            "path": "/client/service/status",
+            "name": "获取服务状态",
+            "label": "检查服务可用性"
+          },
+          {
+            "path": "/client/auth/capabilities",
+            "name": "获取登录能力",
+            "label": "读取登录能力"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "检查当前客户端是否需要升级，返回版本说明和下载地址",
+      "method": "GET",
+      "name": "检查版本更新",
+      "params": [
+        {
+          "constraint": {
+            "format": "semver"
+          },
+          "desc": "当前版本号，如 1.2.3",
+          "help": "检查版本更新接口中的请求字段：当前版本号，如 1.2.3。",
+          "location": "query",
+          "name": "version",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 0
+          },
+          "desc": "当前版本代码",
+          "help": "检查版本更新接口中的请求字段：当前版本代码。",
+          "location": "query",
+          "name": "version_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "windows",
+              "android",
+              "ios"
+            ]
+          },
+          "desc": "平台标识，如 windows/android/ios",
+          "help": "检查版本更新接口中的请求字段：平台标识，如 windows/android/ios。",
+          "location": "query",
+          "name": "platform",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/client/version",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"has_update\":true,\"force_update\":false,\"version\":\"1.3.0\",\"version_code\":130,\"title\":\"新版本发布\",\"description\":\"修复若干问题\",\"download_url\":\"https://example.com/client.zip\",\"file_size\":10485760,\"file_hash\":\"sha256:xxx\",\"published_at\":\"2026-04-21T10:00:00Z\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "是否有可用更新",
+              "help": "为 true 时客户端应展示更新提示。",
+              "name": "has_update",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "是否必须更新后才能继续使用",
+              "help": "为 true 时客户端应阻止继续使用旧版本。",
+              "name": "force_update",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "可更新到的目标版本号",
+              "help": "用于展示目标版本并进行版本比较。",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "目标版本代码",
+              "help": "用于按整数版本代码进行兼容判断。",
+              "name": "version_code",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "更新标题",
+              "help": "用于更新弹窗标题。",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新内容说明",
+              "help": "用于展示本次更新内容。",
+              "name": "description",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新包下载地址",
+              "help": "客户端可从该地址下载更新包。",
+              "name": "download_url",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新包文件大小（字节）",
+              "help": "用于展示更新包体积。",
+              "name": "file_size",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "更新包完整性校验值",
+              "help": "下载后可用于校验文件完整性。",
+              "name": "file_hash",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本发布时间",
+              "help": "采用服务端返回的时间格式。",
+              "name": "published_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "展开后读取检查版本更新接口的业务数据。检查当前客户端是否需要升级，返回版本说明和下载地址",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "客户端启动时检查服务是否可用、是否维护以及基础版本和心跳建议",
+      "method": "GET",
+      "name": "获取服务状态",
+      "params": [],
+      "path": "/client/service/status",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":{\"available\":true,\"maintenance\":false,\"message\":\"服务可用\",\"app_status\":\"active\",\"server_time\":1776736800,\"heartbeat_interval\":60,\"version\":\"3.2.0\",\"min_version\":\"1.0.0\",\"force_update\":false,\"auth_capabilities_api\":\"/client/auth/capabilities\",\"version_check_api\":\"/client/version\"}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "客户端服务是否可用",
+              "help": "为 false 时不应继续发起登录、授权或业务请求。",
+              "name": "available",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "服务是否处于维护状态",
+              "help": "为 true 时客户端应展示维护状态并暂停可写操作。",
+              "name": "maintenance",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "当前服务状态说明",
+              "help": "可直接展示为启动失败或维护提示。",
+              "name": "message",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "应用运行状态",
+              "help": "active 表示应用可用；其他状态应按不可用处理。",
+              "name": "app_status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "constraint": {
+                "format": "unix-seconds",
+                "unit": "秒"
+              },
+              "desc": "服务端当前 Unix 时间戳",
+              "help": "可用于校正本地时间与服务端的时间差。",
+              "name": "server_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "constraint": {
+                "unit": "秒"
+              },
+              "desc": "建议心跳间隔（秒）",
+              "help": "登录成功后按此秒数安排会话保活。",
+              "name": "heartbeat_interval",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "服务端当前应用版本",
+              "help": "用于展示当前服务端配置的应用版本。",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "允许访问的最低客户端版本",
+              "help": "低于该版本的客户端应提示升级。",
+              "name": "min_version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否强制升级客户端",
+              "help": "为 true 时旧客户端必须完成升级后才能继续使用。",
+              "name": "force_update",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "登录能力配置接口路径",
+              "help": "启动后可请求此路径决定登录、注册和验证码入口。",
+              "name": "auth_capabilities_api",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本检查接口路径",
+              "help": "启动后可请求此路径获取完整更新包信息。",
+              "name": "version_check_api",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "展开后读取获取服务状态接口的业务数据。客户端启动时检查服务是否可用、是否维护以及基础版本和心跳建议",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "workflow": {
+        "previous": [
+          {
+            "path": "/public/client/config",
+            "name": "获取客户端配置",
+            "label": "读取启动配置"
+          }
+        ],
+        "next": [
+          {
+            "path": "/client/auth/capabilities",
+            "name": "获取登录能力",
+            "label": "读取登录能力"
+          },
+          {
+            "path": "/client/version",
+            "name": "检查版本更新",
+            "label": "检查更新"
+          }
+        ]
+      }
+    },
+    {
+      "auth": false,
+      "desc": "获取当前应用已发布的客户端公告",
+      "method": "GET",
+      "name": "获取公告列表",
+      "params": [],
+      "path": "/client/announcements",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"data\":[{\"id\":\"ANN001\",\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"title\":\"系统更新通知\",\"content\":\"今晚 23:00 进行维护\",\"type\":\"popup\",\"priority\":10,\"status\":\"published\",\"published_at\":\"2026-04-21T10:00:00Z\",\"expires_at\":\"2026-04-22T00:00:00Z\",\"pinned\":true,\"target_users\":\"all\",\"target_version\":\"\",\"view_count\":128,\"trigger_type\":\"login\",\"trigger_value\":0,\"idle_minutes\":0,\"category\":\"user\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "当前可向客户端展示的公告列表",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取公告列表接口中的记录唯一标识。获取当前应用已发布的客户端公告",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取公告列表接口中的创建时间。获取当前应用已发布的客户端公告",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取公告列表接口中的更新时间。获取当前应用已发布的客户端公告",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取公告列表接口中的所属应用标识。获取当前应用已发布的客户端公告",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标题",
+              "help": "获取公告列表接口中的标题。获取当前应用已发布的客户端公告",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "内容",
+              "help": "获取公告列表接口中的内容。获取当前应用已发布的客户端公告",
+              "name": "content",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "类型",
+              "help": "获取公告列表接口中的类型。获取当前应用已发布的客户端公告",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "公告展示优先级",
+              "help": "数值越高优先级越高，可用于决定多条公告的展示顺序。",
+              "name": "priority",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取公告列表接口中的当前状态。获取当前应用已发布的客户端公告",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "发布时间",
+              "help": "获取公告列表接口中的发布时间。获取当前应用已发布的客户端公告",
+              "name": "published_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "到期时间",
+              "help": "获取公告列表接口中的到期时间。获取当前应用已发布的客户端公告",
+              "name": "expires_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "是否置顶展示",
+              "help": "为 true 时应优先或固定展示在公告列表顶部。",
+              "name": "pinned",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "公告目标用户范围",
+              "help": "表示本条公告的投放范围，客户端无需再次筛选。",
+              "name": "target_users",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "公告目标客户端版本",
+              "help": "非空时表示仅面向匹配版本投放，服务端已完成筛选。",
+              "name": "target_version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "累计阅读次数",
+              "help": "仅作展示统计，不应用于客户端的阅读状态判断。",
+              "name": "view_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "公告触发时机",
+              "help": "决定公告在登录、启动、空闲等哪个时机展示。",
+              "name": "trigger_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "触发条件数值",
+              "help": "与 trigger_type 配合使用，例如延迟或次数阈值。",
+              "name": "trigger_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "空闲触发所需分钟数",
+              "help": "仅空闲触发的公告使用，达到该分钟数后可展示。",
+              "name": "idle_minutes",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "公告业务分类",
+              "help": "用于客户端按业务类别归档或过滤公告。",
+              "name": "category",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "公告发布人标识",
+              "help": "仅用于审计和管理展示，不代表公告接收用户。",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "服务端已按应用、发布时间、有效期和投放规则筛选；客户端按返回顺序处理。",
+          "name": "data",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "将当前登录用户对指定公告标记为已读，并累计公告阅读数",
+      "method": "POST",
+      "name": "标记公告已读",
+      "params": [
+        {
+          "desc": "公告 ID",
+          "help": "填写公告列表返回的 id；只能标记当前应用内仍有效的公告。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/announcements/:id/read",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"message\":\"操作成功\",\"data\":{\"announcement_id\":\"ANN001\",\"read\":true,\"confirmed\":false}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "已处理的公告标识",
+              "help": "与请求路径中的公告 ID 对应，可用于更新本地公告状态。",
+              "name": "announcement_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前用户是否已读",
+              "help": "成功后固定为 true，客户端可移除未读标记。",
+              "name": "read",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "当前用户是否已确认",
+              "help": "本接口不确认公告，通常返回 false；需要确认时调用 confirm 接口。",
+              "name": "confirmed",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "展开后读取标记公告已读接口的业务数据。将当前登录用户对指定公告标记为已读，并累计公告阅读数",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "将当前登录用户对指定公告标记为已读并确认",
+      "method": "POST",
+      "name": "确认重要公告",
+      "params": [
+        {
+          "desc": "公告 ID",
+          "help": "填写公告列表返回的 id；只能确认当前应用内仍有效的公告。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/client/announcements/:id/confirm",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"message\":\"操作成功\",\"data\":{\"announcement_id\":\"ANN001\",\"read\":true,\"confirmed\":true}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "已处理的公告标识",
+              "help": "与请求路径中的公告 ID 对应，可用于更新本地公告状态。",
+              "name": "announcement_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前用户是否已读",
+              "help": "成功后固定为 true，确认动作同时写入已读回执。",
+              "name": "read",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "当前用户是否已确认",
+              "help": "成功后固定为 true，表示用户已确认阅读重要公告。",
+              "name": "confirmed",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "展开后读取确认重要公告接口的业务数据。将当前登录用户对指定公告标记为已读并确认",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "获取当前应用对外状态码映射表，供客户端还原错误含义",
+      "method": "GET",
+      "name": "获取状态码映射",
+      "params": [],
+      "path": "/client/error-mappings",
+      "request_payload_mode": "encrypted",
+      "response": "{\"mappings\":{\"100\":5342,\"109\":6451}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "原始业务状态码到对外状态码的映射表",
+          "fields": [
+            {
+              "desc": "状态码映射值",
+              "help": "获取状态码映射接口中的状态码映射值。获取当前应用对外状态码映射表，供客户端还原错误含义",
+              "name": "100",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "状态码映射值",
+              "help": "获取状态码映射接口中的状态码映射值。获取当前应用对外状态码映射表，供客户端还原错误含义",
+              "name": "109",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "键是服务端原始业务码，值是当前应用对客户端暴露的映射码；客户端应在展示或分支判断前按该表转换。",
+          "name": "mappings",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": false,
+      "desc": "上报客户端运行异常、脚本错误或崩溃信息，登录态可选附带 X-Session-Token 以关联用户",
+      "method": "POST",
+      "name": "上报客户端错误",
+      "params": [
+        {
+          "constraint": {
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error",
+              "fatal"
+            ]
+          },
+          "desc": "错误级别，支持 debug/info/warn/error/fatal，默认 error",
+          "help": "可选 debug、info、warn、error 或 fatal；未传按 error 记录。",
+          "location": "body",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "出错模块，如 script/runtime/network",
+          "help": "填写产生异常的客户端模块，如 script、runtime 或 network。",
+          "location": "body",
+          "name": "module",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端内部错误码",
+          "help": "填写客户端内部稳定错误码，便于聚合同类问题。",
+          "location": "body",
+          "name": "error_code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "错误摘要",
+          "help": "填写可读的错误摘要，避免包含令牌、密码等敏感数据。",
+          "location": "body",
+          "name": "message",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "错误堆栈",
+          "help": "填写原始错误堆栈；过长内容会增加日志体积。",
+          "location": "body",
+          "name": "stack",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "出错文件名",
+          "help": "填写报错文件或脚本名称。",
+          "location": "body",
+          "name": "file_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "出错行号",
+          "help": "填写从 1 开始的报错行号。",
+          "location": "body",
+          "name": "line_no",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "出错列号",
+          "help": "填写从 1 开始的报错列号。",
+          "location": "body",
+          "name": "column_no",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "额外上下文，建议传 JSON 字符串",
+          "help": "可填写 JSON 字符串补充运行上下文，禁止放置敏感凭据。",
+          "location": "body",
+          "name": "extra_data",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备唯一标识",
+          "help": "可选设备标识，用于关联同一设备的错误。",
+          "location": "body",
+          "name": "device_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "设备描述信息",
+          "help": "可选设备环境描述，如操作系统和硬件信息。",
+          "location": "body",
+          "name": "device_info",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "客户端版本号",
+          "help": "可选客户端版本，用于定位版本回归。",
+          "location": "body",
+          "name": "client_version",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/client/errors/report",
+      "request_payload_mode": "encrypted",
+      "response": "{\"code\":100,\"message\":\"上报成功\",\"data\":{\"id\":1}}",
+      "response_payload_mode": "encrypted",
+      "response_schema": [
+        {
+          "desc": "业务结果码",
+          "help": "100 表示成功，其他值需按状态码处理。",
+          "name": "code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结果说明",
+          "help": "用于展示或诊断当前处理结果。",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "接口业务数据",
+          "fields": [
+            {
+              "desc": "已保存的错误日志记录标识",
+              "help": "用于在后续诊断或管理端日志查询中定位本次上报。",
+              "name": "id",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "展开后读取上报客户端错误接口的业务数据。上报客户端运行异常、脚本错误或崩溃信息，登录态可选附带 X-Session-Token 以关联用户",
+          "name": "data",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    }
+  ],
+  "id": "public",
+  "name": "公共配置",
+  "scope": "client"
+}

@@ -1,0 +1,1335 @@
+{
+  "desc": "管理后台 `/api/v1/promotions` 的真实接口，用于维护促销活动",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、状态、活动类型和关键字检索促销活动",
+      "method": "GET",
+      "name": "获取促销活动列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取促销活动列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取促销活动列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取促销活动列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按类型过滤",
+          "help": "获取促销活动列表接口中的请求字段：按类型过滤。",
+          "location": "query",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取促销活动列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取促销活动列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取促销活动列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/promotions",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"channel_id\":\"promo_001\",\"app_id\":\"app_001\",\"name\":\"开服首充\",\"description\":\"首充赠送 7 天\",\"banner\":\"https://example.com/banner.png\",\"type\":\"gift\",\"discount_type\":\"\",\"discount_value\":0,\"gift_time\":7,\"gift_points\":0,\"min_purchase\":30,\"max_usage_total\":0,\"max_usage_user\":1,\"apply_to_products\":\"[\\\"prod_001\\\"]\",\"apply_to_users\":\"all\",\"start_at\":\"2026-04-21T00:00:00Z\",\"end_at\":\"2026-05-01T00:00:00Z\",\"status\":\"active\",\"usage_count\":18,\"total_saving\":540,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "促销活动列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取促销活动列表接口中的所属应用标识。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "适用商品范围",
+              "help": "JSON 字符串的商品 ID 范围，客户端或订单服务按其限制适用商品。",
+              "name": "apply_to_products",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "适用用户范围",
+              "help": "all、new、vip 等用户范围，决定活动可见和可用人群。",
+              "name": "apply_to_users",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "横幅",
+              "help": "获取促销活动列表接口中的横幅。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "banner",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "渠道标识",
+              "help": "获取促销活动列表接口中的渠道标识。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "channel_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取促销活动列表接口中的创建时间。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "说明内容",
+              "help": "获取促销活动列表接口中的说明内容。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "description",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "优惠计算方式",
+              "help": "percent 或 fixed，决定 discount_value 是比例还是固定金额。",
+              "name": "discount_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "优惠数值",
+              "help": "仅 discount 类型活动使用；具体解释由 discount_type 决定。",
+              "name": "discount_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "结束时间",
+              "help": "活动结束的服务端时间，到期后不能使用。",
+              "name": "end_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "赠送点数",
+              "help": "gift 类型活动赠送的点数权益。",
+              "name": "gift_points",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "赠送时长",
+              "help": "gift 类型活动赠送的时长权益，单位由应用计费规则定义。",
+              "name": "gift_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "总使用上限",
+              "help": "0 通常表示不限总次数；正数表示活动累计使用上限。",
+              "name": "max_usage_total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "单用户使用上限",
+              "help": "0 通常表示不限个人次数；正数表示单用户使用上限。",
+              "name": "max_usage_user",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "最低消费额",
+              "help": "订单金额达到该值后才可应用活动。",
+              "name": "min_purchase",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "名称",
+              "help": "获取促销活动列表接口中的名称。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "开始时间",
+              "help": "活动开始的服务端时间，未到开始时间不能使用。",
+              "name": "start_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取促销活动列表接口中的当前状态。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "累计优惠金额",
+              "help": "活动累计带来的优惠金额，用于运营分析。",
+              "name": "total_saving",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "类型",
+              "help": "获取促销活动列表接口中的类型。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取促销活动列表接口中的更新时间。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "已使用次数",
+              "help": "已经成功应用活动的次数。",
+              "name": "usage_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取促销活动列表接口中的关联用户标识。按应用、状态、活动类型和关键字检索促销活动",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于后台活动列表；公开商城仍会在创建订单时重新校验适用性。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的活动总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回促销活动总数、进行中、已结束和草稿数量",
+      "method": "GET",
+      "name": "获取促销活动统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取促销活动统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取促销活动统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/promotions/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":6,\"active\":2,\"ended\":1,\"draft\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "是否启用",
+          "help": "获取促销活动统计接口中的是否启用。返回促销活动总数、进行中、已结束和草稿数量",
+          "name": "active",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "草稿数量",
+          "help": "获取促销活动统计接口中的草稿数量。返回促销活动总数、进行中、已结束和草稿数量",
+          "name": "draft",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已结束数量",
+          "help": "获取促销活动统计接口中的已结束数量。返回促销活动总数、进行中、已结束和草稿数量",
+          "name": "ended",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取促销活动统计接口中的记录总数。返回促销活动总数、进行中、已结束和草稿数量",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据活动 ID 获取促销活动详情",
+      "method": "GET",
+      "name": "获取单个促销活动",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取单个促销活动接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取单个促销活动接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/promotions/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"promo_001\",\"app_id\":\"app_001\",\"name\":\"开服首充\",\"description\":\"首充赠送 7 天\",\"banner\":\"https://example.com/banner.png\",\"type\":\"gift\",\"discount_type\":\"\",\"discount_value\":0,\"gift_time\":7,\"gift_points\":0,\"min_purchase\":30,\"max_usage_total\":0,\"max_usage_user\":1,\"apply_to_products\":\"[\\\"prod_001\\\"]\",\"apply_to_users\":\"all\",\"start_at\":\"2026-04-21T00:00:00Z\",\"end_at\":\"2026-05-01T00:00:00Z\",\"status\":\"active\",\"usage_count\":18,\"total_saving\":540,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "获取单个促销活动接口中的所属应用标识。根据活动 ID 获取促销活动详情",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用商品",
+          "help": "获取单个促销活动接口中的适用商品。根据活动 ID 获取促销活动详情",
+          "name": "apply_to_products",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用用户",
+          "help": "获取单个促销活动接口中的适用用户。根据活动 ID 获取促销活动详情",
+          "name": "apply_to_users",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "横幅",
+          "help": "获取单个促销活动接口中的横幅。根据活动 ID 获取促销活动详情",
+          "name": "banner",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道标识",
+          "help": "获取单个促销活动接口中的渠道标识。根据活动 ID 获取促销活动详情",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "获取单个促销活动接口中的创建时间。根据活动 ID 获取促销活动详情",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "获取单个促销活动接口中的说明内容。根据活动 ID 获取促销活动详情",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠类型",
+          "help": "获取单个促销活动接口中的优惠类型。根据活动 ID 获取促销活动详情",
+          "name": "discount_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠值",
+          "help": "获取单个促销活动接口中的优惠值。根据活动 ID 获取促销活动详情",
+          "name": "discount_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结束时间",
+          "help": "获取单个促销活动接口中的结束时间。根据活动 ID 获取促销活动详情",
+          "name": "end_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "赠送点数",
+          "help": "获取单个促销活动接口中的赠送点数。根据活动 ID 获取促销活动详情",
+          "name": "gift_points",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "赠送时间",
+          "help": "获取单个促销活动接口中的赠送时间。根据活动 ID 获取促销活动详情",
+          "name": "gift_time",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用总",
+          "help": "获取单个促销活动接口中的最大使用总。根据活动 ID 获取促销活动详情",
+          "name": "max_usage_total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用用户",
+          "help": "获取单个促销活动接口中的最大使用用户。根据活动 ID 获取促销活动详情",
+          "name": "max_usage_user",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最低购买金额",
+          "help": "获取单个促销活动接口中的最低购买金额。根据活动 ID 获取促销活动详情",
+          "name": "min_purchase",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "名称",
+          "help": "获取单个促销活动接口中的名称。根据活动 ID 获取促销活动详情",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "开始时间",
+          "help": "获取单个促销活动接口中的开始时间。根据活动 ID 获取促销活动详情",
+          "name": "start_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取单个促销活动接口中的当前状态。根据活动 ID 获取促销活动详情",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "累计优惠金额",
+          "help": "获取单个促销活动接口中的累计优惠金额。根据活动 ID 获取促销活动详情",
+          "name": "total_saving",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "类型",
+          "help": "获取单个促销活动接口中的类型。根据活动 ID 获取促销活动详情",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "获取单个促销活动接口中的更新时间。根据活动 ID 获取促销活动详情",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "使用数量",
+          "help": "获取单个促销活动接口中的使用数量。根据活动 ID 获取促销活动详情",
+          "name": "usage_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "获取单个促销活动接口中的关联用户标识。根据活动 ID 获取促销活动详情",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建新的促销活动，未传 status 时默认为 draft",
+      "method": "POST",
+      "name": "创建促销活动",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建促销活动接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID，空表示全局活动",
+          "help": "创建促销活动接口中的请求字段：归属应用 ID，空表示全局活动。",
+          "location": "body",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "活动名称",
+          "help": "创建促销活动接口中的请求字段：活动名称。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "活动说明",
+          "help": "创建促销活动接口中的请求字段：活动说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "活动 Banner 地址",
+          "help": "创建促销活动接口中的请求字段：活动 Banner 地址。",
+          "location": "body",
+          "name": "banner",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "活动类型，支持 discount/gift/coupon/bundle",
+          "help": "创建促销活动接口中的请求字段：活动类型，支持 discount/gift/coupon/bundle。",
+          "location": "body",
+          "name": "type",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "折扣类型，如 percent/fixed",
+          "help": "创建促销活动接口中的请求字段：折扣类型，如 percent/fixed。",
+          "location": "body",
+          "name": "discount_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "折扣值",
+          "help": "创建促销活动接口中的请求字段：折扣值。",
+          "location": "body",
+          "name": "discount_value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "赠送时长",
+          "help": "创建促销活动接口中的请求字段：赠送时长。",
+          "location": "body",
+          "name": "gift_time",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "赠送点数",
+          "help": "创建促销活动接口中的请求字段：赠送点数。",
+          "location": "body",
+          "name": "gift_points",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "最低消费金额",
+          "help": "创建促销活动接口中的请求字段：最低消费金额。",
+          "location": "body",
+          "name": "min_purchase",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "总使用次数限制",
+          "help": "创建促销活动接口中的请求字段：总使用次数限制。",
+          "location": "body",
+          "name": "max_usage_total",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "单用户使用次数限制",
+          "help": "创建促销活动接口中的请求字段：单用户使用次数限制。",
+          "location": "body",
+          "name": "max_usage_user",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "适用商品 ID 列表 JSON",
+          "help": "创建促销活动接口中的请求字段：适用商品 ID 列表 JSON。",
+          "location": "body",
+          "name": "apply_to_products",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "适用用户范围，如 all/new/vip",
+          "help": "创建促销活动接口中的请求字段：适用用户范围，如 all/new/vip。",
+          "location": "body",
+          "name": "apply_to_users",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "开始时间字符串",
+          "help": "创建促销活动接口中的请求字段：开始时间字符串。",
+          "location": "body",
+          "name": "start_at",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "结束时间字符串",
+          "help": "创建促销活动接口中的请求字段：结束时间字符串。",
+          "location": "body",
+          "name": "end_at",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "状态，支持 draft/active/paused/ended",
+          "help": "创建促销活动接口中的请求字段：状态，支持 draft/active/paused/ended。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/promotions",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"promo_001\",\"app_id\":\"app_001\",\"name\":\"开服首充\",\"description\":\"首充赠送 7 天\",\"banner\":\"https://example.com/banner.png\",\"type\":\"gift\",\"discount_type\":\"\",\"discount_value\":0,\"gift_time\":7,\"gift_points\":0,\"min_purchase\":30,\"max_usage_total\":0,\"max_usage_user\":1,\"apply_to_products\":\"[\\\"prod_001\\\"]\",\"apply_to_users\":\"all\",\"start_at\":null,\"end_at\":null,\"status\":\"draft\",\"usage_count\":0,\"total_saving\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "创建促销活动接口中的所属应用标识。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用商品",
+          "help": "创建促销活动接口中的适用商品。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "apply_to_products",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用用户",
+          "help": "创建促销活动接口中的适用用户。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "apply_to_users",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "横幅",
+          "help": "创建促销活动接口中的横幅。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "banner",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道标识",
+          "help": "创建促销活动接口中的渠道标识。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建促销活动接口中的创建时间。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "创建促销活动接口中的说明内容。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠类型",
+          "help": "创建促销活动接口中的优惠类型。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "discount_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠值",
+          "help": "创建促销活动接口中的优惠值。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "discount_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结束时间",
+          "help": "创建促销活动接口中的结束时间。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "end_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "赠送点数",
+          "help": "创建促销活动接口中的赠送点数。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "gift_points",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "赠送时间",
+          "help": "创建促销活动接口中的赠送时间。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "gift_time",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用总",
+          "help": "创建促销活动接口中的最大使用总。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "max_usage_total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用用户",
+          "help": "创建促销活动接口中的最大使用用户。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "max_usage_user",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最低购买金额",
+          "help": "创建促销活动接口中的最低购买金额。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "min_purchase",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "名称",
+          "help": "创建促销活动接口中的名称。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "开始时间",
+          "help": "创建促销活动接口中的开始时间。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "start_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建促销活动接口中的当前状态。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "累计优惠金额",
+          "help": "创建促销活动接口中的累计优惠金额。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "total_saving",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "类型",
+          "help": "创建促销活动接口中的类型。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建促销活动接口中的更新时间。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "使用数量",
+          "help": "创建促销活动接口中的使用数量。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "usage_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建促销活动接口中的关联用户标识。创建新的促销活动，未传 status 时默认为 draft",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "局部更新促销活动字段",
+      "method": "PUT",
+      "name": "更新促销活动",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新促销活动接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新促销活动接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "新的活动名称",
+          "help": "更新促销活动接口中的请求字段：新的活动名称。",
+          "location": "body",
+          "name": "name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的活动说明",
+          "help": "更新促销活动接口中的请求字段：新的活动说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的 Banner 地址",
+          "help": "更新促销活动接口中的请求字段：新的 Banner 地址。",
+          "location": "body",
+          "name": "banner",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的活动类型",
+          "help": "更新促销活动接口中的请求字段：新的活动类型。",
+          "location": "body",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的折扣类型",
+          "help": "更新促销活动接口中的请求字段：新的折扣类型。",
+          "location": "body",
+          "name": "discount_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的折扣值",
+          "help": "更新促销活动接口中的请求字段：新的折扣值。",
+          "location": "body",
+          "name": "discount_value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的赠送时长",
+          "help": "更新促销活动接口中的请求字段：新的赠送时长。",
+          "location": "body",
+          "name": "gift_time",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的赠送点数",
+          "help": "更新促销活动接口中的请求字段：新的赠送点数。",
+          "location": "body",
+          "name": "gift_points",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的最低消费金额",
+          "help": "更新促销活动接口中的请求字段：新的最低消费金额。",
+          "location": "body",
+          "name": "min_purchase",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的总使用次数限制",
+          "help": "更新促销活动接口中的请求字段：新的总使用次数限制。",
+          "location": "body",
+          "name": "max_usage_total",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的单用户使用次数限制",
+          "help": "更新促销活动接口中的请求字段：新的单用户使用次数限制。",
+          "location": "body",
+          "name": "max_usage_user",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "新的适用商品 JSON",
+          "help": "更新促销活动接口中的请求字段：新的适用商品 JSON。",
+          "location": "body",
+          "name": "apply_to_products",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的适用用户范围",
+          "help": "更新促销活动接口中的请求字段：新的适用用户范围。",
+          "location": "body",
+          "name": "apply_to_users",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的开始时间",
+          "help": "更新促销活动接口中的请求字段：新的开始时间。",
+          "location": "body",
+          "name": "start_at",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的结束时间",
+          "help": "更新促销活动接口中的请求字段：新的结束时间。",
+          "location": "body",
+          "name": "end_at",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的状态",
+          "help": "更新促销活动接口中的请求字段：新的状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/promotions/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"promo_001\",\"app_id\":\"app_001\",\"name\":\"开服首充\",\"description\":\"首充赠送 7 天\",\"banner\":\"https://example.com/banner.png\",\"type\":\"gift\",\"discount_type\":\"\",\"discount_value\":0,\"gift_time\":7,\"gift_points\":0,\"min_purchase\":30,\"max_usage_total\":0,\"max_usage_user\":1,\"apply_to_products\":\"[\\\"prod_001\\\"]\",\"apply_to_users\":\"all\",\"start_at\":\"2026-04-21T00:00:00Z\",\"end_at\":\"2026-05-01T00:00:00Z\",\"status\":\"active\",\"usage_count\":18,\"total_saving\":540,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "更新促销活动接口中的所属应用标识。局部更新促销活动字段",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用商品",
+          "help": "更新促销活动接口中的适用商品。局部更新促销活动字段",
+          "name": "apply_to_products",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "适用用户",
+          "help": "更新促销活动接口中的适用用户。局部更新促销活动字段",
+          "name": "apply_to_users",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "横幅",
+          "help": "更新促销活动接口中的横幅。局部更新促销活动字段",
+          "name": "banner",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "渠道标识",
+          "help": "更新促销活动接口中的渠道标识。局部更新促销活动字段",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新促销活动接口中的创建时间。局部更新促销活动字段",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "更新促销活动接口中的说明内容。局部更新促销活动字段",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠类型",
+          "help": "更新促销活动接口中的优惠类型。局部更新促销活动字段",
+          "name": "discount_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "优惠值",
+          "help": "更新促销活动接口中的优惠值。局部更新促销活动字段",
+          "name": "discount_value",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "结束时间",
+          "help": "更新促销活动接口中的结束时间。局部更新促销活动字段",
+          "name": "end_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "赠送点数",
+          "help": "更新促销活动接口中的赠送点数。局部更新促销活动字段",
+          "name": "gift_points",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "赠送时间",
+          "help": "更新促销活动接口中的赠送时间。局部更新促销活动字段",
+          "name": "gift_time",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用总",
+          "help": "更新促销活动接口中的最大使用总。局部更新促销活动字段",
+          "name": "max_usage_total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最大使用用户",
+          "help": "更新促销活动接口中的最大使用用户。局部更新促销活动字段",
+          "name": "max_usage_user",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最低购买金额",
+          "help": "更新促销活动接口中的最低购买金额。局部更新促销活动字段",
+          "name": "min_purchase",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "名称",
+          "help": "更新促销活动接口中的名称。局部更新促销活动字段",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "开始时间",
+          "help": "更新促销活动接口中的开始时间。局部更新促销活动字段",
+          "name": "start_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新促销活动接口中的当前状态。局部更新促销活动字段",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "累计优惠金额",
+          "help": "更新促销活动接口中的累计优惠金额。局部更新促销活动字段",
+          "name": "total_saving",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "类型",
+          "help": "更新促销活动接口中的类型。局部更新促销活动字段",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新促销活动接口中的更新时间。局部更新促销活动字段",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "使用数量",
+          "help": "更新促销活动接口中的使用数量。局部更新促销活动字段",
+          "name": "usage_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "更新促销活动接口中的关联用户标识。局部更新促销活动字段",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅更新促销活动状态",
+      "method": "PUT",
+      "name": "更新促销活动状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新促销活动状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新促销活动状态接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "目标状态，支持 draft/active/paused/ended",
+          "help": "更新促销活动状态接口中的请求字段：目标状态，支持 draft/active/paused/ended。",
+          "location": "body",
+          "name": "status",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/promotions/:id/status",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"状态更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新促销活动状态接口中的处理结果说明。仅更新促销活动状态",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定促销活动",
+      "method": "DELETE",
+      "name": "删除促销活动",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除促销活动接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除促销活动接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/promotions/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除促销活动接口中的处理结果说明。删除指定促销活动",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-promotions",
+  "name": "管理端促销活动",
+  "scope": "admin"
+}

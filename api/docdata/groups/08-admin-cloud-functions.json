@@ -1,0 +1,1041 @@
+{
+  "desc": "管理后台 `/api/v1/cloud/functions` 的真实接口，用于管理云函数与手动调试执行",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用和状态检索云函数；所有函数均由管理员手动运行",
+      "method": "GET",
+      "name": "获取云函数列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云函数列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云函数列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取云函数列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取云函数列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取云函数列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/functions",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"fn_001\",\"app_id\":\"app_001\",\"name\":\"syncProfile\",\"description\":\"同步用户资料\",\"code\":\"function main(params){ return params; }\",\"runtime\":\"javascript\",\"timeout\":30,\"trigger_type\":\"manual\",\"trigger_config\":\"\",\"status\":\"active\",\"invoke_count\":18,\"last_invoked_at\":\"2026-04-21T10:00:00Z\",\"avg_duration\":14.5,\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "符合筛选条件的云函数列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取云函数列表接口中的所属应用标识。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "constraint": {
+                "unit": "毫秒"
+              },
+              "desc": "平均执行耗时",
+              "help": "平均耗时，单位为毫秒，可用于观察性能回归。",
+              "name": "avg_duration",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "函数源码",
+              "help": "函数入口为 main(params)；修改前应先验证兼容性。",
+              "name": "code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取云函数列表接口中的创建时间。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "说明内容",
+              "help": "获取云函数列表接口中的说明内容。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "description",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取云函数列表接口中的记录唯一标识。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "累计调用次数",
+              "help": "累计成功或尝试执行次数，用于运营统计。",
+              "name": "invoke_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "最近调用时间",
+              "help": "最近一次执行的服务端时间，未执行时为空。",
+              "name": "last_invoked_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取云函数列表接口中的名称。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "函数运行时",
+              "help": "当前生产运行时以 javascript/js 为主，决定代码语法和可用能力。",
+              "name": "runtime",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取云函数列表接口中的当前状态。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "constraint": {
+                "unit": "秒"
+              },
+              "desc": "单次执行超时秒数",
+              "help": "单位为秒，超过后服务端会中止本次执行。",
+              "name": "timeout",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "触发器配置",
+              "help": "当前必须为空；系统不提供 HTTP、事件或计划触发配置。",
+              "name": "trigger_config",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "触发类型",
+              "help": "当前固定为 manual，仅由受认证的管理员手动运行。",
+              "name": "trigger_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取云函数列表接口中的更新时间。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取云函数列表接口中的关联用户标识。按应用和状态检索云函数；所有函数均由管理员手动运行",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "列表中的代码和触发配置来自后台保存值，展示时应注意敏感业务逻辑。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合应用和状态筛选的云函数总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回云函数总数、启用数和停用数",
+      "method": "GET",
+      "name": "获取云函数统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云函数统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云函数统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":6,\"active\":5,\"inactive\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "是否启用",
+          "help": "获取云函数统计接口中的是否启用。返回云函数总数、启用数和停用数",
+          "name": "active",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未启用数量",
+          "help": "获取云函数统计接口中的未启用数量。返回云函数总数、启用数和停用数",
+          "name": "inactive",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取云函数统计接口中的记录总数。返回云函数总数、启用数和停用数",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行",
+      "method": "GET",
+      "name": "获取云函数待对账项",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云函数待对账项接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云函数待对账项接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/reconciliation-cases",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"cloud_function_id\":\"fn_legacy\",\"app_id\":\"app_001\",\"original_trigger_type\":\"schedule\",\"original_trigger_config\":\"{\\\"cron\\\":\\\"0 * * * *\\\"}\",\"reason\":\"unsupported_trigger_type\",\"status\":\"pending\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "历史自动触发配置停用后待管理员处理的对账项",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取云函数待对账项接口中的所属应用标识。返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "对应云函数 ID",
+              "help": "获取云函数待对账项接口中的对应云函数 ID。返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行",
+              "name": "cloud_function_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "迁移前保留的触发配置快照",
+              "help": "仅供管理员审查迁移前配置，不代表当前仍支持该触发能力。",
+              "name": "original_trigger_config",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "迁移前的触发类型",
+              "help": "获取云函数待对账项接口中的迁移前的触发类型。返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行",
+              "name": "original_trigger_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "停用原因",
+              "help": "获取云函数待对账项接口中的停用原因。返回历史自动触发配置被停用后保留的原始配置快照；仅供管理员审查，不会触发执行",
+              "name": "reason",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前对账状态",
+              "help": "pending 表示尚未明确恢复为手动运行；管理员确认后可通过云函数状态操作启用。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "仅返回当前管理员和应用范围内 status=pending 的历史对账项；这些函数已被规范化为 inactive/manual，接口不会执行函数。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+      "method": "POST",
+      "name": "创建云函数",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建云函数接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID",
+          "help": "创建云函数接口中的请求字段：归属应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "函数名称",
+          "help": "创建云函数接口中的请求字段：函数名称。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "函数说明",
+          "help": "创建云函数接口中的请求字段：函数说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "函数代码，入口为 main(params)，最多 65536 bytes",
+          "help": "创建云函数接口中的请求字段：函数代码，入口为 main(params)，最多 65536 bytes。",
+          "location": "body",
+          "name": "code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "javascript",
+              "js"
+            ]
+          },
+          "desc": "运行时，当前以 javascript/js 为主",
+          "help": "创建云函数接口中的请求字段：运行时，当前以 javascript/js 为主。",
+          "location": "body",
+          "name": "runtime",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 30
+          },
+          "desc": "执行超时秒数，最多 30 秒",
+          "help": "创建云函数接口中的请求字段：执行超时秒数，最多 30 秒。",
+          "location": "body",
+          "name": "timeout",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "manual"
+            ]
+          },
+          "desc": "触发类型，当前仅支持 manual；省略时默认为 manual",
+          "help": "创建云函数接口中的请求字段：触发类型，当前仅支持 manual；省略时默认为 manual。",
+          "location": "body",
+          "name": "trigger_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "必须为空；系统不提供自动触发配置",
+          "help": "创建云函数接口中的请求字段：必须为空；系统不提供自动触发配置。",
+          "location": "body",
+          "name": "trigger_config",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "状态，支持 active/inactive",
+          "help": "创建云函数接口中的请求字段：状态，支持 active/inactive。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/functions",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"fn_001\",\"app_id\":\"app_001\",\"name\":\"syncProfile\",\"description\":\"同步用户资料\",\"code\":\"function main(params){ return params; }\",\"runtime\":\"javascript\",\"timeout\":30,\"trigger_type\":\"manual\",\"trigger_config\":\"\",\"status\":\"active\",\"invoke_count\":0,\"last_invoked_at\":null,\"avg_duration\":0,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "创建云函数接口中的所属应用标识。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "unit": "毫秒"
+          },
+          "desc": "平均耗时",
+          "help": "创建云函数接口中的平均耗时。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "avg_duration",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "业务结果码",
+          "help": "创建云函数接口中的业务结果码。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建云函数接口中的创建时间。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "创建云函数接口中的说明内容。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建云函数接口中的记录唯一标识。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "调用次数",
+          "help": "创建云函数接口中的调用次数。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "invoke_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最近调用时间",
+          "help": "创建云函数接口中的最近调用时间。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "last_invoked_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "创建云函数接口中的名称。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "运行时",
+          "help": "创建云函数接口中的运行时。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "runtime",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建云函数接口中的当前状态。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "unit": "秒"
+          },
+          "desc": "超时",
+          "help": "创建云函数接口中的超时。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "timeout",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "触发配置",
+          "help": "创建云函数接口中的触发配置。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "trigger_config",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "触发类型",
+          "help": "创建云函数接口中的触发类型。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "trigger_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建云函数接口中的更新时间。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建云函数接口中的关联用户标识。创建新的云函数，未传 timeout 时默认为 30 秒，未传 status 时默认为 active；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+      "method": "PUT",
+      "name": "更新云函数",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新云函数接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新云函数接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "新的函数名称",
+          "help": "更新云函数接口中的请求字段：新的函数名称。",
+          "location": "body",
+          "name": "name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的函数说明",
+          "help": "更新云函数接口中的请求字段：新的函数说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的函数代码，最多 65536 bytes",
+          "help": "更新云函数接口中的请求字段：新的函数代码，最多 65536 bytes。",
+          "location": "body",
+          "name": "code",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "javascript",
+              "js"
+            ]
+          },
+          "desc": "新的运行时",
+          "help": "更新云函数接口中的请求字段：新的运行时。",
+          "location": "body",
+          "name": "runtime",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 30
+          },
+          "desc": "新的超时秒数，最多 30 秒",
+          "help": "更新云函数接口中的请求字段：新的超时秒数，最多 30 秒。",
+          "location": "body",
+          "name": "timeout",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "constraint": {
+            "enum": [
+              "manual"
+            ]
+          },
+          "desc": "新的触发类型，仅支持 manual",
+          "help": "更新云函数接口中的请求字段：新的触发类型，仅支持 manual。",
+          "location": "body",
+          "name": "trigger_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "必须为空；系统不提供自动触发配置",
+          "help": "更新云函数接口中的请求字段：必须为空；系统不提供自动触发配置。",
+          "location": "body",
+          "name": "trigger_config",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的状态",
+          "help": "更新云函数接口中的请求字段：新的状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"fn_001\",\"app_id\":\"app_001\",\"name\":\"syncProfile\",\"description\":\"同步并清洗用户资料\",\"code\":\"function main(params){ return params; }\",\"runtime\":\"javascript\",\"timeout\":30,\"trigger_type\":\"manual\",\"trigger_config\":\"\",\"status\":\"active\",\"invoke_count\":18,\"last_invoked_at\":\"2026-04-21T10:00:00Z\",\"avg_duration\":14.5,\"created_at\":\"2026-04-21T09:00:00Z\",\"updated_at\":\"2026-04-21T10:15:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "更新云函数接口中的所属应用标识。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "unit": "毫秒"
+          },
+          "desc": "平均耗时",
+          "help": "更新云函数接口中的平均耗时。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "avg_duration",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "业务结果码",
+          "help": "更新云函数接口中的业务结果码。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新云函数接口中的创建时间。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "更新云函数接口中的说明内容。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "更新云函数接口中的记录唯一标识。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "调用次数",
+          "help": "更新云函数接口中的调用次数。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "invoke_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "最近调用时间",
+          "help": "更新云函数接口中的最近调用时间。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "last_invoked_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "更新云函数接口中的名称。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "运行时",
+          "help": "更新云函数接口中的运行时。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "runtime",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新云函数接口中的当前状态。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "unit": "秒"
+          },
+          "desc": "超时",
+          "help": "更新云函数接口中的超时。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "timeout",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "触发配置",
+          "help": "更新云函数接口中的触发配置。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "trigger_config",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "触发类型",
+          "help": "更新云函数接口中的触发类型。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "trigger_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新云函数接口中的更新时间。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "更新云函数接口中的关联用户标识。更新云函数内容，支持局部字段更新；代码体积最多 65536 bytes，timeout 最多 30 秒",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅更新云函数启用状态",
+      "method": "PUT",
+      "name": "更新云函数状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新云函数状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新云函数状态接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "目标状态，仅支持 active 或 inactive",
+          "help": "更新云函数状态接口中的请求字段：目标状态，仅支持 active 或 inactive。",
+          "location": "body",
+          "name": "status",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/:id/status",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"状态更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新云函数状态接口中的处理结果说明。仅更新云函数启用状态",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "传入调试参数并立即执行云函数，返回结果和耗时；参数 JSON 最多 32768 bytes，单函数最多 2 个并发，单应用最多 10 个并发",
+      "method": "POST",
+      "name": "运行云函数",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "运行云函数接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "填写要调试执行的云函数 ID；服务端会校验该函数属于当前管理范围。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "调试运行时传给 main(params) 的参数对象，JSON 序列化后最多 32768 bytes",
+          "help": "传入 main(params) 的 JSON 对象；序列化后最大 32768 bytes。",
+          "location": "body",
+          "name": "params",
+          "required": false,
+          "requirement": "optional",
+          "schema": "object",
+          "type": "object"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/:id/run",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true,\"result\":{\"ok\":true},\"duration\":\"15ms\",\"timestamp\":\"2026-04-21T10:20:00Z\",\"code\":\"function_concurrency_limit\",\"error\":\"云函数并发数超过限制\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "执行失败代码",
+          "help": "失败时返回稳定错误码，例如并发限制；可据此决定是否重试。",
+          "name": "code",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "format": "duration"
+          },
+          "desc": "本次执行耗时",
+          "help": "本次执行耗时字符串，可用于判断是否接近 timeout。",
+          "name": "duration",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "执行失败详情",
+          "help": "失败时返回可读原因，不应直接暴露给终端用户。",
+          "name": "error",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "函数返回结果",
+          "fields": [
+            {
+              "desc": "操作是否成功",
+              "help": "运行云函数接口中的操作是否成功。传入调试参数并立即执行云函数，返回结果和耗时；参数 JSON 最多 32768 bytes，单函数最多 2 个并发，单应用最多 10 个并发",
+              "name": "ok",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "保持函数返回的 JSON 结构，仅用于调试展示，不保证稳定契约。",
+          "name": "result",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "操作是否成功",
+          "help": "为 true 时 result 才代表函数正常返回；false 时优先查看 code 和 error。",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "constraint": {
+            "format": "unix-seconds",
+            "unit": "秒"
+          },
+          "desc": "本次执行时间",
+          "help": "服务端记录的执行时间。",
+          "name": "timestamp",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定云函数",
+      "method": "DELETE",
+      "name": "删除云函数",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除云函数接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除云函数接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/functions/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除云函数接口中的处理结果说明。删除指定云函数",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-cloud-functions",
+  "name": "管理端云函数",
+  "scope": "admin"
+}

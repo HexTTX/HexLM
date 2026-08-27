@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "public",
+      "path": "groups/01-public.json"
+    },
+    {
+      "id": "public-shop",
+      "path": "groups/02-public-shop.json"
+    },
+    {
+      "id": "session",
+      "path": "groups/03-session.json"
+    },
+    {
+      "id": "account",
+      "path": "groups/04-account.json"
+    },
+    {
+      "id": "password",
+      "path": "groups/05-password.json"
+    },
+    {
+      "id": "cloud",
+      "path": "groups/06-cloud.json"
+    },
+    {
+      "id": "admin-cloud-configs",
+      "path": "groups/07-admin-cloud-configs.json"
+    },
+    {
+      "id": "admin-cloud-functions",
+      "path": "groups/08-admin-cloud-functions.json"
+    },
+    {
+      "id": "admin-cloud-pushes",
+      "path": "groups/09-admin-cloud-pushes.json"
+    },
+    {
+      "id": "admin-cloud-storage",
+      "path": "groups/10-admin-cloud-storage.json"
+    },
+    {
+      "id": "admin-products",
+      "path": "groups/11-admin-products.json"
+    },
+    {
+      "id": "admin-orders",
+      "path": "groups/12-admin-orders.json"
+    },
+    {
+      "id": "admin-payment-channels",
+      "path": "groups/13-admin-payment-channels.json"
+    },
+    {
+      "id": "admin-promotions",
+      "path": "groups/14-admin-promotions.json"
+    },
+    {
+      "id": "admin-agents",
+      "path": "groups/15-admin-agents.json"
+    },
+    {
+      "id": "admin-supply-orders",
+      "path": "groups/16-admin-supply-orders.json"
+    },
+    {
+      "id": "admin-agent-audit",
+      "path": "groups/17-admin-agent-audit.json"
+    },
+    {
+      "id": "admin-sessions",
+      "path": "groups/18-admin-sessions.json"
+    },
+    {
+      "id": "admin-operation-logs",
+      "path": "groups/19-admin-operation-logs.json"
+    },
+    {
+      "id": "admin-script-error-logs",
+      "path": "groups/20-admin-script-error-logs.json"
+    },
+    {
+      "id": "admin-activation-logs",
+      "path": "groups/21-admin-activation-logs.json"
+    },
+    {
+      "id": "admin-balance-logs",
+      "path": "groups/22-admin-balance-logs.json"
+    },
+    {
+      "id": "admin-unbind-logs",
+      "path": "groups/23-admin-unbind-logs.json"
+    },
+    {
+      "id": "admin-announcements",
+      "path": "groups/24-admin-announcements.json"
+    },
+    {
+      "id": "admin-system",
+      "path": "groups/25-admin-system.json"
+    },
+    {
+      "id": "admin-compensations",
+      "path": "groups/26-admin-compensations.json"
+    },
+    {
+      "id": "admin-sales",
+      "path": "groups/27-admin-sales.json"
+    }
+  ]
+}

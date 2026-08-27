@@ -1,0 +1,365 @@
+{
+  "desc": "管理后台 `/api/v1/logs/script-errors` 的真实接口，用于排查客户端上报错误",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+      "method": "GET",
+      "name": "获取脚本错误日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取脚本错误日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取脚本错误日志接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按等级过滤",
+          "help": "获取脚本错误日志接口中的请求字段：按等级过滤。",
+          "location": "query",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按模块过滤",
+          "help": "获取脚本错误日志接口中的请求字段：按模块过滤。",
+          "location": "query",
+          "name": "module",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取脚本错误日志接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取脚本错误日志接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取脚本错误日志接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取脚本错误日志接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取脚本错误日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/script-errors",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":1,\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"user_id\":\"admin_001\",\"license_user_id\":\"user_001\",\"username\":\"alice\",\"session_id\":\"sess_001\",\"device_id\":\"DEVICE001\",\"device_info\":\"Windows 11\",\"client_version\":\"3.2.0\",\"ip\":\"127.0.0.1\",\"user_agent\":\"HexLM Client\",\"level\":\"error\",\"module\":\"runtime\",\"error_code\":\"RUNTIME_001\",\"message\":\"脚本执行失败\",\"stack\":\"stack trace\",\"file_name\":\"main.js\",\"line_no\":18,\"column_no\":4,\"extra_data\":\"{}\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "客户端脚本错误日志",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取脚本错误日志接口中的所属应用标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "客户端版本",
+              "help": "获取脚本错误日志接口中的客户端版本。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "client_version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误列号",
+              "help": "从 1 开始的报错列号。",
+              "name": "column_no",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取脚本错误日志接口中的创建时间。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备标识",
+              "help": "获取脚本错误日志接口中的设备标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "device_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备信息",
+              "help": "获取脚本错误日志接口中的设备信息。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "device_info",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "客户端错误代码",
+              "help": "客户端内部稳定错误码，可用于聚合同类问题。",
+              "name": "error_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "附加诊断数据",
+              "help": "客户端附带的 JSON 或文本上下文，应按敏感数据策略查看。",
+              "name": "extra_data",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误文件名",
+              "help": "出错脚本或文件名。",
+              "name": "file_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取脚本错误日志接口中的记录唯一标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "id",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取脚本错误日志接口中的IP 地址。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误级别",
+              "help": "debug、info、warn、error 或 fatal，决定告警和排查优先级。",
+              "name": "level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "授权用户标识",
+              "help": "获取脚本错误日志接口中的授权用户标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "license_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误行号",
+              "help": "从 1 开始的报错行号。",
+              "name": "line_no",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "处理结果说明",
+              "help": "获取脚本错误日志接口中的处理结果说明。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "message",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "模块",
+              "help": "获取脚本错误日志接口中的模块。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "module",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "会话标识",
+              "help": "获取脚本错误日志接口中的会话标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "session_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误堆栈",
+              "help": "原始异常堆栈，内容可能很长且应避免直接暴露给终端用户。",
+              "name": "stack",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取脚本错误日志接口中的更新时间。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户代理商",
+              "help": "获取脚本错误日志接口中的用户代理商。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "user_agent",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取脚本错误日志接口中的关联用户标识。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取脚本错误日志接口中的用户名。按应用、级别、模块、关键字和日期范围检索客户端错误日志",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "来自客户端主动上报，用于排查问题，不等同于服务端异常。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的客户端错误日志总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回错误总数、级别分布、今日数量和受影响用户数",
+      "method": "GET",
+      "name": "获取脚本错误统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取脚本错误统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取脚本错误统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/script-errors/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":88,\"error_count\":52,\"fatal_count\":6,\"warn_count\":30,\"today_count\":12,\"affected_users\":9}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "受影响用户数",
+          "help": "获取脚本错误统计接口中的受影响用户数。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "affected_users",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "错误数量",
+          "help": "获取脚本错误统计接口中的错误数量。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "error_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "致命数量",
+          "help": "获取脚本错误统计接口中的致命数量。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "fatal_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日数量",
+          "help": "获取脚本错误统计接口中的今日数量。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "today_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取脚本错误统计接口中的记录总数。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "警告数量",
+          "help": "获取脚本错误统计接口中的警告数量。返回错误总数、级别分布、今日数量和受影响用户数",
+          "name": "warn_count",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    }
+  ],
+  "id": "admin-script-error-logs",
+  "name": "管理端脚本错误日志",
+  "scope": "admin"
+}

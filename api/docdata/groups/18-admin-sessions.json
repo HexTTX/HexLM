@@ -1,0 +1,388 @@
+{
+  "desc": "管理后台 `/api/v1/sessions` 的真实接口，用于查看在线状态、踢会话和清理离线数据",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、在线状态和关键字检索会话",
+      "method": "GET",
+      "name": "获取会话列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取会话列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取会话列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取会话列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取会话列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取会话列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取会话列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/sessions",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"sess_001\",\"app_id\":\"app_001\",\"user_id\":\"user_001\",\"device_id\":\"DEVICE001\",\"device_info\":\"Windows 11\",\"ip\":\"127.0.0.1\",\"user_agent\":\"HexLM Client\",\"last_heartbeat_at\":\"2026-04-21T10:20:00Z\",\"status\":\"online\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:20:00Z\",\"username\":\"alice\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "客户端会话列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取会话列表接口中的所属应用标识。按应用、在线状态和关键字检索会话",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取会话列表接口中的创建时间。按应用、在线状态和关键字检索会话",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备标识",
+              "help": "当前会话绑定的设备标识。",
+              "name": "device_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备信息",
+              "help": "客户端上报的设备环境描述。",
+              "name": "device_info",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取会话列表接口中的记录唯一标识。按应用、在线状态和关键字检索会话",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "会话最近请求来源 IP，用于排查异常登录。",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近心跳时间",
+              "help": "最后一次有效心跳时间，可据此判断会话是否已经失活。",
+              "name": "last_heartbeat_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "会话在线状态",
+              "help": "online 表示当前在线；离线历史会话可能仍保留供审计。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取会话列表接口中的更新时间。按应用、在线状态和关键字检索会话",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户代理商",
+              "help": "会话最近请求的客户端标识。",
+              "name": "user_agent",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取会话列表接口中的关联用户标识。按应用、在线状态和关键字检索会话",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取会话列表接口中的用户名。按应用、在线状态和关键字检索会话",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于会话监控；强制下线时使用 items.id 调用踢出接口。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合应用、在线状态和关键字筛选的会话总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回会话总数、在线数、离线数和当日峰值占位数据",
+      "method": "GET",
+      "name": "获取会话统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取会话统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取会话统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/sessions/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":28,\"online\":9,\"offline\":19,\"peak_today\":9}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "离线",
+          "help": "获取会话统计接口中的离线。返回会话总数、在线数、离线数和当日峰值占位数据",
+          "name": "offline",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "在线",
+          "help": "获取会话统计接口中的在线。返回会话总数、在线数、离线数和当日峰值占位数据",
+          "name": "online",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "今日峰值",
+          "help": "获取会话统计接口中的今日峰值。返回会话总数、在线数、离线数和当日峰值占位数据",
+          "name": "peak_today",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取会话统计接口中的记录总数。返回会话总数、在线数、离线数和当日峰值占位数据",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据会话 ID 强制踢出一个会话",
+      "method": "POST",
+      "name": "踢出单个会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "踢出单个会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "踢出单个会话接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/sessions/:id/kick",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已踢出\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "踢出单个会话接口中的处理结果说明。根据会话 ID 强制踢出一个会话",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据授权用户主键踢出其所有会话",
+      "method": "POST",
+      "name": "踢出用户所有会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "踢出用户所有会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "授权用户主键 ID",
+          "help": "踢出用户所有会话接口中的请求字段：授权用户主键 ID。",
+          "location": "body",
+          "name": "user_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "path": "/api/v1/sessions/kick-user",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"已踢出\",\"count\":3}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "数量",
+          "help": "踢出用户所有会话接口中的数量。根据授权用户主键踢出其所有会话",
+          "name": "count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "踢出用户所有会话接口中的处理结果说明。根据授权用户主键踢出其所有会话",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "清理 7 天前的离线会话，支持按应用限定范围",
+      "method": "POST",
+      "name": "清理离线会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "清理离线会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "清理离线会话接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/sessions/clean",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"清理完成\",\"deleted\":15}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "删除",
+          "help": "清理离线会话接口中的删除。清理 7 天前的离线会话，支持按应用限定范围",
+          "name": "deleted",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "清理离线会话接口中的处理结果说明。清理 7 天前的离线会话，支持按应用限定范围",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-sessions",
+  "name": "管理端会话监控",
+  "scope": "admin"
+}

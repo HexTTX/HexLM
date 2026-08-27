@@ -1,0 +1,927 @@
+{
+  "desc": "管理后台 `/api/v1/cloud/configs` 的真实接口，用于维护远程配置项",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、状态和关键字检索云配置",
+      "method": "GET",
+      "name": "获取云配置列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云配置列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云配置列表接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按状态过滤，支持 active/inactive/pending/sent/cancelled/failed",
+          "help": "获取云配置列表接口中的请求字段：按状态过滤，支持 active/inactive/pending/sent/cancelled/failed。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取云配置列表接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取云配置列表接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取云配置列表接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/configs",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"cfg_001\",\"app_id\":\"app_001\",\"key\":\"version\",\"value\":\"1.0.5\",\"type\":\"string\",\"description\":\"当前版本号\",\"version\":3,\"status\":\"active\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:05:00Z\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "符合筛选条件的云配置项",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取云配置列表接口中的所属应用标识。按应用、状态和关键字检索云配置",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取云配置列表接口中的创建时间。按应用、状态和关键字检索云配置",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "说明内容",
+              "help": "获取云配置列表接口中的说明内容。按应用、状态和关键字检索云配置",
+              "name": "description",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取云配置列表接口中的记录唯一标识。按应用、状态和关键字检索云配置",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置键名",
+              "help": "同一应用内的启用配置键唯一，客户端按此键获取配置。",
+              "name": "key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置启用状态",
+              "help": "inactive 配置不会通过客户端配置接口下发。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置值类型",
+              "help": "决定客户端读取接口如何转换 value，例如 string、number、boolean 或 json。",
+              "name": "type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取云配置列表接口中的更新时间。按应用、状态和关键字检索云配置",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取云配置列表接口中的关联用户标识。按应用、状态和关键字检索云配置",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置原始值",
+              "help": "后台保存的原始文本，客户端接口会依 type 转换类型。",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "配置修订版本",
+              "help": "每次更新递增，可用于审计配置变更和缓存失效。",
+              "name": "version",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "用于配置管理列表；客户端实际读取时只会获得启用项。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合应用、状态和关键字筛选的配置总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回云配置总数、启用数和停用数",
+      "method": "GET",
+      "name": "获取云配置统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取云配置统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取云配置统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":12,\"active\":10,\"inactive\":2}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "是否启用",
+          "help": "会向客户端下发的启用配置数量。",
+          "name": "active",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "未启用数量",
+          "help": "保留在后台但不会向客户端下发的配置数量。",
+          "name": "inactive",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "当前应用范围内的配置总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回当前应用待管理员选择的历史重复启用键",
+      "method": "GET",
+      "name": "获取历史配置键冲突",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取历史配置键冲突接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取历史配置键冲突接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/reconciliation-cases",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"app_id\":\"app_001\",\"key\":\"version\",\"config_ids\":\"cfg_001,cfg_002\",\"status\":\"pending\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "待处理的历史重复配置键",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取历史配置键冲突接口中的所属应用标识。返回当前应用待管理员选择的历史重复启用键",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "可选配置 ID，逗号分隔",
+              "help": "仅可提交其中一个 ID 到结案接口。",
+              "name": "config_ids",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取历史配置键冲突接口中的创建时间。返回当前应用待管理员选择的历史重复启用键",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "冲突配置键",
+              "help": "同一应用内被隔离的历史重复键。",
+              "name": "key",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "对账状态",
+              "help": "pending 表示尚未选择恢复下发的配置。",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取历史配置键冲突接口中的更新时间。返回当前应用待管理员选择的历史重复启用键",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "迁移发现历史重复启用键时生成；管理员需从 config_ids 中选择一项处理。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据配置 ID 获取完整配置详情",
+      "method": "GET",
+      "name": "获取单个云配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取单个云配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取单个云配置接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"cfg_001\",\"app_id\":\"app_001\",\"key\":\"version\",\"value\":\"1.0.5\",\"type\":\"string\",\"description\":\"当前版本号\",\"version\":3,\"status\":\"active\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:05:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "获取单个云配置接口中的所属应用标识。根据配置 ID 获取完整配置详情",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "获取单个云配置接口中的创建时间。根据配置 ID 获取完整配置详情",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "获取单个云配置接口中的说明内容。根据配置 ID 获取完整配置详情",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "获取单个云配置接口中的记录唯一标识。根据配置 ID 获取完整配置详情",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密钥",
+          "help": "获取单个云配置接口中的密钥。根据配置 ID 获取完整配置详情",
+          "name": "key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取单个云配置接口中的当前状态。根据配置 ID 获取完整配置详情",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "类型",
+          "help": "获取单个云配置接口中的类型。根据配置 ID 获取完整配置详情",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "获取单个云配置接口中的更新时间。根据配置 ID 获取完整配置详情",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "获取单个云配置接口中的关联用户标识。根据配置 ID 获取完整配置详情",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "值",
+          "help": "获取单个云配置接口中的值。根据配置 ID 获取完整配置详情",
+          "name": "value",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "版本号",
+          "help": "获取单个云配置接口中的版本号。根据配置 ID 获取完整配置详情",
+          "name": "version",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+      "method": "POST",
+      "name": "创建云配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建云配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID",
+          "help": "创建云配置接口中的请求字段：归属应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置键名",
+          "help": "创建云配置接口中的请求字段：配置键名。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置值",
+          "help": "创建云配置接口中的请求字段：配置值。",
+          "location": "body",
+          "name": "value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置类型，支持 string/number/boolean/json",
+          "help": "创建云配置接口中的请求字段：配置类型，支持 string/number/boolean/json。",
+          "location": "body",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "配置说明",
+          "help": "创建云配置接口中的请求字段：配置说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "状态，支持 active/inactive",
+          "help": "创建云配置接口中的请求字段：状态，支持 active/inactive。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/configs",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"cfg_001\",\"app_id\":\"app_001\",\"key\":\"version\",\"value\":\"1.0.5\",\"type\":\"string\",\"description\":\"当前版本号\",\"version\":1,\"status\":\"active\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:00:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "创建云配置接口中的所属应用标识。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建云配置接口中的创建时间。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "创建云配置接口中的说明内容。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建云配置接口中的记录唯一标识。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密钥",
+          "help": "创建云配置接口中的密钥。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建云配置接口中的当前状态。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "类型",
+          "help": "创建云配置接口中的类型。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "创建云配置接口中的更新时间。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "创建云配置接口中的关联用户标识。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "值",
+          "help": "创建云配置接口中的值。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "value",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "版本号",
+          "help": "创建云配置接口中的版本号。创建新的云配置项，未传 type 时默认为 string，未传 status 时默认为 active",
+          "name": "version",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+      "method": "POST",
+      "name": "处理历史配置键冲突",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "处理历史配置键冲突接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "归属应用 ID",
+          "help": "处理历史配置键冲突接口中的请求字段：归属应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "待处理配置键",
+          "help": "处理历史配置键冲突接口中的请求字段：待处理配置键。",
+          "location": "body",
+          "name": "key",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "从待处理项 config_ids 中选择的配置 ID",
+          "help": "处理历史配置键冲突接口中的请求字段：从待处理项 config_ids 中选择的配置 ID。",
+          "location": "body",
+          "name": "config_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/reconciliation-cases/resolve",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"cfg_002\",\"app_id\":\"app_001\",\"key\":\"version\",\"value\":\"1.0.6\",\"type\":\"string\",\"description\":\"当前版本号\",\"version\":4,\"status\":\"active\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "处理历史配置键冲突接口中的所属应用标识。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "处理历史配置键冲突接口中的创建时间。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "处理历史配置键冲突接口中的说明内容。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已启用的配置 ID",
+          "help": "必须属于指定应用和待处理对账项。",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "配置键名",
+          "help": "处理后该键恢复唯一客户端可见值。",
+          "name": "key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "启用状态",
+          "help": "成功后固定为 active。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "类型",
+          "help": "处理历史配置键冲突接口中的类型。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "处理历史配置键冲突接口中的更新时间。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "处理历史配置键冲突接口中的关联用户标识。从历史重复启用键中明确选择一条配置恢复客户端下发；候选或当前唯一值变化时返回 409",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "已选配置原始值",
+          "help": "返回管理员显式确认后被启用的原始值。",
+          "name": "value",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "处理后配置修订版本",
+          "help": "处理会递增选中配置的版本。",
+          "name": "version",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+      "method": "PUT",
+      "name": "更新云配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新云配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新云配置接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "新的配置键名",
+          "help": "更新云配置接口中的请求字段：新的配置键名。",
+          "location": "body",
+          "name": "key",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的配置值",
+          "help": "更新云配置接口中的请求字段：新的配置值。",
+          "location": "body",
+          "name": "value",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的配置类型",
+          "help": "更新云配置接口中的请求字段：新的配置类型。",
+          "location": "body",
+          "name": "type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的配置说明",
+          "help": "更新云配置接口中的请求字段：新的配置说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "新的状态",
+          "help": "更新云配置接口中的请求字段：新的状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"cfg_001\",\"app_id\":\"app_001\",\"key\":\"version\",\"value\":\"1.0.6\",\"type\":\"string\",\"description\":\"当前版本号\",\"version\":4,\"status\":\"active\",\"created_at\":\"2026-04-21T10:00:00Z\",\"updated_at\":\"2026-04-21T10:10:00Z\",\"user_id\":\"admin_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "更新云配置接口中的所属应用标识。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新云配置接口中的创建时间。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "说明内容",
+          "help": "更新云配置接口中的说明内容。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "description",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "更新云配置接口中的记录唯一标识。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密钥",
+          "help": "更新云配置接口中的密钥。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "key",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新云配置接口中的当前状态。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "类型",
+          "help": "更新云配置接口中的类型。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "更新时间",
+          "help": "更新云配置接口中的更新时间。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "updated_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "关联用户标识",
+          "help": "更新云配置接口中的关联用户标识。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "值",
+          "help": "更新云配置接口中的值。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "value",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "版本号",
+          "help": "更新云配置接口中的版本号。更新云配置内容，接口接受局部字段更新并自动递增 version；检测到并发版本冲突时返回 409",
+          "name": "version",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定云配置项",
+      "method": "DELETE",
+      "name": "删除云配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除云配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除云配置接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/cloud/configs/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除云配置接口中的处理结果说明。删除指定云配置项",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-cloud-configs",
+  "name": "管理端云配置",
+  "scope": "admin"
+}

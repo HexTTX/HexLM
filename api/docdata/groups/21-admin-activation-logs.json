@@ -1,0 +1,316 @@
+{
+  "desc": "管理后台 `/api/v1/logs/activation` 的真实接口，用于查看卡密使用和充值记录",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+      "method": "GET",
+      "name": "获取激活日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取激活日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取激活日志接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按卡密类型过滤",
+          "help": "获取激活日志接口中的请求字段：按卡密类型过滤。",
+          "location": "query",
+          "name": "card_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按来源过滤，如 client/admin/agent",
+          "help": "获取激活日志接口中的请求字段：按来源过滤，如 client/admin/agent。",
+          "location": "query",
+          "name": "source",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "关键字搜索",
+          "help": "获取激活日志接口中的请求字段：关键字搜索。",
+          "location": "query",
+          "name": "keyword",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取激活日志接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取激活日志接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取激活日志接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取激活日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/activation",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"log_id\":\"act_001\",\"created_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"card_id\":\"card_001\",\"card_code\":\"ABCD-EFGH-IJKL-MNOP\",\"card_type\":\"time\",\"license_user_id\":\"user_001\",\"username\":\"alice\",\"time_value\":30,\"points_value\":0,\"before_time\":0,\"before_points\":0,\"after_time\":30,\"after_points\":0,\"source\":\"client\",\"ip\":\"127.0.0.1\",\"user_id\":\"admin_001\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "卡密激活日志",
+          "fields": [
+            {
+              "desc": "激活后点数",
+              "help": "写入激活后的用户点数余额。",
+              "name": "after_points",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "激活后时长",
+              "help": "写入激活后的用户时长余额。",
+              "name": "after_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取激活日志接口中的所属应用标识。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "激活前点数",
+              "help": "写入激活前的用户点数余额。",
+              "name": "before_points",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "激活前时长",
+              "help": "写入激活前的用户时长余额。",
+              "name": "before_time",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已使用卡密",
+              "help": "已激活卡密，属于敏感信息，展示时应遵循审计权限。",
+              "name": "card_code",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "卡密标识",
+              "help": "获取激活日志接口中的卡密标识。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "card_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "卡密类型",
+              "help": "获取激活日志接口中的卡密类型。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "card_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取激活日志接口中的创建时间。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取激活日志接口中的IP 地址。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "授权用户标识",
+              "help": "获取激活日志接口中的授权用户标识。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "license_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "日志标识",
+              "help": "获取激活日志接口中的日志标识。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "本次增加点数",
+              "help": "本次因激活增加的点数权益。",
+              "name": "points_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "激活来源",
+              "help": "client、admin 或 agent 等来源，说明由哪个业务流程触发。",
+              "name": "source",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "本次增加时长",
+              "help": "本次因激活增加的时长权益。",
+              "name": "time_value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取激活日志接口中的关联用户标识。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取激活日志接口中的用户名。按应用、卡密类型、来源、关键字和日期范围检索激活日志",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "记录卡密实际生效并写入用户权益的一次操作。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的激活日志总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回激活总数、累计充值时长/点数和今日数量",
+      "method": "GET",
+      "name": "获取激活日志统计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取激活日志统计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取激活日志统计接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/activation/stats",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":320,\"total_time\":4680,\"total_points\":1800,\"today_count\":16}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "今日数量",
+          "help": "获取激活日志统计接口中的今日数量。返回激活总数、累计充值时长/点数和今日数量",
+          "name": "today_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取激活日志统计接口中的记录总数。返回激活总数、累计充值时长/点数和今日数量",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总点数",
+          "help": "获取激活日志统计接口中的总点数。返回激活总数、累计充值时长/点数和今日数量",
+          "name": "total_points",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "总时间",
+          "help": "获取激活日志统计接口中的总时间。返回激活总数、累计充值时长/点数和今日数量",
+          "name": "total_time",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    }
+  ],
+  "id": "admin-activation-logs",
+  "name": "管理端激活日志",
+  "scope": "admin"
+}

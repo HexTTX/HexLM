@@ -1,0 +1,209 @@
+{
+  "desc": "管理后台 `/api/v1/logs/operation` 的真实接口，用于查询后台操作轨迹",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "按应用、模块、动作和日期范围检索后台操作日志",
+      "method": "GET",
+      "name": "获取操作日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取操作日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取操作日志接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按模块过滤",
+          "help": "获取操作日志接口中的请求字段：按模块过滤。",
+          "location": "query",
+          "name": "module",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "按动作过滤",
+          "help": "获取操作日志接口中的请求字段：按动作过滤。",
+          "location": "query",
+          "name": "action",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "开始日期，格式 2006-01-02",
+          "help": "获取操作日志接口中的请求字段：开始日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "start_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "结束日期，格式 2006-01-02",
+          "help": "获取操作日志接口中的请求字段：结束日期，格式 2006-01-02。",
+          "location": "query",
+          "name": "end_date",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取操作日志接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取操作日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/logs/operation",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"log_id\":\"log_001\",\"created_at\":\"2026-04-21T10:00:00Z\",\"app_id\":\"app_001\",\"user_id\":\"admin_001\",\"module\":\"agent\",\"action\":\"create\",\"target_id\":\"agent_001\",\"detail\":\"创建代理商: east-agent\",\"ip\":\"127.0.0.1\",\"user_agent\":\"Mozilla/5.0\",\"success\":true,\"error\":\"\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "后台操作审计日志",
+          "fields": [
+            {
+              "desc": "操作动作",
+              "help": "稳定动作枚举，如 create、update、delete。",
+              "name": "action",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取操作日志接口中的所属应用标识。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取操作日志接口中的创建时间。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "操作详情",
+              "help": "服务端记录的脱敏业务摘要，便于人工审计。",
+              "name": "detail",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "失败原因",
+              "help": "操作失败时的诊断信息；不应包含凭据或敏感配置。",
+              "name": "error",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取操作日志接口中的IP 地址。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "操作日志标识",
+              "help": "获取操作日志接口中的操作日志标识。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "业务模块",
+              "help": "稳定模块枚举，如 agent、market 或 system。",
+              "name": "module",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "操作是否成功",
+              "help": "为 false 时应结合 error 分析失败，不表示请求一定没有副作用。",
+              "name": "success",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "操作对象标识",
+              "help": "被操作对象的 ID，可用于跳转到业务详情。",
+              "name": "target_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户代理商",
+              "help": "获取操作日志接口中的用户代理商。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "user_agent",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取操作日志接口中的关联用户标识。按应用、模块、动作和日期范围检索后台操作日志",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "按时间记录后台写操作及其结果，不能用于重放操作。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的后台操作日志总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    }
+  ],
+  "id": "admin-operation-logs",
+  "name": "管理端操作日志",
+  "scope": "admin"
+}

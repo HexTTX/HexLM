@@ -1,0 +1,5214 @@
+{
+  "desc": "管理后台系统信息、安全配置、更新日志与接口文档导出",
+  "endpoints": [
+    {
+      "auth": true,
+      "desc": "导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+      "method": "GET",
+      "name": "导出 OpenAPI 文档",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "导出 OpenAPI 文档接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/openapi.yaml",
+      "request_payload_mode": "plain",
+      "response": "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"HexLM API\",\"version\":\"3.3.0\"},\"paths\":{\"/public/client/config\":{\"get\":{\"summary\":\"获取客户端配置\"}}}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "信息",
+          "fields": [
+            {
+              "desc": "标题",
+              "help": "导出 OpenAPI 文档接口中的标题。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "导出 OpenAPI 文档接口中的版本号。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "导出 OpenAPI 文档接口中的信息。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+          "name": "info",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "OpenAPI 文档",
+          "help": "导出 OpenAPI 文档接口中的OpenAPI 文档。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+          "name": "openapi",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "路径列表",
+          "fields": [
+            {
+              "desc": "接口路径",
+              "fields": [
+                {
+                  "desc": "获取数量",
+                  "fields": [
+                    {
+                      "desc": "摘要",
+                      "help": "导出 OpenAPI 文档接口中的摘要。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+                      "name": "summary",
+                      "required": true,
+                      "type": "string"
+                    }
+                  ],
+                  "help": "导出 OpenAPI 文档接口中的获取数量。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+                  "name": "get",
+                  "required": true,
+                  "type": "object"
+                }
+              ],
+              "help": "导出 OpenAPI 文档接口中的接口路径。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+              "name": "/public/client/config",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "导出 OpenAPI 文档接口中的路径列表。导出基于现有接口文档元数据生成的 OpenAPI 3.0 YAML 文档",
+          "name": "paths",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回服务状态、系统指标和最近事件",
+      "lifecycle": {
+        "since": "3.4.5",
+        "deprecated": true,
+        "deprecation_message": "该聚合状态接口仅为兼容旧版管理端保留；新页面应按刷新频率拆分读取服务状态和系统指标。",
+        "replacement_path": "/api/v1/system/services"
+      },
+      "method": "GET",
+      "name": "获取系统状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/status",
+      "request_payload_mode": "plain",
+      "response": "{\"services\":[{\"id\":\"api\",\"name\":\"API 服务\",\"status\":\"operational\",\"latency\":12,\"uptime\":\"1天2时\",\"uptime_seconds\":93600,\"start_time\":\"2026-04-20 08:00:00\"}],\"metrics\":[{\"id\":\"cpu\",\"name\":\"CPU\",\"value\":22.5,\"used\":\"22.5%\",\"total\":\"8 核心\",\"max\":100,\"unit\":\"%\"}],\"incidents\":[]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "事件列表",
+          "help": "获取系统状态接口中的事件列表。返回服务状态、系统指标和最近事件",
+          "name": "incidents",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "指标列表",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取系统状态接口中的记录唯一标识。返回服务状态、系统指标和最近事件",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最大",
+              "help": "获取系统状态接口中的最大。返回服务状态、系统指标和最近事件",
+              "name": "max",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "名称",
+              "help": "获取系统状态接口中的名称。返回服务状态、系统指标和最近事件",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录总数",
+              "help": "获取系统状态接口中的记录总数。返回服务状态、系统指标和最近事件",
+              "name": "total",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "单价",
+              "help": "获取系统状态接口中的单价。返回服务状态、系统指标和最近事件",
+              "name": "unit",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "已使用",
+              "help": "获取系统状态接口中的已使用。返回服务状态、系统指标和最近事件",
+              "name": "used",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "值",
+              "help": "获取系统状态接口中的值。返回服务状态、系统指标和最近事件",
+              "name": "value",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取系统状态接口中的指标列表。返回服务状态、系统指标和最近事件",
+          "name": "metrics",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "服务列表",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取系统状态接口中的记录唯一标识。返回服务状态、系统指标和最近事件",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "延迟",
+              "help": "获取系统状态接口中的延迟。返回服务状态、系统指标和最近事件",
+              "name": "latency",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "名称",
+              "help": "获取系统状态接口中的名称。返回服务状态、系统指标和最近事件",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "开始时间",
+              "help": "获取系统状态接口中的开始时间。返回服务状态、系统指标和最近事件",
+              "name": "start_time",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取系统状态接口中的当前状态。返回服务状态、系统指标和最近事件",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "运行时长",
+              "help": "获取系统状态接口中的运行时长。返回服务状态、系统指标和最近事件",
+              "name": "uptime",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "运行时长（秒）",
+              "help": "获取系统状态接口中的运行时长（秒）。返回服务状态、系统指标和最近事件",
+              "name": "uptime_seconds",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取系统状态接口中的服务列表。返回服务状态、系统指标和最近事件",
+          "name": "services",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+      "lifecycle": {
+        "since": "3.5.0"
+      },
+      "method": "GET",
+      "name": "获取系统指标",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统指标接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/metrics",
+      "request_payload_mode": "plain",
+      "response": "{\"metrics\":[{\"id\":\"cpu\",\"name\":\"CPU\",\"value\":22.5,\"used\":\"22.5%\",\"total\":\"8 核心\",\"max\":100,\"unit\":\"%\"}],\"database\":{\"available\":true,\"database_type\":\"sqlite\",\"wait_count\":0,\"wait_duration_ms\":0,\"sqlite_lock_conflicts\":0},\"heartbeat_diagnostics\":{\"total\":0,\"by_stage\":{\"client_auth\":0},\"by_reason\":{\"timestamp\":0,\"persistence_enqueued\":0,\"persistence_queue_full\":0,\"persistence_flush_success\":0,\"persistence_flush_error\":0,\"persistence_flush_cancelled\":0,\"persistence_flush_dropped\":0}}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "主机资源指标",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取系统指标接口中的记录唯一标识。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取系统指标接口中的名称。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "值",
+              "help": "获取系统指标接口中的值。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "value",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已使用",
+              "help": "获取系统指标接口中的已使用。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "used",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录总数",
+              "help": "获取系统指标接口中的记录总数。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "total",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最大",
+              "help": "获取系统指标接口中的最大。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "max",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "单价",
+              "help": "获取系统指标接口中的单价。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "unit",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于高频观察 CPU、内存和磁盘资源。",
+          "name": "metrics",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "数据库连接池与 SQLite 运行时指标",
+          "fields": [
+            {
+              "desc": "是否可用",
+              "help": "获取系统指标接口中的是否可用。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "available",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "数据库类型",
+              "help": "获取系统指标接口中的数据库类型。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "database_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "连接池等待次数",
+              "help": "获取系统指标接口中的连接池等待次数。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "wait_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "连接池累计等待时长",
+              "help": "获取系统指标接口中的连接池累计等待时长。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "wait_duration_ms",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "SQLite 锁或忙冲突累计数",
+              "help": "获取系统指标接口中的SQLite 锁或忙冲突累计数。返回 CPU、内存、磁盘与数据库连接池及心跳诊断指标",
+              "name": "sqlite_lock_conflicts",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "用于关联连接池等待与 SQLite 锁冲突。",
+          "name": "database",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "仅管理员系统指标返回的心跳失败与持久化压力聚合诊断",
+          "fields": [
+            {
+              "desc": "进程启动后累计诊断事件数",
+              "help": "进程重启后归零。",
+              "name": "total",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "按认证或心跳处理阶段聚合的事件计数",
+              "fields": [
+                {
+                  "desc": "客户端协议认证阶段事件数",
+                  "help": "请求在客户端协议认证前被拒绝。",
+                  "name": "client_auth",
+                  "required": false,
+                  "type": "number"
+                }
+              ],
+              "help": "键为 client_auth、session_auth 或 heartbeat。",
+              "name": "by_stage",
+              "required": true,
+              "type": "object"
+            },
+            {
+              "desc": "按固定失败原因聚合的事件计数",
+              "fields": [
+                {
+                  "constraint": {
+                    "format": "unix-seconds",
+                    "unit": "秒"
+                  },
+                  "desc": "时间戳校验失败事件数",
+                  "help": "检查客户端时钟和时间戳窗口。",
+                  "name": "timestamp",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "延后心跳已合并进入待刷写队列",
+                  "help": "用于确认延后写入没有被丢弃。",
+                  "name": "persistence_enqueued",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "待刷写队列无法接收新的 session",
+                  "help": "出现该值应降低负载或升级数据库。",
+                  "name": "persistence_queue_full",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "后台刷写成功",
+                  "help": "用于观察后台写回吞吐。",
+                  "name": "persistence_flush_success",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "后台刷写失败",
+                  "help": "用于排查 SQLite 或存储失败。",
+                  "name": "persistence_flush_error",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "后台刷写前会话已失效",
+                  "help": "会话在后台回写前已失效，未修改数据库。",
+                  "name": "persistence_flush_cancelled",
+                  "required": false,
+                  "type": "number"
+                },
+                {
+                  "desc": "后台刷写超过重试上限后丢弃",
+                  "help": "持续失败时队列会有限重试后释放该条目；后续心跳可重新入队。",
+                  "name": "persistence_flush_dropped",
+                  "required": false,
+                  "type": "number"
+                }
+              ],
+              "help": "键为稳定诊断原因；未知原因不会写入。",
+              "name": "by_reason",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "不含请求、会话或认证材料，只向管理员暴露，用于定位心跳失败来源。",
+          "name": "heartbeat_diagnostics",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回系统服务状态和最近事件",
+      "lifecycle": {
+        "since": "3.5.0"
+      },
+      "method": "GET",
+      "name": "获取服务状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取服务状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/services",
+      "request_payload_mode": "plain",
+      "response": "{\"services\":[{\"id\":\"db\",\"name\":\"数据库\",\"status\":\"operational\",\"latency\":4,\"uptime\":\"1天2时\",\"uptime_seconds\":93600,\"start_time\":\"2026-04-20 08:00:00\"}],\"incidents\":[]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "事件列表",
+          "help": "获取服务状态接口中的事件列表。返回系统服务状态和最近事件",
+          "name": "incidents",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "服务列表",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取服务状态接口中的记录唯一标识。返回系统服务状态和最近事件",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "延迟",
+              "help": "获取服务状态接口中的延迟。返回系统服务状态和最近事件",
+              "name": "latency",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "名称",
+              "help": "获取服务状态接口中的名称。返回系统服务状态和最近事件",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "开始时间",
+              "help": "获取服务状态接口中的开始时间。返回系统服务状态和最近事件",
+              "name": "start_time",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取服务状态接口中的当前状态。返回系统服务状态和最近事件",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "运行时长",
+              "help": "获取服务状态接口中的运行时长。返回系统服务状态和最近事件",
+              "name": "uptime",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "运行时长（秒）",
+              "help": "获取服务状态接口中的运行时长（秒）。返回系统服务状态和最近事件",
+              "name": "uptime_seconds",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取服务状态接口中的服务列表。返回系统服务状态和最近事件",
+          "name": "services",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回系统版本、技术栈和相关链接",
+      "method": "GET",
+      "name": "获取系统关于信息",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统关于信息接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/about",
+      "request_payload_mode": "plain",
+      "response": "{\"system_info\":{\"name\":\"HexLM\",\"version\":\"3.2.0\",\"build_date\":\"2025-01-15\",\"build_number\":\"20250115.001\",\"license\":\"Enterprise\",\"environment\":\"Development\",\"go_version\":\"go1.25.0\",\"platform\":\"windows/amd64\"},\"features\":[{\"icon\":\"Shield\",\"title\":\"安全授权\",\"desc\":\"多重加密保护，防破解防盗用\"}],\"tech_stack\":[{\"name\":\"Vue\",\"version\":\"3.5.24\",\"category\":\"前端框架\"}],\"team_members\":[{\"name\":\"技术团队\",\"role\":\"核心开发与维护\"}],\"links\":[{\"icon\":\"FileText\",\"title\":\"使用文档\",\"url\":\"/docs/api\",\"desc\":\"完整的接入和使用指南\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "功能",
+          "fields": [
+            {
+              "desc": "描述",
+              "help": "获取系统关于信息接口中的描述。返回系统版本、技术栈和相关链接",
+              "name": "desc",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "图标标识",
+              "help": "获取系统关于信息接口中的图标标识。返回系统版本、技术栈和相关链接",
+              "name": "icon",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标题",
+              "help": "获取系统关于信息接口中的标题。返回系统版本、技术栈和相关链接",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统关于信息接口中的功能。返回系统版本、技术栈和相关链接",
+          "name": "features",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "链接列表",
+          "fields": [
+            {
+              "desc": "描述",
+              "help": "获取系统关于信息接口中的描述。返回系统版本、技术栈和相关链接",
+              "name": "desc",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "图标标识",
+              "help": "获取系统关于信息接口中的图标标识。返回系统版本、技术栈和相关链接",
+              "name": "icon",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标题",
+              "help": "获取系统关于信息接口中的标题。返回系统版本、技术栈和相关链接",
+              "name": "title",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "访问地址",
+              "help": "获取系统关于信息接口中的访问地址。返回系统版本、技术栈和相关链接",
+              "name": "url",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统关于信息接口中的链接列表。返回系统版本、技术栈和相关链接",
+          "name": "links",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "系统信息",
+          "fields": [
+            {
+              "desc": "构建日期",
+              "help": "获取系统关于信息接口中的构建日期。返回系统版本、技术栈和相关链接",
+              "name": "build_date",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "构建编号",
+              "help": "获取系统关于信息接口中的构建编号。返回系统版本、技术栈和相关链接",
+              "name": "build_number",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "环境",
+              "help": "获取系统关于信息接口中的环境。返回系统版本、技术栈和相关链接",
+              "name": "environment",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Go 版本",
+              "help": "获取系统关于信息接口中的Go 版本。返回系统版本、技术栈和相关链接",
+              "name": "go_version",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "授权信息",
+              "help": "获取系统关于信息接口中的授权信息。返回系统版本、技术栈和相关链接",
+              "name": "license",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取系统关于信息接口中的名称。返回系统版本、技术栈和相关链接",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "平台",
+              "help": "获取系统关于信息接口中的平台。返回系统版本、技术栈和相关链接",
+              "name": "platform",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "获取系统关于信息接口中的版本号。返回系统版本、技术栈和相关链接",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统关于信息接口中的系统信息。返回系统版本、技术栈和相关链接",
+          "name": "system_info",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "团队成员",
+          "fields": [
+            {
+              "desc": "名称",
+              "help": "获取系统关于信息接口中的名称。返回系统版本、技术栈和相关链接",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "角色",
+              "help": "获取系统关于信息接口中的角色。返回系统版本、技术栈和相关链接",
+              "name": "role",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统关于信息接口中的团队成员。返回系统版本、技术栈和相关链接",
+          "name": "team_members",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "技术栈",
+          "fields": [
+            {
+              "desc": "分类",
+              "help": "获取系统关于信息接口中的分类。返回系统版本、技术栈和相关链接",
+              "name": "category",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取系统关于信息接口中的名称。返回系统版本、技术栈和相关链接",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "获取系统关于信息接口中的版本号。返回系统版本、技术栈和相关链接",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统关于信息接口中的技术栈。返回系统版本、技术栈和相关链接",
+          "name": "tech_stack",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+      "lifecycle": {
+        "since": "3.5.0"
+      },
+      "method": "GET",
+      "name": "获取后台账户列表",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取后台账户列表接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/accounts",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"admin\",\"username\":\"admin\",\"display_name\":\"系统管理员\",\"email\":\"admin@hexlm.local\",\"role\":\"super_admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":1,\"created_at\":\"2026-07-01T10:18:00Z\",\"last_login_at\":\"2026-07-05T01:48:00Z\",\"last_changed_at\":\"2026-07-04T23:16:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"2026-07-05 01:48\",\"last_failed_login\":\"无\",\"note\":\"\",\"avatar\":{\"seed\":\"admin\",\"color\":\"#2563eb\",\"initials\":\"A\"}}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "记录总数",
+          "help": "获取后台账户列表接口中的记录总数。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录列表",
+          "fields": [
+            {
+              "desc": "记录唯一标识",
+              "help": "获取后台账户列表接口中的记录唯一标识。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户名",
+              "help": "获取后台账户列表接口中的用户名。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "username",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "显示名称",
+              "help": "获取后台账户列表接口中的显示名称。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "display_name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "邮箱地址",
+              "help": "获取后台账户列表接口中的邮箱地址。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "email",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "角色",
+              "help": "获取后台账户列表接口中的角色。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "role",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取后台账户列表接口中的当前状态。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "邮箱状态",
+              "help": "获取后台账户列表接口中的邮箱状态。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "email_state",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "活跃会话数",
+              "help": "获取后台账户列表接口中的活跃会话数。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "active_sessions",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取后台账户列表接口中的创建时间。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近登录时间",
+              "help": "获取后台账户列表接口中的最近登录时间。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "last_login_at",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "desc": "最近变更时间",
+              "help": "获取后台账户列表接口中的最近变更时间。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "last_changed_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否启用双因素认证",
+              "help": "获取后台账户列表接口中的是否启用双因素认证。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "two_factor_enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "密码状态",
+              "help": "获取后台账户列表接口中的密码状态。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "password_state",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "失败登录数量",
+              "help": "获取后台账户列表接口中的失败登录数量。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "failed_login_count",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "锁定原因",
+              "help": "获取后台账户列表接口中的锁定原因。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "locked_reason",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近成功登录",
+              "help": "获取后台账户列表接口中的最近成功登录。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "last_success_login",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近失败登录",
+              "help": "获取后台账户列表接口中的最近失败登录。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "last_failed_login",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "备注",
+              "help": "获取后台账户列表接口中的备注。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "note",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "头像",
+              "fields": [
+                {
+                  "desc": "随机种子",
+                  "help": "获取后台账户列表接口中的随机种子。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+                  "name": "seed",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "颜色",
+                  "help": "获取后台账户列表接口中的颜色。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+                  "name": "color",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "首字母",
+                  "help": "获取后台账户列表接口中的首字母。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+                  "name": "initials",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "获取后台账户列表接口中的头像。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+              "name": "avatar",
+              "required": true,
+              "type": "object"
+            }
+          ],
+          "help": "获取后台账户列表接口中的记录列表。返回账户管理页面使用的后台账户列表、权限状态和头像元数据",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "根据账户 ID 返回账户管理抽屉使用的账户详情",
+      "method": "GET",
+      "name": "获取后台账户详情",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取后台账户详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取后台账户详情接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"admin\",\"username\":\"admin\",\"display_name\":\"系统管理员\",\"email\":\"admin@hexlm.local\",\"role\":\"super_admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":1,\"created_at\":\"2026-07-01T10:18:00Z\",\"last_login_at\":\"2026-07-05T01:48:00Z\",\"last_changed_at\":\"2026-07-04T23:16:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"2026-07-05 01:48\",\"last_failed_login\":\"无\",\"note\":\"\",\"force_password_change\":false,\"last_login_ip\":\"127.0.0.1\",\"last_failed_login_ip\":\"\",\"locked_at\":null,\"password_changed_at\":\"2026-07-01T10:18:00Z\",\"avatar\":{\"seed\":\"admin\",\"color\":\"#2563eb\",\"initials\":\"A\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "活跃会话数",
+          "help": "获取后台账户详情接口中的活跃会话数。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "active_sessions",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "头像",
+          "fields": [
+            {
+              "desc": "颜色",
+              "help": "获取后台账户详情接口中的颜色。根据账户 ID 返回账户管理抽屉使用的账户详情",
+              "name": "color",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "首字母",
+              "help": "获取后台账户详情接口中的首字母。根据账户 ID 返回账户管理抽屉使用的账户详情",
+              "name": "initials",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "随机种子",
+              "help": "获取后台账户详情接口中的随机种子。根据账户 ID 返回账户管理抽屉使用的账户详情",
+              "name": "seed",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取后台账户详情接口中的头像。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "avatar",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "创建时间",
+          "help": "获取后台账户详情接口中的创建时间。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "显示名称",
+          "help": "获取后台账户详情接口中的显示名称。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "display_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "获取后台账户详情接口中的邮箱地址。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱状态",
+          "help": "获取后台账户详情接口中的邮箱状态。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "email_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "失败登录数量",
+          "help": "获取后台账户详情接口中的失败登录数量。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "failed_login_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "是否强制修改密码",
+          "help": "获取后台账户详情接口中的是否强制修改密码。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "force_password_change",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "获取后台账户详情接口中的记录唯一标识。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近变更时间",
+          "help": "获取后台账户详情接口中的最近变更时间。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_changed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近失败登录",
+          "help": "获取后台账户详情接口中的最近失败登录。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_failed_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近失败登录IP",
+          "help": "获取后台账户详情接口中的最近失败登录IP。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_failed_login_ip",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近登录时间",
+          "help": "获取后台账户详情接口中的最近登录时间。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_login_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近登录IP",
+          "help": "获取后台账户详情接口中的最近登录IP。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_login_ip",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近成功登录",
+          "help": "获取后台账户详情接口中的最近成功登录。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "last_success_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "锁定时间",
+          "help": "获取后台账户详情接口中的锁定时间。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "locked_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "锁定原因",
+          "help": "获取后台账户详情接口中的锁定原因。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "locked_reason",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "获取后台账户详情接口中的备注。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "note",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密码修改时间",
+          "help": "获取后台账户详情接口中的密码修改时间。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "password_changed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密码状态",
+          "help": "获取后台账户详情接口中的密码状态。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "password_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "角色",
+          "help": "获取后台账户详情接口中的角色。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "role",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取后台账户详情接口中的当前状态。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用双因素认证",
+          "help": "获取后台账户详情接口中的是否启用双因素认证。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "two_factor_enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "用户名",
+          "help": "获取后台账户详情接口中的用户名。根据账户 ID 返回账户管理抽屉使用的账户详情",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可读取账户的 MCP Token 安全元数据；响应不会包含 Token 明文或哈希",
+      "method": "GET",
+      "name": "获取账户 MCP Token",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取账户 MCP Token接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取账户 MCP Token接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/mcp-tokens",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":null,\"last_used_at\":\"2026-08-20T01:30:00Z\",\"created_at\":\"2026-08-20T01:00:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "MCP Token 列表",
+          "fields": [
+            {
+              "desc": "Token 创建时间",
+              "help": "用于审计 Token 的创建时间。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 到期时间",
+              "help": "到达该时间后 Token 会立即失效。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "MCP Token 标识",
+              "help": "用于撤销指定的 MCP Token。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 最近使用时间",
+              "help": "Token 尚未使用时为 null。",
+              "name": "last_used_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 名称",
+              "help": "用于在账户安全页区分不同的自动化集成。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 所属账户标识",
+              "help": "表示该 Token 归属的后台账户。",
+              "name": "owner_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 权限级别",
+              "help": "read_only 只允许读取，operations 允许本提案开放的低风险操作。",
+              "name": "permission_level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "可安全展示的 Token 前缀",
+              "help": "仅供人工识别 Token，不能用于认证。",
+              "name": "prefix",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 撤销时间",
+              "help": "非空表示 Token 已永久撤销，无法恢复。",
+              "name": "revoked_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "仅含可安全展示的 Token 元数据，包含已撤销记录。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "Token 总数",
+          "help": "当前账户下返回的 MCP Token 数量。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可创建账户 MCP Token。Token 明文仅在本次成功响应中返回一次，之后只能读取安全元数据",
+      "method": "POST",
+      "name": "创建账户 MCP Token",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建账户 MCP Token接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "创建账户 MCP Token接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "Token 名称，最多 80 个字符",
+          "help": "创建账户 MCP Token接口中的请求字段：Token 名称，最多 80 个字符。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "权限级别，支持 read_only 或 operations",
+          "help": "创建账户 MCP Token接口中的请求字段：权限级别，支持 read_only 或 operations。",
+          "location": "body",
+          "name": "permission_level",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "到期时间，必须晚于当前时间，RFC 3339 格式",
+          "help": "创建账户 MCP Token接口中的请求字段：到期时间，必须晚于当前时间，RFC 3339 格式。",
+          "location": "body",
+          "name": "expires_at",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/mcp-tokens",
+      "request_payload_mode": "plain",
+      "response": "{\"token\":\"hlm_mcp_example_not_real\",\"metadata\":{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":null,\"last_used_at\":null,\"created_at\":\"2026-08-20T01:00:00Z\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "MCP Token 安全元数据",
+          "fields": [
+            {
+              "desc": "Token 创建时间",
+              "help": "用于审计 Token 的创建时间。",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 到期时间",
+              "help": "到达该时间后 Token 会立即失效。",
+              "name": "expires_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "MCP Token 标识",
+              "help": "用于撤销指定的 MCP Token。",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 最近使用时间",
+              "help": "Token 尚未使用时为 null。",
+              "name": "last_used_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 名称",
+              "help": "用于在账户安全页区分不同的自动化集成。",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 所属账户标识",
+              "help": "表示该 Token 归属的后台账户。",
+              "name": "owner_user_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 权限级别",
+              "help": "read_only 只允许读取，operations 允许本提案开放的低风险操作。",
+              "name": "permission_level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "可安全展示的 Token 前缀",
+              "help": "仅供人工识别 Token，不能用于认证。",
+              "name": "prefix",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "Token 撤销时间",
+              "help": "非空表示 Token 已永久撤销，无法恢复。",
+              "name": "revoked_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "用于后续展示和管理，不包含 Token 明文或哈希。",
+          "name": "metadata",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "constraint": {
+            "sensitive": true
+          },
+          "desc": "创建成功时一次性返回的 MCP Token 明文",
+          "help": "只在创建成功响应中出现一次；客户端必须立即安全保存，后续接口不会再次返回。",
+          "name": "token",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可不可逆撤销指定账户的 MCP Token；响应不会包含 Token 明文或哈希",
+      "method": "DELETE",
+      "name": "撤销账户 MCP Token",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "撤销账户 MCP Token接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "撤销账户 MCP Token接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "MCP Token ID",
+          "help": "撤销账户 MCP Token接口中的请求字段：MCP Token ID。",
+          "location": "path",
+          "name": "token_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/mcp-tokens/:token_id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"mcp_token_001\",\"owner_user_id\":\"admin\",\"name\":\"生产自动化\",\"prefix\":\"hlm_mcp_a1b2\",\"permission_level\":\"operations\",\"expires_at\":\"2026-11-18T00:00:00Z\",\"revoked_at\":\"2026-08-20T02:00:00Z\",\"last_used_at\":\"2026-08-20T01:30:00Z\",\"created_at\":\"2026-08-20T01:00:00Z\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "Token 创建时间",
+          "help": "用于审计 Token 的创建时间。",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 到期时间",
+          "help": "到达该时间后 Token 会立即失效。",
+          "name": "expires_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "MCP Token 标识",
+          "help": "用于撤销指定的 MCP Token。",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 最近使用时间",
+          "help": "Token 尚未使用时为 null。",
+          "name": "last_used_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 名称",
+          "help": "用于在账户安全页区分不同的自动化集成。",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 所属账户标识",
+          "help": "表示该 Token 归属的后台账户。",
+          "name": "owner_user_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 权限级别",
+          "help": "read_only 只允许读取，operations 允许本提案开放的低风险操作。",
+          "name": "permission_level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "可安全展示的 Token 前缀",
+          "help": "仅供人工识别 Token，不能用于认证。",
+          "name": "prefix",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "Token 撤销时间",
+          "help": "非空表示 Token 已永久撤销，无法恢复。",
+          "name": "revoked_at",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+      "lifecycle": {
+        "since": "3.5.0"
+      },
+      "method": "POST",
+      "name": "创建后台账户",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建后台账户接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "登录用户名",
+          "help": "创建后台账户接口中的请求字段：登录用户名。",
+          "location": "body",
+          "name": "username",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "constraint": {
+            "minimum": 8,
+            "maximum": 16,
+            "sensitive": true
+          },
+          "desc": "初始密码，需满足账户密码规则",
+          "help": "创建后台账户接口中的请求字段：初始密码，需满足账户密码规则。",
+          "location": "body",
+          "name": "password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "显示名，留空时按用户名生成",
+          "help": "创建后台账户接口中的请求字段：显示名，留空时按用户名生成。",
+          "location": "body",
+          "name": "display_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "账户邮箱",
+          "help": "创建后台账户接口中的请求字段：账户邮箱。",
+          "location": "body",
+          "name": "email",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "权限角色，支持 super_admin/admin/auditor/readonly_ops",
+          "help": "创建后台账户接口中的请求字段：权限角色，支持 super_admin/admin/auditor/readonly_ops。",
+          "location": "body",
+          "name": "role",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "账户状态，支持 enabled/disabled/locked/pending",
+          "help": "创建后台账户接口中的请求字段：账户状态，支持 enabled/disabled/locked/pending。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "创建后台账户接口中的请求字段：备注。",
+          "location": "body",
+          "name": "note",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/accounts",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"admin_002\",\"username\":\"operator\",\"display_name\":\"运维账户\",\"email\":\"ops@example.test\",\"role\":\"admin\",\"status\":\"enabled\",\"email_state\":\"verified\",\"active_sessions\":0,\"created_at\":\"2026-07-06T01:00:00Z\",\"last_login_at\":null,\"last_changed_at\":\"2026-07-06T01:00:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"无\",\"last_failed_login\":\"无\",\"note\":\"值班账户\",\"avatar\":{\"seed\":\"admin_002\",\"color\":\"#0891b2\",\"initials\":\"O\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "活跃会话数",
+          "help": "创建后台账户接口中的活跃会话数。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "active_sessions",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "头像",
+          "fields": [
+            {
+              "desc": "颜色",
+              "help": "创建后台账户接口中的颜色。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+              "name": "color",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "首字母",
+              "help": "创建后台账户接口中的首字母。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+              "name": "initials",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "随机种子",
+              "help": "创建后台账户接口中的随机种子。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+              "name": "seed",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "创建后台账户接口中的头像。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "avatar",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "创建时间",
+          "help": "创建后台账户接口中的创建时间。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "显示名称",
+          "help": "创建后台账户接口中的显示名称。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "display_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "创建后台账户接口中的邮箱地址。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱状态",
+          "help": "创建后台账户接口中的邮箱状态。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "email_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "失败登录数量",
+          "help": "创建后台账户接口中的失败登录数量。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "failed_login_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "创建后台账户接口中的记录唯一标识。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近变更时间",
+          "help": "创建后台账户接口中的最近变更时间。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "last_changed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近失败登录",
+          "help": "创建后台账户接口中的最近失败登录。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "last_failed_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近登录时间",
+          "help": "创建后台账户接口中的最近登录时间。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "last_login_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近成功登录",
+          "help": "创建后台账户接口中的最近成功登录。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "last_success_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "锁定原因",
+          "help": "创建后台账户接口中的锁定原因。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "locked_reason",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "创建后台账户接口中的备注。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "note",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密码状态",
+          "help": "创建后台账户接口中的密码状态。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "password_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "角色",
+          "help": "创建后台账户接口中的角色。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "role",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建后台账户接口中的当前状态。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用双因素认证",
+          "help": "创建后台账户接口中的是否启用双因素认证。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "two_factor_enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "用户名",
+          "help": "创建后台账户接口中的用户名。仅 super-admin 可创建账户管理中的后台账户，并写入账户操作日志",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+      "method": "PUT",
+      "name": "更新后台账户",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新后台账户接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新后台账户接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "显示名",
+          "help": "更新后台账户接口中的请求字段：显示名。",
+          "location": "body",
+          "name": "display_name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "账户邮箱",
+          "help": "更新后台账户接口中的请求字段：账户邮箱。",
+          "location": "body",
+          "name": "email",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "权限角色，支持 super_admin/admin/auditor/readonly_ops",
+          "help": "更新后台账户接口中的请求字段：权限角色，支持 super_admin/admin/auditor/readonly_ops。",
+          "location": "body",
+          "name": "role",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "账户状态，支持 enabled/disabled/locked/pending",
+          "help": "更新后台账户接口中的请求字段：账户状态，支持 enabled/disabled/locked/pending。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "更新后台账户接口中的请求字段：备注。",
+          "location": "body",
+          "name": "note",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"id\":\"admin_002\",\"username\":\"operator\",\"display_name\":\"运维账户\",\"email\":\"ops@example.test\",\"role\":\"admin\",\"status\":\"locked\",\"email_state\":\"verified\",\"active_sessions\":0,\"created_at\":\"2026-07-06T01:00:00Z\",\"last_login_at\":null,\"last_changed_at\":\"2026-07-06T01:10:00Z\",\"two_factor_enabled\":false,\"password_state\":\"正常\",\"failed_login_count\":0,\"locked_reason\":\"无\",\"last_success_login\":\"无\",\"last_failed_login\":\"无\",\"note\":\"临时锁定\",\"avatar\":{\"seed\":\"admin_002\",\"color\":\"#0891b2\",\"initials\":\"O\"}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "活跃会话数",
+          "help": "更新后台账户接口中的活跃会话数。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "active_sessions",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "头像",
+          "fields": [
+            {
+              "desc": "颜色",
+              "help": "更新后台账户接口中的颜色。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+              "name": "color",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "首字母",
+              "help": "更新后台账户接口中的首字母。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+              "name": "initials",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "随机种子",
+              "help": "更新后台账户接口中的随机种子。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+              "name": "seed",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "更新后台账户接口中的头像。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "avatar",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "创建时间",
+          "help": "更新后台账户接口中的创建时间。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "created_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "显示名称",
+          "help": "更新后台账户接口中的显示名称。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "display_name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱地址",
+          "help": "更新后台账户接口中的邮箱地址。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "email",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "邮箱状态",
+          "help": "更新后台账户接口中的邮箱状态。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "email_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "失败登录数量",
+          "help": "更新后台账户接口中的失败登录数量。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "failed_login_count",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "记录唯一标识",
+          "help": "更新后台账户接口中的记录唯一标识。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近变更时间",
+          "help": "更新后台账户接口中的最近变更时间。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "last_changed_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近失败登录",
+          "help": "更新后台账户接口中的最近失败登录。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "last_failed_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近登录时间",
+          "help": "更新后台账户接口中的最近登录时间。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "last_login_at",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "最近成功登录",
+          "help": "更新后台账户接口中的最近成功登录。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "last_success_login",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "锁定原因",
+          "help": "更新后台账户接口中的锁定原因。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "locked_reason",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "备注",
+          "help": "更新后台账户接口中的备注。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "note",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "密码状态",
+          "help": "更新后台账户接口中的密码状态。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "password_state",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "角色",
+          "help": "更新后台账户接口中的角色。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "role",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新后台账户接口中的当前状态。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用双因素认证",
+          "help": "更新后台账户接口中的是否启用双因素认证。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "two_factor_enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "用户名",
+          "help": "更新后台账户接口中的用户名。仅 super-admin 可更新账户基础信息、角色、状态和备注，并写入账户操作日志",
+          "name": "username",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin",
+      "method": "DELETE",
+      "name": "删除后台账户",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除后台账户接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除后台账户接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "删除后台账户接口中的操作是否成功。仅 super-admin 可软删除指定后台账户；不能删除当前账户或最后一个可登录 super-admin",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可为指定后台账户设置新密码，并清除失败登录计数",
+      "method": "POST",
+      "name": "重置后台账户密码",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重置后台账户密码接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "重置后台账户密码接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "constraint": {
+            "minimum": 8,
+            "maximum": 16,
+            "sensitive": true
+          },
+          "desc": "新密码，需满足账户密码规则",
+          "help": "重置后台账户密码接口中的请求字段：新密码，需满足账户密码规则。",
+          "location": "body",
+          "name": "new_password",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/reset-password",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "重置后台账户密码接口中的操作是否成功。仅 super-admin 可为指定后台账户设置新密码，并清除失败登录计数",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可开启或关闭指定后台账户下次登录后的强制改密标记",
+      "method": "POST",
+      "name": "设置强制改密",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "设置强制改密接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "设置强制改密接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "是否强制改密",
+          "help": "设置强制改密接口中的请求字段：是否强制改密。",
+          "location": "body",
+          "name": "force",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/force-password-change",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "设置强制改密接口中的操作是否成功。仅 super-admin 可开启或关闭指定后台账户下次登录后的强制改密标记",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因",
+      "method": "POST",
+      "name": "解锁后台账户",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "解锁后台账户接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "解锁后台账户接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/unlock",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "解锁后台账户接口中的操作是否成功。仅 super-admin 可将锁定账户恢复为 enabled，并清除失败登录计数和锁定原因",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误",
+      "method": "POST",
+      "name": "发送账户邮箱验证",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "发送账户邮箱验证接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "发送账户邮箱验证接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/send-verification-email",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "发送账户邮箱验证接口中的操作是否成功。仅 super-admin 可尝试向账户邮箱发送验证邮件；当前未接入时返回明确错误",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回指定后台账户最近的敏感操作日志",
+      "method": "GET",
+      "name": "获取后台账户审计",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取后台账户审计接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取后台账户审计接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "返回条数，范围 1-50，默认 10",
+          "help": "获取后台账户审计接口中的请求字段：返回条数，范围 1-50，默认 10。",
+          "location": "query",
+          "name": "limit",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/audit",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"log_id\":\"log_001\",\"created_at\":\"2026-07-06T01:12:00Z\",\"app_id\":\"\",\"user_id\":\"admin\",\"module\":\"account\",\"action\":\"update\",\"target_id\":\"admin_002\",\"detail\":\"更新账户: operator\",\"ip\":\"127.0.0.1\",\"user_agent\":\"Mozilla/5.0\",\"success\":true,\"error\":\"\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "记录列表",
+          "fields": [
+            {
+              "desc": "操作动作",
+              "help": "获取后台账户审计接口中的操作动作。返回指定后台账户最近的敏感操作日志",
+              "name": "action",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "所属应用标识",
+              "help": "获取后台账户审计接口中的所属应用标识。返回指定后台账户最近的敏感操作日志",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取后台账户审计接口中的创建时间。返回指定后台账户最近的敏感操作日志",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "详情",
+              "help": "获取后台账户审计接口中的详情。返回指定后台账户最近的敏感操作日志",
+              "name": "detail",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误信息",
+              "help": "获取后台账户审计接口中的错误信息。返回指定后台账户最近的敏感操作日志",
+              "name": "error",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取后台账户审计接口中的IP 地址。返回指定后台账户最近的敏感操作日志",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "日志标识",
+              "help": "获取后台账户审计接口中的日志标识。返回指定后台账户最近的敏感操作日志",
+              "name": "log_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "模块",
+              "help": "获取后台账户审计接口中的模块。返回指定后台账户最近的敏感操作日志",
+              "name": "module",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "操作是否成功",
+              "help": "获取后台账户审计接口中的操作是否成功。返回指定后台账户最近的敏感操作日志",
+              "name": "success",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "目标标识",
+              "help": "获取后台账户审计接口中的目标标识。返回指定后台账户最近的敏感操作日志",
+              "name": "target_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户代理商",
+              "help": "获取后台账户审计接口中的用户代理商。返回指定后台账户最近的敏感操作日志",
+              "name": "user_agent",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "关联用户标识",
+              "help": "获取后台账户审计接口中的关联用户标识。返回指定后台账户最近的敏感操作日志",
+              "name": "user_id",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取后台账户审计接口中的记录列表。返回指定后台账户最近的敏感操作日志",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取后台账户审计接口中的记录总数。返回指定后台账户最近的敏感操作日志",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回指定后台账户关联的会话记录",
+      "method": "GET",
+      "name": "获取后台账户会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取后台账户会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取后台账户会话接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/sessions",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"id\":\"session_001\",\"app_id\":\"admin\",\"device_id\":\"DEVICE001\",\"device_info\":\"Windows 11\",\"ip\":\"127.0.0.1\",\"user_agent\":\"Mozilla/5.0\",\"status\":\"online\",\"created_at\":\"2026-07-06T01:00:00Z\",\"updated_at\":\"2026-07-06T01:10:00Z\",\"last_heartbeat_at\":\"2026-07-06T01:10:00Z\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "记录列表",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "获取后台账户会话接口中的所属应用标识。返回指定后台账户关联的会话记录",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取后台账户会话接口中的创建时间。返回指定后台账户关联的会话记录",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备标识",
+              "help": "获取后台账户会话接口中的设备标识。返回指定后台账户关联的会话记录",
+              "name": "device_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "设备信息",
+              "help": "获取后台账户会话接口中的设备信息。返回指定后台账户关联的会话记录",
+              "name": "device_info",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取后台账户会话接口中的记录唯一标识。返回指定后台账户关联的会话记录",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "IP 地址",
+              "help": "获取后台账户会话接口中的IP 地址。返回指定后台账户关联的会话记录",
+              "name": "ip",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最近心跳时间",
+              "help": "获取后台账户会话接口中的最近心跳时间。返回指定后台账户关联的会话记录",
+              "name": "last_heartbeat_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取后台账户会话接口中的当前状态。返回指定后台账户关联的会话记录",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取后台账户会话接口中的更新时间。返回指定后台账户关联的会话记录",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "用户代理商",
+              "help": "获取后台账户会话接口中的用户代理商。返回指定后台账户关联的会话记录",
+              "name": "user_agent",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取后台账户会话接口中的记录列表。返回指定后台账户关联的会话记录",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取后台账户会话接口中的记录总数。返回指定后台账户关联的会话记录",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可将指定后台账户的在线会话全部置为离线",
+      "method": "POST",
+      "name": "撤销后台账户会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "撤销后台账户会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "撤销后台账户会话接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/sessions/revoke",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true,\"revoked\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已撤销数量",
+          "help": "撤销后台账户会话接口中的已撤销数量。仅 super-admin 可将指定后台账户的在线会话全部置为离线",
+          "name": "revoked",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "操作是否成功",
+          "help": "撤销后台账户会话接口中的操作是否成功。仅 super-admin 可将指定后台账户的在线会话全部置为离线",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "仅 super-admin 可将指定后台账户的一条在线会话置为离线",
+      "method": "POST",
+      "name": "撤销后台账户单个会话",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "撤销后台账户单个会话接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "撤销后台账户单个会话接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "会话 ID",
+          "help": "撤销后台账户单个会话接口中的请求字段：会话 ID。",
+          "location": "path",
+          "name": "session_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/accounts/:id/sessions/:session_id/revoke",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "操作是否成功",
+          "help": "撤销后台账户单个会话接口中的操作是否成功。仅 super-admin 可将指定后台账户的一条在线会话置为离线",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回 JWT、验证码和验证场景配置状态",
+      "method": "GET",
+      "name": "获取安全中心状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取安全中心状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/security",
+      "request_payload_mode": "plain",
+      "response": "{\"jwt\":{\"version\":3,\"secret_preview\":\"abc***xyz\",\"access_token_expire\":7200,\"refresh_token_expire\":604800},\"captcha\":{\"enabled\":true,\"complexity\":\"medium\",\"lock_enabled\":true,\"userip_window_seconds\":300,\"userip_max_fails\":5,\"userip_lock_seconds\":600,\"ip_window_seconds\":300,\"ip_max_fails\":20,\"ip_lock_seconds\":600,\"registration_ip_daily_limit\":0},\"challenges\":{\"email_enabled\":true,\"sms_enabled\":false,\"scenes\":[\"login\",\"reset_pwd\"]}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "验证码与锁定策略",
+          "fields": [
+            {
+              "desc": "复杂度",
+              "help": "获取安全中心状态接口中的复杂度。返回 JWT、验证码和验证场景配置状态",
+              "name": "complexity",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否启用",
+              "help": "获取安全中心状态接口中的是否启用。返回 JWT、验证码和验证场景配置状态",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "IP 锁定时长（秒）",
+              "help": "获取安全中心状态接口中的IP 锁定时长（秒）。返回 JWT、验证码和验证场景配置状态",
+              "name": "ip_lock_seconds",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "IP 最大失败次数",
+              "help": "获取安全中心状态接口中的IP 最大失败次数。返回 JWT、验证码和验证场景配置状态",
+              "name": "ip_max_fails",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "IP 统计窗口（秒）",
+              "help": "获取安全中心状态接口中的IP 统计窗口（秒）。返回 JWT、验证码和验证场景配置状态",
+              "name": "ip_window_seconds",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "是否启用锁定",
+              "help": "为 true 时连续失败会按各窗口规则锁定请求。",
+              "name": "lock_enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "每 IP 每日成功注册上限",
+              "help": "单个 IP 当日成功注册的最大次数；0 表示不限制。",
+              "name": "registration_ip_daily_limit",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "用户 IP 锁定时长（秒）",
+              "help": "获取安全中心状态接口中的用户 IP 锁定时长（秒）。返回 JWT、验证码和验证场景配置状态",
+              "name": "userip_lock_seconds",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "用户 IP 最大失败次数",
+              "help": "获取安全中心状态接口中的用户 IP 最大失败次数。返回 JWT、验证码和验证场景配置状态",
+              "name": "userip_max_fails",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "用户 IP 统计窗口（秒）",
+              "help": "获取安全中心状态接口中的用户 IP 统计窗口（秒）。返回 JWT、验证码和验证场景配置状态",
+              "name": "userip_window_seconds",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "控制图形验证码、失败锁定与注册上限策略，修改后影响登录和注册安全。",
+          "name": "captcha",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "验证场景能力配置",
+          "fields": [
+            {
+              "desc": "邮箱启用",
+              "help": "获取安全中心状态接口中的邮箱启用。返回 JWT、验证码和验证场景配置状态",
+              "name": "email_enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "场景",
+              "help": "只有列出的场景可发起对应挑战验证。",
+              "name": "scenes",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "是否启用短信",
+              "help": "获取安全中心状态接口中的是否启用短信。返回 JWT、验证码和验证场景配置状态",
+              "name": "sms_enabled",
+              "required": true,
+              "type": "boolean"
+            }
+          ],
+          "help": "控制邮件、短信验证方式和启用的业务场景。",
+          "name": "challenges",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "JWT 配置状态",
+          "fields": [
+            {
+              "constraint": {
+                "unit": "秒"
+              },
+              "desc": "访问令牌有效期",
+              "help": "单位为秒，访问令牌超过该时长后失效。",
+              "name": "access_token_expire",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "constraint": {
+                "unit": "秒"
+              },
+              "desc": "刷新令牌有效期",
+              "help": "单位为秒，刷新令牌超过该时长后失效。",
+              "name": "refresh_token_expire",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "JWT 密钥脱敏预览",
+              "help": "只用于确认当前密钥已配置，不能用于签名或恢复真实密钥。",
+              "name": "secret_preview",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "获取安全中心状态接口中的版本号。返回 JWT、验证码和验证场景配置状态",
+              "name": "version",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "仅返回状态和脱敏信息；真实 JWT 密钥不会通过接口下发。",
+          "name": "jwt",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新验证场景、图形验证码和锁定策略",
+      "method": "PUT",
+      "name": "更新安全中心配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新安全中心配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "启用的验证场景列表",
+          "help": "更新安全中心配置接口中的请求字段：启用的验证场景列表。",
+          "location": "body",
+          "name": "scenes",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "是否启用图形验证码",
+          "help": "更新安全中心配置接口中的请求字段：是否启用图形验证码。",
+          "location": "body",
+          "name": "captcha_enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "验证码复杂度，支持 low/medium/high",
+          "help": "更新安全中心配置接口中的请求字段：验证码复杂度，支持 low/medium/high。",
+          "location": "body",
+          "name": "captcha_complexity",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用登录失败锁定",
+          "help": "更新安全中心配置接口中的请求字段：是否启用登录失败锁定。",
+          "location": "body",
+          "name": "captcha_lock_enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "用户名+IP 失败窗口秒数",
+          "help": "更新安全中心配置接口中的请求字段：用户名+IP 失败窗口秒数。",
+          "location": "body",
+          "name": "captcha_lock_userip_window_seconds",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "用户名+IP 最大失败次数",
+          "help": "更新安全中心配置接口中的请求字段：用户名+IP 最大失败次数。",
+          "location": "body",
+          "name": "captcha_lock_userip_max_fails",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "用户名+IP 锁定秒数",
+          "help": "更新安全中心配置接口中的请求字段：用户名+IP 锁定秒数。",
+          "location": "body",
+          "name": "captcha_lock_userip_lock_seconds",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "IP 失败窗口秒数",
+          "help": "更新安全中心配置接口中的请求字段：IP 失败窗口秒数。",
+          "location": "body",
+          "name": "captcha_lock_ip_window_seconds",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "IP 最大失败次数",
+          "help": "更新安全中心配置接口中的请求字段：IP 最大失败次数。",
+          "location": "body",
+          "name": "captcha_lock_ip_max_fails",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "IP 锁定秒数",
+          "help": "更新安全中心配置接口中的请求字段：IP 锁定秒数。",
+          "location": "body",
+          "name": "captcha_lock_ip_lock_seconds",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "单个 IP 每日成功注册上限，0 表示不限制",
+          "help": "更新安全中心配置接口中的请求字段：单个 IP 每日成功注册上限，0 表示不限制。",
+          "location": "body",
+          "name": "registration_ip_daily_limit",
+          "required": false,
+          "requirement": "optional",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "path": "/api/v1/system/security",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"安全中心配置已保存\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新安全中心配置接口中的处理结果说明。更新验证场景、图形验证码和锁定策略",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "执行 rotate 或 invalidate 操作更新 JWT 状态",
+      "method": "POST",
+      "name": "执行 JWT 操作",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "执行 JWT 操作接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "动作，仅支持 rotate 或 invalidate",
+          "help": "执行 JWT 操作接口中的请求字段：动作，仅支持 rotate 或 invalidate。",
+          "location": "body",
+          "name": "action",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/security/jwt",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"操作成功\",\"version\":4}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "执行 JWT 操作接口中的处理结果说明。执行 rotate 或 invalidate 操作更新 JWT 状态",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "版本号",
+          "help": "执行 JWT 操作接口中的版本号。执行 rotate 或 invalidate 操作更新 JWT 状态",
+          "name": "version",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "先 dry-run 检查 apps 表密文字段可解密性，再确认执行重新封装应用密钥密文",
+      "method": "POST",
+      "name": "应用密钥重加密",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "应用密钥重加密接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "是否仅检查不写回",
+          "help": "应用密钥重加密接口中的请求字段：是否仅检查不写回。",
+          "location": "body",
+          "name": "dry_run",
+          "required": true,
+          "requirement": "required",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "执行写回时必须为 true",
+          "help": "应用密钥重加密接口中的请求字段：执行写回时必须为 true。",
+          "location": "body",
+          "name": "confirm",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        }
+      ],
+      "path": "/api/v1/system/security/app-keys/reencrypt",
+      "request_payload_mode": "plain",
+      "response": "{\"dry_run\":true,\"total_apps\":2,\"checked_apps\":2,\"reencrypted_apps\":0,\"skipped_apps\":0,\"total_fields\":12,\"checked_fields\":12,\"reencrypted_fields\":0,\"failed_fields\":0,\"failures\":[]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "已检查应用数",
+          "help": "已完成检查的应用数量。",
+          "name": "checked_apps",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已检查字段数",
+          "help": "已完成可解密性检查的字段数量。",
+          "name": "checked_fields",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "是否为预检查",
+          "help": "为 true 时不会写回任何密文，仅报告可解密性检查结果。",
+          "name": "dry_run",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "失败字段数",
+          "help": "检查或重加密失败的字段数量。",
+          "name": "failed_fields",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "失败项",
+          "help": "失败字段和原因列表，执行前应先清空或解决其中的问题。",
+          "name": "failures",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "已重加密应用数",
+          "help": "真正写回新密文的应用数量；dry-run 时固定为 0。",
+          "name": "reencrypted_apps",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "已重加密字段数",
+          "help": "真正重加密写回的字段数量。",
+          "name": "reencrypted_fields",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "跳过应用数",
+          "help": "无需处理或不满足执行条件而跳过的应用数量。",
+          "name": "skipped_apps",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "应用总数",
+          "help": "本次范围内待检查的应用总数。",
+          "name": "total_apps",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "待处理字段总数",
+          "help": "本次涉及的敏感字段总数。",
+          "name": "total_fields",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+      "method": "GET",
+      "name": "获取网络钩子渠道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取网络钩子渠道接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取网络钩子渠道接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic",
+          "help": "获取网络钩子渠道接口中的请求字段：渠道类型，如 telegram/dingtalk/wecom/feishu/discord/bark/slack/teams/matrix/generic。",
+          "location": "query",
+          "name": "provider",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "渠道状态，如 active/inactive",
+          "help": "获取网络钩子渠道接口中的请求字段：渠道状态，如 active/inactive。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "是否启用",
+          "help": "获取网络钩子渠道接口中的请求字段：是否启用。",
+          "location": "query",
+          "name": "enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/webhooks",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"event_types\":\"[\\\"system.alert\\\"]\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\",\"sort_order\":0}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "网络钩子渠道列表",
+          "fields": [
+            {
+              "desc": "渠道标识",
+              "help": "获取网络钩子渠道接口中的渠道标识。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "name": "channel_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "渠道配置",
+              "help": "敏感字段会以脱敏占位返回；更新时传回占位可保留原始密钥。",
+              "name": "config",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否启用",
+              "help": "获取网络钩子渠道接口中的是否启用。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "name": "enabled",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "订阅事件类型",
+              "help": "JSON 字符串的订阅事件列表，空或特定配置表示默认事件范围。",
+              "name": "event_types",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "最低通知级别",
+              "help": "低于该级别的事件不会投递至该渠道。",
+              "name": "min_level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "名称",
+              "help": "获取网络钩子渠道接口中的名称。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "name": "name",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "通知提供商",
+              "help": "决定 config 的字段结构和实际投递协议。",
+              "name": "provider",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "展示排序",
+              "help": "用于后台渠道展示顺序和投递排序。",
+              "name": "sort_order",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取网络钩子渠道接口中的当前状态。分页获取系统级网络钩子渠道列表，敏感配置会脱敏返回",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "敏感配置已脱敏，读取后不应当作完整凭据回写。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的网络钩子渠道总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+      "method": "POST",
+      "name": "创建网络钩子渠道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "渠道名称",
+          "help": "创建网络钩子渠道接口中的请求字段：渠道名称。",
+          "location": "body",
+          "name": "name",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "渠道类型",
+          "help": "创建网络钩子渠道接口中的请求字段：渠道类型。",
+          "location": "body",
+          "name": "provider",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用，默认 true",
+          "help": "创建网络钩子渠道接口中的请求字段：是否启用，默认 true。",
+          "location": "body",
+          "name": "enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "渠道状态，默认 active",
+          "help": "创建网络钩子渠道接口中的请求字段：渠道状态，默认 active。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "最低通知级别，支持 info/warning/critical",
+          "help": "创建网络钩子渠道接口中的请求字段：最低通知级别，支持 info/warning/critical。",
+          "location": "body",
+          "name": "min_level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "订阅事件类型列表",
+          "help": "创建网络钩子渠道接口中的请求字段：订阅事件类型列表。",
+          "location": "body",
+          "name": "event_types",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "渠道配置，敏感字段保存后脱敏返回",
+          "help": "创建网络钩子渠道接口中的请求字段：渠道配置，敏感字段保存后脱敏返回。",
+          "location": "body",
+          "name": "config",
+          "required": false,
+          "requirement": "optional",
+          "schema": "object",
+          "type": "object"
+        },
+        {
+          "desc": "备注说明",
+          "help": "创建网络钩子渠道接口中的请求字段：备注说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/webhooks",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\",\"config\":\"{\\\"webhook_url\\\":\\\"https://****\\\"}\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "渠道标识",
+          "help": "创建网络钩子渠道接口中的渠道标识。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "配置",
+          "help": "创建网络钩子渠道接口中的配置。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "config",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "创建网络钩子渠道接口中的是否启用。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "最小等级",
+          "help": "创建网络钩子渠道接口中的最小等级。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "min_level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "创建网络钩子渠道接口中的名称。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "提供商",
+          "help": "创建网络钩子渠道接口中的提供商。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "创建网络钩子渠道接口中的当前状态。创建系统级网络钩子渠道，支持通用 Webhook、Telegram、Bark、Discord、钉钉、企业微信、飞书、Slack、Microsoft Teams 和 Matrix",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+      "method": "GET",
+      "name": "获取网络钩子渠道详情",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取网络钩子渠道详情接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "获取网络钩子渠道详情接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":true,\"status\":\"active\",\"min_level\":\"warning\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "渠道标识",
+          "help": "获取网络钩子渠道详情接口中的渠道标识。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "获取网络钩子渠道详情接口中的是否启用。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "最小等级",
+          "help": "获取网络钩子渠道详情接口中的最小等级。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "min_level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "获取网络钩子渠道详情接口中的名称。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "提供商",
+          "help": "获取网络钩子渠道详情接口中的提供商。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "获取网络钩子渠道详情接口中的当前状态。获取单个系统级网络钩子渠道详情，敏感配置会脱敏返回",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+      "method": "PUT",
+      "name": "更新网络钩子渠道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "更新网络钩子渠道接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "渠道名称",
+          "help": "更新网络钩子渠道接口中的请求字段：渠道名称。",
+          "location": "body",
+          "name": "name",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "渠道类型",
+          "help": "更新网络钩子渠道接口中的请求字段：渠道类型。",
+          "location": "body",
+          "name": "provider",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "更新网络钩子渠道接口中的请求字段：是否启用。",
+          "location": "body",
+          "name": "enabled",
+          "required": false,
+          "requirement": "optional",
+          "schema": "boolean",
+          "type": "boolean"
+        },
+        {
+          "desc": "渠道状态",
+          "help": "更新网络钩子渠道接口中的请求字段：渠道状态。",
+          "location": "body",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "最低通知级别",
+          "help": "更新网络钩子渠道接口中的请求字段：最低通知级别。",
+          "location": "body",
+          "name": "min_level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "订阅事件类型列表",
+          "help": "更新网络钩子渠道接口中的请求字段：订阅事件类型列表。",
+          "location": "body",
+          "name": "event_types",
+          "required": false,
+          "requirement": "optional",
+          "schema": "array",
+          "type": "array"
+        },
+        {
+          "desc": "渠道配置",
+          "help": "更新网络钩子渠道接口中的请求字段：渠道配置。",
+          "location": "body",
+          "name": "config",
+          "required": false,
+          "requirement": "optional",
+          "schema": "object",
+          "type": "object"
+        },
+        {
+          "desc": "备注说明",
+          "help": "更新网络钩子渠道接口中的请求字段：备注说明。",
+          "location": "body",
+          "name": "description",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"channel_id\":\"wh_001\",\"name\":\"运维告警\",\"provider\":\"dingtalk\",\"enabled\":false,\"status\":\"active\",\"min_level\":\"warning\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "渠道标识",
+          "help": "更新网络钩子渠道接口中的渠道标识。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "是否启用",
+          "help": "更新网络钩子渠道接口中的是否启用。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "最小等级",
+          "help": "更新网络钩子渠道接口中的最小等级。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "min_level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "名称",
+          "help": "更新网络钩子渠道接口中的名称。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "name",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "提供商",
+          "help": "更新网络钩子渠道接口中的提供商。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "provider",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "当前状态",
+          "help": "更新网络钩子渠道接口中的当前状态。更新系统级网络钩子渠道；传回脱敏占位的敏感配置会保留原值",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批量保存系统级网络钩子渠道在左侧列表中的显示顺序",
+      "method": "POST",
+      "name": "更新网络钩子渠道排序",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新网络钩子渠道排序接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "排序数组，元素含 id 和 sort_order",
+          "help": "更新网络钩子渠道排序接口中的请求字段：排序数组，元素含 id 和 sort_order。",
+          "location": "body",
+          "name": "orders",
+          "required": true,
+          "requirement": "required",
+          "schema": "array",
+          "type": "array"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/sort",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"排序更新成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新网络钩子渠道排序接口中的处理结果说明。批量保存系统级网络钩子渠道在左侧列表中的显示顺序",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "向指定网络钩子渠道发送一条测试消息并记录投递结果",
+      "method": "POST",
+      "name": "测试网络钩子渠道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "测试网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "测试网络钩子渠道接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:id/test",
+      "request_payload_mode": "plain",
+      "response": "{\"success\":true,\"status_code\":200,\"request\":\"POST https://example.test/webhook\",\"response_body\":\"{\\\"ok\\\":true}\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "测试请求摘要",
+          "help": "已脱敏的测试请求摘要，仅用于诊断投递目标和方法。",
+          "name": "request",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测试响应正文",
+          "help": "目标服务返回内容，可能包含敏感业务数据，不应直接向普通用户展示。",
+          "name": "response_body",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "测试响应状态码",
+          "help": "目标服务返回的 HTTP 状态码，网络错误时可能为空或为 0。",
+          "name": "status_code",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "操作是否成功",
+          "help": "为 true 表示本次测试投递成功；失败时结合 status_code 和 response_body 排查。",
+          "name": "success",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定系统级网络钩子渠道",
+      "method": "DELETE",
+      "name": "删除网络钩子渠道",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除网络钩子渠道接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除网络钩子渠道接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhooks/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除网络钩子渠道接口中的处理结果说明。删除指定系统级网络钩子渠道",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "分页获取系统级网络钩子投递日志",
+      "method": "GET",
+      "name": "获取网络钩子投递日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取网络钩子投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取网络钩子投递日志接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取网络钩子投递日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "渠道 ID",
+          "help": "获取网络钩子投递日志接口中的请求字段：渠道 ID。",
+          "location": "query",
+          "name": "channel_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "投递状态，如 pending/processing/success/failed/retrying",
+          "help": "获取网络钩子投递日志接口中的请求字段：投递状态，如 pending/processing/success/failed/retrying。",
+          "location": "query",
+          "name": "status",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "通知级别",
+          "help": "获取网络钩子投递日志接口中的请求字段：通知级别。",
+          "location": "query",
+          "name": "level",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "事件类型",
+          "help": "获取网络钩子投递日志接口中的请求字段：事件类型。",
+          "location": "query",
+          "name": "event_type",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries",
+      "request_payload_mode": "plain",
+      "response": "{\"total\":1,\"items\":[{\"delivery_id\":\"del_001\",\"created_at\":\"2026-07-06T10:00:00Z\",\"updated_at\":\"2026-07-06T10:01:00Z\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"failed\",\"attempts\":3,\"next_retry_at\":null,\"sent_at\":null,\"request_summary\":\"POST https://example.test/webhook\",\"response_status\":504,\"response_body_excerpt\":\"timeout\",\"error_message\":\"timeout\"}]}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "网络钩子投递日志",
+          "fields": [
+            {
+              "desc": "已尝试次数",
+              "help": "已进行的投递尝试次数；超过重试策略后状态会变为最终失败。",
+              "name": "attempts",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "渠道标识",
+              "help": "获取网络钩子投递日志接口中的渠道标识。分页获取系统级网络钩子投递日志",
+              "name": "channel_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "创建时间",
+              "help": "获取网络钩子投递日志接口中的创建时间。分页获取系统级网络钩子投递日志",
+              "name": "created_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "投递记录标识",
+              "help": "获取网络钩子投递日志接口中的投递记录标识。分页获取系统级网络钩子投递日志",
+              "name": "delivery_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "错误信息",
+              "help": "网络、超时或服务端失败的可读原因。",
+              "name": "error_message",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "事件类型",
+              "help": "获取网络钩子投递日志接口中的事件类型。分页获取系统级网络钩子投递日志",
+              "name": "event_type",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "等级",
+              "help": "获取网络钩子投递日志接口中的等级。分页获取系统级网络钩子投递日志",
+              "name": "level",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "下次重试时间",
+              "help": "retrying 状态的下一次计划重试时间；无后续重试时为空。",
+              "name": "next_retry_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "请求摘要",
+              "help": "脱敏后的请求摘要，便于判断目标和方法。",
+              "name": "request_summary",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "响应正文摘要",
+              "help": "响应内容截断摘要，仅用于诊断。",
+              "name": "response_body_excerpt",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "响应状态码",
+              "help": "目标服务的 HTTP 状态码。",
+              "name": "response_status",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "发送时间",
+              "help": "获取网络钩子投递日志接口中的发送时间。分页获取系统级网络钩子投递日志",
+              "name": "sent_at",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "当前状态",
+              "help": "获取网络钩子投递日志接口中的当前状态。分页获取系统级网络钩子投递日志",
+              "name": "status",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "更新时间",
+              "help": "获取网络钩子投递日志接口中的更新时间。分页获取系统级网络钩子投递日志",
+              "name": "updated_at",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "每条记录表示一次事件到指定渠道的投递生命周期。",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "desc": "记录总数",
+          "help": "符合筛选条件的投递日志总数。",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+      "method": "POST",
+      "name": "重放失败的网络钩子投递",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "重放失败的网络钩子投递接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "重放失败的网络钩子投递接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries/:id/replay",
+      "request_payload_mode": "plain",
+      "response": "{\"delivery_id\":\"del_replay_001\",\"channel_id\":\"wh_001\",\"event_type\":\"system.alert\",\"level\":\"critical\",\"status\":\"pending\",\"attempts\":0}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "新投递记录已尝试次数",
+          "help": "新建记录从 0 次尝试开始。",
+          "name": "attempts",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "渠道标识",
+          "help": "重放失败的网络钩子投递接口中的渠道标识。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "name": "channel_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "新建的重放投递记录标识",
+          "help": "重放会保留原失败记录，并创建一条新的待投递记录。",
+          "name": "delivery_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "事件类型",
+          "help": "重放失败的网络钩子投递接口中的事件类型。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "name": "event_type",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "等级",
+          "help": "重放失败的网络钩子投递接口中的等级。保留原失败记录，并创建一条新的待投递记录；仅 failed 状态可重放",
+          "name": "level",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "新投递记录状态",
+          "help": "新建记录初始为 pending。",
+          "name": "status",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按渠道清空系统级网络钩子投递日志",
+      "method": "DELETE",
+      "name": "删除网络钩子投递日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除网络钩子投递日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "渠道 ID",
+          "help": "删除网络钩子投递日志接口中的请求字段：渠道 ID。",
+          "location": "query",
+          "name": "channel_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/webhook-deliveries",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\",\"deleted\":1}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "删除",
+          "help": "删除网络钩子投递日志接口中的删除。按渠道清空系统级网络钩子投递日志",
+          "name": "deleted",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "删除网络钩子投递日志接口中的处理结果说明。按渠道清空系统级网络钩子投递日志",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "分页获取系统更新日志列表及全量统计",
+      "method": "GET",
+      "name": "获取系统更新日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统更新日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "页码，默认 1",
+          "help": "获取系统更新日志接口中的请求字段：页码，默认 1。",
+          "location": "query",
+          "name": "page",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量，默认 20，最大 100",
+          "help": "获取系统更新日志接口中的请求字段：每页数量，默认 20，最大 100。",
+          "location": "query",
+          "name": "page_size",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/changelog",
+      "request_payload_mode": "plain",
+      "response": "{\"items\":[{\"id\":\"chg_001\",\"version\":\"3.2.0\",\"date\":\"2026-04-21\",\"tag\":\"stable\",\"changes\":[{\"type\":\"added\",\"content\":\"补充接口文档\"}]}],\"total\":12,\"page\":1,\"page_size\":10,\"stats\":{\"total\":12,\"feature\":20,\"fix\":31,\"improve\":15}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "记录列表",
+          "fields": [
+            {
+              "desc": "变更",
+              "fields": [
+                {
+                  "desc": "内容",
+                  "help": "获取系统更新日志接口中的内容。分页获取系统更新日志列表及全量统计",
+                  "name": "content",
+                  "required": true,
+                  "type": "string"
+                },
+                {
+                  "desc": "类型",
+                  "help": "获取系统更新日志接口中的类型。分页获取系统更新日志列表及全量统计",
+                  "name": "type",
+                  "required": true,
+                  "type": "string"
+                }
+              ],
+              "help": "获取系统更新日志接口中的变更。分页获取系统更新日志列表及全量统计",
+              "name": "changes",
+              "required": true,
+              "type": "array"
+            },
+            {
+              "desc": "日期",
+              "help": "获取系统更新日志接口中的日期。分页获取系统更新日志列表及全量统计",
+              "name": "date",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "记录唯一标识",
+              "help": "获取系统更新日志接口中的记录唯一标识。分页获取系统更新日志列表及全量统计",
+              "name": "id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "标签",
+              "help": "获取系统更新日志接口中的标签。分页获取系统更新日志列表及全量统计",
+              "name": "tag",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "版本号",
+              "help": "获取系统更新日志接口中的版本号。分页获取系统更新日志列表及全量统计",
+              "name": "version",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统更新日志接口中的记录列表。分页获取系统更新日志列表及全量统计",
+          "name": "items",
+          "required": true,
+          "type": "array"
+        },
+        {
+          "constraint": {
+            "minimum": 1
+          },
+          "desc": "当前页码",
+          "help": "获取系统更新日志接口中的当前页码。分页获取系统更新日志列表及全量统计",
+          "name": "page",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "constraint": {
+            "minimum": 1,
+            "maximum": 100
+          },
+          "desc": "每页数量",
+          "help": "获取系统更新日志接口中的每页数量。分页获取系统更新日志列表及全量统计",
+          "name": "page_size",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "全部更新日志统计",
+          "fields": [
+            {
+              "desc": "新功能变更总数",
+              "help": "统计所有版本中 type 为 feature 的变更项。",
+              "name": "feature",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "问题修复变更总数",
+              "help": "统计所有版本中 type 为 fix 的变更项。",
+              "name": "fix",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "性能优化变更总数",
+              "help": "统计所有版本中 type 为 improve 的变更项。",
+              "name": "improve",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "更新日志版本总数",
+              "help": "等于所有历史更新日志的版本数量。",
+              "name": "total",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "基于全部更新日志计算，不受当前分页范围影响。",
+          "name": "stats",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "记录总数",
+          "help": "获取系统更新日志接口中的记录总数。分页获取系统更新日志列表及全量统计",
+          "name": "total",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "在启用 changelog.manage 时创建一条更新日志",
+      "method": "POST",
+      "name": "创建系统更新日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "创建系统更新日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "版本号",
+          "help": "创建系统更新日志接口中的请求字段：版本号。",
+          "location": "body",
+          "name": "version",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "发布日期",
+          "help": "创建系统更新日志接口中的请求字段：发布日期。",
+          "location": "body",
+          "name": "date",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "标签，如 stable/beta",
+          "help": "创建系统更新日志接口中的请求字段：标签，如 stable/beta。",
+          "location": "body",
+          "name": "tag",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "变更项列表",
+          "help": "创建系统更新日志接口中的请求字段：变更项列表。",
+          "location": "body",
+          "name": "changes",
+          "required": true,
+          "requirement": "required",
+          "schema": "array",
+          "type": "array"
+        }
+      ],
+      "path": "/api/v1/system/changelog",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"发布成功\",\"id\":\"chg_001\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "记录唯一标识",
+          "help": "创建系统更新日志接口中的记录唯一标识。在启用 changelog.manage 时创建一条更新日志",
+          "name": "id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "创建系统更新日志接口中的处理结果说明。在启用 changelog.manage 时创建一条更新日志",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "在启用 changelog.manage 时删除一条更新日志",
+      "method": "DELETE",
+      "name": "删除系统更新日志",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除系统更新日志接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "资源 ID",
+          "help": "删除系统更新日志接口中的请求字段：资源 ID。",
+          "location": "path",
+          "name": "id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        }
+      ],
+      "path": "/api/v1/system/changelog/:id",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除系统更新日志接口中的处理结果说明。在启用 changelog.manage 时删除一条更新日志",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回平台、进程、内存和磁盘等调试信息",
+      "method": "GET",
+      "name": "获取系统调试信息",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统调试信息接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/debug",
+      "request_payload_mode": "plain",
+      "response": "{\"platform\":\"windows\",\"arch\":\"amd64\",\"isWindows\":true,\"pid\":12345,\"numCPU\":8,\"cachedCPU\":22.5,\"goroutine\":36,\"memory\":{\"total_bytes\":34359738368,\"used_bytes\":21045339750,\"available\":\"12.4 GB\",\"used_gb\":19.6,\"total_gb\":32,\"percent\":61.2,\"used_percent\":61.2},\"disk\":{\"path\":\"C:\\\\\\\\\",\"used_gb\":128.4,\"total_gb\":512,\"percent\":25.1},\"process_memory_mb\":128.5}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "架构",
+          "help": "获取系统调试信息接口中的架构。返回平台、进程、内存和磁盘等调试信息",
+          "name": "arch",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "缓存 CPU 使用率",
+          "help": "获取系统调试信息接口中的缓存 CPU 使用率。返回平台、进程、内存和磁盘等调试信息",
+          "name": "cachedCPU",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "磁盘",
+          "fields": [
+            {
+              "desc": "路径",
+              "help": "获取系统调试信息接口中的路径。返回平台、进程、内存和磁盘等调试信息",
+              "name": "path",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "百分比",
+              "help": "获取系统调试信息接口中的百分比。返回平台、进程、内存和磁盘等调试信息",
+              "name": "percent",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "总GB",
+              "help": "获取系统调试信息接口中的总GB。返回平台、进程、内存和磁盘等调试信息",
+              "name": "total_gb",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已使用GB",
+              "help": "获取系统调试信息接口中的已使用GB。返回平台、进程、内存和磁盘等调试信息",
+              "name": "used_gb",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取系统调试信息接口中的磁盘。返回平台、进程、内存和磁盘等调试信息",
+          "name": "disk",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "协程数量",
+          "help": "获取系统调试信息接口中的协程数量。返回平台、进程、内存和磁盘等调试信息",
+          "name": "goroutine",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "是否为 Windows",
+          "help": "获取系统调试信息接口中的是否为 Windows。返回平台、进程、内存和磁盘等调试信息",
+          "name": "isWindows",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "内存",
+          "fields": [
+            {
+              "desc": "是否可用",
+              "help": "获取系统调试信息接口中的是否可用。返回平台、进程、内存和磁盘等调试信息",
+              "name": "available",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "百分比",
+              "help": "获取系统调试信息接口中的百分比。返回平台、进程、内存和磁盘等调试信息",
+              "name": "percent",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "总字节",
+              "help": "获取系统调试信息接口中的总字节。返回平台、进程、内存和磁盘等调试信息",
+              "name": "total_bytes",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "总GB",
+              "help": "获取系统调试信息接口中的总GB。返回平台、进程、内存和磁盘等调试信息",
+              "name": "total_gb",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已使用字节",
+              "help": "获取系统调试信息接口中的已使用字节。返回平台、进程、内存和磁盘等调试信息",
+              "name": "used_bytes",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已使用GB",
+              "help": "获取系统调试信息接口中的已使用GB。返回平台、进程、内存和磁盘等调试信息",
+              "name": "used_gb",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "已用百分比",
+              "help": "获取系统调试信息接口中的已用百分比。返回平台、进程、内存和磁盘等调试信息",
+              "name": "used_percent",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取系统调试信息接口中的内存。返回平台、进程、内存和磁盘等调试信息",
+          "name": "memory",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "CPU 核心数",
+          "help": "获取系统调试信息接口中的CPU 核心数。返回平台、进程、内存和磁盘等调试信息",
+          "name": "numCPU",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "进程标识",
+          "help": "获取系统调试信息接口中的进程标识。返回平台、进程、内存和磁盘等调试信息",
+          "name": "pid",
+          "required": true,
+          "type": "number"
+        },
+        {
+          "desc": "平台",
+          "help": "获取系统调试信息接口中的平台。返回平台、进程、内存和磁盘等调试信息",
+          "name": "platform",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "进程内存（MB）",
+          "help": "获取系统调试信息接口中的进程内存（MB）。返回平台、进程、内存和磁盘等调试信息",
+          "name": "process_memory_mb",
+          "required": true,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "返回当前是否允许编辑系统更新日志",
+      "method": "GET",
+      "name": "获取更新日志编辑状态",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取更新日志编辑状态接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        }
+      ],
+      "path": "/api/v1/system/debug-mode",
+      "request_payload_mode": "plain",
+      "response": "{\"debug\":true,\"enabled\":true}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "调试",
+          "help": "获取更新日志编辑状态接口中的调试。返回当前是否允许编辑系统更新日志",
+          "name": "debug",
+          "required": true,
+          "type": "boolean"
+        },
+        {
+          "desc": "是否启用",
+          "help": "获取更新日志编辑状态接口中的是否启用。返回当前是否允许编辑系统更新日志",
+          "name": "enabled",
+          "required": true,
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "按类别获取系统配置，敏感字段会脱敏返回",
+      "method": "GET",
+      "name": "获取系统配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取系统配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "配置类别，如 email/sms/general",
+          "help": "获取系统配置接口中的请求字段：配置类别，如 email/sms/general。",
+          "location": "query",
+          "name": "category",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/configs",
+      "request_payload_mode": "plain",
+      "response": "{\"email.smtp_host\":{\"value\":\"smtp.example.com\",\"category\":\"email\",\"encrypted\":false},\"email.password\":{\"value\":\"ab****yz\",\"category\":\"email\",\"encrypted\":true}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "邮箱密码配置",
+          "fields": [
+            {
+              "desc": "分类",
+              "help": "获取系统配置接口中的分类。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "category",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否加密",
+              "help": "获取系统配置接口中的是否加密。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "encrypted",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "值",
+              "help": "获取系统配置接口中的值。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统配置接口中的邮箱密码配置。按类别获取系统配置，敏感字段会脱敏返回",
+          "name": "email.password",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "SMTP 服务地址",
+          "fields": [
+            {
+              "desc": "分类",
+              "help": "获取系统配置接口中的分类。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "category",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "是否加密",
+              "help": "获取系统配置接口中的是否加密。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "encrypted",
+              "required": true,
+              "type": "boolean"
+            },
+            {
+              "desc": "值",
+              "help": "获取系统配置接口中的值。按类别获取系统配置，敏感字段会脱敏返回",
+              "name": "value",
+              "required": true,
+              "type": "string"
+            }
+          ],
+          "help": "获取系统配置接口中的SMTP 服务地址。按类别获取系统配置，敏感字段会脱敏返回",
+          "name": "email.smtp_host",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批量更新指定类别的系统配置",
+      "method": "PUT",
+      "name": "更新系统配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "更新系统配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "配置类别，仅支持 email 或 sms",
+          "help": "更新系统配置接口中的请求字段：配置类别，仅支持 email 或 sms。",
+          "location": "path",
+          "name": "category",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "path"
+        },
+        {
+          "desc": "配置键值对",
+          "help": "更新系统配置接口中的请求字段：配置键值对。",
+          "location": "body",
+          "name": "configs",
+          "required": true,
+          "requirement": "required",
+          "schema": "object",
+          "type": "object"
+        }
+      ],
+      "path": "/api/v1/system/configs/:category",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"配置已保存\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "更新系统配置接口中的处理结果说明。批量更新指定类别的系统配置",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "使用当前邮件配置向指定邮箱发送测试邮件",
+      "method": "POST",
+      "name": "测试邮件配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "测试邮件配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "测试接收邮箱",
+          "help": "测试邮件配置接口中的请求字段：测试接收邮箱。",
+          "location": "body",
+          "name": "to",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/configs/test-email",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"测试邮件已发送\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "测试邮件配置接口中的处理结果说明。使用当前邮件配置向指定邮箱发送测试邮件",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "使用当前短信配置向指定手机号发送测试短信",
+      "method": "POST",
+      "name": "测试短信配置",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "测试短信配置接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "测试手机号",
+          "help": "测试短信配置接口中的请求字段：测试手机号。",
+          "location": "body",
+          "name": "phone",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        }
+      ],
+      "path": "/api/v1/system/configs/test-sms",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"测试短信已发送\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "测试短信配置接口中的处理结果说明。使用当前短信配置向指定手机号发送测试短信",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "获取指定应用的状态码映射表",
+      "method": "GET",
+      "name": "获取状态码映射",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "获取状态码映射接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "获取状态码映射接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/error-code-mappings",
+      "request_payload_mode": "plain",
+      "response": "{\"app_id\":\"app_001\",\"mappings\":{\"100\":5342,\"109\":6451}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "获取状态码映射接口中的所属应用标识。获取指定应用的状态码映射表",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "映射列表",
+          "fields": [
+            {
+              "desc": "状态码映射值",
+              "help": "获取状态码映射接口中的状态码映射值。获取指定应用的状态码映射表",
+              "name": "100",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "状态码映射值",
+              "help": "获取状态码映射接口中的状态码映射值。获取指定应用的状态码映射表",
+              "name": "109",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "获取状态码映射接口中的映射列表。获取指定应用的状态码映射表",
+          "name": "mappings",
+          "required": true,
+          "type": "object"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "创建或更新一个状态码映射",
+      "method": "POST",
+      "name": "保存单个状态码映射",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "保存单个状态码映射接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "应用 ID",
+          "help": "保存单个状态码映射接口中的请求字段：应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "原始状态码",
+          "help": "保存单个状态码映射接口中的请求字段：原始状态码。",
+          "location": "body",
+          "name": "original_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        },
+        {
+          "desc": "映射后的状态码",
+          "help": "保存单个状态码映射接口中的请求字段：映射后的状态码。",
+          "location": "body",
+          "name": "mapped_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "number",
+          "type": "number"
+        }
+      ],
+      "path": "/api/v1/system/error-code-mappings",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"保存成功\",\"mapping\":{\"app_id\":\"app_001\",\"original_code\":100,\"mapped_code\":5342}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "映射",
+          "fields": [
+            {
+              "desc": "所属应用标识",
+              "help": "保存单个状态码映射接口中的所属应用标识。创建或更新一个状态码映射",
+              "name": "app_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "desc": "映射后代码",
+              "help": "保存单个状态码映射接口中的映射后代码。创建或更新一个状态码映射",
+              "name": "mapped_code",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "原始代码",
+              "help": "保存单个状态码映射接口中的原始代码。创建或更新一个状态码映射",
+              "name": "original_code",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "保存单个状态码映射接口中的映射。创建或更新一个状态码映射",
+          "name": "mapping",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "保存单个状态码映射接口中的处理结果说明。创建或更新一个状态码映射",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "批量写入指定应用的状态码映射表",
+      "method": "POST",
+      "name": "批量保存状态码映射",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "批量保存状态码映射接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "应用 ID",
+          "help": "批量保存状态码映射接口中的请求字段：应用 ID。",
+          "location": "body",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "string"
+        },
+        {
+          "desc": "映射字典，key 为原始状态码字符串，value 为映射状态码",
+          "help": "批量保存状态码映射接口中的请求字段：映射字典，key 为原始状态码字符串，value 为映射状态码。",
+          "location": "body",
+          "name": "mappings",
+          "required": true,
+          "requirement": "required",
+          "schema": "object",
+          "type": "object"
+        }
+      ],
+      "path": "/api/v1/system/error-code-mappings/batch",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"批量保存成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "批量保存状态码映射接口中的处理结果说明。批量写入指定应用的状态码映射表",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "为指定应用生成一套随机不重复的状态码映射",
+      "method": "POST",
+      "name": "生成随机状态码映射",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "生成随机状态码映射接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "按应用 ID 过滤",
+          "help": "生成随机状态码映射接口中的请求字段：按应用 ID 过滤。",
+          "location": "query",
+          "name": "app_id",
+          "required": false,
+          "requirement": "optional",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/error-code-mappings/generate",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"随机映射生成成功\",\"app_id\":\"app_001\",\"mappings\":{\"100\":5342,\"101\":6451}}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "所属应用标识",
+          "help": "生成随机状态码映射接口中的所属应用标识。为指定应用生成一套随机不重复的状态码映射",
+          "name": "app_id",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "desc": "映射列表",
+          "fields": [
+            {
+              "desc": "状态码映射值",
+              "help": "生成随机状态码映射接口中的状态码映射值。为指定应用生成一套随机不重复的状态码映射",
+              "name": "100",
+              "required": true,
+              "type": "number"
+            },
+            {
+              "desc": "状态码映射值",
+              "help": "生成随机状态码映射接口中的状态码映射值。为指定应用生成一套随机不重复的状态码映射",
+              "name": "101",
+              "required": true,
+              "type": "number"
+            }
+          ],
+          "help": "生成随机状态码映射接口中的映射列表。为指定应用生成一套随机不重复的状态码映射",
+          "name": "mappings",
+          "required": true,
+          "type": "object"
+        },
+        {
+          "desc": "处理结果说明",
+          "help": "生成随机状态码映射接口中的处理结果说明。为指定应用生成一套随机不重复的状态码映射",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "auth": true,
+      "desc": "删除指定应用中的一个状态码映射",
+      "method": "DELETE",
+      "name": "删除状态码映射",
+      "params": [
+        {
+          "desc": "管理员登录令牌，格式 Bearer \u003ctoken\u003e",
+          "help": "删除状态码映射接口中的请求字段：管理员登录令牌，格式 Bearer \u003ctoken\u003e。",
+          "location": "header",
+          "name": "Authorization",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "header"
+        },
+        {
+          "desc": "应用 ID",
+          "help": "删除状态码映射接口中的请求字段：应用 ID。",
+          "location": "query",
+          "name": "app_id",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        },
+        {
+          "desc": "原始状态码",
+          "help": "删除状态码映射接口中的请求字段：原始状态码。",
+          "location": "query",
+          "name": "original_code",
+          "required": true,
+          "requirement": "required",
+          "schema": "string",
+          "type": "query"
+        }
+      ],
+      "path": "/api/v1/system/error-code-mappings",
+      "request_payload_mode": "plain",
+      "response": "{\"message\":\"删除成功\"}",
+      "response_payload_mode": "plain",
+      "response_schema": [
+        {
+          "desc": "处理结果说明",
+          "help": "删除状态码映射接口中的处理结果说明。删除指定应用中的一个状态码映射",
+          "name": "message",
+          "required": true,
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "id": "admin-system",
+  "name": "管理端系统状态",
+  "scope": "admin"
+}
