@@ -83,6 +83,27 @@ func TestAdminApplicationRoutesAreRegistered(t *testing.T) {
 	}
 }
 
+func TestAdminCommerceRoutesAreRegistered(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerAdminRoutes(router)
+	routes := registeredRouteSet(router)
+
+	for _, route := range []string{
+		http.MethodGet + " /api/v1/market/products",
+		http.MethodPost + " /api/v1/market/orders",
+		http.MethodPost + " /api/v1/market/orders/:id/refund/reconcile",
+		http.MethodGet + " /api/v1/payment/channels",
+		http.MethodPost + " /api/v1/payment/channels/health-check",
+		http.MethodPost + " /api/v1/payment/channels/reconciliation-cases/resolve",
+		http.MethodGet + " /api/v1/promotions",
+	} {
+		require.True(t, routes[route], "commerce domain route must be registered: %s", route)
+	}
+}
+
 func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)
