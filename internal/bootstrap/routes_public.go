@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/api"
+	publicapi "hexlm/api/public"
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/middleware"
@@ -55,21 +55,13 @@ func SetEmbeddedFrontendFS(fsys fs.FS) {
 //   - 健康检查（/ping、/health、/ready）
 //   - 静态资源 + SPA 兜底（/assets、/favicon.ico、/downloads、NoRoute）
 func registerPublicRoutes(r *gin.Engine) {
-	registerDocsRoutes(r)
-	api.RegisterPaymentCallbackRoutes(r)
-	api.RegisterShopRoutes(r)
+	publicapi.RegisterRoutes(r)
 	registerHealthRoutes(r)
 	registerStaticAndFallback(r)
 }
 
 func registerDocsRoutes(r *gin.Engine) {
-	docs := r.Group("/api/docs")
-	docs.Use(middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30))
-	{
-		docs.GET("/api", api.GetApiDocs)
-		docs.GET("/sdk", api.GetSdkDocs)
-		docs.GET("/guide", api.GetGuideDocs)
-	}
+	publicapi.RegisterDocsRoutes(r)
 }
 
 func registerHealthRoutes(r *gin.Engine) {
