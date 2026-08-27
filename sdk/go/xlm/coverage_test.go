@@ -67,8 +67,18 @@ func TestResponseHeaderCaseInsensitive(t *testing.T) {
 }
 
 func TestClientOperationsAndHeartbeatLifecycle(t *testing.T) {
-	var heartbeatCalls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	heartbeatCalls := &atomic.Int32{}
+	server := newClientOperationsServer(heartbeatCalls)
+	defer server.Close()
+
+	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app", DeviceId: "device"})
+	assertClientAuthenticationAndStorage(t, c)
+	assertHeartbeatLifecycle(t, c, heartbeatCalls)
+	assertClientLogout(t, c)
+}
+
+func newClientOperationsServer(heartbeatCalls *atomic.Int32) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/client/login":
@@ -92,9 +102,10 @@ func TestClientOperationsAndHeartbeatLifecycle(t *testing.T) {
 			_, _ = w.Write([]byte(`{"code":100}`))
 		}
 	}))
-	defer server.Close()
+}
 
-	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app", DeviceId: "device"})
+func assertClientAuthenticationAndStorage(t *testing.T, c *XlmClient) {
+	t.Helper()
 	if got, balance := c.LoginAccount(LoginRequest{Username: "u", Password: "p"}); got != ResultOk || balance.BalanceTime != 11 || !c.IsLoggedIn() {
 		t.Fatalf("login failed: result=%d balance=%+v", got, balance)
 	}
@@ -119,6 +130,10 @@ func TestClientOperationsAndHeartbeatLifecycle(t *testing.T) {
 	if got := c.UnbindDevice(); got != ResultOk {
 		t.Fatalf("unbind failed: %d", got)
 	}
+}
+
+func assertHeartbeatLifecycle(t *testing.T, c *XlmClient, heartbeatCalls *atomic.Int32) {
+	t.Helper()
 	callback := make(chan int, 1)
 	_ = c.SetHeartbeatCallback(func(result int, _ *HeartbeatStatus, _ *ErrorInfo) { callback <- result })
 	if got := c.StartHeartbeat(); got != ResultOk || !c.IsHeartbeatRunning() {
@@ -136,6 +151,10 @@ func TestClientOperationsAndHeartbeatLifecycle(t *testing.T) {
 	if c.IsHeartbeatRunning() || heartbeatCalls.Load() == 0 {
 		t.Fatal("heartbeat did not stop cleanly")
 	}
+}
+
+func assertClientLogout(t *testing.T, c *XlmClient) {
+	t.Helper()
 	if got := c.Logout(); got != ResultOk || c.IsLoggedIn() {
 		t.Fatalf("logout failed: %d", got)
 	}
