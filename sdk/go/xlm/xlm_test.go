@@ -17,11 +17,14 @@
 package xlm
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -354,6 +357,75 @@ func TestGetConfigUsesGETAndVersionID(t *testing.T) {
 	c := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "a", DeviceId: "d", ClientVersion: "v1.2.3"})
 	if r := c.GetConfig(); r != ResultOk {
 		t.Fatalf("GetConfig failed: %d %s", r, c.LastError())
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+
+func TestUUID4UsesVersionAndSecureReader(t *testing.T) {
+	got, err := uuid4(bytes.NewReader(make([]byte, 16)))
+	if err != nil {
+		t.Fatalf("uuid generation failed: %v", err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(got) {
+		t.Fatalf("unexpected UUID v4: %q", got)
+	}
+}
+
+func TestUUID4PropagatesReaderFailure(t *testing.T) {
+	if _, err := uuid4(failingReader{}); err == nil {
+		t.Fatal("expected entropy reader failure")
+	}
+}
+
+func TestClientRejectsRequestsWhenNonceGenerationFails(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":100}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app"})
+	client.nonceReader = failingReader{}
+	if got := client.Ping(); got != ResultErrorHttp {
+		t.Fatalf("expected ping nonce failure, got %d", got)
+	}
+	if got := client.GetConfig(); got != ResultErrorHttp {
+		t.Fatalf("expected config nonce failure, got %d", got)
+	}
+	if got, _ := client.send("POST", "/client/login", `{}`, false); got != ResultErrorHttp {
+		t.Fatalf("expected send nonce failure, got %d", got)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("nonce failure must prevent requests, got %d", got)
+	}
+}
+
+func TestClientNonceConcurrentUniqueness(t *testing.T) {
+	client := NewClient(XlmConfig{})
+	const count = 256
+	values := make(chan string, count)
+	for i := 0; i < count; i++ {
+		go func() {
+			value, err := client.nonce()
+			if err != nil {
+				t.Errorf("nonce generation failed: %v", err)
+				return
+			}
+			values <- value
+		}()
+	}
+	seen := make(map[string]struct{}, count)
+	for i := 0; i < count; i++ {
+		value := <-values
+		if _, exists := seen[value]; exists {
+			t.Fatalf("duplicate nonce: %s", value)
+		}
+		seen[value] = struct{}{}
 	}
 }
 

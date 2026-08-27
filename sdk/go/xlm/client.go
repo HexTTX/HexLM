@@ -17,8 +17,9 @@
 package xlm
 
 import (
+	cryptorand "crypto/rand"
 	"fmt"
-	"math/rand"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -27,15 +28,16 @@ import (
 type HeartbeatCallback func(result int, status *HeartbeatStatus, errInfo *ErrorInfo)
 
 type XlmClient struct {
-	cfg        XlmConfig
-	signKey    KeyStore
-	versionKey KeyStore
-	consultKey KeyStore
-	sessionTok KeyStore
-	resetTok   KeyStore
-	encMode    string
-	lastErr    ErrorInfo
-	lastPriv   []byte
+	cfg         XlmConfig
+	signKey     KeyStore
+	versionKey  KeyStore
+	consultKey  KeyStore
+	sessionTok  KeyStore
+	resetTok    KeyStore
+	encMode     string
+	lastErr     ErrorInfo
+	lastPriv    []byte
+	nonceReader io.Reader
 
 	hbStop     chan struct{}
 	hbThread   *sync.WaitGroup
@@ -56,10 +58,11 @@ func NewClient(cfg XlmConfig) *XlmClient {
 		enc = "plain"
 	}
 	c := &XlmClient{
-		cfg:        cfg,
-		encMode:    enc,
-		hbStop:     make(chan struct{}),
-		hbInterval: 30,
+		cfg:         cfg,
+		encMode:     enc,
+		hbStop:      make(chan struct{}),
+		hbInterval:  30,
+		nonceReader: cryptorand.Reader,
 	}
 	c.signKey.Set(cfg.SignKey)
 	c.versionKey.Set(cfg.VersionKey)
@@ -74,7 +77,9 @@ func (c *XlmClient) setErr(r int, cat, msg string, hs, ac int) {
 func (c *XlmClient) LastError() string { return c.lastErr.Message }
 func (c *XlmClient) IsLoggedIn() bool  { return !c.sessionTok.Empty() }
 func (c *XlmClient) ts() string        { return fmt.Sprintf("%d", time.Now().Unix()) }
-func (c *XlmClient) nonce() string     { return uuid4() }
+func (c *XlmClient) nonce() (string, error) {
+	return uuid4(c.nonceReader)
+}
 
 func responseHeader(headers map[string]string, name string) string {
 	if value := headers[name]; value != "" {
@@ -128,7 +133,11 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		return ResultErrorState, ""
 	}
 	ts := c.ts()
-	nonce := c.nonce()
+	nonce, err := c.nonce()
+	if err != nil {
+		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		return ResultErrorHttp, ""
+	}
 	reqBody := body
 	c.lastPriv = nil
 
@@ -268,7 +277,12 @@ func (c *XlmClient) GetConfig() int {
 }
 
 func (c *XlmClient) fetchConfig() int {
-	ts, nonce := c.ts(), c.nonce()
+	ts := c.ts()
+	nonce, err := c.nonce()
+	if err != nil {
+		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		return ResultErrorHttp
+	}
 	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
@@ -437,7 +451,12 @@ func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
 }
 
 func (c *XlmClient) Ping() int {
-	ts, nonce := c.ts(), c.nonce()
+	ts := c.ts()
+	nonce, err := c.nonce()
+	if err != nil {
+		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		return ResultErrorHttp
+	}
 	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
 	resp := getJson(c.cfg.BaseUrl, "/ping", h, c.cfg.TimeoutMs)
 	if resp.StatusCode != 200 {
@@ -649,8 +668,12 @@ func (c *XlmClient) ClearSession() int {
 	return ResultOk
 }
 
-func uuid4() string {
+func uuid4(reader io.Reader) (string, error) {
 	b := make([]byte, 16)
-	rand.Read(b)
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+	if _, err := io.ReadFull(reader, b); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]), nil
 }
