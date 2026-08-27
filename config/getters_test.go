@@ -40,6 +40,16 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	ConfigData.Alert = AlertConfig{Enabled: true, WebhookURL: "https://hooks.example.test", Source: "ops", DedupWindow: 31, SendTimeout: 6}
 	ConfigData.Queue = QueueConfig{Driver: "sqlite", Workers: 2, Size: 7}
 
+	t.Run("server and database", func(t *testing.T) { assertServerAndDatabaseGetters(t, configDir) })
+	t.Run("cache and tokens", assertCacheAndTokenGetters)
+	t.Run("logging and paths", func(t *testing.T) { assertLoggingAndPathGetters(t, configDir) })
+	t.Run("web and application", assertWebAndApplicationGetters)
+	t.Run("metadata and policies", assertMetadataAndPolicyGetters)
+	t.Run("TLS files", func(t *testing.T) { assertTLSConfigFiles(t, configDir) })
+}
+
+func assertServerAndDatabaseGetters(t *testing.T, configDir string) {
+	t.Helper()
 	if got := GetServerPort(); got != 19090 {
 		t.Fatalf("GetServerPort() = %d", got)
 	}
@@ -66,7 +76,10 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	if GetSessionMaxLifetime() != 99*time.Second || GetDatabaseSlowQueryThreshold() != 700 || GetDatabaseSlowQueryAlert() != 4 || GetDatabaseSlowQueryWindow() != 90 || GetDatabaseAutoMigrate() || GetDatabaseAutoSeed() {
 		t.Fatal("database policy getters did not expose configured values")
 	}
+}
 
+func assertCacheAndTokenGetters(t *testing.T) {
+	t.Helper()
 	if !IsRedisEnabled() || !IsRedisRequired() || GetRedisAddr() != "redis:6380" || GetRedisPassword() != "pw" || GetRedisDB() != 4 || GetMemoryCacheMaxSize() != 321 || GetMemoryCacheCleanupInterval() != 17*time.Second {
 		t.Fatal("cache getters did not expose configured values")
 	}
@@ -79,14 +92,20 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	if max, ttl, shards := GetRateLimitMemorySettings(); max != 222 || ttl != 333 || shards != 5 {
 		t.Fatalf("GetRateLimitMemorySettings() = %d, %d, %d", max, ttl, shards)
 	}
+}
 
+func assertLoggingAndPathGetters(t *testing.T, configDir string) {
+	t.Helper()
 	if IsLoggingEnabled() || GetLoggingLevel() != "debug" || GetSlowRequestThreshold() != 250*time.Millisecond || GetLogMaxSize() != 12 || GetLogMaxBackups() != 4 || GetLogMaxAge() != 8 || GetLogCompress() || GetLogDir() != filepath.Join(configDir, "runtime-logs") {
 		t.Fatal("logging getters did not expose configured values")
 	}
 	if GetDataDir() != filepath.Join(configDir, "data") || GetPublicKeyPath() != filepath.Join(configDir, "data", "hexlm_public.pem") || GetPrivateKeyPath() != filepath.Join(configDir, "data", "hexlm_private.pem") || GetKeyBackupDir() != filepath.Join(configDir, "data", "backups", "keys") || GetWebDir() != filepath.Join(configDir, "web") || GetVersionUploadDir() != filepath.Join(configDir, "uploads", "versions") {
 		t.Fatal("runtime path getters did not resolve relative paths")
 	}
+}
 
+func assertWebAndApplicationGetters(t *testing.T) {
+	t.Helper()
 	if IsCORSEnabled() || len(GetCORSOrigins()) != 1 || GetCORSOrigins()[0] != "https://example.test" || !IsCSRFEnabled() || GetCSRFSameSite() != "strict" || !GetCSRFCookieSecure() {
 		t.Fatal("web security getters did not expose configured values")
 	}
@@ -96,13 +115,20 @@ func TestConfiguredGettersExposeRuntimeValues(t *testing.T) {
 	if GetAppDefaultEncryptionMode() != "static" || GetAppDefaultLoginMode() != "card" || GetAppDefaultBillingMode() != "points" || GetAppDefaultVersion() != "2.0.0" || GetAppDefaultStatus() != "suspended" || GetAppDefaultMarketEnabled() || GetAppDefaultMarketAutoDeliver() || GetAppDefaultMarketStockAlert() != 3 || !GetAppDefaultMarketAllowRefund() || GetAppDefaultPromotionEnabled() || GetAppDefaultAgentEnabled() || GetAppDefaultCloudEnabled() {
 		t.Fatal("application defaults getters did not expose configured values")
 	}
+}
+
+func assertMetadataAndPolicyGetters(t *testing.T) {
+	t.Helper()
 	if GetAdminUsername() != "admin" || GetAdminPassword() != "secret" || GetAdminEmail() != "admin@example.test" || !HasConfigFile() || GetConfigPath() != ConfigPath {
 		t.Fatal("admin and config metadata getters did not expose configured values")
 	}
 	if GetTLSMinVersion() != "1.3" || GetHTTPPort() != 8081 || !GetSecurityPreflightBypass() || GetSecurityPreflightBypassReason() != "maintenance" || GetAlertEnabled() != true || GetAlertWebhookURL() != "https://hooks.example.test" || GetAlertSource() != "ops" || GetAlertDedupWindow() != 31 || GetAlertSendTimeout() != 6 || GetQueueDriver() != "sqlite" || GetQueueWorkers() != 2 || GetQueueSize() != 7 {
 		t.Fatal("security, alert, and queue getters did not expose configured values")
 	}
+}
 
+func assertTLSConfigFiles(t *testing.T, configDir string) {
+	t.Helper()
 	certPath := filepath.Join(configDir, "cert.pem")
 	keyPath := filepath.Join(configDir, "key.pem")
 	if err := writeSecretConfigFile(certPath, []byte("cert")); err != nil {
