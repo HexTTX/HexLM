@@ -24,6 +24,9 @@ func AdminRoutePermission(method, path string) (string, bool) {
 	if path == "/api/v1/openapi.yaml" {
 		return "admin:docs:read", method == http.MethodGet
 	}
+	if strings.HasPrefix(path, "/api/v1/versions/") {
+		return "app:view", method == http.MethodGet
+	}
 	if path == "/api/v1/payment/channels/health-check" {
 		return "payment:health:check", method == http.MethodPost
 	}
