@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"hexlm/api"
+	"hexlm/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,21 @@ func TestAdminAgentRoutesCoexistStaticAndParam(t *testing.T) {
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/supply/:id"], "/agents/supply/:id param route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit"], "/agents/audit static route must be registered")
 	require.True(t, routes[http.MethodGet+" /api/v1/agents/audit/:id"], "/agents/audit/:id param route must be registered")
+}
+
+func TestAdminRoutesHavePermissionMappings(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerAdminRoutes(router)
+	for _, route := range router.Routes() {
+		if len(route.Path) < len("/api/v1/") || route.Path[:len("/api/v1/")] != "/api/v1/" {
+			continue
+		}
+		_, ok := middleware.AdminRoutePermission(route.Method, route.Path)
+		require.True(t, ok, "Admin route has no permission mapping: %s %s", route.Method, route.Path)
+	}
 }
 
 func TestAdminSystemAccountRouteRegistered(t *testing.T) {
