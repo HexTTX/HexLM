@@ -29,7 +29,7 @@ const adminReconciliationCasesPath = "/reconciliation-cases"
 // registerAdminRoutes 注册管理后台 /api/v1/* 路由（统一应用管理员认证中间件）
 func registerAdminRoutes(r *gin.Engine) {
 	adminAPI := r.Group("/api/v1")
-	adminAPI.Use(middleware.AdminAuthMiddleware())
+	adminAPI.Use(middleware.AdminAuthMiddleware(), middleware.AdminAuthorizationMiddleware())
 	adminAPI.GET("/openapi.yaml", api.GetOpenAPIYAML)
 
 	// 应用管理

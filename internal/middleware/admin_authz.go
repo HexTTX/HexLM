@@ -1,0 +1,122 @@
+package middleware
+
+import (
+	"net/http"
+	"strings"
+
+	"hexlm/database/models"
+	"hexlm/internal/kit"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+// AdminRoutePermission resolves the permission required by an Admin route.
+// Route patterns are intentionally resolved from the registered Gin pattern;
+// an unrecognized pattern is denied instead of inheriting a parent permission.
+func AdminRoutePermission(method, path string) (string, bool) {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	path = strings.TrimSpace(path)
+	if !strings.HasPrefix(path, "/api/v1/") {
+		return "", false
+	}
+
+	if path == "/api/v1/openapi.yaml" {
+		return "admin:docs:read", method == http.MethodGet
+	}
+	if path == "/api/v1/payment/channels/health-check" {
+		return "payment:health:check", method == http.MethodPost
+	}
+
+	// Internal diagnostics get a separate permission boundary from business data.
+	if path == "/api/v1/system/debug" || path == "/api/v1/system/debug-mode" {
+		return "system:diagnostic", method == http.MethodGet
+	}
+
+	segments := []struct {
+		prefix string
+		read   string
+		write  string
+	}{
+		{"/api/v1/apps", models.PermissionAppView, models.PermissionAppUpdate},
+		{"/api/v1/dashboard", "dashboard:view", "dashboard:update"},
+		{"/api/v1/license/users", models.PermissionUserView, models.PermissionUserUpdate},
+		{"/api/v1/license/cards", models.PermissionCardView, models.PermissionCardUpdate},
+		{"/api/v1/market/products", models.PermissionProductView, models.PermissionProductUpdate},
+		{"/api/v1/market/orders", models.PermissionOrderView, models.PermissionOrderUpdate},
+		{"/api/v1/agents", models.PermissionAgentView, models.PermissionAgentUpdate},
+		{"/api/v1/announcements", "announcement:view", "announcement:update"},
+		{"/api/v1/sessions", "session:view", "session:update"},
+		{"/api/v1/logs", models.PermissionAuditView, models.PermissionAuditView},
+		{"/api/v1/compensations", "compensation:view", "compensation:update"},
+		{"/api/v1/sales", "sales:view", "sales:view"},
+		{"/api/v1/payment/channels", "payment:view", "payment:update"},
+		{"/api/v1/promotions", models.PermissionPromotionView, models.PermissionPromotionUpdate},
+		{"/api/v1/cloud/configs", "cloud:config:view", "cloud:config:update"},
+		{"/api/v1/cloud/functions", "cloud:function:view", "cloud:function:update"},
+		{"/api/v1/cloud/pushes", "cloud:push:view", "cloud:push:update"},
+		{"/api/v1/cloud/storage", "cloud:storage:view", "cloud:storage:update"},
+		{"/api/v1/system", models.PermissionSystemView, models.PermissionSystemUpdate},
+	}
+	for _, segment := range segments {
+		if !routeUnderPrefix(path, segment.prefix) {
+			continue
+		}
+		if method == http.MethodGet {
+			return segment.read, true
+		}
+		switch method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			return segment.write, true
+		default:
+			return "", false
+		}
+	}
+	return "", false
+}
+
+func routeUnderPrefix(path, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// AdminAuthorizationMiddleware enforces the permission decision after AdminAuthMiddleware.
+func AdminAuthorizationMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		permission, mapped := AdminRoutePermission(c.Request.Method, c.FullPath())
+		if !mapped {
+			kit.Logger.Warn("admin authorization denied: route is not mapped",
+				zap.String("method", c.Request.Method), zap.String("path", c.FullPath()))
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此接口"})
+			c.Abort()
+			return
+		}
+
+		role := c.GetString("role")
+		if !adminRoleHasPermission(role, permission) {
+			kit.Logger.Warn("admin authorization denied",
+				zap.String("user_id", c.GetString("user_id")),
+				zap.String("role", role),
+				zap.String("permission", permission),
+				zap.String("method", c.Request.Method),
+				zap.String("path", c.FullPath()))
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此接口"})
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+func adminRoleHasPermission(role, permission string) bool {
+	if role == models.UserRoleSuperAdmin {
+		return true
+	}
+	for _, granted := range models.RolePermissions[role] {
+		if granted == permission {
+			return true
+		}
+	}
+	// Existing admin accounts predate the fine-grained permission registry.
+	// Keep their established access while still denying unknown route mappings.
+	return role == models.UserRoleAdmin
+}

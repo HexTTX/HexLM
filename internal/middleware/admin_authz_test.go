@@ -1,0 +1,57 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"hexlm/database/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAdminRoutePermissionMapsKnownDomainsAndDiagnostics(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{http.MethodGet, "/api/v1/apps/:id", models.PermissionAppView},
+		{http.MethodPost, "/api/v1/license/users/:id/freeze", models.PermissionUserUpdate},
+		{http.MethodDelete, "/api/v1/market/orders/:id", models.PermissionOrderUpdate},
+		{http.MethodGet, "/api/v1/system/debug", "system:diagnostic"},
+		{http.MethodPost, "/api/v1/payment/channels/health-check", "payment:health:check"},
+	}
+	for _, tt := range tests {
+		got, ok := AdminRoutePermission(tt.method, tt.path)
+		require.True(t, ok, "%s %s should be mapped", tt.method, tt.path)
+		require.Equal(t, tt.want, got)
+	}
+}
+
+func TestAdminRoutePermissionFailsClosedForUnknownRoutes(t *testing.T) {
+	_, ok := AdminRoutePermission(http.MethodGet, "/api/v1/unknown")
+	require.False(t, ok)
+	_, ok = AdminRoutePermission(http.MethodTrace, "/api/v1/apps")
+	require.False(t, ok)
+}
+
+func TestAdminAuthorizationMiddlewareAllowsAdminAndRejectsMissingOrDeniedPermission(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := func(role, path string) *httptest.ResponseRecorder {
+		router := gin.New()
+		router.GET(path, func(c *gin.Context) { c.Set("role", role) }, AdminAuthorizationMiddleware(), func(c *gin.Context) {
+			c.Status(http.StatusNoContent)
+		})
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	require.Equal(t, http.StatusNoContent, request(models.UserRoleAdmin, "/api/v1/apps").Code)
+	require.Equal(t, http.StatusNoContent, request(models.UserRoleSuperAdmin, "/api/v1/system/debug").Code)
+	require.Equal(t, http.StatusForbidden, request(models.UserRoleAuditor, "/api/v1/apps").Code)
+	require.Equal(t, http.StatusForbidden, request(models.UserRoleAdmin, "/api/v1/not-mapped").Code)
+}
