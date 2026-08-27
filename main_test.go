@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"strings"
 	"testing"
@@ -186,6 +187,30 @@ func TestShutdownApplicationStopsAndWaitsLifecyclesBeforeDependentCleanup(t *tes
 	}, calls)
 	_, err := redirectServer.Client().Get(redirectServer.URL)
 	require.Error(t, err, "redirect server must be stopped by the lifecycle registry")
+}
+
+func TestShutdownTriggerReturnsListenerFailure(t *testing.T) {
+	listenerFailure := errors.New("listener failed")
+	signals := make(chan os.Signal)
+	listenerErrors := make(chan error, 1)
+	listenerErrors <- listenerFailure
+
+	shutdownSignal, err := shutdownTrigger(signals, listenerErrors)
+
+	require.Nil(t, shutdownSignal)
+	require.ErrorIs(t, err, listenerFailure)
+}
+
+func TestReportListenerFailureIgnoresExpectedShutdown(t *testing.T) {
+	failures := make(chan error, 1)
+
+	reportListenerFailure(failures, "HTTP", http.ErrServerClosed)
+
+	select {
+	case err := <-failures:
+		t.Fatalf("unexpected listener failure: %v", err)
+	default:
+	}
 }
 
 type recordingLifecycle struct {

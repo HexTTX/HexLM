@@ -19,6 +19,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"hexlm/api"
@@ -105,14 +106,14 @@ func shutdownApplication(
 	closeIPRegion func(),
 	closeDatabase func(),
 ) (shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr error) {
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownBudget)
 	if lifecycleShutdown != nil {
 		lifecycleErr = lifecycleShutdown(shutdownCtx)
 	}
 	shutdownErr = serverShutdown(shutdownCtx)
 	cancelShutdown()
 
-	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), drainBudget)
 	drainErr = heartbeatDrain(drainCtx)
 	cancelDrain()
 	if closeDiagnostics != nil {
@@ -123,6 +124,31 @@ func shutdownApplication(
 	}
 	closeDatabase()
 	return shutdownErr, lifecycleErr, drainErr, diagnosticsCloseErr
+}
+
+const (
+	shutdownBudget = 30 * time.Second
+	drainBudget    = 30 * time.Second
+)
+
+func shutdownTrigger(signals <-chan os.Signal, listenerErrors <-chan error) (signal os.Signal, listenerErr error) {
+	select {
+	case signal = <-signals:
+		return signal, nil
+	case listenerErr = <-listenerErrors:
+		return nil, listenerErr
+	}
+}
+
+func reportListenerFailure(failures chan<- error, listener string, err error) {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return
+	}
+
+	select {
+	case failures <- fmt.Errorf("%s listener: %w", listener, err):
+	default:
+	}
 }
 
 type privatePressureListener interface {
@@ -227,6 +253,7 @@ func main() {
 	defer kit.SyncLogger()
 	pressureConfig := pressuretest.LoadConfig()
 	var privateDiagnostics privatePressureListener
+	runtimeFailures := make(chan error, 3)
 
 	installReady := bootstrap.CheckInstallStatus()
 
@@ -270,7 +297,7 @@ func main() {
 			kit.SugaredLogger.Fatalw("[压测] 私有压力诊断 listener 启动失败", "event", "pressure_listener_start_failed")
 		}
 		watchPrivatePressureListener("diagnostics", privateDiagnostics, func(err error) {
-			kit.SugaredLogger.Fatalw("[压测] 私有压力诊断 listener 异常停止", "event", "pressure_listener_serve_failed", "listener", "diagnostics", "error", err)
+			reportListenerFailure(runtimeFailures, "diagnostics", err)
 		})
 
 		if err := bootstrap.RunStartupMigrations(); err != nil {
@@ -372,24 +399,18 @@ func main() {
 				if config.GetLoggingLevel() == "debug" {
 					kit.SugaredLogger.Debugf("[服务器] HTTP 重定向服务启动于 %s:%d -> HTTPS", serverHost, httpPort)
 				}
-				if err := redirectServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-					kit.SugaredLogger.Warnf("[服务器] HTTP 重定向服务错误: %v", err)
-				}
+				reportListenerFailure(runtimeFailures, "HTTP redirect", redirectServer.ListenAndServe())
 			}()
 
 			kit.SugaredLogger.Infof("[服务器] HTTPS 服务启动于 %s:%d", serverHost, serverPort)
-			if err := srv.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
-				kit.SugaredLogger.Fatalf("[服务器] HTTPS 启动失败: %v", err)
-			}
+			reportListenerFailure(runtimeFailures, "HTTPS", srv.ListenAndServeTLS(certFile, keyFile))
 		} else {
 			// ========== HTTP 模式 ==========
 			if config.GetLoggingLevel() == "debug" {
 				kit.SugaredLogger.Debug("[TLS] 未检测到证书，使用 HTTP 模式")
 			}
 			kit.SugaredLogger.Infof("[服务器] HTTP 服务启动于 %s:%d", serverHost, serverPort)
-			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				kit.SugaredLogger.Fatalf("[服务器] HTTP 启动失败: %v", err)
-			}
+			reportListenerFailure(runtimeFailures, "HTTP", srv.ListenAndServe())
 		}
 	}()
 
@@ -397,7 +418,11 @@ func main() {
 	// 监听系统信号
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	defer signal.Stop(quit)
+	_, listenerErr := shutdownTrigger(quit, runtimeFailures)
+	if listenerErr != nil {
+		kit.SugaredLogger.Errorw("[服务器] listener 异常停止，开始协调关闭", "event", "listener_serve_failed", "error", listenerErr)
+	}
 
 	kit.SugaredLogger.Info("[服务器] 正在关闭服务...")
 
@@ -439,6 +464,10 @@ func main() {
 	}
 
 	kit.SugaredLogger.Info("[服务器] 服务已关闭")
+	if listenerErr != nil {
+		kit.SyncLogger()
+		os.Exit(1)
+	}
 }
 
 func watchPrivatePressureListener(name string, listener privatePressureListener, onFailure func(error)) {
