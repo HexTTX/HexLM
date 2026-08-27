@@ -60,6 +60,29 @@ func TestAdminRoutesHavePermissionMappings(t *testing.T) {
 	}
 }
 
+func TestAdminApplicationRoutesAreRegistered(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerAdminRoutes(router)
+	routes := registeredRouteSet(router)
+
+	for _, route := range []string{
+		http.MethodGet + " /api/v1/apps",
+		http.MethodPost + " /api/v1/apps",
+		http.MethodGet + " /api/v1/apps/:id",
+		http.MethodGet + " /api/v1/apps/:id/versions",
+		http.MethodGet + " /api/v1/versions/download/:app_id/:filename",
+		http.MethodGet + " /api/v1/license/users",
+		http.MethodPost + " /api/v1/license/users/:id/reset-password",
+		http.MethodGet + " /api/v1/license/cards",
+		http.MethodPost + " /api/v1/license/cards/generate",
+	} {
+		require.True(t, routes[route], "application domain route must be registered: %s", route)
+	}
+}
+
 func TestAdminSystemAccountRouteRegistered(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)

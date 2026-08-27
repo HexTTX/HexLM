@@ -32,39 +32,7 @@ func registerAdminRoutes(r *gin.Engine) {
 	adminAPI.Use(middleware.AdminAuthMiddleware(), middleware.AdminAuthorizationMiddleware())
 	adminAPI.GET("/openapi.yaml", api.GetOpenAPIYAML)
 
-	// 应用管理
-	appGroup := adminAPI.Group("/apps")
-	{
-		appGroup.GET("", api.GetApps)
-		appGroup.POST("", middleware.GlobalRateLimitMiddleware(1*time.Second, 100), api.CreateApp)
-		appGroup.POST("/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortApps)
-		appGroup.GET("/:id", api.GetAppInfo)
-		appGroup.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppInfo)
-		appGroup.PUT("/:id/shop-alias", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAlias)
-		appGroup.POST("/:id/shop-key/regenerate", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RegenerateShopKey)
-		appGroup.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppStatus)
-		appGroup.POST("/:id/regenerate", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.RegenerateSecrets)
-		appGroup.POST("/:id/secrets", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.GetAppSecrets) // 获取应用密钥（需要验证）
-		appGroup.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteApp)
-		// 应用公告
-		appGroup.GET("/:id/announcements", api.GetAppAnnouncements)
-		appGroup.GET("/:id/announcements/tasks", api.GetAppAnnouncementTasks)
-		// 商城公告（应用级唯一配置，覆盖写）
-		appGroup.GET("/:id/shop-announcement", api.GetAppShopAnnouncement)
-		appGroup.PUT("/:id/shop-announcement", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateAppShopAnnouncement)
-		appGroup.POST("/:id/shop-announcement/qr", middleware.RequestBodyLimit(api.MaxShopAnnouncementQRBodySize), middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.UploadShopAnnouncementQR)
-		// 版本管理
-		appGroup.GET("/:id/versions", api.GetVersions)
-		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateVersion)
-		appGroup.POST("/:id/versions/upload", middleware.RequestBodyLimit(api.MaxVersionUploadBodySize), middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.UploadVersion)
-		appGroup.POST("/versions/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortVersions)
-		appGroup.GET("/versions/:id", api.GetVersion)
-		appGroup.PUT("/versions/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateVersion)
-		appGroup.POST("/versions/:id/toggle", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ToggleVersionStatus)
-		appGroup.DELETE("/versions/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteVersion)
-		// 版本文件下载
-		adminAPI.GET("/versions/download/:app_id/:filename", api.DownloadVersion)
-	}
+	registerAdminApplicationRoutes(adminAPI)
 
 	// 仪表盘
 	dashboard := adminAPI.Group("/dashboard")
@@ -78,42 +46,6 @@ func registerAdminRoutes(r *gin.Engine) {
 		dashboard.GET("/geo-map", api.GetDashboardGeoMap)
 		dashboard.GET("/finance-stats", api.GetFinanceStats)
 		dashboard.GET("/finance-trends", api.GetFinanceTrends)
-	}
-
-	// 授权用户管理
-	users := adminAPI.Group("/license/users")
-	{
-		users.GET("", api.GetLicenseUsers)
-		users.GET("/stats", api.GetLicenseUserStats)
-		users.GET("/:id", api.GetLicenseUser)
-		users.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateLicenseUser)
-		users.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateLicenseUser)
-		users.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteLicenseUser)
-		users.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateLicenseUsers)
-		users.POST("/:id/unbind", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnbindDevice)
-		// 管理员密码重置
-		users.POST("/:id/reset-password", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.AdminResetPassword)
-		users.POST("/:id/generate-reset-code", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateResetCode)
-		// 用户管理扩展
-		users.POST("/:id/freeze", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.FreezeUser)
-		users.POST("/:id/unfreeze", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UnfreezeUser)
-		users.POST("/:id/add-unbind-quota", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.AddUnbindQuota)
-	}
-
-	// 卡密管理
-	cards := adminAPI.Group("/license/cards")
-	{
-		cards.GET("", api.GetCards)
-		cards.GET("/stats", api.GetCardStats)
-		cards.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 40), api.CreateCard)
-		cards.POST("/generate", middleware.GlobalRateLimitMiddleware(20*time.Second, 5), api.GenerateCards)
-		cards.POST("/batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchUpdateCards)
-		cards.GET("/export", api.ExportCards)
-		cards.POST("/:id/reveal", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevealShopCardCode)
-		cards.PUT("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateCard)
-		cards.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteCard)
-		cards.POST("/batch-delete", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteCards)
-		cards.POST("/batch-delete-by-batch", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.BatchDeleteByBatch)
 	}
 
 	// 商品管理
