@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -426,6 +427,47 @@ func TestClientNonceConcurrentUniqueness(t *testing.T) {
 			t.Fatalf("duplicate nonce: %s", value)
 		}
 		seen[value] = struct{}{}
+	}
+}
+
+func TestPublicRequestPayloadsEncodeFieldsStructurally(t *testing.T) {
+	requests := make(chan map[string]interface{}, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("invalid request JSON: %v", err)
+			return
+		}
+		requests <- payload
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":100,"data":{"token":"token"}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(XlmConfig{BaseUrl: server.URL, AppId: "app"})
+	username := `alice\"},\"injected\":true`
+	if got := client.Register(RegisterRequest{Username: username, Password: `p\\"`}); got != ResultOk {
+		t.Fatalf("register failed: %d %s", got, client.LastError())
+	}
+	if got := client.ChangePassword(ChangePasswordRequest{Username: username, OldPassword: "old", NewPassword: "new"}); got != ResultOk {
+		t.Fatalf("change password failed: %d %s", got, client.LastError())
+	}
+	if got, _ := client.LoginAccount(LoginRequest{Username: username, Password: "secret"}); got != ResultOk {
+		t.Fatalf("login failed: %d %s", got, client.LastError())
+	}
+
+	for i := 0; i < 3; i++ {
+		payload := <-requests
+		if len(payload) < 2 {
+			t.Fatalf("payload lost fields: %#v", payload)
+		}
+		if got, ok := payload["username"].(string); ok && got != username {
+			t.Fatalf("username was altered: %q", got)
+		}
+		if i == 0 && payload["injected"] != nil {
+			t.Fatalf("input escaped into a new field: %#v", payload)
+		}
 	}
 }
 

@@ -318,7 +318,7 @@ func (c *XlmClient) Register(r RegisterRequest) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	body := fmt.Sprintf(`{"username":"%s","password":"%s"}`, r.Username, r.Password)
+	body := jsonBuild(map[string]string{"username": r.Username, "password": r.Password})
 	r2, _ := c.send("POST", "/client/register", body, false)
 	return r2
 }
@@ -328,7 +328,7 @@ func (c *XlmClient) ChangePassword(r ChangePasswordRequest) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	body := fmt.Sprintf(`{"username":"%s","old_password":"%s","new_password":"%s"}`, r.Username, r.OldPassword, r.NewPassword)
+	body := jsonBuild(map[string]string{"username": r.Username, "old_password": r.OldPassword, "new_password": r.NewPassword})
 	r2, _ := c.send("POST", "/client/change-password", body, false)
 	return r2
 }
@@ -338,7 +338,7 @@ func (c *XlmClient) ResetRequest(r ResetRequestInput) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	r2, _ := c.send("POST", "/client/reset/request", fmt.Sprintf(`{"username":"%s"}`, r.Username), false)
+	r2, _ := c.send("POST", "/client/reset/request", jsonBuild(map[string]string{"username": r.Username}), false)
 	return r2
 }
 
@@ -347,7 +347,7 @@ func (c *XlmClient) VerifyReset(r VerifyResetInput) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	r2, resp := c.send("POST", "/client/reset/verify", fmt.Sprintf(`{"username":"%s","method":"%s"}`, r.Username, r.Method), false)
+	r2, resp := c.send("POST", "/client/reset/verify", jsonBuild(map[string]string{"username": r.Username, "method": r.Method}), false)
 	if r2 == ResultOk {
 		if t := jsonGetString(resp, "data.reset_token"); t != "" {
 			c.resetTok.Set(t)
@@ -361,7 +361,7 @@ func (c *XlmClient) SetPassword(r SetPasswordInput) int {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument
 	}
-	body := fmt.Sprintf(`{"username":"%s","reset_token":"%s","new_password":"%s"}`, r.Username, r.ResetToken, r.NewPassword)
+	body := jsonBuild(map[string]string{"username": r.Username, "reset_token": r.ResetToken, "new_password": r.NewPassword})
 	r2, _ := c.send("POST", "/client/reset/password", body, false)
 	return r2
 }
@@ -379,8 +379,7 @@ func (c *XlmClient) LoginAccount(r LoginRequest) (int, Balance) {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument, Balance{}
 	}
-	body := fmt.Sprintf(`{"authCode":"%s","password":"%s","device_id":"%s"}`,
-		r.Username, r.Password, c.cfg.DeviceId)
+	body := jsonBuild(map[string]string{"authCode": r.Username, "password": r.Password, "device_id": c.cfg.DeviceId})
 	r2, resp := c.send("POST", "/client/login", body, false)
 	if r2 != ResultOk {
 		return r2, Balance{}
@@ -413,7 +412,7 @@ func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
 		c.setErr(ResultErrorInvalidArgument, "argument", "invalid action", 0, 0)
 		return ResultErrorInvalidArgument, d
 	}
-	body := fmt.Sprintf(`{"action":"%s"`, r.Action)
+	bodyMap := map[string]interface{}{"action": r.Action}
 	if r.Action == "feature" {
 		if r.FeatureCode == "" {
 			c.setErr(ResultErrorInvalidArgument, "argument", "feature_code required", 0, 0)
@@ -423,12 +422,13 @@ func (c *XlmClient) Authorize(r AuthorizeRequest) (int, AccessDecision) {
 		if q <= 0 {
 			q = 1
 		}
-		body += fmt.Sprintf(`,"feature_code":"%s","quantity":%d`, r.FeatureCode, q)
+		bodyMap["feature_code"] = r.FeatureCode
+		bodyMap["quantity"] = q
 	}
 	if r.Reason != "" {
-		body += fmt.Sprintf(`,"reason":"%s"`, r.Reason)
+		bodyMap["reason"] = r.Reason
 	}
-	body += "}"
+	body := jsonBuild(bodyMap)
 	r2, resp := c.send("POST", "/client/access/decision", body, true)
 	if r2 != ResultOk {
 		return r2, d
@@ -577,7 +577,7 @@ func (c *XlmClient) RechargeCard(cardCode string) (int, Balance) {
 		c.setErr(ResultErrorInvalidArgument, "argument", "required", 0, 0)
 		return ResultErrorInvalidArgument, Balance{}
 	}
-	r2, _ := c.send("POST", "/client/recharge", fmt.Sprintf(`{"cardCode":"%s"}`, cardCode), true)
+	r2, _ := c.send("POST", "/client/recharge", jsonBuild(map[string]string{"cardCode": cardCode}), true)
 	return r2, Balance{}
 }
 
@@ -601,7 +601,7 @@ func (c *XlmClient) DeductPoints(points int, reason string) (int, Balance) {
 		return ResultErrorInvalidArgument, Balance{}
 	}
 	r2, resp := c.send("POST", "/client/deduct",
-		fmt.Sprintf(`{"points":%d,"reason":"%s"}`, points, reason), true)
+		jsonBuild(map[string]interface{}{"points": points, "reason": reason}), true)
 	if r2 != ResultOk {
 		return r2, Balance{}
 	}
@@ -621,7 +621,7 @@ func (c *XlmClient) CloudSave(key, value string) int {
 		return ResultErrorInvalidArgument
 	}
 	r2, _ := c.send("POST", "/client/storage",
-		fmt.Sprintf(`{"key":"%s","value":"%s"}`, key, value), true)
+		jsonBuild(map[string]string{"key": key, "value": value}), true)
 	return r2
 }
 
