@@ -1258,17 +1258,20 @@ func TestServerVersionedMigrationLockAppliesAndCommitsMigration(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 			require.NoError(t, ensureSchemaMigrationsTable(db))
 
+			suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+			tableName := "migration_lock_commit_probe_" + suffix
 			migration := VersionedMigration{
-				Version:  999,
-				Name:     "server_lock_commit_probe",
+				Version:  time.Now().UnixNano(),
+				Name:     "server_lock_commit_probe_" + suffix,
 				Driver:   test.driver,
-				SQL:      "CREATE TABLE migration_lock_commit_probe (id BIGINT PRIMARY KEY)",
-				Checksum: "server-lock-commit-probe",
+				SQL:      "CREATE TABLE " + tableName + " (id BIGINT PRIMARY KEY)",
+				Checksum: "server-lock-commit-probe-" + suffix,
 			}
+			t.Cleanup(func() { _ = db.Migrator().DropTable(tableName) })
 			require.NoError(t, withVersionedMigrationLock(db, test.driver, func(lockedDB *gorm.DB) error {
 				return applyVersionedMigration(lockedDB, migration)
 			}))
-			require.True(t, db.Migrator().HasTable("migration_lock_commit_probe"))
+			require.True(t, db.Migrator().HasTable(tableName))
 
 			applied, err := getAppliedMigration(db, migration.Version)
 			require.NoError(t, err)
@@ -1287,6 +1290,15 @@ func TestMySQLMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {
 	migration := VersionedMigration{Driver: "mysql", Version: 2, Name: "unique_order_payment_no"}
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "ALTER TABLE orders ADD COLUMN payment_no_unique VARCHAR(64)"))
 	require.True(t, skipAlreadyAppliedMigrationStatement(db, migration, "CREATE UNIQUE INDEX idx_orders_payment_no_unique ON orders(payment_no_unique)"))
+}
+
+func TestPromotionMigrationDoesNotSkipGeneratedCodeKeyWhenCodeExists(t *testing.T) {
+	db := setupVersionedMigrationTestDB(t)
+	require.NoError(t, db.AutoMigrate(&models.Promotion{}))
+
+	migration := VersionedMigration{Driver: "mysql", Version: 33, Name: "promotion_codes"}
+	require.False(t, skipAlreadyAppliedMigrationStatement(db, migration,
+		"ALTER TABLE promotions ADD COLUMN code_key VARCHAR(64) GENERATED ALWAYS AS (NULLIF(code, '')) STORED"))
 }
 
 func TestMySQLWebhookMigrationSkipsAlreadyAppliedDDLAfterPartialFailure(t *testing.T) {

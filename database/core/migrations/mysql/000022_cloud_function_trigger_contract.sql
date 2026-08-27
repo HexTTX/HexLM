@@ -14,18 +14,18 @@ INSERT INTO cloud_function_trigger_reconciliation_cases (
     cloud_function_id, app_id, user_id, original_trigger_type, original_trigger_config,
     reason, status, created_at, updated_at
 )
-SELECT function.id, function.app_id, function.user_id,
-    COALESCE(function.trigger_type, ''), COALESCE(function.trigger_config, ''),
-    CASE WHEN TRIM(COALESCE(function.trigger_type, '')) NOT IN ('', 'manual')
+SELECT cloud_fn.id, cloud_fn.app_id, cloud_fn.user_id,
+    COALESCE(cloud_fn.trigger_type, ''), COALESCE(cloud_fn.trigger_config, ''),
+    CASE WHEN TRIM(COALESCE(cloud_fn.trigger_type, '')) NOT IN ('', 'manual')
         THEN 'unsupported_trigger_type' ELSE 'unsupported_trigger_config' END,
     'pending', UTC_TIMESTAMP(), UTC_TIMESTAMP()
-FROM cloud_functions AS function
+FROM cloud_functions AS cloud_fn
 LEFT JOIN cloud_function_trigger_reconciliation_cases AS reconciliation
-    ON reconciliation.cloud_function_id = function.id
-WHERE function.deleted_at IS NULL
+    ON reconciliation.cloud_function_id = cloud_fn.id
+WHERE cloud_fn.deleted_at IS NULL
     AND reconciliation.cloud_function_id IS NULL
-    AND (TRIM(COALESCE(function.trigger_type, '')) NOT IN ('', 'manual')
-        OR TRIM(COALESCE(function.trigger_config, '')) <> '');
+    AND (TRIM(COALESCE(cloud_fn.trigger_type, '')) NOT IN ('', 'manual')
+        OR TRIM(COALESCE(cloud_fn.trigger_config, '')) <> '');
 
 UPDATE cloud_functions
 SET status = CASE

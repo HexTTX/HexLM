@@ -95,6 +95,9 @@ var historicalMigrationChecksums = map[string]map[int64]map[string]struct{}{
 		},
 	},
 	"mysql": {
+		22: {
+			"eb30331db7a987b1b41e2b0d9b7bfd5d13914614f8ed154c43cea89f5bce1589": {},
+		},
 		25: {
 			"08d8e6e01bccf1c86295a0c274c95c04fcd1e48be659bc1d232419ac3f362e34": {},
 		},
@@ -385,7 +388,7 @@ func ensureSchemaMigrationsTable(db *gorm.DB) error {
 
 func getAppliedMigration(db *gorm.DB, version int64) (*SchemaMigration, error) {
 	var applied SchemaMigration
-	err := db.Where("version = ?", version).First(&applied).Error
+	err := db.Model(&SchemaMigration{}).Where("version = ?", version).First(&applied).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -416,7 +419,7 @@ func applyVersionedMigrationStatements(db *gorm.DB, migration VersionedMigration
 	if err := runVersionedMigrationPostApply(db, migration); err != nil {
 		return fmt.Errorf("complete migration %d %s: %w", migration.Version, migration.Name, err)
 	}
-	return db.Create(&SchemaMigration{
+	return db.Model(&SchemaMigration{}).Create(&SchemaMigration{
 		Version:   migration.Version,
 		Name:      migration.Name,
 		Checksum:  migration.Checksum,
@@ -657,10 +660,10 @@ func skipMigration34Statement(db *gorm.DB, normalized string) bool {
 
 func skipMigration33Statement(db *gorm.DB, normalized string) bool {
 	switch {
-	case strings.HasPrefix(normalized, "alter table promotions add column code"):
-		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
 	case strings.HasPrefix(normalized, "alter table promotions add column code_key"):
 		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn("promotions", "code_key")
+	case strings.HasPrefix(normalized, "alter table promotions add column code"):
+		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasColumn(&models.Promotion{}, "code")
 	case strings.Contains(normalized, "create unique index idx_promotions_app_code"):
 		return !db.Migrator().HasTable(&models.Promotion{}) || db.Migrator().HasIndex(&models.Promotion{}, "idx_promotions_app_code")
 	}

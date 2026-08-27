@@ -70,7 +70,7 @@ func reconcileMySQLCloudConfigKeys(db *gorm.DB, driver string) (err error) {
 
 func reconcileLockedCloudConfigKeys(db *gorm.DB, driver string) error {
 	now := time.Now().UTC()
-	if err := quarantineNullCloudConfigKeys(db, now); err != nil {
+	if err := quarantineNullCloudConfigKeys(db, now, driver); err != nil {
 		return err
 	}
 
@@ -94,9 +94,10 @@ func reconcileLockedCloudConfigKeys(db *gorm.DB, driver string) error {
 	return ensureCloudConfigVisibleKeyIndex(db)
 }
 
-func quarantineNullCloudConfigKeys(db *gorm.DB, now time.Time) error {
+func quarantineNullCloudConfigKeys(db *gorm.DB, now time.Time, driver string) error {
+	quotedKey := cloudConfigKeyIdentifier(driver)
 	result := db.Table("cloud_configs").
-		Where("status = ? AND deleted_at IS NULL AND key IS NULL", models.CloudConfigStatusActive).
+		Where("status = ? AND deleted_at IS NULL AND "+quotedKey+" IS NULL", models.CloudConfigStatusActive).
 		Updates(map[string]interface{}{
 			"status":             models.CloudConfigStatusInactive,
 			"client_visible_key": nil,
