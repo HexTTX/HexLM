@@ -95,6 +95,7 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey s
 		"X-Timestamp":       ts,
 		"X-Nonce":           nonce,
 		"X-Encryption-Mode": c.encMode,
+		"X-Client-Protocol": clientProtocolV2,
 	}
 	if c.cfg.DeviceId != "" {
 		h["X-Device-ID"] = c.cfg.DeviceId
@@ -110,7 +111,7 @@ func (c *XlmClient) hdrs(path, body string, ns bool, ts, nonce, responsePubKey s
 		if responsePubKey != "" {
 			signBody = responsePubKey
 		}
-		h["X-Sign"] = calcSign(path, signBody, ts, nonce, c.versionKey.Get())
+		h["X-Sign"] = calcSignV2(path, signBody, ts, nonce, c.versionKey.Get())
 	}
 	if c.encMode == "dynamic" {
 		h["X-Key-Lifecycle"] = "request"
@@ -137,7 +138,7 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 			if vk := c.versionKey.Get(); vk == "" {
 				c.setErr(ResultErrorInvalidArgument, "crypto", "vk required", 0, 0)
 				return ResultErrorInvalidArgument, ""
-			} else if ok, enc, err := lightweightEncrypt(body, vk); ok {
+			} else if ok, enc, err := lightweightEncryptV2(body, vk, c.cfg.AppId, ts); ok {
 				reqBody = enc
 			} else {
 				c.setErr(ResultErrorInvalidArgument, "crypto", err, 0, 0)
@@ -153,7 +154,7 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 			if c.encMode == "dynamic" {
 				ctx = dynamicContext
 			}
-			if ok, enc, pk, err := x25519Encrypt(body, ck, c.cfg.AppId, ts, ctx); ok {
+			if ok, enc, pk, err := x25519EncryptV2(body, ck, c.cfg.AppId, ts, ctx); ok {
 				reqBody = enc
 				c.lastPriv = pk
 			} else {
@@ -198,20 +199,26 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 		responseTs = ts
 	}
 
-	if rbody != "" && c.lastPriv != nil {
+	if rbody != "" && (c.encMode == "lightweight" || c.lastPriv != nil) {
 		ctx := staticContext
 		if c.encMode == "dynamic" {
 			ctx = dynamicContext
 		}
 		if c.encMode == "lightweight" {
 			if vk := c.versionKey.Get(); vk != "" {
-				if ok, dec, _ := lightweightDecrypt(rbody, vk); ok {
+				if ok, dec, _ := lightweightDecryptV2(rbody, vk, c.cfg.AppId, responseTs); ok {
 					rbody = dec
+				} else {
+					c.setErr(ResultErrorJson, "crypto", "lightweight response decrypt failed", 0, 0)
+					return ResultErrorJson, ""
 				}
 			}
 		} else if c.encMode == "static" || c.encMode == "dynamic" {
-			if ok, dec, _ := x25519Decrypt(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
+			if ok, dec, _ := x25519DecryptV2(rbody, c.lastPriv, c.consultKey.Get(), c.cfg.AppId, responseTs, ctx); ok {
 				rbody = dec
+			} else {
+				c.setErr(ResultErrorJson, "crypto", "encrypted response decrypt failed", 0, 0)
+				return ResultErrorJson, ""
 			}
 		}
 	}

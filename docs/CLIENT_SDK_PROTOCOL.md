@@ -170,6 +170,10 @@ SDK 每个请求应携带协议版本，例如：
 
 后端应允许一段时间内多个协议版本并存，并在响应里返回 `min_supported_protocol` 和 `latest_protocol`，方便 SDK 提示升级。
 
+当前 Go SDK 使用 `X-Client-Protocol: 2`。协议 v2 对签名字段和 AEAD 关联数据使用长度定界编码，并为 lightweight 模式提供认证加密；服务端在完成版本识别、长度检查和认证验证前不会处理业务 payload。篡改、截断、未知版本和字段边界碰撞均应失败关闭。
+
+未携带 `X-Client-Protocol` 的存量客户端按 v1 处理。v1 兼容仅适用于既有协议路径，服务端不得把 v1 的无认证 lightweight 变换当作 v2 安全保证；关闭 v1 前应先通过版本协商和迁移指标确认客户端已升级。
+
 ## Dynamic 加密模式
 
 `dynamic` 模式使用公开客户端配置中的 `consult_key`。该字段来自 `/public/client/config`，对 `static` 和 `dynamic` 都表示应用 X25519 公钥。

@@ -396,12 +396,42 @@ func requireSingleConfigRequest(t *testing.T, count int32) {
 	}
 }
 
-func TestRequestSignMatchesBackendBlake3Contract(t *testing.T) {
+func TestRequestSignMatchesLegacyBackendBlake3Contract(t *testing.T) {
 	body := `{"authCode":"alice","password":"secret"}`
 	got := calcSign("/client/login", body, "1778061600", "nonce123", "sign-secret")
 	want := "69e23922b6af5322b02d975f613112d02de20d07cdeda8f0b9e4921cda1faa74"
 	if got != want {
 		t.Fatalf("unexpected sign: got %s want %s", got, want)
+	}
+}
+
+func TestRequestSignV2UsesLengthDelimitedAuthenticatedFields(t *testing.T) {
+	first := calcSignV2("/client/a", "bc", "1", "2", "sign-secret")
+	second := calcSignV2("/client/ab", "c", "1", "2", "sign-secret")
+	if first == second {
+		t.Fatal("v2 signatures must preserve field boundaries")
+	}
+	if first == calcSignV2("/client/a", "bc", "1", "2", "other-secret") {
+		t.Fatal("v2 signatures must authenticate with the signing key")
+	}
+}
+
+func TestLightweightV2RejectsTamperingAndAADCollisions(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
+	ok, ciphertext, errText := lightweightEncryptV2(`{"code":100}`, key, "ab", "c")
+	if !ok {
+		t.Fatal(errText)
+	}
+	if ok, plaintext, _ := lightweightDecryptV2(ciphertext, key, "ab", "c"); !ok || plaintext != `{"code":100}` {
+		t.Fatal("v2 lightweight round trip failed")
+	}
+	if ok, _, _ := lightweightDecryptV2(ciphertext, key, "a", "bc"); ok {
+		t.Fatal("AAD boundaries must reject ambiguous app/timestamp values")
+	}
+	raw, _ := base64.StdEncoding.DecodeString(ciphertext)
+	raw[len(raw)-1] ^= 1
+	if ok, _, _ := lightweightDecryptV2(base64.StdEncoding.EncodeToString(raw), key, "ab", "c"); ok {
+		t.Fatal("tampered v2 lightweight payload must fail authentication")
 	}
 }
 
@@ -428,7 +458,7 @@ func TestDynamicResponseUsesResponseTimestamp(t *testing.T) {
 			t.Fatalf("request did not include client ephemeral public key")
 		}
 		clientPubB64 := base64.StdEncoding.EncodeToString(payload[:pubKeySize])
-		ok, encrypted, _, encErr := x25519Encrypt(plaintext, clientPubB64, "app-dynamic", responseTimestamp, dynamicContext)
+		ok, encrypted, _, encErr := x25519EncryptV2(plaintext, clientPubB64, "app-dynamic", responseTimestamp, dynamicContext)
 		if !ok {
 			t.Fatalf("response encrypt failed: %s", encErr)
 		}
@@ -472,11 +502,14 @@ func TestDynamicGETSendsSignedResponsePubKey(t *testing.T) {
 		if got := r.Header.Get("X-Version-ID"); got != "1.0.0" {
 			t.Fatalf("unexpected X-Version-ID: %s", got)
 		}
-		wantSign := calcSign(r.URL.Path, responsePub, r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce"), "version-secret")
+		if got := r.Header.Get("X-Client-Protocol"); got != clientProtocolV2 {
+			t.Fatalf("unexpected protocol version: %s", got)
+		}
+		wantSign := calcSignV2(r.URL.Path, responsePub, r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce"), "version-secret")
 		if got := r.Header.Get("X-Sign"); got != wantSign {
 			t.Fatalf("X-Sign not bound to response key: got %s want %s", got, wantSign)
 		}
-		ok, encrypted, _, encErr := x25519Encrypt(plaintext, responsePub, "app-dynamic-get", responseTimestamp, dynamicContext)
+		ok, encrypted, _, encErr := x25519EncryptV2(plaintext, responsePub, "app-dynamic-get", responseTimestamp, dynamicContext)
 		if !ok {
 			t.Fatalf("response encrypt failed: %s", encErr)
 		}

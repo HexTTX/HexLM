@@ -34,6 +34,7 @@ const (
 	lwContext   = "HEXLM-LIGHTWEIGHT-XOR"
 	lwNonceSize = 16
 	lwBlockSize = 32
+	lwV2Context = "HEXLM-LIGHTWEIGHT-AES-128-GCM"
 )
 
 func isLightweight(mode string) bool { return mode == "lightweight" }
@@ -72,6 +73,55 @@ func lightweightDecrypt(encrypted, versionKey string) (bool, string, string) {
 	plain := make([]byte, len(cipher))
 	for i := range cipher {
 		plain[i] = cipher[i] ^ stream[i]
+	}
+	return true, string(plain), ""
+}
+
+func lightweightEncryptV2(plaintext, versionKey, appID, timestamp string) (bool, string, string) {
+	key, err := base64.StdEncoding.DecodeString(versionKey)
+	if err != nil || len(key) < 16 {
+		return false, "", "invalid version key"
+	}
+
+	block, err := aes.NewCipher(deriveKeyV2(key, lwV2Context))
+	if err != nil {
+		return false, "", "lightweight cipher failed"
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return false, "", "lightweight cipher failed"
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return false, "", "lightweight random failed"
+	}
+	payload := append(nonce, gcm.Seal(nil, nonce, []byte(plaintext), protocolV2AAD("lightweight", appID, timestamp, lwV2Context))...)
+	return true, base64.StdEncoding.EncodeToString(payload), ""
+}
+
+func lightweightDecryptV2(encrypted, versionKey, appID, timestamp string) (bool, string, string) {
+	key, err := base64.StdEncoding.DecodeString(versionKey)
+	if err != nil || len(key) < 16 {
+		return false, "", "invalid version key"
+	}
+	data, err := base64.StdEncoding.DecodeString(encrypted)
+	if err != nil {
+		return false, "", "invalid ciphertext"
+	}
+	block, err := aes.NewCipher(deriveKeyV2(key, lwV2Context))
+	if err != nil {
+		return false, "", "lightweight cipher failed"
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return false, "", "lightweight cipher failed"
+	}
+	if len(data) < gcm.NonceSize()+gcm.Overhead() {
+		return false, "", "invalid ciphertext"
+	}
+	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], protocolV2AAD("lightweight", appID, timestamp, lwV2Context))
+	if err != nil {
+		return false, "", "lightweight decrypt failed"
 	}
 	return true, string(plain), ""
 }
@@ -122,6 +172,14 @@ func x25519KeyPair() ([]byte, string, string) {
 }
 
 func x25519Encrypt(plaintext, consultKey, appId, timestamp, ctx string) (bool, string, []byte, string) {
+	return x25519EncryptWithProtocol(plaintext, consultKey, appId, timestamp, ctx, false)
+}
+
+func x25519EncryptV2(plaintext, consultKey, appID, timestamp, context string) (bool, string, []byte, string) {
+	return x25519EncryptWithProtocol(plaintext, consultKey, appID, timestamp, context, true)
+}
+
+func x25519EncryptWithProtocol(plaintext, consultKey, appID, timestamp, context string, protocolV2 bool) (bool, string, []byte, string) {
 	serverPub, err := base64.StdEncoding.DecodeString(consultKey)
 	if err != nil || len(serverPub) != pubKeySize {
 		return false, "", nil, "invalid consult key"
@@ -139,12 +197,15 @@ func x25519Encrypt(plaintext, consultKey, appId, timestamp, ctx string) (bool, s
 	if err != nil {
 		return false, "", nil, "x25519 failed"
 	}
-	aesKey := deriveAesKey(shared, ctx)
+	aesKey := deriveAesKey(shared, context)
 	nonce := make([]byte, gcmNonceSize)
 	rand.Read(nonce)
 	block, _ := aes.NewCipher(aesKey)
 	gcm, _ := cipher.NewGCM(block)
-	aad := []byte(appId + timestamp)
+	aad := []byte(appID + timestamp)
+	if protocolV2 {
+		aad = protocolV2AAD("x25519", appID, timestamp, context)
+	}
 	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), aad)
 	payload := append(ephPub, nonce...)
 	payload = append(payload, ciphertext...)
@@ -152,6 +213,14 @@ func x25519Encrypt(plaintext, consultKey, appId, timestamp, ctx string) (bool, s
 }
 
 func x25519Decrypt(encrypted string, privKey []byte, consultKey, appId, timestamp, ctx string) (bool, string, string) {
+	return x25519DecryptWithProtocol(encrypted, privKey, consultKey, appId, timestamp, ctx, false)
+}
+
+func x25519DecryptV2(encrypted string, privKey []byte, consultKey, appID, timestamp, context string) (bool, string, string) {
+	return x25519DecryptWithProtocol(encrypted, privKey, consultKey, appID, timestamp, context, true)
+}
+
+func x25519DecryptWithProtocol(encrypted string, privKey []byte, consultKey, appID, timestamp, context string, protocolV2 bool) (bool, string, string) {
 	data, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil || len(data) < pubKeySize+gcmNonceSize+gcmTagSize {
 		return false, "", "invalid ciphertext"
@@ -163,10 +232,13 @@ func x25519Decrypt(encrypted string, privKey []byte, consultKey, appId, timestam
 	if err != nil {
 		return false, "", "x25519 failed"
 	}
-	aesKey := deriveAesKey(shared, ctx)
+	aesKey := deriveAesKey(shared, context)
 	block, _ := aes.NewCipher(aesKey)
 	gcm, _ := cipher.NewGCM(block)
-	aad := []byte(appId + timestamp)
+	aad := []byte(appID + timestamp)
+	if protocolV2 {
+		aad = protocolV2AAD("x25519", appID, timestamp, context)
+	}
 	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return false, "", "aes-gcm decrypt failed"
@@ -178,4 +250,12 @@ func deriveAesKey(shared []byte, ctx string) []byte {
 	mac := hmac.New(sha256.New, shared)
 	mac.Write([]byte(ctx))
 	return mac.Sum(nil)[:16]
+}
+
+func deriveKeyV2(secret []byte, context string) []byte {
+	hasher := blake3.NewDeriveKey(context)
+	_, _ = hasher.Write(secret)
+	key := make([]byte, 16)
+	_, _ = hasher.Digest().Read(key)
+	return key
 }

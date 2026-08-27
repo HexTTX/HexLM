@@ -3642,6 +3642,7 @@ func BuildApiDocs() gin.H {
 	headers := []gin.H{
 		{"name": "Authorization", "required": false, "desc": "管理后台接口使用 Bearer Token，例如 Authorization: Bearer <token>"},
 		{"name": "X-App-ID", "required": true, "desc": "应用 ID，除后台管理接口外的客户端请求都需要提供"},
+		{"name": "X-Client-Protocol", "required": false, "desc": "客户端协议版本；v2 使用认证 framing，未提供时按兼容 v1 处理"},
 		{"name": "X-Timestamp", "required": true, "desc": "Unix 时间戳（秒），用于时效校验"},
 		{"name": "X-Nonce", "required": true, "desc": "随机数，用于防重放：配置接口使用数据库摘要实现跨实例保护；其他客户端认证接口使用共享缓存/Redis，未配置时仅提供单实例内存兜底"},
 		{"name": "X-Sign", "required": "conditional", "desc": "请求签名；lightweight/static/dynamic 模式使用 active X-Version-ID 对应的 version_key 计算"},
@@ -3656,11 +3657,11 @@ func BuildApiDocs() gin.H {
 		"steps": []string{
 			"1. 读取请求路径原文，如 /client/login",
 			"2. 取请求体原文（明文模式跳过签名）",
-			"3. 按 path + body + X-Timestamp + X-Nonce + VersionKey 顺序拼接",
-			"4. 对拼接结果执行 Blake3 哈希",
+			"3. v1 按 path + body + X-Timestamp + X-Nonce + VersionKey 顺序拼接；v2 使用带长度前缀的字段编码并绑定协议版本",
+			"4. v1 对拼接结果执行 Blake3 哈希；v2 对 canonical 字段编码执行 HMAC-SHA256",
 			"5. 将结果转为小写十六进制字符串，放入 X-Sign",
 		},
-		"example": "sign = blake3_hex('/client/login' + request_body + timestamp + nonce + version_key)",
+		"example": "v1: blake3_hex('/client/login' + request_body + timestamp + nonce + version_key); v2: hmac_sha256_hex(version_key, length_prefixed(protocol, path, body, timestamp, nonce))",
 	}
 
 	return gin.H{

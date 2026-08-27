@@ -19,7 +19,9 @@ package middleware
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -314,6 +316,31 @@ func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
 	require.False(t, VerifyRequestSign(path, []byte(body), timestamp, nonce, "", validSign, mode, nil))
 }
 
+func TestVerifyRequestSignV2BindsStructuredFields(t *testing.T) {
+	const signKey = "v2-sign-secret"
+	provided := calculateTestRequestSignV2("/client/a", []byte("bc"), "1", "2", signKey)
+	requiresV2 := VerifyRequestSignWithProtocol("/client/a", []byte("bc"), "1", "2", signKey, provided, "dynamic", clientProtocolV2, nil)
+	reinterpreted := VerifyRequestSignWithProtocol("/client/ab", []byte("c"), "1", "2", signKey, provided, "dynamic", clientProtocolV2, nil)
+	legacy := VerifyRequestSignWithProtocol("/client/a", []byte("bc"), "1", "2", signKey, provided, "dynamic", clientProtocolV1, nil)
+
+	require.True(t, requiresV2)
+	require.False(t, reinterpreted, "v2 signing must reject concatenation collisions")
+	require.False(t, legacy, "v2 signature must not be accepted on a legacy request")
+}
+
+func calculateTestRequestSignV2(path string, body []byte, timestamp, nonce, signKey string) string {
+	mac := hmac.New(sha256.New, []byte(signKey))
+	_, _ = mac.Write(protocolV2Fields(
+		[]byte("hexlm-client-protocol-v2"),
+		[]byte("request-sign"),
+		[]byte(path),
+		body,
+		[]byte(timestamp),
+		[]byte(nonce),
+	))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func TestLightweightEncryptDecryptRoundTrip(t *testing.T) {
 	versionKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	plaintext := []byte(`{"code":200,"data":{"order_no":"ORD-1"}}`)
@@ -325,6 +352,36 @@ func TestLightweightEncryptDecryptRoundTrip(t *testing.T) {
 	decrypted, err := LightweightDecrypt(ciphertext, versionKey, "app-1", "1799999999")
 	require.NoError(t, err)
 	require.Equal(t, plaintext, decrypted)
+}
+
+func TestLightweightV2RejectsTamperingAndAADCollisions(t *testing.T) {
+	versionKey := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
+	ciphertext, err := LightweightEncryptV2([]byte(`{"code":200}`), versionKey, "ab", "c")
+	require.NoError(t, err)
+
+	plaintext, err := LightweightDecryptV2(ciphertext, versionKey, "ab", "c")
+	require.NoError(t, err)
+	require.Equal(t, []byte(`{"code":200}`), plaintext)
+
+	_, err = LightweightDecryptV2(ciphertext, versionKey, "a", "bc")
+	require.Error(t, err, "v2 AAD must preserve field boundaries")
+
+	ciphertext[len(ciphertext)-1] ^= 1
+	_, err = LightweightDecryptV2(ciphertext, versionKey, "ab", "c")
+	require.Error(t, err, "v2 payload tampering must fail authentication")
+}
+
+func TestStaticV2RejectsAADCollisions(t *testing.T) {
+	privateKey, publicKey := testX25519KeyPair(t)
+	ciphertext, err := StaticEncryptV2([]byte(`{"code":200}`), publicKey, "ab", "c")
+	require.NoError(t, err)
+
+	plaintext, err := StaticDecryptV2(ciphertext, privateKey, "ab", "c")
+	require.NoError(t, err)
+	require.Equal(t, []byte(`{"code":200}`), plaintext)
+
+	_, err = StaticDecryptV2(ciphertext, privateKey, "a", "bc")
+	require.Error(t, err, "v2 AAD must preserve field boundaries")
 }
 
 func TestLightweightEncryptRejectsInvalidOrShortKey(t *testing.T) {
