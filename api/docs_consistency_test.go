@@ -219,9 +219,10 @@ func TestNonceDocumentationDistinguishesConfigAndClientAuthProtection(t *testing
 	require.Contains(t, configNonce.Help, "数据库")
 	require.Contains(t, configNonce.Help, "跨实例")
 
-	docs := BuildApiDocs()
-	headers, ok := docs["headers"].([]gin.H)
-	require.True(t, ok)
+	docs, err := loadEmbeddedAPIDocs()
+	require.NoError(t, err)
+	headers := toGinHList(docs["headers"])
+	require.NotEmpty(t, headers)
 	for _, header := range headers {
 		if header["name"] != "X-Nonce" {
 			continue
@@ -461,13 +462,6 @@ func TestEndpointDocumentationIncludesActionableHelp(t *testing.T) {
 		field := findResponseSchemaField(t, endpoint.ResponseSchema, testCase.fieldPath)
 		require.Contains(t, field.Help, testCase.expectPhrase, "接口文档 %s %s 字段 %s 缺少可操作说明", testCase.method, testCase.path, testCase.fieldPath)
 	}
-}
-
-func TestGeneratedResponseDescriptionsHumanizeKnownFieldNames(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, "应用状态", responseFieldDescription("app_status"))
-	require.Equal(t, "当前状态", responseFieldDescription("status"))
 }
 
 func TestStructuredResponseSchemasIncludeProtocolDescriptions(t *testing.T) {

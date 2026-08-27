@@ -29,7 +29,11 @@ const openAPIVersion = "3.0.3"
 
 // GetOpenAPIYAML 导出 OpenAPI 3 YAML 文档。
 func GetOpenAPIYAML(c *gin.Context) {
-	document := BuildOpenAPIDocument()
+	document, err := buildOpenAPIDocumentFromEmbeddedSource()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 102, "message": "OpenAPI 文档生成失败"})
+		return
+	}
 	body, err := yaml.Marshal(document)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": 102, "message": "OpenAPI 文档生成失败"})
@@ -42,7 +46,22 @@ func GetOpenAPIYAML(c *gin.Context) {
 
 // BuildOpenAPIDocument 将现有接口文档元数据转换为 OpenAPI 3 文档。
 func BuildOpenAPIDocument() gin.H {
-	docs := BuildApiDocs()
+	document, err := buildOpenAPIDocumentFromEmbeddedSource()
+	if err != nil {
+		return nil
+	}
+	return document
+}
+
+func buildOpenAPIDocumentFromEmbeddedSource() (gin.H, error) {
+	docs, err := loadEmbeddedAPIDocs()
+	if err != nil {
+		return nil, err
+	}
+	return buildOpenAPIDocument(docs), nil
+}
+
+func buildOpenAPIDocument(docs gin.H) gin.H {
 	groups := toGinHList(docs["groups"])
 	tags := make([]gin.H, 0, len(groups))
 	paths := gin.H{}

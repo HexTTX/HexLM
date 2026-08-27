@@ -174,6 +174,25 @@ func TestAPI005SnapshotRetriesAfterMarshalFailure(t *testing.T) {
 	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(body))
 }
 
+func TestAPI005SnapshotRetriesAfterBuildFailure(t *testing.T) {
+	snapshot := &apiDocsSnapshot{}
+	var builds atomic.Int32
+	builder := func() (gin.H, error) {
+		if builds.Add(1) == 1 {
+			return nil, fmt.Errorf("documentation assets are invalid")
+		}
+		return gin.H{"groups": []gin.H{{"id": "public"}}}, nil
+	}
+
+	_, err := snapshot.getWithError(builder)
+	require.Error(t, err)
+	body, err := snapshot.getWithError(builder)
+	require.NoError(t, err)
+
+	require.Equal(t, int32(2), builds.Load())
+	require.JSONEq(t, `{"groups":[{"id":"public"}]}`, string(body))
+}
+
 func TestAPI005HandlerUsesPublishedSnapshot(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -206,7 +225,9 @@ func TestAPI005HandlerKeepsPublicJSONContract(t *testing.T) {
 		publicAPIDocsSnapshot = previous
 	})
 
-	expected, err := ginjson.API.Marshal(BuildApiDocs())
+	docs, err := loadEmbeddedAPIDocs()
+	require.NoError(t, err)
+	expected, err := ginjson.API.Marshal(docs)
 	require.NoError(t, err)
 
 	responses := make([]*httptest.ResponseRecorder, 0, 2)

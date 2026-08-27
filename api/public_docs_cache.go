@@ -30,6 +30,12 @@ type apiDocsSnapshot struct {
 }
 
 func (snapshot *apiDocsSnapshot) get(build func() gin.H) ([]byte, error) {
+	return snapshot.getWithError(func() (gin.H, error) {
+		return build(), nil
+	})
+}
+
+func (snapshot *apiDocsSnapshot) getWithError(build func() (gin.H, error)) ([]byte, error) {
 	snapshot.mu.Lock()
 	defer snapshot.mu.Unlock()
 
@@ -37,7 +43,12 @@ func (snapshot *apiDocsSnapshot) get(build func() gin.H) ([]byte, error) {
 		return append([]byte(nil), snapshot.body...), nil
 	}
 
-	body, err := ginjson.API.Marshal(build())
+	document, err := build()
+	if err != nil {
+		return nil, err
+	}
+
+	body, err := ginjson.API.Marshal(document)
 	if err != nil {
 		return nil, err
 	}
