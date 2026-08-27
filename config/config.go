@@ -601,8 +601,7 @@ func applyEnvOverrides() {
 
 // parsePort 解析端口号
 func parsePort(s string) (int, error) {
-	var port int
-	_, err := fmt.Sscanf(s, "%d", &port)
+	port, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, err
 	}
@@ -614,9 +613,7 @@ func parsePort(s string) (int, error) {
 
 // parseInt 解析整数
 func parseInt(s string) (int, error) {
-	var result int
-	_, err := fmt.Sscanf(s, "%d", &result)
-	return result, err
+	return strconv.Atoi(s)
 }
 
 func parseBool(s string) (bool, error) {

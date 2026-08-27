@@ -282,6 +282,22 @@ func TestDefaultConfigSQLiteRuntimeGuardrails(t *testing.T) {
 	require.LessOrEqual(t, cfg.Database.SQLiteCacheSize, -20000, "SQLite cache_size 负数表示 KiB")
 }
 
+func TestIntegerParsersRequireCompleteInput(t *testing.T) {
+	for _, input := range []string{"8080x", "12.5", "", " 8080"} {
+		if value, err := parseInt(input); err == nil {
+			t.Fatalf("parseInt accepted %q as %d", input, value)
+		}
+	}
+	for _, input := range []string{"8080x", "0", "65536", "-1"} {
+		if value, err := parsePort(input); err == nil {
+			t.Fatalf("parsePort accepted %q as %d", input, value)
+		}
+	}
+	if value, err := parsePort("65535"); err != nil || value != 65535 {
+		t.Fatalf("parsePort rejected max valid port: %d, %v", value, err)
+	}
+}
+
 func TestDefaultConfigRateLimitMemoryUsesAutomaticBudget(t *testing.T) {
 	cfg := DefaultConfig()
 
