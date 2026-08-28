@@ -103,17 +103,11 @@ type FallbackRateLimiter struct {
 
 func (f *FallbackRateLimiter) Allow(ctx context.Context, key string) (bool, error) {
 	var firstErr error
-
-	if f.primary != nil {
-		allowed, err := f.primary.Allow(ctx, key)
-		if err == nil {
-			return allowed, nil
+	for _, limiter := range []RateLimiter{f.primary, f.secondary} {
+		if limiter == nil {
+			continue
 		}
-		firstErr = err
-	}
-
-	if f.secondary != nil {
-		allowed, err := f.secondary.Allow(ctx, key)
+		allowed, err := limiter.Allow(ctx, key)
 		if err == nil {
 			return allowed, nil
 		}
@@ -132,17 +126,11 @@ func (f *FallbackRateLimiter) Allow(ctx context.Context, key string) (bool, erro
 func (f *FallbackRateLimiter) Reset(ctx context.Context, key string) error {
 	var firstErr error
 	var succeeded bool
-
-	if f.primary != nil {
-		if err := f.primary.Reset(ctx, key); err != nil {
-			firstErr = err
-		} else {
-			succeeded = true
+	for _, limiter := range []RateLimiter{f.primary, f.secondary} {
+		if limiter == nil {
+			continue
 		}
-	}
-
-	if f.secondary != nil {
-		if err := f.secondary.Reset(ctx, key); err != nil {
+		if err := limiter.Reset(ctx, key); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -782,16 +770,11 @@ func NewRateLimitManager(config RateLimitConfig) *RateLimitManager {
 	userRate := doubleRateLimitRate(config.Rate)
 
 	switch config.Algorithm {
-	case "token_bucket":
-		ipLimiter = newTokenBucketRateLimiter(config.Capacity, config.Rate, "ratelimit:tb:ip")
-		userLimiter = newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
 	case "sliding_window":
 		ipLimiter = NewSlidingWindowLimiter(config.WindowSize, config.Capacity)
 		userLimiter = NewSlidingWindowLimiter(config.WindowSize, userCapacity) // 用户限流更宽松
 	default:
-		// 默认使用令牌桶
-		ipLimiter = newTokenBucketRateLimiter(config.Capacity, config.Rate, "ratelimit:tb:ip")
-		userLimiter = newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
+		ipLimiter, userLimiter = newTokenBucketLimiters(config.Capacity, config.Rate, userCapacity, userRate)
 	}
 
 	return &RateLimitManager{
@@ -799,6 +782,11 @@ func NewRateLimitManager(config RateLimitConfig) *RateLimitManager {
 		userLimiter: userLimiter,
 		config:      config,
 	}
+}
+
+func newTokenBucketLimiters(ipCapacity int64, ipRate float64, userCapacity int64, userRate float64) (RateLimiter, RateLimiter) {
+	return newTokenBucketRateLimiter(ipCapacity, ipRate, "ratelimit:tb:ip"),
+		newTokenBucketRateLimiter(userCapacity, userRate, "ratelimit:tb:user")
 }
 
 func doubleRateLimitCapacity(capacity int64) int64 {
@@ -882,8 +870,7 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 	}
 
 	// 生成限流器键
-	limitKey := fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst)
-	ipKey := fmt.Sprintf("ip:%s", ip)
+	limitKey, ipKey := customRateLimiterKeys(ip, rate, burst)
 
 	// 获取或创建限流器
 	value, loaded := customLimiters.Load(limitKey)
@@ -945,8 +932,7 @@ func (r *RateLimitManager) resetWithLimit(ctx context.Context, ip string, rate t
 	if rate <= 0 || burst <= 0 {
 		return fmt.Errorf("invalid rate limit: rate and burst must be positive")
 	}
-	limitKey := fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst)
-	ipKey := fmt.Sprintf("ip:%s", ip)
+	limitKey, ipKey := customRateLimiterKeys(ip, rate, burst)
 	if value, ok := customLimiters.Load(limitKey); ok {
 		return value.(RateLimiter).Reset(ctx, ipKey)
 	}
@@ -954,6 +940,10 @@ func (r *RateLimitManager) resetWithLimit(ctx context.Context, ip string, rate t
 		return nil
 	}
 	return r.ipLimiter.Reset(ctx, ipKey)
+}
+
+func customRateLimiterKeys(ip string, rate time.Duration, burst int) (string, string) {
+	return fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst), fmt.Sprintf("ip:%s", ip)
 }
 
 var globalRateLimiter atomic.Pointer[RateLimitManager]

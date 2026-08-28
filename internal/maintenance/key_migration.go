@@ -43,42 +43,43 @@ type appKeyMigrationData struct {
 // create a second, incompatible key for the same application.
 func migrateAppKeyData(app *appKeyMigrationData) error {
 	encryptedSessionKey := app.EncryptedSessionKey
-
-	migrateField := func(name string, plaintext, encrypted *string) error {
-		if *plaintext == "" || *encrypted != "" {
-			return nil
-		}
-
-		var err error
-		if encryptedSessionKey == "" {
-			encryptedSessionKey, *encrypted, err = kit.EncryptAppKey(*plaintext)
-		} else {
-			*encrypted, err = kit.EncryptAppKeyWithSessionKey(*plaintext, encryptedSessionKey)
-		}
-		if err != nil {
-			return fmt.Errorf("加密 %s 失败: %w", name, err)
-		}
-		*plaintext = ""
-		return nil
-	}
-
-	fields := []struct {
-		name      string
-		plaintext *string
-		encrypted *string
-	}{
+	fields := []appKeyMigrationField{
 		{"SecretKey", &app.SecretKey, &app.SecretKeyEncrypted},
 		{"ObfuscationKey", &app.ObfuscationKey, &app.ObfuscationKeyEncrypted},
 		{"MLKEMPrivateKey", &app.MLKEMPrivateKey, &app.MLKEMPrivateKeyEncrypted},
 		{"EdPrivateKey", &app.EdPrivateKey, &app.EdPrivateKeyEncrypted},
 	}
 	for _, field := range fields {
-		if err := migrateField(field.name, field.plaintext, field.encrypted); err != nil {
+		if err := field.migrate(&encryptedSessionKey); err != nil {
 			return err
 		}
 	}
 
 	app.EncryptedSessionKey = encryptedSessionKey
+	return nil
+}
+
+type appKeyMigrationField struct {
+	name      string
+	plaintext *string
+	encrypted *string
+}
+
+func (field appKeyMigrationField) migrate(sessionKey *string) error {
+	if *field.plaintext == "" || *field.encrypted != "" {
+		return nil
+	}
+
+	var err error
+	if *sessionKey == "" {
+		*sessionKey, *field.encrypted, err = kit.EncryptAppKey(*field.plaintext)
+	} else {
+		*field.encrypted, err = kit.EncryptAppKeyWithSessionKey(*field.plaintext, *sessionKey)
+	}
+	if err != nil {
+		return fmt.Errorf("加密 %s 失败: %w", field.name, err)
+	}
+	*field.plaintext = ""
 	return nil
 }
 

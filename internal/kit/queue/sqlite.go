@@ -227,23 +227,7 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	updates := map[string]interface{}{
-		"updated_at": now,
-	}
-	if err == nil {
-		updates["status"] = string(TaskStatusDone)
-		updates["completed_at"] = now
-	} else {
-		newRetryCount := record.RetryCount + 1
-		updates["retry_count"] = newRetryCount
-		updates["last_error"] = err.Error()
-		if newRetryCount <= record.MaxRetry {
-			updates["status"] = string(TaskStatusPending)
-		} else {
-			updates["status"] = string(TaskStatusFailed)
-			updates["completed_at"] = now
-		}
-	}
+	updates := taskOutcomeUpdates(record, err, now)
 	result := q.db.Model(&models.QueueTask{}).Where("id = ? AND status = ?", record.ID, string(TaskStatusProcessing)).Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("persist task outcome: %w", result.Error)
@@ -252,6 +236,25 @@ func (q *SQLiteQueue) processOne(record models.QueueTask, handler func(Task) err
 		return fmt.Errorf("task outcome superseded")
 	}
 	return nil
+}
+
+func taskOutcomeUpdates(record models.QueueTask, handlerErr error, now time.Time) map[string]interface{} {
+	updates := map[string]interface{}{"updated_at": now}
+	if handlerErr == nil {
+		updates["status"] = string(TaskStatusDone)
+		updates["completed_at"] = now
+		return updates
+	}
+	newRetryCount := record.RetryCount + 1
+	updates["retry_count"] = newRetryCount
+	updates["last_error"] = handlerErr.Error()
+	if newRetryCount <= record.MaxRetry {
+		updates["status"] = string(TaskStatusPending)
+		return updates
+	}
+	updates["status"] = string(TaskStatusFailed)
+	updates["completed_at"] = now
+	return updates
 }
 
 // Shutdown 优雅关闭。

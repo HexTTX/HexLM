@@ -372,106 +372,47 @@ func NewAppErrorWithReason(code ErrorCode, reason string, err error) *AppError {
 	}
 }
 
+var explicitErrorHTTPStatuses = map[ErrorCode]int{
+	CodeSuccess: http.StatusOK, CodeRequestTooLarge: http.StatusRequestEntityTooLarge,
+	CodeParamError: http.StatusBadRequest, CodeSignFailed: http.StatusBadRequest,
+	CodeNonceUsed: http.StatusBadRequest, CodeTimestampExpired: http.StatusBadRequest,
+	CodeCannotTransferToSelf: http.StatusBadRequest, CodeTransferTargetNotExist: http.StatusBadRequest,
+	CodeDeviceNotBound: http.StatusBadRequest, CodeDeviceMismatch: http.StatusBadRequest,
+	CodeUserNotLogin: http.StatusUnauthorized, CodeTokenExpired: http.StatusUnauthorized,
+	CodeTokenInvalid: http.StatusUnauthorized, CodeSessionExpired: http.StatusUnauthorized,
+	CodeAppAuthFailed: http.StatusUnauthorized, CodeAppNotExist: http.StatusUnauthorized,
+	CodeUsernameOrPasswordError: http.StatusUnauthorized, CodeOldPasswordIncorrect: http.StatusUnauthorized,
+	CodeForbidden: http.StatusForbidden, CodeAccountLocked: http.StatusForbidden,
+	CodeAccountDisabled: http.StatusForbidden, CodeAccountExpired: http.StatusForbidden,
+	CodeDeviceBanned: http.StatusForbidden, CodeRegisterDisabled: http.StatusForbidden,
+	CodeLoginDisabled: http.StatusForbidden, CodeResetDailyLimit: http.StatusForbidden,
+	CodeNoVerificationMethod: http.StatusForbidden, CodeInsufficientBalance: http.StatusForbidden,
+	CodeTrialLimitReached: http.StatusForbidden, CodeUnbindQuotaExhausted: http.StatusForbidden,
+	CodeVerificationDailyLimit: http.StatusForbidden, CodeTransferTargetBanned: http.StatusForbidden,
+	CodeVersionDisabled: http.StatusForbidden, CodeNotFound: http.StatusNotFound,
+	CodeAccountNotExist: http.StatusNotFound, CodeUserNotExist: http.StatusNotFound,
+	CodeCardNotExist: http.StatusNotFound, CodeOrderNotFound: http.StatusNotFound,
+	CodeDataNotExist: http.StatusNotFound, CodeVersionNotExist: http.StatusNotFound,
+	CodeConfigNotFound: http.StatusNotFound, CodeConflict: http.StatusConflict,
+	CodeAccountAlreadyExist: http.StatusConflict, CodeEmailAlreadyRegistered: http.StatusConflict,
+	CodePhoneAlreadyRegistered: http.StatusConflict, CodeOrderAlreadyPaid: http.StatusConflict,
+	CodeRateLimited: http.StatusTooManyRequests, CodeVerificationCodeTooFrequent: http.StatusTooManyRequests,
+	CodeVersionTooLow: http.StatusUpgradeRequired, CodeSystemError: http.StatusInternalServerError,
+	CodeSystemInitFailed: http.StatusInternalServerError, CodeRechargeFailed: http.StatusInternalServerError,
+	CodeDeliveryFailed: http.StatusInternalServerError, CodeTransferFailed: http.StatusInternalServerError,
+	CodeDeductFailed: http.StatusInternalServerError, CodeUnbindFailed: http.StatusInternalServerError,
+	CodeDeviceCheckFailed: http.StatusInternalServerError, CodeMaintenance: http.StatusServiceUnavailable,
+}
+
 // ErrorCodeToHTTPStatus 状态码到 HTTP 状态码的映射
 func ErrorCodeToHTTPStatus(code ErrorCode) int {
-	switch {
-	// 成功
-	case code == CodeSuccess:
-		return http.StatusOK
-	case code == CodeRequestTooLarge:
-		return http.StatusRequestEntityTooLarge
-
-	// 400 Bad Request - 参数/格式错误
-	case code == CodeParamError || code == CodeSignFailed || code == CodeNonceUsed || code == CodeTimestampExpired:
-		return http.StatusBadRequest
-	case code >= 600 && code < 700: // 验证码相关
-		return http.StatusBadRequest
-	case code >= 500 && code < 600: // 卡密相关
-		return http.StatusBadRequest
-	case code >= 750 && code < 800: // 支付限额
-		return http.StatusBadRequest
-	case code == CodeCannotTransferToSelf || code == CodeTransferTargetNotExist:
-		return http.StatusBadRequest
-	case code == CodeDeviceNotBound || code == CodeDeviceMismatch:
-		return http.StatusBadRequest
-
-	// 401 Unauthorized - 认证失败
-	case code == CodeUserNotLogin || code == CodeTokenExpired || code == CodeTokenInvalid || code == CodeSessionExpired:
-		return http.StatusUnauthorized
-	case code == CodeAppAuthFailed || code == CodeAppNotExist:
-		return http.StatusUnauthorized
-	case code == CodeUsernameOrPasswordError || code == CodeOldPasswordIncorrect:
-		return http.StatusUnauthorized
-
-	// 403 Forbidden - 权限不足/禁止访问
-	case code == CodeForbidden:
-		return http.StatusForbidden
-	case code == CodeAccountLocked || code == CodeAccountDisabled || code == CodeAccountExpired:
-		return http.StatusForbidden
-	case code == CodeDeviceBanned:
-		return http.StatusForbidden
-	case code == CodeRegisterDisabled || code == CodeLoginDisabled:
-		return http.StatusForbidden
-	case code == CodeResetDailyLimit || code == CodeNoVerificationMethod:
-		return http.StatusForbidden
-	case code == CodeInsufficientBalance || code == CodeTrialLimitReached:
-		return http.StatusForbidden
-	case code == CodeUnbindQuotaExhausted || code == CodeVerificationDailyLimit:
-		return http.StatusForbidden
-	case code == CodeTransferTargetBanned:
-		return http.StatusForbidden
-	case code == CodeVersionDisabled:
-		return http.StatusForbidden
-
-	// 404 Not Found - 资源不存在
-	case code == CodeNotFound:
-		return http.StatusNotFound
-	case code == CodeAccountNotExist || code == CodeUserNotExist:
-		return http.StatusNotFound
-	case code == CodeCardNotExist || code == CodeOrderNotFound:
-		return http.StatusNotFound
-	case code == CodeDataNotExist || code == CodeVersionNotExist:
-		return http.StatusNotFound
-	case code == CodeConfigNotFound:
-		return http.StatusNotFound
-
-	// 409 Conflict - 资源冲突
-	case code == CodeConflict:
-		return http.StatusConflict
-	case code == CodeAccountAlreadyExist || code == CodeEmailAlreadyRegistered || code == CodePhoneAlreadyRegistered:
-		return http.StatusConflict
-	case code == CodeOrderAlreadyPaid:
-		return http.StatusConflict
-
-	// 429 Too Many Requests - 请求过于频繁
-	case code == CodeRateLimited || code == CodeVerificationCodeTooFrequent:
-		return http.StatusTooManyRequests
-
-	// 426 Upgrade Required - 需要升级
-	case code == CodeVersionTooLow:
-		return http.StatusUpgradeRequired
-
-	// 500 Internal Server Error - 服务器错误
-	case code == CodeSystemError || code == CodeSystemInitFailed:
-		return http.StatusInternalServerError
-	case code == CodeRechargeFailed || code == CodeDeliveryFailed || code == CodeTransferFailed:
-		return http.StatusInternalServerError
-	case code == CodeDeductFailed || code == CodeUnbindFailed:
-		return http.StatusInternalServerError
-	case code == CodeDeviceCheckFailed:
-		return http.StatusInternalServerError
-
-	// 503 Service Unavailable - 服务不可用
-	case code == CodeMaintenance:
-		return http.StatusServiceUnavailable
-
-	default:
-		// 根据状态码范围判断
-		if code >= 100 && code < 200 {
-			return http.StatusOK
-		}
-		return http.StatusBadRequest
+	if status, ok := explicitErrorHTTPStatuses[code]; ok {
+		return status
 	}
+	if code >= 100 && code < 200 {
+		return http.StatusOK
+	}
+	return http.StatusBadRequest
 }
 
 // GetErrorMessage 获取错误信息
