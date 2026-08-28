@@ -47,13 +47,9 @@ func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) 
 	if Cache != nil {
 		for _, userID := range userIDs {
 			cacheKey := UserCachePrefix + userID
-			cached, err := Cache.Get(cacheKey)
-			if err == nil && cached != "" {
-				var user models.LicenseUser
-				if err := json.Unmarshal([]byte(cached), &user); err == nil {
-					result[userID] = &user
-					continue
-				}
+			if user, ok := loadCachedModel[models.LicenseUser](cacheKey); ok {
+				result[userID] = user
+				continue
 			}
 			missingIDs = append(missingIDs, userID)
 		}
@@ -73,12 +69,7 @@ func GetUserInfoBatch(userIDs []string) (map[string]*models.LicenseUser, error) 
 			result[users[i].UserID] = &users[i]
 
 			// 写入缓存
-			if Cache != nil {
-				cacheKey := UserCachePrefix + users[i].UserID
-				if data, err := json.Marshal(users[i]); err == nil {
-					cacheSetBestEffort(cacheKey, string(data), "user", UserCacheTTL)
-				}
-			}
+			cacheModel(UserCachePrefix+users[i].UserID, &users[i], "user", UserCacheTTL)
 		}
 	}
 
@@ -140,12 +131,8 @@ func GetAdminInfo(userID string) (*models.User, error) {
 
 	// 1. 尝试从缓存获取
 	if Cache != nil {
-		cached, err := Cache.Get(cacheKey)
-		if err == nil && cached != "" {
-			var user models.User
-			if err := json.Unmarshal([]byte(cached), &user); err == nil {
-				return &user, nil
-			}
+		if user, ok := loadCachedModel[models.User](cacheKey); ok {
+			return user, nil
 		}
 	}
 
@@ -156,11 +143,7 @@ func GetAdminInfo(userID string) (*models.User, error) {
 	}
 
 	// 3. 写入缓存
-	if Cache != nil {
-		if data, err := json.Marshal(user); err == nil {
-			cacheSetBestEffort(cacheKey, string(data), "admin", AdminCacheTTL)
-		}
-	}
+	cacheModel(cacheKey, &user, "admin", AdminCacheTTL)
 
 	return &user, nil
 }
@@ -203,12 +186,8 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 
 	// 1. 尝试从缓存获取
 	if Cache != nil {
-		cached, err := Cache.Get(cacheKey)
-		if err == nil && cached != "" {
-			var agent models.Agent
-			if err := json.Unmarshal([]byte(cached), &agent); err == nil {
-				return &agent, nil
-			}
+		if agent, ok := loadCachedModel[models.Agent](cacheKey); ok {
+			return agent, nil
 		}
 	}
 
@@ -219,11 +198,7 @@ func GetAgentInfo(agentID string) (*models.Agent, error) {
 	}
 
 	// 3. 写入缓存
-	if Cache != nil {
-		if data, err := json.Marshal(agent); err == nil {
-			cacheSetBestEffort(cacheKey, string(data), "agent", AgentCacheTTL)
-		}
-	}
+	cacheModel(cacheKey, &agent, "agent", AgentCacheTTL)
 
 	return &agent, nil
 }
@@ -243,5 +218,29 @@ func GetAgentInfoFresh(agentID string) (*models.Agent, error) {
 func RefreshAgentCache(agentID string) {
 	if Cache != nil {
 		cacheDeleteBestEffort(AgentCachePrefix+agentID, "agent")
+	}
+}
+
+func loadCachedModel[T any](cacheKey string) (*T, bool) {
+	if Cache == nil {
+		return nil, false
+	}
+	cached, err := Cache.Get(cacheKey)
+	if err != nil || cached == "" {
+		return nil, false
+	}
+	var value T
+	if err := json.Unmarshal([]byte(cached), &value); err != nil {
+		return nil, false
+	}
+	return &value, true
+}
+
+func cacheModel[T any](cacheKey string, value *T, category string, ttl time.Duration) {
+	if Cache == nil || value == nil {
+		return
+	}
+	if data, err := json.Marshal(value); err == nil {
+		cacheSetBestEffort(cacheKey, string(data), category, ttl)
 	}
 }

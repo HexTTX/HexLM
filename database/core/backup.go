@@ -23,6 +23,8 @@ import (
 	"hexlm/internal/kit"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -227,15 +229,8 @@ func pruneOldBackups(dir string) {
 	}
 	var backups []backupEntry
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
 		name := e.Name()
-		// 只清理本机制生成的备份，不碰用户手动放的 .bak 等文件
-		if len(name) < len("pre-migration-") || name[:len("pre-migration-")] != "pre-migration-" {
-			continue
-		}
-		if len(name) >= len(".tmp") && name[len(name)-len(".tmp"):] == ".tmp" {
+		if e.IsDir() || !isManagedBackupName(name) {
 			continue
 		}
 		info, err := e.Info()
@@ -253,13 +248,7 @@ func pruneOldBackups(dir string) {
 	}
 
 	// 按 ModTime 倒序，删除超出保留数的旧备份
-	for i := 0; i < len(backups); i++ {
-		for j := i + 1; j < len(backups); j++ {
-			if backups[j].mod.After(backups[i].mod) {
-				backups[i], backups[j] = backups[j], backups[i]
-			}
-		}
-	}
+	sort.SliceStable(backups, func(i, j int) bool { return backups[i].mod.After(backups[j].mod) })
 	for _, b := range backups[preMigrationBackupKeep:] {
 		if err := os.Remove(b.path); err != nil {
 			kit.Logger.Warn("pre-migration backup prune failed",
@@ -268,6 +257,10 @@ func pruneOldBackups(dir string) {
 			)
 		}
 	}
+}
+
+func isManagedBackupName(name string) bool {
+	return strings.HasPrefix(name, "pre-migration-") && !strings.HasSuffix(name, ".tmp")
 }
 
 // isMemoryDatabase 判断是否为内存数据库（测试场景）

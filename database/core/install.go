@@ -174,24 +174,8 @@ func DetectInstallStatus() (bool, string) {
 		return false, "数据库连接失败"
 	}
 	dbCfg = resolvedCfg
-	switch dbCfg.Type {
-	case "sqlite":
-		if dbCfg.Path == "" {
-			return false, "SQLite 数据库路径未配置"
-		}
-		if _, err := os.Stat(dbCfg.Path); os.IsNotExist(err) {
-			return false, "SQLite 数据库文件不存在"
-		}
-	case "mysql":
-		if dbCfg.Host == "" || dbCfg.Name == "" || dbCfg.Username == "" {
-			return false, "MySQL 连接配置不完整"
-		}
-	case "postgres":
-		if dbCfg.Host == "" || dbCfg.Name == "" || dbCfg.Username == "" {
-			return false, "PostgreSQL 连接配置不完整"
-		}
-	default:
-		return false, "数据库类型不受支持"
+	if ok, message := validateInstallDatabaseConfig(dbCfg); !ok {
+		return false, message
 	}
 
 	db, err := OpenDatabaseWithConfig(dbCfg)
@@ -217,4 +201,31 @@ func DetectInstallStatus() (bool, string) {
 	}
 
 	return true, "ok"
+}
+
+func validateInstallDatabaseConfig(dbCfg config.DatabaseConfig) (bool, string) {
+	switch dbCfg.Type {
+	case "sqlite":
+		if dbCfg.Path == "" {
+			return false, "SQLite 数据库路径未配置"
+		}
+		if _, err := os.Stat(dbCfg.Path); os.IsNotExist(err) {
+			return false, "SQLite 数据库文件不存在"
+		}
+	case "mysql":
+		if !databaseConnectionFieldsPresent(dbCfg) {
+			return false, "MySQL 连接配置不完整"
+		}
+	case "postgres":
+		if !databaseConnectionFieldsPresent(dbCfg) {
+			return false, "PostgreSQL 连接配置不完整"
+		}
+	default:
+		return false, "数据库类型不受支持"
+	}
+	return true, ""
+}
+
+func databaseConnectionFieldsPresent(dbCfg config.DatabaseConfig) bool {
+	return dbCfg.Host != "" && dbCfg.Name != "" && dbCfg.Username != ""
 }

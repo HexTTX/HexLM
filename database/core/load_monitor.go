@@ -205,50 +205,33 @@ func (m *LoadMonitor) Calculate() {
 	sessions := atomic.LoadInt64(&m.onlineSessions)
 	memory := m.memoryUsageBytes
 
-	// 根据多个指标综合判断负载级别
 	level := LoadLevelLow
-
-	// 检查活跃请求数
-	if activeReqs >= m.config.CriticalRequestThreshold {
-		level = LoadLevelCritical
-	} else if activeReqs >= m.config.HighRequestThreshold {
-		if level < LoadLevelHigh {
-			level = LoadLevelHigh
-		}
-	} else if activeReqs >= m.config.MediumRequestThreshold {
-		if level < LoadLevelMedium {
-			level = LoadLevelMedium
-		}
-	}
-
-	// 检查会话数
-	if sessions >= m.config.CriticalSessionThreshold {
-		level = LoadLevelCritical
-	} else if sessions >= m.config.HighSessionThreshold {
-		if level < LoadLevelHigh {
-			level = LoadLevelHigh
-		}
-	} else if sessions >= m.config.MediumSessionThreshold {
-		if level < LoadLevelMedium {
-			level = LoadLevelMedium
-		}
-	}
-
-	// 检查内存使用
-	if memory >= m.config.CriticalMemoryThreshold {
-		level = LoadLevelCritical
-	} else if memory >= m.config.HighMemoryThreshold {
-		if level < LoadLevelHigh {
-			level = LoadLevelHigh
-		}
-	} else if memory >= m.config.MediumMemoryThreshold {
-		if level < LoadLevelMedium {
-			level = LoadLevelMedium
-		}
-	}
+	level = maxLoadLevel(level, metricLoadLevel(activeReqs, m.config.MediumRequestThreshold, m.config.HighRequestThreshold, m.config.CriticalRequestThreshold))
+	level = maxLoadLevel(level, metricLoadLevel(sessions, m.config.MediumSessionThreshold, m.config.HighSessionThreshold, m.config.CriticalSessionThreshold))
+	level = maxLoadLevel(level, metricLoadLevel(memory, m.config.MediumMemoryThreshold, m.config.HighMemoryThreshold, m.config.CriticalMemoryThreshold))
 
 	m.currentLevel = level
 	m.lastCalculation = time.Now()
+}
+
+func metricLoadLevel(value, medium, high, critical int64) LoadLevel {
+	switch {
+	case value >= critical:
+		return LoadLevelCritical
+	case value >= high:
+		return LoadLevelHigh
+	case value >= medium:
+		return LoadLevelMedium
+	default:
+		return LoadLevelLow
+	}
+}
+
+func maxLoadLevel(current, candidate LoadLevel) LoadLevel {
+	if candidate > current {
+		return candidate
+	}
+	return current
 }
 
 func saturatingUint64ToInt64(value uint64) int64 {
@@ -393,32 +376,7 @@ func (m *HeartbeatManager) GetDynamicIntervalWithConfig(baseInterval int, adapti
 		maxInt = m.config.MaxInterval
 	}
 
-	// 根据负载级别计算动态间隔
-	var ratio float64
-	switch loadLevel {
-	case LoadLevelLow:
-		ratio = 1.0
-	case LoadLevelMedium:
-		ratio = m.config.MediumRatio
-	case LoadLevelHigh:
-		ratio = m.config.HighRatio
-	case LoadLevelCritical:
-		ratio = m.config.CriticalRatio
-	default:
-		ratio = 1.0
-	}
-
-	interval := int(float64(base) * ratio)
-
-	// 限制在应用配置的范围内
-	if interval < minInt {
-		interval = minInt
-	}
-	if interval > maxInt {
-		interval = maxInt
-	}
-
-	return interval
+	return clampHeartbeatInterval(int(float64(base)*heartbeatLoadRatio(loadLevel, m.config)), minInt, maxInt)
 }
 
 // GetLoadRatio 获取当前负载对应的倍率
@@ -428,18 +386,7 @@ func (m *HeartbeatManager) GetLoadRatio() float64 {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	switch loadLevel {
-	case LoadLevelLow:
-		return 1.0
-	case LoadLevelMedium:
-		return m.config.MediumRatio
-	case LoadLevelHigh:
-		return m.config.HighRatio
-	case LoadLevelCritical:
-		return m.config.CriticalRatio
-	default:
-		return 1.0
-	}
+	return heartbeatLoadRatio(loadLevel, m.config)
 }
 
 // UpdateAllIntervals 根据当前负载更新所有应用的心跳间隔
@@ -449,30 +396,32 @@ func (m *HeartbeatManager) UpdateAllIntervals() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var ratio float64
-	switch loadLevel {
-	case LoadLevelLow:
-		ratio = 1.0
-	case LoadLevelMedium:
-		ratio = m.config.MediumRatio
-	case LoadLevelHigh:
-		ratio = m.config.HighRatio
-	case LoadLevelCritical:
-		ratio = m.config.CriticalRatio
-	default:
-		ratio = 1.0
-	}
-
 	for appID, base := range m.baseIntervals {
-		interval := int(float64(base) * ratio)
-		if interval < m.config.MinInterval {
-			interval = m.config.MinInterval
-		}
-		if interval > m.config.MaxInterval {
-			interval = m.config.MaxInterval
-		}
-		m.appIntervals[appID] = interval
+		m.appIntervals[appID] = clampHeartbeatInterval(int(float64(base)*heartbeatLoadRatio(loadLevel, m.config)), m.config.MinInterval, m.config.MaxInterval)
 	}
+}
+
+func heartbeatLoadRatio(level LoadLevel, config HeartbeatConfig) float64 {
+	switch level {
+	case LoadLevelMedium:
+		return config.MediumRatio
+	case LoadLevelHigh:
+		return config.HighRatio
+	case LoadLevelCritical:
+		return config.CriticalRatio
+	default:
+		return 1.0
+	}
+}
+
+func clampHeartbeatInterval(interval, minInterval, maxInterval int) int {
+	if interval < minInterval {
+		return minInterval
+	}
+	if interval > maxInterval {
+		return maxInterval
+	}
+	return interval
 }
 
 // ========== 后台任务 ==========
