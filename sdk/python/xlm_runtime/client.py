@@ -11,6 +11,21 @@ from .crypto.static_crypto import is_static, encrypt as st_encrypt, decrypt_with
 from .crypto.dynamic_crypto import encrypt as dy_encrypt, decrypt_with_private_key as dy_decrypt
 
 
+RESULT_OK = 0
+RESULT_INVALID_ARGUMENT = 1
+RESULT_HTTP = 2
+RESULT_JSON = 3
+RESULT_API = 4
+RESULT_STATE = 5
+HEADER_APP_ID = "X-App-ID"
+HEADER_TIMESTAMP = "X-Timestamp"
+HEADER_NONCE = "X-Nonce"
+HEADER_RESPONSE_TIMESTAMP = "X-Timestamp"
+HEADER_RESPONSE_SIGNATURE = "X-Response-Sign"
+HEADER_CONTENT_TYPE = "Content-Type"
+PATH_CONFIG = "/public/client/config"
+
+
 class XlmClient:
     def __init__(self, config):
         self._cfg = config
@@ -47,8 +62,8 @@ class XlmClient:
     def _nonce(): return uuid.uuid4().hex[:16]
 
     def _hdrs(self, path, body, ns, ts, nonce, response_pub_key=""):
-        h = {"Content-Type":"application/json","X-App-ID":self._cfg.app_id,
-             "X-Timestamp":ts,"X-Nonce":nonce,"X-Encryption-Mode":self._enc_mode}
+        h = {HEADER_CONTENT_TYPE:"application/json",HEADER_APP_ID:self._cfg.app_id,
+             HEADER_TIMESTAMP:ts,HEADER_NONCE:nonce,"X-Encryption-Mode":self._enc_mode}
         if self._cfg.device_id: h["X-Device-ID"] = self._cfg.device_id
         if self._cfg.client_version: h["X-Version-ID"] = self._cfg.client_version
         if response_pub_key: h["X-Response-Pub-Key"] = response_pub_key
@@ -60,62 +75,108 @@ class XlmClient:
             h["X-Session-Token"] = self._session_token.get()
         return h
 
+    def _encrypt_body(self, body, ts):
+        if not body or self._enc_mode == "plain":
+            return RESULT_OK, body
+        if self._enc_mode == "lightweight":
+            key = self._version_key.get()
+            if not key:
+                self._set_err(RESULT_INVALID_ARGUMENT, "crypto", "vk required")
+                return RESULT_INVALID_ARGUMENT, ""
+            ok, encrypted, err = lw_encrypt(body, key)
+            if not ok:
+                self._set_err(RESULT_INVALID_ARGUMENT, "crypto", err)
+                return RESULT_INVALID_ARGUMENT, ""
+            return RESULT_OK, encrypted
+        encryptor = st_encrypt if self._enc_mode == "static" else dy_encrypt
+        ok, encrypted, private_key, err = encryptor(
+            body, self._consult_key.get(), self._cfg.app_id, ts
+        )
+        if not ok:
+            self._set_err(RESULT_INVALID_ARGUMENT, "crypto", err)
+            return RESULT_INVALID_ARGUMENT, ""
+        self._last_privkey = private_key
+        return RESULT_OK, encrypted
+
+    def _prepare_response_key(self, method, ts):
+        if method not in ("GET", "DELETE") or self._enc_mode not in ("static", "dynamic"):
+            return RESULT_OK, ""
+        ok, encrypted, private_key, err = st_encrypt(
+            "", self._consult_key.get(), self._cfg.app_id, ts
+        )
+        if not ok:
+            self._set_err(RESULT_INVALID_ARGUMENT, "crypto", err)
+            return RESULT_INVALID_ARGUMENT, ""
+        self._last_privkey = private_key
+        public_key = base64.b64encode(base64.b64decode(encrypted)[:32]).decode()
+        return RESULT_OK, public_key
+
+    def _request(self, method, path, body, headers):
+        if method == "GET":
+            return get_json(self._cfg.base_url, path, headers, self._cfg.timeout_ms)
+        if method == "DELETE":
+            return delete_json(self._cfg.base_url, path, headers, self._cfg.timeout_ms)
+        return post_json(self._cfg.base_url, path, body, headers, self._cfg.timeout_ms)
+
+    def _decrypt_body(self, body, response_ts):
+        if not body:
+            return RESULT_OK, body
+        if self._enc_mode == "lightweight":
+            key = self._version_key.get()
+            if not key:
+                return RESULT_OK, body
+            ok, decrypted, _ = lw_decrypt(body, key)
+            return RESULT_OK, decrypted if ok else body
+        if self._enc_mode not in ("static", "dynamic") or not self._last_privkey:
+            return RESULT_OK, body
+        decryptor = st_decrypt if self._enc_mode == "static" else dy_decrypt
+        ok, decrypted, err = decryptor(body, self._last_privkey, self._cfg.app_id, response_ts)
+        if not ok:
+            self._set_err(RESULT_JSON, "crypto", err)
+            return RESULT_JSON, ""
+        return RESULT_OK, decrypted
+
+    def _verify_response(self, body, headers):
+        signature = headers.get(HEADER_RESPONSE_SIGNATURE, "")
+        if signature and not self._sign_key.empty:
+            if sign.hmac_sha256_hex(self._sign_key.get(), body) != signature:
+                self._set_err(RESULT_JSON, "crypto", "response sig mismatch")
+                return RESULT_JSON
+        return RESULT_OK
+
     def _send(self, method, path, body, ns):
         if ns and self._session_token.empty:
-            self._set_err(5,"state","no session"); return 5,""
-        ts = self._ts(); nonce = self._nonce()
-        req_body = body
+            self._set_err(RESULT_STATE, "state", "no session")
+            return RESULT_STATE, ""
+        ts, nonce = self._ts(), self._nonce()
         self._last_privkey = b""
-        response_pub_key = ""
-        if body and self._enc_mode == "lightweight":
-            vk = self._version_key.get()
-            if not vk: self._set_err(1,"crypto","vk required"); return 1,""
-            ok,enc,err = lw_encrypt(body,vk)
-            if not ok: self._set_err(1,"crypto",err); return 1,""
-            req_body = enc
-        elif body and self._enc_mode == "static":
-            ok,enc,priv,err = st_encrypt(body,self._consult_key.get(),self._cfg.app_id,ts)
-            if not ok: self._set_err(1,"crypto",err); return 1,""
-            req_body = enc; self._last_privkey = priv
-        elif body and self._enc_mode == "dynamic":
-            ok,enc,priv,err = dy_encrypt(body,self._consult_key.get(),self._cfg.app_id,ts)
-            if not ok: self._set_err(1,"crypto",err); return 1,""
-            req_body = enc; self._last_privkey = priv
-        if method in ("GET","DELETE") and self._enc_mode in ("static","dynamic"):
-            ok,enc,priv,err = st_encrypt("",self._consult_key.get(),self._cfg.app_id,ts)
-            if not ok: self._set_err(1,"crypto",err); return 1,""
-            response_pub_key = base64.b64encode(base64.b64decode(enc)[:32]).decode()
-            self._last_privkey = priv
-        hdrs = self._hdrs(path,body,ns,ts,nonce,response_pub_key)
-        if method == "GET": resp = get_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
-        elif method == "DELETE": resp = delete_json(self._cfg.base_url,path,hdrs,self._cfg.timeout_ms)
-        else: resp = post_json(self._cfg.base_url,path,req_body,hdrs,self._cfg.timeout_ms)
-        if resp.status_code == 0: self._set_err(2,"network",resp.body); return 2,""
-        if resp.status_code < 200 or resp.status_code >= 300:
-            self._set_err(2,"http",f"http {resp.status_code}",resp.status_code); return 2,""
-        rbody = resp.body
-        response_ts = resp.headers.get("X-Timestamp") or resp.headers.get("x-timestamp") or ts
-        if rbody and self._enc_mode == "lightweight":
-            vk = self._version_key.get()
-            if vk: ok,dec,err = lw_decrypt(rbody,vk); rbody = dec if ok else rbody
-        elif rbody and self._enc_mode == "static" and self._last_privkey:
-            ok,dec,err = st_decrypt(rbody,self._last_privkey,self._cfg.app_id,response_ts)
-            if not ok: self._set_err(3,"crypto",err); return 3,""
-            rbody = dec
-        elif rbody and self._enc_mode == "dynamic" and self._last_privkey:
-            ok,dec,err = dy_decrypt(rbody,self._last_privkey,self._cfg.app_id,response_ts)
-            if not ok: self._set_err(3,"crypto",err); return 3,""
-            rbody = dec
-        sig = resp.headers.get("X-Response-Sign","")
-        if sig and not self._sign_key.empty:
-            if sign.hmac_sha256_hex(self._sign_key.get(),rbody) != sig:
-                self._set_err(3,"crypto","response sig mismatch"); return 3,""
-        return 0,rbody
+        result, request_body = self._encrypt_body(body, ts)
+        if result:
+            return result, ""
+        result, response_pub_key = self._prepare_response_key(method, ts)
+        if result:
+            return result, ""
+        headers = self._hdrs(path, body, ns, ts, nonce, response_pub_key)
+        response = self._request(method, path, request_body, headers)
+        if response.status_code == 0:
+            self._set_err(RESULT_HTTP, "network", response.body)
+            return RESULT_HTTP, ""
+        if response.status_code < 200 or response.status_code >= 300:
+            self._set_err(RESULT_HTTP, "http", f"http {response.status_code}", response.status_code)
+            return RESULT_HTTP, ""
+        response_ts = response.headers.get(HEADER_RESPONSE_TIMESTAMP) or response.headers.get("x-timestamp") or ts
+        result, response_body = self._decrypt_body(response.body, response_ts)
+        if result:
+            return result, ""
+        result = self._verify_response(response_body, response.headers)
+        return (result, "") if result else (RESULT_OK, response_body)
 
     def _check(self, resp):
         c = jh.get_int(resp,"code",-1)
-        if c != 100: self._set_err(4,"api",jh.get_string(resp,"message")); return 4
-        return 0
+        if c != 100:
+            self._set_err(RESULT_API,"api",jh.get_string(resp,"message"))
+            return RESULT_API
+        return RESULT_OK
 
     def get_config(self):
         with self._config_lock:
