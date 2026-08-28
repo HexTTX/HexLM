@@ -142,7 +142,7 @@ func cacheSessionIfOnline(cacheKey string, session *models.Session) {
 	if session.Status != models.SessionStatusOnline {
 		return
 	}
-	data, err := json.Marshal(newSessionCachePayload(session))
+	data, err := json.Marshal(newSessionCachePayload(session)) // #nosec G117 -- private cache payload requires the session token for identity validation
 	if err == nil {
 		cacheSetBestEffort(cacheKey, string(data), "session", SessionCacheTTL)
 	}
@@ -177,7 +177,7 @@ func UpdateSessionCache(session *models.Session) error {
 		return nil
 	}
 
-	data, err := json.Marshal(newSessionCachePayload(session))
+	data, err := json.Marshal(newSessionCachePayload(session)) // #nosec G117 -- private cache payload requires the session token for identity validation
 	if err != nil {
 		return err
 	}

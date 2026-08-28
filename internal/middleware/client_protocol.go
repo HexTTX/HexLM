@@ -44,19 +44,27 @@ func isClientProtocolV2(value string) bool {
 }
 
 func protocolV2Fields(fields ...[]byte) []byte {
-	total := 0
+	var total int
 	for _, field := range fields {
+		if len(field) > int(^uint32(0)) || total > maxInt()-4-len(field) {
+			return nil
+		}
 		total += 4 + len(field)
 	}
 
 	encoded := make([]byte, 0, total)
 	var length [4]byte
 	for _, field := range fields {
-		binary.BigEndian.PutUint32(length[:], uint32(len(field)))
+		// The range check above guarantees this narrowing conversion is safe.
+		binary.BigEndian.PutUint32(length[:], uint32(len(field))) // #nosec G115 -- checked against MaxUint32 above
 		encoded = append(encoded, length[:]...)
 		encoded = append(encoded, field...)
 	}
 	return encoded
+}
+
+func maxInt() int {
+	return int(^uint(0) >> 1)
 }
 
 func protocolV2AAD(mode, appID, timestamp, context string) []byte {
@@ -75,14 +83,18 @@ func verifyRequestSignV2(path string, body []byte, timestamp, nonce, signKey, pr
 		return false
 	}
 	mac := hmac.New(sha256.New, []byte(signKey))
-	_, _ = mac.Write(protocolV2Fields(
+	structured := protocolV2Fields(
 		[]byte("hexlm-client-protocol-v2"),
 		[]byte(protocolV2SignType),
 		[]byte(path),
 		body,
 		[]byte(timestamp),
 		[]byte(nonce),
-	))
+	)
+	if structured == nil {
+		return false
+	}
+	_, _ = mac.Write(structured)
 	expected := hex.EncodeToString(mac.Sum(nil))
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(providedSign)) == 1
 }

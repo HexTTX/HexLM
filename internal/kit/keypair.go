@@ -234,7 +234,7 @@ func loadKeyPair() error {
 }
 
 func loadKeyPairFiles(privateKeyPath, publicKeyPath string) (*rsa.PrivateKey, *rsa.PublicKey, bool, error) {
-	publicKeyPEM, err := os.ReadFile(publicKeyPath)
+	publicKeyPEM, err := readKeyPairFile(publicKeyPath)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("failed to read public key: %w", err)
 	}
@@ -243,7 +243,7 @@ func loadKeyPairFiles(privateKeyPath, publicKeyPath string) (*rsa.PrivateKey, *r
 		return nil, nil, false, err
 	}
 
-	privateKeyPEM, err := os.ReadFile(privateKeyPath)
+	privateKeyPEM, err := readKeyPairFile(privateKeyPath)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("failed to read private key: %w", err)
 	}
@@ -255,6 +255,16 @@ func loadKeyPairFiles(privateKeyPath, publicKeyPath string) (*rsa.PrivateKey, *r
 		return nil, nil, false, fmt.Errorf("RSA public and private keys do not match")
 	}
 	return privateKey, publicKey, legacyPrivateKey, nil
+}
+
+func readKeyPairFile(path string) ([]byte, error) {
+	cleanPath := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(cleanPath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.Base(cleanPath))
 }
 
 // publicKeyToPEM 将公钥转换为PEM格式

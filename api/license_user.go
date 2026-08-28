@@ -33,7 +33,7 @@ import (
 	"hexlm/internal/services"
 )
 
-const licenseUserPasswordLengthMessage = "密码长度超出限制"
+const licenseUserLengthErrorMessage = "密码长度超出限制"
 
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
 // 使用明确的字段映射，防止敏感数据（如 PasswordHash）泄露
@@ -292,7 +292,7 @@ func CreateLicenseUser(c *gin.Context) {
 		hashedPassword, err := hashLicenseUserPassword(password)
 		if err != nil {
 			kit.Logger.Error("创建授权用户密码加密失败", zap.String("username", req.Username), zap.Error(err))
-			c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserPasswordLengthMessage})
+			c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserLengthErrorMessage})
 			return
 		}
 		user.PasswordHash = hashedPassword
@@ -474,7 +474,7 @@ func writeLicenseUserUpdateInputError(c *gin.Context, userID string, err error) 
 	var passwordHashErr *licenseUserPasswordHashError
 	if errors.As(err, &passwordHashErr) {
 		kit.Logger.Error("更新授权用户密码加密失败", zap.String("user_id", userID), zap.Error(err))
-		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserPasswordLengthMessage})
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserLengthErrorMessage})
 		return
 	}
 	c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -731,7 +731,7 @@ func AdminResetPassword(c *gin.Context) {
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),
 			zap.Error(err))
-		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserPasswordLengthMessage})
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserLengthErrorMessage})
 		return
 	}
 

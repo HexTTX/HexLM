@@ -42,7 +42,11 @@ func newCloudFunctionWorkerMemoryMonitor(process *os.Process, limitBytes int) (*
 	if limitBytes <= 0 {
 		return nil, errors.New("云函数运行器内存限制无效")
 	}
-	worker, err := processpkg.NewProcess(int32(process.Pid))
+	if process.Pid > int(^uint32(0)>>1) {
+		return nil, errors.New("云函数运行器进程号超出支持范围")
+	}
+	// gopsutil uses a signed 32-bit process identifier on all supported platforms.
+	worker, err := processpkg.NewProcess(int32(process.Pid)) // #nosec G115 -- bounded by the check above
 	if err != nil {
 		return nil, fmt.Errorf("初始化云函数运行器内存监控: %w", err)
 	}

@@ -119,7 +119,13 @@ func isValidInstallMarker(path string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	contents, err := os.ReadFile(path)
+	cleanPath := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(cleanPath))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	contents, err := root.ReadFile(filepath.Base(cleanPath))
 	if err != nil {
 		return false
 	}

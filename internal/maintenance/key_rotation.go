@@ -371,7 +371,7 @@ func saveKeyPairFiles(dir string, privateKey *rsa.PrivateKey, publicKey *rsa.Pub
 }
 
 func loadPrivateKeyFromFile(path string) (*rsa.PrivateKey, error) {
-	data, err := os.ReadFile(path)
+	data, err := readKeyFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func loadPrivateKeyFromFile(path string) (*rsa.PrivateKey, error) {
 }
 
 func loadPublicKeyFromFile(path string) (*rsa.PublicKey, error) {
-	data, err := os.ReadFile(path)
+	data, err := readKeyFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -392,6 +392,16 @@ func loadPublicKeyFromFile(path string) (*rsa.PublicKey, error) {
 		return nil, fmt.Errorf("解析公钥失败: %w", err)
 	}
 	return publicKey, nil
+}
+
+func readKeyFile(path string) ([]byte, error) {
+	cleanPath := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(cleanPath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.Base(cleanPath))
 }
 
 func encodePublicKeyPEM(publicKey *rsa.PublicKey) ([]byte, error) {
