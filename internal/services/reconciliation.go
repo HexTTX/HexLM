@@ -165,10 +165,40 @@ func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error)
 	// Query ordinary pending orders, due managed-shop payment checks, and the
 	// bounded legacy shop compatibility set. Managed orders use their persisted
 	// schedule/expiry instead of inheriting the historical one-minute threshold.
-	var orders []models.Order
 	shopNow := s.nowUTC()
 	oneMinuteAgo := time.Now().Add(-1 * time.Minute)
-	if err := s.db.Where(`
+	orders, err := s.loadReconciliationOrders(shopNow, oneMinuteAgo)
+	if err != nil {
+		finalErr = fmt.Errorf("query pending orders: %w", err)
+		finalizeReconciliationReport(report)
+		return nil, finalErr
+	}
+
+	report.TotalChecked = len(orders)
+	if len(orders) == 0 {
+		finalizeReconciliationReport(report)
+		return report, nil
+	}
+
+	kit.SugaredLogger.Infof("reconciliation: checking %d pending orders", len(orders))
+
+	for _, order := range orders {
+		result := s.reconcileOrderWithMode(&order, false)
+		report.Results = append(report.Results, result)
+		countReconciliationResult(report, result)
+	}
+
+	finalizeReconciliationReport(report)
+
+	kit.SugaredLogger.Infof("reconciliation completed: total=%d, synced=%d, fixed=%d, errors=%d, duration=%v",
+		report.TotalChecked, report.SyncedCount, report.FixedCount, report.ErrorCount, report.Duration)
+
+	return report, nil
+}
+
+func (s *ReconciliationService) loadReconciliationOrders(shopNow, oneMinuteAgo time.Time) ([]models.Order, error) {
+	var orders []models.Order
+	err := s.db.Where(`
 		(status = ? AND COALESCE(source, '') <> ? AND created_at < ?)
 		OR (status = ? AND source = ? AND shop_contract_version > 0 AND
 			((payment_next_check_at IS NOT NULL AND payment_next_check_at <= ?) OR
@@ -181,44 +211,25 @@ func (s *ReconciliationService) ReconcileOrders() (*ReconciliationReport, error)
 		models.OrderStatusPending, "shop", shopNow, shopNow,
 		[]string{models.OrderStatusPending, models.OrderStatusPaid}, "shop").
 		Order("created_at ASC, order_id ASC").
-		Limit(100). // 每次最多处理100个
-		Find(&orders).Error; err != nil {
-		finalErr = fmt.Errorf("query pending orders: %w", err)
-		report.EndTime = time.Now()
-		report.Duration = report.EndTime.Sub(report.StartTime)
-		return nil, finalErr
-	}
+		Limit(100).
+		Find(&orders).Error
+	return orders, err
+}
 
-	report.TotalChecked = len(orders)
-	if len(orders) == 0 {
-		report.EndTime = time.Now()
-		report.Duration = report.EndTime.Sub(report.StartTime)
-		return report, nil
-	}
-
-	kit.SugaredLogger.Infof("reconciliation: checking %d pending orders", len(orders))
-
-	for _, order := range orders {
-		result := s.reconcileOrderWithMode(&order, false)
-		report.Results = append(report.Results, result)
-
-		switch result.Action {
-		case "synced":
-			report.SyncedCount++
-		case "fixed":
-			report.FixedCount++
-		case "error":
-			report.ErrorCount++
-		}
-	}
-
+func finalizeReconciliationReport(report *ReconciliationReport) {
 	report.EndTime = time.Now()
 	report.Duration = report.EndTime.Sub(report.StartTime)
+}
 
-	kit.SugaredLogger.Infof("reconciliation completed: total=%d, synced=%d, fixed=%d, errors=%d, duration=%v",
-		report.TotalChecked, report.SyncedCount, report.FixedCount, report.ErrorCount, report.Duration)
-
-	return report, nil
+func countReconciliationResult(report *ReconciliationReport, result ReconciliationResult) {
+	switch result.Action {
+	case "synced":
+		report.SyncedCount++
+	case "fixed":
+		report.FixedCount++
+	case "error":
+		report.ErrorCount++
+	}
 }
 
 func (s *ReconciliationService) recordReconciliationStart(startedAt time.Time) error {
@@ -1453,58 +1464,11 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 	if err := validateOrdinaryPaymentQueryAmount(order, queryResp); err != nil {
 		return err
 	}
-	updated := false
+	var updated bool
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var paidAt time.Time
-		if queryResp.PaidAt != nil {
-			paidAt = models.NormalizePaymentTime(*queryResp.PaidAt)
-		} else {
-			paidAt = time.Now().UTC()
-		}
-
-		if queryResp.TradeNo != "" {
-			var existingCount int64
-			if err := tx.Model(&models.Order{}).
-				Where("payment_no = ? AND order_no <> ? AND status <> ?", queryResp.TradeNo, order.OrderNo, models.OrderStatusCancelled).
-				Count(&existingCount).Error; err != nil {
-				return err
-			}
-			if existingCount > 0 {
-				kit.SugaredLogger.Warnf("reconciliation: trade number already used, skip order=%s trade_no=%s", order.OrderNo, queryResp.TradeNo)
-				return ErrPaymentTradeNumberConflict
-			}
-		}
-		if order.Source == "shop" {
-			settled, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).SettleReservation(tx, order, paidAt)
-			if err != nil {
-				return err
-			}
-			if !settled {
-				return ErrPaymentLimitReservationUnavailable
-			}
-		}
-
-		updates := models.PaymentTimeFields(paidAt)
-		updates["status"] = models.OrderStatusPaid
-		updates["payment_no"] = queryResp.TradeNo
-
-		result := tx.Model(&models.Order{}).
-			Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return nil
-		}
-		updated = true
-		if err := consumePromotionUsageReservation(tx, order, paidAt); err != nil {
-			return err
-		}
-
-		// 记录审计日志
-		return models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
-			"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
+		var err error
+		updated, err = s.markOrderPaidTx(tx, order, queryResp)
+		return err
 	})
 	if err != nil {
 		return err
@@ -1513,6 +1477,52 @@ func (s *ReconciliationService) markOrderPaid(order *models.Order, queryResp *pa
 		NewOrderService(s.db).ClearOrderStatsCache(order.AppID)
 	}
 	return nil
+}
+
+func (s *ReconciliationService) markOrderPaidTx(tx *gorm.DB, order *models.Order, queryResp *payment.QueryOrderResponse) (bool, error) {
+	paidAt := time.Now().UTC()
+	if queryResp.PaidAt != nil {
+		paidAt = models.NormalizePaymentTime(*queryResp.PaidAt)
+	}
+	if queryResp.TradeNo != "" {
+		var existingCount int64
+		if err := tx.Model(&models.Order{}).
+			Where("payment_no = ? AND order_no <> ? AND status <> ?", queryResp.TradeNo, order.OrderNo, models.OrderStatusCancelled).
+			Count(&existingCount).Error; err != nil {
+			return false, err
+		}
+		if existingCount > 0 {
+			kit.SugaredLogger.Warnf("reconciliation: trade number already used, skip order=%s trade_no=%s", order.OrderNo, queryResp.TradeNo)
+			return false, ErrPaymentTradeNumberConflict
+		}
+	}
+	if order.Source == "shop" {
+		settled, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).SettleReservation(tx, order, paidAt)
+		if err != nil {
+			return false, err
+		}
+		if !settled {
+			return false, ErrPaymentLimitReservationUnavailable
+		}
+	}
+
+	updates := models.PaymentTimeFields(paidAt)
+	updates["status"] = models.OrderStatusPaid
+	updates["payment_no"] = queryResp.TradeNo
+	result := tx.Model(&models.Order{}).
+		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+		Updates(updates)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, nil
+	}
+	if err := consumePromotionUsageReservation(tx, order, paidAt); err != nil {
+		return false, err
+	}
+	return true, models.CreateOrderAuditLog(tx, order, models.OrderAuditPaid,
+		"对账系统自动补单", "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
 }
 
 func validateOrdinaryPaymentQueryAmount(order *models.Order, queryResp *payment.QueryOrderResponse) error {
@@ -1543,53 +1553,11 @@ func validateOrdinaryPaymentQueryAmount(order *models.Order, queryResp *payment.
 
 // markOrderClosed 标记订单已关闭
 func (s *ReconciliationService) markOrderClosed(order *models.Order, reason string) error {
-	updated := false
-	productSoldChanged := false
+	var updated, productSoldChanged bool
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		updates := map[string]interface{}{
-			"status":       models.OrderStatusCancelled,
-			"cancelled_at": now,
-		}
-
-		result := tx.Model(&models.Order{}).
-			Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return nil
-		}
-		updated = true
-		if order.Source == "shop" {
-			if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
-				return err
-			}
-		}
-
-		if order.ProductID != "" {
-			quantity := int(order.Quantity)
-			if quantity <= 0 {
-				quantity = 1
-			}
-			productResult := tx.Model(&models.Product{}).
-				Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
-				UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
-			if productResult.Error != nil {
-				return productResult.Error
-			}
-			if productResult.RowsAffected > 0 {
-				productSoldChanged = true
-			}
-		}
-		if err := releasePromotionUsageReservation(tx, order, now); err != nil {
-			return err
-		}
-
-		// 记录审计日志
-		return models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
-			reason, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
+		var err error
+		updated, productSoldChanged, err = s.markOrderClosedTx(tx, order, reason)
+		return err
 	})
 	if err != nil {
 		return err
@@ -1601,6 +1569,44 @@ func (s *ReconciliationService) markOrderClosed(order *models.Order, reason stri
 		invalidateScopedProductListCache()
 	}
 	return nil
+}
+
+func (s *ReconciliationService) markOrderClosedTx(tx *gorm.DB, order *models.Order, reason string) (bool, bool, error) {
+	now := time.Now()
+	result := tx.Model(&models.Order{}).
+		Where("order_no = ? AND status = ?", order.OrderNo, models.OrderStatusPending).
+		Updates(map[string]interface{}{"status": models.OrderStatusCancelled, "cancelled_at": now})
+	if result.Error != nil {
+		return false, false, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return false, false, nil
+	}
+	if order.Source == "shop" {
+		if _, err := NewPaymentLimitService(DefaultPaymentLimitConfig, s.db).ReleaseReservation(tx, order, now); err != nil {
+			return false, false, err
+		}
+	}
+
+	productSoldChanged := false
+	if order.ProductID != "" {
+		quantity := int(order.Quantity)
+		if quantity <= 0 {
+			quantity = 1
+		}
+		productResult := tx.Model(&models.Product{}).
+			Where("product_id = ? AND app_id = ? AND sold >= ?", order.ProductID, order.AppID, quantity).
+			UpdateColumn("sold", gorm.Expr("sold - ?", quantity))
+		if productResult.Error != nil {
+			return false, false, productResult.Error
+		}
+		productSoldChanged = productResult.RowsAffected > 0
+	}
+	if err := releasePromotionUsageReservation(tx, order, now); err != nil {
+		return false, false, err
+	}
+	return true, productSoldChanged, models.CreateOrderAuditLog(tx, order, models.OrderAuditExpired,
+		reason, "system", "reconciliation", "system", "reconciliation", reconciliationLoopbackSource)
 }
 
 // parseConfig 解析配置
