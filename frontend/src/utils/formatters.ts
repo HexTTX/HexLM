@@ -72,6 +72,21 @@ export function formatNumber(num: number): string {
     return num.toLocaleString('zh-CN');
 }
 
+function formatRelativeTime(date: Date, now = new Date()): string {
+    const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+
+    if (seconds < 60) return '刚刚';
+    if (minutes < 60) return `${minutes}分钟前`;
+    if (hours < 24) return `${hours}小时前`;
+    if (days < 7) return `${days}天前`;
+    if (days < 30) return `${Math.floor(days / 7)}周前`;
+    if (days < 365) return `${Math.floor(days / 30)}个月前`;
+    return `${Math.floor(days / 365)}年前`;
+}
+
 /**
  * 格式化日期时间
  * @param date 日期字符串或Date对象
@@ -84,20 +99,7 @@ export function formatDateTime(date: string | Date | null | undefined, format: '
     if (Number.isNaN(d.getTime())) return '-';
 
     if (format === 'relative') {
-        const now = new Date();
-        const diff = now.getTime() - d.getTime();
-        const seconds = Math.floor(diff / 1000);
-        const minutes = Math.floor(seconds / 60);
-        const hours = Math.floor(minutes / 60);
-        const days = Math.floor(hours / 24);
-
-        if (seconds < 60) return '刚刚';
-        if (minutes < 60) return `${minutes}分钟前`;
-        if (hours < 24) return `${hours}小时前`;
-        if (days < 7) return `${days}天前`;
-        if (days < 30) return `${Math.floor(days / 7)}周前`;
-        if (days < 365) return `${Math.floor(days / 30)}个月前`;
-        return `${Math.floor(days / 365)}年前`;
+        return formatRelativeTime(d);
     }
 
     const year = d.getFullYear();

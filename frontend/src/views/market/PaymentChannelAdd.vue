@@ -96,9 +96,19 @@ const copyText = (text: string) => { navigator.clipboard.writeText(text); toast.
 
 const autoFillNotifyUrl = (type: string) => {
     const base = window.location.origin;
-    if (type === 'wechat') form.value.config.wechat_notify_url = `${base}/payment/callback/wxpay`;
-    if (type === 'alipay') { form.value.config.alipay_notify_url = `${base}/payment/callback/alipay`; form.value.config.alipay_return_url = `${base}/payment/result`; }
-    if (type === 'unionpay') form.value.config.unionpay_notify_url = `${base}/payment/callback/unionpay`;
+    const callbackPaths: Record<string, string> = {
+        wechat: '/payment/callback/wxpay',
+        unionpay: '/payment/callback/unionpay',
+    };
+    const callbackPath = callbackPaths[type];
+    if (callbackPath) {
+        const config = form.value.config as Record<string, PaymentConfigValue>;
+        config[`${type}_notify_url`] = `${base}${callbackPath}`;
+    }
+    if (type === 'alipay') {
+        form.value.config.alipay_notify_url = `${base}/payment/callback/alipay`;
+        form.value.config.alipay_return_url = `${base}/payment/result`;
+    }
     toast.info('已自动填充回调地址');
 };
 
@@ -106,31 +116,20 @@ const autoFillNotifyUrl = (type: string) => {
 const validateConfig = (): { valid: boolean; missing: string[] } => {
     const missing: string[] = [];
     const config = form.value.config;
-
-    switch (selectedType.value) {
-        case 'wechat':
-            if (!config.wechat_app_id) missing.push('应用ID');
-            if (!config.wechat_mch_id) missing.push('商户号');
-            if (!config.wechat_api_key) missing.push('API密钥');
-            break;
-        case 'alipay':
-            if (!config.alipay_app_id) missing.push('应用ID');
-            if (!config.alipay_pid) missing.push('合作者ID');
-            if (!config.alipay_private_key) missing.push('应用私钥');
-            break;
-        case 'unionpay':
-            if (!config.unionpay_mer_id) missing.push('商户号');
-            if (!config.unionpay_md5_key) missing.push('MD5密钥');
-            break;
-        case 'usdt':
-            if (!config.usdt_wallet_address) missing.push('钱包地址');
-            break;
-        case 'card':
-            if (!config.card_types) missing.push('卡密类型');
-            break;
-        case 'manual':
-            if (!config.manual_contact_qq && !config.manual_contact_wechat) missing.push('至少一种联系方式');
-            break;
+    const requiredFields: Record<string, Array<[keyof typeof config, string]>> = {
+        wechat: [['wechat_app_id', '应用ID'], ['wechat_mch_id', '商户号'], ['wechat_api_key', 'API密钥']],
+        alipay: [['alipay_app_id', '应用ID'], ['alipay_pid', '合作者ID'], ['alipay_private_key', '应用私钥']],
+        unionpay: [['unionpay_mer_id', '商户号'], ['unionpay_md5_key', 'MD5密钥']],
+        usdt: [['usdt_wallet_address', '钱包地址']],
+        card: [['card_types', '卡密类型']],
+    };
+    for (const [key, label] of requiredFields[selectedType.value] || []) {
+        if (!config[key]) {
+            missing.push(label);
+        }
+    }
+    if (selectedType.value === 'manual' && !config.manual_contact_qq && !config.manual_contact_wechat) {
+        missing.push('至少一种联系方式');
     }
 
     return { valid: missing.length === 0, missing };

@@ -23,11 +23,14 @@ const lowerChars = 'abcdefghjkmnpqrstuvwxyz'
 const digitChars = '23456789'
 const allPasswordChars = upperChars + lowerChars + digitChars
 
+const hasRequiredPasswordCharacters = (password: string) =>
+  /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password)
+
 export function validateAccountPassword(password: string): string {
   if (!/^.{8,16}$/.test(password)) {
     return accountPasswordPolicyMessage
   }
-  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+  if (!hasRequiredPasswordCharacters(password)) {
     return accountPasswordPolicyMessage
   }
   return ''
@@ -49,17 +52,21 @@ function randomIndex(length: number): number {
   return bytes[0]! % length
 }
 
+function createRequiredPasswordCharacters(): string[] {
+  return [
+    pickRandomChar(upperChars),
+    pickRandomChar(lowerChars),
+    pickRandomChar(digitChars),
+  ]
+}
+
 function pickRandomChar(chars: string): string {
   return chars.charAt(randomIndex(chars.length))
 }
 
 export function generateAccountPassword(length = 12): string {
   const safeLength = Math.min(Math.max(length, accountPasswordMinLength), accountPasswordMaxLength)
-  const chars = [
-    pickRandomChar(upperChars),
-    pickRandomChar(lowerChars),
-    pickRandomChar(digitChars),
-  ]
+  const chars = createRequiredPasswordCharacters()
 
   while (chars.length < safeLength) {
     chars.push(pickRandomChar(allPasswordChars))

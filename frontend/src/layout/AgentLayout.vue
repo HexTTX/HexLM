@@ -114,20 +114,19 @@ const handleProfileDialogOpenChange = (open: boolean) => {
   }
 };
 
-const activeParentMenu = computed(() => {
-  // 首先检查路径是否以 item.path 开头
-  let found = agentMenuItems.find(item => route.path.startsWith(item.path));
-  if (found) return found;
+const matchesRoute = (path: string, candidate: string) =>
+  path === candidate || path.startsWith(`${candidate}/`);
 
-  // 如果没找到，检查路径是否在某个菜单的 children 中
-  for (const item of agentMenuItems) {
-    if (item.children) {
-      const childMatch = item.children.find(child => route.path === child.path || route.path.startsWith(child.path + '/'));
-      if (childMatch) return item;
-    }
+const findActiveParentMenu = (path: string) => {
+  const directMatch = agentMenuItems.find(item => path.startsWith(item.path));
+  if (directMatch) {
+    return directMatch;
   }
-  return undefined;
-});
+
+  return agentMenuItems.find(item => item.children?.some(child => matchesRoute(path, child.path)));
+};
+
+const activeParentMenu = computed(() => findActiveParentMenu(route.path));
 
 const activeSidebarIndex = computed(() => {
   return agentMenuItems.findIndex(item => item.path === activeParentMenu.value?.path);
@@ -139,11 +138,13 @@ const activeChildMenuPath = computed(() => {
   return matchedChild?.path ?? route.path
 })
 
+const isMobileViewport = () => typeof window !== 'undefined' &&
+  window.matchMedia('(max-width: 639px)').matches;
+
 const adminRouteTransition = useAdminRouteTransition({
   getCurrentPath: () => activeChildMenuPath.value,
   getSiblingPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
-  isMobileViewport: () => typeof window !== 'undefined' &&
-    window.matchMedia('(max-width: 639px)').matches,
+  isMobileViewport: () => isMobileViewport(),
 });
 
 const handleSidebarClick = async (item: MenuItem) => {
@@ -164,9 +165,7 @@ const mobileTabSwipeNavigation = useMobileTabSwipeNavigation({
   getTabPaths: () => activeParentMenu.value?.children?.map(child => child.path) ?? [],
   getActivePath: () => activeChildMenuPath.value,
   isMobileViewport: () => {
-    return (activeParentMenu.value?.children?.length ?? 0) > 1 &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(max-width: 639px)').matches;
+    return (activeParentMenu.value?.children?.length ?? 0) > 1 && isMobileViewport();
   },
   navigate: (path) => {
     try {

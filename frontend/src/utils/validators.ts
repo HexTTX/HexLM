@@ -33,17 +33,7 @@ export function validateEmail(email: string): string | null {
     return '邮箱长度不能超过128位';
   }
 
-  // 用分隔符位置判断格式，避免不可信输入在多段域名上触发正则回溯。
-  const atIndex = email.indexOf('@');
-  const hasSingleAt = atIndex > 0 && atIndex === email.lastIndexOf('@');
-  const domain = hasSingleAt ? email.slice(atIndex + 1) : '';
-  const domainDotIndex = domain.lastIndexOf('.');
-  if (
-    !hasSingleAt
-    || /\s/.test(email)
-    || domainDotIndex <= 0
-    || domainDotIndex === domain.length - 1
-  ) {
+  if (!hasValidEmailShape(email)) {
     return '邮箱格式不正确';
   }
 
@@ -58,6 +48,17 @@ export function validateEmail(email: string): string | null {
   }
 
   return null;
+}
+
+function hasValidEmailShape(email: string): boolean {
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@') || /\s/.test(email)) {
+    return false;
+  }
+
+  const domain = email.slice(atIndex + 1);
+  const domainDotIndex = domain.lastIndexOf('.');
+  return domainDotIndex > 0 && domainDotIndex < domain.length - 1;
 }
 
 /**

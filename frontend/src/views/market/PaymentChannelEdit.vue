@@ -214,9 +214,18 @@ const structuredConfigValue = (value: unknown) => JSON.stringify(value, null, 2)
 const autoFillNotifyUrl = () => {
     const base = window.location.origin;
     const code = form.value.code;
-    if (code === 'wechat') form.value.config.wechat_notify_url = `${base}/payment/callback/wxpay`;
-    if (code === 'alipay') { form.value.config.alipay_notify_url = `${base}/payment/callback/alipay`; form.value.config.alipay_return_url = `${base}/payment/result`; }
-    if (code === 'unionpay') form.value.config.unionpay_notify_url = `${base}/payment/callback/unionpay`;
+    const callbackPaths: Record<string, string> = {
+        wechat: '/payment/callback/wxpay',
+        unionpay: '/payment/callback/unionpay',
+    };
+    const callbackPath = callbackPaths[code];
+    if (callbackPath) {
+        form.value.config[`${code}_notify_url`] = `${base}${callbackPath}`;
+    }
+    if (code === 'alipay') {
+        form.value.config.alipay_notify_url = `${base}/payment/callback/alipay`;
+        form.value.config.alipay_return_url = `${base}/payment/result`;
+    }
     toast.info('已自动填充回调地址');
 };
 
