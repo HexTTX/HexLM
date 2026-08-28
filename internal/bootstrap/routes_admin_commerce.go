@@ -8,18 +8,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const adminReconciliationCasesPath = "/reconciliation-cases"
+const (
+	adminReconciliationCasesPath = "/reconciliation-cases"
+	adminCommerceStatsPath       = "/stats"
+	adminCommerceStatusPath      = "/:id/status"
+)
 
 func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	// 商品管理
 	products := adminAPI.Group("/market/products")
 	{
 		products.GET("", api.GetProducts)
-		products.GET("/stats", api.GetProductStats)
+		products.GET(adminCommerceStatsPath, api.GetProductStats)
 		products.GET("/:id", api.GetProduct)
 		products.POST("", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.CreateProduct)
 		products.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateProduct)
-		products.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateProductStatus)
+		products.PUT(adminCommerceStatusPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateProductStatus)
 		products.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteProduct)
 	}
 
@@ -27,7 +31,7 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	orders := adminAPI.Group("/market/orders")
 	{
 		orders.GET("", api.GetOrders)
-		orders.GET("/stats", api.GetOrderStats)
+		orders.GET(adminCommerceStatsPath, api.GetOrderStats)
 		orders.GET("/:id", api.GetOrder)
 		orders.POST("", middleware.GlobalRateLimitMiddleware(6*time.Second, 20), api.CreateOrder)
 		orders.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateOrderStatus)
@@ -62,11 +66,11 @@ func registerAdminCommerceRoutes(adminAPI *gin.RouterGroup) {
 	promotions := adminAPI.Group("/promotions")
 	{
 		promotions.GET("", api.GetPromotions)
-		promotions.GET("/stats", api.GetPromotionStats)
+		promotions.GET(adminCommerceStatsPath, api.GetPromotionStats)
 		promotions.GET("/:id", api.GetPromotion)
 		promotions.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreatePromotion)
 		promotions.PUT("/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdatePromotion)
-		promotions.PUT("/:id/status", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdatePromotionStatus)
+		promotions.PUT(adminCommerceStatusPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdatePromotionStatus)
 		promotions.DELETE("/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeletePromotion)
 	}
 }

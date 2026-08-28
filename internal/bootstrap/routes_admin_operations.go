@@ -8,11 +8,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const adminOperationsStatsPath = "/stats"
+
 func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	// 仪表盘
 	dashboard := adminAPI.Group("/dashboard")
 	{
-		dashboard.GET("/stats", api.GetDashboardStats)
+		dashboard.GET(adminOperationsStatsPath, api.GetDashboardStats)
 		dashboard.GET("/realtime", api.GetRealtimeStats)
 		dashboard.GET("/server-load", api.GetServerLoad)
 		dashboard.GET("/trends", api.GetStatsTrends)
@@ -27,7 +29,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	agents := adminAPI.Group("/agents")
 	{
 		agents.GET("", api.GetAgents)
-		agents.GET("/stats", api.GetAgentStats)
+		agents.GET(adminOperationsStatsPath, api.GetAgentStats)
 		agents.GET("/ledger", api.GetAgentLedger)
 		agents.GET("/:id", api.GetAgent)
 		agents.POST("", middleware.GlobalRateLimitMiddleware(12*time.Second, 10), api.CreateAgent)
@@ -39,7 +41,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		supply := agents.Group("/supply")
 		{
 			supply.GET("", api.GetSupplyOrders)
-			supply.GET("/stats", api.GetSupplyOrderStats)
+			supply.GET(adminOperationsStatsPath, api.GetSupplyOrderStats)
 			supply.GET("/:id", api.GetSupplyOrder)
 			supply.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSupplyOrder)
 			supply.POST("/:id/process", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.ProcessSupplyOrder)
@@ -52,7 +54,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 		audit := agents.Group("/audit")
 		{
 			audit.GET("", api.GetAgentAuditRecords)
-			audit.GET("/stats", api.GetAgentAuditStats)
+			audit.GET(adminOperationsStatsPath, api.GetAgentAuditStats)
 			audit.GET("/:id", api.GetAgentAuditRecord)
 			audit.POST("/sync", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.SyncAuditRecordStatus)
 			audit.GET("/export", api.ExportAgentAuditRecords)
@@ -79,7 +81,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	sessions := adminAPI.Group("/sessions")
 	{
 		sessions.GET("", api.GetSessions)
-		sessions.GET("/stats", api.GetSessionStats)
+		sessions.GET(adminOperationsStatsPath, api.GetSessionStats)
 		sessions.POST("/:id/kick", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.KickSession)
 		sessions.POST("/kick-user", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.KickUserSessions)
 		sessions.POST("/clean", middleware.GlobalRateLimitMiddleware(10*time.Second, 5), api.CleanOfflineSessions)
@@ -91,7 +93,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	compensations := adminAPI.Group("/compensations")
 	{
 		compensations.GET("", api.GetCompensationRecords)
-		compensations.GET("/stats", api.GetCompensationStats)
+		compensations.GET(adminOperationsStatsPath, api.GetCompensationStats)
 		compensations.POST("", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateCompensation)
 		compensations.PUT("/:id/approve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ApproveCompensation)
 		compensations.PUT("/:id/reject", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RejectCompensation)
@@ -101,7 +103,7 @@ func registerAdminOperationsRoutes(adminAPI *gin.RouterGroup) {
 	sales := adminAPI.Group("/sales")
 	{
 		sales.GET("", api.GetSalesRecords)
-		sales.GET("/stats", api.GetSalesStats)
+		sales.GET(adminOperationsStatsPath, api.GetSalesStats)
 	}
 }
 
@@ -112,25 +114,25 @@ func registerAdminLogRoutes(adminAPI *gin.RouterGroup) {
 	scriptErrorLogs := adminAPI.Group("/logs/script-errors")
 	{
 		scriptErrorLogs.GET("", api.GetScriptErrorLogs)
-		scriptErrorLogs.GET("/stats", api.GetScriptErrorLogStats)
+		scriptErrorLogs.GET(adminOperationsStatsPath, api.GetScriptErrorLogStats)
 	}
 
 	activationLogs := adminAPI.Group("/logs/activation")
 	{
 		activationLogs.GET("", api.GetActivationLogs)
-		activationLogs.GET("/stats", api.GetActivationLogStats)
+		activationLogs.GET(adminOperationsStatsPath, api.GetActivationLogStats)
 	}
 
 	balanceLogs := adminAPI.Group("/logs/balance")
 	{
 		balanceLogs.GET("", api.GetBalanceLogs)
-		balanceLogs.GET("/stats", api.GetBalanceLogStats)
+		balanceLogs.GET(adminOperationsStatsPath, api.GetBalanceLogStats)
 	}
 
 	unbindLogs := adminAPI.Group("/logs/unbind")
 	{
 		unbindLogs.GET("", api.GetUnbindLogs)
-		unbindLogs.GET("/stats", api.GetUnbindLogStats)
+		unbindLogs.GET(adminOperationsStatsPath, api.GetUnbindLogStats)
 		unbindLogs.PUT("/:id/approve", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ApproveUnbindLog)
 		unbindLogs.PUT("/:id/reject", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RejectUnbindLog)
 	}

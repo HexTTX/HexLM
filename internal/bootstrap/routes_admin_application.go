@@ -8,6 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const adminVersionByIDPath = "/versions/:id"
+
 func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 	// 应用管理
 	appGroup := adminAPI.Group("/apps")
@@ -32,10 +34,10 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.POST("/:id/versions", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateVersion)
 		appGroup.POST("/:id/versions/upload", middleware.RequestBodyLimit(api.MaxVersionUploadBodySize), middleware.GlobalRateLimitMiddleware(20*time.Second, 3), api.UploadVersion)
 		appGroup.POST("/versions/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortVersions)
-		appGroup.GET("/versions/:id", api.GetVersion)
-		appGroup.PUT("/versions/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateVersion)
-		appGroup.POST("/versions/:id/toggle", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ToggleVersionStatus)
-		appGroup.DELETE("/versions/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteVersion)
+		appGroup.GET(adminVersionByIDPath, api.GetVersion)
+		appGroup.PUT(adminVersionByIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateVersion)
+		appGroup.POST(adminVersionByIDPath+"/toggle", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.ToggleVersionStatus)
+		appGroup.DELETE(adminVersionByIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.DeleteVersion)
 		adminAPI.GET("/versions/download/:app_id/:filename", api.DownloadVersion)
 	}
 
