@@ -20,8 +20,10 @@ ADD --checksum=sha256:7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6
 ADD --checksum=sha256:5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11 \
 	https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb \
 	assets/ip2region_v6.xdb
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/hexlm . \
-	&& CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/dbmigrate ./internal/tools/dbmigrate
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
+	go build -trimpath -ldflags="-s -w" -o /out/hexlm . \
+	&& CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
+	go build -trimpath -ldflags="-s -w" -o /out/dbmigrate ./internal/tools/dbmigrate
 
 FROM alpine:3.22 AS runtime
 RUN apk add --no-cache ca-certificates=20260611-r0 tzdata=2026c-r0 \

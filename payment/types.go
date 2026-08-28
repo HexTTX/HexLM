@@ -24,6 +24,8 @@ import (
 	"time"
 )
 
+const certificateTimeFormat = "2006-01-02 15:04:05"
+
 // 注意：此模块使用 hexlm 作为模块路径
 
 // PaymentType 支付类型
@@ -450,14 +452,14 @@ func (c *WxpayConfig) GetCertStatus() []CertStatus {
 	for _, cert := range c.PlatformCerts {
 		status := CertStatus{
 			SerialNo:     cert.SerialNo,
-			DownloadedAt: cert.DownloadedAt.Format("2006-01-02 15:04:05"),
+			DownloadedAt: cert.DownloadedAt.Format(certificateTimeFormat),
 		}
 
 		if cert.EffectiveAt != nil {
-			status.EffectiveAt = cert.EffectiveAt.Format("2006-01-02 15:04:05")
+			status.EffectiveAt = cert.EffectiveAt.Format(certificateTimeFormat)
 		}
 		if cert.ExpireAt != nil {
-			status.ExpireAt = cert.ExpireAt.Format("2006-01-02 15:04:05")
+			status.ExpireAt = cert.ExpireAt.Format(certificateTimeFormat)
 			status.IsExpired = cert.ExpireAt.Before(now)
 			status.DaysUntilExpiry = int(time.Until(*cert.ExpireAt).Hours() / 24)
 			if status.DaysUntilExpiry < 0 {

@@ -411,191 +411,138 @@ func LoadConfig(configPath string) error {
 // applyEnvOverrides 应用环境变量覆盖配置
 // 环境变量优先级高于配置文件
 func applyEnvOverrides() {
-	// 数据库配置
-	if v := os.Getenv("DB_TYPE"); v != "" {
-		ConfigData.Database.Type = v
-	}
-	if v := os.Getenv("DB_PATH"); v != "" {
-		ConfigData.Database.Path = v
-	}
-	if v := os.Getenv("DB_HOST"); v != "" {
-		ConfigData.Database.Host = v
-	}
-	if v := os.Getenv("DB_PORT"); v != "" {
-		if port, err := parsePort(v); err == nil {
-			ConfigData.Database.Port = port
-		}
-	}
-	if v := os.Getenv("DB_USERNAME"); v != "" {
-		ConfigData.Database.Username = v
-	}
-	if v := os.Getenv("DB_PASSWORD"); v != "" {
-		ConfigData.Database.Password = v
-	}
-	if v := os.Getenv("DB_NAME"); v != "" {
-		ConfigData.Database.Name = v
-	}
-	if v := os.Getenv("DB_CHARSET"); v != "" {
-		ConfigData.Database.Charset = v
-	}
-	if v := os.Getenv("DB_SSL_MODE"); v != "" {
-		ConfigData.Database.SSLMode = v
-	}
-	if v := os.Getenv("DB_MAX_IDLE_CONNS"); v != "" {
-		if value, err := parseInt(v); err == nil && value > 0 {
-			ConfigData.Database.MaxIdleConns = value
-		}
-	}
-	if v := os.Getenv("DB_MAX_OPEN_CONNS"); v != "" {
-		if value, err := parseInt(v); err == nil && value > 0 {
-			ConfigData.Database.MaxOpenConns = value
-		}
-	}
-	if v := os.Getenv("DB_CONN_MAX_LIFETIME"); v != "" {
-		if value, err := parseInt(v); err == nil && value > 0 {
-			ConfigData.Database.ConnMaxLifetime = value
-		}
-	}
-	if v := os.Getenv("DB_CONN_MAX_IDLE_TIME"); v != "" {
-		if value, err := parseInt(v); err == nil && value > 0 {
-			ConfigData.Database.ConnMaxIdleTime = value
-		}
-	}
-	if v := os.Getenv("DB_AUTO_MIGRATE"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Database.AutoMigrate = enabled
-		}
-	}
-	if v := os.Getenv("DB_AUTO_SEED"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Database.AutoSeed = enabled
-		}
-	}
+	applyDatabaseEnvOverrides()
+	applyRedisEnvOverrides()
+	applyAuthEnvOverrides()
+	applyAlertEnvOverrides()
+	applyQueueEnvOverrides()
+	applyServerEnvOverrides()
+	applyLoggingEnvOverrides()
+	applyAppEnvOverrides()
+	applyPreflightEnvOverrides()
+}
 
-	// Redis 配置
-	if v := os.Getenv("REDIS_ENABLED"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Redis.Enabled = enabled
-		}
-	}
-	if v := os.Getenv("REDIS_REQUIRED"); v != "" {
-		if required, err := parseBool(v); err == nil {
-			ConfigData.Redis.Required = required
-		}
-	}
-	if v := os.Getenv("REDIS_ADDR"); v != "" {
-		ConfigData.Redis.Addr = v
-	}
-	if v := os.Getenv("REDIS_PASSWORD"); v != "" {
-		ConfigData.Redis.Password = v
-	}
+func applyDatabaseEnvOverrides() {
+	applyStringEnv("DB_TYPE", &ConfigData.Database.Type)
+	applyStringEnv("DB_PATH", &ConfigData.Database.Path)
+	applyStringEnv("DB_HOST", &ConfigData.Database.Host)
+	applyPortEnv("DB_PORT", &ConfigData.Database.Port)
+	applyStringEnv("DB_USERNAME", &ConfigData.Database.Username)
+	applyStringEnv("DB_PASSWORD", &ConfigData.Database.Password)
+	applyStringEnv("DB_NAME", &ConfigData.Database.Name)
+	applyStringEnv("DB_CHARSET", &ConfigData.Database.Charset)
+	applyStringEnv("DB_SSL_MODE", &ConfigData.Database.SSLMode)
+	applyPositiveIntEnv("DB_MAX_IDLE_CONNS", &ConfigData.Database.MaxIdleConns)
+	applyPositiveIntEnv("DB_MAX_OPEN_CONNS", &ConfigData.Database.MaxOpenConns)
+	applyPositiveIntEnv("DB_CONN_MAX_LIFETIME", &ConfigData.Database.ConnMaxLifetime)
+	applyPositiveIntEnv("DB_CONN_MAX_IDLE_TIME", &ConfigData.Database.ConnMaxIdleTime)
+	applyBoolEnv("DB_AUTO_MIGRATE", &ConfigData.Database.AutoMigrate)
+	applyBoolEnv("DB_AUTO_SEED", &ConfigData.Database.AutoSeed)
+}
 
-	// JWT 配置
-	if v := os.Getenv("JWT_SECRET"); v != "" {
-		ConfigData.JWT.Secret = v
-	}
-	if v := os.Getenv("JWT_ACCESS_TOKEN_EXPIRE"); v != "" {
-		if expire, err := parseInt(v); err == nil {
-			ConfigData.JWT.AccessTokenExpire = expire
-		}
-	}
-	if v := os.Getenv("JWT_REFRESH_TOKEN_EXPIRE"); v != "" {
-		if expire, err := parseInt(v); err == nil {
-			ConfigData.JWT.RefreshTokenExpire = expire
-		}
-	}
-	if v := os.Getenv("CSRF_SAME_SITE"); v != "" {
-		ConfigData.CSRF.SameSite = strings.ToLower(strings.TrimSpace(v))
-	}
-	if v := os.Getenv("CSRF_COOKIE_SECURE"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.CSRF.CookieSecure = enabled
-		}
-	}
+func applyRedisEnvOverrides() {
+	applyBoolEnv("REDIS_ENABLED", &ConfigData.Redis.Enabled)
+	applyBoolEnv("REDIS_REQUIRED", &ConfigData.Redis.Required)
+	applyStringEnv("REDIS_ADDR", &ConfigData.Redis.Addr)
+	applyStringEnv("REDIS_PASSWORD", &ConfigData.Redis.Password)
+}
 
-	// 告警通道配置
-	if v := os.Getenv("ALERT_ENABLED"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Alert.Enabled = enabled
-		}
-	}
-	if v := os.Getenv("ALERT_WEBHOOK_URL"); v != "" {
-		ConfigData.Alert.WebhookURL = v
-	}
-	if v := os.Getenv("ALERT_SOURCE"); v != "" {
-		ConfigData.Alert.Source = v
-	}
-	if v := os.Getenv("ALERT_DEDUP_WINDOW"); v != "" {
-		if w, err := parseInt(v); err == nil {
-			ConfigData.Alert.DedupWindow = w
-		}
-	}
-	if v := os.Getenv("ALERT_SEND_TIMEOUT"); v != "" {
-		if t, err := parseInt(v); err == nil {
-			ConfigData.Alert.SendTimeout = t
-		}
-	}
+func applyAuthEnvOverrides() {
+	applyStringEnv("JWT_SECRET", &ConfigData.JWT.Secret)
+	applyIntEnv("JWT_ACCESS_TOKEN_EXPIRE", &ConfigData.JWT.AccessTokenExpire)
+	applyIntEnv("JWT_REFRESH_TOKEN_EXPIRE", &ConfigData.JWT.RefreshTokenExpire)
+	applyTransformedStringEnv("CSRF_SAME_SITE", &ConfigData.CSRF.SameSite, func(value string) string {
+		return strings.ToLower(strings.TrimSpace(value))
+	})
+	applyBoolEnv("CSRF_COOKIE_SECURE", &ConfigData.CSRF.CookieSecure)
+}
 
-	// 队列配置
-	if v := os.Getenv("QUEUE_DRIVER"); v != "" {
-		ConfigData.Queue.Driver = v
-	}
-	if v := os.Getenv("QUEUE_WORKERS"); v != "" {
-		if w, err := parseInt(v); err == nil {
-			ConfigData.Queue.Workers = w
-		}
-	}
-	if v := os.Getenv("QUEUE_SIZE"); v != "" {
-		if s, err := parseInt(v); err == nil {
-			ConfigData.Queue.Size = s
-		}
-	}
+func applyAlertEnvOverrides() {
+	applyBoolEnv("ALERT_ENABLED", &ConfigData.Alert.Enabled)
+	applyStringEnv("ALERT_WEBHOOK_URL", &ConfigData.Alert.WebhookURL)
+	applyStringEnv("ALERT_SOURCE", &ConfigData.Alert.Source)
+	applyIntEnv("ALERT_DEDUP_WINDOW", &ConfigData.Alert.DedupWindow)
+	applyIntEnv("ALERT_SEND_TIMEOUT", &ConfigData.Alert.SendTimeout)
+}
 
-	// 服务器配置
-	if v := os.Getenv("SERVER_PORT"); v != "" {
-		if port, err := parsePort(v); err == nil {
-			ConfigData.Server.Port = port
+func applyQueueEnvOverrides() {
+	applyStringEnv("QUEUE_DRIVER", &ConfigData.Queue.Driver)
+	applyIntEnv("QUEUE_WORKERS", &ConfigData.Queue.Workers)
+	applyIntEnv("QUEUE_SIZE", &ConfigData.Queue.Size)
+}
+
+func applyServerEnvOverrides() {
+	applyPortEnv("SERVER_PORT", &ConfigData.Server.Port)
+	applyStringEnv("SERVER_HOST", &ConfigData.Server.Host)
+	applyStringEnv("SERVER_PROXY_MODE", &ConfigData.Server.ProxyMode)
+	applyStringSliceEnv("SERVER_TRUSTED_PROXIES", &ConfigData.Server.TrustedProxies)
+}
+
+func applyLoggingEnvOverrides() {
+	applyStringEnv("LOG_LEVEL", &ConfigData.Logging.Level)
+}
+
+func applyAppEnvOverrides() {
+	applyStringEnv("APP_ENV", &ConfigData.App.Environment)
+	applyTransformedStringEnv("APP_PUBLIC_BASE_URL", &ConfigData.App.PublicBaseURL, func(value string) string {
+		return strings.TrimRight(value, "/")
+	})
+}
+
+func applyPreflightEnvOverrides() {
+	applyBoolEnv("SECURITY_PREFLIGHT_BYPASS", &ConfigData.Preflight.Bypass)
+	applyBoolEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS", &ConfigData.Preflight.Bypass)
+	applyStringEnv("SECURITY_PREFLIGHT_BYPASS_REASON", &ConfigData.Preflight.BypassReason)
+	applyStringEnv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON", &ConfigData.Preflight.BypassReason)
+}
+
+func applyStringEnv(name string, target *string) {
+	if value := os.Getenv(name); value != "" {
+		*target = value
+	}
+}
+
+func applyTransformedStringEnv(name string, target *string, transform func(string) string) {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		*target = transform(value)
+	}
+}
+
+func applyIntEnv(name string, target *int) {
+	if value := os.Getenv(name); value != "" {
+		if parsed, err := parseInt(value); err == nil {
+			*target = parsed
 		}
 	}
-	if v := os.Getenv("SERVER_HOST"); v != "" {
-		ConfigData.Server.Host = v
-	}
-	if v := os.Getenv("SERVER_PROXY_MODE"); v != "" {
-		ConfigData.Server.ProxyMode = v
-	}
-	if v, exists := os.LookupEnv("SERVER_TRUSTED_PROXIES"); exists {
-		ConfigData.Server.TrustedProxies = splitCommaSeparated(v)
-	}
+}
 
-	// 日志配置
-	if v := os.Getenv("LOG_LEVEL"); v != "" {
-		ConfigData.Logging.Level = v
-	}
-
-	// 应用环境
-	if v := os.Getenv("APP_ENV"); v != "" {
-		ConfigData.App.Environment = v
-	}
-	if v := strings.TrimSpace(os.Getenv("APP_PUBLIC_BASE_URL")); v != "" {
-		ConfigData.App.PublicBaseURL = strings.TrimRight(v, "/")
-	}
-
-	// 生产安全预检
-	if v := os.Getenv("SECURITY_PREFLIGHT_BYPASS"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Preflight.Bypass = enabled
+func applyPositiveIntEnv(name string, target *int) {
+	if value := os.Getenv(name); value != "" {
+		if parsed, err := parseInt(value); err == nil && parsed > 0 {
+			*target = parsed
 		}
 	}
-	if v := os.Getenv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS"); v != "" {
-		if enabled, err := parseBool(v); err == nil {
-			ConfigData.Preflight.Bypass = enabled
+}
+
+func applyPortEnv(name string, target *int) {
+	if value := os.Getenv(name); value != "" {
+		if parsed, err := parsePort(value); err == nil {
+			*target = parsed
 		}
 	}
-	if v := os.Getenv("SECURITY_PREFLIGHT_BYPASS_REASON"); v != "" {
-		ConfigData.Preflight.BypassReason = v
+}
+
+func applyBoolEnv(name string, target *bool) {
+	if value := os.Getenv(name); value != "" {
+		if parsed, err := parseBool(value); err == nil {
+			*target = parsed
+		}
 	}
-	if v := os.Getenv("PRODUCTION_SECURITY_PREFLIGHT_BYPASS_REASON"); v != "" {
-		ConfigData.Preflight.BypassReason = v
+}
+
+func applyStringSliceEnv(name string, target *[]string) {
+	if value, exists := os.LookupEnv(name); exists {
+		*target = splitCommaSeparated(value)
 	}
 }
 
@@ -1599,62 +1546,72 @@ func GetTLSConfig() (certFile, keyFile string, enabled bool) {
 		return "", "", false
 	}
 
-	// 1. 如果配置了证书路径，直接使用
-	if tls.CertFile != "" && tls.KeyFile != "" {
-		certFile = ResolvePath(tls.CertFile)
-		keyFile = ResolvePath(tls.KeyFile)
-		if fileExists(certFile) && fileExists(keyFile) {
+	if certFile, keyFile, ok := configuredTLSFiles(tls); ok {
+		return certFile, keyFile, true
+	}
+	if certFile, keyFile, ok := autoDetectedTLSFiles(tls); ok {
+		return certFile, keyFile, true
+	}
+	if certFile, keyFile, ok := commonTLSFiles(); ok {
+		return certFile, keyFile, true
+	}
+	return "", "", false
+}
+
+type tlsFilePair struct {
+	cert string
+	key  string
+}
+
+func configuredTLSFiles(tls TLSConfig) (string, string, bool) {
+	if tls.CertFile == "" || tls.KeyFile == "" {
+		return "", "", false
+	}
+	certFile := ResolvePath(tls.CertFile)
+	keyFile := ResolvePath(tls.KeyFile)
+	if !fileExists(certFile) || !fileExists(keyFile) {
+		return "", "", false
+	}
+	return certFile, keyFile, true
+}
+
+func autoDetectedTLSFiles(tls TLSConfig) (string, string, bool) {
+	if tls.AutoDetectDomain == "" {
+		return "", "", false
+	}
+	pair := tlsFilePair{
+		cert: "/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/fullchain.pem",
+		key:  "/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/privkey.pem",
+	}
+	return existingTLSFiles(pair)
+}
+
+func commonTLSFiles() (string, string, bool) {
+	pairs := []tlsFilePair{
+		{cert: "/etc/letsencrypt/live/*/fullchain.pem", key: "/etc/letsencrypt/live/*/privkey.pem"},
+		{cert: "/etc/ssl/certs/server.crt", key: "/etc/ssl/private/server.key"},
+		{cert: "/etc/ssl/certs/ssl-cert-snakeoil.pem", key: "/etc/ssl/private/ssl-cert-snakeoil.key"},
+		{cert: "/etc/pki/tls/certs/server.crt", key: "/etc/pki/tls/private/server.key"},
+		{cert: ResolvePath(filepath.Join("certs", "server.crt")), key: ResolvePath(filepath.Join("certs", "server.key"))},
+		{cert: ResolvePath(filepath.Join("data", "certs", "server.crt")), key: ResolvePath(filepath.Join("data", "certs", "server.key"))},
+	}
+	for _, pair := range pairs {
+		if certFile, keyFile, ok := existingTLSFiles(pair); ok {
 			return certFile, keyFile, true
 		}
 	}
-
-	// 2. 自动检测 Let's Encrypt 证书
-	if tls.AutoDetectDomain != "" {
-		letsEncryptPaths := []struct {
-			cert string
-			key  string
-		}{
-			{"/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/fullchain.pem",
-				"/etc/letsencrypt/live/" + tls.AutoDetectDomain + "/privkey.pem"},
-		}
-		for _, p := range letsEncryptPaths {
-			if fileExists(p.cert) && fileExists(p.key) {
-				return p.cert, p.key, true
-			}
-		}
-	}
-
-	// 3. 自动检测常见证书位置
-	commonPaths := []struct {
-		cert string
-		key  string
-	}{
-		// Let's Encrypt 默认位置（遍历域名）
-		{"/etc/letsencrypt/live/*/fullchain.pem", "/etc/letsencrypt/live/*/privkey.pem"},
-		// Debian/Ubuntu 常见位置
-		{"/etc/ssl/certs/server.crt", "/etc/ssl/private/server.key"},
-		{"/etc/ssl/certs/ssl-cert-snakeoil.pem", "/etc/ssl/private/ssl-cert-snakeoil.key"},
-		// RedHat/CentOS 常见位置
-		{"/etc/pki/tls/certs/server.crt", "/etc/pki/tls/private/server.key"},
-		// 自定义位置
-		{ResolvePath(filepath.Join("certs", "server.crt")), ResolvePath(filepath.Join("certs", "server.key"))},
-		{ResolvePath(filepath.Join("data", "certs", "server.crt")), ResolvePath(filepath.Join("data", "certs", "server.key"))},
-	}
-
-	for _, p := range commonPaths {
-		// 处理通配符路径
-		if containsWildcard(p.cert) {
-			cert, key := findWildcardCert(p.cert, p.key)
-			if cert != "" && key != "" {
-				return cert, key, true
-			}
-		} else if fileExists(p.cert) && fileExists(p.key) {
-			return p.cert, p.key, true
-		}
-	}
-
-	// 4. 没有找到证书
 	return "", "", false
+}
+
+func existingTLSFiles(pair tlsFilePair) (string, string, bool) {
+	if containsWildcard(pair.cert) {
+		certFile, keyFile := findWildcardCert(pair.cert, pair.key)
+		return certFile, keyFile, certFile != "" && keyFile != ""
+	}
+	if !fileExists(pair.cert) || !fileExists(pair.key) {
+		return "", "", false
+	}
+	return pair.cert, pair.key, true
 }
 
 // fileExists 检查文件是否存在
