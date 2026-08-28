@@ -362,7 +362,7 @@ function buildVerifySection(targetVersion) {
 		"Windows PowerShell:",
 		"",
 		"```powershell",
-		`Get-FileHash -Algorithm SHA256 .\\hexlm_${targetVersion}_windows_amd64.zip`,
+		String.raw`Get-FileHash -Algorithm SHA256 .\hexlm_${targetVersion}_windows_amd64.zip`,
 		"```",
 	].join("\n");
 }
@@ -376,7 +376,7 @@ function extractSection(markdown, heading) {
 		"m",
 	);
 	const match = markdown.match(pattern);
-	if (!match || match.index === undefined) {
+	if (match?.index === undefined) {
 		return "";
 	}
 	const start = match.index + match[0].length;
