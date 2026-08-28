@@ -171,7 +171,7 @@ func webhookHTTPStatusErrorMessage(statusCode int) string {
 	return "渠道返回 HTTP 状态异常，请查看第三方响应原文。"
 }
 
-var webhookLocalizedMessagesByKind = map[webhookDispatchErrorKind]string{
+var webhookLocalizedMessagesByKind = map[webhookDispatchErrorKind]string{ // #nosec G101 -- localized user-facing messages, not credentials
 	webhookDispatchErrorKindConfigParse:               "渠道配置格式无效，请重新保存该渠道配置。",
 	webhookDispatchErrorKindConfigGenericURL:          "通用钩子地址不能为空。",
 	webhookDispatchErrorKindConfigTelegramCredentials: "Telegram Bot Token 和 Chat ID 不能为空。",
