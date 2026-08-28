@@ -261,54 +261,74 @@ func RunUsageSettlementOnce(db *gorm.DB, now time.Time) (*UsageSettlementRunResu
 
 	settlementService := NewUsageSettlementService(selectedDB)
 	groups, failedSessions := groupDueUsageSettlementBatch(batch)
-	for i := range failedSessions {
-		session := failedSessions[i]
+	recordFailedUsageSettlementSessions(selectedDB, failedSessions, now, result)
+
+	for i := range groups {
+		settlement, deferred, err := settleUsageSettlementGroup(settlementService, groups[i], now, isSQLite)
+		result.Scanned += len(groups[i].sessions)
+		if deferred {
+			result.Deferred += len(groups[i].sessions)
+			continue
+		}
+		if err != nil {
+			result.Failed += len(groups[i].sessions)
+			kit.SugaredLogger.Errorf("usage settlement failed for app/user %s/%s: %v", groups[i].app.AppID, groups[i].user.UserID, err)
+			continue
+		}
+		accumulateUsageSettlementResult(result, settlement)
+	}
+
+	return result, nil
+}
+
+func recordFailedUsageSettlementSessions(db *gorm.DB, sessions []models.Session, now time.Time, result *UsageSettlementRunResult) {
+	for i := range sessions {
+		session := sessions[i]
 		result.Scanned++
 		result.Failed++
-		if err := advanceFailedUsageSettlementCursor(selectedDB, &session, now); err != nil {
+		if err := advanceFailedUsageSettlementCursor(db, &session, now); err != nil {
 			kit.SugaredLogger.Errorf("usage settlement failed to advance session %s cursor: %v", session.SessionID, err)
 		}
 		kit.SugaredLogger.Errorf("usage settlement skipped session %s: missing app/user for %s/%s", session.SessionID, session.AppID, session.UserID)
 	}
+}
 
-	for i := range groups {
-		group := groups[i]
-		result.Scanned += len(group.sessions)
-		release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationUsageSettlement)
-		if !acquired {
-			result.Deferred += len(group.sessions)
-			continue
-		}
-
-		transactionStartedAt := time.Now()
-		released := false
-		releaseAfterTransaction := func() {
-			if released {
-				return
-			}
-			if isSQLite {
-				kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationUsageSettlement, time.Since(transactionStartedAt))
-			}
-			release()
-			released = true
-		}
-		var settlement *UsageSettlementResult
-		func() {
-			defer releaseAfterTransaction()
-			settlement, err = settlementService.settleTimeUsageGroupWithTriggerAfterCommit(&group.app, group.sessions, &group.user, now, "scheduler", releaseAfterTransaction)
-		}()
-		if err != nil {
-			result.Failed += len(group.sessions)
-			kit.SugaredLogger.Errorf("usage settlement failed for app/user %s/%s: %v", group.app.AppID, group.user.UserID, err)
-			continue
-		}
-		result.Settled += settlement.SettledSessions
-		if settlement.DeductedTime > 0 {
-			result.DeductedTime += settlement.DeductedTime
-		}
+func settleUsageSettlementGroup(settlementService *UsageSettlementService, group dueUsageSettlementGroup, now time.Time, isSQLite bool) (*UsageSettlementResult, bool, error) {
+	release, acquired := kit.TryAcquireSQLiteWriteAdmissionFor(kit.SQLiteWriteAdmissionOperationUsageSettlement)
+	if !acquired {
+		return nil, true, nil
 	}
 
-	return result, nil
+	transactionStartedAt := time.Now()
+	released := false
+	releaseAfterTransaction := func() {
+		if released {
+			return
+		}
+		if isSQLite {
+			kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationUsageSettlement, time.Since(transactionStartedAt))
+		}
+		release()
+		released = true
+	}
+
+	var settlement *UsageSettlementResult
+	var err error
+	func() {
+		defer releaseAfterTransaction()
+		settlement, err = settlementService.settleTimeUsageGroupWithTriggerAfterCommit(&group.app, group.sessions, &group.user, now, "scheduler", releaseAfterTransaction)
+	}()
+	return settlement, false, err
+}
+
+func accumulateUsageSettlementResult(result *UsageSettlementRunResult, settlement *UsageSettlementResult) {
+	if settlement == nil {
+		return
+	}
+	result.Settled += settlement.SettledSessions
+	if settlement.DeductedTime > 0 {
+		result.DeductedTime += settlement.DeductedTime
+	}
 }
 
 func advanceFailedUsageSettlementCursor(db *gorm.DB, session *models.Session, now time.Time) error {

@@ -43,12 +43,7 @@ func setupSQLiteLockBenchDB(b *testing.B, busyTimeoutMS, userCount int) *gorm.DB
 
 	name := strings.NewReplacer("/", "_", "\\", "_", " ", "_").Replace(b.Name())
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_busy_timeout=%d", name, busyTimeoutMS)
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
+	db := openSQLiteLockBenchDB(b, dsn)
 	sqlDB, err := db.DB()
 	if err != nil {
 		b.Fatal(err)
@@ -62,6 +57,23 @@ func setupSQLiteLockBenchDB(b *testing.B, busyTimeoutMS, userCount int) *gorm.DB
 	if err := db.AutoMigrate(&sqliteLockBenchUser{}); err != nil {
 		b.Fatal(err)
 	}
+	seedSQLiteLockBenchUsers(b, db, userCount)
+	return db
+}
+
+func openSQLiteLockBenchDB(b *testing.B, dsn string) *gorm.DB {
+	b.Helper()
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return db
+}
+
+func seedSQLiteLockBenchUsers(b *testing.B, db *gorm.DB, userCount int) {
+	b.Helper()
 	for i := 0; i < userCount; i++ {
 		user := sqliteLockBenchUser{
 			UserID:      sqliteLockBenchUserID(i),
@@ -71,7 +83,6 @@ func setupSQLiteLockBenchDB(b *testing.B, busyTimeoutMS, userCount int) *gorm.DB
 			b.Fatal(err)
 		}
 	}
-	return db
 }
 
 func sqliteLockBenchUserID(index int) string {
@@ -102,13 +113,7 @@ func benchmarkSQLiteConcurrentBalanceUpdates(b *testing.B, busyTimeoutMS, userCo
 			}
 			index := int(nextUser.Add(1)-1) % userCount
 			userID := sqliteLockBenchUserID(index)
-			err := db.Transaction(func(tx *gorm.DB) error {
-				var user sqliteLockBenchUser
-				if err := tx.Where("user_id = ?", userID).First(&user).Error; err != nil {
-					return err
-				}
-				return tx.Model(&user).Update("balance_time", gorm.Expr("balance_time - ?", 1)).Error
-			})
+			err := updateSQLiteLockBenchBalance(db, userID)
 			if err != nil {
 				if isSQLiteLockError(err) {
 					lockErrors.Add(1)
@@ -131,6 +136,16 @@ func benchmarkSQLiteConcurrentBalanceUpdates(b *testing.B, busyTimeoutMS, userCo
 		b.ReportMetric(float64(successes.Load())/iterations*100, "success_pct")
 		b.ReportMetric(float64(lockErrors.Load())/iterations*100, "lock_error_pct")
 	}
+}
+
+func updateSQLiteLockBenchBalance(db *gorm.DB, userID string) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var user sqliteLockBenchUser
+		if err := tx.Where("user_id = ?", userID).First(&user).Error; err != nil {
+			return err
+		}
+		return tx.Model(&user).Update("balance_time", gorm.Expr("balance_time - ?", 1)).Error
+	})
 }
 
 func isSQLiteLockError(err error) bool {

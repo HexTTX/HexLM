@@ -1,4 +1,5 @@
 //go:build !race
+
 /******************************************************************************
  *  File: internal/services/perf_baseline_test.go
  *  Description: Unit tests for perf_baseline module
@@ -14,7 +15,6 @@
  *
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
-
 
 package services
 
@@ -52,42 +52,28 @@ func TestPerfBaselineRegression(t *testing.T) {
 			bytesTol := float64(baseline.Tolerance.BytesOpPct) / 100
 			allocsTol := float64(baseline.Tolerance.AllocsOpPct) / 100
 
-			// 检查 allocs/op
-			actualAllocs := result.AllocsPerOp()
-			baseAllocs := float64(bm.Baseline.AllocsPerOp)
-			allocsRatio := float64(actualAllocs) / baseAllocs
-
-			if allocsRatio > 1+allocsTol {
-				msg := perfRegressMsg(bm.Name, "allocs/op", baseAllocs, float64(actualAllocs), allocsRatio, allocsTol)
-				if allocsRatio > 2.0 {
-					t.Errorf("严重回归（>2x）: %s", msg)
-				} else {
-					t.Logf("WARNING 分配回归（不阻塞）: %s", msg)
-				}
-			} else {
-				t.Logf("OK %s allocs/op=%.0f (base %.0f, ratio %.2f)", bm.Name, float64(actualAllocs), baseAllocs, allocsRatio)
-			}
-
-			// 检查 B/op
-			actualBytes := result.AllocedBytesPerOp()
-			baseBytes := float64(bm.Baseline.BytesPerOp)
-			bytesRatio := float64(actualBytes) / baseBytes
-
-			if bytesRatio > 1+bytesTol {
-				msg := perfRegressMsg(bm.Name, "B/op", baseBytes, float64(actualBytes), bytesRatio, bytesTol)
-				if bytesRatio > 2.0 {
-					t.Errorf("严重回归（>2x）: %s", msg)
-				} else {
-					t.Logf("WARNING 字节回归（不阻塞）: %s", msg)
-				}
-			} else {
-				t.Logf("OK %s B/op=%.0f (base %.0f, ratio %.2f)", bm.Name, float64(actualBytes), baseBytes, bytesRatio)
-			}
+			checkPerfMetric(t, bm.Name, "allocs/op", float64(result.AllocsPerOp()), float64(bm.Baseline.AllocsPerOp), allocsTol, "分配")
+			checkPerfMetric(t, bm.Name, "B/op", float64(result.AllocedBytesPerOp()), float64(bm.Baseline.BytesPerOp), bytesTol, "字节")
 
 			// ns/op 仅记录，不判断
 			t.Logf("REF %s ns/op=%d (ref %d, 不校验)", bm.Name, result.NsPerOp(), bm.Baseline.NsPerOpRef)
 		})
 	}
+}
+
+func checkPerfMetric(t *testing.T, benchmark, metric string, actual, baseline, tolerance float64, warningLabel string) {
+	t.Helper()
+	ratio := actual / baseline
+	if ratio > 1+tolerance {
+		msg := perfRegressMsg(benchmark, metric, baseline, actual, ratio, tolerance)
+		if ratio > 2.0 {
+			t.Errorf("严重回归（>2x）: %s", msg)
+			return
+		}
+		t.Logf("WARNING %s回归（不阻塞）: %s", warningLabel, msg)
+		return
+	}
+	t.Logf("OK %s %s=%.0f (base %.0f, ratio %.2f)", benchmark, metric, actual, baseline, ratio)
 }
 
 // --- bench 结果运行 ---

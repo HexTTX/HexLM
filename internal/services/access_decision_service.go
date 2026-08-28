@@ -86,55 +86,14 @@ func NewAccessDecisionService(db ...*gorm.DB) *AccessDecisionService {
 }
 
 func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDecisionRequest, now time.Time) (*AccessDecision, error) {
-	if req.Action == "" {
-		req.Action = AccessDecisionActionRun
+	req = normalizeAccessDecisionRequest(req)
+	decision := newAccessDecision(req, now)
+	if reason, message := validateAccessDecisionRequest(req); reason != "" {
+		return deny(decision, reason, message), nil
 	}
-	if req.Quantity == 0 {
-		req.Quantity = 1
-	}
-
-	decision := &AccessDecision{
-		Allowed:     false,
-		Reason:      AccessDecisionReasonAllowed,
-		Message:     "允许访问",
-		Action:      req.Action,
-		FeatureCode: req.FeatureCode,
-		Quantity:    req.Quantity,
-		ServerTime:  now.Unix(),
-	}
-	if req.Action != AccessDecisionActionRun && req.Action != AccessDecisionActionFeature {
-		return deny(decision, AccessDecisionReasonInvalidAction, "不支持的授权动作"), nil
-	}
-	if req.Quantity < 0 {
-		return deny(decision, AccessDecisionReasonInvalidQuantity, "授权数量必须为非负数"), nil
-	}
-	if ctx.App != nil {
-		decision.BillingMode = ctx.App.BillingMode
-	}
-	if ctx.User != nil {
-		decision.BalanceTime = ctx.User.BalanceTime
-		decision.BalancePoints = ctx.User.BalancePoints
-		decision.IsPermanent = ctx.User.IsPermanent
-		decision.IsUnlimitedPoints = ctx.User.IsUnlimitedPoints
-	}
-	if ctx.Session != nil {
-		decision.SessionStatus = ctx.Session.Status
-	}
-
-	if ctx.App == nil || ctx.User == nil || ctx.Session == nil {
-		return deny(decision, AccessDecisionReasonMissingContext, "缺少授权上下文"), nil
-	}
-	if ctx.App.Status != "" && ctx.App.Status != "active" {
-		return deny(decision, AccessDecisionReasonAppInactive, "应用未启用"), nil
-	}
-	if ctx.User.Status == models.UserStatusBanned {
-		return deny(decision, AccessDecisionReasonUserBanned, "账号已被禁用"), nil
-	}
-	if ctx.User.Status == models.UserStatusFrozen {
-		return deny(decision, AccessDecisionReasonUserFrozen, "账号已被冻结"), nil
-	}
-	if ctx.Session.Status != models.SessionStatusOnline {
-		return deny(decision, AccessDecisionReasonSessionOffline, "会话已离线"), nil
+	populateAccessDecisionContext(decision, ctx)
+	if reason, message := validateAccessDecisionContext(ctx); reason != "" {
+		return deny(decision, reason, message), nil
 	}
 	if req.Action == AccessDecisionActionFeature && req.FeatureCode == "" {
 		return deny(decision, AccessDecisionReasonFeatureCodeRequired, "缺少功能标识"), nil
@@ -159,6 +118,71 @@ func (s *AccessDecisionService) Evaluate(ctx AccessDecisionContext, req AccessDe
 
 	decision.Allowed = true
 	return decision, nil
+}
+
+func normalizeAccessDecisionRequest(req AccessDecisionRequest) AccessDecisionRequest {
+	if req.Action == "" {
+		req.Action = AccessDecisionActionRun
+	}
+	if req.Quantity == 0 {
+		req.Quantity = 1
+	}
+	return req
+}
+
+func newAccessDecision(req AccessDecisionRequest, now time.Time) *AccessDecision {
+	return &AccessDecision{
+		Reason:      AccessDecisionReasonAllowed,
+		Message:     "允许访问",
+		Action:      req.Action,
+		FeatureCode: req.FeatureCode,
+		Quantity:    req.Quantity,
+		ServerTime:  now.Unix(),
+	}
+}
+
+func validateAccessDecisionRequest(req AccessDecisionRequest) (AccessDecisionReason, string) {
+	if req.Action != AccessDecisionActionRun && req.Action != AccessDecisionActionFeature {
+		return AccessDecisionReasonInvalidAction, "不支持的授权动作"
+	}
+	if req.Quantity < 0 {
+		return AccessDecisionReasonInvalidQuantity, "授权数量必须为非负数"
+	}
+	return "", ""
+}
+
+func populateAccessDecisionContext(decision *AccessDecision, ctx AccessDecisionContext) {
+	if ctx.App != nil {
+		decision.BillingMode = ctx.App.BillingMode
+	}
+	if ctx.User != nil {
+		decision.BalanceTime = ctx.User.BalanceTime
+		decision.BalancePoints = ctx.User.BalancePoints
+		decision.IsPermanent = ctx.User.IsPermanent
+		decision.IsUnlimitedPoints = ctx.User.IsUnlimitedPoints
+	}
+	if ctx.Session != nil {
+		decision.SessionStatus = ctx.Session.Status
+	}
+}
+
+func validateAccessDecisionContext(ctx AccessDecisionContext) (AccessDecisionReason, string) {
+	if ctx.App == nil || ctx.User == nil || ctx.Session == nil {
+		return AccessDecisionReasonMissingContext, "缺少授权上下文"
+	}
+	if ctx.App.Status != "" && ctx.App.Status != "active" {
+		return AccessDecisionReasonAppInactive, "应用未启用"
+	}
+	if ctx.User.Status == models.UserStatusBanned {
+		return AccessDecisionReasonUserBanned, "账号已被禁用"
+	}
+	if ctx.User.Status == models.UserStatusFrozen {
+		return AccessDecisionReasonUserFrozen, "账号已被冻结"
+	}
+	if ctx.Session.Status != models.SessionStatusOnline {
+		return AccessDecisionReasonSessionOffline, "会话已离线"
+	}
+	return "", ""
 }
 
 func balanceExpired(app *models.App, user *models.LicenseUser) bool {
