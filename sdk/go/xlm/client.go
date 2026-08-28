@@ -54,7 +54,10 @@ type XlmClient struct {
 	stateMu        sync.RWMutex
 }
 
-const maxCloudListEntries = 10000
+const (
+	maxCloudListEntries             = 10000
+	errRequestNonceGenerationFailed = "request nonce generation failed"
+)
 
 func cloudStoragePath(key string) string {
 	return "/client/storage/" + url.PathEscape(key)
@@ -165,7 +168,7 @@ func (c *XlmClient) send(method, path, body string, ns bool) (int, string) {
 	ts := c.ts()
 	nonce, err := c.nonce()
 	if err != nil {
-		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		c.setErr(ResultErrorHttp, "crypto", errRequestNonceGenerationFailed, 0, 0)
 		return ResultErrorHttp, ""
 	}
 	encMode := c.encryptionMode()
@@ -311,7 +314,7 @@ func (c *XlmClient) fetchConfig() int {
 	ts := c.ts()
 	nonce, err := c.nonce()
 	if err != nil {
-		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		c.setErr(ResultErrorHttp, "crypto", errRequestNonceGenerationFailed, 0, 0)
 		return ResultErrorHttp
 	}
 	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}
@@ -485,7 +488,7 @@ func (c *XlmClient) Ping() int {
 	ts := c.ts()
 	nonce, err := c.nonce()
 	if err != nil {
-		c.setErr(ResultErrorHttp, "crypto", "request nonce generation failed", 0, 0)
+		c.setErr(ResultErrorHttp, "crypto", errRequestNonceGenerationFailed, 0, 0)
 		return ResultErrorHttp
 	}
 	h := map[string]string{"X-App-ID": c.cfg.AppId, "X-Timestamp": ts, "X-Nonce": nonce}

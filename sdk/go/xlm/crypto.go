@@ -31,10 +31,13 @@ import (
 // ── Lightweight (Blake3 derive-key based KDF) ──
 
 const (
-	lwContext   = "HEXLM-LIGHTWEIGHT-XOR"
-	lwNonceSize = 16
-	lwBlockSize = 32
-	lwV2Context = "HEXLM-LIGHTWEIGHT-AES-128-GCM"
+	lwContext                  = "HEXLM-LIGHTWEIGHT-XOR"
+	lwNonceSize                = 16
+	lwBlockSize                = 32
+	lwV2Context                = "HEXLM-LIGHTWEIGHT-AES-128-GCM"
+	errInvalidVersionKey       = "invalid version key"
+	errInvalidCiphertext       = "invalid ciphertext"
+	errLightweightCipherFailed = "lightweight cipher failed"
 )
 
 func isLightweight(mode string) bool { return mode == "lightweight" }
@@ -42,7 +45,7 @@ func isLightweight(mode string) bool { return mode == "lightweight" }
 func lightweightEncrypt(plaintext, versionKey string) (bool, string, string) {
 	key, err := base64.StdEncoding.DecodeString(versionKey)
 	if err != nil || len(key) < 16 {
-		return false, "", "invalid version key"
+		return false, "", errInvalidVersionKey
 	}
 	key16 := key[:16]
 	nonce := make([]byte, lwNonceSize)
@@ -60,11 +63,11 @@ func lightweightEncrypt(plaintext, versionKey string) (bool, string, string) {
 func lightweightDecrypt(encrypted, versionKey string) (bool, string, string) {
 	key, err := base64.StdEncoding.DecodeString(versionKey)
 	if err != nil || len(key) < 16 {
-		return false, "", "invalid version key"
+		return false, "", errInvalidVersionKey
 	}
 	data, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil || len(data) < lwNonceSize+1 {
-		return false, "", "invalid ciphertext"
+		return false, "", errInvalidCiphertext
 	}
 	key16 := key[:16]
 	nonce := data[:lwNonceSize]
@@ -80,16 +83,16 @@ func lightweightDecrypt(encrypted, versionKey string) (bool, string, string) {
 func lightweightEncryptV2(plaintext, versionKey, appID, timestamp string) (bool, string, string) {
 	key, err := base64.StdEncoding.DecodeString(versionKey)
 	if err != nil || len(key) < 16 {
-		return false, "", "invalid version key"
+		return false, "", errInvalidVersionKey
 	}
 
 	block, err := aes.NewCipher(deriveKeyV2(key, lwV2Context))
 	if err != nil {
-		return false, "", "lightweight cipher failed"
+		return false, "", errLightweightCipherFailed
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return false, "", "lightweight cipher failed"
+		return false, "", errLightweightCipherFailed
 	}
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
@@ -102,22 +105,22 @@ func lightweightEncryptV2(plaintext, versionKey, appID, timestamp string) (bool,
 func lightweightDecryptV2(encrypted, versionKey, appID, timestamp string) (bool, string, string) {
 	key, err := base64.StdEncoding.DecodeString(versionKey)
 	if err != nil || len(key) < 16 {
-		return false, "", "invalid version key"
+		return false, "", errInvalidVersionKey
 	}
 	data, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil {
-		return false, "", "invalid ciphertext"
+		return false, "", errInvalidCiphertext
 	}
 	block, err := aes.NewCipher(deriveKeyV2(key, lwV2Context))
 	if err != nil {
-		return false, "", "lightweight cipher failed"
+		return false, "", errLightweightCipherFailed
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return false, "", "lightweight cipher failed"
+		return false, "", errLightweightCipherFailed
 	}
 	if len(data) < gcm.NonceSize()+gcm.Overhead() {
-		return false, "", "invalid ciphertext"
+		return false, "", errInvalidCiphertext
 	}
 	plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], protocolV2AAD("lightweight", appID, timestamp, lwV2Context))
 	if err != nil {
@@ -223,7 +226,7 @@ func x25519DecryptV2(encrypted string, privKey []byte, consultKey, appID, timest
 func x25519DecryptWithProtocol(encrypted string, privKey []byte, consultKey, appID, timestamp, context string, protocolV2 bool) (bool, string, string) {
 	data, err := base64.StdEncoding.DecodeString(encrypted)
 	if err != nil || len(data) < pubKeySize+gcmNonceSize+gcmTagSize {
-		return false, "", "invalid ciphertext"
+		return false, "", errInvalidCiphertext
 	}
 	peerPub := data[:pubKeySize]
 	nonce := data[pubKeySize : pubKeySize+gcmNonceSize]
