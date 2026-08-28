@@ -46,6 +46,34 @@ func loadEmbeddedAPIDocs() (gin.H, error) {
 }
 
 func loadAPIDocsFromFS(assets fs.FS) (gin.H, error) {
+	manifest, err := loadDocumentationManifest(assets)
+	if err != nil {
+		return nil, err
+	}
+
+	shared, err := loadDocumentationJSONObject(assets, "docdata/shared.json")
+	if err != nil {
+		return nil, fmt.Errorf("load shared documentation metadata: %w", err)
+	}
+	errorCodes, err := validateDocumentationSharedData(shared)
+	if err != nil {
+		return nil, err
+	}
+
+	groups, err := loadDocumentationGroups(assets, manifest.Groups, errorCodes)
+	if err != nil {
+		return nil, err
+	}
+
+	return gin.H{
+		"groups":         groups,
+		"error_codes":    shared["error_codes"],
+		"headers":        shared["headers"],
+		"sign_algorithm": shared["sign_algorithm"],
+	}, nil
+}
+
+func loadDocumentationManifest(assets fs.FS) (*apiDocumentationManifest, error) {
 	manifestBytes, err := fs.ReadFile(assets, "docdata/manifest.json")
 	if err != nil {
 		return nil, fmt.Errorf("read documentation manifest: %w", err)
@@ -61,21 +89,15 @@ func loadAPIDocsFromFS(assets fs.FS) (gin.H, error) {
 	if len(manifest.Groups) == 0 {
 		return nil, fmt.Errorf("documentation manifest does not declare any groups")
 	}
+	return &manifest, nil
+}
 
-	shared, err := loadDocumentationJSONObject(assets, "docdata/shared.json")
-	if err != nil {
-		return nil, fmt.Errorf("load shared documentation metadata: %w", err)
-	}
-	errorCodes, err := validateDocumentationSharedData(shared)
-	if err != nil {
-		return nil, err
-	}
-
-	groups := make([]gin.H, 0, len(manifest.Groups))
-	seenGroupIDs := make(map[string]struct{}, len(manifest.Groups))
-	seenAssets := make(map[string]struct{}, len(manifest.Groups))
+func loadDocumentationGroups(assets fs.FS, groupRefs []apiDocumentationManifestGroup, errorCodes map[int]struct{}) ([]gin.H, error) {
+	groups := make([]gin.H, 0, len(groupRefs))
+	seenGroupIDs := make(map[string]struct{}, len(groupRefs))
+	seenAssets := make(map[string]struct{}, len(groupRefs))
 	seenEndpoints := make(map[string]struct{})
-	for index, groupRef := range manifest.Groups {
+	for index, groupRef := range groupRefs {
 		groupID := strings.TrimSpace(groupRef.ID)
 		if groupID == "" {
 			return nil, fmt.Errorf("documentation manifest group %d has an empty id", index)
@@ -103,13 +125,7 @@ func loadAPIDocsFromFS(assets fs.FS) (gin.H, error) {
 		}
 		groups = append(groups, group)
 	}
-
-	return gin.H{
-		"groups":         groups,
-		"error_codes":    shared["error_codes"],
-		"headers":        shared["headers"],
-		"sign_algorithm": shared["sign_algorithm"],
-	}, nil
+	return groups, nil
 }
 
 func loadDocumentationJSONObject(assets fs.FS, assetPath string) (gin.H, error) {
@@ -140,7 +156,21 @@ func documentationGroupAssetPath(asset string) (string, error) {
 }
 
 func validateDocumentationSharedData(shared gin.H) (map[int]struct{}, error) {
-	errorCodeGroups, ok := documentationList(shared["error_codes"])
+	codes, err := validateDocumentationErrorCodes(shared["error_codes"])
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDocumentationHeaders(shared["headers"]); err != nil {
+		return nil, err
+	}
+	if err := validateDocumentationSignAlgorithm(shared["sign_algorithm"]); err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
+func validateDocumentationErrorCodes(value any) (map[int]struct{}, error) {
+	errorCodeGroups, ok := documentationList(value)
 	if !ok || len(errorCodeGroups) == 0 {
 		return nil, fmt.Errorf("shared documentation metadata has invalid error_codes")
 	}
@@ -171,33 +201,39 @@ func validateDocumentationSharedData(shared gin.H) (map[int]struct{}, error) {
 		}
 	}
 
-	headers, ok := documentationList(shared["headers"])
+	return codes, nil
+}
+
+func validateDocumentationHeaders(value any) error {
+	headers, ok := documentationList(value)
 	if !ok || len(headers) == 0 {
-		return nil, fmt.Errorf("shared documentation metadata has invalid headers")
+		return fmt.Errorf("shared documentation metadata has invalid headers")
 	}
 	seenHeaders := make(map[string]struct{}, len(headers))
 	for index, value := range headers {
 		header, ok := documentationObject(value)
 		if !ok || documentationString(header, "name") == "" || documentationString(header, "desc") == "" {
-			return nil, fmt.Errorf("shared documentation header %d is incomplete", index)
+			return fmt.Errorf("shared documentation header %d is incomplete", index)
 		}
 		name := documentationString(header, "name")
 		if _, exists := seenHeaders[name]; exists {
-			return nil, fmt.Errorf("shared documentation duplicates header %q", name)
+			return fmt.Errorf("shared documentation duplicates header %q", name)
 		}
 		seenHeaders[name] = struct{}{}
 	}
+	return nil
+}
 
-	signAlgorithm, ok := documentationObject(shared["sign_algorithm"])
+func validateDocumentationSignAlgorithm(value any) error {
+	signAlgorithm, ok := documentationObject(value)
 	if !ok || documentationString(signAlgorithm, "name") == "" || documentationString(signAlgorithm, "example") == "" {
-		return nil, fmt.Errorf("shared documentation sign_algorithm is incomplete")
+		return fmt.Errorf("shared documentation sign_algorithm is incomplete")
 	}
 	steps, ok := documentationList(signAlgorithm["steps"])
 	if !ok || len(steps) == 0 {
-		return nil, fmt.Errorf("shared documentation sign_algorithm has no steps")
+		return fmt.Errorf("shared documentation sign_algorithm has no steps")
 	}
-
-	return codes, nil
+	return nil
 }
 
 func validateDocumentationGroup(group gin.H, expectedID string, errorCodes map[int]struct{}, seenEndpoints map[string]struct{}) error {
