@@ -27,9 +27,9 @@ test('supply amount divider aligns with the search and filter midpoint after rel
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.goto('/agent/supply');
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(250);
     const row = page.getByTestId('agent-supply-desktop-row');
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute('data-grid-template', /\S+/);
     const [search, filters, amount] = await Promise.all([
       page.getByTestId('list-search-field').boundingBox(),
       page.getByTestId('list-search-filters').boundingBox(),

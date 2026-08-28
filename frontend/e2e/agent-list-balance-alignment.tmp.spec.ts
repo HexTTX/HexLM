@@ -27,9 +27,9 @@ test('agent balance divider aligns with the search and filter midpoint after rel
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.goto('/agent/list');
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(250);
     const row = page.getByTestId('agent-desktop-row');
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute('data-grid-template', /\S+/);
     const [search, filters, balance] = await Promise.all([
       page.getByTestId('list-search-field').boundingBox(),
       page.getByTestId('list-search-filters').boundingBox(),
@@ -39,6 +39,6 @@ test('agent balance divider aligns with the search and filter midpoint after rel
     expect(filters).not.toBeNull();
     expect(balance).not.toBeNull();
     const midpoint = (search!.x + search!.width + filters!.x) / 2;
-    expect(Math.abs(balance!.x - midpoint)).toBeLessThan(1);
+    expect(Math.abs(balance!.x + balance!.width - midpoint)).toBeLessThan(1);
   }
 });

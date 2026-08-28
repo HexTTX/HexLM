@@ -27,9 +27,9 @@ test('audit status divider aligns with the search and filter midpoint after relo
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.goto('/agent/audit');
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(250);
     const row = page.getByTestId('agent-audit-desktop-row');
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute('data-grid-template', /\S+/);
     const [search, filters, status] = await Promise.all([
       page.getByTestId('list-search-field').boundingBox(),
       page.getByTestId('list-search-filters').boundingBox(),
