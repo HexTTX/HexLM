@@ -172,65 +172,82 @@ type SessionAuthContext struct {
 func (s *SessionService) BuildSessionAuthContext(token string, providedApp ...*models.App) (*SessionAuthContext, error) {
 	session, err := core.GetSessionByToken(token)
 	if err != nil {
-		return &SessionAuthContext{Failure: SessionAuthFailureInvalidSession}, nil
+		return sessionAuthFailureContext(nil, nil, nil, SessionAuthFailureInvalidSession), nil
 	}
 
 	if session.Status != models.SessionStatusOnline {
-		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureExpiredSession}, nil
+		return sessionAuthFailureContext(nil, session, nil, SessionAuthFailureExpiredSession), nil
 	}
 
 	app, err := appConfigForSession(session.AppID, providedApp...)
 	if err != nil {
-		return &SessionAuthContext{Session: session, Failure: SessionAuthFailureMissingApp}, nil
+		return sessionAuthFailureContext(nil, session, nil, SessionAuthFailureMissingApp), nil
 	}
 	if freshAt, err := heartbeatFreshAt(session); err == nil && freshAt.After(session.LastHeartbeatAt) {
 		session.LastHeartbeatAt = freshAt
 	}
 
 	if !session.IsOnline(app.HeartbeatInterval) {
-		if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+		if err := s.markSessionOffline(session); err != nil {
 			return nil, err
 		}
-		session.Status = models.SessionStatusOffline
 		deleteSessionTokenCache(token)
-		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureTimeout}, nil
+		return sessionAuthFailureContext(app, session, nil, SessionAuthFailureTimeout), nil
 	}
 
 	// 绝对寿命上限：会话创建超过此时长后，即使心跳活跃也必须重新登录，
 	// 防止泄露的会话令牌被无限期维持。
 	if maxLifetime := config.GetSessionMaxLifetime(); maxLifetime > 0 && time.Since(session.CreatedAt) > maxLifetime {
-		if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+		if err := s.markSessionOffline(session); err != nil {
 			return nil, err
 		}
-		session.Status = models.SessionStatusOffline
 		deleteSessionTokenCache(token)
 		kit.Logger.Info("会话超过绝对寿命上限，强制下线",
 			zap.String("session_id", session.SessionID),
 			zap.String("app_id", session.AppID),
 			zap.Time("created_at", session.CreatedAt),
 			zap.Duration("max_lifetime", maxLifetime))
-		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMaxLifetime}, nil
+		return sessionAuthFailureContext(app, session, nil, SessionAuthFailureMaxLifetime), nil
 	}
 
 	user, err := core.GetSessionAuthUser(session.AppID, session.UserID)
 	if err != nil {
-		return &SessionAuthContext{App: app, Session: session, Failure: SessionAuthFailureMissingUser}, nil
+		return sessionAuthFailureContext(app, session, nil, SessionAuthFailureMissingUser), nil
 	}
 
-	if user.Status == models.UserStatusBanned {
-		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureBannedUser}, nil
-	}
-	if user.Status == models.UserStatusFrozen {
-		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureFrozenUser}, nil
-	}
-	if user.Status == models.UserStatusHidden {
-		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureHiddenUser}, nil
-	}
-	if user.Status == models.UserStatusExpired && !app.AllowExpiredLogin {
-		return &SessionAuthContext{App: app, Session: session, User: user, Failure: SessionAuthFailureExpiredUser}, nil
+	if failure := sessionUserAuthFailure(user, app); failure != "" {
+		return sessionAuthFailureContext(app, session, user, failure), nil
 	}
 
-	return &SessionAuthContext{App: app, Session: session, User: user}, nil
+	return sessionAuthFailureContext(app, session, user, ""), nil
+}
+
+func sessionAuthFailureContext(app *models.App, session *models.Session, user *models.LicenseUser, failure SessionAuthFailure) *SessionAuthContext {
+	return &SessionAuthContext{App: app, Session: session, User: user, Failure: failure}
+}
+
+func sessionUserAuthFailure(user *models.LicenseUser, app *models.App) SessionAuthFailure {
+	switch user.Status {
+	case models.UserStatusBanned:
+		return SessionAuthFailureBannedUser
+	case models.UserStatusFrozen:
+		return SessionAuthFailureFrozenUser
+	case models.UserStatusHidden:
+		return SessionAuthFailureHiddenUser
+	case models.UserStatusExpired:
+		if !app.AllowExpiredLogin {
+			return SessionAuthFailureExpiredUser
+		}
+	}
+	return ""
+}
+
+func (s *SessionService) markSessionOffline(session *models.Session) error {
+	if err := s.db.Model(session).Update("status", models.SessionStatusOffline).Error; err != nil {
+		return err
+	}
+	session.Status = models.SessionStatusOffline
+	return nil
 }
 
 func appConfigForSession(sessionAppID string, providedApp ...*models.App) (*models.App, error) {

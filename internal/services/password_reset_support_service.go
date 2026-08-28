@@ -31,6 +31,11 @@ type PasswordResetSupportService struct {
 	db *gorm.DB
 }
 
+const (
+	verificationMethodEmail = "email"
+	verificationMethodSMS   = "sms"
+)
+
 var (
 	// ErrPasswordResetDeliveryNotPending indicates that a reservation cannot be
 	// moved into the requested delivery state anymore.
@@ -408,22 +413,8 @@ func (s *PasswordResetSupportService) CheckSendCooldown(userID, appID, method st
 	var err error
 	var lastSentAt time.Time
 
-	switch method {
-	case "email":
-		var emailLog models.EmailLog
-		err = s.db.Select("created_at").
-			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
-			Order("created_at DESC").
-			First(&emailLog).Error
-		lastSentAt = emailLog.CreatedAt
-	case "sms":
-		var smsLog models.SMSLog
-		err = s.db.Select("created_at").
-			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
-			Order("created_at DESC").
-			First(&smsLog).Error
-		lastSentAt = smsLog.CreatedAt
-	default:
+	lastSentAt, err = s.latestCodeCreatedAt(userID, appID, method)
+	if method != verificationMethodEmail && method != verificationMethodSMS {
 		return true, 0, nil
 	}
 
@@ -451,16 +442,8 @@ func (s *PasswordResetSupportService) CheckDailyLimit(userID, appID, method stri
 	var count int64
 	var err error
 
-	switch method {
-	case "email":
-		err = s.db.Model(&models.EmailLog{}).
-			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
-			Count(&count).Error
-	case "sms":
-		err = s.db.Model(&models.SMSLog{}).
-			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, today).
-			Count(&count).Error
-	default:
+	count, err = s.countDailyCodeLogs(userID, appID, method, today)
+	if method != verificationMethodEmail && method != verificationMethodSMS {
 		return true, 0, nil
 	}
 
@@ -471,4 +454,39 @@ func (s *PasswordResetSupportService) CheckDailyLimit(userID, appID, method stri
 		return false, int(count), nil
 	}
 	return true, int(count), nil
+}
+
+func (s *PasswordResetSupportService) latestCodeCreatedAt(userID, appID, method string) (time.Time, error) {
+	switch method {
+	case verificationMethodEmail:
+		var log models.EmailLog
+		err := s.db.Select("created_at").
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.EmailStatusSuccess).
+			Order("created_at DESC").First(&log).Error
+		return log.CreatedAt, err
+	case verificationMethodSMS:
+		var log models.SMSLog
+		err := s.db.Select("created_at").
+			Where("to_user_id = ? AND app_id = ? AND status = ?", userID, appID, models.SMSStatusSuccess).
+			Order("created_at DESC").First(&log).Error
+		return log.CreatedAt, err
+	default:
+		return time.Time{}, nil
+	}
+}
+
+func (s *PasswordResetSupportService) countDailyCodeLogs(userID, appID, method string, since time.Time) (int64, error) {
+	var count int64
+	var err error
+	switch method {
+	case verificationMethodEmail:
+		err = s.db.Model(&models.EmailLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, since).
+			Count(&count).Error
+	case verificationMethodSMS:
+		err = s.db.Model(&models.SMSLog{}).
+			Where("to_user_id = ? AND app_id = ? AND created_at >= ?", userID, appID, since).
+			Count(&count).Error
+	}
+	return count, err
 }

@@ -69,50 +69,58 @@ func (s *AuthService) ValidateLogin(username, password string) (*LoginResult, *L
 
 // ValidateLoginWithContext 验证登录凭证并记录管理员登录安全元数据。
 func (s *AuthService) ValidateLoginWithContext(username, password, ip string) (*LoginResult, *LoginError) {
-	// 1. 先尝试作为管理员查询
+	if result, loginErr, handled := s.validateAdminLogin(username, password, ip); handled {
+		return result, loginErr
+	}
+	return s.validateAgentLogin(username, password)
+}
+
+// validateAdminLogin handles the administrator branch and reports whether the
+// username matched an administrator record.
+func (s *AuthService) validateAdminLogin(username, password, ip string) (*LoginResult, *LoginError, bool) {
 	var user models.User
 	userErr := s.db.Where("username = ?", username).First(&user).Error
 
-	if userErr == nil {
-		// 找到管理员用户
-		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-			s.recordAdminLoginFailure(user.UserID, ip)
-			kit.Logger.Warn("登录失败：密码错误（管理员）",
-				zap.String("username", username),
-				zap.String("user_id", user.UserID))
-			alert.SendEvent("auth.admin_login_failed", alert.LevelWarning,
-				"admin_login_failed:"+username,
-				"管理员登录失败",
-				"管理员密码错误，请检查登录凭证",
-				alert.Field{Key: "username", Value: username},
-				alert.Field{Key: "user_id", Value: user.UserID},
-			)
-			return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}
+	if userErr != nil {
+		if userErr == gorm.ErrRecordNotFound {
+			return nil, nil, false
 		}
-
-		if loginErr := validateAdminAccountLoginState(user); loginErr != nil {
-			return nil, loginErr
-		}
-
-		return &LoginResult{
-			UserID:              user.UserID,
-			Username:            user.Username,
-			Email:               user.Email,
-			Role:                user.Role,
-			IsAgent:             false,
-			ForcePasswordChange: user.ForcePasswordChange,
-		}, nil
-	}
-
-	// 检查是否是其他错误
-	if userErr != gorm.ErrRecordNotFound {
 		kit.Logger.Error("登录失败：查询管理员账号失败",
 			zap.String("username", username),
 			zap.Error(userErr))
-		return nil, &LoginError{Code: 500, Message: "系统繁忙，请稍后再试"}
+		return nil, &LoginError{Code: 500, Message: "系统繁忙，请稍后再试"}, true
 	}
 
-	// 2. 尝试作为代理商查询
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		s.recordAdminLoginFailure(user.UserID, ip)
+		kit.Logger.Warn("登录失败：密码错误（管理员）",
+			zap.String("username", username),
+			zap.String("user_id", user.UserID))
+		alert.SendEvent("auth.admin_login_failed", alert.LevelWarning,
+			"admin_login_failed:"+username,
+			"管理员登录失败",
+			"管理员密码错误，请检查登录凭证",
+			alert.Field{Key: "username", Value: username},
+			alert.Field{Key: "user_id", Value: user.UserID},
+		)
+		return nil, &LoginError{Code: 401, Message: "账号或密码错误，请检查后重试"}, true
+	}
+
+	if loginErr := validateAdminAccountLoginState(user); loginErr != nil {
+		return nil, loginErr, true
+	}
+
+	return &LoginResult{
+		UserID:              user.UserID,
+		Username:            user.Username,
+		Email:               user.Email,
+		Role:                user.Role,
+		IsAgent:             false,
+		ForcePasswordChange: user.ForcePasswordChange,
+	}, nil, true
+}
+
+func (s *AuthService) validateAgentLogin(username, password string) (*LoginResult, *LoginError) {
 	var agent models.Agent
 	agentErr := s.db.Where("username = ?", username).First(&agent).Error
 
