@@ -67,44 +67,47 @@ func (s *UserService) CheckUserStatus() int {
 
 // checkExhaustedUsers 检查并更新余额耗尽的活跃用户
 func (s *UserService) checkExhaustedUsers() int {
-	var exhaustedUsers []models.LicenseUser
-	result := s.db.Model(&models.LicenseUser{}).
-		Joins("JOIN apps ON apps.app_id = license_users.app_id").
-		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.is_unlimited_points = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.is_permanent = ? AND license_users.balance_time <= 0))",
-			models.UserStatusActive, "points", false, "points", false).
-		Find(&exhaustedUsers)
-
-	if result.Error != nil {
-		kit.Logger.Error("检查余额耗尽用户失败", zap.Error(result.Error))
+	exhaustedUsers, err := s.findExhaustedUsers()
+	if err != nil {
+		kit.Logger.Error("检查余额耗尽用户失败", zap.Error(err))
 		return 0
 	}
-
 	if len(exhaustedUsers) == 0 {
 		return 0
 	}
 
-	userIDs := make([]string, len(exhaustedUsers))
-	for i, user := range exhaustedUsers {
-		userIDs[i] = user.UserID
-	}
-
-	updateResult := s.db.Model(&models.LicenseUser{}).
-		Where("user_id IN ?", userIDs).
-		Update("status", models.UserStatusExpired)
-
-	if updateResult.Error != nil {
+	updated, err := s.expireUsers(exhaustedUsers)
+	if err != nil {
 		kit.Logger.Error("更新余额耗尽用户状态失败",
 			zap.Int("count", len(exhaustedUsers)),
-			zap.Error(updateResult.Error))
+			zap.Error(err))
 		return 0
 	}
 
 	kit.Logger.Info("已更新余额耗尽用户状态",
 		zap.Int("count", len(exhaustedUsers)),
-		zap.Int64("affected_rows", updateResult.RowsAffected))
+		zap.Int64("affected_rows", updated))
 	invalidateSessionAuthUserCaches(exhaustedUsers)
 	invalidateClientQueryAccountCaches(exhaustedUsers)
-	return int(updateResult.RowsAffected)
+	return int(updated)
+}
+
+func (s *UserService) findExhaustedUsers() ([]models.LicenseUser, error) {
+	var users []models.LicenseUser
+	err := s.db.Model(&models.LicenseUser{}).
+		Joins("JOIN apps ON apps.app_id = license_users.app_id").
+		Where("license_users.status = ? AND ((apps.billing_mode = ? AND license_users.is_unlimited_points = ? AND license_users.balance_points <= 0) OR (apps.billing_mode <> ? AND license_users.is_permanent = ? AND license_users.balance_time <= 0))",
+			models.UserStatusActive, "points", false, "points", false).
+		Find(&users).Error
+	return users, err
+}
+
+func (s *UserService) expireUsers(users []models.LicenseUser) (int64, error) {
+	userIDs := licenseUserIDs(users)
+	result := s.db.Model(&models.LicenseUser{}).
+		Where("user_id IN ?", userIDs).
+		Update("status", models.UserStatusExpired)
+	return result.RowsAffected, result.Error
 }
 
 // unlockExpiredFrozenUsers 解锁锁定时间已到的用户
@@ -297,8 +300,8 @@ func (s *UserService) logUserStatusCounts(totalUpdated int) {
 // FreezeUser 冻结用户
 func (s *UserService) FreezeUser(userID string, duration time.Duration, reason string) error {
 	lockedUntil := time.Now().Add(duration)
-	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	user, err := s.loadUserCacheIdentity(userID)
+	if err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -309,8 +312,7 @@ func (s *UserService) FreezeUser(userID string, duration time.Duration, reason s
 		}).Error; err != nil {
 		return err
 	}
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	s.refreshUserCaches(user)
 	return nil
 }
 
@@ -383,8 +385,8 @@ func (s *UserService) GetUserByUsername(appID, username string) (*models.License
 
 // UpdateUserBalance 更新用户余额
 func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta int) error {
-	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	user, err := s.loadUserCacheIdentity(userID)
+	if err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -395,15 +397,14 @@ func (s *UserService) UpdateUserBalance(userID string, timeDelta, pointsDelta in
 		}).Error; err != nil {
 		return err
 	}
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	s.refreshUserCaches(user)
 	return nil
 }
 
 // DeductUserTime 扣减用户时间
 func (s *UserService) DeductUserTime(userID string, seconds int) error {
-	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	user, err := s.loadUserCacheIdentity(userID)
+	if err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -411,15 +412,14 @@ func (s *UserService) DeductUserTime(userID string, seconds int) error {
 		Update("balance_time", gorm.Expr("balance_time - ?", seconds)).Error; err != nil {
 		return err
 	}
-	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
-	invalidateClientQueryAccountCache(user.AppID, user.Username)
+	s.refreshUserCaches(user)
 	return nil
 }
 
 // DeductUserPoints 扣减用户点数
 func (s *UserService) DeductUserPoints(userID string, points int) error {
-	var user models.LicenseUser
-	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+	user, err := s.loadUserCacheIdentity(userID)
+	if err != nil {
 		return err
 	}
 	if err := s.db.Model(&models.LicenseUser{}).
@@ -427,7 +427,19 @@ func (s *UserService) DeductUserPoints(userID string, points int) error {
 		Update("balance_points", gorm.Expr("balance_points - ?", points)).Error; err != nil {
 		return err
 	}
+	s.refreshUserCaches(user)
+	return nil
+}
+
+func (s *UserService) loadUserCacheIdentity(userID string) (*models.LicenseUser, error) {
+	var user models.LicenseUser
+	if err := s.db.Select("user_id", "app_id", "username").Where("user_id = ?", userID).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (s *UserService) refreshUserCaches(user *models.LicenseUser) {
 	refreshSessionAuthUserCache(s.db, user.AppID, user.UserID)
 	invalidateClientQueryAccountCache(user.AppID, user.Username)
-	return nil
 }

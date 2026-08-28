@@ -243,32 +243,33 @@ func (s *LicenseUserManagementService) GetLicenseUserStats(appIDs []string, now 
 	}
 
 	if err := s.db.Model(&models.LicenseUser{}).
-		Where("app_id IN ? AND status != ?", appIDs, models.UserStatusHidden).
-		Count(&stats.Total).Error; err != nil {
+		Select(`
+			COALESCE(SUM(CASE WHEN status != ? THEN 1 ELSE 0 END), 0) AS total,
+			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS banned,
+			COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS hidden`,
+			models.UserStatusHidden, models.UserStatusBanned, models.UserStatusHidden).
+		Where("app_id IN ?", appIDs).
+		Scan(stats).Error; err != nil {
 		return nil, err
 	}
+
+	type effectiveStatusStats struct {
+		Active  int64
+		Expired int64
+	}
+	var effective effectiveStatusStats
 	if err := s.db.Model(&models.LicenseUser{}).
 		Joins("JOIN apps ON apps.app_id = license_users.app_id").
-		Where("license_users.app_id IN ? AND license_users.status = ? AND NOT ("+licenseUserManagementEffectiveExpiredCondition()+")", appIDs, models.UserStatusActive).
-		Count(&stats.Active).Error; err != nil {
+		Select(`
+			COALESCE(SUM(CASE WHEN license_users.status = ? AND NOT (`+licenseUserManagementEffectiveExpiredCondition()+`) THEN 1 ELSE 0 END), 0) AS active,
+			COALESCE(SUM(CASE WHEN license_users.status = ? OR (license_users.status = ? AND (`+licenseUserManagementEffectiveExpiredCondition()+`)) THEN 1 ELSE 0 END), 0) AS expired`,
+			models.UserStatusActive, models.UserStatusExpired, models.UserStatusActive).
+		Where("license_users.app_id IN ?", appIDs).
+		Scan(&effective).Error; err != nil {
 		return nil, err
 	}
-	if err := s.db.Model(&models.LicenseUser{}).
-		Joins("JOIN apps ON apps.app_id = license_users.app_id").
-		Where("license_users.app_id IN ? AND (license_users.status = ? OR (license_users.status = ? AND ("+licenseUserManagementEffectiveExpiredCondition()+")))", appIDs, models.UserStatusExpired, models.UserStatusActive).
-		Count(&stats.Expired).Error; err != nil {
-		return nil, err
-	}
-	if err := s.db.Model(&models.LicenseUser{}).
-		Where("app_id IN ? AND status = ?", appIDs, models.UserStatusBanned).
-		Count(&stats.Banned).Error; err != nil {
-		return nil, err
-	}
-	if err := s.db.Model(&models.LicenseUser{}).
-		Where("app_id IN ? AND status = ?", appIDs, models.UserStatusHidden).
-		Count(&stats.Hidden).Error; err != nil {
-		return nil, err
-	}
+	stats.Active = effective.Active
+	stats.Expired = effective.Expired
 
 	cutoff := now.Add(-120 * time.Second)
 	if err := s.db.Model(&models.Session{}).
@@ -534,42 +535,10 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 	if err != nil {
 		return err
 	}
-	if (action == "add_time" || action == "add_points" || action == "deduct_time" || action == "deduct_points") && value < 0 {
+	if isLicenseUserEntitlementAction(action) && value < 0 {
 		return ErrLicenseUserManagementBatchValue
 	}
-	var sessionTokens []string
-	switch action {
-	case "ban":
-		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusBanned)
-	case "unban":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
-	case "set_expired":
-		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusExpired)
-	case "hide":
-		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusHidden)
-	case "unhide":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
-	case "delete":
-		err = s.batchDeleteUsers(userIDs)
-	case "add_time":
-		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ? AND is_unlimited_points = ?", userIDs, false).
-			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
-	case "add_points":
-		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
-			Update("balance_points", gorm.Expr("balance_points + ?", value)).Error
-	case "deduct_time":
-		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
-			Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value)).Error
-	case "deduct_points":
-		err = s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs).
-			Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
-	case "freeze":
-		sessionTokens, err = s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusFrozen)
-	case "unfreeze":
-		err = s.batchUpdateStatus(userIDs, models.UserStatusActive)
-	default:
-		return ErrLicenseUserManagementUnknownAction
-	}
+	sessionTokens, err := s.applyBatchLicenseUserAction(userIDs, action, value)
 	if err != nil {
 		return err
 	}
@@ -579,6 +548,57 @@ func (s *LicenseUserManagementService) BatchUpdateLicenseUsers(userIDs []string,
 		deleteSessionTokenCaches(sessionTokens)
 	}
 	return nil
+}
+
+func isLicenseUserEntitlementAction(action string) bool {
+	switch action {
+	case "add_time", "add_points", "deduct_time", "deduct_points":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *LicenseUserManagementService) applyBatchLicenseUserAction(userIDs []string, action string, value int) ([]string, error) {
+	switch action {
+	case "ban":
+		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusBanned)
+	case "unban":
+		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	case "set_expired":
+		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusExpired)
+	case "hide":
+		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusHidden)
+	case "unhide":
+		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	case "delete":
+		return nil, s.batchDeleteUsers(userIDs)
+	case "add_time", "add_points", "deduct_time", "deduct_points":
+		return nil, s.updateBatchLicenseUserEntitlement(userIDs, action, value)
+	case "freeze":
+		return s.batchUpdateStatusAndRevokeSessions(userIDs, models.UserStatusFrozen)
+	case "unfreeze":
+		return nil, s.batchUpdateStatus(userIDs, models.UserStatusActive)
+	default:
+		return nil, ErrLicenseUserManagementUnknownAction
+	}
+}
+
+func (s *LicenseUserManagementService) updateBatchLicenseUserEntitlement(userIDs []string, action string, value int) error {
+	query := s.db.Model(&models.LicenseUser{}).Where("user_id IN ?", userIDs)
+	switch action {
+	case "add_time":
+		return query.Where("is_unlimited_points = ?", false).
+			Update("balance_time", gorm.Expr("balance_time + ?", value)).Error
+	case "add_points":
+		return query.Update("balance_points", gorm.Expr("balance_points + ?", value)).Error
+	case "deduct_time":
+		return query.Update("balance_time", gorm.Expr("CASE WHEN balance_time >= ? THEN balance_time - ? ELSE 0 END", value, value)).Error
+	case "deduct_points":
+		return query.Update("balance_points", gorm.Expr("CASE WHEN balance_points >= ? THEN balance_points - ? ELSE 0 END", value, value)).Error
+	default:
+		return ErrLicenseUserManagementUnknownAction
+	}
 }
 
 // AdminUnbindDevice 管理员解绑终端用户设备。

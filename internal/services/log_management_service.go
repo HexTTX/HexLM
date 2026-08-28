@@ -300,10 +300,7 @@ func (s *LogManagementService) ListOperationLogs(userID string, filters Operatio
 
 func (s *LogManagementService) ListActivationLogs(userID string, filters ActivationLogFilters, page, pageSize int) (*ActivationLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.ActivationLog{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.ActivationLog{}, userID, filters.AppID)
 	if filters.CardType != "" {
 		query = query.Where("card_type = ?", filters.CardType)
 	}
@@ -385,23 +382,15 @@ func newActivationLogDTOs(logs []models.ActivationLog) []ActivationLogDTO {
 }
 
 func (s *LogManagementService) GetActivationLogStats(userID, appID string, now time.Time) (*ActivationLogStats, error) {
-	query := s.db.Model(&models.ActivationLog{}).Where("user_id = ?", userID)
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.ActivationLog{}, userID, appID)
 
 	stats := &ActivationLogStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(time_value), 0)").Scan(&stats.TotalTime).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Select("COALESCE(SUM(points_value), 0)").Scan(&stats.TotalPoints).Error; err != nil {
-		return nil, err
-	}
 	today := now.Truncate(24 * time.Hour)
-	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(time_value), 0) AS total_time,
+		COALESCE(SUM(points_value), 0) AS total_points,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`, today).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -409,10 +398,7 @@ func (s *LogManagementService) GetActivationLogStats(userID, appID string, now t
 
 func (s *LogManagementService) ListBalanceLogs(userID string, filters BalanceLogFilters, page, pageSize int) (*BalanceLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.BalanceLog{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.BalanceLog{}, userID, filters.AppID)
 	if filters.LicenseUserID != "" {
 		query = query.Where("license_user_id = ?", filters.LicenseUserID)
 	}
@@ -476,10 +462,7 @@ func (s *LogManagementService) ListAgentLedger(userID string, filters AgentLedge
 }
 
 func (s *LogManagementService) GetBalanceLogStats(userID, appID string, now time.Time) (*BalanceLogStats, error) {
-	query := s.db.Model(&models.BalanceLog{}).Where("user_id = ?", userID)
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.BalanceLog{}, userID, appID)
 
 	stats := &BalanceLogStats{}
 	today := now.Truncate(24 * time.Hour)
@@ -497,10 +480,7 @@ func (s *LogManagementService) GetBalanceLogStats(userID, appID string, now time
 
 func (s *LogManagementService) ListUnbindLogs(userID string, filters UnbindLogFilters, page, pageSize int) (*UnbindLogListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.UnbindLog{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.UnbindLog{}, userID, filters.AppID)
 	if filters.Keyword != "" {
 		keyword := kit.SanitizeSearchKeyword(filters.Keyword)
 		if keyword != "" {
@@ -525,26 +505,17 @@ func (s *LogManagementService) ListUnbindLogs(userID string, filters UnbindLogFi
 }
 
 func (s *LogManagementService) GetUnbindLogStats(userID, appID string, now time.Time) (*UnbindLogStats, error) {
-	query := s.db.Model(&models.UnbindLog{}).Where("user_id = ?", userID)
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.UnbindLog{}, userID, appID)
 
 	stats := &UnbindLogStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("method = ?", "admin").Count(&stats.AdminCount).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("method = ?", "user").Count(&stats.UserCount).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("method = ?", "system").Count(&stats.SystemCount).Error; err != nil {
-		return nil, err
-	}
 	today := now.Truncate(24 * time.Hour)
-	if err := query.Session(&gorm.Session{}).Where("created_at >= ?", today).Count(&stats.TodayCount).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS admin_count,
+		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS user_count,
+		COALESCE(SUM(CASE WHEN method = ? THEN 1 ELSE 0 END), 0) AS system_count,
+		COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_count`,
+		"admin", "user", "system", today).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -605,10 +576,7 @@ func (s *LogManagementService) RejectUnbindLog(item *models.UnbindLog, adminName
 
 func (s *LogManagementService) ListCompensationRecords(userID string, filters CompensationFilters, page, pageSize int) (*CompensationListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.CompensationRecord{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.CompensationRecord{}, userID, filters.AppID)
 	switch filters.Status {
 	case models.CompensationStatusPending, models.CompensationStatusApproved, models.CompensationStatusRejected:
 		query = query.Where("status = ?", filters.Status)
@@ -634,10 +602,7 @@ func (s *LogManagementService) ListCompensationRecords(userID string, filters Co
 }
 
 func (s *LogManagementService) GetCompensationStats(userID, appID string, now time.Time) (*CompensationStats, error) {
-	query := s.db.Model(&models.CompensationRecord{}).Where("user_id = ?", userID)
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.CompensationRecord{}, userID, appID)
 
 	stats := &CompensationStats{}
 	today := now.Truncate(24 * time.Hour)
@@ -818,10 +783,7 @@ func (s *LogManagementService) RejectCompensation(record *models.CompensationRec
 
 func (s *LogManagementService) ListSalesRecords(userID string, filters SalesRecordFilters, page, pageSize int) (*SalesRecordListResult, error) {
 	page, pageSize = normalizeLogPage(page, pageSize)
-	query := s.db.Model(&models.SalesRecord{}).Where("user_id = ?", userID)
-	if filters.AppID != "" {
-		query = query.Where("app_id = ?", filters.AppID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.SalesRecord{}, userID, filters.AppID)
 	if filters.OrderType != "" {
 		query = query.Where("order_type = ?", filters.OrderType)
 	}
@@ -856,10 +818,7 @@ func (s *LogManagementService) ListSalesRecords(userID string, filters SalesReco
 }
 
 func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time) (*SalesStats, error) {
-	query := s.db.Model(&models.SalesRecord{}).Where("user_id = ?", userID)
-	if appID != "" {
-		query = query.Where("app_id = ?", appID)
-	}
+	query := newUserScopedLogQuery(s.db, &models.SalesRecord{}, userID, appID)
 
 	stats := &SalesStats{}
 	today := now.Truncate(24 * time.Hour)
@@ -876,6 +835,14 @@ func (s *LogManagementService) GetSalesStats(userID, appID string, now time.Time
 }
 
 const maxLogPaginationOffset = 10_000
+
+func newUserScopedLogQuery(db *gorm.DB, model interface{}, userID, appID string) *gorm.DB {
+	query := db.Model(model).Where("user_id = ?", userID)
+	if appID != "" {
+		query = query.Where("app_id = ?", appID)
+	}
+	return query
+}
 
 func normalizeLogPage(page, pageSize int) (int, int) {
 	if page < 1 {
