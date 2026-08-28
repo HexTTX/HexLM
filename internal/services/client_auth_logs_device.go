@@ -210,25 +210,12 @@ func applyDeviceUnbindInTransaction(tx *gorm.DB, input DeviceUnbindInput, now ti
 	input.User.UnbindCountToday++
 	input.User.LastUnbindAt = &now
 
-	if input.User.UnbindQuota > 0 {
-		input.User.UnbindQuota--
-	} else if input.App != nil {
-		if input.App.UnbindCostTime > 0 {
-			if input.User.BalanceTime < input.App.UnbindCostTime {
-				return nil, fmt.Errorf("时长不足，需要 %d 分钟", input.App.UnbindCostTime)
-			}
-			input.User.BalanceTime -= input.App.UnbindCostTime
-		}
-		if input.App.UnbindCost > 0 && !input.User.IsUnlimitedPoints {
-			if input.User.BalancePoints < input.App.UnbindCost {
-				return nil, fmt.Errorf("点数不足，需要 %d 点", input.App.UnbindCost)
-			}
-			input.User.BalancePoints -= input.App.UnbindCost
-		}
+	if err := applyDeviceUnbindCost(input.User, input.App); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Model(&models.LicenseUser{}).
-		Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
+		Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).
 		Updates(map[string]interface{}{
 			"device_id":          input.User.DeviceID,
 			"unbind_count_today": input.User.UnbindCountToday,
@@ -252,6 +239,29 @@ func applyDeviceUnbindInTransaction(tx *gorm.DB, input DeviceUnbindInput, now ti
 		return nil, err
 	}
 	return sessionTokens, nil
+}
+
+func applyDeviceUnbindCost(user *models.LicenseUser, app *models.App) error {
+	if user.UnbindQuota > 0 {
+		user.UnbindQuota--
+		return nil
+	}
+	if app == nil {
+		return nil
+	}
+	if app.UnbindCostTime > 0 {
+		if user.BalanceTime < app.UnbindCostTime {
+			return fmt.Errorf("时长不足，需要 %d 分钟", app.UnbindCostTime)
+		}
+		user.BalanceTime -= app.UnbindCostTime
+	}
+	if app.UnbindCost > 0 && !user.IsUnlimitedPoints {
+		if user.BalancePoints < app.UnbindCost {
+			return fmt.Errorf("点数不足，需要 %d 点", app.UnbindCost)
+		}
+		user.BalancePoints -= app.UnbindCost
+	}
+	return nil
 }
 
 // CheckDeviceUnbindLimit 检查客户端设备转绑当日次数限制。

@@ -84,7 +84,7 @@ func (s *ClientAuthService) recordAccountLoginFailure(app *models.App, user *mod
 
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Where(clientAuthUserAppPredicate, user.UserID, user.AppID).
 			Update("login_fail_count", gorm.Expr("login_fail_count + 1")).Error; err != nil {
 			return err
 		}
@@ -92,7 +92,7 @@ func (s *ClientAuthService) recordAccountLoginFailure(app *models.App, user *mod
 		var latest models.LicenseUser
 		if err := tx.Model(&models.LicenseUser{}).
 			Select("login_fail_count").
-			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Where(clientAuthUserAppPredicate, user.UserID, user.AppID).
 			First(&latest).Error; err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (s *ClientAuthService) recordAccountLoginFailure(app *models.App, user *mod
 
 		lockedUntil := now.Add(time.Duration(app.ResetFailLockMinutes) * time.Minute)
 		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
+			Where(clientAuthUserAppPredicate, user.UserID, user.AppID).
 			Update("locked_until", lockedUntil).Error; err != nil {
 			return err
 		}
@@ -138,113 +138,14 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 	shouldInvalidateSessionAuthUserCache := false
 	transactionStartedAt := time.Now()
 	transactionErr := s.db.Transaction(func(tx *gorm.DB) error {
-		tx = tx.Session(&gorm.Session{SkipDefaultTransaction: true})
-		user := *input.User
-		if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
-			return err
-		}
-		if user.Status == models.UserStatusBanned {
-			return ErrAccountLoginFinalizeUserBanned
-		}
-		if user.LockedUntil != nil && user.LockedUntil.After(now) {
-			return ErrAccountLoginFinalizeUserLocked
-		}
-		if s.isUserExpired(&user, input.App) && !input.App.AllowExpiredLogin {
-			return ErrAccountLoginFinalizeUserExpired
-		}
-		if input.Challenge != nil {
-			challenge := *input.Challenge
-			if challenge.AppID != input.App.AppID || challenge.CodeType != "login" {
-				return ErrVerificationCodeInvalid
-			}
-			if err := consumeVerificationCodeInTransaction(tx, challenge, now); err != nil {
-				return err
-			}
-		}
-
-		shouldAutoRebind := input.App.BindDevice && user.DeviceID != "" && input.DeviceID != "" && user.DeviceID != input.DeviceID
-		if shouldAutoRebind {
-			allowed, err := checkDeviceUnbindLimit(tx, DeviceUnbindLimitInput{
-				App:    input.App,
-				UserID: user.UserID,
-				Now:    now,
-			})
-			if err != nil {
-				if errors.Is(err, errDeviceUnbindLimitReached) {
-					return ErrAccountLoginFinalizeDeviceRebindLimit
-				}
-				return err
-			}
-			if !allowed {
-				return ErrAccountLoginFinalizeDeviceRebindLimit
-			}
-			rebindTokens, err := applyDeviceUnbindInTransaction(tx, DeviceUnbindInput{
-				App:         input.App,
-				User:        &user,
-				NewDeviceID: input.DeviceID,
-				UnbindType:  "auto",
-			}, now)
-			if err != nil {
-				return err
-			}
-			cleanupTokens = append(cleanupTokens, rebindTokens...)
-			shouldInvalidateSessionAuthUserCache = true
-		} else if input.App.BindDevice && user.DeviceID == "" && input.DeviceID != "" {
-			if err := tx.Model(&models.LicenseUser{}).
-				Where("user_id = ? AND app_id = ?", user.UserID, user.AppID).
-				Update("device_id", input.DeviceID).Error; err != nil {
-				return err
-			}
-			user.DeviceID = input.DeviceID
-		}
-
-		session, err := s.findReusableAccountLoginSession(tx, input.App, &user, input.DeviceID, now)
+		transactionResult, err := s.finalizeAccountLoginTransaction(tx, input, now)
 		if err != nil {
 			return err
 		}
-		if session != nil {
-			session.LastHeartbeatAt = now
-			session.IP = input.IP
-			session.UserAgent = input.UserAgent
-			session.DeviceInfo = input.DeviceInfo
-			if err := s.persistAccountLoginStats(tx, input.App.AppID, &user, input.IP, now); err != nil {
-				return err
-			}
-			committedUser = user
-			result = &AccountLoginFinalizeResult{Session: session, SessionToken: session.SessionToken}
-			return nil
-		}
-
-		sessionCleanupTokens, err := s.controlLoginSessionsInTransaction(tx, input.App, &user, input.DeviceID)
-		if err != nil {
-			return err
-		}
-		cleanupTokens = append(cleanupTokens, sessionCleanupTokens...)
-
-		sessionToken, err := generateAccountSessionToken()
-		if err != nil {
-			return err
-		}
-		session = &models.Session{
-			AppID:           input.App.AppID,
-			UserID:          user.UserID,
-			SessionToken:    sessionToken,
-			DeviceID:        input.DeviceID,
-			DeviceInfo:      input.DeviceInfo,
-			IP:              input.IP,
-			UserAgent:       input.UserAgent,
-			LastHeartbeatAt: now,
-			Status:          models.SessionStatusOnline,
-		}
-		if err := tx.Create(session).Error; err != nil {
-			return err
-		}
-		if err := s.persistAccountLoginStats(tx, input.App.AppID, &user, input.IP, now); err != nil {
-			return err
-		}
-
-		committedUser = user
-		result = &AccountLoginFinalizeResult{Session: session, SessionToken: sessionToken}
+		result = transactionResult.result
+		committedUser = transactionResult.user
+		cleanupTokens = transactionResult.cleanupTokens
+		shouldInvalidateSessionAuthUserCache = transactionResult.shouldInvalidateSessionAuthUserCache
 		return nil
 	})
 	kit.RecordSQLiteWriteAdmissionTransaction(kit.SQLiteWriteAdmissionOperationClientAccountFinalize, time.Since(transactionStartedAt))
@@ -265,6 +166,151 @@ func (s *ClientAuthService) FinalizeAccountLogin(input AccountLoginFinalizeInput
 		)
 	}
 	return result, nil
+}
+
+type accountLoginFinalizeTransactionResult struct {
+	result                               *AccountLoginFinalizeResult
+	user                                 models.LicenseUser
+	cleanupTokens                        []string
+	shouldInvalidateSessionAuthUserCache bool
+}
+
+func (s *ClientAuthService) finalizeAccountLoginTransaction(tx *gorm.DB, input AccountLoginFinalizeInput, now time.Time) (*accountLoginFinalizeTransactionResult, error) {
+	tx = tx.Session(&gorm.Session{SkipDefaultTransaction: true})
+	user, err := s.loadAccountLoginFinalizeUser(tx, input, now)
+	if err != nil {
+		return nil, err
+	}
+	cleanupTokens, shouldInvalidate, err := s.applyAccountLoginDeviceBinding(tx, input, user, now)
+	if err != nil {
+		return nil, err
+	}
+	result, sessionCleanupTokens, err := s.finalizeAccountLoginSession(tx, input, user, now)
+	if err != nil {
+		return nil, err
+	}
+	cleanupTokens = append(cleanupTokens, sessionCleanupTokens...)
+	return &accountLoginFinalizeTransactionResult{
+		result:                               result,
+		user:                                 *user,
+		cleanupTokens:                        cleanupTokens,
+		shouldInvalidateSessionAuthUserCache: shouldInvalidate,
+	}, nil
+}
+
+func (s *ClientAuthService) loadAccountLoginFinalizeUser(tx *gorm.DB, input AccountLoginFinalizeInput, now time.Time) (*models.LicenseUser, error) {
+	user := *input.User
+	if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
+		return nil, err
+	}
+	if err := validateAccountLoginFinalizeState(s, &user, input.App, now); err != nil {
+		return nil, err
+	}
+	if input.Challenge == nil {
+		return &user, nil
+	}
+	challenge := *input.Challenge
+	if challenge.AppID != input.App.AppID || challenge.CodeType != "login" {
+		return nil, ErrVerificationCodeInvalid
+	}
+	if err := consumeVerificationCodeInTransaction(tx, challenge, now); err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func validateAccountLoginFinalizeState(s *ClientAuthService, user *models.LicenseUser, app *models.App, now time.Time) error {
+	if user.Status == models.UserStatusBanned {
+		return ErrAccountLoginFinalizeUserBanned
+	}
+	if user.LockedUntil != nil && user.LockedUntil.After(now) {
+		return ErrAccountLoginFinalizeUserLocked
+	}
+	if s.isUserExpired(user, app) && !app.AllowExpiredLogin {
+		return ErrAccountLoginFinalizeUserExpired
+	}
+	return nil
+}
+
+func (s *ClientAuthService) applyAccountLoginDeviceBinding(tx *gorm.DB, input AccountLoginFinalizeInput, user *models.LicenseUser, now time.Time) ([]string, bool, error) {
+	if input.App.BindDevice && user.DeviceID != "" && input.DeviceID != "" && user.DeviceID != input.DeviceID {
+		allowed, err := checkDeviceUnbindLimit(tx, DeviceUnbindLimitInput{App: input.App, UserID: user.UserID, Now: now})
+		if err != nil {
+			if errors.Is(err, errDeviceUnbindLimitReached) {
+				return nil, false, ErrAccountLoginFinalizeDeviceRebindLimit
+			}
+			return nil, false, err
+		}
+		if !allowed {
+			return nil, false, ErrAccountLoginFinalizeDeviceRebindLimit
+		}
+		rebindTokens, err := applyDeviceUnbindInTransaction(tx, DeviceUnbindInput{
+			App:         input.App,
+			User:        user,
+			NewDeviceID: input.DeviceID,
+			UnbindType:  "auto",
+		}, now)
+		return rebindTokens, true, err
+	}
+	if input.App.BindDevice && user.DeviceID == "" && input.DeviceID != "" {
+		if err := tx.Model(&models.LicenseUser{}).
+			Where(clientAuthUserAppPredicate, user.UserID, user.AppID).
+			Update("device_id", input.DeviceID).Error; err != nil {
+			return nil, false, err
+		}
+		user.DeviceID = input.DeviceID
+	}
+	return nil, false, nil
+}
+
+func (s *ClientAuthService) finalizeAccountLoginSession(tx *gorm.DB, input AccountLoginFinalizeInput, user *models.LicenseUser, now time.Time) (*AccountLoginFinalizeResult, []string, error) {
+	session, err := s.findReusableAccountLoginSession(tx, input.App, user, input.DeviceID, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if session != nil {
+		session.LastHeartbeatAt = now
+		session.IP = input.IP
+		session.UserAgent = input.UserAgent
+		session.DeviceInfo = input.DeviceInfo
+		if err := s.persistAccountLoginStats(tx, input.App.AppID, user, input.IP, now); err != nil {
+			return nil, nil, err
+		}
+		return &AccountLoginFinalizeResult{Session: session, SessionToken: session.SessionToken}, nil, nil
+	}
+	sessionCleanupTokens, err := s.controlLoginSessionsInTransaction(tx, input.App, user, input.DeviceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	session, sessionToken, err := newAccountLoginSession(user, input, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := tx.Create(session).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := s.persistAccountLoginStats(tx, input.App.AppID, user, input.IP, now); err != nil {
+		return nil, nil, err
+	}
+	return &AccountLoginFinalizeResult{Session: session, SessionToken: sessionToken}, sessionCleanupTokens, nil
+}
+
+func newAccountLoginSession(user *models.LicenseUser, input AccountLoginFinalizeInput, now time.Time) (*models.Session, string, error) {
+	sessionToken, err := generateAccountSessionToken()
+	if err != nil {
+		return nil, "", err
+	}
+	return &models.Session{
+		AppID:           input.App.AppID,
+		UserID:          user.UserID,
+		SessionToken:    sessionToken,
+		DeviceID:        input.DeviceID,
+		DeviceInfo:      input.DeviceInfo,
+		IP:              input.IP,
+		UserAgent:       input.UserAgent,
+		LastHeartbeatAt: now,
+		Status:          models.SessionStatusOnline,
+	}, sessionToken, nil
 }
 
 func (s *ClientAuthService) findReusableAccountLoginSession(db *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string, now time.Time) (*models.Session, error) {
@@ -360,67 +406,80 @@ func shouldPersistAccountLoginStats(user *models.LicenseUser, ip string, now tim
 
 func (s *ClientAuthService) controlLoginSessions(app *models.App, user *models.LicenseUser, deviceID string) {
 	if !app.AllowMultiInstance && deviceID != "" {
-		targets, err := s.collectLoginSessionCleanupTargets(
-			s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-				app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
-		if err == nil {
-			s.markLoginSessionTargetsOffline(targets)
-		}
+		s.cleanupLoginSessionsByDevice(app, user, deviceID)
 	}
 
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
-		var currentOnlineCount int64
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
-			Count(&currentOnlineCount)
-
-		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
-		if sessionsToKick > 0 {
-			targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
-				Order("last_heartbeat_at ASC").
-				Limit(sessionsToKick))
-			if err == nil {
-				s.markLoginSessionTargetsOffline(targets)
-			}
-		}
+		s.cleanupExcessLoginInstances(app, user)
 	}
 
 	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
-		var currentDeviceCount int64
-		s.db.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-			Distinct("device_id").
-			Count(&currentDeviceCount)
-
-		if int(currentDeviceCount) >= app.MaxDevices {
-			var oldestDeviceIDs []string
-			s.db.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-					app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-				Order("last_heartbeat_at ASC").
-				Limit(1).
-				Pluck("device_id", &oldestDeviceIDs)
-
-			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
-				targets, err := s.collectLoginSessionCleanupTargets(
-					s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline))
-				if err == nil {
-					s.markLoginSessionTargetsOffline(targets)
-				}
-			}
-		}
+		s.cleanupExcessLoginDevices(app, user, deviceID)
 	}
 
 	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		targets, err := s.collectLoginSessionCleanupTargets(
-			s.db.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?",
-				app.AppID, user.UserID, models.SessionStatusOnline))
-		if err == nil {
-			s.markLoginSessionTargetsOffline(targets)
-		}
+		s.cleanupAllLoginSessions(app, user)
+	}
+}
+
+const (
+	loginSessionOnlinePredicate      = "app_id = ? AND user_id = ? AND status = ?"
+	loginSessionDevicePredicate      = "app_id = ? AND user_id = ? AND device_id = ? AND status = ?"
+	loginSessionOtherDevicePredicate = "app_id = ? AND user_id = ? AND status = ? AND device_id != ?"
+)
+
+func (s *ClientAuthService) cleanupLoginSessionsByDevice(app *models.App, user *models.LicenseUser, deviceID string) {
+	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
+		Where(loginSessionDevicePredicate, app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
+	if err == nil {
+		s.markLoginSessionTargetsOffline(targets)
+	}
+}
+
+func (s *ClientAuthService) cleanupExcessLoginInstances(app *models.App, user *models.LicenseUser) {
+	var currentOnlineCount int64
+	s.db.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
+		Count(&currentOnlineCount)
+	sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+	if sessionsToKick <= 0 {
+		return
+	}
+	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
+		Order("last_heartbeat_at ASC").
+		Limit(sessionsToKick))
+	if err == nil {
+		s.markLoginSessionTargetsOffline(targets)
+	}
+}
+
+func (s *ClientAuthService) cleanupExcessLoginDevices(app *models.App, user *models.LicenseUser, deviceID string) {
+	var currentDeviceCount int64
+	s.db.Model(&models.Session{}).
+		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+		Distinct("device_id").
+		Count(&currentDeviceCount)
+	if int(currentDeviceCount) < app.MaxDevices {
+		return
+	}
+	var oldestDeviceIDs []string
+	s.db.Model(&models.Session{}).
+		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+		Order("last_heartbeat_at ASC").
+		Limit(1).
+		Pluck("device_id", &oldestDeviceIDs)
+	if len(oldestDeviceIDs) == 0 || oldestDeviceIDs[0] == "" {
+		return
+	}
+	s.cleanupLoginSessionsByDevice(app, user, oldestDeviceIDs[0])
+}
+
+func (s *ClientAuthService) cleanupAllLoginSessions(app *models.App, user *models.LicenseUser) {
+	targets, err := s.collectLoginSessionCleanupTargets(s.db.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline))
+	if err == nil {
+		s.markLoginSessionTargetsOffline(targets)
 	}
 }
 
@@ -430,98 +489,103 @@ func (s *ClientAuthService) controlLoginSessionsInTransaction(tx *gorm.DB, app *
 	}
 
 	cleanupTokens := make([]string, 0)
-	markTargetsOffline := func(targets []loginSessionCleanupTarget) error {
-		tokens, err := markLoginSessionTargetsOfflineInTransaction(tx, targets)
+	if !app.AllowMultiInstance && deviceID != "" {
+		tokens, err := s.cleanupLoginSessionsByDeviceInTransaction(tx, app, user, deviceID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		cleanupTokens = append(cleanupTokens, tokens...)
-		return nil
-	}
-
-	if !app.AllowMultiInstance && deviceID != "" {
-		targets, err := s.collectLoginSessionCleanupTargets(
-			tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-				app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
-		if err != nil {
-			return nil, err
-		}
-		if err := markTargetsOffline(targets); err != nil {
-			return nil, err
-		}
 	}
 
 	if app.AllowMultiInstance && app.MaxInstances > 0 {
-		var currentOnlineCount int64
-		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
-			Count(&currentOnlineCount).Error; err != nil {
-			return nil, err
-		}
-
-		sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
-		if sessionsToKick > 0 {
-			targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ?", app.AppID, user.UserID, models.SessionStatusOnline).
-				Order("last_heartbeat_at ASC").
-				Limit(sessionsToKick))
-			if err != nil {
-				return nil, err
-			}
-			if err := markTargetsOffline(targets); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
-		var currentDeviceCount int64
-		if err := tx.Model(&models.Session{}).
-			Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-				app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-			Distinct("device_id").
-			Count(&currentDeviceCount).Error; err != nil {
-			return nil, err
-		}
-
-		if int(currentDeviceCount) >= app.MaxDevices {
-			var oldestDeviceIDs []string
-			if err := tx.Model(&models.Session{}).
-				Where("app_id = ? AND user_id = ? AND status = ? AND device_id != ?",
-					app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
-				Order("last_heartbeat_at ASC").
-				Limit(1).
-				Pluck("device_id", &oldestDeviceIDs).Error; err != nil {
-				return nil, err
-			}
-
-			if len(oldestDeviceIDs) > 0 && oldestDeviceIDs[0] != "" {
-				targets, err := s.collectLoginSessionCleanupTargets(
-					tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND device_id = ? AND status = ?",
-						app.AppID, user.UserID, oldestDeviceIDs[0], models.SessionStatusOnline))
-				if err != nil {
-					return nil, err
-				}
-				if err := markTargetsOffline(targets); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-
-	if !app.AllowMultiInstance && !app.AllowMultiDevice {
-		targets, err := s.collectLoginSessionCleanupTargets(
-			tx.Model(&models.Session{}).Where("app_id = ? AND user_id = ? AND status = ?",
-				app.AppID, user.UserID, models.SessionStatusOnline))
+		tokens, err := s.cleanupExcessLoginInstancesInTransaction(tx, app, user)
 		if err != nil {
 			return nil, err
 		}
-		if err := markTargetsOffline(targets); err != nil {
+		cleanupTokens = append(cleanupTokens, tokens...)
+	}
+
+	if app.AllowMultiDevice && app.MaxDevices > 0 && deviceID != "" {
+		tokens, err := s.cleanupExcessLoginDevicesInTransaction(tx, app, user, deviceID)
+		if err != nil {
 			return nil, err
 		}
+		cleanupTokens = append(cleanupTokens, tokens...)
+	}
+
+	if !app.AllowMultiInstance && !app.AllowMultiDevice {
+		tokens, err := s.cleanupAllLoginSessionsInTransaction(tx, app, user)
+		if err != nil {
+			return nil, err
+		}
+		cleanupTokens = append(cleanupTokens, tokens...)
 	}
 
 	return cleanupTokens, nil
+}
+
+func (s *ClientAuthService) cleanupLoginSessionsByDeviceInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string) ([]string, error) {
+	targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
+		Where(loginSessionDevicePredicate, app.AppID, user.UserID, deviceID, models.SessionStatusOnline))
+	if err != nil {
+		return nil, err
+	}
+	return markLoginSessionTargetsOfflineInTransaction(tx, targets)
+}
+
+func (s *ClientAuthService) cleanupExcessLoginInstancesInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser) ([]string, error) {
+	var currentOnlineCount int64
+	if err := tx.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
+		Count(&currentOnlineCount).Error; err != nil {
+		return nil, err
+	}
+	sessionsToKick := int(currentOnlineCount) - (app.MaxInstances - 1)
+	if sessionsToKick <= 0 {
+		return nil, nil
+	}
+	targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline).
+		Order("last_heartbeat_at ASC").
+		Limit(sessionsToKick))
+	if err != nil {
+		return nil, err
+	}
+	return markLoginSessionTargetsOfflineInTransaction(tx, targets)
+}
+
+func (s *ClientAuthService) cleanupExcessLoginDevicesInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser, deviceID string) ([]string, error) {
+	var currentDeviceCount int64
+	if err := tx.Model(&models.Session{}).
+		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+		Distinct("device_id").
+		Count(&currentDeviceCount).Error; err != nil {
+		return nil, err
+	}
+	if int(currentDeviceCount) < app.MaxDevices {
+		return nil, nil
+	}
+	var oldestDeviceIDs []string
+	if err := tx.Model(&models.Session{}).
+		Where(loginSessionOtherDevicePredicate, app.AppID, user.UserID, models.SessionStatusOnline, deviceID).
+		Order("last_heartbeat_at ASC").
+		Limit(1).
+		Pluck("device_id", &oldestDeviceIDs).Error; err != nil {
+		return nil, err
+	}
+	if len(oldestDeviceIDs) == 0 || oldestDeviceIDs[0] == "" {
+		return nil, nil
+	}
+	return s.cleanupLoginSessionsByDeviceInTransaction(tx, app, user, oldestDeviceIDs[0])
+}
+
+func (s *ClientAuthService) cleanupAllLoginSessionsInTransaction(tx *gorm.DB, app *models.App, user *models.LicenseUser) ([]string, error) {
+	targets, err := s.collectLoginSessionCleanupTargets(tx.Model(&models.Session{}).
+		Where(loginSessionOnlinePredicate, app.AppID, user.UserID, models.SessionStatusOnline))
+	if err != nil {
+		return nil, err
+	}
+	return markLoginSessionTargetsOfflineInTransaction(tx, targets)
 }
 
 func (s *ClientAuthService) collectLoginSessionCleanupTargets(query *gorm.DB) ([]loginSessionCleanupTarget, error) {
