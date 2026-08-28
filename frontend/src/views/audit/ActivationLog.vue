@@ -187,6 +187,17 @@ const toggleRecordDetail = (logId: string) => {
     expandedRecordId.value = expandedRecordId.value === logId ? null : logId;
 };
 
+const formatActivationValue = (record: ActivationRecord) => {
+    const values: string[] = [];
+    if (record.time_value) {
+        values.push(`时长 +${record.time_value} 分钟`);
+    }
+    if (record.points_value) {
+        values.push(`点数 +${record.points_value} 点`);
+    }
+    return values.join(' / ') || '-';
+};
+
 // 导出激活记录
 const exportRecords = async () => {
     try {
@@ -438,7 +449,7 @@ onMounted(() => {
                     <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
                         <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">用户</span><span class="min-w-0 flex-1 truncate text-right">{{ record.username || '-' }} · {{ record.license_user_id || '-' }}</span></div>
                         <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">类型</span><span class="min-w-0 flex-1 truncate text-right">{{ getCardTypeLabel(record.card_type) }}</span></div>
-                        <div data-testid="activation-log-compact-value-row" class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">充值</span><span class="min-w-0 flex-1 truncate text-right"><template v-if="record.time_value">时长 +{{ record.time_value }} 分钟</template><template v-if="record.time_value && record.points_value"> / </template><template v-if="record.points_value">点数 +{{ record.points_value }} 点</template><template v-if="!record.time_value && !record.points_value">-</template></span></div>
+                        <div data-testid="activation-log-compact-value-row" class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">充值</span><span class="min-w-0 flex-1 truncate text-right">{{ formatActivationValue(record) }}</span></div>
                         <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(record.created_at) }}</span></div>
                     </div>
                     <div v-if="expandedRecordId === record.log_id" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">

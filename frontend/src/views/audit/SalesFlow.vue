@@ -174,7 +174,7 @@
               </div>
               <div class="min-w-0">
                 <p class="text-muted-foreground">完成时间</p>
-                <p class="mt-0.5 truncate">{{ record.completed_at ? formatDateTime(record.completed_at) : '-' }}</p>
+                <p class="mt-0.5 truncate">{{ formatCompletedAt(record.completed_at) }}</p>
               </div>
               <div v-if="record.remark && record.admin_remark" class="col-span-2 min-w-0">
                 <p class="text-muted-foreground">后台备注</p>
@@ -204,7 +204,7 @@
           </div>
           <div class="mt-1 flex min-w-0 justify-between gap-3 text-xs text-muted-foreground">
             <span class="truncate">利润 ¥{{ Number(record.profit || 0).toFixed(2) }} / 佣金 ¥{{ Number(record.commission || 0).toFixed(2) }}</span>
-            <span class="shrink-0">{{ formatDateTime(record.paid_at || record.created_at) }}</span>
+            <span class="shrink-0">{{ formatSaleTime(record) }}</span>
           </div>
 
           <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-3 space-y-3 border-t pt-3 text-xs">
@@ -245,7 +245,7 @@
             </div>
             <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
               <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">备注</span><span class="min-w-0 flex-1 truncate text-right">{{ record.remark || record.admin_remark || '-' }}</span></div>
-              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">完成时间</span><span class="min-w-0 flex-1 truncate text-right">{{ record.completed_at ? formatDateTime(record.completed_at) : '-' }}</span></div>
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">完成时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatCompletedAt(record.completed_at) }}</span></div>
             </div>
           </div>
         </template>
@@ -265,7 +265,7 @@
               <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">买家</span><span class="min-w-0 flex-1 truncate text-right">{{ record.buyer_name || '-' }}</span></div>
               <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">支付</span><span class="min-w-0 flex-1 truncate text-right">{{ getPaymentLabel(record.payment_method, record.payment_channel) }}</span></div>
               <div data-testid="sales-flow-compact-admin-amount-row" class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">金额</span><span class="min-w-0 flex-1 truncate text-right font-medium text-green-500">¥{{ Number(record.amount || 0).toFixed(2) }}</span></div>
-              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatDateTime(record.paid_at || record.created_at) }}</span></div>
+              <div class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">时间</span><span class="min-w-0 flex-1 truncate text-right">{{ formatSaleTime(record) }}</span></div>
             </div>
             <div v-if="expandedRecordKey === getRecordKey(record)" class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 border-t pt-2 text-xs">
               <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">记录 ID</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ record.record_id || '-' }}</span></div>
@@ -937,6 +937,9 @@ const getPaymentIcon = (paymentMethod?: string, paymentChannel?: string) => {
 
 const getPaymentLabel = (paymentMethod?: string, paymentChannel?: string) => paymentChannel || paymentMethod || '-';
 
+const formatCompletedAt = (value?: string | null) => value ? formatDateTime(value) : '-';
+const formatSaleTime = (record: SalesRecord) => formatDateTime(record.paid_at || record.created_at);
+
 const getStatusLabel = (status?: string) => {
   const labels: Record<string, string> = {
     success: '成功',
@@ -1034,10 +1037,8 @@ const exportData = () => {
   toast.success(`已导出 ${records.value.length} 条记录`);
 };
 
-const exportSingle = (record: SalesRecord) => {
-  const content = isAgent.value
-    ? `
-================================
+const buildAgentReceipt = (record: SalesRecord) => `
+ ================================
          供货订单凭证
 ================================
 
@@ -1049,13 +1050,14 @@ const exportSingle = (record: SalesRecord) => {
 总价：¥${Number(record.total_price || 0).toFixed(2)}
 状态：${getStatusLabel(record.status)}
 创建时间：${formatDateTime(record.created_at)}
-${record.completed_at ? `完成时间：${formatDateTime(record.completed_at)}` : ''}
-${record.remark ? `备注：${record.remark}` : ''}
-${record.admin_remark ? `后台备注：${record.admin_remark}` : ''}
-================================
-    `
-    : `
-================================
+ ${record.completed_at ? `完成时间：${formatDateTime(record.completed_at)}` : ''}
+ ${record.remark ? `备注：${record.remark}` : ''}
+ ${record.admin_remark ? `后台备注：${record.admin_remark}` : ''}
+ ================================
+    `;
+
+const buildAdminReceipt = (record: SalesRecord) => `
+ ================================
          销售记录凭证
 ================================
 
@@ -1069,9 +1071,12 @@ ${record.admin_remark ? `后台备注：${record.admin_remark}` : ''}
 佣金：¥${Number(record.commission || 0).toFixed(2)}
 支付方式：${getPaymentLabel(record.payment_method, record.payment_channel)}
 状态：${getStatusLabel(record.status)}
-时间：${formatDateTime(record.paid_at || record.created_at)}
-================================
+ 时间：${formatDateTime(record.paid_at || record.created_at)}
+ ================================
     `;
+
+const exportSingle = (record: SalesRecord) => {
+  const content = isAgent.value ? buildAgentReceipt(record) : buildAdminReceipt(record);
 
   const blob = new Blob([content.trim()], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);

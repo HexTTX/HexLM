@@ -190,6 +190,17 @@ const getDisplayTag = (log: VersionLog, index: number) => {
     return log.tag;
 };
 
+const hasDisplayTag = (log: VersionLog, index: number) => Boolean(getDisplayTag(log, index));
+const getDisplayTagClass = (log: VersionLog, index: number) => {
+    const tag = getDisplayTag(log, index) || '';
+    const config = tagConfig[tag];
+    return cn('shrink-0 text-[10px]', config?.bg || '', config?.color || '');
+};
+const getDisplayTagLabel = (log: VersionLog, index: number) => {
+    const tag = getDisplayTag(log, index) || '';
+    return tagConfig[tag]?.label || tag;
+};
+
 const toggleVersion = (version: string) => {
     expandedVersions.value = expandedVersions.value.includes(version) ? [] : [version];
 };
@@ -519,8 +530,8 @@ const handleDelete = async () => {
                             <div class="flex items-center space-x-2">
                                 <GitCommit class="w-5 h-5 text-primary" />
                                 <span class="text-lg font-bold">v{{ log.version }}</span>
-                                <Badge v-if="getDisplayTag(log, index)" :class="cn('shrink-0 text-[10px]', tagConfig[getDisplayTag(log, index) || '']?.bg || '', tagConfig[getDisplayTag(log, index) || '']?.color || '')">
-                                    {{ tagConfig[getDisplayTag(log, index) || '']?.label || getDisplayTag(log, index) }}
+                                <Badge v-if="hasDisplayTag(log, index)" :class="getDisplayTagClass(log, index)">
+                                    {{ getDisplayTagLabel(log, index) }}
                                 </Badge>
                             </div>
                             <div class="flex items-center gap-2 text-xs text-muted-foreground md:hidden">

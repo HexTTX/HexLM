@@ -209,6 +209,18 @@ const viewDetail = (log: ScriptErrorLog) => {
 
 const isLongDetailText = (value: string, maxLength = 120) => value.length > maxLength || /[\r\n]/.test(value);
 
+const formatLogLocation = (log: ScriptErrorLog, fallback = '-') => {
+  if (!log.line_no) {
+    return log.file_name || fallback;
+  }
+  return `${log.file_name || fallback}:${log.line_no}:${log.column_no || 0}`;
+};
+
+const formatLogPosition = (log: ScriptErrorLog) =>
+  log.line_no ? `${log.line_no}:${log.column_no || 0}` : '位置未知';
+
+const getLevelLabel = (level?: string) => levelMeta[level || '']?.label || level || '-';
+
 const toggleErrorDetail = (id: number) => {
   expandedErrorId.value = expandedErrorId.value === id ? null : id;
 };
@@ -244,12 +256,12 @@ const exportLogs = async () => {
     const headers = ['时间', '级别', '模块', '错误码', '错误信息', '文件', '行列', '用户名', '授权用户ID', '设备ID', '客户端版本', '会话ID', 'IP地址'];
     const rows = exportItems.map((log) => [
       formatDateTime(log.created_at),
-      levelMeta[log.level]?.label || log.level || '-',
+      getLevelLabel(log.level),
       log.module || '-',
       log.error_code || '-',
       log.message || '-',
       log.file_name || '-',
-      log.line_no ? `${log.line_no}:${log.column_no || 0}` : '-',
+      formatLogLocation(log),
       log.username || '-',
       log.license_user_id || '-',
       log.device_id || '-',
@@ -463,7 +475,7 @@ onMounted(async () => {
           <div class="grid grid-cols-2 gap-x-3 gap-y-2">
             <div class="min-w-0">
               <p class="text-muted-foreground">文件位置</p>
-              <p class="mt-0.5 truncate">{{ log.file_name || '-' }}{{ log.line_no ? `:${log.line_no}:${log.column_no || 0}` : '' }}</p>
+              <p class="mt-0.5 truncate">{{ formatLogLocation(log) }}</p>
             </div>
             <div class="min-w-0">
               <p class="text-muted-foreground">关联用户</p>
@@ -486,7 +498,7 @@ onMounted(async () => {
           <div class="flex min-w-0 items-center gap-2">
             <Badge variant="outline" :class="cn('shrink-0 text-[10px]', levelMeta[log.level]?.badge || 'border-muted text-muted-foreground')">
               <span class="mr-1.5 h-1.5 w-1.5 rounded-full" :class="levelMeta[log.level]?.dot || 'bg-muted-foreground'" />
-              {{ levelMeta[log.level]?.label || log.level || '-' }}
+              {{ getLevelLabel(log.level) }}
             </Badge>
             <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ log.module || '-' }}<template v-if="log.error_code"> · {{ log.error_code }}</template></span>
             <TooltipButton label="查看完整详情" variant="ghost" size="icon" class="h-6 w-6 shrink-0" @click.stop="viewDetail(log)">
@@ -496,7 +508,7 @@ onMounted(async () => {
           </div>
           <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
             <div data-testid="script-error-compact-message-row" class="col-span-2 flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">错误</span><span class="min-w-0 flex-1 truncate text-right font-medium">{{ log.message || '-' }}</span></div>
-            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">文件</span><span class="min-w-0 flex-1 truncate text-right">{{ log.file_name || '-' }}{{ log.line_no ? `:${log.line_no}:${log.column_no || 0}` : '' }}</span></div>
+            <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">文件</span><span class="min-w-0 flex-1 truncate text-right">{{ formatLogLocation(log) }}</span></div>
             <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">用户</span><span class="min-w-0 flex-1 truncate text-right">{{ log.username || '-' }}</span></div>
             <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">设备</span><span class="min-w-0 flex-1 truncate text-right font-mono">{{ log.device_id || '-' }}</span></div>
             <div class="flex min-w-0 items-center gap-2"><span class="shrink-0 text-muted-foreground">版本</span><span class="min-w-0 flex-1 truncate text-right">{{ log.client_version || log.device_info || '-' }}</span></div>
@@ -570,7 +582,7 @@ onMounted(async () => {
               <td class="p-3 align-top">
                 <p class="text-sm">{{ log.file_name || '-' }}</p>
                 <p class="text-xs text-muted-foreground">
-                  {{ log.line_no ? `${log.line_no}:${log.column_no || 0}` : '位置未知' }}
+                  {{ formatLogPosition(log) }}
                 </p>
               </td>
               <td class="p-3 align-top text-center">
@@ -678,7 +690,7 @@ onMounted(async () => {
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">文件位置</p>
-              <p>{{ viewingLog.file_name || '-' }} {{ viewingLog.line_no ? `(${viewingLog.line_no}:${viewingLog.column_no || 0})` : '' }}</p>
+              <p>{{ formatLogLocation(viewingLog) }}</p>
             </div>
             <div class="space-y-1">
               <p class="text-muted-foreground">设备信息</p>
@@ -719,11 +731,11 @@ onMounted(async () => {
           <div class="divide-y divide-border/60">
             <div class="grid gap-x-8 gap-y-2 py-2 sm:grid-cols-2">
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误时间</span><span class="min-w-0 truncate text-right tabular-nums">{{ formatDateTime(viewingLog.created_at) }}</span></div>
-              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误级别</span><Badge variant="outline" :class="cn('text-[10px]', levelMeta[viewingLog.level]?.badge || 'border-muted text-muted-foreground')">{{ levelMeta[viewingLog.level]?.label || viewingLog.level || '-' }}</Badge></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误级别</span><Badge variant="outline" :class="cn('text-[10px]', levelMeta[viewingLog.level]?.badge || 'border-muted text-muted-foreground')">{{ getLevelLabel(viewingLog.level) }}</Badge></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">所属模块</span><span class="min-w-0 truncate text-right">{{ viewingLog.module || '-' }}</span></div>
               <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">错误码</span><span class="min-w-0 truncate text-right">{{ viewingLog.error_code || '-' }}</span></div>
               <div data-testid="script-error-detail-user" class="flex min-w-0 items-center gap-3"><span class="shrink-0 text-xs text-muted-foreground">关联用户</span><div class="flex min-w-0 flex-1 items-center justify-between gap-2"><div class="flex min-w-0 items-center gap-2"><IdenticonAvatar :seed="viewingLog.license_user_id" size="xs" :label="`${viewingLog.username || '未知用户'}头像`" /><span class="min-w-0 truncate text-sm font-medium">{{ viewingLog.username || '-' }}</span></div><span class="shrink-0 font-mono text-xs text-muted-foreground">{{ viewingLog.license_user_id || '-' }}</span></div></div>
-              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">文件位置</span><span class="min-w-0 truncate text-right">{{ viewingLog.file_name || '-' }} {{ viewingLog.line_no ? `(${viewingLog.line_no}:${viewingLog.column_no || 0})` : '' }}</span></div>
+              <div class="flex min-w-0 items-baseline justify-between gap-3"><span class="shrink-0 text-xs text-muted-foreground">文件位置</span><span class="min-w-0 truncate text-right">{{ formatLogLocation(viewingLog) }}</span></div>
             </div>
             <div v-if="isLongDetailText(viewingLog.message || '-')" class="py-2"><p class="mb-1.5 text-xs text-muted-foreground">错误信息</p><p data-testid="script-error-detail-message-expanded" class="max-h-24 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-border/60 pl-3 text-sm leading-relaxed">{{ viewingLog.message || '-' }}</p></div>
             <div v-else data-testid="script-error-detail-message-compact" class="flex min-w-0 items-start justify-between gap-4 py-2"><span class="shrink-0 text-xs text-muted-foreground">错误信息</span><span class="min-w-0 break-words text-right leading-relaxed">{{ viewingLog.message || '-' }}</span></div>
