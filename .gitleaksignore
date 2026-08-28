@@ -40,3 +40,10 @@ c053106bd1acc3da95e1895b57e62f56d2a4bd61:internal/services/admin_account_service
 # Runtime-injected Sonar token reference; no credential is committed.
 742e2cbc4bf0c22b99241086c1a6e1e4868d4f26:.gitea/workflows/sonarqube.yml:curl-auth-user:246
 742e2cbc4bf0c22b99241086c1a6e1e4868d4f26:.gitea/workflows/sonarqube.yml:curl-auth-user:253
+# Reviewed historical test fixtures and encrypted field identifiers; no runtime credentials.
+76b0c1431afcf0398eadceb63474391c978c92fd:config/config_test.go:generic-api-key:173
+6d26f393258e8bf61c931b32841f971e2924caf5:database/core/app_cache.go:generic-api-key:117
+d727ef1e1cef862ff2702e698e2104bc9cd1639d:database/models/app_test.go:generic-api-key:84
+a0259f1dde73df4a63f7f062eeefe1bafcfbfa93:internal/maintenance/key_rotation.go:generic-api-key:590
+8dcda52803e37db470d62b69fbb10e5f32528c9b:internal/maintenance/key_rotation.go:generic-api-key:373
+8dcda52803e37db470d62b69fbb10e5f32528c9b:internal/maintenance/key_rotation.go:generic-api-key:467
