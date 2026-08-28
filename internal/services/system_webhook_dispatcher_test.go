@@ -138,18 +138,7 @@ func TestSystemWebhookDispatcherIgnoresCustomMessageTemplateWhenDisabled(t *test
 }
 
 func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
-	tests := []struct {
-		name                   string
-		provider               string
-		config                 string
-		wantPath               string
-		wantPathContains       []string
-		wantQueryContains      []string
-		wantQueryNotContains   []string
-		wantContains           []string
-		wantSummaryContains    string
-		wantSummaryNotContains []string
-	}{
+	tests := []systemWebhookDispatchCase{
 		{
 			name:                   "telegram",
 			provider:               models.WebhookProviderTelegram,
@@ -225,56 +214,72 @@ func TestSystemWebhookDispatcherBuildsProviderPayloads(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var receivedPath string
-			var receivedQuery string
-			var receivedBody string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				receivedPath = r.URL.Path
-				receivedQuery = r.URL.RawQuery
-				body, err := io.ReadAll(r.Body)
-				require.NoError(t, err)
-				receivedBody = string(body)
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`ok`))
-			}))
-			defer server.Close()
+		t.Run(tt.name, func(t *testing.T) { assertSystemWebhookDispatchCase(t, tt) })
+	}
+}
 
-			dispatcher := NewSystemWebhookDispatcher(&http.Client{})
-			result, err := dispatcher.Dispatch(models.WebhookChannel{
-				Provider:   tt.provider,
-				ConfigJSON: strings.ReplaceAll(tt.config, "{server}", server.URL),
-			}, SystemWebhookEvent{
-				Type:    "storage.warning",
-				Level:   models.WebhookLevelWarning,
-				Title:   "Disk Full",
-				Message: "Disk usage exceeded threshold",
-			})
+type systemWebhookDispatchCase struct {
+	name                   string
+	provider               string
+	config                 string
+	wantPath               string
+	wantPathContains       []string
+	wantQueryContains      []string
+	wantQueryNotContains   []string
+	wantContains           []string
+	wantSummaryContains    string
+	wantSummaryNotContains []string
+}
 
-			require.NoError(t, err)
-			require.True(t, result.Success)
-			if tt.wantPath != "" {
-				require.Equal(t, tt.wantPath, receivedPath)
-			}
-			for _, fragment := range tt.wantPathContains {
-				require.Contains(t, receivedPath, fragment)
-			}
-			for _, fragment := range tt.wantQueryContains {
-				require.Contains(t, receivedQuery, fragment)
-			}
-			for _, fragment := range tt.wantQueryNotContains {
-				require.NotContains(t, receivedQuery, fragment)
-			}
-			for _, fragment := range tt.wantContains {
-				require.Contains(t, receivedBody, fragment)
-			}
-			if tt.wantSummaryContains != "" {
-				require.Contains(t, result.RequestSummary, tt.wantSummaryContains)
-			}
-			for _, fragment := range tt.wantSummaryNotContains {
-				require.NotContains(t, result.RequestSummary, fragment)
-			}
-		})
+func assertSystemWebhookDispatchCase(t *testing.T, tt systemWebhookDispatchCase) {
+	t.Helper()
+	var receivedPath, receivedQuery, receivedBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		receivedQuery = r.URL.RawQuery
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		receivedBody = string(body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`ok`))
+	}))
+	defer server.Close()
+
+	dispatcher := NewSystemWebhookDispatcher(&http.Client{})
+	result, err := dispatcher.Dispatch(models.WebhookChannel{
+		Provider:   tt.provider,
+		ConfigJSON: strings.ReplaceAll(tt.config, "{server}", server.URL),
+	}, SystemWebhookEvent{
+		Type:    "storage.warning",
+		Level:   models.WebhookLevelWarning,
+		Title:   "Disk Full",
+		Message: "Disk usage exceeded threshold",
+	})
+
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	assertWebhookFragments(t, receivedPath, tt.wantPathContains)
+	assertWebhookFragments(t, receivedQuery, tt.wantQueryContains)
+	assertWebhookFragmentsAbsent(t, receivedQuery, tt.wantQueryNotContains)
+	assertWebhookFragments(t, receivedBody, tt.wantContains)
+	if tt.wantPath != "" {
+		require.Equal(t, tt.wantPath, receivedPath)
+	}
+	if tt.wantSummaryContains != "" {
+		require.Contains(t, result.RequestSummary, tt.wantSummaryContains)
+	}
+	assertWebhookFragmentsAbsent(t, result.RequestSummary, tt.wantSummaryNotContains)
+}
+
+func assertWebhookFragments(t *testing.T, value string, fragments []string) {
+	for _, fragment := range fragments {
+		require.Contains(t, value, fragment)
+	}
+}
+
+func assertWebhookFragmentsAbsent(t *testing.T, value string, fragments []string) {
+	for _, fragment := range fragments {
+		require.NotContains(t, value, fragment)
 	}
 }
 

@@ -108,16 +108,24 @@ func validateWebhookTargetURL(raw string) error {
 	if err != nil || parsed.Scheme == "" || parsed.Hostname() == "" {
 		return newWebhookTargetError(webhookDispatchErrorKindTargetInvalidURL, "unsafe webhook target: invalid URL")
 	}
-	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+	return validateParsedWebhookTarget(parsed)
+}
+
+func validateParsedWebhookTarget(target *url.URL) error {
+	if !isSupportedWebhookScheme(target.Scheme) {
 		return newWebhookTargetError(webhookDispatchErrorKindTargetUnsupportedScheme, "unsafe webhook target: unsupported scheme")
 	}
-	if parsed.User != nil {
+	if target.User != nil {
 		return newWebhookTargetError(webhookDispatchErrorKindTargetUserInfo, "unsafe webhook target: user info is not allowed")
 	}
-	if isUnsafeWebhookHost(parsed.Hostname()) {
+	if isUnsafeWebhookHost(target.Hostname()) {
 		return newWebhookTargetError(webhookDispatchErrorKindTargetPrivateAddress, "unsafe webhook target: private address")
 	}
 	return nil
+}
+
+func isSupportedWebhookScheme(scheme string) bool {
+	return scheme == "https" || scheme == "http"
 }
 
 func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, error) {
@@ -145,13 +153,17 @@ func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, e
 
 func isUnsafeWebhookHost(host string) bool {
 	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if isLocalhostWebhookHost(host) {
 		return true
 	}
 	if address, err := netip.ParseAddr(host); err == nil {
 		return isUnsafeWebhookIP(net.IP(address.AsSlice()))
 	}
 	return false
+}
+
+func isLocalhostWebhookHost(host string) bool {
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
 
 func isUnsafeWebhookIP(ip net.IP) bool {

@@ -155,30 +155,28 @@ func buildSystemWebhookRequest(provider, configJSON string, event SystemWebhookE
 		return "", nil, nil, err
 	}
 	event = applyWebhookMessageTemplate(config, event)
-	switch provider {
-	case models.WebhookProviderGeneric:
-		return buildGenericWebhookRequest(config, event)
-	case models.WebhookProviderTelegram:
-		return buildTelegramWebhookRequest(config, event)
-	case models.WebhookProviderDingTalk:
-		return buildDingTalkWebhookRequest(config, event)
-	case models.WebhookProviderWeCom:
-		return buildMarkdownRobotRequest(config, event, "markdown")
-	case models.WebhookProviderFeishu:
-		return buildFeishuWebhookRequest(config, event)
-	case models.WebhookProviderDiscord:
-		return buildDiscordWebhookRequest(config, event)
-	case models.WebhookProviderBark:
-		return buildBarkWebhookRequest(config, event)
-	case models.WebhookProviderSlack:
-		return buildSlackWebhookRequest(config, event)
-	case models.WebhookProviderTeams:
-		return buildTeamsWebhookRequest(config, event)
-	case models.WebhookProviderMatrix:
-		return buildMatrixWebhookRequest(config, event)
-	default:
+	builder, ok := webhookRequestBuilders[provider]
+	if !ok {
 		return "", nil, nil, newWebhookDispatchError(webhookDispatchErrorKindConfigUnsupportedProvider, ErrInvalidWebhookProvider)
 	}
+	return builder(config, event)
+}
+
+type webhookRequestBuilder func(map[string]interface{}, SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error)
+
+var webhookRequestBuilders = map[string]webhookRequestBuilder{
+	models.WebhookProviderGeneric:  buildGenericWebhookRequest,
+	models.WebhookProviderTelegram: buildTelegramWebhookRequest,
+	models.WebhookProviderDingTalk: buildDingTalkWebhookRequest,
+	models.WebhookProviderWeCom: func(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {
+		return buildMarkdownRobotRequest(config, event, "markdown")
+	},
+	models.WebhookProviderFeishu:  buildFeishuWebhookRequest,
+	models.WebhookProviderDiscord: buildDiscordWebhookRequest,
+	models.WebhookProviderBark:    buildBarkWebhookRequest,
+	models.WebhookProviderSlack:   buildSlackWebhookRequest,
+	models.WebhookProviderTeams:   buildTeamsWebhookRequest,
+	models.WebhookProviderMatrix:  buildMatrixWebhookRequest,
 }
 
 func buildGenericWebhookRequest(config map[string]interface{}, event SystemWebhookEvent) (string, map[string]interface{}, map[string]string, error) {

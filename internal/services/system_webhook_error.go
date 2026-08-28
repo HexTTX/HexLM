@@ -113,39 +113,11 @@ func newWebhookTargetError(kind webhookDispatchErrorKind, detail string) error {
 
 func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	if kind, ok := webhookDispatchErrorKindOf(err); ok {
-		switch kind {
-		case webhookDispatchErrorKindConfigParse:
-			return "渠道配置格式无效，请重新保存该渠道配置。"
-		case webhookDispatchErrorKindConfigGenericURL:
-			return "通用钩子地址不能为空。"
-		case webhookDispatchErrorKindConfigTelegramCredentials:
-			return "Telegram Bot Token 和 Chat ID 不能为空。"
-		case webhookDispatchErrorKindConfigWebhookURL:
-			return "Webhook 地址不能为空。"
-		case webhookDispatchErrorKindConfigDiscordAPIBase:
-			return "Discord API 地址格式无效。"
-		case webhookDispatchErrorKindConfigBarkTarget:
-			return "Bark 服务地址或设备 Key 无效。"
-		case webhookDispatchErrorKindConfigMatrixCredentials:
-			return "Matrix 服务器地址、房间 ID 和访问令牌不能为空。"
-		case webhookDispatchErrorKindConfigUnsupportedProvider:
-			return "不支持的钩子渠道。"
-		case webhookDispatchErrorKindConfigRequestBuild:
-			return "渠道请求构建失败，请检查渠道配置。"
-		case webhookDispatchErrorKindTargetInvalidURL:
-			return "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"
-		case webhookDispatchErrorKindTargetUnsupportedScheme:
-			return "渠道地址仅支持 HTTP 或 HTTPS。"
-		case webhookDispatchErrorKindTargetUserInfo:
-			return "渠道地址不得包含用户名或密码。"
-		case webhookDispatchErrorKindTargetPrivateAddress:
-			return "API 地址不安全，疑似劫持，请检查后重试"
-		case webhookDispatchErrorKindTargetNoResolvedAddress:
-			return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
-		case webhookDispatchErrorKindDNS:
-			return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
-		case webhookDispatchErrorKindHTTPStatus:
+		if kind == webhookDispatchErrorKindHTTPStatus {
 			return webhookHTTPStatusErrorMessage(statusCode)
+		}
+		if message, exists := webhookLocalizedMessagesByKind[kind]; exists {
+			return message
 		}
 	}
 
@@ -157,23 +129,10 @@ func webhookLocalizedErrorMessage(err error, statusCode int) string {
 	if err != nil {
 		message = strings.ToLower(err.Error())
 	}
-	switch {
-	case strings.Contains(message, "private address"):
-		return "API 地址不安全，疑似劫持，请检查后重试"
-	case strings.Contains(message, "no resolved address"):
-		return "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"
-	case strings.Contains(message, "resolve webhook target"), strings.Contains(message, "no such host"):
-		return "无法解析渠道域名，请检查 DNS、域名或代理配置。"
-	case strings.Contains(message, "timeout"):
-		return "连接渠道超时，请检查网络或代理配置。"
-	case strings.Contains(message, "unsupported scheme"):
-		return "渠道地址仅支持 HTTP 或 HTTPS。"
-	case strings.Contains(message, "user info is not allowed"):
-		return "渠道地址不得包含用户名或密码。"
-	case strings.Contains(message, "invalid url"):
-		return "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"
-	case strings.Contains(message, "invalid webhook dispatch config"):
-		return "渠道配置无效，请检查渠道配置。"
+	for _, rule := range webhookDiagnosticMessageRules {
+		if strings.Contains(message, rule.fragment) {
+			return rule.message
+		}
 	}
 
 	if errors.Is(err, context.DeadlineExceeded) || isWebhookTimeoutError(err) {
@@ -203,24 +162,56 @@ func webhookDispatchErrorKindOf(err error) (webhookDispatchErrorKind, bool) {
 }
 
 func webhookHTTPStatusErrorMessage(statusCode int) string {
-	switch statusCode {
-	case 400:
-		return "渠道返回 HTTP 400，请检查请求参数或消息格式。"
-	case 401, 403:
-		return "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。"
-	case 404:
-		return "渠道地址不存在，请检查 Webhook 地址或 API 路径。"
-	case 408:
-		return "渠道响应超时，请稍后重试。"
-	case 413:
-		return "渠道拒绝了过大的消息，请缩短消息内容。"
-	case 429:
-		return "渠道请求过于频繁，请稍后重试。"
+	if message, ok := webhookHTTPStatusMessages[statusCode]; ok {
+		return message
 	}
 	if statusCode >= 500 && statusCode <= 599 {
 		return "渠道服务暂时异常，请稍后重试。"
 	}
 	return "渠道返回 HTTP 状态异常，请查看第三方响应原文。"
+}
+
+var webhookLocalizedMessagesByKind = map[webhookDispatchErrorKind]string{
+	webhookDispatchErrorKindConfigParse:               "渠道配置格式无效，请重新保存该渠道配置。",
+	webhookDispatchErrorKindConfigGenericURL:          "通用钩子地址不能为空。",
+	webhookDispatchErrorKindConfigTelegramCredentials: "Telegram Bot Token 和 Chat ID 不能为空。",
+	webhookDispatchErrorKindConfigWebhookURL:          "Webhook 地址不能为空。",
+	webhookDispatchErrorKindConfigDiscordAPIBase:      "Discord API 地址格式无效。",
+	webhookDispatchErrorKindConfigBarkTarget:          "Bark 服务地址或设备 Key 无效。",
+	webhookDispatchErrorKindConfigMatrixCredentials:   "Matrix 服务器地址、房间 ID 和访问令牌不能为空。",
+	webhookDispatchErrorKindConfigUnsupportedProvider: "不支持的钩子渠道。",
+	webhookDispatchErrorKindConfigRequestBuild:        "渠道请求构建失败，请检查渠道配置。",
+	webhookDispatchErrorKindTargetInvalidURL:          "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。",
+	webhookDispatchErrorKindTargetUnsupportedScheme:   "渠道地址仅支持 HTTP 或 HTTPS。",
+	webhookDispatchErrorKindTargetUserInfo:            "渠道地址不得包含用户名或密码。",
+	webhookDispatchErrorKindTargetPrivateAddress:      "API 地址不安全，疑似劫持，请检查后重试",
+	webhookDispatchErrorKindTargetNoResolvedAddress:   "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。",
+	webhookDispatchErrorKindDNS:                       "无法解析渠道域名，请检查 DNS、域名或代理配置。",
+}
+
+var webhookDiagnosticMessageRules = []struct {
+	fragment string
+	message  string
+}{
+	{fragment: "private address", message: "API 地址不安全，疑似劫持，请检查后重试"},
+	{fragment: "no resolved address", message: "渠道地址未解析到可用公网 IP，请检查 DNS 或代理配置。"},
+	{fragment: "resolve webhook target", message: "无法解析渠道域名，请检查 DNS、域名或代理配置。"},
+	{fragment: "no such host", message: "无法解析渠道域名，请检查 DNS、域名或代理配置。"},
+	{fragment: "timeout", message: "连接渠道超时，请检查网络或代理配置。"},
+	{fragment: "unsupported scheme", message: "渠道地址仅支持 HTTP 或 HTTPS。"},
+	{fragment: "user info is not allowed", message: "渠道地址不得包含用户名或密码。"},
+	{fragment: "invalid url", message: "渠道地址格式无效，请填写完整的 HTTP 或 HTTPS 地址。"},
+	{fragment: "invalid webhook dispatch config", message: "渠道配置无效，请检查渠道配置。"},
+}
+
+var webhookHTTPStatusMessages = map[int]string{
+	400: "渠道返回 HTTP 400，请检查请求参数或消息格式。",
+	401: "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。",
+	403: "渠道认证或权限校验失败，请检查 Token、密钥或机器人权限。",
+	404: "渠道地址不存在，请检查 Webhook 地址或 API 路径。",
+	408: "渠道响应超时，请稍后重试。",
+	413: "渠道拒绝了过大的消息，请缩短消息内容。",
+	429: "渠道请求过于频繁，请稍后重试。",
 }
 
 func isWebhookTimeoutError(err error) bool {
