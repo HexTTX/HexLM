@@ -33,7 +33,16 @@ import (
 	"hexlm/internal/services"
 )
 
-const licenseUserLengthErrorMessage = "密码长度超出限制"
+const (
+	licenseUserLengthErrorMessage = "密码长度超出限制"
+	licenseUserAppAccessError     = "无权访问此应用"
+	licenseUserOperationForbidden = "无权操作此用户"
+	licenseUserNotFound           = "用户不存在"
+	licenseUserNotFoundOrDenied   = "用户不存在或无权访问"
+	licenseUserInputError         = "请检查输入的参数是否正确"
+	licenseUserOperationError     = "操作失败"
+	licenseUserResetCodeError     = "生成重置码失败"
+)
 
 // licenseUserToDTO 将 LicenseUser 转换为安全的响应 DTO
 // 使用明确的字段映射，防止敏感数据（如 PasswordHash）泄露
@@ -98,7 +107,7 @@ func GetLicenseUsers(c *gin.Context) {
 	// 验证应用归属
 	if appID != "" {
 		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": licenseUserAppAccessError})
 			return
 		}
 	}
@@ -153,7 +162,7 @@ func GetLicenseUserStats(c *gin.Context) {
 
 	if appID != "" {
 		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": licenseUserAppAccessError})
 			return
 		}
 		appIDs = []string{appID}
@@ -201,7 +210,7 @@ func GetLicenseUser(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
@@ -239,7 +248,7 @@ func CreateLicenseUser(c *gin.Context) {
 	service := serviceProvider().LicenseUserManagement()
 	var req CreateLicenseUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserInputError})
 		return
 	}
 
@@ -348,19 +357,19 @@ func UpdateLicenseUser(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFoundOrDenied})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
 	var req UpdateLicenseUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserInputError})
 		return
 	}
 
@@ -487,13 +496,13 @@ func DeleteLicenseUser(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在或无权访问"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFoundOrDenied})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -536,7 +545,7 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": licenseUserInputError})
 
 		return
 
@@ -559,7 +568,7 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 	appIDs, err := service.ListOwnerAppIDs(userID)
 	if err != nil {
 		kit.Logger.Error("加载应用列表失败", zap.String("user_id", userID), zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserOperationError})
 		return
 	}
 
@@ -569,7 +578,7 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 		kit.Logger.Error("校验批量操作用户归属失败",
 			zap.Int("count", len(stringIDs)),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserOperationError})
 		return
 	}
 	if validCount != int64(len(stringIDs)) {
@@ -598,7 +607,7 @@ func BatchUpdateLicenseUsers(c *gin.Context) {
 			zap.String("action", req.Action),
 			zap.Int("count", len(stringIDs)),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserOperationError})
 		return
 	}
 
@@ -659,13 +668,13 @@ func UnbindDevice(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -704,13 +713,13 @@ func AdminResetPassword(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -767,13 +776,13 @@ func GenerateResetCode(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -796,7 +805,7 @@ func GenerateResetCode(c *gin.Context) {
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成重置码失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserResetCodeError})
 		return
 	}
 
@@ -808,7 +817,7 @@ func GenerateResetCode(c *gin.Context) {
 			zap.String("user_id", user.UserID),
 			zap.String("username", user.Username),
 			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成重置码失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": licenseUserResetCodeError})
 		return
 	}
 
@@ -839,13 +848,13 @@ func FreezeUser(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -876,13 +885,13 @@ func UnfreezeUser(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 
@@ -919,13 +928,13 @@ func AddUnbindQuota(c *gin.Context) {
 
 	user, err := service.GetLicenseUser(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"error": licenseUserNotFound})
 		return
 	}
 
 	// 验证应用归属
 	if !verifyAppOwnershipByAppID(c, user.AppID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作此用户"})
+		c.JSON(http.StatusForbidden, gin.H{"error": licenseUserOperationForbidden})
 		return
 	}
 

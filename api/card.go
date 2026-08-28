@@ -45,8 +45,17 @@ type shopCardFulfillmentMetadata struct {
 	DeliveredAt *time.Time
 }
 
-// cardOperationForbidden 是无法操作应用时的统一错误文案。
-const cardOperationForbidden = "无权操作此应用"
+// 卡密处理器使用稳定的错误文案，避免相同响应在多条路径中分散维护。
+const (
+	cardOperationForbidden = "无权操作此应用"
+	cardAppAccessError     = "无权访问此应用"
+	cardAppListError       = "获取应用列表失败"
+	cardListError          = "获取卡密列表失败"
+	cardUserInfoError      = "获取用户信息失败"
+	cardStatsError         = "获取卡密统计失败"
+	cardAgentAuthError     = "未登录"
+	cardOperationError     = "操作失败"
+)
 
 // GetCards 获取卡密列表
 func GetCards(c *gin.Context) {
@@ -64,28 +73,10 @@ func GetCards(c *gin.Context) {
 		pageSize = 20
 	}
 
-	// 验证应用归属
-	if appID != "" && !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-		return
-	}
-
 	cardService := serviceProvider().AdminCard()
-	var appIDs []string
-	if appID != "" {
-		appIDs = []string{appID}
-	} else {
-		userID, _ := getUserID(c)
-		var err error
-		appIDs, err = cardService.ListOwnerAppIDs(userID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取应用列表失败"})
-			return
-		}
-		if len(appIDs) == 0 {
-			c.JSON(http.StatusOK, CardListResponse{Total: 0, Items: []models.Card{}})
-			return
-		}
+	appIDs, ok := resolveCardListAppIDs(c, cardService, appID)
+	if !ok {
+		return
 	}
 
 	if keyword != "" {
@@ -99,12 +90,12 @@ func GetCards(c *gin.Context) {
 		Keyword: keyword,
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取卡密列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardListError})
 		return
 	}
 	usersMap, err := cardService.GetCardUsernames(result.Items)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户信息失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardUserInfoError})
 		return
 	}
 	shopMetadata, err := loadShopCardFulfillmentMetadata(serviceProvider().DB(), result.Items)
@@ -113,51 +104,56 @@ func GetCards(c *gin.Context) {
 		return
 	}
 
-	// 填充使用者用户名
-	cardItems := make([]gin.H, len(result.Items))
-	for i, card := range result.Items {
-		code := card.Code
-		if card.Source == "shop" {
-			code = "••••••••"
-		}
-		cardItems[i] = gin.H{
-			"id":                  card.CardID,
-			"app_id":              card.AppID,
-			"code":                code,
-			"type":                card.Type,
-			"usage_type":          card.UsageType,
-			"time_value":          card.TimeValue,
-			"points_value":        card.PointsValue,
-			"is_permanent":        card.IsPermanent,
-			"is_unlimited_points": card.IsUnlimitedPoints,
-			"unbind_quota":        card.UnbindQuota,
-			"status":              card.Status,
-			"used_by":             card.UsedBy,
-			"used_at":             card.UsedAt,
-			"expires_at":          card.ExpiresAt,
-			"batch_no":            card.BatchNo,
-			"source":              card.Source,
-			"is_code_masked":      card.Source == "shop",
-		}
-		if card.SourceFulfillmentID != nil {
-			if metadata, ok := shopMetadata[*card.SourceFulfillmentID]; ok {
-				cardItems[i]["order_no"] = metadata.OrderNo
-				cardItems[i]["delivered_at"] = metadata.DeliveredAt
-			}
-		}
-
-		// 从 Map 中获取用户名
-		if card.UsedBy != nil {
-			if username, ok := usersMap[*card.UsedBy]; ok {
-				cardItems[i]["used_by_name"] = username
-			}
-		}
-	}
+	cardItems := buildAdminCardItems(result.Items, usersMap, shopMetadata)
 
 	c.JSON(http.StatusOK, gin.H{
 		"total": result.Total,
 		"items": cardItems,
 	})
+}
+
+func resolveCardListAppIDs(c *gin.Context, service *services.AdminCardService, appID string) ([]string, bool) {
+	if appID != "" {
+		if !verifyAppOwnership(c, appID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": cardAppAccessError})
+			return nil, false
+		}
+		return []string{appID}, true
+	}
+	userID, _ := getUserID(c)
+	appIDs, err := service.ListOwnerAppIDs(userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardAppListError})
+		return nil, false
+	}
+	if len(appIDs) == 0 {
+		c.JSON(http.StatusOK, CardListResponse{Total: 0, Items: []models.Card{}})
+		return nil, false
+	}
+	return appIDs, true
+}
+
+func buildAdminCardItems(cards []models.Card, users map[string]string, metadata map[string]shopCardFulfillmentMetadata) []gin.H {
+	items := make([]gin.H, len(cards))
+	for i, card := range cards {
+		code := card.Code
+		if card.Source == "shop" {
+			code = "••••••••"
+		}
+		items[i] = gin.H{"id": card.CardID, "app_id": card.AppID, "code": code, "type": card.Type, "usage_type": card.UsageType, "time_value": card.TimeValue, "points_value": card.PointsValue, "is_permanent": card.IsPermanent, "is_unlimited_points": card.IsUnlimitedPoints, "unbind_quota": card.UnbindQuota, "status": card.Status, "used_by": card.UsedBy, "used_at": card.UsedAt, "expires_at": card.ExpiresAt, "batch_no": card.BatchNo, "source": card.Source, "is_code_masked": card.Source == "shop"}
+		if card.SourceFulfillmentID != nil {
+			if fulfillment, ok := metadata[*card.SourceFulfillmentID]; ok {
+				items[i]["order_no"] = fulfillment.OrderNo
+				items[i]["delivered_at"] = fulfillment.DeliveredAt
+			}
+		}
+		if card.UsedBy != nil {
+			if username, ok := users[*card.UsedBy]; ok {
+				items[i]["used_by_name"] = username
+			}
+		}
+	}
+	return items
 }
 
 func loadShopCardFulfillmentMetadata(db *gorm.DB, cards []models.Card) (map[string]shopCardFulfillmentMetadata, error) {
@@ -243,7 +239,7 @@ func GetCardStats(c *gin.Context) {
 
 	if appID != "" {
 		if !verifyAppOwnership(c, appID) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": cardAppAccessError})
 			return
 		}
 		appIDs = []string{appID}
@@ -251,7 +247,7 @@ func GetCardStats(c *gin.Context) {
 		var err error
 		appIDs, err = cardService.ListOwnerAppIDs(userID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "获取应用列表失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": cardAppListError})
 			return
 		}
 	}
@@ -265,7 +261,7 @@ func GetCardStats(c *gin.Context) {
 
 	stats, err := cardService.GetCardStats(appIDs)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取卡密统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardStatsError})
 		return
 	}
 
@@ -385,7 +381,7 @@ func ExportCards(c *gin.Context) {
 	}
 
 	if !verifyAppOwnership(c, appID) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+		c.JSON(http.StatusForbidden, gin.H{"error": cardAppAccessError})
 		return
 	}
 
@@ -493,7 +489,7 @@ func BatchDeleteCards(c *gin.Context) {
 	cardService := serviceProvider().AdminCard()
 	appIDs, err := cardService.ListOwnerAppIDs(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取应用列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardAppListError})
 		return
 	}
 
@@ -698,133 +694,15 @@ func UpdateCard(c *gin.Context) {
 		return
 	}
 
-	updates := make(map[string]interface{})
-	cardType := card.Type
-	usageType := card.UsageType
-	isPermanent := card.IsPermanent
-	isUnlimitedPoints := card.IsUnlimitedPoints
-	requestedTimeValue := card.TimeValue
-	requestedPointsValue := card.PointsValue
-	unbindQuota := card.UnbindQuota
-	if req.Code != nil {
-		code := strings.TrimSpace(*req.Code)
-		if code == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "卡密码不能为空"})
-			return
-		}
-		if code != card.Code {
-			exists, err := cardService.CardCodeExists(code)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "检查卡密失败"})
-				return
-			}
-			if exists {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "卡密已存在，请重新生成"})
-				return
-			}
-		}
-		updates["code"] = code
-	}
-	if req.Type != nil {
-		cardType = strings.TrimSpace(*req.Type)
-		if cardType == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "卡密类型不能为空"})
-			return
-		}
-		updates["type"] = cardType
-	}
-	if req.UsageType != nil {
-		usageType = strings.TrimSpace(*req.UsageType)
-		if usageType != models.CardUsageLogin && usageType != models.CardUsageRecharge && usageType != models.CardUsageUnbind {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "用途类型无效，只能是 login、recharge 或 unbind"})
-			return
-		}
-		updates["usage_type"] = usageType
-	}
-	if req.TimeValue != nil {
-		if *req.TimeValue < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "时长不能小于 0"})
-			return
-		}
-		requestedTimeValue = *req.TimeValue
-		updates["time_value"] = *req.TimeValue
-	}
-	if req.IsPermanent != nil {
-		isPermanent = *req.IsPermanent
-		updates["is_permanent"] = isPermanent
-	}
-	if req.PointsValue != nil {
-		if *req.PointsValue < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "点数不能小于 0"})
-			return
-		}
-		requestedPointsValue = *req.PointsValue
-		updates["points_value"] = requestedPointsValue
-	}
-	if req.IsUnlimitedPoints != nil {
-		isUnlimitedPoints = *req.IsUnlimitedPoints
-		updates["is_unlimited_points"] = isUnlimitedPoints
-	}
-	normalizedTimeValue, normalizedPointsValue, err := services.NormalizeProductEntitlements(cardType, isPermanent, isUnlimitedPoints, requestedTimeValue, requestedPointsValue)
+	updates, err := buildCardUpdates(cardService, card, req)
 	if err != nil {
+		var lookupErr *cardCodeLookupError
+		if errors.As(err, &lookupErr) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "检查卡密失败"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
-	}
-	if isPermanent {
-		updates["time_value"] = normalizedTimeValue
-	}
-	if isUnlimitedPoints {
-		updates["points_value"] = normalizedPointsValue
-	}
-	if req.UnbindQuota != nil {
-		if *req.UnbindQuota < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "换绑次数不能小于 0"})
-			return
-		}
-		unbindQuota = *req.UnbindQuota
-		updates["unbind_quota"] = *req.UnbindQuota
-	}
-	cardContract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
-		CardType:          cardType,
-		UsageType:         usageType,
-		TimeValue:         normalizedTimeValue,
-		PointsValue:       normalizedPointsValue,
-		IsPermanent:       isPermanent,
-		IsUnlimitedPoints: isUnlimitedPoints,
-		UnbindQuota:       unbindQuota,
-	})
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if services.IsModernProductCardType(cardType) {
-		updates["time_value"] = cardContract.TimeValue
-		updates["points_value"] = cardContract.PointsValue
-		updates["is_permanent"] = cardContract.IsPermanent
-		updates["is_unlimited_points"] = cardContract.IsUnlimitedPoints
-		updates["unbind_quota"] = cardContract.UnbindQuota
-	}
-	if req.ExpiresAt != nil {
-		expiresAtText := strings.TrimSpace(*req.ExpiresAt)
-		if expiresAtText == "" {
-			updates["expires_at"] = nil
-		} else {
-			t, err := time.Parse("2006-01-02", expiresAtText)
-			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "有效期格式错误，请使用 YYYY-MM-DD"})
-				return
-			}
-			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
-			updates["expires_at"] = &t
-		}
-	}
-	if req.Remark != nil {
-		remark := strings.TrimSpace(*req.Remark)
-		if len([]rune(remark)) > 255 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "备注不能超过 255 个字符"})
-			return
-		}
-		updates["remark"] = remark
 	}
 
 	if len(updates) > 0 {
@@ -853,6 +731,183 @@ func UpdateCard(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "保存成功", "card": card})
 }
 
+type cardCodeLookupError struct{ err error }
+
+func (e *cardCodeLookupError) Error() string { return e.err.Error() }
+
+func (e *cardCodeLookupError) Unwrap() error { return e.err }
+
+type cardUpdateState struct {
+	cardType          string
+	usageType         string
+	isPermanent       bool
+	isUnlimitedPoints bool
+	timeValue         int
+	pointsValue       int
+	unbindQuota       int
+}
+
+func buildCardUpdates(service *services.AdminCardService, card *models.Card, req UpdateCardRequest) (map[string]interface{}, error) {
+	updates := make(map[string]interface{})
+	state := cardUpdateState{
+		cardType:          card.Type,
+		usageType:         card.UsageType,
+		isPermanent:       card.IsPermanent,
+		isUnlimitedPoints: card.IsUnlimitedPoints,
+		timeValue:         card.TimeValue,
+		pointsValue:       card.PointsValue,
+		unbindQuota:       card.UnbindQuota,
+	}
+	if err := applyCardCodeUpdate(service, card, req.Code, updates); err != nil {
+		return nil, err
+	}
+	if err := applyCardTypeUpdate(&state, req, updates); err != nil {
+		return nil, err
+	}
+	if err := applyCardEntitlementUpdates(&state, req, updates); err != nil {
+		return nil, err
+	}
+	if err := applyCardExpiryUpdate(req.ExpiresAt, updates); err != nil {
+		return nil, err
+	}
+	if err := applyCardRemarkUpdate(req.Remark, updates); err != nil {
+		return nil, err
+	}
+	return updates, nil
+}
+
+func applyCardCodeUpdate(service *services.AdminCardService, card *models.Card, code *string, updates map[string]interface{}) error {
+	if code == nil {
+		return nil
+	}
+	normalized := strings.TrimSpace(*code)
+	if normalized == "" {
+		return errors.New("卡密码不能为空")
+	}
+	if normalized != card.Code {
+		exists, err := service.CardCodeExists(normalized)
+		if err != nil {
+			return &cardCodeLookupError{err: err}
+		}
+		if exists {
+			return errors.New("卡密已存在，请重新生成")
+		}
+	}
+	updates["code"] = normalized
+	return nil
+}
+
+func applyCardTypeUpdate(state *cardUpdateState, req UpdateCardRequest, updates map[string]interface{}) error {
+	if req.Type != nil {
+		state.cardType = strings.TrimSpace(*req.Type)
+		if state.cardType == "" {
+			return errors.New("卡密类型不能为空")
+		}
+		updates["type"] = state.cardType
+	}
+	if req.UsageType != nil {
+		state.usageType = strings.TrimSpace(*req.UsageType)
+		if state.usageType != models.CardUsageLogin && state.usageType != models.CardUsageRecharge && state.usageType != models.CardUsageUnbind {
+			return errors.New("用途类型无效，只能是 login、recharge 或 unbind")
+		}
+		updates["usage_type"] = state.usageType
+	}
+	return nil
+}
+
+func applyCardEntitlementUpdates(state *cardUpdateState, req UpdateCardRequest, updates map[string]interface{}) error {
+	if req.TimeValue != nil {
+		if *req.TimeValue < 0 {
+			return errors.New("时长不能小于 0")
+		}
+		state.timeValue = *req.TimeValue
+		updates["time_value"] = state.timeValue
+	}
+	if req.IsPermanent != nil {
+		state.isPermanent = *req.IsPermanent
+		updates["is_permanent"] = state.isPermanent
+	}
+	if req.PointsValue != nil {
+		if *req.PointsValue < 0 {
+			return errors.New("点数不能小于 0")
+		}
+		state.pointsValue = *req.PointsValue
+		updates["points_value"] = state.pointsValue
+	}
+	if req.IsUnlimitedPoints != nil {
+		state.isUnlimitedPoints = *req.IsUnlimitedPoints
+		updates["is_unlimited_points"] = state.isUnlimitedPoints
+	}
+	if req.UnbindQuota != nil {
+		if *req.UnbindQuota < 0 {
+			return errors.New("换绑次数不能小于 0")
+		}
+		state.unbindQuota = *req.UnbindQuota
+		updates["unbind_quota"] = state.unbindQuota
+	}
+
+	normalizedTime, normalizedPoints, err := services.NormalizeProductEntitlements(state.cardType, state.isPermanent, state.isUnlimitedPoints, state.timeValue, state.pointsValue)
+	if err != nil {
+		return err
+	}
+	if state.isPermanent {
+		updates["time_value"] = normalizedTime
+	}
+	if state.isUnlimitedPoints {
+		updates["points_value"] = normalizedPoints
+	}
+	contract, err := services.PrepareCardEntitlementContract(services.CardUsageContract{
+		CardType:          state.cardType,
+		UsageType:         state.usageType,
+		TimeValue:         normalizedTime,
+		PointsValue:       normalizedPoints,
+		IsPermanent:       state.isPermanent,
+		IsUnlimitedPoints: state.isUnlimitedPoints,
+		UnbindQuota:       state.unbindQuota,
+	})
+	if err != nil {
+		return err
+	}
+	if services.IsModernProductCardType(state.cardType) {
+		updates["time_value"] = contract.TimeValue
+		updates["points_value"] = contract.PointsValue
+		updates["is_permanent"] = contract.IsPermanent
+		updates["is_unlimited_points"] = contract.IsUnlimitedPoints
+		updates["unbind_quota"] = contract.UnbindQuota
+	}
+	return nil
+}
+
+func applyCardExpiryUpdate(expiresAt *string, updates map[string]interface{}) error {
+	if expiresAt == nil {
+		return nil
+	}
+	expiresAtText := strings.TrimSpace(*expiresAt)
+	if expiresAtText == "" {
+		updates["expires_at"] = nil
+		return nil
+	}
+	t, err := time.Parse("2006-01-02", expiresAtText)
+	if err != nil {
+		return errors.New("有效期格式错误，请使用 YYYY-MM-DD")
+	}
+	t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+	updates["expires_at"] = &t
+	return nil
+}
+
+func applyCardRemarkUpdate(remark *string, updates map[string]interface{}) error {
+	if remark == nil {
+		return nil
+	}
+	normalized := strings.TrimSpace(*remark)
+	if len([]rune(normalized)) > 255 {
+		return errors.New("备注不能超过 255 个字符")
+	}
+	updates["remark"] = normalized
+	return nil
+}
+
 // BatchUpdateCardsRequest 批量操作卡密请求
 type BatchUpdateCardsRequest struct {
 	Action  string   `json:"action" binding:"required"` // delete, set_expired, disable, enable
@@ -877,7 +932,7 @@ func BatchUpdateCards(c *gin.Context) {
 	cardService := serviceProvider().AdminCard()
 	appIDs, err := cardService.ListOwnerAppIDs(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取应用列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardAppListError})
 		return
 	}
 
@@ -897,153 +952,27 @@ func BatchUpdateCards(c *gin.Context) {
 		return
 	}
 
-	var result error
-	var message string
-
-	switch req.Action {
-	case "delete":
-		result = cardService.DeleteCardsByIDs(req.CardIDs)
-		message = "删除成功"
-		if result == nil {
-			kit.Logger.Warn("批量操作卡密成功：删除",
-				zap.Int("count", len(req.CardIDs)),
-				zap.String("ip", c.ClientIP()))
-		} else {
-			kit.Logger.Error("批量操作卡密失败：删除",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Error(err))
-		}
-
-	case "set_expired":
-		// 查询卡密当前状态（用于日志记录）
-		cards, err := cardService.GetCardsByIDs(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
-			return
-		}
-
-		// 记录状态转换前的信息
-		statusChanges := make(map[string]int)
-		for _, card := range cards {
-			statusChanges[card.Status]++
-		}
-
-		result = cardService.ExpireCards(req.CardIDs)
-		message = "已设为过期"
-
-		if result == nil {
-			kit.Logger.Info("批量操作卡密成功：设为过期",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Any("status_changes", statusChanges),
-				zap.String("new_status", models.CardStatusExpired),
-				zap.String("ip", c.ClientIP()))
-		} else {
-			kit.Logger.Error("批量操作卡密失败：设为过期",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Any("status_changes", statusChanges),
-				zap.Error(result))
-		}
-
-	case "disable":
-		// 检查有多少用户已经使用了这些卡密
-		usedCount, err := cardService.CountUsedCards(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
-			return
-		}
-
-		// 查询卡密当前状态（用于日志记录）
-		cards, err := cardService.GetCardsByIDs(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
-			return
-		}
-
-		// 记录状态转换前的信息
-		statusChanges := make(map[string]int)
-		for _, card := range cards {
-			statusChanges[card.Status]++
-		}
-
-		result = cardService.DisableCards(req.CardIDs)
-		message = "已禁用"
-
-		if result == nil {
-			kit.Logger.Info("批量操作卡密成功：禁用",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Int64("used_count", usedCount),
-				zap.Any("status_changes", statusChanges),
-				zap.String("new_status", models.CardStatusDisabled),
-				zap.String("ip", c.ClientIP()))
-		} else {
-			kit.Logger.Error("批量操作卡密失败：禁用",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Int64("used_count", usedCount),
-				zap.Any("status_changes", statusChanges),
-				zap.Error(result))
-		}
-
-	case "enable":
-		// 只允许重新启用已禁用的卡密
-		// 检查是否有已使用或已过期的卡密
-		invalidCards, err := cardService.FindInvalidEnableCards(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
-			return
-		}
-
-		if len(invalidCards) > 0 {
-			// 有已使用或已过期的卡密，不允许重新启用
-			kit.Logger.Warn("尝试重新启用无效卡密",
-				zap.Int("invalid_count", len(invalidCards)),
-				zap.String("ip", c.ClientIP()))
+	outcome, err := executeBatchCardAction(c, cardService, req)
+	if err != nil {
+		var invalidEnableErr *invalidBatchCardEnableError
+		if errors.As(err, &invalidEnableErr) {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error":         "无法重新启用已使用或已过期的卡密",
-				"invalid_count": len(invalidCards),
+				"invalid_count": invalidEnableErr.count,
 			})
 			return
 		}
-
-		// 查询将被启用的卡密（用于日志记录）
-		enabledCards, err := cardService.ListDisabledCards(req.CardIDs)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+		var unsupportedErr *unsupportedBatchCardActionError
+		if errors.As(err, &unsupportedErr) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作: " + unsupportedErr.action})
 			return
 		}
-
-		result = cardService.EnableDisabledCards(req.CardIDs)
-		message = "已启用"
-
-		if result == nil {
-			kit.Logger.Info("批量操作卡密成功：启用",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Int("enabled_count", len(enabledCards)),
-				zap.String("old_status", models.CardStatusDisabled),
-				zap.String("new_status", models.CardStatusUnused),
-				zap.String("ip", c.ClientIP()))
-		} else {
-			kit.Logger.Error("批量操作卡密失败：启用",
-				zap.Int("count", len(req.CardIDs)),
-				zap.Int("enabled_count", len(enabledCards)),
-				zap.Error(result))
-		}
-
-	default:
-		kit.Logger.Warn("批量操作卡密失败：不支持的操作",
-			zap.String("action", req.Action),
-			zap.Int("count", len(req.CardIDs)))
-		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的操作: " + req.Action})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardOperationError})
 		return
-	}
-
-	if result != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
-		return
-
 	}
 
 	response := gin.H{
-		"message": message,
+		"message": outcome.message,
 		"count":   len(req.CardIDs),
 	}
 
@@ -1059,7 +988,7 @@ func BatchUpdateCards(c *gin.Context) {
 
 		usedCount, err := cardService.CountUsedCards(req.CardIDs)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "操作失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": cardOperationError})
 			return
 		}
 
@@ -1074,6 +1003,136 @@ func BatchUpdateCards(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+type batchCardActionOutcome struct {
+	message string
+}
+
+type invalidBatchCardEnableError struct{ count int }
+
+func (e *invalidBatchCardEnableError) Error() string { return "invalid cards cannot be enabled" }
+
+type unsupportedBatchCardActionError struct{ action string }
+
+func (e *unsupportedBatchCardActionError) Error() string { return "unsupported batch card action" }
+
+func executeBatchCardAction(c *gin.Context, service *services.AdminCardService, req BatchUpdateCardsRequest) (batchCardActionOutcome, error) {
+	switch req.Action {
+	case "delete":
+		return executeBatchCardDelete(c, service, req.CardIDs)
+	case "set_expired":
+		return executeBatchCardExpire(c, service, req.CardIDs)
+	case "disable":
+		return executeBatchCardDisable(c, service, req.CardIDs)
+	case "enable":
+		return executeBatchCardEnable(c, service, req.CardIDs)
+	default:
+		kit.Logger.Warn("批量操作卡密失败：不支持的操作",
+			zap.String("action", req.Action),
+			zap.Int("count", len(req.CardIDs)))
+		return batchCardActionOutcome{}, &unsupportedBatchCardActionError{action: req.Action}
+	}
+}
+
+func executeBatchCardDelete(c *gin.Context, service *services.AdminCardService, cardIDs []string) (batchCardActionOutcome, error) {
+	if err := service.DeleteCardsByIDs(cardIDs); err != nil {
+		kit.Logger.Error("批量操作卡密失败：删除",
+			zap.Int("count", len(cardIDs)),
+			zap.Error(err))
+		return batchCardActionOutcome{}, err
+	}
+	kit.Logger.Warn("批量操作卡密成功：删除",
+		zap.Int("count", len(cardIDs)),
+		zap.String("ip", c.ClientIP()))
+	return batchCardActionOutcome{message: "删除成功"}, nil
+}
+
+func executeBatchCardExpire(c *gin.Context, service *services.AdminCardService, cardIDs []string) (batchCardActionOutcome, error) {
+	cards, err := service.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	statusChanges := cardStatusCounts(cards)
+	if err := service.ExpireCards(cardIDs); err != nil {
+		kit.Logger.Error("批量操作卡密失败：设为过期",
+			zap.Int("count", len(cardIDs)),
+			zap.Any("status_changes", statusChanges),
+			zap.Error(err))
+		return batchCardActionOutcome{}, err
+	}
+	kit.Logger.Info("批量操作卡密成功：设为过期",
+		zap.Int("count", len(cardIDs)),
+		zap.Any("status_changes", statusChanges),
+		zap.String("new_status", models.CardStatusExpired),
+		zap.String("ip", c.ClientIP()))
+	return batchCardActionOutcome{message: "已设为过期"}, nil
+}
+
+func executeBatchCardDisable(c *gin.Context, service *services.AdminCardService, cardIDs []string) (batchCardActionOutcome, error) {
+	usedCount, err := service.CountUsedCards(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	cards, err := service.GetCardsByIDs(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	statusChanges := cardStatusCounts(cards)
+	if err := service.DisableCards(cardIDs); err != nil {
+		kit.Logger.Error("批量操作卡密失败：禁用",
+			zap.Int("count", len(cardIDs)),
+			zap.Int64("used_count", usedCount),
+			zap.Any("status_changes", statusChanges),
+			zap.Error(err))
+		return batchCardActionOutcome{}, err
+	}
+	kit.Logger.Info("批量操作卡密成功：禁用",
+		zap.Int("count", len(cardIDs)),
+		zap.Int64("used_count", usedCount),
+		zap.Any("status_changes", statusChanges),
+		zap.String("new_status", models.CardStatusDisabled),
+		zap.String("ip", c.ClientIP()))
+	return batchCardActionOutcome{message: "已禁用"}, nil
+}
+
+func executeBatchCardEnable(c *gin.Context, service *services.AdminCardService, cardIDs []string) (batchCardActionOutcome, error) {
+	invalidCards, err := service.FindInvalidEnableCards(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	if len(invalidCards) > 0 {
+		kit.Logger.Warn("尝试重新启用无效卡密",
+			zap.Int("invalid_count", len(invalidCards)),
+			zap.String("ip", c.ClientIP()))
+		return batchCardActionOutcome{}, &invalidBatchCardEnableError{count: len(invalidCards)}
+	}
+	enabledCards, err := service.ListDisabledCards(cardIDs)
+	if err != nil {
+		return batchCardActionOutcome{}, err
+	}
+	if err := service.EnableDisabledCards(cardIDs); err != nil {
+		kit.Logger.Error("批量操作卡密失败：启用",
+			zap.Int("count", len(cardIDs)),
+			zap.Int("enabled_count", len(enabledCards)),
+			zap.Error(err))
+		return batchCardActionOutcome{}, err
+	}
+	kit.Logger.Info("批量操作卡密成功：启用",
+		zap.Int("count", len(cardIDs)),
+		zap.Int("enabled_count", len(enabledCards)),
+		zap.String("old_status", models.CardStatusDisabled),
+		zap.String("new_status", models.CardStatusUnused),
+		zap.String("ip", c.ClientIP()))
+	return batchCardActionOutcome{message: "已启用"}, nil
+}
+
+func cardStatusCounts(cards []models.Card) map[string]int {
+	statusChanges := make(map[string]int)
+	for _, card := range cards {
+		statusChanges[card.Status]++
+	}
+	return statusChanges
 }
 
 // CheckCardStatus 检查并更新所有卡密状态
@@ -1103,24 +1162,13 @@ func GetAgentCards(c *gin.Context) {
 	// 获取代理商信息
 	agent := middleware.GetAgentFromContext(c)
 	if agent == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": cardAgentAuthError})
 		return
 	}
 
-	// 应用筛选
-	if appID != "" {
-		// 验证应用是否在代理商的授权应用列表中
-		hasAccess := false
-		for _, authorizedApp := range agent.AuthorizedApps {
-			if authorizedApp == appID {
-				hasAccess = true
-				break
-			}
-		}
-		if !hasAccess {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
-			return
-		}
+	if appID != "" && !agentHasAppAccess(agent, appID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": cardAppAccessError})
+		return
 	}
 
 	// 关键字搜索
@@ -1137,24 +1185,41 @@ func GetAgentCards(c *gin.Context) {
 		SupplyOrder: supplyOrder,
 	}, page, pageSize)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取卡密列表失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardListError})
 		return
 	}
 
 	// 批量查询用户信息（修复 N+1 查询问题）
 	usersMap, err := cardService.GetCardUsernames(result.Items)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取用户信息失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardUserInfoError})
 		return
 	}
 
-	// 填充 used_by_name
-	cardItems := make([]gin.H, len(result.Items))
-	for i, card := range result.Items {
-		cardItems[i] = gin.H{
+	cardItems := buildAgentCardItems(result.Items, usersMap)
+
+	c.JSON(http.StatusOK, gin.H{
+		"total": result.Total,
+		"items": cardItems,
+	})
+}
+
+func agentHasAppAccess(agent *models.Agent, appID string) bool {
+	for _, authorizedApp := range agent.AuthorizedApps {
+		if authorizedApp == appID {
+			return true
+		}
+	}
+	return false
+}
+
+func buildAgentCardItems(cards []models.Card, users map[string]string) []gin.H {
+	items := make([]gin.H, len(cards))
+	for i, card := range cards {
+		items[i] = gin.H{
 			"id":                  card.CardID,
 			"app_id":              card.AppID,
-			"code":                maskCardListCode(card.Code), // 返回脱敏后的卡密码
+			"code":                maskCardListCode(card.Code),
 			"type":                card.Type,
 			"usage_type":          card.UsageType,
 			"time_value":          card.TimeValue,
@@ -1171,19 +1236,13 @@ func GetAgentCards(c *gin.Context) {
 			"created_at":          card.CreatedAt,
 			"updated_at":          card.UpdatedAt,
 		}
-
-		// 从 Map 中获取用户名
 		if card.UsedBy != nil {
-			if username, ok := usersMap[*card.UsedBy]; ok {
-				cardItems[i]["used_by_name"] = username
+			if username, ok := users[*card.UsedBy]; ok {
+				items[i]["used_by_name"] = username
 			}
 		}
 	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"total": result.Total,
-		"items": cardItems,
-	})
+	return items
 }
 
 // GetAgentCardStats 代理商获取卡密统计
@@ -1193,7 +1252,7 @@ func GetAgentCardStats(c *gin.Context) {
 	// 获取代理商信息
 	agent := middleware.GetAgentFromContext(c)
 	if agent == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": cardAgentAuthError})
 		return
 	}
 
@@ -1208,14 +1267,14 @@ func GetAgentCardStats(c *gin.Context) {
 			}
 		}
 		if !hasAccess {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无权访问此应用"})
+			c.JSON(http.StatusForbidden, gin.H{"error": cardAppAccessError})
 			return
 		}
 	}
 
 	stats, err := serviceProvider().AdminCard().GetAgentCardStats(agent.AgentID, appID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取卡密统计失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": cardStatsError})
 		return
 	}
 
