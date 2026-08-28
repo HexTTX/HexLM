@@ -168,13 +168,6 @@ func balanceExpired(app *models.App, user *models.LicenseUser) bool {
 	return !user.IsPermanent && user.BalanceTime <= 0
 }
 
-func hasActiveEntitlement(app *models.App, user *models.LicenseUser) bool {
-	if app.BillingMode == "points" {
-		return user.IsUnlimitedPoints
-	}
-	return user.IsPermanent
-}
-
 func deny(decision *AccessDecision, reason AccessDecisionReason, message string) *AccessDecision {
 	decision.Allowed = false
 	decision.Reason = reason

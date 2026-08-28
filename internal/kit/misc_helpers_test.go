@@ -74,13 +74,3 @@ func TestAppendContextStringSkipsMissingOrNonStringValues(t *testing.T) {
 	require.Len(t, out, 2)
 	require.Equal(t, "app-1", out[1].String)
 }
-
-type ginRequestForTest struct{}
-
-func (*ginRequestForTest) UserAgent() string     { return "test-agent" }
-func (*ginRequestForTest) RemoteAddr() string    { return "127.0.0.1:0" }
-func (*ginRequestForTest) Context() *gin.Context { return nil }
-func (*ginRequestForTest) Method() string        { return "GET" }
-func (*ginRequestForTest) URL() *struct{ Path string } {
-	return &struct{ Path string }{Path: "/x"}
-}

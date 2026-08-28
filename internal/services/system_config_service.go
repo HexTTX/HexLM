@@ -179,10 +179,6 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 	})
 }
 
-func (s *SystemConfigService) loadCategoryValues(category string) (map[string]string, error) {
-	return loadCategoryValuesWithDB(s.db, category)
-}
-
 func loadCategoryValuesWithDB(db *gorm.DB, category string) (map[string]string, error) {
 	var configs []models.SystemConfig
 	if err := db.Where("category = ?", category).Find(&configs).Error; err != nil {

@@ -200,20 +200,6 @@ func (nc *nonceCache) cleanupExpiredLocked(now int64) {
 	}
 }
 
-func (nc *nonceCache) evictEarliestLocked() {
-	var earliestKey string
-	var earliestExpire int64
-	for k, v := range nc.nonces {
-		if earliestKey == "" || v < earliestExpire {
-			earliestKey = k
-			earliestExpire = v
-		}
-	}
-	if earliestKey != "" {
-		delete(nc.nonces, earliestKey)
-	}
-}
-
 func (nc *nonceCache) Stats() NonceStoreStats {
 	nc.mu.RLock()
 	defer nc.mu.RUnlock()

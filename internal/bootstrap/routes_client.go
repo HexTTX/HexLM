@@ -24,13 +24,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	defaultClientPublicRate  = time.Second
-	defaultClientPublicBurst = 60
-	defaultClientAuthRate    = 500 * time.Millisecond
-	defaultClientAuthBurst   = 20
-)
-
 func clientPublicRateLimitFor(sourceIP string) (time.Duration, int) {
 	return clientapi.PublicRateLimitFor(sourceIP)
 }

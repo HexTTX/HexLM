@@ -49,7 +49,6 @@ const (
 type Provider struct {
 	config     *payment.WxpayConfig
 	privateKey *rsa.PrivateKey
-	publicKey  *rsa.PublicKey
 	gatewayURL string
 }
 

@@ -186,35 +186,6 @@ func DeleteCloudStorageFile(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
-func removeCloudStorageFileFromDisk(item *models.CloudStorage) error {
-	if item.Path == "" {
-		return nil
-	}
-
-	storagePath, err := resolveCloudStoragePath(item.Path)
-	if err != nil {
-		if kit.Logger != nil {
-			kit.Logger.Warn("云存储文件路径越界，跳过磁盘删除",
-				zap.String("cloud_storage_id", item.ID),
-				zap.String("path_status", "unsafe"),
-			)
-		}
-		return nil
-	}
-
-	if err := os.Remove(storagePath); err != nil && !os.IsNotExist(err) {
-		if kit.Logger != nil {
-			kit.Logger.Error("删除云存储文件失败",
-				zap.String("cloud_storage_id", item.ID),
-				zap.String("path_status", "safe"),
-				zap.String("error_type", classifyFileOperationError(err)),
-			)
-		}
-		return err
-	}
-	return nil
-}
-
 var errUnsafeCloudStoragePath = errors.New("unsafe cloud storage path")
 
 // resolveCloudStorageRoot 获取云存储根目录的绝对 clean 路径。
@@ -278,17 +249,6 @@ func safeCloudStorageRelativePath(root, path string) (string, error) {
 		return "", errUnsafeCloudStoragePath
 	}
 	return filepath.ToSlash(filepath.Clean(rel)), nil
-}
-
-func classifyFileOperationError(err error) string {
-	switch {
-	case os.IsPermission(err):
-		return "permission"
-	case os.IsNotExist(err):
-		return "not_exist"
-	default:
-		return "other"
-	}
 }
 
 // UpdateCloudStorage 更新云存储文件信息

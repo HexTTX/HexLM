@@ -104,13 +104,6 @@ var (
 	windowsPDHMu sync.Mutex
 )
 
-// initPDH initializes the shared PDH query.
-func initPDH() error {
-	windowsPDHMu.Lock()
-	defer windowsPDHMu.Unlock()
-	return defaultWindowsPDH.init()
-}
-
 func (client *windowsPDHClient) init() error {
 	if client.inited {
 		return nil

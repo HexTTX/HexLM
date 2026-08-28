@@ -869,15 +869,6 @@ func licenseUserStatusShouldRevokeSessions(status string) bool {
 	}
 }
 
-func licenseUserBatchActionShouldRevokeSessions(action string) bool {
-	switch action {
-	case "ban", "set_expired", "hide", "freeze":
-		return true
-	default:
-		return false
-	}
-}
-
 func licenseUserManagementExpiredByBillingMode(user models.LicenseUser, billingMode string) bool {
 	if user.Status == models.UserStatusExpired &&
 		(billingMode != "points" || !user.IsUnlimitedPoints) &&

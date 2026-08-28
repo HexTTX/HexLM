@@ -112,6 +112,7 @@ func TestBindStrictJSONUsesEncodingJSONFieldResolution(t *testing.T) {
 		context, _ := gin.CreateTestContext(recorder)
 		context.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
 		var payload request
+		_ = payload.private // Keep the unexported field to verify strict unknown-field handling.
 		require.NoError(t, bindStrictJSON(context, &payload))
 		require.Equal(t, "updated", payload.Name)
 	}

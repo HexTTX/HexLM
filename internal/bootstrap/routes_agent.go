@@ -28,18 +28,6 @@ func registerAgentRoutes(r *gin.Engine) {
 	agentapi.RegisterRoutes(r)
 }
 
-func agentWriteRateLimit(rateLimitKey string) gin.HandlerFunc {
-	return agentapi.AgentWriteRateLimit(rateLimitKey)
-}
-
-func agentReadRateLimit() gin.HandlerFunc {
-	return agentapi.AgentReadRateLimit()
-}
-
 func agentRateLimit(interval time.Duration, burst int, rateLimitKey string) gin.HandlerFunc {
 	return agentapi.AgentRateLimit(interval, burst, rateLimitKey)
-}
-
-func agentRateLimitBucketKey(c *gin.Context, rateLimitKey string) string {
-	return agentapi.AgentRateLimitBucketKey(c, rateLimitKey)
 }

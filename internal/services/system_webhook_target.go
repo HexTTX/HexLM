@@ -120,11 +120,6 @@ func validateWebhookTargetURL(raw string) error {
 	return nil
 }
 
-func validateWebhookTargetHost(ctx context.Context, host string) error {
-	_, err := resolveWebhookTargetHost(ctx, host)
-	return err
-}
-
 func resolveWebhookTargetHost(ctx context.Context, host string) ([]net.IPAddr, error) {
 	host = strings.TrimSuffix(strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]"), ".")
 	if isUnsafeWebhookHost(host) {

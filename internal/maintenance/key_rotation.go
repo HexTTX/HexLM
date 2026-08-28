@@ -223,7 +223,7 @@ func validateKeyRotationRequest(rotationConfig KeyRotationConfig) error {
 	}
 	if strings.EqualFold(config.GetAppEnvironment(), "production") {
 		if err := kit.ValidateConfiguredMasterSalt(); err != nil {
-		return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
+			return fmt.Errorf("生产密钥轮换需要有效主盐: %w", err)
 		}
 	}
 	return nil
@@ -598,12 +598,12 @@ func reencryptAppKeyFields(app *rotatableAppKeys, oldPrivateKey, newPrivateKey *
 // persistReencryptedAppKeys 将单应用的重加密结果写入数据库。
 func persistReencryptedAppKeys(tx *gorm.DB, app *rotatableAppKeys, newSessionKey string) error {
 	updates := map[string]any{
-		"encrypted_session_key":       newSessionKey,
-		"secret_key_encrypted":        app.SecretKeyEncrypted,
-		"obfuscation_key_encrypted":   app.ObfuscationKeyEncrypted,
-		"sign_key_encrypted":          app.SignKeyEncrypted,
-		"mlkem_private_key_encrypted": app.MLKEMPrivateKeyEncrypted,
-		"ed_private_key_encrypted":    app.EdPrivateKeyEncrypted,
+		"encrypted_session_key":        newSessionKey,
+		"secret_key_encrypted":         app.SecretKeyEncrypted,
+		"obfuscation_key_encrypted":    app.ObfuscationKeyEncrypted,
+		"sign_key_encrypted":           app.SignKeyEncrypted,
+		"mlkem_private_key_encrypted":  app.MLKEMPrivateKeyEncrypted,
+		"ed_private_key_encrypted":     app.EdPrivateKeyEncrypted,
 		"x25519_private_key_encrypted": app.X25519PrivateKeyEncrypted,
 	}
 	result := tx.Table("apps").Where("app_id = ?", app.AppID).Updates(updates)
@@ -614,12 +614,6 @@ func persistReencryptedAppKeys(tx *gorm.DB, app *rotatableAppKeys, newSessionKey
 		return fmt.Errorf("应用 %s 未更新", app.AppID)
 	}
 	return nil
-}
-
-// saveNewKeys 保存新密钥
-func saveNewKeys(privateKey *rsa.PrivateKey, publicKey *rsa.PublicKey) error {
-	log.Println("保存新密钥...")
-	return saveKeyPairFiles(config.GetDataDir(), privateKey, publicKey)
 }
 
 // verifyNewKeys 验证新密钥

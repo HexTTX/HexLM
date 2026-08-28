@@ -290,14 +290,6 @@ func intersectAgentAuthorizedAppIDs(agent *models.Agent, requested []string) []s
 	return result
 }
 
-func appIDsFromApps(apps []models.App) []string {
-	appIDs := make([]string, 0, len(apps))
-	for _, app := range apps {
-		appIDs = append(appIDs, app.AppID)
-	}
-	return appIDs
-}
-
 func (s *AgentPortalService) countLicenseUsersByApp(appIDs []string, agentID string) (map[string]int64, error) {
 	type userCountAgg struct {
 		AppID string

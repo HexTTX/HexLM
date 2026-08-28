@@ -811,13 +811,6 @@ func passwordFailureRowExpired(failure *models.ShopOrderPasswordFailure, now tim
 	return failure.WindowStartedAt == nil || !now.Before(failure.WindowStartedAt.UTC().Add(ShopOrderPasswordFailureWindow))
 }
 
-func (s *ShopOrderSecurityService) legacyRecordOrderPasswordFailure(failureStore *shopOrderPasswordFailureStore, key string, now time.Time) error {
-	if failureStore.recordFailure(key, now) {
-		return ErrShopQueryPasswordRateLimited
-	}
-	return ErrShopQueryPasswordInvalid
-}
-
 func newShopOrderSession(orderID, appID string, now time.Time, ttl time.Duration) (*models.ShopOrderSession, string, error) {
 	rawTokenBytes := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, rawTokenBytes); err != nil {

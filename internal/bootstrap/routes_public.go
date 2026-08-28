@@ -60,10 +60,6 @@ func registerPublicRoutes(r *gin.Engine) {
 	registerStaticAndFallback(r)
 }
 
-func registerDocsRoutes(r *gin.Engine) {
-	publicapi.RegisterDocsRoutes(r)
-}
-
 func registerHealthRoutes(r *gin.Engine) {
 	r.GET("/ping", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), func(c *gin.Context) {
 		c.JSON(200, gin.H{"message": "pong"})

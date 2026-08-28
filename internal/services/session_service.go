@@ -289,11 +289,6 @@ func (s *SessionService) CreateSession(user *models.LicenseUser, app *models.App
 	return session, nil
 }
 
-// controlConcurrentSessions 控制并发会话
-func (s *SessionService) controlConcurrentSessions(user *models.LicenseUser, app *models.App, deviceID string) error {
-	return s.controlConcurrentSessionsWithDB(s.db, user, app, deviceID)
-}
-
 func (s *SessionService) controlConcurrentSessionsWithDB(db *gorm.DB, user *models.LicenseUser, app *models.App, deviceID string) error {
 	onlineCutoff := sessionOnlineCutoff(app.HeartbeatInterval, time.Now())
 	// 1. 如果不允许多开，踢掉该设备的旧会话
@@ -374,11 +369,6 @@ func (s *SessionService) enforceSingleSignOn(db *gorm.DB, app *models.App, user 
 	return nil
 }
 
-// kickOldestSessions 踢出最旧的会话
-func (s *SessionService) kickOldestSessions(appID, userID string, count int, onlineCutoff time.Time) error {
-	return s.kickOldestSessionsWithDB(s.db, appID, userID, count, onlineCutoff)
-}
-
 func (s *SessionService) kickOldestSessionsWithDB(db *gorm.DB, appID, userID string, count int, onlineCutoff time.Time) error {
 	var oldSessionIDs []string
 	if err := db.Model(&models.Session{}).
@@ -394,11 +384,6 @@ func (s *SessionService) kickOldestSessionsWithDB(db *gorm.DB, appID, userID str
 		return err
 	}
 	return nil
-}
-
-// kickOldestDevice 踢出最旧设备的会话
-func (s *SessionService) kickOldestDevice(appID, userID, currentDeviceID string, onlineCutoff time.Time) error {
-	return s.kickOldestDeviceWithDB(s.db, appID, userID, currentDeviceID, onlineCutoff)
 }
 
 func (s *SessionService) kickOldestDeviceWithDB(db *gorm.DB, appID, userID, currentDeviceID string, onlineCutoff time.Time) error {
