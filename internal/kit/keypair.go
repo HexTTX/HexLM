@@ -129,7 +129,7 @@ func atomicallyPublishKeyPair(privatePath string, privateData []byte, publicPath
 	if err != nil {
 		return fmt.Errorf("create staging directory: %w", err)
 	}
-	defer os.RemoveAll(stageDir)
+	defer func() { _ = os.RemoveAll(stageDir) }()
 
 	stagedPrivate, stagedPublic, err := stageKeyPairFiles(stageDir, privatePath, publicPath, privateData, publicData)
 	if err != nil {

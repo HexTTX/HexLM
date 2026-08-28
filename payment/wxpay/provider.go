@@ -81,7 +81,9 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 
 func init() {
 	// 注册微信支付提供商
-	payment.Register("wxpay", New)
+	if err := payment.Register("wxpay", New); err != nil {
+		panic(fmt.Sprintf("register wxpay provider: %v", err))
+	}
 }
 
 // Name 返回提供商名称
@@ -488,11 +490,7 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 	var err error
 
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, payment.NewPaymentError(payment.ErrCodeRequestFailed, "failed to encode request", err)
-		}
-		req, err = http.NewRequest(method, url, strings.NewReader(string(b)))
+		req, err = http.NewRequest(method, url, strings.NewReader(bodyStr))
 	} else {
 		req, err = http.NewRequest(method, url, nil)
 	}

@@ -157,8 +157,12 @@ func InitQueue() error {
 		return fmt.Errorf("queue initialization failed: %w", err)
 	}
 	// 注册队列处理器，使告警与客户端登录日志发送走队列
-	alert.RegisterQueueHandler()
-	services.RegisterClientLoginLogQueueHandler()
+	if err := alert.RegisterQueueHandler(); err != nil {
+		return fmt.Errorf("register alert queue handler: %w", err)
+	}
+	if err := services.RegisterClientLoginLogQueueHandler(); err != nil {
+		return fmt.Errorf("register client login log queue handler: %w", err)
+	}
 	return nil
 }
 

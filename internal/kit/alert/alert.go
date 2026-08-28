@@ -417,8 +417,8 @@ func maskedURL(raw string) string {
 
 // RegisterQueueHandler 注册队列处理器，使 alert 通过全局队列派发。
 // 由 bootstrap.InitQueue 在全局队列初始化后调用。
-func RegisterQueueHandler() {
-	queue.RegisterHandler("system.alert", func(task queue.Task) error {
+func RegisterQueueHandler() error {
+	return queue.RegisterHandler("system.alert", func(task queue.Task) error {
 		var payload Payload
 		if len(task.Payload) > 0 {
 			if err := json.Unmarshal(task.Payload, &payload); err != nil {

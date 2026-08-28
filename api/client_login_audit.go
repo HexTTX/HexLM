@@ -16,7 +16,12 @@
 
 package api
 
-import "hexlm/internal/services"
+import (
+	"hexlm/internal/kit"
+	"hexlm/internal/services"
+
+	"go.uber.org/zap"
+)
 
 type clientLoginAuditRecorder struct {
 	authService   *services.ClientAuthService
@@ -51,5 +56,7 @@ func (r clientLoginAuditRecorder) record(userID, username, deviceID, status, err
 }
 
 func (r clientLoginAuditRecorder) recordWithSQLiteWriteAdmissionHeld(userID, username, deviceID, status, errorMsg string) {
-	CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(r.authService, r.input(userID, username, deviceID, status, errorMsg))
+	if err := CreateLoginLogWithServiceAndSQLiteWriteAdmissionHeld(r.authService, r.input(userID, username, deviceID, status, errorMsg)); err != nil {
+		kit.Logger.Warn("failed to persist client login audit log with admission held", zap.Error(err))
+	}
 }

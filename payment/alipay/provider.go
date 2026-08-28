@@ -89,7 +89,9 @@ func New(config payment.ChannelConfig) (payment.Provider, error) {
 
 func init() {
 	// 注册支付宝提供商
-	payment.Register("alipay", New)
+	if err := payment.Register("alipay", New); err != nil {
+		panic(fmt.Sprintf("register alipay provider: %v", err))
+	}
 }
 
 // Name 返回提供商名称

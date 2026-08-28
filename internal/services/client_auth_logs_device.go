@@ -99,8 +99,8 @@ func (s *ClientAuthService) persistLoginLog(input LoginLogInput) error {
 }
 
 // RegisterClientLoginLogQueueHandler registers the client login-log queue handler.
-func RegisterClientLoginLogQueueHandler() {
-	queue.RegisterHandler(ClientLoginLogTaskType, handleClientLoginLogTask)
+func RegisterClientLoginLogQueueHandler() error {
+	return queue.RegisterHandler(ClientLoginLogTaskType, handleClientLoginLogTask)
 }
 
 func handleClientLoginLogTask(task queue.Task) error {
