@@ -138,6 +138,15 @@ func TestResolveAssetPathPrefersAssetDirAndExistingWorkingAsset(t *testing.T) {
 	require.Equal(t, absolute, ResolveAssetPath(absolute))
 }
 
+func TestResolveAssetPathRejectsTraversal(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	t.Setenv("ASSET_DIR", t.TempDir())
+
+	require.Empty(t, ResolveAssetPath(filepath.Join("..", "outside.json")))
+	require.Empty(t, ResolveAssetPath(filepath.Join("nested", "..", "..", "outside.json")))
+}
+
 func TestRotateAndInvalidateJWTsPersistVersion(t *testing.T) {
 	preserveConfigGlobals(t)
 

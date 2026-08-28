@@ -336,7 +336,11 @@ func ResolveAssetPath(name string) string {
 	}
 
 	if assetDir := strings.TrimSpace(os.Getenv("ASSET_DIR")); assetDir != "" {
-		return filepath.Join(assetDir, name)
+		candidate, ok := resolveAssetCandidate(assetDir, name)
+		if !ok {
+			return ""
+		}
+		return candidate
 	}
 
 	candidates := []string{}
@@ -349,15 +353,37 @@ func ResolveAssetPath(name string) string {
 	)
 
 	for _, dir := range candidates {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return filepath.Join(dir, name)
+		candidate, ok := resolveAssetCandidate(dir, name)
+		if !ok {
+			return ""
+		}
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
 		}
 	}
 
 	if len(candidates) > 0 {
-		return filepath.Join(candidates[0], name)
+		candidate, ok := resolveAssetCandidate(candidates[0], name)
+		if !ok {
+			return ""
+		}
+		return candidate
 	}
-	return filepath.Join("assets", name)
+	candidate, ok := resolveAssetCandidate("assets", name)
+	if !ok {
+		return ""
+	}
+	return candidate
+}
+
+func resolveAssetCandidate(dir, name string) (string, bool) {
+	base := filepath.Clean(dir)
+	candidate := filepath.Clean(filepath.Join(base, name)) // #nosec G703 -- containment is checked before the candidate is used.
+	relative, err := filepath.Rel(base, candidate)
+	if err != nil || filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return candidate, true
 }
 
 // LoadConfig 加载配置文件
