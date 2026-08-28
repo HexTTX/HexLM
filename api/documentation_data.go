@@ -176,32 +176,46 @@ func validateDocumentationErrorCodes(value any) (map[int]struct{}, error) {
 	}
 
 	codes := make(map[int]struct{})
-	for index, value := range errorCodeGroups {
-		group, ok := documentationObject(value)
-		if !ok || documentationString(group, "group") == "" || documentationString(group, "range") == "" {
-			return nil, fmt.Errorf("shared documentation error code group %d is incomplete", index)
-		}
-		entries, ok := documentationList(group["codes"])
-		if !ok || len(entries) == 0 {
-			return nil, fmt.Errorf("shared documentation error code group %d has no codes", index)
-		}
-		for entryIndex, entryValue := range entries {
-			entry, ok := documentationObject(entryValue)
-			if !ok || documentationString(entry, "message") == "" {
-				return nil, fmt.Errorf("shared documentation error code group %d entry %d is incomplete", index, entryIndex)
-			}
-			code, ok := documentationInteger(entry["code"])
-			if !ok || code <= 0 {
-				return nil, fmt.Errorf("shared documentation error code group %d entry %d has invalid code", index, entryIndex)
-			}
-			if _, exists := codes[code]; exists {
-				return nil, fmt.Errorf("shared documentation duplicates error code %d", code)
-			}
-			codes[code] = struct{}{}
+	for index, groupValue := range errorCodeGroups {
+		if err := validateDocumentationErrorCodeGroup(groupValue, index, codes); err != nil {
+			return nil, err
 		}
 	}
 
 	return codes, nil
+}
+
+func validateDocumentationErrorCodeGroup(value any, index int, codes map[int]struct{}) error {
+	group, ok := documentationObject(value)
+	if !ok || documentationString(group, "group") == "" || documentationString(group, "range") == "" {
+		return fmt.Errorf("shared documentation error code group %d is incomplete", index)
+	}
+	entries, ok := documentationList(group["codes"])
+	if !ok || len(entries) == 0 {
+		return fmt.Errorf("shared documentation error code group %d has no codes", index)
+	}
+	for entryIndex, entryValue := range entries {
+		if err := validateDocumentationErrorCodeEntry(entryValue, index, entryIndex, codes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateDocumentationErrorCodeEntry(value any, groupIndex, entryIndex int, codes map[int]struct{}) error {
+	entry, ok := documentationObject(value)
+	if !ok || documentationString(entry, "message") == "" {
+		return fmt.Errorf("shared documentation error code group %d entry %d is incomplete", groupIndex, entryIndex)
+	}
+	code, ok := documentationInteger(entry["code"])
+	if !ok || code <= 0 {
+		return fmt.Errorf("shared documentation error code group %d entry %d has invalid code", groupIndex, entryIndex)
+	}
+	if _, exists := codes[code]; exists {
+		return fmt.Errorf("shared documentation duplicates error code %d", code)
+	}
+	codes[code] = struct{}{}
+	return nil
 }
 
 func validateDocumentationHeaders(value any) error {
