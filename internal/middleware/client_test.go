@@ -319,9 +319,9 @@ func TestVerifyRequestSignValidatesSignatures(t *testing.T) {
 func TestVerifyRequestSignV2BindsStructuredFields(t *testing.T) {
 	const signKey = "v2-sign-secret"
 	provided := calculateTestRequestSignV2("/client/a", []byte("bc"), "1", "2", signKey)
-	requiresV2 := VerifyRequestSignWithProtocol("/client/a", []byte("bc"), "1", "2", signKey, provided, "dynamic", clientProtocolV2, nil)
-	reinterpreted := VerifyRequestSignWithProtocol("/client/ab", []byte("c"), "1", "2", signKey, provided, "dynamic", clientProtocolV2, nil)
-	legacy := VerifyRequestSignWithProtocol("/client/a", []byte("bc"), "1", "2", signKey, provided, "dynamic", clientProtocolV1, nil)
+	requiresV2 := VerifyRequestSignWithProtocol(clientProtocolSignInput{path: "/client/a", body: []byte("bc"), timestamp: "1", nonce: "2", signKey: signKey, providedSign: provided, encryptionMode: "dynamic", protocol: clientProtocolV2})
+	reinterpreted := VerifyRequestSignWithProtocol(clientProtocolSignInput{path: "/client/ab", body: []byte("c"), timestamp: "1", nonce: "2", signKey: signKey, providedSign: provided, encryptionMode: "dynamic", protocol: clientProtocolV2})
+	legacy := VerifyRequestSignWithProtocol(clientProtocolSignInput{path: "/client/a", body: []byte("bc"), timestamp: "1", nonce: "2", signKey: signKey, providedSign: provided, encryptionMode: "dynamic", protocol: clientProtocolV1})
 
 	require.True(t, requiresV2)
 	require.False(t, reinterpreted, "v2 signing must reject concatenation collisions")

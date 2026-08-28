@@ -877,7 +877,11 @@ func ClientAuth() gin.HandlerFunc {
 			// 重新设置请求体以便后续处理
 			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
-			if !VerifyRequestSignWithProtocol(requestPath, bodyBytes, timestamp, nonceHeader, app.SignKey, signHeader, app.EncryptionMode, protocolVersion, nil) {
+			if !VerifyRequestSignWithProtocol(clientProtocolSignInput{
+				path: requestPath, body: bodyBytes, timestamp: timestamp, nonce: nonceHeader,
+				signKey: app.SignKey, providedSign: signHeader, encryptionMode: app.EncryptionMode,
+				protocol: protocolVersion,
+			}) {
 				recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
 				respondError(c, http.StatusUnauthorized, "签名验证失败")
 				return
@@ -1034,7 +1038,11 @@ func ClientAuth() gin.HandlerFunc {
 			return
 		}
 		signBody := requestSignBody(decryptedBody, responsePubKeyHeader)
-		if !VerifyRequestSignWithProtocol(requestPath, signBody, timestamp, nonceHeader, versionKey, signHeader, app.EncryptionMode, protocolVersion, nil) {
+		if !VerifyRequestSignWithProtocol(clientProtocolSignInput{
+			path: requestPath, body: signBody, timestamp: timestamp, nonce: nonceHeader,
+			signKey: versionKey, providedSign: signHeader, encryptionMode: app.EncryptionMode,
+			protocol: protocolVersion,
+		}) {
 			recordHeartbeatDiagnosticFailure(c, kit.HeartbeatDiagnosticStageClientAuth, kit.HeartbeatDiagnosticReasonClientAuthRequestSign, http.StatusUnauthorized)
 			respondError(c, http.StatusUnauthorized, "签名验证失败")
 			return

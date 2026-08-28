@@ -17,9 +17,15 @@ import (
 )
 
 const (
-	clientProtocolV1 = "1"
-	clientProtocolV2 = "2"
-	lwV2Context      = "HEXLM-LIGHTWEIGHT-AES-128-GCM"
+	clientProtocolV1     = "1"
+	clientProtocolV2     = "2"
+	lwV2Context          = "HEXLM-LIGHTWEIGHT-AES-128-GCM"
+	staticV2Context      = "HEXLM-STATIC-AES-128-GCM"
+	dynamicV2Context     = "HEXLM-DYNAMIC-AES-128-GCM"
+	protocolV2AADType    = "aead"
+	protocolV2SignType   = "request-sign"
+	protocolV2LightMode  = "lightweight"
+	protocolV2X25519Mode = "x25519"
 )
 
 func normalizeClientProtocol(value string) (string, error) {
@@ -56,7 +62,7 @@ func protocolV2Fields(fields ...[]byte) []byte {
 func protocolV2AAD(mode, appID, timestamp, context string) []byte {
 	return protocolV2Fields(
 		[]byte("hexlm-client-protocol-v2"),
-		[]byte("aead"),
+		[]byte(protocolV2AADType),
 		[]byte(mode),
 		[]byte(appID),
 		[]byte(timestamp),
@@ -71,7 +77,7 @@ func verifyRequestSignV2(path string, body []byte, timestamp, nonce, signKey, pr
 	mac := hmac.New(sha256.New, []byte(signKey))
 	_, _ = mac.Write(protocolV2Fields(
 		[]byte("hexlm-client-protocol-v2"),
-		[]byte("request-sign"),
+		[]byte(protocolV2SignType),
 		[]byte(path),
 		body,
 		[]byte(timestamp),
@@ -81,11 +87,23 @@ func verifyRequestSignV2(path string, body []byte, timestamp, nonce, signKey, pr
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(providedSign)) == 1
 }
 
-func VerifyRequestSignWithProtocol(path string, body []byte, timestamp, nonce, signKey, providedSign, encryptionMode, protocol string, edPublicKey []byte) bool {
-	if isClientProtocolV2(protocol) {
-		return verifyRequestSignV2(path, body, timestamp, nonce, signKey, providedSign)
+type clientProtocolSignInput struct {
+	path           string
+	body           []byte
+	timestamp      string
+	nonce          string
+	signKey        string
+	providedSign   string
+	encryptionMode string
+	protocol       string
+	edPublicKey    []byte
+}
+
+func VerifyRequestSignWithProtocol(input clientProtocolSignInput) bool {
+	if isClientProtocolV2(input.protocol) {
+		return verifyRequestSignV2(input.path, input.body, input.timestamp, input.nonce, input.signKey, input.providedSign)
 	}
-	return VerifyRequestSign(path, body, timestamp, nonce, signKey, providedSign, encryptionMode, edPublicKey)
+	return VerifyRequestSign(input.path, input.body, input.timestamp, input.nonce, input.signKey, input.providedSign, input.encryptionMode, input.edPublicKey)
 }
 
 func LightweightEncryptV2(plaintext []byte, versionKey, appID, timestamp string) ([]byte, error) {
@@ -105,7 +123,7 @@ func LightweightEncryptV2(plaintext []byte, versionKey, appID, timestamp string)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return append(nonce, gcm.Seal(nil, nonce, plaintext, protocolV2AAD("lightweight", appID, timestamp, lwV2Context))...), nil
+	return append(nonce, gcm.Seal(nil, nonce, plaintext, protocolV2AAD(protocolV2LightMode, appID, timestamp, lwV2Context))...), nil
 }
 
 func LightweightDecryptV2(data []byte, versionKey, appID, timestamp string) ([]byte, error) {
@@ -124,7 +142,7 @@ func LightweightDecryptV2(data []byte, versionKey, appID, timestamp string) ([]b
 	if len(data) < gcm.NonceSize()+gcm.Overhead() {
 		return nil, ErrDataTooShort
 	}
-	return gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], protocolV2AAD("lightweight", appID, timestamp, lwV2Context))
+	return gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], protocolV2AAD(protocolV2LightMode, appID, timestamp, lwV2Context))
 }
 
 func decodeLightweightKey(versionKey string) ([]byte, error) {
@@ -169,7 +187,7 @@ func x25519EncryptV2(plaintext []byte, peerPublicKey, appID, timestamp, context 
 		return nil, err
 	}
 	result := append(ephemeralPub[:], nonce...)
-	return append(result, gcm.Seal(nil, nonce, plaintext, protocolV2AAD("x25519", appID, timestamp, context))...), nil
+	return append(result, gcm.Seal(nil, nonce, plaintext, protocolV2AAD(protocolV2X25519Mode, appID, timestamp, context))...), nil
 }
 
 func x25519DecryptV2(data []byte, privateKey, appID, timestamp, context string) ([]byte, []byte, []byte, error) {
@@ -197,7 +215,7 @@ func x25519DecryptV2(data []byte, privateKey, appID, timestamp, context string) 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	plain, err := gcm.Open(nil, nonce, data[32+AESNonceSize:], protocolV2AAD("x25519", appID, timestamp, context))
+	plain, err := gcm.Open(nil, nonce, data[32+AESNonceSize:], protocolV2AAD(protocolV2X25519Mode, appID, timestamp, context))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -205,20 +223,20 @@ func x25519DecryptV2(data []byte, privateKey, appID, timestamp, context string) 
 }
 
 func DynamicEncryptV2(plaintext []byte, clientEphemeralPubKey, appID, timestamp string) ([]byte, error) {
-	return x25519EncryptV2(plaintext, clientEphemeralPubKey, appID, timestamp, "HEXLM-DYNAMIC-AES-128-GCM")
+	return x25519EncryptV2(plaintext, clientEphemeralPubKey, appID, timestamp, dynamicV2Context)
 }
 
 func StaticEncryptV2(plaintext []byte, clientPublicKey, appID, timestamp string) ([]byte, error) {
-	return x25519EncryptV2(plaintext, clientPublicKey, appID, timestamp, "HEXLM-STATIC-AES-128-GCM")
+	return x25519EncryptV2(plaintext, clientPublicKey, appID, timestamp, staticV2Context)
 }
 
 func StaticDecryptV2(data []byte, serverPrivateKey, appID, timestamp string) ([]byte, error) {
-	plain, _, _, err := x25519DecryptV2(data, serverPrivateKey, appID, timestamp, "HEXLM-STATIC-AES-128-GCM")
+	plain, _, _, err := x25519DecryptV2(data, serverPrivateKey, appID, timestamp, staticV2Context)
 	return plain, err
 }
 
 func DynamicDecryptV2(data []byte, serverPrivateKey, appID, timestamp string) (*DynamicDecryptResult, error) {
-	plain, sharedSecret, clientPublicKey, err := x25519DecryptV2(data, serverPrivateKey, appID, timestamp, "HEXLM-DYNAMIC-AES-128-GCM")
+	plain, sharedSecret, clientPublicKey, err := x25519DecryptV2(data, serverPrivateKey, appID, timestamp, dynamicV2Context)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +244,7 @@ func DynamicDecryptV2(data []byte, serverPrivateKey, appID, timestamp string) (*
 }
 
 func DynamicEncryptReuseV2(plaintext, sharedSecret []byte, appID, timestamp string) ([]byte, error) {
-	block, err := aes.NewCipher(deriveKeyFromBytes(sharedSecret, "HEXLM-DYNAMIC-AES-128-GCM", AESKeySize))
+	block, err := aes.NewCipher(deriveKeyFromBytes(sharedSecret, dynamicV2Context, AESKeySize))
 	if err != nil {
 		return nil, err
 	}
@@ -238,5 +256,5 @@ func DynamicEncryptReuseV2(plaintext, sharedSecret []byte, appID, timestamp stri
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return append(nonce, gcm.Seal(nil, nonce, plaintext, protocolV2AAD("x25519", appID, timestamp, "HEXLM-DYNAMIC-AES-128-GCM"))...), nil
+	return append(nonce, gcm.Seal(nil, nonce, plaintext, protocolV2AAD(protocolV2X25519Mode, appID, timestamp, dynamicV2Context))...), nil
 }
