@@ -457,42 +457,17 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	rateLimitAudit.deviceInfo = ""
 	rateLimitAudit.clientVersion = ""
 
-	// 检查是否允许卡密登录
-	if !strings.Contains(app.LoginMode, "card") {
-		kit.LoginDisabled(c)
+	if !allowCardLogin(c, app) {
 		return
 	}
-
-	// IP 限流检查（每分钟 5 次，突发 10 次）
-	allowed, errMsg := checkRateLimit(c, 12*time.Second, 10)
-	if !allowed {
-		rateLimitAudit.recordWithSQLiteWriteAdmissionHeld("", "", "", "failed", errMsg)
-		kit.RateLimitedWithMessage(c, errMsg)
+	if !allowCardLoginRate(c, &rateLimitAudit) {
 		return
 	}
-
-	// 检查版本要求
-	if app.ForceUpdate && clientVersion != "" {
-		if err := ValidateClientVersion(app, clientVersion); err != nil {
-			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", err.Error())
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
+	if !allowCardLoginVersion(c, app, clientVersion, &loginAudit, deviceID) {
+		return
 	}
-
-	// 检查设备黑名单
-	if deviceID != "" {
-		isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
-		if err != nil {
-			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", clientLoginDeviceCheckFailed)
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		if isBanned {
-			loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", clientLoginDeviceBanned)
-			kit.DeviceBanned(c)
-			return
-		}
+	if !allowCardLoginDevice(c, authService, app, deviceID, &loginAudit) {
+		return
 	}
 
 	cardLoginResult, err := authService.PrepareCardLogin(services.PrepareCardLoginInput{
@@ -502,10 +477,7 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	})
 	if err != nil {
 		loginAudit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", "卡密验证失败")
-		kit.LogSecurityEvent(c, "card_validation_failed", "medium", map[string]interface{}{
-			"code":   cardCode,
-			"reason": err.Error(),
-		})
+		kit.LogSecurityEvent(c, "card_validation_failed", "medium", map[string]interface{}{"code": cardCode, "reason": err.Error()})
 		kit.BusinessError(c, kit.CodeParamError, err.Error())
 		return
 	}
@@ -513,39 +485,9 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	card := cardLoginResult.Card
 	user := cardLoginResult.User
 	isCardUsedLogin := cardLoginResult.IsCardUsedLogin
-
-	// 检查用户状态
-	if user.Status == models.UserStatusBanned {
-		loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", clientLoginAccountDisabled)
-		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning,
-			"card_login_disabled:"+user.UserID,
-			"停用账号尝试登录",
-			"客户端卡密登录被禁用的账号",
-			alert.Field{Key: "user_id", Value: user.UserID},
-			alert.Field{Key: "app_id", Value: app.AppID},
-			alert.Field{Key: "username", Value: user.Username},
-		)
-		kit.AccountDisabled(c)
+	if !allowCardLoginUser(c, app, user, deviceID, &loginAudit) {
 		return
 	}
-
-	// 设备绑定检查
-	if app.BindDevice && user.DeviceID != "" && deviceID != "" {
-		if user.DeviceID != deviceID {
-			allowed, checkErr := CheckDeviceUnbindLimit(app, user.UserID)
-			if checkErr != nil || !allowed {
-				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", clientLoginDeviceRebindFailed)
-				kit.DeviceMismatch(c)
-				return
-			}
-			if unbindErr := UnbindDeviceInternal(user, app, deviceID, "auto"); unbindErr != nil {
-				loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", unbindErr.Error())
-				kit.BusinessError(c, kit.CodeForbidden, unbindErr.Error())
-				return
-			}
-		}
-	}
-
 	if err := authService.CompleteCardLoginPreSession(services.CompleteCardLoginPreSessionInput{
 		App:             app,
 		Card:            card,
@@ -562,12 +504,8 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 	}
 
 	sessionResult, err := authService.CreateCardLoginSession(services.CreateCardLoginSessionInput{
-		App:        app,
-		User:       user,
-		DeviceID:   deviceID,
-		DeviceInfo: deviceInfo,
-		IP:         c.ClientIP(),
-		UserAgent:  c.Request.UserAgent(),
+		App: app, User: user, DeviceID: deviceID, DeviceInfo: deviceInfo,
+		IP: c.ClientIP(), UserAgent: c.Request.UserAgent(),
 	})
 	if err != nil {
 		loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", "创建会话失败")
@@ -575,40 +513,89 @@ func clientCardLogin(c *gin.Context, app *models.App, cardCode, deviceID, device
 		kit.SystemError(c)
 		return
 	}
-	session := sessionResult.Session
+	writeCardLoginSuccess(c, app, user, card, sessionResult.Session, deviceID, isCardUsedLogin, &loginAudit)
+}
 
-	// 记录日志
-	if isCardUsedLogin {
-		kit.LogBusinessEvent(c, "card_relogin", map[string]interface{}{
-			"card_id": card.CardID,
-			"user_id": user.UserID,
-		})
+func allowCardLogin(c *gin.Context, app *models.App) bool {
+	if strings.Contains(app.LoginMode, "card") {
+		return true
+	}
+	kit.LoginDisabled(c)
+	return false
+}
+
+func allowCardLoginRate(c *gin.Context, audit *clientLoginAuditRecorder) bool {
+	allowed, errMsg := checkRateLimit(c, 12*time.Second, 10)
+	if allowed {
+		return true
+	}
+	audit.recordWithSQLiteWriteAdmissionHeld("", "", "", "failed", errMsg)
+	kit.RateLimitedWithMessage(c, errMsg)
+	return false
+}
+
+func allowCardLoginVersion(c *gin.Context, app *models.App, clientVersion string, audit *clientLoginAuditRecorder, deviceID string) bool {
+	if !app.ForceUpdate || clientVersion == "" {
+		return true
+	}
+	if err := ValidateClientVersion(app, clientVersion); err == nil {
+		return true
 	} else {
-		kit.LogBusinessEvent(c, "card_activated", map[string]interface{}{
-			"card_id": card.CardID,
-			"user_id": user.UserID,
-		})
+		audit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", err.Error())
+		kit.BusinessError(c, kit.CodeParamError, err.Error())
+		return false
 	}
+}
 
-	loginMsg := ""
-	if isCardUsedLogin {
-		loginMsg = "卡密二次登录"
+func allowCardLoginDevice(c *gin.Context, authService *services.ClientAuthService, app *models.App, deviceID string, audit *clientLoginAuditRecorder) bool {
+	if deviceID == "" {
+		return true
 	}
-	loginAudit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "success", loginMsg)
+	isBanned, err := authService.CheckDeviceBlacklist(app.AppID, deviceID)
+	if err != nil {
+		audit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", clientLoginDeviceCheckFailed)
+		kit.DeviceCheckFailed(c)
+		return false
+	}
+	if isBanned {
+		audit.recordWithSQLiteWriteAdmissionHeld("", "", deviceID, "failed", clientLoginDeviceBanned)
+		kit.DeviceBanned(c)
+		return false
+	}
+	return true
+}
 
-	c.JSON(http.StatusOK, gin.H{
-		"code":    100,
-		"message": "登录成功",
-		"data": gin.H{
-			"token":               session.SessionToken,
-			"user_id":             user.UserID,
-			"username":            user.Username,
-			"balance_time":        user.BalanceTime,
-			"balance_points":      user.BalancePoints,
-			"is_permanent":        user.IsPermanent,
-			"is_unlimited_points": user.IsUnlimitedPoints,
-			"heartbeat_interval":  app.HeartbeatInterval,
-			"announcements":       getLoginAnnouncements(c.Request.Context(), app.AppID),
-		},
-	})
+func allowCardLoginUser(c *gin.Context, app *models.App, user *models.LicenseUser, deviceID string, audit *clientLoginAuditRecorder) bool {
+	if user.Status == models.UserStatusBanned {
+		audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", clientLoginAccountDisabled)
+		alert.SendEvent("auth.disabled_account_login", alert.LevelWarning, "card_login_disabled:"+user.UserID, "停用账号尝试登录", "客户端卡密登录被禁用的账号", alert.Field{Key: "user_id", Value: user.UserID}, alert.Field{Key: "app_id", Value: app.AppID}, alert.Field{Key: "username", Value: user.Username})
+		kit.AccountDisabled(c)
+		return false
+	}
+	if app.BindDevice && user.DeviceID != "" && deviceID != "" && user.DeviceID != deviceID {
+		allowed, checkErr := CheckDeviceUnbindLimit(app, user.UserID)
+		if checkErr != nil || !allowed {
+			audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", clientLoginDeviceRebindFailed)
+			kit.DeviceMismatch(c)
+			return false
+		}
+		if unbindErr := UnbindDeviceInternal(user, app, deviceID, "auto"); unbindErr != nil {
+			audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "failed", unbindErr.Error())
+			kit.BusinessError(c, kit.CodeForbidden, unbindErr.Error())
+			return false
+		}
+	}
+	return true
+}
+
+func writeCardLoginSuccess(c *gin.Context, app *models.App, user *models.LicenseUser, card *models.Card, session *models.Session, deviceID string, reused bool, audit *clientLoginAuditRecorder) {
+	event := "card_activated"
+	message := ""
+	if reused {
+		event = "card_relogin"
+		message = "卡密二次登录"
+	}
+	kit.LogBusinessEvent(c, event, map[string]interface{}{"card_id": card.CardID, "user_id": user.UserID})
+	audit.recordWithSQLiteWriteAdmissionHeld(user.UserID, user.Username, deviceID, "success", message)
+	c.JSON(http.StatusOK, gin.H{"code": 100, "message": "登录成功", "data": gin.H{"token": session.SessionToken, "user_id": user.UserID, "username": user.Username, "balance_time": user.BalanceTime, "balance_points": user.BalancePoints, "is_permanent": user.IsPermanent, "is_unlimited_points": user.IsUnlimitedPoints, "heartbeat_interval": app.HeartbeatInterval, "announcements": getLoginAnnouncements(c.Request.Context(), app.AppID)}})
 }

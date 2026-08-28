@@ -22,6 +22,7 @@ import (
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/middleware"
+	"hexlm/internal/services"
 	"io"
 	"net/http"
 	"net/mail"
@@ -127,45 +128,83 @@ func ensureActiveAgentClaims(claims *kit.Claims) (bool, int, string) {
 	return true, http.StatusOK, ""
 }
 
+const (
+	loginParamErrorMessage  = "请检查输入的参数是否正确"
+	loginBusyErrorMessage   = "系统繁忙，请稍后再试"
+	loginCaptchaExpiredText = "图形验证码错误或已过期"
+)
+
+func rejectLoginCaptcha(c *gin.Context, status int, retryAfter int) {
+	data := gin.H{"error": fmt.Sprintf("图形验证码错误次数过多，请%d秒后再试", retryAfter), "retry_after": retryAfter}
+	if status == http.StatusBadRequest {
+		data = gin.H{"error": loginCaptchaExpiredText}
+	}
+	c.JSON(status, data)
+}
+
+func checkAdminLoginCaptcha(c *gin.Context, username, ip, captcha string) bool {
+	if !isLoginCaptchaEnabled() {
+		return true
+	}
+	lockResult := checkLoginCaptchaLock(username, ip)
+	if lockResult.Locked {
+		kit.Logger.Warn("登录失败：图形验证码已锁定", zap.String("username", username), zap.String("ip", ip), zap.Int("retry_after", lockResult.RetryAfter))
+		rejectLoginCaptcha(c, http.StatusTooManyRequests, lockResult.RetryAfter)
+		return false
+	}
+	if VerifyLoginCaptcha(c, captcha) {
+		return true
+	}
+	lockResult = recordLoginCaptchaFailure(username, ip)
+	kit.Logger.Warn("登录失败：图形验证码错误", zap.String("username", username), zap.String("ip", ip), zap.Bool("locked", lockResult.Locked), zap.Int("retry_after", lockResult.RetryAfter))
+	if lockResult.Locked {
+		rejectLoginCaptcha(c, http.StatusTooManyRequests, lockResult.RetryAfter)
+	} else {
+		rejectLoginCaptcha(c, http.StatusBadRequest, 0)
+	}
+	return false
+}
+
+func createAdminLoginTokens(c *gin.Context, authService *services.AuthService, loginResult *services.LoginResult, loginIP string) (string, string, bool) {
+	accessToken, refreshToken, err := kit.GenerateTokenPair(loginResult.UserID, loginResult.Username, loginResult.Role)
+	if err != nil {
+		kit.Logger.Error("登录失败：Token生成失败", zap.String("username", loginResult.Username), zap.String("user_id", loginResult.UserID), zap.String("role", loginResult.Role), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
+		return "", "", false
+	}
+	if loginResult.IsAgent {
+		return accessToken, refreshToken, true
+	}
+	refreshClaims, parseErr := kit.ParseRefreshToken(refreshToken)
+	if parseErr != nil || refreshClaims.ID == "" {
+		kit.Logger.Error("登录失败：后台会话标识生成失败", zap.String("username", loginResult.Username), zap.String("user_id", loginResult.UserID), zap.Error(parseErr))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
+		return "", "", false
+	}
+	if err := authService.CreateAdminSession(loginResult.UserID, refreshClaims.ID, loginIP, c.Request.UserAgent()); err != nil {
+		kit.Logger.Error("登录失败：创建后台会话失败", zap.String("username", loginResult.Username), zap.String("user_id", loginResult.UserID), zap.Error(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": loginBusyErrorMessage})
+		return "", "", false
+	}
+	return accessToken, refreshToken, true
+}
+
 func Login(c *gin.Context) {
 	var req LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		kit.Logger.Warn("登录失败：参数错误",
 			zap.String("ip", c.ClientIP()),
 			zap.Error(err))
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请检查输入的参数是否正确"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": loginParamErrorMessage})
 		return
 	}
 
 	loginIP := c.ClientIP()
 	loginUsername := strings.TrimSpace(req.Username)
 
-	// 验证码检查（保留在 API 层，因为涉及 HTTP 上下文）
-	if isLoginCaptchaEnabled() {
-		lockResult := checkLoginCaptchaLock(loginUsername, loginIP)
-		if lockResult.Locked {
-			kit.Logger.Warn("登录失败：图形验证码已锁定",
-				zap.String("username", loginUsername),
-				zap.String("ip", loginIP),
-				zap.Int("retry_after", lockResult.RetryAfter))
-			c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("图形验证码错误次数过多，请%d秒后再试", lockResult.RetryAfter), "retry_after": lockResult.RetryAfter})
-			return
-		}
-
-		if !VerifyLoginCaptcha(c, req.Captcha) {
-			lockResult = recordLoginCaptchaFailure(loginUsername, loginIP)
-			kit.Logger.Warn("登录失败：图形验证码错误",
-				zap.String("username", loginUsername),
-				zap.String("ip", loginIP),
-				zap.Bool("locked", lockResult.Locked),
-				zap.Int("retry_after", lockResult.RetryAfter))
-			if lockResult.Locked {
-				c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("图形验证码错误次数过多，请%d秒后再试", lockResult.RetryAfter), "retry_after": lockResult.RetryAfter})
-				return
-			}
-			c.JSON(http.StatusBadRequest, gin.H{"error": "图形验证码错误或已过期"})
-			return
-		}
+	// 验证码检查保留在 API 层，因为它依赖 HTTP 上下文。
+	if !checkAdminLoginCaptcha(c, loginUsername, loginIP, req.Captcha) {
+		return
 	}
 
 	// 使用 AuthService 进行登录验证
@@ -177,35 +216,9 @@ func Login(c *gin.Context) {
 	}
 
 	// 生成 Token
-	accessToken, refreshToken, err := kit.GenerateTokenPair(loginResult.UserID, loginResult.Username, loginResult.Role)
-	if err != nil {
-		kit.Logger.Error("登录失败：Token生成失败",
-			zap.String("username", req.Username),
-			zap.String("user_id", loginResult.UserID),
-			zap.String("role", loginResult.Role),
-			zap.Error(err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
+	accessToken, refreshToken, ok := createAdminLoginTokens(c, authService, loginResult, loginIP)
+	if !ok {
 		return
-	}
-
-	if !loginResult.IsAgent {
-		refreshClaims, parseErr := kit.ParseRefreshToken(refreshToken)
-		if parseErr != nil || refreshClaims.ID == "" {
-			kit.Logger.Error("登录失败：后台会话标识生成失败",
-				zap.String("username", req.Username),
-				zap.String("user_id", loginResult.UserID),
-				zap.Error(parseErr))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
-			return
-		}
-		if err := authService.CreateAdminSession(loginResult.UserID, refreshClaims.ID, loginIP, c.Request.UserAgent()); err != nil {
-			kit.Logger.Error("登录失败：创建后台会话失败",
-				zap.String("username", req.Username),
-				zap.String("user_id", loginResult.UserID),
-				zap.Error(err))
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "系统繁忙，请稍后再试"})
-			return
-		}
 	}
 
 	// 更新最后登录时间
