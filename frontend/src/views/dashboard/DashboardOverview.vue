@@ -811,13 +811,28 @@ const currentMapName = computed(() => {
     return selectedProvince.value || 'china';
 });
 
+const mapDisplayData = computed(() => displayRegions.value.map(region => ({
+    name: regionScope.value === 'international'
+        ? (cnToEnCountry[region.name] || region.name)
+        : region.name,
+    value: region.count,
+})));
+
+const mapSeriesView = () => {
+    const view: Record<string, unknown> = {};
+    if (regionScope.value === 'domestic' && !selectedProvince.value) {
+        view.zoom = isNarrowViewport.value ? 1.2 : 1.6;
+        view.center = [105, 36];
+    }
+    if (regionScope.value === 'international') {
+        view.nameMap = enToCnCountry;
+    }
+    return view;
+};
+
 const mapChartOption = computed(() => {
     const themeColors = mapThemeColors.value;
     const regions = displayRegions.value;
-    const regionMap = new Map<string, number>();
-    for (const r of regions) {
-        regionMap.set(r.name, r.count);
-    }
     const maxVal = Math.max(...regions.map(r => r.count), 1);
 
     return {
@@ -844,8 +859,7 @@ const mapChartOption = computed(() => {
             type: 'map',
             map: currentMapName.value,
             roam: false,
-            ...(regionScope.value === 'domestic' && !selectedProvince.value ? { zoom: isNarrowViewport.value ? 1.2 : 1.6, center: [105, 36] } : {}),
-            ...(regionScope.value === 'international' ? { nameMap: enToCnCountry } : {}),
+            ...mapSeriesView(),
             label: { show: false },
             emphasis: {
                 label: { show: true, fontSize: 10, color: '#fff' },
@@ -857,10 +871,7 @@ const mapChartOption = computed(() => {
                 areaColor: themeColors.muted
             },
             select: { disabled: true },
-            data: displayRegions.value.map(r => ({
-                name: regionScope.value === 'international' ? (cnToEnCountry[r.name] || r.name) : r.name,
-                value: r.count
-            }))
+            data: mapDisplayData.value,
         }]
     };
 });
@@ -877,28 +888,15 @@ const displayRegions = computed(() => {
     return regionData.value.regions || [];
 });
 
-const handleRegionClick = async (name: string) => {
-    if (!componentActive || regionScope.value === 'international') return;
-    if (selectedProvince.value) return;
-    const adcode = provinceAdcodes[name];
-    if (!adcode) return;
-    const mapName = `province_${adcode}`;
-    mapLoading.value = true;
-    try {
-        const loaded = await loadMap(mapName, adcode, true) || await loadMap(mapName, adcode, false);
-        if (loaded) selectedProvince.value = mapName;
-    } finally {
-        if (componentActive) mapLoading.value = false;
+const loadProvinceMap = async (name: string) => {
+    if (!componentActive || regionScope.value === 'international' || selectedProvince.value) {
+        return;
     }
-};
 
-const handleMapClick = async (params: { seriesType?: string; name?: string }) => {
-    if (!componentActive || params.seriesType !== 'map' || !params.name) return;
-    if (regionScope.value === 'international') return;
-    if (selectedProvince.value) return;
-
-    const adcode = provinceAdcodes[params.name];
-    if (!adcode) return;
+    const adcode = provinceAdcodes[name];
+    if (!adcode) {
+        return;
+    }
 
     const mapName = `province_${adcode}`;
     mapLoading.value = true;
@@ -908,7 +906,19 @@ const handleMapClick = async (params: { seriesType?: string; name?: string }) =>
             selectedProvince.value = mapName;
         }
     } finally {
-        if (componentActive) mapLoading.value = false;
+        if (componentActive) {
+            mapLoading.value = false;
+        }
+    }
+};
+
+const handleRegionClick = async (name: string) => {
+    await loadProvinceMap(name);
+};
+
+const handleMapClick = async (params: { seriesType?: string; name?: string }) => {
+    if (params.seriesType === 'map' && params.name) {
+        await loadProvinceMap(params.name);
     }
 };
 
