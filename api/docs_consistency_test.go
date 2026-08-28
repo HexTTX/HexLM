@@ -2547,6 +2547,17 @@ func routeRegistrationFiles(t *testing.T) []string {
 
 	files := append([]string{}, bootstrapRouteFiles(t)...)
 	files = append(files, apiGoFiles(t)...)
+
+	// Domain route registration moved into nested packages; include those
+	// files explicitly while keeping undocumented agent routes out of scope.
+	_, currentFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	apiDir := filepath.Dir(currentFile)
+	files = append(files,
+		filepath.Join(apiDir, "client", "routes.go"),
+		filepath.Join(apiDir, "cloud", "routes.go"),
+		filepath.Join(apiDir, "system", "routes.go"),
+	)
 	return files
 }
 
