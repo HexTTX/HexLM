@@ -10,6 +10,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	systemAccountIDPath         = "/accounts/:id"
+	systemWebhookIDPath         = "/webhooks/:id"
+	systemErrorCodeMappingsPath = "/error-code-mappings"
+)
+
 // RegisterAdminRoutes registers system status, security, account, config,
 // webhook, and error-code endpoints under an authenticated admin group.
 func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
@@ -34,9 +40,9 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.GET("/accounts/:id/mcp-tokens", api.GetSystemAccountMCPTokens)
 		system.POST("/accounts/:id/mcp-tokens", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.CreateSystemAccountMCPToken)
 		system.DELETE("/accounts/:id/mcp-tokens/:token_id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.RevokeSystemAccountMCPToken)
-		system.GET("/accounts/:id", api.GetSystemAccount)
-		system.PUT("/accounts/:id", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSystemAccount)
-		system.DELETE("/accounts/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemAccount)
+		system.GET(systemAccountIDPath, api.GetSystemAccount)
+		system.PUT(systemAccountIDPath, middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.UpdateSystemAccount)
+		system.DELETE(systemAccountIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemAccount)
 		system.POST("/accounts/:id/reset-password", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.ResetSystemAccountPassword)
 		system.POST("/accounts/:id/force-password-change", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SetSystemAccountForcePasswordChange)
 		system.POST("/accounts/:id/unlock", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UnlockSystemAccount)
@@ -51,17 +57,17 @@ func RegisterAdminRoutes(adminAPI *gin.RouterGroup) {
 		system.GET("/webhooks", api.GetSystemWebhookChannels)
 		system.POST("/webhooks", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.CreateSystemWebhookChannel)
 		system.POST("/webhooks/sort", middleware.GlobalRateLimitMiddleware(2*time.Second, 10), api.SortSystemWebhookChannels)
-		system.GET("/webhooks/:id", api.GetSystemWebhookChannel)
-		system.PUT("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
+		system.GET(systemWebhookIDPath, api.GetSystemWebhookChannel)
+		system.PUT(systemWebhookIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.UpdateSystemWebhookChannel)
 		system.POST("/webhooks/:id/test", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.TestSystemWebhookChannel)
-		system.DELETE("/webhooks/:id", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
+		system.DELETE(systemWebhookIDPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookChannel)
 		system.GET("/webhook-deliveries", api.GetSystemWebhookDeliveries)
 		system.POST("/webhook-deliveries/:id/replay", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.ReplaySystemWebhookDelivery)
 		system.DELETE("/webhook-deliveries", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteSystemWebhookDeliveries)
-		system.GET("/error-code-mappings", api.GetErrorCodeMappings)
-		system.POST("/error-code-mappings", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveErrorCodeMapping)
+		system.GET(systemErrorCodeMappingsPath, api.GetErrorCodeMappings)
+		system.POST(systemErrorCodeMappingsPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SaveErrorCodeMapping)
 		system.POST("/error-code-mappings/batch", middleware.GlobalRateLimitMiddleware(5*time.Second, 5), api.BatchSaveErrorCodeMappings)
 		system.POST("/error-code-mappings/generate", middleware.GlobalRateLimitMiddleware(10*time.Second, 3), api.GenerateRandomMappings)
-		system.DELETE("/error-code-mappings", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteErrorCodeMapping)
+		system.DELETE(systemErrorCodeMappingsPath, middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.DeleteErrorCodeMapping)
 	}
 }

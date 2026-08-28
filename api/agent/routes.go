@@ -13,6 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const agentLicenseUserIDPath = "/license/users/:id"
+
 // RegisterRoutes registers the agent portal routes and their authentication,
 // read, write, and diagnostics rate-limit boundaries.
 func RegisterRoutes(r *gin.Engine) {
@@ -29,9 +31,9 @@ func RegisterRoutes(r *gin.Engine) {
 	agentAPI.GET("/license/users", api.GetAgentLicenseUsers)
 	agentAPI.POST("/license/users", AgentWriteRateLimit("agent.user.create"), api.CreateAgentLicenseUser)
 	agentAPI.POST("/license/users/batch", AgentWriteRateLimit("agent.user.batch_update"), api.BatchUpdateAgentLicenseUsers)
-	agentAPI.GET("/license/users/:id", api.GetAgentLicenseUser)
-	agentAPI.PUT("/license/users/:id", AgentWriteRateLimit("agent.user.update"), api.UpdateAgentLicenseUser)
-	agentAPI.DELETE("/license/users/:id", AgentWriteRateLimit("agent.user.delete"), api.DeleteAgentLicenseUser)
+	agentAPI.GET(agentLicenseUserIDPath, api.GetAgentLicenseUser)
+	agentAPI.PUT(agentLicenseUserIDPath, AgentWriteRateLimit("agent.user.update"), api.UpdateAgentLicenseUser)
+	agentAPI.DELETE(agentLicenseUserIDPath, AgentWriteRateLimit("agent.user.delete"), api.DeleteAgentLicenseUser)
 	agentAPI.POST("/license/users/:id/unbind", AgentWriteRateLimit("agent.user.unbind"), api.UnbindAgentLicenseUser)
 	agentAPI.POST("/license/users/:id/reset-password", AgentWriteRateLimit("agent.user.reset_password"), api.ResetAgentLicenseUserPassword)
 	agentAPI.POST("/license/users/:id/generate-reset-code", AgentWriteRateLimit("agent.user.generate_reset_code"), api.GenerateAgentLicenseUserResetCode)
