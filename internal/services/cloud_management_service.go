@@ -199,21 +199,11 @@ func (s *CloudManagementService) WithContext(ctx context.Context) *CloudManageme
 // ListCloudConfigs 查询云配置列表。
 func (s *CloudManagementService) ListCloudConfigs(userID string, filters CloudConfigFilters, page, pageSize int) (*CloudConfigListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudConfigFilters(s.db.Model(&models.CloudConfig{}).Where("user_id = ?", userID), filters)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	query := s.applyCloudConfigFilters(newCloudUserQuery(s.db, &models.CloudConfig{}, userID), filters)
+	total, items, err := listCloudRecords[models.CloudConfig](query, page, pageSize, "key ASC")
+	if err != nil {
 		return nil, err
 	}
-
-	var items []models.CloudConfig
-	if err := query.Order("key ASC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&items).Error; err != nil {
-		return nil, err
-	}
-
 	return &CloudConfigListResult{Total: total, Items: items}, nil
 }
 
@@ -636,21 +626,11 @@ func normalizeCloudConfigKeyConflict(err error) error {
 // ListCloudFunctions 查询云函数列表。
 func (s *CloudManagementService) ListCloudFunctions(userID string, filters CloudFunctionFilters, page, pageSize int) (*CloudFunctionListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudFunctionFilters(s.db.Model(&models.CloudFunction{}).Where("user_id = ?", userID), filters)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	query := s.applyCloudFunctionFilters(newCloudUserQuery(s.db, &models.CloudFunction{}, userID), filters)
+	total, items, err := listCloudRecords[models.CloudFunction](query, page, pageSize, "name ASC")
+	if err != nil {
 		return nil, err
 	}
-
-	var items []models.CloudFunction
-	if err := query.Order("name ASC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&items).Error; err != nil {
-		return nil, err
-	}
-
 	return &CloudFunctionListResult{Total: total, Items: items}, nil
 }
 
@@ -805,42 +785,28 @@ func (s *CloudManagementService) UpdateCloudFunctionStatus(item *models.CloudFun
 // ListCloudPushes 查询云推送列表。
 func (s *CloudManagementService) ListCloudPushes(userID string, filters CloudPushFilters, page, pageSize int) (*CloudPushListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudPushFilters(s.db.Model(&models.CloudPush{}).Where("user_id = ?", userID), filters)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	query := s.applyCloudPushFilters(newCloudUserQuery(s.db, &models.CloudPush{}, userID), filters)
+	total, items, err := listCloudRecords[models.CloudPush](query, page, pageSize, "created_at DESC")
+	if err != nil {
 		return nil, err
 	}
-
-	var items []models.CloudPush
-	if err := query.Order("created_at DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&items).Error; err != nil {
-		return nil, err
-	}
-
 	return &CloudPushListResult{Total: total, Items: items}, nil
 }
 
 // GetCloudPushStats 获取云推送统计。
 func (s *CloudManagementService) GetCloudPushStats(userID, appID string) (*CloudPushStats, error) {
-	query := s.db.Model(&models.CloudPush{}).Where("user_id = ?", userID)
+	query := newCloudUserQuery(s.db, &models.CloudPush{}, userID)
 	if appID != "" {
 		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	stats := &CloudPushStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusPending).Count(&stats.Pending).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusSent).Count(&stats.Sent).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", models.CloudPushStatusCancelled).Count(&stats.Cancelled).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS pending,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS sent,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS cancelled`,
+		models.CloudPushStatusPending, models.CloudPushStatusSent, models.CloudPushStatusCancelled).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -918,36 +884,23 @@ func (s *CloudManagementService) RetryCloudPush(item *models.CloudPush) error {
 // ListCloudStorageFiles 查询云存储文件列表。
 func (s *CloudManagementService) ListCloudStorageFiles(userID string, filters CloudStorageFilters, page, pageSize int) (*CloudStorageListResult, error) {
 	page, pageSize = normalizeCloudPage(page, pageSize)
-	query := s.applyCloudStorageFilters(s.db.Model(&models.CloudStorage{}).Where("user_id = ?", userID), filters)
-
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	query := s.applyCloudStorageFilters(newCloudUserQuery(s.db, &models.CloudStorage{}, userID), filters)
+	total, items, err := listCloudRecords[models.CloudStorage](query, page, pageSize, "created_at DESC")
+	if err != nil {
 		return nil, err
 	}
-
-	var items []models.CloudStorage
-	if err := query.Order("created_at DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&items).Error; err != nil {
-		return nil, err
-	}
-
 	return &CloudStorageListResult{Total: total, Items: items}, nil
 }
 
 // GetCloudStorageStats 获取云存储统计。
 func (s *CloudManagementService) GetCloudStorageStats(userID, appID string) (*CloudStorageStats, error) {
-	query := s.db.Model(&models.CloudStorage{}).Where("user_id = ?", userID)
+	query := newCloudUserQuery(s.db, &models.CloudStorage{}, userID)
 	if appID != "" {
 		query = query.Where(cloudAppIDPredicate, appID)
 	}
 
 	stats := &CloudStorageStats{}
-	if err := query.Count(&stats.TotalCount).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Select("COALESCE(SUM(size), 0)").Scan(&stats.TotalSize).Error; err != nil {
+	if err := query.Select(`COUNT(*) AS total_count, COALESCE(SUM(size), 0) AS total_size`).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil
@@ -1198,6 +1151,25 @@ func normalizeCloudPage(page, pageSize int) (int, int) {
 	return page, pageSize
 }
 
+func newCloudUserQuery(db *gorm.DB, model interface{}, userID string) *gorm.DB {
+	return db.Model(model).Where("user_id = ?", userID)
+}
+
+func listCloudRecords[T any](query *gorm.DB, page, pageSize int, order string) (int64, []T, error) {
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return 0, nil, err
+	}
+	var items []T
+	if err := query.Order(order).
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return 0, nil, err
+	}
+	return total, items, nil
+}
+
 func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, appID string) (*CloudStatusStats, error) {
 	query = query.Where("user_id = ?", userID)
 	if appID != "" {
@@ -1205,13 +1177,11 @@ func (s *CloudManagementService) countCloudStatusStats(query *gorm.DB, userID, a
 	}
 
 	stats := &CloudStatusStats{}
-	if err := query.Count(&stats.Total).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", "active").Count(&stats.Active).Error; err != nil {
-		return nil, err
-	}
-	if err := query.Session(&gorm.Session{}).Where("status = ?", "inactive").Count(&stats.Inactive).Error; err != nil {
+	if err := query.Select(`
+		COUNT(*) AS total,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS active,
+		COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS inactive`,
+		models.CloudConfigStatusActive, models.CloudConfigStatusInactive).Scan(stats).Error; err != nil {
 		return nil, err
 	}
 	return stats, nil

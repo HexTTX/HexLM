@@ -133,27 +133,22 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 	for _, key := range allowed {
 		allowedSet[key] = true
 	}
+	acceptedValues := filterSystemConfigValues(values, allowedSet)
 
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		mergedValues, err := loadCategoryValuesWithDB(tx, category)
 		if err != nil {
 			return err
 		}
-		for key, value := range values {
-			if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
-				continue
-			}
+		for key, value := range acceptedValues {
 			mergedValues[key] = value
 		}
 		if err := ValidateSystemDeliveryConfig(category, mergedValues); err != nil {
 			return err
 		}
 
-		configs := make([]models.SystemConfig, 0, len(values))
-		for key, value := range values {
-			if !allowedSet[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
-				continue
-			}
+		configs := make([]models.SystemConfig, 0, len(acceptedValues))
+		for key, value := range acceptedValues {
 			storedValue, err := storageSystemConfigValue(key, value)
 			if err != nil {
 				return fmt.Errorf("encrypt system config %q: %w", key, err)
@@ -177,6 +172,17 @@ func (s *SystemConfigService) SaveCategoryConfigs(category string, values map[st
 		}
 		return nil
 	})
+}
+
+func filterSystemConfigValues(values map[string]string, allowed map[string]bool) map[string]string {
+	accepted := make(map[string]string, len(values))
+	for key, value := range values {
+		if !allowed[key] || (models.IsSensitiveSystemConfigKey(key) && isMaskedConfigValue(value)) {
+			continue
+		}
+		accepted[key] = value
+	}
+	return accepted
 }
 
 func loadCategoryValuesWithDB(db *gorm.DB, category string) (map[string]string, error) {

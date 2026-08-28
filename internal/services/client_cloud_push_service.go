@@ -207,61 +207,7 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 	}
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var receipt models.CloudPushReceipt
-		err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, push.ID, input.UserID).First(&receipt).Error
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			receipt = models.CloudPushReceipt{
-				AppID:         input.AppID,
-				PushID:        push.ID,
-				LicenseUserID: input.UserID,
-				SessionID:     input.SessionID,
-				ReadAt:        &now,
-			}
-			if err := tx.Create(&receipt).Error; err != nil {
-				if !isCloudPushReceiptConflict(err) {
-					return err
-				}
-				return markExistingCloudPushReceiptRead(tx, input, push.ID, now)
-			}
-			return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
-		case err != nil:
-			return err
-		default:
-			if receipt.DeletedAt.Valid {
-				updates := map[string]interface{}{"deleted_at": nil, "read_at": now}
-				if input.SessionID != "" {
-					updates["session_id"] = input.SessionID
-				}
-				if err := tx.Unscoped().Model(&models.CloudPushReceipt{}).
-					Where("id = ? AND deleted_at IS NOT NULL", receipt.ID).Updates(updates).Error; err != nil {
-					return err
-				}
-				return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
-			}
-			if receipt.ReadAt != nil {
-				return nil
-			}
-			updates := map[string]interface{}{
-				"read_at": now,
-			}
-			if input.SessionID != "" {
-				updates["session_id"] = input.SessionID
-			}
-			result := tx.Model(&models.CloudPushReceipt{}).
-				Where("id = ? AND deleted_at IS NULL AND read_at IS NULL", receipt.ID).
-				Updates(updates)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected == 0 {
-				return nil
-			}
-			if result.RowsAffected != 1 {
-				return err
-			}
-			return tx.Model(&push).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
-		}
+		return s.markCloudPushReadInTransaction(tx, input, &push, now)
 	})
 	if err != nil {
 		return nil, err
@@ -280,20 +226,46 @@ func (s *ClientCloudPushService) MarkRead(input ClientCloudPushReadInput) (*Clie
 	}, nil
 }
 
-func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInput, pushID string, now time.Time) error {
+func (s *ClientCloudPushService) markCloudPushReadInTransaction(tx *gorm.DB, input ClientCloudPushReadInput, push *models.CloudPush, now time.Time) error {
 	var receipt models.CloudPushReceipt
-	if err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, pushID, input.UserID).First(&receipt).Error; err != nil {
+	err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, push.ID, input.UserID).First(&receipt).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return createCloudPushReceipt(tx, input, push.ID, now)
+	}
+	if err != nil {
 		return err
 	}
+	return updateCloudPushReceipt(tx, input, push.ID, now, receipt)
+}
+
+func createCloudPushReceipt(tx *gorm.DB, input ClientCloudPushReadInput, pushID string, now time.Time) error {
+	receipt := models.CloudPushReceipt{
+		AppID:         input.AppID,
+		PushID:        pushID,
+		LicenseUserID: input.UserID,
+		SessionID:     input.SessionID,
+		ReadAt:        &now,
+	}
+	if err := tx.Create(&receipt).Error; err != nil {
+		if !isCloudPushReceiptConflict(err) {
+			return err
+		}
+		return markExistingCloudPushReceiptRead(tx, input, pushID, now)
+	}
+	return incrementCloudPushReadCount(tx, pushID)
+}
+
+func updateCloudPushReceipt(tx *gorm.DB, input ClientCloudPushReadInput, pushID string, now time.Time, receipt models.CloudPushReceipt) error {
 	if receipt.DeletedAt.Valid {
 		updates := map[string]interface{}{"deleted_at": nil, "read_at": now}
 		if input.SessionID != "" {
 			updates["session_id"] = input.SessionID
 		}
-		if err := tx.Unscoped().Model(&models.CloudPushReceipt{}).Where("id = ? AND deleted_at IS NOT NULL", receipt.ID).Updates(updates).Error; err != nil {
+		if err := tx.Unscoped().Model(&models.CloudPushReceipt{}).
+			Where("id = ? AND deleted_at IS NOT NULL", receipt.ID).Updates(updates).Error; err != nil {
 			return err
 		}
-		return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
+		return incrementCloudPushReadCount(tx, pushID)
 	}
 	if receipt.ReadAt != nil {
 		return nil
@@ -302,11 +274,26 @@ func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInpu
 	if input.SessionID != "" {
 		updates["session_id"] = input.SessionID
 	}
-	result := tx.Model(&models.CloudPushReceipt{}).Where("id = ? AND deleted_at IS NULL AND read_at IS NULL", receipt.ID).Updates(updates)
+	result := tx.Model(&models.CloudPushReceipt{}).
+		Where("id = ? AND deleted_at IS NULL AND read_at IS NULL", receipt.ID).
+		Updates(updates)
 	if result.Error != nil || result.RowsAffected == 0 {
 		return result.Error
 	}
-	return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
+	return incrementCloudPushReadCount(tx, pushID)
+}
+
+func incrementCloudPushReadCount(tx *gorm.DB, pushID string) error {
+	return tx.Model(&models.CloudPush{}).Where("id = ?", pushID).
+		Update("read_count", gorm.Expr(readCountIncrementSQL, 1)).Error
+}
+
+func markExistingCloudPushReceiptRead(tx *gorm.DB, input ClientCloudPushReadInput, pushID string, now time.Time) error {
+	var receipt models.CloudPushReceipt
+	if err := tx.Unscoped().Where(cloudPushReceiptIdentityPredicate, input.AppID, pushID, input.UserID).First(&receipt).Error; err != nil {
+		return err
+	}
+	return updateCloudPushReceipt(tx, input, pushID, now, receipt)
 }
 
 func isCloudPushReceiptConflict(err error) bool {

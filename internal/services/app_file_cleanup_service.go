@@ -183,7 +183,7 @@ func (s *AppFileCleanupService) ProcessDueTasks(limit int) (AppFileCleanupProces
 	}
 	result := AppFileCleanupProcessResult{}
 	for result.Claimed < limit {
-		task, claimed, err := s.claimNextTask(s.now().UTC())
+		claimed, completed, err := s.processNextDueTask(s.now().UTC())
 		if err != nil {
 			return result, err
 		}
@@ -191,10 +191,6 @@ func (s *AppFileCleanupService) ProcessDueTasks(limit int) (AppFileCleanupProces
 			return result, nil
 		}
 		result.Claimed++
-		completed, err := s.processClaimedTask(task)
-		if err != nil {
-			return result, err
-		}
 		if completed {
 			result.Completed++
 		} else {
@@ -202,6 +198,15 @@ func (s *AppFileCleanupService) ProcessDueTasks(limit int) (AppFileCleanupProces
 		}
 	}
 	return result, nil
+}
+
+func (s *AppFileCleanupService) processNextDueTask(now time.Time) (claimed, completed bool, err error) {
+	task, claimed, err := s.claimNextTask(now)
+	if err != nil || !claimed {
+		return claimed, false, err
+	}
+	completed, err = s.processClaimedTask(task)
+	return true, completed, err
 }
 
 // ProcessTasksForApp immediately attempts the durable tasks created for one deleted app.

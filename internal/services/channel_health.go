@@ -223,94 +223,72 @@ func (s *ChannelHealthService) GetChannelHealth(channelID string) (*ChannelHealt
 
 // testChannelConnection 测试渠道连接
 func (s *ChannelHealthService) testChannelConnection(code string, config map[string]interface{}) (bool, string) {
-	switch code {
-	case "alipay":
-		appID, _ := config["app_id"].(string)
-		if appID == "" {
-			return false, "缺少 app_id 配置"
-		}
-		resp, err := s.client.Get("https://openapi.alipay.com/gateway.do")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode == 200 {
-			return true, "支付宝网关正常"
-		}
+	if probe, ok := channelHealthProbes[code]; ok {
+		return s.runChannelHealthProbe(config, probe)
+	}
+	if message, ok := localChannelHealthResults[code]; ok {
+		return true, message
+	}
+	return s.testCustomChannelConnection(config)
+}
+
+type channelHealthProbe struct {
+	configKey    string
+	endpoint     string
+	success      string
+	acceptStatus func(int) bool
+}
+
+var channelHealthProbes = map[string]channelHealthProbe{
+	"alipay": {configKey: "app_id", endpoint: "https://openapi.alipay.com/gateway.do", success: "支付宝网关正常", acceptStatus: func(status int) bool { return status == http.StatusOK }},
+	"wxpay":  {configKey: "mch_id", endpoint: "https://api.mch.weixin.qq.com/", success: "微信支付网关正常", acceptStatus: healthStatusIsSuccessful},
+	"wechat": {configKey: "mch_id", endpoint: "https://api.mch.weixin.qq.com/", success: "微信支付网关正常", acceptStatus: healthStatusIsSuccessful},
+	"paypal": {configKey: "client_id", endpoint: "https://api.paypal.com/", success: "PayPal 网关正常", acceptStatus: healthStatusIsSuccessful},
+	"stripe": {configKey: "api_key", endpoint: "https://api.stripe.com/", success: "Stripe 网关正常", acceptStatus: healthStatusIsSuccessful},
+}
+
+var localChannelHealthResults = map[string]string{
+	"card":    "卡密支付无需外部连接",
+	"balance": "余额支付无需外部连接",
+	"manual":  "人工处理无需外部连接",
+}
+
+func healthStatusIsSuccessful(status int) bool {
+	return status >= http.StatusOK && status < http.StatusBadRequest
+}
+
+func (s *ChannelHealthService) runChannelHealthProbe(config map[string]interface{}, probe channelHealthProbe) (bool, string) {
+	if value, _ := config[probe.configKey].(string); value == "" {
+		return false, "缺少 " + probe.configKey + " 配置"
+	}
+	resp, err := s.client.Get(probe.endpoint)
+	if err != nil {
+		return false, fmt.Sprintf("网关连接失败: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if !probe.acceptStatus(resp.StatusCode) {
 		return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
+	}
+	return true, probe.success
+}
 
-	case "wxpay", "wechat":
-		mchID, _ := config["mch_id"].(string)
-		if mchID == "" {
-			return false, "缺少 mch_id 配置"
-		}
-		resp, err := s.client.Get("https://api.mch.weixin.qq.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
-		}
-		return true, "微信支付网关正常"
-
-	case "paypal":
-		clientID, _ := config["client_id"].(string)
-		if clientID == "" {
-			return false, "缺少 client_id 配置"
-		}
-		resp, err := s.client.Get("https://api.paypal.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
-		}
-		return true, "PayPal 网关正常"
-
-	case "stripe":
-		apiKey, _ := config["api_key"].(string)
-		if apiKey == "" {
-			return false, "缺少 api_key 配置"
-		}
-		resp, err := s.client.Get("https://api.stripe.com/")
-		if err != nil {
-			return false, fmt.Sprintf("网关连接失败: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-			return false, fmt.Sprintf("网关响应异常: %d", resp.StatusCode)
-		}
-		return true, "Stripe 网关正常"
-
-	case "card":
-		return true, "卡密支付无需外部连接"
-
-	case "balance":
-		return true, "余额支付无需外部连接"
-
-	case "manual":
-		return true, "人工处理无需外部连接"
-
-	default:
-		apiURL, ok := config["api_url"].(string)
-		if ok && apiURL != "" {
-			if err := ValidateExternalAPIURL(apiURL); err != nil {
-				return false, fmt.Sprintf("API 地址不允许访问: %v", err)
-			}
-			resp, err := s.client.Get(apiURL)
-			if err != nil {
-				return false, fmt.Sprintf("API 连接失败: %v", err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-				return true, "API 连接正常"
-			}
-			return false, fmt.Sprintf("API 响应异常: %d", resp.StatusCode)
-		}
+func (s *ChannelHealthService) testCustomChannelConnection(config map[string]interface{}) (bool, string) {
+	apiURL, _ := config["api_url"].(string)
+	if apiURL == "" {
 		return false, "未识别的渠道类型或缺少 API 地址"
 	}
+	if err := ValidateExternalAPIURL(apiURL); err != nil {
+		return false, fmt.Sprintf("API 地址不允许访问: %v", err)
+	}
+	resp, err := s.client.Get(apiURL)
+	if err != nil {
+		return false, fmt.Sprintf("API 连接失败: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if healthStatusIsSuccessful(resp.StatusCode) {
+		return true, "API 连接正常"
+	}
+	return false, fmt.Sprintf("API 响应异常: %d", resp.StatusCode)
 }
 
 func ValidateExternalAPIURL(rawURL string) error {

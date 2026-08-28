@@ -134,53 +134,7 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 	}
 
 	for _, app := range apps {
-		fields := encryptedAppKeyFields(app)
-		result.TotalFields += len(fields)
-		if len(fields) == 0 {
-			result.SkippedApps++
-			continue
-		}
-		result.CheckedApps++
-
-		plainFields, failures := decryptAppKeyFields(app, fields)
-		result.CheckedFields += len(plainFields)
-		if len(failures) > 0 {
-			result.FailedFields += len(failures)
-			result.Failures = append(result.Failures, failures...)
-			continue
-		}
-
-		if input.DryRun {
-			continue
-		}
-
-		updates, err := reencryptAppKeyFieldUpdates(plainFields)
-		if err != nil {
-			result.FailedFields += len(plainFields)
-			kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
-			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
-				AppID: app.AppID,
-				Name:  app.Name,
-				Field: "*",
-				Error: appKeyReencryptionFailureMessage,
-			})
-			continue
-		}
-
-		if err := s.db.Model(&models.App{}).Where("app_id = ?", app.AppID).UpdateColumns(updates).Error; err != nil {
-			result.FailedFields += len(plainFields)
-			kit.Logger.Error(appKeyReencryptionFailedError, zap.String("app_id", app.AppID), zap.String("app_name", app.Name), zap.String("field", "*"), zap.Error(err))
-			result.Failures = append(result.Failures, AppKeyReencryptionFailure{
-				AppID: app.AppID,
-				Name:  app.Name,
-				Field: "*",
-				Error: appKeyReencryptionFailureMessage,
-			})
-			continue
-		}
-
-		result.ReencryptedApps++
-		result.ReencryptedFields += len(plainFields)
+		s.processAppKeyRecord(app, input.DryRun, result)
 	}
 
 	if !input.DryRun {
@@ -190,6 +144,54 @@ func (s *SecurityCenterService) ReencryptAppKeys(input AppKeyReencryptionRequest
 	}
 
 	return result, nil
+}
+
+func (s *SecurityCenterService) processAppKeyRecord(app rawAppKeyRecord, dryRun bool, result *AppKeyReencryptionResult) {
+	fields := encryptedAppKeyFields(app)
+	result.TotalFields += len(fields)
+	if len(fields) == 0 {
+		result.SkippedApps++
+		return
+	}
+	result.CheckedApps++
+
+	plainFields, failures := decryptAppKeyFields(app, fields)
+	result.CheckedFields += len(plainFields)
+	if len(failures) > 0 {
+		result.FailedFields += len(failures)
+		result.Failures = append(result.Failures, failures...)
+		return
+	}
+	if dryRun {
+		return
+	}
+
+	updates, err := reencryptAppKeyFieldUpdates(plainFields)
+	if err != nil {
+		result.FailedFields += len(plainFields)
+		recordAppKeyReencryptionFailure(result, app, err)
+		return
+	}
+	if err := s.db.Model(&models.App{}).Where("app_id = ?", app.AppID).UpdateColumns(updates).Error; err != nil {
+		result.FailedFields += len(plainFields)
+		recordAppKeyReencryptionFailure(result, app, err)
+		return
+	}
+
+	result.ReencryptedApps++
+	result.ReencryptedFields += len(plainFields)
+}
+
+func recordAppKeyReencryptionFailure(result *AppKeyReencryptionResult, app rawAppKeyRecord, err error) {
+	kit.Logger.Error(appKeyReencryptionFailedError,
+		zap.String("app_id", app.AppID), zap.String("app_name", app.Name),
+		zap.String("field", "*"), zap.Error(err))
+	result.Failures = append(result.Failures, AppKeyReencryptionFailure{
+		AppID: app.AppID,
+		Name:  app.Name,
+		Field: "*",
+		Error: appKeyReencryptionFailureMessage,
+	})
 }
 
 func (s *SecurityCenterService) CreateAppKeyReencryptionLog(input AppKeyReencryptionRequest, result AppKeyReencryptionResult) error {
