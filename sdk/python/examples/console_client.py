@@ -9,23 +9,33 @@ device_id = os.environ.get("XLM_DEVICE_ID", "python-demo-001")
 config = XlmConfig(base_url=url, app_id=app_id, device_id=device_id)
 client = XlmClient(config)
 
-r = client.get_config()
-print("GetConfig:", "OK" if r == 0 else f"FAIL ({client.last_error})")
+result = client.get_config()
+config_status = "OK" if result == 0 else f"FAIL ({client.last_error})"
+print("GetConfig:", config_status)
 
 username = os.environ.get("XLM_USERNAME", "")
 password = os.environ.get("XLM_PASSWORD", "")
-if not username or not password: print("Skip login"); sys.exit(0)
+if not username or not password:
+    print("Skip login")
+    sys.exit(0)
 
-r,bal = client.login_account(LoginRequest(username=username, password=password))
-print("Login:", "OK" if r == 0 else f"FAIL ({client.last_error})")
-if r == 0: print(f"  time={bal.balance_time}, pts={bal.balance_points}")
+result, balance = client.login_account(LoginRequest(username=username, password=password))
+login_status = "OK" if result == 0 else f"FAIL ({client.last_error})"
+print("Login:", login_status)
+if result == 0:
+    print(f"  time={balance.balance_time}, pts={balance.balance_points}")
 
-r,dec = client.authorize(AuthorizeRequest(action="run"))
-print("Authorize:", "OK" if r == 0 else f"FAIL" if r else f"allowed={dec.allowed}")
+result, decision = client.authorize(AuthorizeRequest(action="run"))
+authorize_status = "FAIL"
+if result == 0:
+    authorize_status = f"allowed={decision.allowed}"
+print("Authorize:", authorize_status)
 
-r,status = client.heartbeat()
-print("Heartbeat:", "OK" if r == 0 else f"FAIL ({client.last_error})")
-if r == 0: print(f"  status={status.session_status}, next={status.next_heartbeat}s")
+result, heartbeat_status = client.heartbeat()
+heartbeat_result = "OK" if result == 0 else f"FAIL ({client.last_error})"
+print("Heartbeat:", heartbeat_result)
+if result == 0:
+    print(f"  status={heartbeat_status.session_status}, next={heartbeat_status.next_heartbeat}s")
 
 client.logout()
 print("Logout: OK")
