@@ -182,8 +182,3 @@ func calculateLinuxCPUUsage(t1, t2 *LinuxCPUTimes) (float64, error) {
 func readLinuxMemInfo() (*LinuxMemInfo, error) {
 	return readLinuxMemInfoFromPaths("/proc/meminfo", "/sys/fs/cgroup")
 }
-
-// getWindowsCPUUsage 占位函数（Linux 平台）
-func getWindowsCPUUsage() (float64, error) {
-	return 0, fmt.Errorf("not supported on Linux platform")
-}
