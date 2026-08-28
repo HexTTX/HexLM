@@ -14,6 +14,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const clientAuthUserAppPredicate = "user_id = ? AND app_id = ?"
+
 func (s *ClientAuthService) PrepareCardLogin(input PrepareCardLoginInput) (*PrepareCardLoginResult, error) {
 	card, existingUser, err := s.validateCardForLogin(input.AppID, input.CardCode)
 	if err != nil {
@@ -56,84 +58,7 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 	}
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if !input.IsCardUsedLogin {
-			claim := tx.Model(&models.Card{}).
-				Where("card_id = ? AND status = ?", input.Card.CardID, models.CardStatusUnused).
-				Updates(map[string]interface{}{
-					"status":  models.CardStatusBound,
-					"used_by": input.User.UserID,
-					"used_at": now,
-				})
-			if claim.Error != nil {
-				return claim.Error
-			}
-			if claim.RowsAffected == 0 {
-				return ErrRechargeCardAlreadyUsed
-			}
-			if err := completeShopOrderForCardTx(tx, input.Card.CardID, now); err != nil {
-				return err
-			}
-
-			if input.IsNewUser {
-				if err := tx.Create(input.User).Error; err != nil {
-					return err
-				}
-			} else {
-				updates := map[string]interface{}{
-					"balance_time":   gorm.Expr("balance_time + ?", input.Card.TimeValue),
-					"balance_points": gorm.Expr("balance_points + ?", input.Card.PointsValue),
-				}
-				if input.Card.IsPermanent {
-					updates["is_permanent"] = true
-					if input.User.Status == models.UserStatusExpired {
-						updates["status"] = models.UserStatusActive
-					}
-				} else {
-					updates["status"] = models.UserStatusActive
-				}
-				if input.Card.IsUnlimitedPoints {
-					updates["is_unlimited_points"] = true
-					if input.User.Status == models.UserStatusExpired {
-						updates["status"] = models.UserStatusActive
-					}
-				}
-				beforeTime := input.User.BalanceTime
-				beforePoints := input.User.BalancePoints
-				afterTime := beforeTime + input.Card.TimeValue
-				afterPoints := beforePoints + input.Card.PointsValue
-				if err := tx.Model(&models.LicenseUser{}).
-					Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
-					Updates(updates).Error; err != nil {
-					return err
-				}
-				if err := createCardRechargeBalanceLog(tx, input.App.UserID, input.User, input.Card, cardRechargeBalanceChange{
-					BeforeTime:   beforeTime,
-					BeforePoints: beforePoints,
-					AfterTime:    afterTime,
-					AfterPoints:  afterPoints,
-				}); err != nil {
-					return err
-				}
-				if err := tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error; err != nil {
-					return err
-				}
-			}
-		}
-
-		updateFields := map[string]interface{}{
-			"last_login_at": now,
-			"last_login_ip": input.IP,
-			"login_count":   gorm.Expr("login_count + 1"),
-		}
-		if input.DeviceID != "" && input.User.DeviceID != input.DeviceID && (!input.App.BindDevice || input.User.DeviceID == "") {
-			updateFields["device_id"] = input.DeviceID
-		}
-		if err := tx.Model(&models.LicenseUser{}).
-			Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).
-			Updates(updateFields).Error; err != nil {
-			return err
-		}
-		return tx.Where("user_id = ? AND app_id = ?", input.User.UserID, input.User.AppID).First(input.User).Error
+		return s.completeCardLoginTransaction(tx, input, now)
 	}); err != nil {
 		return err
 	}
@@ -147,6 +72,99 @@ func (s *ClientAuthService) CompleteCardLoginPreSession(input CompleteCardLoginP
 	refreshSessionAuthUserCache(s.db, input.User.AppID, input.User.UserID)
 	invalidateClientQueryAccountCache(input.User.AppID, input.User.Username)
 	return nil
+}
+
+func (s *ClientAuthService) completeCardLoginTransaction(tx *gorm.DB, input CompleteCardLoginPreSessionInput, now time.Time) error {
+	if !input.IsCardUsedLogin {
+		if err := s.applyCardLoginEntitlement(tx, input, now); err != nil {
+			return err
+		}
+	}
+	return s.updateCardLoginMetadata(tx, input, now)
+}
+
+func (s *ClientAuthService) applyCardLoginEntitlement(tx *gorm.DB, input CompleteCardLoginPreSessionInput, now time.Time) error {
+	claim := tx.Model(&models.Card{}).
+		Where("card_id = ? AND status = ?", input.Card.CardID, models.CardStatusUnused).
+		Updates(map[string]interface{}{
+			"status":  models.CardStatusBound,
+			"used_by": input.User.UserID,
+			"used_at": now,
+		})
+	if claim.Error != nil {
+		return claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		return ErrRechargeCardAlreadyUsed
+	}
+	if err := completeShopOrderForCardTx(tx, input.Card.CardID, now); err != nil {
+		return err
+	}
+	if input.IsNewUser {
+		return tx.Create(input.User).Error
+	}
+	return rechargeExistingCardLoginUser(tx, input)
+}
+
+func rechargeExistingCardLoginUser(tx *gorm.DB, input CompleteCardLoginPreSessionInput) error {
+	updates := cardLoginEntitlementUpdates(input.User, input.Card)
+	beforeTime := input.User.BalanceTime
+	beforePoints := input.User.BalancePoints
+	afterTime := beforeTime + input.Card.TimeValue
+	afterPoints := beforePoints + input.Card.PointsValue
+	if err := tx.Model(&models.LicenseUser{}).
+		Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).
+		Updates(updates).Error; err != nil {
+		return err
+	}
+	if err := createCardRechargeBalanceLog(tx, input.App.UserID, input.User, input.Card, cardRechargeBalanceChange{
+		BeforeTime:   beforeTime,
+		BeforePoints: beforePoints,
+		AfterTime:    afterTime,
+		AfterPoints:  afterPoints,
+	}); err != nil {
+		return err
+	}
+	return tx.Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).First(input.User).Error
+}
+
+func cardLoginEntitlementUpdates(user *models.LicenseUser, card *models.Card) map[string]interface{} {
+	updates := map[string]interface{}{
+		"balance_time":   gorm.Expr("balance_time + ?", card.TimeValue),
+		"balance_points": gorm.Expr("balance_points + ?", card.PointsValue),
+	}
+	if card.IsPermanent {
+		updates["is_permanent"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	} else {
+		updates["status"] = models.UserStatusActive
+	}
+	if card.IsUnlimitedPoints {
+		updates["is_unlimited_points"] = true
+		if user.Status == models.UserStatusExpired {
+			updates["status"] = models.UserStatusActive
+		}
+	}
+	return updates
+}
+
+func (s *ClientAuthService) updateCardLoginMetadata(tx *gorm.DB, input CompleteCardLoginPreSessionInput, now time.Time) error {
+	updateFields := map[string]interface{}{
+		"last_login_at": now,
+		"last_login_ip": input.IP,
+		"login_count":   gorm.Expr("login_count + 1"),
+	}
+	if input.DeviceID != "" && input.User.DeviceID != input.DeviceID && (!input.App.BindDevice || input.User.DeviceID == "") {
+		updateFields["device_id"] = input.DeviceID
+	}
+	if err := tx.Model(&models.LicenseUser{}).
+		Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).
+		Updates(updateFields).Error; err != nil {
+		return err
+	}
+	return tx.Where(clientAuthUserAppPredicate, input.User.UserID, input.User.AppID).First(input.User).Error
 }
 
 func (s *ClientAuthService) validateCardForLogin(appID, code string) (*models.Card, *models.LicenseUser, error) {
@@ -231,48 +249,57 @@ func (s *ClientAuthService) CreateCardLoginSession(input CreateCardLoginSessionI
 	var result *CreateCardLoginSessionResult
 	var cleanupTokens []string
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		user := *input.User
-		if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
-			return err
-		}
-
 		var err error
-		cleanupTokens, err = s.controlLoginSessionsInTransaction(tx, input.App, &user, input.DeviceID)
-		if err != nil {
-			return err
-		}
-
-		sessionToken, err := generateAccountSessionToken()
-		if err != nil {
-			return err
-		}
-		sessionID, err := kit.GenerateSessionID()
-		if err != nil {
-			return err
-		}
-		session := &models.Session{
-			SessionID:       sessionID,
-			SessionToken:    sessionToken,
-			UserID:          user.UserID,
-			AppID:           input.App.AppID,
-			Status:          models.SessionStatusOnline,
-			LastHeartbeatAt: now,
-			DeviceID:        input.DeviceID,
-			DeviceInfo:      input.DeviceInfo,
-			IP:              input.IP,
-			UserAgent:       input.UserAgent,
-		}
-		if err := tx.Create(session).Error; err != nil {
-			return err
-		}
-		result = &CreateCardLoginSessionResult{Session: session, SessionToken: sessionToken}
-		return nil
+		result, cleanupTokens, err = s.createCardLoginSessionInTransaction(tx, input, now)
+		return err
 	}); err != nil {
 		return nil, err
 	}
 
 	deleteSessionTokenCaches(cleanupTokens)
 	return result, nil
+}
+
+func (s *ClientAuthService) createCardLoginSessionInTransaction(tx *gorm.DB, input CreateCardLoginSessionInput, now time.Time) (*CreateCardLoginSessionResult, []string, error) {
+	user := *input.User
+	if err := s.lockLoginSessionUser(tx, input.App.AppID, user.UserID, &user); err != nil {
+		return nil, nil, err
+	}
+	cleanupTokens, err := s.controlLoginSessionsInTransaction(tx, input.App, &user, input.DeviceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	session, sessionToken, err := newCardLoginSession(&user, input, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := tx.Create(session).Error; err != nil {
+		return nil, nil, err
+	}
+	return &CreateCardLoginSessionResult{Session: session, SessionToken: sessionToken}, cleanupTokens, nil
+}
+
+func newCardLoginSession(user *models.LicenseUser, input CreateCardLoginSessionInput, now time.Time) (*models.Session, string, error) {
+	sessionToken, err := generateAccountSessionToken()
+	if err != nil {
+		return nil, "", err
+	}
+	sessionID, err := kit.GenerateSessionID()
+	if err != nil {
+		return nil, "", err
+	}
+	return &models.Session{
+		SessionID:       sessionID,
+		SessionToken:    sessionToken,
+		UserID:          user.UserID,
+		AppID:           input.App.AppID,
+		Status:          models.SessionStatusOnline,
+		LastHeartbeatAt: now,
+		DeviceID:        input.DeviceID,
+		DeviceInfo:      input.DeviceInfo,
+		IP:              input.IP,
+		UserAgent:       input.UserAgent,
+	}, sessionToken, nil
 }
 
 // CheckDeviceBlacklist 检查设备是否在黑名单中
@@ -400,52 +427,7 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 	}
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if input.App.TrialLimitEnabled {
-			var quotaApp models.App
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("app_id = ?", input.App.AppID).
-				First(&quotaApp).Error; err != nil {
-				return fmt.Errorf("lock trial quota app: %w", err)
-			}
-			allowed, err := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.IP)
-			if !allowed {
-				if err != nil {
-					return fmt.Errorf("%w: %v", ErrTrialLimitReached, err)
-				}
-				return ErrTrialLimitReached
-			}
-			if err != nil {
-				return err
-			}
-		}
-
-		if err := tx.Create(user).Error; err != nil {
-			return fmt.Errorf("%w: %v", ErrTrialUserCreate, err)
-		}
-
-		session.UserID = user.UserID
-		if err := tx.Create(session).Error; err != nil {
-			return fmt.Errorf("%w: %v", ErrTrialSessionCreate, err)
-		}
-
-		if err := tx.Model(user).Updates(map[string]interface{}{
-			"login_count":   gorm.Expr("login_count + 1"),
-			"last_login_at": now,
-			"last_login_ip": input.IP,
-		}).Error; err != nil {
-			return fmt.Errorf("%w: %v", ErrTrialLoginMetadataUpdate, err)
-		}
-
-		if err := tx.Create(&models.TrialRecord{
-			AppID:    input.App.AppID,
-			DeviceID: input.DeviceID,
-			IP:       input.IP,
-			Username: user.Username,
-		}).Error; err != nil {
-			return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
-		}
-
-		return nil
+		return s.createTrialLoginTransaction(tx, input, user, session, now)
 	}); err != nil {
 		return &CreateTrialLoginSessionResult{
 			User:         user,
@@ -465,6 +447,59 @@ func (s *ClientAuthService) CreateTrialLoginSession(input CreateTrialLoginSessio
 		SessionToken: sessionToken,
 		Username:     username,
 	}, nil
+}
+
+func (s *ClientAuthService) createTrialLoginTransaction(tx *gorm.DB, input CreateTrialLoginSessionInput, user *models.LicenseUser, session *models.Session, now time.Time) error {
+	if err := s.reserveTrialQuota(tx, input); err != nil {
+		return err
+	}
+	if err := tx.Create(user).Error; err != nil {
+		return fmt.Errorf("%w: %v", ErrTrialUserCreate, err)
+	}
+	session.UserID = user.UserID
+	if err := tx.Create(session).Error; err != nil {
+		return fmt.Errorf("%w: %v", ErrTrialSessionCreate, err)
+	}
+	if err := tx.Model(user).Updates(map[string]interface{}{
+		"login_count":   gorm.Expr("login_count + 1"),
+		"last_login_at": now,
+		"last_login_ip": input.IP,
+	}).Error; err != nil {
+		return fmt.Errorf("%w: %v", ErrTrialLoginMetadataUpdate, err)
+	}
+	return createTrialRecordForLogin(tx, input, user.Username)
+}
+
+func (s *ClientAuthService) reserveTrialQuota(tx *gorm.DB, input CreateTrialLoginSessionInput) error {
+	if !input.App.TrialLimitEnabled {
+		return nil
+	}
+	var quotaApp models.App
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("app_id = ?", input.App.AppID).
+		First(&quotaApp).Error; err != nil {
+		return fmt.Errorf("lock trial quota app: %w", err)
+	}
+	allowed, err := checkTrialLimitWithDB(tx, &quotaApp, input.DeviceID, input.IP)
+	if !allowed {
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrTrialLimitReached, err)
+		}
+		return ErrTrialLimitReached
+	}
+	return err
+}
+
+func createTrialRecordForLogin(tx *gorm.DB, input CreateTrialLoginSessionInput, username string) error {
+	if err := tx.Create(&models.TrialRecord{
+		AppID:    input.App.AppID,
+		DeviceID: input.DeviceID,
+		IP:       input.IP,
+		Username: username,
+	}).Error; err != nil {
+		return fmt.Errorf("%w: %v", ErrTrialRecordCreate, err)
+	}
+	return nil
 }
 
 func (s *ClientAuthService) generateTrialUsername(appID string) (string, error) {
