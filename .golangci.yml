@@ -9,7 +9,7 @@ linters:
         api-domain-boundaries:
           list-mode: lax
           files:
-            - "$all"
+            - "api/**"
           deny:
             - pkg: hexlm/api/client
               desc: API domains must not depend on the client domain
