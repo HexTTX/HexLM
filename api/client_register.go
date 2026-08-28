@@ -91,48 +91,9 @@ func ClientRegister(c *gin.Context) {
 		return
 	}
 
-	var req ClientRegisterRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		kit.BusinessError(c, kit.CodeParamError, "参数错误: "+err.Error())
+	req, ok := prepareClientRegisterRequest(c, app)
+	if !ok || !checkClientRegisterPreflight(c, app, req) {
 		return
-	}
-	if err := kit.ValidateAccountPassword(req.Password); err != nil {
-		kit.ParamErrorWithMessage(c, err.Error())
-		return
-	}
-
-	// 注册是高成本写路径：同一 IP 每分钟只能提交一次，且不允许突发。
-	rate, burst := clientRegisterRateLimitFor(c.ClientIP())
-	allowed, errMsg := checkRateLimit(c, rate, burst)
-	if !allowed {
-		kit.RateLimitedWithMessage(c, errMsg)
-		return
-	}
-	if allowed, errMsg := checkRegistrationIPDailyLimit(app.AppID, c.ClientIP(), time.Now()); !allowed {
-		kit.RateLimitedWithMessage(c, errMsg)
-		return
-	}
-
-	// 传输后端：数据二次校检（防止客户端被篡改）
-	// 检查版本要求（如果配置了强制更新）
-	if app.ForceUpdate && req.ClientVersion != "" {
-		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
-			kit.BusinessError(c, kit.CodeParamError, err.Error())
-			return
-		}
-	}
-
-	// 检查机器指纹是否封禁（防止被封禁的设备二次注册）
-	if req.DeviceID != "" {
-		isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
-		if err != nil {
-			kit.DeviceCheckFailed(c)
-			return
-		}
-		if isBanned {
-			kit.DeviceBanned(c)
-			return
-		}
 	}
 
 	registerInput := services.RegisterLicenseUserInput{
@@ -203,6 +164,51 @@ func ClientRegister(c *gin.Context) {
 			"is_unlimited_points": user.IsUnlimitedPoints,
 		},
 	})
+}
+
+func prepareClientRegisterRequest(c *gin.Context, app *models.App) (ClientRegisterRequest, bool) {
+	var req ClientRegisterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		kit.BusinessError(c, kit.CodeParamError, "参数错误: "+err.Error())
+		return req, false
+	}
+	if err := kit.ValidateAccountPassword(req.Password); err != nil {
+		kit.ParamErrorWithMessage(c, err.Error())
+		return req, false
+	}
+	return req, true
+}
+
+func checkClientRegisterPreflight(c *gin.Context, app *models.App, req ClientRegisterRequest) bool {
+	rate, burst := clientRegisterRateLimitFor(c.ClientIP())
+	allowed, errMsg := checkRateLimit(c, rate, burst)
+	if !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return false
+	}
+	if allowed, errMsg := checkRegistrationIPDailyLimit(app.AppID, c.ClientIP(), time.Now()); !allowed {
+		kit.RateLimitedWithMessage(c, errMsg)
+		return false
+	}
+	if app.ForceUpdate && req.ClientVersion != "" {
+		if err := ValidateClientVersion(app, req.ClientVersion); err != nil {
+			kit.BusinessError(c, kit.CodeParamError, err.Error())
+			return false
+		}
+	}
+	if req.DeviceID == "" {
+		return true
+	}
+	isBanned, err := CheckDeviceBlacklist(app.AppID, req.DeviceID)
+	if err != nil {
+		kit.DeviceCheckFailed(c)
+		return false
+	}
+	if isBanned {
+		kit.DeviceBanned(c)
+		return false
+	}
+	return true
 }
 
 func writeClientRegisterServiceError(c *gin.Context, err error) {
