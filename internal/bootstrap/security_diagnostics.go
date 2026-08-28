@@ -131,28 +131,36 @@ func buildStartupSecurityDiagnosticReport(input startupSecurityDiagnosticInput) 
 		PreflightBypassed: input.Installed && isProductionEnvironment(input.Environment) && input.PreflightBypass && strings.TrimSpace(input.BypassReason) != "",
 		BypassReason:      strings.TrimSpace(input.BypassReason),
 	}
-	report.add(checkInstallStatus(input.Installed))
-	report.add(checkAdminUser(input))
-	report.add(checkDatabaseConnection(input))
-	report.add(checkJWTSecret(input.JWTSecret))
-	report.add(checkMasterSalt(input.MasterSalt))
-	report.add(checkRSAKeyPair(input))
-	report.add(checkTLS(input.TLSEnabled, trustedReverseProxyTLSConfigured(input.ProxyMode, input.TrustedProxies)))
-	report.add(checkHSTS(input.HSTSEnabled))
-	report.add(checkProductionMigration(input.AutoMigrate, input.AutoSeed))
-	report.add(checkRequiredRedis(input.RedisRequired, input.RedisReady))
+	for _, item := range startupSecurityDiagnosticItems(input) {
+		report.add(item)
+	}
 	if report.PreflightEnforced {
 		report.escalateProductionFatalChecks()
 	}
 	return report
 }
 
+func startupSecurityDiagnosticItems(input startupSecurityDiagnosticInput) []SecurityDiagnosticItem {
+	return []SecurityDiagnosticItem{
+		checkInstallStatus(input.Installed),
+		checkAdminUser(input),
+		checkDatabaseConnection(input),
+		checkJWTSecret(input.JWTSecret),
+		checkMasterSalt(input.MasterSalt),
+		checkRSAKeyPair(input),
+		checkTLS(input.TLSEnabled, trustedReverseProxyTLSConfigured(input.ProxyMode, input.TrustedProxies)),
+		checkHSTS(input.HSTSEnabled),
+		checkProductionMigration(input.AutoMigrate, input.AutoSeed),
+		checkRequiredRedis(input.RedisRequired, input.RedisReady),
+	}
+}
+
 func (report *SecurityDiagnosticReport) add(item SecurityDiagnosticItem) {
 	report.Items = append(report.Items, item)
-	if item.Status == securityDiagnosticStatusWarning {
+	switch item.Status {
+	case securityDiagnosticStatusWarning:
 		report.WarningCount++
-	}
-	if item.Status == securityDiagnosticStatusFatal {
+	case securityDiagnosticStatusFatal:
 		report.FatalCount++
 	}
 }
@@ -161,16 +169,22 @@ func (report *SecurityDiagnosticReport) escalateProductionFatalChecks() {
 	report.WarningCount = 0
 	report.FatalCount = 0
 	for i := range report.Items {
-		if report.Items[i].Status == securityDiagnosticStatusWarning && isProductionFatalCheck(report.Items[i].Key) {
-			report.Items[i].Status = securityDiagnosticStatusFatal
-		}
-		switch report.Items[i].Status {
+		item := &report.Items[i]
+		item.Status = productionDiagnosticStatus(item.Key, item.Status)
+		switch item.Status {
 		case securityDiagnosticStatusWarning:
 			report.WarningCount++
 		case securityDiagnosticStatusFatal:
 			report.FatalCount++
 		}
 	}
+}
+
+func productionDiagnosticStatus(key, status string) string {
+	if status == securityDiagnosticStatusWarning && isProductionFatalCheck(key) {
+		return securityDiagnosticStatusFatal
+	}
+	return status
 }
 
 func (report SecurityDiagnosticReport) FatalCheckKeys() []string {
@@ -247,7 +261,7 @@ func checkDatabaseConnection(input startupSecurityDiagnosticInput) SecurityDiagn
 func checkJWTSecret(secret string) SecurityDiagnosticItem {
 	secret = strings.TrimSpace(secret)
 	switch {
-	case strings.TrimSpace(secret) == "":
+	case secret == "":
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 未配置", "在 config.yaml 的 jwt.secret 中配置至少 32 字符的随机密钥")
 	case securityDiagnosticValueDigest(secret) == legacyDefaultJWTSecretDigest:
 		return warningItem("jwt_secret", "JWT 密钥", "JWT secret 仍为默认值", "使用 openssl rand -base64 32 生成生产密钥并轮换 JWT")
@@ -421,22 +435,25 @@ func EmitStartupSecurityDiagnostics(report SecurityDiagnosticReport) {
 	}
 
 	for _, item := range report.Items {
-		fields := []zap.Field{
-			zap.String("check", item.Key),
-			zap.String("status", item.Status),
-			zap.String("message", item.Message),
-		}
-		if item.Remediation != "" {
-			fields = append(fields, zap.String("remediation", item.Remediation))
-		}
-		if item.Status == securityDiagnosticStatusWarning {
-			kit.Logger.Warn("[安全] "+item.Name, fields...)
-			continue
-		}
-		if item.Status == securityDiagnosticStatusFatal {
-			kit.Logger.Error("[安全] "+item.Name, fields...)
-			continue
-		}
+		emitStartupSecurityDiagnosticItem(item)
+	}
+}
+
+func emitStartupSecurityDiagnosticItem(item SecurityDiagnosticItem) {
+	fields := []zap.Field{
+		zap.String("check", item.Key),
+		zap.String("status", item.Status),
+		zap.String("message", item.Message),
+	}
+	if item.Remediation != "" {
+		fields = append(fields, zap.String("remediation", item.Remediation))
+	}
+	switch item.Status {
+	case securityDiagnosticStatusWarning:
+		kit.Logger.Warn("[安全] "+item.Name, fields...)
+	case securityDiagnosticStatusFatal:
+		kit.Logger.Error("[安全] "+item.Name, fields...)
+	case securityDiagnosticStatusOK, securityDiagnosticStatusSkipped:
 		if config.GetLoggingLevel() == "debug" {
 			kit.Logger.Debug("[安全] "+item.Name, fields...)
 		}

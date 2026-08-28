@@ -135,13 +135,17 @@ func (r *AppLifecycleRegistry) StopAndWait(ctx context.Context) error {
 	lifecycles := append([]AppLifecycle(nil), r.lifecycles...)
 	r.mu.Unlock()
 	for _, lifecycle := range lifecycles {
-		if contextAware, ok := lifecycle.(contextAwareStopper); ok {
-			contextAware.stopWithContext(ctx)
-			continue
-		}
-		lifecycle.Stop()
+		stopLifecycle(lifecycle, ctx)
 	}
 	return r.waitAll(ctx, lifecycles)
+}
+
+func stopLifecycle(lifecycle AppLifecycle, ctx context.Context) {
+	if contextAware, ok := lifecycle.(contextAwareStopper); ok {
+		contextAware.stopWithContext(ctx)
+		return
+	}
+	lifecycle.Stop()
 }
 
 func (r *AppLifecycleRegistry) waitAll(ctx context.Context, lifecycles []AppLifecycle) error {

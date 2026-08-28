@@ -41,6 +41,8 @@ var embeddedFrontendFS fs.FS
 const immutableFrontendAssetCacheControl = "public, max-age=31536000, immutable"
 const frontendIndexCacheControl = "no-cache, no-store, must-revalidate"
 
+var reservedPublicPathPrefixes = []string{"/api", "/auth", "/client", "/assets", "/downloads"}
+
 // SetEmbeddedFrontendFS sets the optional frontend asset filesystem embedded by the root server binary.
 func SetEmbeddedFrontendFS(fsys fs.FS) {
 	embeddedFrontendFS = fsys
@@ -62,7 +64,7 @@ func registerPublicRoutes(r *gin.Engine) {
 
 func registerHealthRoutes(r *gin.Engine) {
 	r.GET("/ping", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), func(c *gin.Context) {
-		c.JSON(200, gin.H{"message": "pong"})
+		c.JSON(http.StatusOK, gin.H{"message": "pong"})
 	})
 
 	// 存活探针：服务是否存活
@@ -75,7 +77,7 @@ func registerHealthRoutes(r *gin.Engine) {
 			})
 			return
 		}
-		c.JSON(200, gin.H{
+		c.JSON(http.StatusOK, gin.H{
 			"status":    "ok",
 			"timestamp": time.Now().Unix(),
 		})
@@ -84,14 +86,14 @@ func registerHealthRoutes(r *gin.Engine) {
 	// 就绪探针：服务是否就绪（检查数据库连接）
 	r.GET("/ready", middleware.GlobalRateLimitMiddleware(200*time.Millisecond, 20), func(c *gin.Context) {
 		if err := checkDatabaseReadiness(c.Request.Context()); err != nil {
-			c.JSON(503, gin.H{
+			c.JSON(http.StatusServiceUnavailable, gin.H{
 				"status": "not_ready",
 				"error":  "database ping failed",
 			})
 			return
 		}
 
-		c.JSON(200, gin.H{
+		c.JSON(http.StatusOK, gin.H{
 			"status":    "ready",
 			"timestamp": time.Now().Unix(),
 		})
@@ -176,10 +178,6 @@ func registerExternalFrontend(r *gin.Engine) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
-		if !core.IsRuntimeInstalled() {
-			serveFrontendIndexFile(c, indexFile)
-			return
-		}
 		serveFrontendIndexFile(c, indexFile)
 	})
 }
@@ -201,7 +199,7 @@ func registerExternalFrontendFile(r *gin.Engine, webDir string, routePath string
 }
 
 func isReservedPublicPath(requestPath string) bool {
-	for _, prefix := range []string{"/api", "/auth", "/client", "/assets", "/downloads"} {
+	for _, prefix := range reservedPublicPathPrefixes {
 		if requestPath == prefix || strings.HasPrefix(requestPath, prefix+"/") {
 			return true
 		}

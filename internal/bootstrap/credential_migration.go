@@ -50,21 +50,7 @@ func migrateSensitiveCredentialStorage(now time.Time) error {
 		now = time.Now()
 	}
 
-	steps := []credentialMigrationStep{
-		{model: &models.VerificationCode{}, columns: []string{"code", "code_salt", "code_version"}, run: migrateLegacyVerificationCodes},
-		{model: &models.LicenseUser{}, columns: []string{"pending_verify_code", "pending_verify_expires"}, run: migrateLegacyPendingCredentials},
-		{model: &models.AuthQueryLog{}, columns: []string{"query_type", "target"}, run: func(time.Time) error { return migrateLegacyAuthQueryLogs() }},
-		{model: &models.RechargeLog{}, columns: []string{"card_code"}, run: func(time.Time) error { return migrateLegacyRechargeLogs() }},
-		{model: &models.TransferLog{}, columns: []string{"transfer_type", "source", "target", "card_code"}, run: func(time.Time) error { return migrateLegacyTransferLogs() }},
-		{model: &models.SystemConfig{}, columns: []string{"id", "key", "value", "category", "encrypted"}, run: func(time.Time) error {
-			if err := systemCredentialMigrationKeyReady(); err != nil {
-				return err
-			}
-			return migrateLegacySystemConfigCredentials()
-		}},
-	}
-
-	for _, step := range steps {
+	for _, step := range credentialMigrationSteps() {
 		if !hasCredentialMigrationColumns(step.model, step.columns...) {
 			continue
 		}
@@ -73,6 +59,24 @@ func migrateSensitiveCredentialStorage(now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func credentialMigrationSteps() []credentialMigrationStep {
+	return []credentialMigrationStep{
+		{model: &models.VerificationCode{}, columns: []string{"code", "code_salt", "code_version"}, run: migrateLegacyVerificationCodes},
+		{model: &models.LicenseUser{}, columns: []string{"pending_verify_code", "pending_verify_expires"}, run: migrateLegacyPendingCredentials},
+		{model: &models.AuthQueryLog{}, columns: []string{"query_type", "target"}, run: func(time.Time) error { return migrateLegacyAuthQueryLogs() }},
+		{model: &models.RechargeLog{}, columns: []string{"card_code"}, run: func(time.Time) error { return migrateLegacyRechargeLogs() }},
+		{model: &models.TransferLog{}, columns: []string{"transfer_type", "source", "target", "card_code"}, run: func(time.Time) error { return migrateLegacyTransferLogs() }},
+		{model: &models.SystemConfig{}, columns: []string{"id", "key", "value", "category", "encrypted"}, run: migrateLegacySystemConfigStorage},
+	}
+}
+
+func migrateLegacySystemConfigStorage(time.Time) error {
+	if err := systemCredentialMigrationKeyReady(); err != nil {
+		return err
+	}
+	return migrateLegacySystemConfigCredentials()
 }
 
 func systemCredentialMigrationKeyReady() error {
