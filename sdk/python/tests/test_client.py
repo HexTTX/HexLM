@@ -29,7 +29,8 @@ def test_hmac_vector():
 def test_hmac_diff():
     assert sign.hmac_sha256_hex("a","m") != sign.hmac_sha256_hex("b","m")
 def test_mode_sign():
-    assert sign.mode_requires_sign("lightweight") and not sign.mode_requires_sign("")
+    assert sign.mode_requires_sign("lightweight")
+    assert not sign.mode_requires_sign("")
 def test_keystore_set():
     ks=KeyStore(); ks.set("secret"); assert ks.get()=="secret"
 def test_keystore_empty():
@@ -37,7 +38,11 @@ def test_keystore_empty():
 def test_keystore_clear():
     ks=KeyStore(); ks.set("x"); ks.clear(); assert ks.empty
 def test_lw_roundtrip():
-    ok,enc,err = lw_enc("test-data", VK); assert ok, err; ok2,dec,err2 = lw_dec(enc, VK); assert ok2 and dec=="test-data"
+    ok, enc, err = lw_enc("test-data", VK)
+    assert ok, err
+    ok2, dec, err2 = lw_dec(enc, VK)
+    assert ok2, err2
+    assert dec == "test-data"
 def test_static_mode():
     assert is_static("static")
 def test_static_valid():
@@ -105,7 +110,9 @@ def test_hb_callback():
     c=XlmClient(XlmConfig(base_url="http://x",app_id="a",device_id="d")); assert c.set_heartbeat_callback(lambda *a:None)==0
 def test_heartbeat_status_model():
     status = HeartbeatStatus(server_time=1778061600, session_status="online", next_heartbeat=75)
-    assert status.server_time == 1778061600 and status.session_status == "online" and status.next_heartbeat == 75
+    assert status.server_time == 1778061600
+    assert status.session_status == "online"
+    assert status.next_heartbeat == 75
 
 
 def test_get_config_uses_get_and_version_id():
@@ -128,7 +135,8 @@ def test_get_config_uses_get_and_version_id():
     try:
         c = XlmClient(XlmConfig(base_url="http://x", app_id="a", device_id="d", client_version="v1.2.3"))
         assert c.get_config() == 0
-        assert calls and calls[0][0] == "GET"
+        assert calls
+        assert calls[0][0] == "GET"
         assert calls[0][1] == "/public/client/config"
         assert calls[0][2]["X-Version-ID"] == "v1.2.3"
     finally:
@@ -228,14 +236,16 @@ def test_static_crypto_roundtrip_matches_response_shape():
     ok, enc, _, err = st_enc('{"code":100}', pub, 'app-static', '1778061888')
     assert ok, err
     ok, dec, err = st_dec(enc, priv, 'app-static', '1778061888')
-    assert ok and dec == '{"code":100}', err
+    assert ok, err
+    assert dec == '{"code":100}'
 
 def test_dynamic_crypto_roundtrip_matches_response_shape():
     priv, pub = _x25519_peer_public_key()
     ok, enc, _, err = dy_enc('{"code":100}', pub, 'app-dynamic', '1778061888')
     assert ok, err
     ok, dec, err = dy_dec(enc, priv, 'app-dynamic', '1778061888')
-    assert ok and dec == '{"code":100}', err
+    assert ok, err
+    assert dec == '{"code":100}'
 
 if __name__ == "__main__":
     tests = [(k,v) for k,v in list(globals().items()) if k.startswith("test_")]
